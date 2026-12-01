@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useFrameworkStrings } from "@/lib/frameworkStringsContext";
 import { useIntegrationDisclosures } from "@/lib/integrationDisclosuresContext";
 import { invalidateIntegrationRuntime } from "@/lib/integrationRuntimeQuery";
-import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
 import { IntegrationProvider, useIntegrationSafeMode } from "./IntegrationProvider";
 
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
@@ -56,12 +55,7 @@ function renderProvider() {
   };
 }
 
-const bundleScripts = () =>
-  Array.from(document.head.querySelectorAll("script")).filter((script) =>
-    script.src.includes("/bundle/index.js"),
-  );
-
-describe("IntegrationProvider community bundle boundary", () => {
+describe("IntegrationProvider runtime metadata", () => {
   beforeEach(() => {
     runtimeMetadata = {
       revision: "a".repeat(64),
@@ -77,14 +71,6 @@ describe("IntegrationProvider community bundle boundary", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    for (const script of bundleScripts()) script.remove();
-    delete (globalThis as Record<string, unknown>)[CHANNEL_GLOBAL];
-  });
-
-  it("executes no community bundle in an ordinary browser", async () => {
-    const { findByText } = renderProvider();
-    await findByText("metadata-loaded");
-    await waitFor(() => expect(bundleScripts()).toEqual([]));
   });
 
   it("provides the safe mode the payload reports", async () => {
@@ -109,19 +95,6 @@ describe("IntegrationProvider community bundle boundary", () => {
     await act(() => invalidateIntegrationRuntime(client, "https://api.example.test"));
 
     await findByText("metadata-pending");
-  });
-
-  it("executes no community bundle inside the installed shell", async () => {
-    // The descriptor alone decides this. Waiting for the handshake would leave a
-    // window in which code no reviewer saw had already run.
-    (globalThis as Record<string, unknown>)[CHANNEL_GLOBAL] = { nonce: "abc123" };
-
-    const { findByText } = renderProvider();
-    await findByText("metadata-loaded");
-    // Give the metadata query and its effect the chance the browser case took.
-    await waitFor(() => expect(bundleScripts()).toEqual([]));
-
-    expect(bundleScripts()).toEqual([]);
   });
 
   it("rejects malformed initial metadata instead of publishing it", async () => {

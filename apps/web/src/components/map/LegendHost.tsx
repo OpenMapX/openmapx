@@ -13,7 +13,8 @@ import { integrationIdToOverlayId, useNavigationStore, useSidebarStore } from "@
 import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
-import { type ComponentType, lazy, Suspense, useMemo, useState } from "react";
+import { useState } from "react";
+import { hasSlotCode, IntegrationSlot } from "@/extension-runtime/IntegrationSlot";
 import { EmbeddedLegendContext } from "@/integration-api/overlay/OverlayLegend";
 import { useOpenOverlayIds } from "@/integration-api/overlay/useOverlayStoreState";
 import { isPanelShiftActive, PANEL_WIDTH } from "@/lib/layout";
@@ -36,28 +37,18 @@ import { dedupeSharedMapLayers } from "./sharedIntegrationLayer";
 
 const FLUSH_BOTTOM = "var(--omx-safe-bottom)";
 
-function resolveDefault(mod: Record<string, unknown>): { default: ComponentType } {
-  const Component = (mod.default ??
-    Object.values(mod).find((v) => typeof v === "function")) as ComponentType;
-  return { default: Component };
-}
-
-function BuiltInLegend({ id }: { id: string }) {
-  const LazyLegend = useMemo(
-    () =>
-      lazy(() =>
+function CodeLegend({ integration }: { integration: IntegrationMetadata }) {
+  return (
+    <IntegrationSlot
+      integration={integration}
+      slot="legend"
+      loadBuiltIn={() =>
         import(
           /* webpackChunkName: "integration-legend-[request]" */
-          `@integrations/${id}/legend`
-        ).then(resolveDefault),
-      ),
-    [id],
-  );
-
-  return (
-    <Suspense fallback={null}>
-      <LazyLegend />
-    </Suspense>
+          `@integrations/${integration.id}/legend`
+        )
+      }
+    />
   );
 }
 
@@ -116,7 +107,7 @@ export function LegendHost() {
   const declarative = registry.getAll().filter((i) => i.enabled && i.frontend?.overlay?.legend);
   const declarativeIds = new Set(declarative.map((i) => i.id));
   const codeLegends = dedupeSharedMapLayers(
-    registry.getWithLegend().filter((i) => i.isBuiltIn !== false && !declarativeIds.has(i.id)),
+    registry.getWithLegend().filter((i) => hasSlotCode(i) && !declarativeIds.has(i.id)),
   );
 
   // The measurement and travel-time tools are toolbars with their own close
@@ -319,14 +310,14 @@ export function LegendHost() {
                       integration={current.integration}
                     />
                   ) : (
-                    <BuiltInLegend key={current.integration.id} id={current.integration.id} />
+                    <CodeLegend key={current.integration.id} integration={current.integration} />
                   )}
                 </EmbeddedLegendContext.Provider>
               </Box>
             </Paper>
           )}
           {tools.map((integration) => (
-            <BuiltInLegend key={integration.id} id={integration.id} />
+            <CodeLegend key={integration.id} integration={integration} />
           ))}
         </Box>
       )}

@@ -2,50 +2,19 @@
 
 import { PANEL, useNavigationStore, useSidebarStore } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
-import type { ComponentType } from "react";
-import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { HideDuringNavigation } from "@/components/navigation/HideDuringNavigation";
+import { hasSlotCode, IntegrationSlot } from "@/extension-runtime/IntegrationSlot";
 import { closePlaceSelection } from "@/lib/closeSurfaces";
 import { DetailShell } from "./DetailShell";
 import { DETAIL_PANELS, SIDEBAR_PANELS } from "./panel-map";
 import { SidebarShell } from "./SidebarShell";
 
-function resolveDefault(mod: Record<string, unknown>): { default: ComponentType } {
-  const Component = (mod.default ??
-    Object.values(mod).find((v) => typeof v === "function")) as ComponentType;
-  return { default: Component };
-}
-
-const NullComponent = { default: (() => null) as ComponentType };
-
-function BuiltInPanel({ id }: { id: string }) {
-  const LazyPanel = useMemo(
-    () =>
-      lazy(() =>
-        import(
-          /* webpackChunkName: "integration-panel-[request]" */
-          `@integrations/${id}/panel`
-        )
-          .then(resolveDefault)
-          .catch(() => NullComponent),
-      ),
-    [id],
-  );
-
-  return (
-    <Suspense fallback={null}>
-      <LazyPanel />
-    </Suspense>
-  );
-}
-
 export function PanelHost() {
   const activeSidebarId = useSidebarStore((s) => s.activeSidebarId);
   const activeDetailId = useSidebarStore((s) => s.activeDetailId);
   const registry = useIntegrationRegistry();
-  const withPanel = registry
-    .getWithPanel()
-    .filter((integration) => integration.isBuiltIn !== false);
+  const withPanel = registry.getWithPanel().filter(hasSlotCode);
 
   const navigating = useNavigationStore((s) => s.status !== "idle");
   // A card left open while planning must not pop up over the guidance. One
@@ -97,7 +66,17 @@ export function PanelHost() {
         </DetailShell>
       )}
       {withPanel.map((integration) => (
-        <BuiltInPanel key={integration.id} id={integration.id} />
+        <IntegrationSlot
+          key={integration.id}
+          integration={integration}
+          slot="panel"
+          loadBuiltIn={() =>
+            import(
+              /* webpackChunkName: "integration-panel-[request]" */
+              `@integrations/${integration.id}/panel`
+            )
+          }
+        />
       ))}
     </>
   );
