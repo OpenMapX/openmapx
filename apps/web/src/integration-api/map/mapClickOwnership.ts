@@ -1,4 +1,5 @@
 import { useParkingStore } from "@openmapx/core";
+import type { CanvasPoint } from "@openmapx/web-sdk";
 
 /**
  * `marker`: a DOM marker took the click; see `bindMapMarkerActivation`.
@@ -13,12 +14,6 @@ type MapClickOwner =
   | "marker"
   | "custom-content";
 type ModeOwner = Exclude<MapClickOwner, "parking" | "marker" | "custom-content">;
-
-/** Point in map canvas pixels, as on a MapLibre mouse event. */
-interface CanvasPoint {
-  x: number;
-  y: number;
-}
 
 const customHitTesters = new WeakMap<object, Map<string, (point: CanvasPoint) => boolean>>();
 

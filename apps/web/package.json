@@ -51,6 +51,7 @@
     "@openmapx/mobility-core": "workspace:^",
     "@openmapx/place-ids": "workspace:^",
     "@openmapx/provider-kit": "workspace:^",
+    "@openmapx/web-sdk": "workspace:^",
     "@photo-sphere-viewer/core": "^5.15.1",
     "@photo-sphere-viewer/virtual-tour-plugin": "^5.15.1",
     "@serwist/next": "^9.5.13",

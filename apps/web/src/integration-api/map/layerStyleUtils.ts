@@ -1,7 +1,13 @@
 "use client";
 
+import type {
+  GeoJsonSourceData,
+  GeoJsonSourceDataApplyResult,
+  GeoJsonSourceDataEntry,
+  VectorLineReference,
+} from "@openmapx/web-sdk";
 import type * as maplibregl from "maplibre-gl";
-import type { GeoJSONSource, GeoJSONSourceDiff } from "maplibre-gl";
+import type { GeoJSONSource } from "maplibre-gl";
 
 /** A URL-backed tile source is fully described at creation, including on style reload. */
 export function ensureUrlTileSource(
@@ -12,23 +18,12 @@ export function ensureUrlTileSource(
   if (!map.getSource(id)) map.addSource(id, source);
 }
 
-export type GeoJsonSourceData = Parameters<GeoJSONSource["setData"]>[0];
-
-export interface GeoJsonSourceDataEntry {
-  sourceId: string;
-  data: GeoJsonSourceData;
-  /** Optional incremental update; `data` remains the replayable full state. */
-  update?: GeoJSONSourceDiff;
-}
-
-export type GeoJsonSourceDataApplyResult =
-  | { status: "applied" }
-  | { status: "waiting"; missingSourceIds: string[] }
-  | {
-      status: "incompatible";
-      incompatibleSources: Array<{ sourceId: string; sourceType: string }>;
-      missingSourceIds: string[];
-    };
+export type {
+  GeoJsonSourceData,
+  GeoJsonSourceDataApplyResult,
+  GeoJsonSourceDataEntry,
+  VectorLineReference,
+};
 
 export interface GeoJsonSourceDataBridge {
   /** Retain the newest payload for each source and apply it when possible. */
@@ -159,11 +154,6 @@ export function createGeoJsonSourcePublisher(): typeof upsertGeoJsonSource {
     applied.set(source, data);
     return source;
   };
-}
-
-export interface VectorLineReference {
-  source: string;
-  sourceLayer: string;
 }
 
 export function getFirstSymbolLayerId(map: maplibregl.Map): string | undefined {

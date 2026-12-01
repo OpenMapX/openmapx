@@ -5,6 +5,7 @@ import {
 } from "@openmapx/core/attribution";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { parseContributors } from "@openmapx/mobility-core/contributors";
+import type { RasterAttributionDescriptor, RenderedMapAttributionOptions } from "@openmapx/web-sdk";
 import type { MapGeoJSONFeature, Map as MapLibreMap } from "maplibre-gl";
 import { useAttributionLabelStore } from "@/lib/attributionLabels";
 import {
@@ -14,39 +15,12 @@ import {
 import { hasVisibleFeatureChannel, isAttributionLayerVisible } from "./renderedFeatureVisibility";
 import { createRenderedPaintEvidence } from "./renderedPaintEvidence";
 
-export interface RenderedMapAttributionOptions {
-  /**
-   * Trusted host certification: each group paints identical geometry with the
-   * same captured receipts, and its alpha union covers that entire geometry.
-   * Every member must be subscribed and live. Generic partial gradients must
-   * instead split geometry. Never derive this certification from remote data.
-   */
-  complementaryGradientGroups?: readonly (readonly string[])[];
-  layerContributors?: Readonly<Record<string, readonly Attribution[]>>;
-  /** Trusted host proof for painted DOM/custom-GPU content outside feature queries. Never supplied by remote data. */
-  resolveCustomContributors?: () => readonly Attribution[];
-  /** Explicit conservative coverage opt-in: captured suppliers in renderable tiles, including offscreen portions. Host-owned only. */
-  resolveTileCoverageContributors?: () => readonly Attribution[];
-  /**
-   * Trusted resolver optimization: equal keys within one layer must resolve to
-   * identical receipts, including absence. Include every input to the resolver.
-   * Scoped to one refresh so source/style updates and new closures cannot reuse
-   * stale results. Omit to resolve independently for every visible feature.
-   */
-  featureContributorKey?: (feature: MapGeoJSONFeature) => string | undefined;
-  resolveFeatureContributors?: (feature: MapGeoJSONFeature) => readonly Attribution[] | undefined;
-}
+export type { RasterAttributionDescriptor, RenderedMapAttributionOptions };
 
 interface GeometrySubscription extends RenderedMapAttributionOptions {
   kind: "geometry";
   layerIds: readonly string[];
   publish: (entries: AttributionPresentation[]) => void;
-}
-
-export interface RasterAttributionDescriptor {
-  layerId: string;
-  sourceId: string;
-  contributors: readonly Attribution[];
 }
 
 interface RasterSubscription {

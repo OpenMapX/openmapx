@@ -4,36 +4,9 @@ import {
   formatLicensing,
   parseLicensing,
 } from "@openmapx/mobility-core/licensing";
+import type { PopupCardRow, PopupCardSpec } from "@openmapx/web-sdk";
 
-/**
- * A single row in an overlay popup card. `format: "label"` humanizes enum-ish
- * values ("road_closure" → "Road closure"); `variant` controls layout — a
- * compact `chip`, a full-width `block` (long text, line breaks preserved), or a
- * default label/value `row`.
- */
-export interface PopupCardRow {
-  field: string;
-  label?: string;
-  labelKey?: string;
-  format?: "text" | "number" | "date" | "label";
-  variant?: "row" | "chip" | "block";
-}
-
-/**
- * Code-defined spec for an overlay popup card. Integrations build this in their
- * `map-layer.tsx` and render it with {@link buildPopupCard} — no manifest schema
- * involved, so they have full freedom over the fields and formatting.
- */
-export interface PopupCardSpec {
-  titleField: string;
-  /** Field whose value (minor|moderate|major|critical|unknown) → colored severity badge. */
-  severityField?: string;
-  /** Optional field containing the localized text for the severity badge. */
-  severityLabelField?: string;
-  /** Field holding a source credit — a string or `{ provider, license }` → muted footer. */
-  attributionField?: string;
-  rows?: PopupCardRow[];
-}
+export type { PopupCardRow, PopupCardSpec };
 
 /** Additional records attached to one visible popup card. */
 export interface PopupCardDetails {

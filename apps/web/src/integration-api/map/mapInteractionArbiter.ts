@@ -1,45 +1,12 @@
 import type {
-  MapGeoJSONFeature,
-  Map as MaplibreMap,
-  MapMouseEvent,
-  Point,
-  Popup,
-} from "maplibre-gl";
+  MapOverlayInteractionEvent,
+  MapOverlayInteractionRegistration,
+} from "@openmapx/web-sdk";
+import type { MapGeoJSONFeature, Map as MaplibreMap, MapMouseEvent, Popup } from "maplibre-gl";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
 
-export interface MapOverlayInteractionEvent {
-  event: MapMouseEvent;
-  features: MapGeoJSONFeature[];
-}
-
-export interface MapOverlayInteractionRegistration {
-  /** Stable owner id, used to unregister exactly one overlay. */
-  id: string;
-  /** MapLibre layers owned by this overlay, in its preferred hit-test order. */
-  layerIds: readonly string[];
-  /** Larger values win when several registered overlays have a rendered hit. */
-  priority: number;
-  /**
-   * Opens what was clicked. Without it the overlay only shows the pointer
-   * cursor over its layers, for features another handler opens (basemap-style
-   * POIs, for example), and its layers stay out of the interactive registry.
-   */
-  onClick?: (event: MapOverlayInteractionEvent) => void;
-  /**
-   * Called on every pointer move with the features under the pointer when this
-   * overlay owns the hover, and with `null` when it does not: the pointer is
-   * off its layers, a higher-priority overlay owns it, or the pointer left the
-   * map. The pointer event comes along while the pointer is over the map.
-   */
-  onHover?: (features: MapGeoJSONFeature[] | null, event?: MapMouseEvent) => void;
-  /**
-   * Whether this overlay has content under the point, for content MapLibre
-   * cannot query, such as a custom 3D layer. It replaces the rendered-feature
-   * lookup, and a hit reports no features.
-   */
-  hitTest?: (point: Point) => boolean;
-}
+export type { MapOverlayInteractionEvent, MapOverlayInteractionRegistration };
 
 interface RegistrationRecord extends MapOverlayInteractionRegistration {
   order: number;

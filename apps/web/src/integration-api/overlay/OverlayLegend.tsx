@@ -4,40 +4,12 @@ import Box from "@mui/material/Box";
 import LinearProgress from "@mui/material/LinearProgress";
 import Paper from "@mui/material/Paper";
 import Switch from "@mui/material/Switch";
-import type { SxProps, Theme } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
+import type { OverlayLegendProps } from "@openmapx/web-sdk";
 import { useTranslations } from "next-intl";
 import { createContext, type ReactNode, useContext } from "react";
 
-export interface OverlayLegendProps {
-  /** Resolved title string (already translated by the caller). */
-  title: string;
-  /** When false the legend renders nothing (short-circuit preserved from callers). */
-  panelOpen: boolean;
-  /** Bound to the header toggle. */
-  layerVisible: boolean;
-  /** Drives the absolutely-positioned loading bar. */
-  loading: boolean;
-  /** Header toggle handler. */
-  setLayerVisible: (visible: boolean) => void;
-  /** Translated aria-label for the header toggle, such as the overlay's own "Toggle …" string. */
-  toggleAriaLabel: string;
-  /** Per-overlay swatch / control content rendered below the header. */
-  children: ReactNode;
-  /**
-   * Extra sx merged onto the Paper shell to reproduce per-overlay variations
-   * (e.g. whiteSpace: "nowrap", maxWidth). The invariant shell sx is applied first.
-   */
-  paperSx?: SxProps<Theme>;
-  /** sx for the header Box (varies only by bottom margin across callers). */
-  headerSx?: SxProps<Theme>;
-  /**
-   * sx merged onto the title Typography. Only needed by legends whose title is
-   * dynamic and has to be constrained (the weather legend interpolates a place
-   * name and truncates it).
-   */
-  titleSx?: SxProps<Theme>;
-}
+export type { OverlayLegendProps };
 
 /**
  * Set by the map's legend host when it frames the legends itself (one card,

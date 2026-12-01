@@ -1,5 +1,6 @@
 "use client";
 
+import type { MapOverlayInteractionOptions } from "@openmapx/web-sdk";
 import type { MapGeoJSONFeature, MapMouseEvent, Point, Popup } from "maplibre-gl";
 import { useCallback, useEffect, useEffectEvent, useRef } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
@@ -10,30 +11,7 @@ import {
   replaceMapOverlayPopup,
 } from "./mapInteractionArbiter";
 
-export interface MapOverlayInteractionOptions {
-  /** Stable owner id; two mounted overlays must not share one. */
-  id: string;
-  /** The layers whose rendered features this overlay answers for. */
-  layerIds: readonly string[];
-  /** Larger values win when several overlays have a feature under the pointer. */
-  priority: number;
-  /** Opens what was clicked; without it the overlay only shows the pointer cursor. */
-  onClick?: (event: MapOverlayInteractionEvent) => void;
-  /**
-   * On every pointer move: the features under the pointer when this overlay
-   * owns the hover, otherwise `null`. The pointer event comes along while the
-   * pointer is over the map.
-   */
-  onHover?: (features: MapGeoJSONFeature[] | null, event?: MapMouseEvent) => void;
-  /**
-   * Whether the overlay has content under the point, for content MapLibre
-   * cannot query, such as a custom 3D layer. It replaces the rendered-feature
-   * lookup on `layerIds`.
-   */
-  hitTest?: (point: Point) => boolean;
-  /** Registers only while true, e.g. while the layers are drawn. Defaults to true. */
-  enabled?: boolean;
-}
+export type { MapOverlayInteractionOptions };
 
 /**
  * Answer clicks and hover on an overlay's layers through the map's one shared

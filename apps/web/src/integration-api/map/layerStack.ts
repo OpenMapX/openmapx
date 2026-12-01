@@ -1,5 +1,6 @@
 "use client";
 
+import type { MapLayerSlot, StackMap } from "@openmapx/web-sdk";
 import type * as maplibregl from "maplibre-gl";
 
 /**
@@ -41,9 +42,9 @@ export const MAP_LAYER_SLOTS = [
   "basemap-symbols",
   "route-markers",
   "nav-top",
-] as const;
+] as const satisfies readonly MapLayerSlot[];
 
-export type MapLayerSlot = (typeof MAP_LAYER_SLOTS)[number];
+export type { MapLayerSlot, StackMap };
 
 export interface LayerRegistration {
   id: string;
@@ -56,13 +57,6 @@ export interface LayerRegistration {
 export interface StackLayer {
   id: string;
   type: string;
-}
-
-/** The subset of the MapLibre map the ordering logic drives. */
-export interface StackMap {
-  getLayersOrder(): string[];
-  getLayer(id: string): { type: string } | undefined;
-  moveLayer(id: string, beforeId?: string): unknown;
 }
 
 /**

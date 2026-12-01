@@ -1,5 +1,6 @@
 "use client";
 
+import type { GeoJsonSourceDataRequest } from "@openmapx/web-sdk";
 import { useCallback, useEffect, useRef } from "react";
 import type { MapContextValue } from "@/integration-api/map/MapContext";
 import {
@@ -9,14 +10,7 @@ import {
   type GeoJsonSourceDataEntry,
 } from "./layerStyleUtils";
 
-export interface GeoJsonSourceDataRequest {
-  signal: AbortSignal;
-  /** True only while this request may publish data to the visible overlay. */
-  isCurrent: () => boolean;
-  /** True until a newer request starts or the hook unmounts, including after a hide abort. */
-  isLatest: () => boolean;
-  cancel: () => void;
-}
+export type { GeoJsonSourceDataRequest };
 
 function incompatibleSignature(result: GeoJsonSourceDataApplyResult): string | null {
   if (result.status !== "incompatible") return null;

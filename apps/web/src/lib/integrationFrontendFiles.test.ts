@@ -121,6 +121,9 @@ function boundaryViolation(
     }
     return null;
   }
+  if (specifier === "@openmapx/web-sdk" || specifier.startsWith("@openmapx/web-sdk/")) {
+    return { reason: "built-in integration UI uses @/integration-api, not the web SDK" };
+  }
   if (specifier.startsWith("@/")) {
     return { reason: "integration frontend imports a private web module" };
   }
@@ -321,6 +324,15 @@ describe("integration frontend modules", () => {
     expect(boundaryViolation(importer, "@/integration-api")?.reason).toContain("focused");
     expect(boundaryViolation(importer, "@/integration-api/map")?.reason).toContain("focused");
     expect(boundaryViolation(importer, "@/integration-api/map/context")).toBeNull();
+    for (const specifier of [
+      "@openmapx/web-sdk",
+      "@openmapx/web-sdk/shared",
+      "@openmapx/web-sdk/testing",
+    ]) {
+      expect(boundaryViolation(importer, specifier)?.reason).toBe(
+        "built-in integration UI uses @/integration-api, not the web SDK",
+      );
+    }
     const interpolation = "${";
     expect(
       moduleSpecifiers(

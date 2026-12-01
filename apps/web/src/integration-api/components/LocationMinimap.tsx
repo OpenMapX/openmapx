@@ -5,6 +5,7 @@ import { type SxProps, type Theme, useColorScheme } from "@mui/material/styles";
 import { useSettingsStore } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
+import type { LocationMinimapProps } from "@openmapx/web-sdk";
 import type { Map as MaplibreMap, StyleSpecification } from "maplibre-gl";
 import { useLocale } from "next-intl";
 import { useEffect, useRef, useState } from "react";
@@ -16,22 +17,6 @@ import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { loadMaptilerStyle, loadOpenMapXStyle } from "@/lib/map";
 import { loadMapLibreRuntime } from "@/lib/maplibreRuntime";
 import { captureNativeBasemapRequest } from "@/lib/nativeBasemapAcquisition";
-
-type LocationMinimapProps = {
-  lng: number;
-  lat: number;
-  zoom?: number;
-  sx?: SxProps<Theme>;
-  /** Transfers credit placement to the caller, using the installed style receipt. */
-  onCreditsChange?: (credits: readonly Attribution[]) => void;
-} & (
-  | {
-      onClick: () => void;
-      /** Accessible name of the minimap's click action. */
-      clickLabel: string;
-    }
-  | { onClick?: undefined; clickLabel?: undefined }
-);
 
 interface MinimapInstance {
   map: MaplibreMap;

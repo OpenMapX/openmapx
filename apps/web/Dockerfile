@@ -37,6 +37,7 @@ COPY packages/presets/package.json packages/presets/
 COPY packages/provider-kit/package.json packages/provider-kit/
 COPY packages/brands/package.json packages/brands/
 COPY packages/transitous-core/package.json packages/transitous-core/
+COPY packages/web-sdk/package.json packages/web-sdk/
 COPY apps/web/package.json apps/web/
 # Keep integration source changes out of the dependency-install cache key.
 COPY --parents integrations/*/package.json ./

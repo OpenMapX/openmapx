@@ -1,6 +1,7 @@
 "use client";
 
 import type { LngLat } from "@openmapx/core";
+import type { FitBoundsOptions, MapContextValue } from "@openmapx/web-sdk";
 import type * as maplibregl from "maplibre-gl";
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import {
@@ -13,37 +14,10 @@ import {
 import { getCameraPaddingTarget } from "@/lib/cameraPadding";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 
+export type { FitBoundsOptions, MapContextValue };
+
 const FLY_MS = 1500;
 const FIT_MS = 1000;
-
-export interface FitBoundsOptions {
-  duration?: number;
-  maxZoom?: number;
-  /** Frame at this bearing; omitted keeps whichever one the map is on. */
-  bearing?: number;
-  /** Land at this pitch; omitted keeps whichever one the map is on. */
-  pitch?: number;
-}
-
-export interface MapContextValue {
-  mapRef: React.RefObject<maplibregl.Map | null>;
-  mapReady: boolean;
-  /** Increments on each style.load — layer components should include this in effect deps to re-attach after style swap. */
-  styleVersion: number;
-  notifyMapReady: () => void;
-  notifyStyleReload: () => void;
-  flyTo: (center: LngLat, zoom?: number, motion?: { duration?: number }) => void;
-  /**
-   * Frames `bounds` in the visible viewport. `padding` is breathing room inside
-   * the visible area; panels, sheets, and navigation chrome are accounted for
-   * automatically. The map's rotation and tilt are left alone unless
-   * `options.bearing` and `options.pitch` ask for others.
-   */
-  fitBounds: (bounds: MapBounds, padding?: InnerPadding, options?: FitBoundsOptions) => void;
-  zoomIn: () => void;
-  zoomOut: () => void;
-  resetBearing: () => void;
-}
 
 const MapContext = createContext<MapContextValue | null>(null);
 

@@ -1,5 +1,4 @@
 import {
-  type AttributionLabels,
   buildAttributionPresentation,
   escapeHtml,
   projectAttributionPresentations,
@@ -7,7 +6,8 @@ import {
   sanitizeAttributionHtml,
 } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
-import type { AttributionLogo, AttributionSurface } from "@openmapx/mobility-core/licensing";
+import type { AttributionLogo } from "@openmapx/mobility-core/licensing";
+import type { PopupCreditsOptions } from "@openmapx/web-sdk";
 import {
   ATTRIBUTION_LOGO_ASSETS,
   creditHref,
@@ -15,18 +15,7 @@ import {
   dedupeCreditsForDisplay,
 } from "@/lib/attributionCredits";
 
-export interface PopupCreditsOptions {
-  /** The viewer's wording for what presentations add, e.g. "data modified". */
-  labels?: AttributionLabels;
-  /** The actual context of the credited data; a popup describes content by default. */
-  surface?: AttributionSurface;
-  /** Picks the dark variant of required logos. */
-  dark?: boolean;
-  /** Names the disclosure of complete credits ("Credits"), as on panels. */
-  detailsLabel?: string;
-  /** Names a bare source URL inside a complete credit ("Source"). */
-  sourceLinkLabel?: string;
-}
+export type { PopupCreditsOptions };
 
 const INFO_ICON =
   '<svg class="omx-credits__info" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill="currentColor" d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2m0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8"/></svg>';
