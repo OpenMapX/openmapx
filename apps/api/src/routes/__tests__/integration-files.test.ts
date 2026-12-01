@@ -189,6 +189,75 @@ describe("integration file delivery route", () => {
     }
   });
 
+  it("never serves the manifest or backend code through a link inside the integration", async () => {
+    await app.close();
+    write(dir, "integration.json", '{"id":"demo","secret":"MANIFEST"}');
+    write(dir, "dist/backend/index.mjs", "BACKEND SECRET");
+    symlinkSync("../integration.json", join(dir, "assets/x"), "file");
+    symlinkSync("../dist/backend", join(dir, "assets/backend"), "dir");
+    app = await makeApp();
+    const files = describeIntegrationFiles(dir, {});
+    expect(files?.digest).toBe(digest);
+    for (const path of ["assets/x", "assets/backend/index.mjs"]) {
+      const res = await app.inject({ url: `/api/integration-files/demo/${digest}/${path}` });
+      expect.soft(res.statusCode, path).toBe(404);
+      expect.soft(res.json(), path).toEqual({ error: "Not found" });
+      expect.soft(res.headers["cache-control"], path).toBeUndefined();
+    }
+  });
+
+  it("never serves through a prefix directory that is itself a link", async () => {
+    await app.close();
+    write(dir, "translations/en.json", '{"a":"b"}');
+    rmSync(join(dir, "messages"), { recursive: true });
+    symlinkSync("translations", join(dir, "messages"), "dir");
+    app = await makeApp();
+    const files = describeIntegrationFiles(dir, {});
+    expect(files?.messageLocales).toEqual([]);
+    const res = await app.inject({
+      url: `/api/integration-files/demo/${files?.digest}/messages/en.json`,
+    });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it("answers 404 for a recorded file swapped for a link after load", async () => {
+    write(dir, "copy.svg", SVG_SOURCE);
+    rmSync(join(dir, "assets/a.svg"));
+    symlinkSync("../copy.svg", join(dir, "assets/a.svg"), "file");
+    const res = await app.inject({ url: `/api/integration-files/demo/${digest}/assets/a.svg` });
+    expect(res.statusCode).toBe(404);
+    expect(res.headers["cache-control"]).toBeUndefined();
+  });
+
+  it("answers 304 for a weak tag and for a list that holds the tag", async () => {
+    const url = `/api/integration-files/demo/${digest}/dist/web/index.mjs`;
+    const etag = `"${createHash("sha256").update(ENTRY_SOURCE).digest("hex")}"`;
+    for (const header of [`W/${etag}`, `"other", ${etag}`, `"a",W/${etag}`]) {
+      const res = await app.inject({ url, headers: { "if-none-match": header } });
+      expect.soft(res.statusCode, header).toBe(304);
+    }
+    const miss = await app.inject({ url, headers: { "if-none-match": `"other", W/"x"` } });
+    expect(miss.statusCode).toBe(200);
+  });
+
+  it("answers 404, not 304, for a matching tag once the bytes changed", async () => {
+    const url = `/api/integration-files/demo/${digest}/dist/web/index.mjs`;
+    const etag = `"${createHash("sha256").update(ENTRY_SOURCE).digest("hex")}"`;
+    write(dir, "dist/web/index.mjs", "export default { changed: true };");
+    const res = await app.inject({ url, headers: { "if-none-match": `W/${etag}` } });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it("serves a record whose files object is a copy of the description", async () => {
+    await app.close();
+    const record = loaded("demo", dir);
+    const copied = { ...record, files: record.files && { ...record.files } };
+    app = Fastify({ logger: false });
+    await app.register(integrationFilesRoute, { getIntegrations: () => [copied] });
+    const res = await app.inject({ url: `/api/integration-files/demo/${digest}/assets/a.svg` });
+    expect(res.statusCode).toBe(200);
+  });
+
   it("serves message files as JSON", async () => {
     const res = await app.inject({ url: `/api/integration-files/demo/${digest}/messages/en.json` });
     expect(res.statusCode).toBe(200);

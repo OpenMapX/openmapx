@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { type Dirent, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { join, posix, sep } from "node:path";
+import { type Dirent, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { join, posix } from "node:path";
 import type { IntegrationFiles } from "@openmapx/core/api-contracts";
 import { WEB_ENTRY_PATH } from "@openmapx/extension-contracts/archive";
 import { integrationFileDigests } from "./integration-files";
@@ -51,98 +51,81 @@ function sha256Of(bytes: Buffer): string {
 }
 
 /**
- * The canonical form of `path` when it stays inside `canonicalRoot` once
- * every symbolic link is resolved, as the layer preview check does; null
- * when it escapes or cannot be resolved.
- */
-function canonicalInside(canonicalRoot: string, path: string): string | null {
-  try {
-    const canonical = realpathSync(path);
-    return canonical.startsWith(`${canonicalRoot}${sep}`) ? canonical : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Regular files below the servable prefixes, hashed. A symbolic link is
- * followed only when its target stays inside the integration directory, so a
- * link cannot pull a file from outside into the set.
+ * Regular files below the servable prefixes, hashed. A symbolic link is never
+ * followed, wherever its target lies: a link inside the directory could
+ * otherwise publish the manifest or backend code under a servable path.
  */
 function hashServableFiles(directory: string): Map<string, string> {
   const digests = new Map<string, string>();
-  let canonicalRoot: string;
-  try {
-    canonicalRoot = realpathSync(directory);
-  } catch {
-    return digests;
-  }
-  const visited = new Set<string>();
   const visit = (relativeDirectory: string) => {
-    const canonical = canonicalInside(canonicalRoot, join(directory, relativeDirectory));
-    // A link back to a directory already walked would loop.
-    if (!canonical || visited.has(canonical)) return;
-    visited.add(canonical);
     let entries: Dirent[];
     try {
-      entries = readdirSync(canonical, { withFileTypes: true });
+      entries = readdirSync(join(directory, relativeDirectory), { withFileTypes: true });
     } catch {
       return;
     }
     for (const entry of entries) {
       const path = `${relativeDirectory}/${entry.name}`;
-      let target = join(canonical, entry.name);
-      let isDirectory = entry.isDirectory();
-      let isFile = entry.isFile();
-      if (entry.isSymbolicLink()) {
-        const resolved = canonicalInside(canonicalRoot, target);
-        if (!resolved) continue;
-        target = resolved;
+      if (entry.isDirectory()) visit(path);
+      else if (entry.isFile() && isServablePath(path)) {
         try {
-          const stats = statSync(resolved);
-          isDirectory = stats.isDirectory();
-          isFile = stats.isFile();
-        } catch {
-          continue;
-        }
-      }
-      if (isDirectory) visit(path);
-      else if (isFile && isServablePath(path)) {
-        try {
-          digests.set(path, sha256Of(readFileSync(target)));
+          digests.set(path, sha256Of(readFileSync(join(directory, path))));
         } catch {
           // An unreadable file is not served either.
         }
       }
     }
   };
-  for (const prefix of SERVABLE_PREFIXES) visit(prefix.slice(0, -1));
+  for (const prefix of SERVABLE_PREFIXES) {
+    const name = prefix.slice(0, -1);
+    try {
+      if (lstatSync(join(directory, name)).isDirectory()) visit(name);
+    } catch {
+      // A prefix the integration does not ship.
+    }
+  }
   return digests;
 }
 
-/** The path -> SHA-256 map each description was built from. */
-const describedDigests = new WeakMap<IntegrationFiles, ReadonlyMap<string, string>>();
+/**
+ * The path -> SHA-256 map each description was built from, keyed by the
+ * directory and the digest rather than by the description object, so a copy
+ * of a loaded record's `files` still finds its recorded set.
+ */
+const describedDigests = new Map<string, ReadonlyMap<string, string>>();
+
+const describedKey = (directory: string, digest: string) => `${directory}\0${digest}`;
 
 /**
- * The SHA-256 recorded for `path` when `files` was described, or undefined
- * when the path is not part of that set. Only these paths are served under
- * the description's digest, and only while their bytes still match.
+ * The SHA-256 recorded for `path` when `directory` was described under
+ * `digest`, or undefined when the path is not part of that set. Only these
+ * paths are served under the digest, and only while their bytes still match.
  */
-export function describedFileSha256(files: IntegrationFiles, path: string): string | undefined {
-  return describedDigests.get(files)?.get(path);
+export function describedFileSha256(
+  directory: string,
+  digest: string,
+  path: string,
+): string | undefined {
+  return describedDigests.get(describedKey(directory, digest))?.get(path);
 }
 
 /**
- * True when `path`, its symbolic links resolved, still names a file inside
- * the integration directory. A link retargeted outside after load is refused
- * even when the bytes there match.
+ * True when no component of `path` below `directory` is a symbolic link and
+ * the path names a regular file. Checked on every request, so a file swapped
+ * for a link after load is refused whatever the link points at.
  */
-export function servedFileIsInside(directory: string, path: string): boolean {
+export function servedPathHasNoLink(directory: string, path: string): boolean {
+  const segments = path.split("/");
   try {
-    return canonicalInside(realpathSync(directory), join(directory, path)) !== null;
+    for (let index = 1; index <= segments.length; index++) {
+      const stats = lstatSync(join(directory, ...segments.slice(0, index)));
+      if (stats.isSymbolicLink()) return false;
+      if (index === segments.length) return stats.isFile();
+    }
   } catch {
     return false;
   }
+  return false;
 }
 
 /**
@@ -175,6 +158,6 @@ export function describeIntegrationFiles(
     ...(entry === WEB_ENTRY_PATH && paths.has(entry) ? { webEntry: entry } : {}),
     messageLocales,
   };
-  describedDigests.set(files, new Map(digests));
+  describedDigests.set(describedKey(directory, files.digest), new Map(digests));
   return files;
 }

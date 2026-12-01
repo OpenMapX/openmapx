@@ -9,7 +9,7 @@ import {
   describedFileSha256,
   describeIntegrationFiles,
   isServablePath,
-  servedFileIsInside,
+  servedPathHasNoLink,
 } from "../integration-web-files";
 
 let dir: string;
@@ -107,32 +107,61 @@ describe("describeIntegrationFiles", () => {
     write("index.ts", "secret");
     const files = describeIntegrationFiles(dir, {});
     if (!files) throw new Error("expected a description");
-    expect(describedFileSha256(files, "assets/a.svg")).toBe(sha256("<svg/>"));
-    expect(describedFileSha256(files, "index.ts")).toBeUndefined();
-    expect(describedFileSha256(files, "assets/b.svg")).toBeUndefined();
+    expect(describedFileSha256(dir, files.digest, "assets/a.svg")).toBe(sha256("<svg/>"));
+    expect(describedFileSha256(dir, files.digest, "index.ts")).toBeUndefined();
+    expect(describedFileSha256(dir, files.digest, "assets/b.svg")).toBeUndefined();
   });
 
-  it("follows a link only while its target stays inside the directory", () => {
+  it("finds the recorded set for a copy of the description", () => {
+    write("assets/a.svg", "<svg/>");
+    const files = describeIntegrationFiles(dir, {});
+    if (!files) throw new Error("expected a description");
+    const copy = structuredClone(files);
+    expect(describedFileSha256(dir, copy.digest, "assets/a.svg")).toBe(sha256("<svg/>"));
+    expect(describedFileSha256(dir, "0".repeat(64), "assets/a.svg")).toBeUndefined();
+  });
+
+  it("never follows a symbolic link, wherever its target lies", () => {
     const outside = mkdtempSync(join(tmpdir(), "openmapx-web-files-outside-"));
     try {
       writeFileSync(join(outside, "index.mjs"), "export default {}");
+      write("integration.json", '{"id":"demo"}');
+      write("dist/backend/index.mjs", "backend");
       write("build/index.mjs", "export default { inside: true }");
       write("assets/a.svg", "<svg/>");
-      mkdirSync(join(dir, "dist"));
-      symlinkSync(outside, join(dir, "dist/web"), "dir");
+      write("other/en.json", "{}");
+      mkdirSync(join(dir, "dist/web"), { recursive: true });
+      symlinkSync(outside, join(dir, "dist/web/outside"), "dir");
       symlinkSync(join(dir, "build"), join(dir, "assets/build"), "dir");
       symlinkSync(join(dir, "assets"), join(dir, "assets/loop"), "dir");
+      symlinkSync("../integration.json", join(dir, "assets/x"), "file");
+      symlinkSync("../dist/backend", join(dir, "assets/backend"), "dir");
+      symlinkSync("other", join(dir, "messages"), "dir");
       const files = describeIntegrationFiles(dir, {});
       if (!files) throw new Error("expected a description");
-      expect(describedFileSha256(files, "dist/web/index.mjs")).toBeUndefined();
-      expect(describedFileSha256(files, "assets/build/index.mjs")).toBe(
-        sha256("export default { inside: true }"),
-      );
-      expect(servedFileIsInside(dir, "assets/build/index.mjs")).toBe(true);
-      expect(servedFileIsInside(dir, "dist/web/index.mjs")).toBe(false);
+      expect(files.messageLocales).toEqual([]);
+      for (const path of [
+        "dist/web/outside/index.mjs",
+        "assets/build/index.mjs",
+        "assets/loop/a.svg",
+        "assets/x",
+        "assets/backend/index.mjs",
+        "messages/en.json",
+      ]) {
+        expect.soft(describedFileSha256(dir, files.digest, path), path).toBeUndefined();
+        expect.soft(servedPathHasNoLink(dir, path), path).toBe(false);
+      }
+      expect(describedFileSha256(dir, files.digest, "assets/a.svg")).toBe(sha256("<svg/>"));
+      expect(servedPathHasNoLink(dir, "assets/a.svg")).toBe(true);
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }
+  });
+
+  it("refuses a directory or a missing path as a served file", () => {
+    write("assets/img/a.png", "png");
+    expect(servedPathHasNoLink(dir, "assets/img")).toBe(false);
+    expect(servedPathHasNoLink(dir, "assets/img/b.png")).toBe(false);
   });
 });
 
