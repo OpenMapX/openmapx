@@ -32,7 +32,16 @@ function BuiltInMapLayer({ id }: { id: string }) {
   );
 }
 
-function InstalledMapLayer({ url }: { url: string }) {
+function InstalledMapLayer({
+  id,
+  digest,
+  webEntry,
+}: {
+  id: string;
+  digest: string;
+  webEntry: string;
+}) {
+  const url = `${useEnv().apiUrl.replace(/\/$/, "")}/api/integration-files/${id}/${digest}/${webEntry}`;
   const [Layer, setLayer] = useState<ComponentType | null>(null);
 
   useEffect(() => {
@@ -54,7 +63,6 @@ function InstalledMapLayer({ url }: { url: string }) {
 
 export function MapLayerHost() {
   const registry = useIntegrationRegistry();
-  const apiBase = useEnv().apiUrl.replace(/\/$/, "");
 
   const codeLayers = dedupeSharedMapLayers(
     registry.getWithMapLayer().filter((integration) => integration.isBuiltIn !== false),
@@ -62,9 +70,7 @@ export function MapLayerHost() {
   const installedLayers = registry
     .getEnabled()
     .flatMap(({ id, files }) =>
-      files?.webEntry
-        ? [{ id, url: `${apiBase}/api/integration-files/${id}/${files.digest}/${files.webEntry}` }]
-        : [],
+      files?.webEntry ? [{ id, digest: files.digest, webEntry: files.webEntry }] : [],
     );
 
   if (codeLayers.length === 0 && installedLayers.length === 0) return null;
@@ -74,8 +80,8 @@ export function MapLayerHost() {
       {codeLayers.map((integration) => (
         <BuiltInMapLayer key={integration.id} id={integration.id} />
       ))}
-      {installedLayers.map(({ id, url }) => (
-        <InstalledMapLayer key={id} url={url} />
+      {installedLayers.map(({ id, digest, webEntry }) => (
+        <InstalledMapLayer key={id} id={id} digest={digest} webEntry={webEntry} />
       ))}
     </>
   );
