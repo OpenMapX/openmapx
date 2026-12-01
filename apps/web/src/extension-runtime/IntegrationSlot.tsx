@@ -67,6 +67,19 @@ function lazySlot(
   return component;
 }
 
+/**
+ * The slot is already a `lazy` component, and React refuses a lazy component
+ * that resolves to another one, so an author's own `lazy` is rendered from a
+ * plain function instead.
+ */
+function asLazyResult(component: AnyComponent): AnyComponent {
+  if ((component as { $$typeof?: unknown }).$$typeof !== Symbol.for("react.lazy")) {
+    return component;
+  }
+  const Inner = component;
+  return (props) => <Inner {...props} />;
+}
+
 function builtInComponent(
   id: string,
   slot: SlotName,
@@ -118,7 +131,7 @@ export function IntegrationSlot({
           loadInstalledModule(`${filesBase}/${webEntry}`).then((module) => {
             const component = slotComponent(module, slot);
             if (!component) throw new Error(`${id}: no ${slot} component`);
-            return { default: component };
+            return { default: asLazyResult(component) };
           })
       : () =>
           loadBuiltIn().then((module) => ({

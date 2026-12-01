@@ -1,3 +1,4 @@
+import { forwardRef, lazy, memo } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { importInstalledModule } from "./importInstalledModule";
 import {
@@ -18,6 +19,8 @@ const URL_A = "/api/integration-files/a/aaaa/dist/web/index.mjs";
 const URL_B = "/api/integration-files/b/bbbb/dist/web/index.mjs";
 const URL_C = "/api/integration-files/c/cccc/dist/web/index.mjs";
 const URL_D = "/api/integration-files/d/dddd/dist/web/index.mjs";
+const URL_E = "/api/integration-files/e/eeee/dist/web/index.mjs";
+const URL_E2 = "/api/integration-files/e/ee22/dist/web/index.mjs";
 
 beforeEach(() => {
   importMock.mockReset();
@@ -40,6 +43,14 @@ describe("loadInstalledModule", () => {
     expect(importMock).toHaveBeenCalledTimes(1);
   });
 
+  it("imports a new URL again after a rejected one", async () => {
+    importMock.mockRejectedValueOnce(new TypeError("offline"));
+    await expect(loadInstalledModule(URL_E)).rejects.toThrow("offline");
+    importMock.mockResolvedValueOnce({ default: { mapLayer: () => null } });
+    await expect(loadInstalledModule(URL_E2)).resolves.toHaveProperty("mapLayer");
+    expect(importMock).toHaveBeenCalledTimes(2);
+  });
+
   it("rejects a default export that is not a slot map", async () => {
     importMock.mockResolvedValue({ default: () => null });
     await expect(loadInstalledModule(URL_C)).rejects.toThrow(/not a slot map/);
@@ -60,6 +71,23 @@ describe("slotComponent", () => {
     const Layer = () => null;
     expect(slotComponent({ mapLayer: Layer }, "mapLayer")).toBe(Layer);
   });
+
+  it("accepts components wrapped in memo, forwardRef and lazy", () => {
+    const Layer = () => null;
+    const memoized = memo(Layer);
+    const forwarded = forwardRef<HTMLDivElement>(() => null);
+    const lazyLoaded = lazy(async () => ({ default: Layer }));
+    expect(slotComponent({ mapLayer: memoized }, "mapLayer")).toBe(memoized);
+    expect(slotComponent({ mapControl: forwarded }, "mapControl")).toBe(forwarded);
+    expect(slotComponent({ legend: lazyLoaded }, "legend")).toBe(lazyLoaded);
+  });
+
+  it("refuses a plain object", () => {
+    expect(slotComponent({ mapLayer: {} } as never, "mapLayer")).toBeNull();
+    expect(
+      slotComponent({ mapLayer: { $$typeof: Symbol.for("react.element") } } as never, "mapLayer"),
+    ).toBeNull();
+  });
 });
 
 describe("integrationFilesBase", () => {
@@ -68,6 +96,9 @@ describe("integrationFilesBase", () => {
       `/api/integration-files/a/${"f".repeat(64)}`,
     );
     expect(integrationFilesBase("https://api.example/", "a", "f".repeat(64))).toBe(
+      `https://api.example/api/integration-files/a/${"f".repeat(64)}`,
+    );
+    expect(integrationFilesBase("https://api.example//", "a", "f".repeat(64))).toBe(
       `https://api.example/api/integration-files/a/${"f".repeat(64)}`,
     );
   });

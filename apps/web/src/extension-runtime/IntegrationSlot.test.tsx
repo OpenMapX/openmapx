@@ -1,6 +1,6 @@
 import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import { render, screen, waitFor } from "@testing-library/react";
-import type { ComponentType, ReactElement } from "react";
+import { type ComponentType, forwardRef, lazy, memo, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
 import type * as SlotModule from "./IntegrationSlot";
@@ -94,6 +94,26 @@ describe("IntegrationSlot", () => {
     expect(importMock).toHaveBeenCalledWith(
       `https://api.example.test/api/integration-files/acme/${D1}/dist/web/index.mjs`,
     );
+  });
+
+  it("renders installed components wrapped in memo, forwardRef and lazy", async () => {
+    importMock.mockResolvedValue({
+      default: {
+        mapLayer: memo(() => <span>memo layer</span>),
+        mapControl: forwardRef<HTMLSpanElement>((_props, ref) => <span ref={ref}>forwarded</span>),
+        legend: lazy(async () => ({ default: () => <span>lazy legend</span> })),
+      },
+    });
+    render(
+      <>
+        {slot(installed, "mapLayer")}
+        {slot(installed, "mapControl")}
+        {slot(installed, "legend")}
+      </>,
+    );
+    expect(await screen.findByText("memo layer")).toBeInTheDocument();
+    expect(await screen.findByText("forwarded")).toBeInTheDocument();
+    expect(await screen.findByText("lazy legend")).toBeInTheDocument();
   });
 
   it("renders a built-in through the host loader", async () => {

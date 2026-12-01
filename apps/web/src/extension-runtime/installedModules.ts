@@ -5,7 +5,7 @@ import type { SlotName } from "./slotContext";
 
 /** `<apiBase>/api/integration-files/<id>/<digest>`; an empty base stays same-origin. */
 export function integrationFilesBase(apiBase: string, id: string, digest: string): string {
-  return `${apiBase.replace(/\/$/, "")}/api/integration-files/${id}/${digest}`;
+  return `${apiBase.replace(/\/+$/, "")}/api/integration-files/${id}/${digest}`;
 }
 
 /**
@@ -34,9 +34,23 @@ export function loadInstalledModule(entryUrl: string): Promise<WebIntegrationMod
 // biome-ignore lint/suspicious/noExplicitAny: a slot's props differ by slot; the caller knows which it renders.
 type SlotComponent = ComponentType<any>;
 
+/** `memo`, `forwardRef` and `lazy` return objects that React renders like components. */
+const WRAPPED_COMPONENT_TYPES: ReadonlySet<symbol> = new Set([
+  Symbol.for("react.memo"),
+  Symbol.for("react.forward_ref"),
+  Symbol.for("react.lazy"),
+]);
+
 export function slotComponent(module: WebIntegrationModule, slot: SlotName): SlotComponent | null {
   const component: unknown = module[slot];
-  return typeof component === "function" ? (component as SlotComponent) : null;
+  if (typeof component === "function") return component as SlotComponent;
+  if (typeof component === "object" && component !== null) {
+    const type = (component as { $$typeof?: unknown }).$$typeof;
+    if (typeof type === "symbol" && WRAPPED_COMPONENT_TYPES.has(type)) {
+      return component as SlotComponent;
+    }
+  }
+  return null;
 }
 
 export function slotKey(id: string, digest: string | undefined, slot: SlotName): string {
