@@ -104,6 +104,18 @@ function pathParameters(path: string): Record<string, unknown>[] {
   }));
 }
 
+/**
+ * A core route that declares its wildcard in `params` gets a path parameter
+ * named `*` from @fastify/swagger, while its path says `{wildcard}`; OpenAPI
+ * validators (the SDK generator's among them) require the two to agree.
+ */
+function wildcardParameter(parameter: unknown): unknown {
+  const { name, in: location } = (parameter ?? {}) as { name?: unknown; in?: unknown };
+  return name === "*" && location === "path"
+    ? { ...(parameter as Record<string, unknown>), name: "wildcard" }
+    : parameter;
+}
+
 function sortObject<T>(input: Record<string, T>, order?: readonly string[]): Record<string, T> {
   const entries = Object.entries(input);
   entries.sort(([a], [b]) => {
@@ -150,6 +162,9 @@ export function buildDocument(input: BuildDocumentInput): OpenApiDocument {
       const base = (operation ?? {}) as Record<string, unknown>;
       operations[method] = sortObject({
         ...base,
+        ...(Array.isArray(base.parameters)
+          ? { parameters: base.parameters.map(wildcardParameter) }
+          : {}),
         operationId:
           typeof base.operationId === "string" ? base.operationId : toOperationId(method, path),
         tags: Array.isArray(base.tags) ? base.tags : [tagForPath(rawPath)],

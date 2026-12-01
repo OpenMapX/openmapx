@@ -1,4 +1,8 @@
-import type { IntegrationMetadata, LocaleStrings } from "@openmapx/core/api-contracts";
+import type {
+  IntegrationFiles,
+  IntegrationMetadata,
+  LocaleStrings,
+} from "@openmapx/core/api-contracts";
 
 import type { CustomHealthCheckFn, Disclosure } from "./context";
 import type { IntegrationHealthCheck, IntegrationManifest } from "./manifest";
@@ -32,6 +36,11 @@ export interface LoadedIntegration {
   enabled: boolean;
   providers: Map<string, unknown[]>;
   strings: IntegrationStrings;
+  /**
+   * The files the browser may fetch and their digest; absent when the
+   * integration ships none.
+   */
+  files?: IntegrationFiles;
   customHealthCheck?: CustomHealthCheckFn;
   /**
    * How this generation's load of the integration ended. Surfaced to the
@@ -67,6 +76,7 @@ export function toIntegrationMeta(integration: LoadedIntegration): LoadedIntegra
           ? integration.manifest.healthCheck.map(publicHealthCheck)
           : publicHealthCheck(integration.manifest.healthCheck),
     strings: Object.keys(integration.strings).length > 0 ? integration.strings : undefined,
+    files: integration.files,
   };
 }
 

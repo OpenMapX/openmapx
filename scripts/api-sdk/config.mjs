@@ -58,7 +58,11 @@ export function createCodegenConfig({ inputDocument, outputDirectory }) {
   return {
     runtimeMetadata: {
       input: {
-        target: selectTaggedDocument(inputDocument, "runtime-metadata"),
+        target: selectTaggedDocument(
+          inputDocument,
+          "runtime-metadata",
+          RUNTIME_METADATA_NATIVE_OPERATIONS,
+        ),
         filters: { tags: ["runtime-metadata"] },
       },
       output: {
@@ -311,12 +315,22 @@ export function adminOperationBindings(inputDocument) {
   });
 }
 
+/**
+ * Runtime metadata operations the browser requests natively, as module
+ * imports and asset URLs. They answer file bytes rather than a JSON contract,
+ * so the validating SDK has nothing to bind for them.
+ */
+export const RUNTIME_METADATA_NATIVE_OPERATIONS = new Set(["getIntegrationFile"]);
+
 /** Select the adopted family without pulling unrelated schema models into its output. */
-export function selectTaggedDocument(document, tag) {
+export function selectTaggedDocument(document, tag, excludedOperations = new Set()) {
   const paths = {};
   for (const [path, item] of Object.entries(document.paths ?? {})) {
     const operations = Object.fromEntries(
-      Object.entries(item).filter(([, operation]) => operation?.tags?.includes(tag)),
+      Object.entries(item).filter(
+        ([, operation]) =>
+          operation?.tags?.includes(tag) && !excludedOperations.has(operation.operationId),
+      ),
     );
     if (Object.keys(operations).length)
       paths[path] = { ...(item.parameters ? { parameters: item.parameters } : {}), ...operations };

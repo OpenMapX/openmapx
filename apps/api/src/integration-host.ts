@@ -79,6 +79,7 @@ import {
   SETUP_WARNING_MS,
   SHUTDOWN_HANDLER_DEADLINE_MS,
 } from "./integration-scope";
+import { describeIntegrationFiles } from "./integration-web-files";
 import {
   forgetSubjectDataHandler,
   registerSubjectDataHandlerFor,
@@ -1747,6 +1748,7 @@ export async function initIntegrations(
       enabled: config.enabled !== false,
       providers,
       strings: loadStrings(directory),
+      files: describeIntegrationFiles(directory, manifest),
       customHealthCheck: undefined,
       loadState: "loaded",
       shutdownHandlers,
@@ -2207,6 +2209,7 @@ async function doReloadIntegrations(
         enabled: config.enabled !== false,
         providers,
         strings: loadStrings(directory),
+        files: describeIntegrationFiles(directory, manifest),
         customHealthCheck: undefined,
         loadState: "loaded",
         shutdownHandlers,

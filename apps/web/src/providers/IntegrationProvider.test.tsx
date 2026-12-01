@@ -6,7 +6,7 @@ import { useFrameworkStrings } from "@/lib/frameworkStringsContext";
 import { useIntegrationDisclosures } from "@/lib/integrationDisclosuresContext";
 import { invalidateIntegrationRuntime } from "@/lib/integrationRuntimeQuery";
 import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
-import { IntegrationProvider } from "./IntegrationProvider";
+import { IntegrationProvider, useIntegrationSafeMode } from "./IntegrationProvider";
 
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: "https://api.example.test" }),
@@ -28,9 +28,11 @@ function MetadataProbe() {
   const registry = useIntegrationRegistry();
   const disclosures = useIntegrationDisclosures();
   const strings = useFrameworkStrings();
+  const safeMode = useIntegrationSafeMode();
   return (
     <>
       <span>{registry.get(COMMUNITY_INTEGRATION.id) ? "metadata-loaded" : "metadata-pending"}</span>
+      <span data-testid="safe-mode">{String(safeMode)}</span>
       <span data-testid="disclosures">
         {disclosures === undefined ? "pending" : JSON.stringify(disclosures)}
       </span>
@@ -83,6 +85,14 @@ describe("IntegrationProvider community bundle boundary", () => {
     const { findByText } = renderProvider();
     await findByText("metadata-loaded");
     await waitFor(() => expect(bundleScripts()).toEqual([]));
+  });
+
+  it("provides the safe mode the payload reports", async () => {
+    runtimeMetadata.safeMode = true;
+    const { findByText, getByTestId } = renderProvider();
+    expect(getByTestId("safe-mode").textContent).toBe("false");
+    await findByText("metadata-loaded");
+    expect(getByTestId("safe-mode").textContent).toBe("true");
   });
 
   it("replaces runtime metadata when an admin invalidates the shared query", async () => {

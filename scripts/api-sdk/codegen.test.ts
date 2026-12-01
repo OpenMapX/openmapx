@@ -5,7 +5,12 @@ import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nth } from "../fixtures/nth.ts";
 import { generateArtifacts, writeOrCheckArtifacts } from "./codegen.mjs";
-import { adminOperationBindings, createCodegenConfig, selectTaggedDocument } from "./config.mjs";
+import {
+  adminOperationBindings,
+  createCodegenConfig,
+  RUNTIME_METADATA_NATIVE_OPERATIONS,
+  selectTaggedDocument,
+} from "./config.mjs";
 import { validatedResponseTypes } from "./validated-response-types.mjs";
 
 const requireFromCore = createRequire(new URL("../../packages/core/package.json", import.meta.url));
@@ -462,6 +467,25 @@ describe("SDK artifact gate", () => {
       Object.keys(selectTaggedDocument(document, "data-manager-admin").components.schemas),
     ).toEqual(["Admin"]);
     expect(document.components.schemas).toHaveProperty("Admin");
+  });
+  it("leaves the natively requested file operation out of the runtime metadata family", () => {
+    const document = {
+      paths: {
+        "/api/integrations": {
+          get: { operationId: "getApiIntegrations", tags: ["runtime-metadata"], responses: {} },
+        },
+        "/api/integration-files/{id}/{digest}/{wildcard}": {
+          get: { operationId: "getIntegrationFile", tags: ["runtime-metadata"], responses: {} },
+        },
+      },
+    };
+    expect(
+      Object.keys(
+        selectTaggedDocument(document, "runtime-metadata", RUNTIME_METADATA_NATIVE_OPERATIONS)
+          .paths,
+      ),
+    ).toEqual(["/api/integrations"]);
+    expect(Object.keys(selectTaggedDocument(document, "runtime-metadata").paths)).toHaveLength(2);
   });
   it("rejects unsupported response shapes instead of inventing validator bindings", () => {
     expect(() =>

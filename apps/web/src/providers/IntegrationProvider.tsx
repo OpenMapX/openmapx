@@ -13,6 +13,9 @@ import {
   INTEGRATION_METADATA_REFRESH_MS,
   integrationRuntimeQueryKey,
 } from "@/lib/integrationRuntimeQuery";
+import { IntegrationSafeModeProvider } from "@/lib/integrationSafeModeContext";
+
+export { useIntegrationSafeMode } from "@/lib/integrationSafeModeContext";
 
 export function IntegrationProvider({
   children,
@@ -62,11 +65,13 @@ export function IntegrationProvider({
 
   return (
     <IntegrationRegistryContext.Provider value={registry}>
-      <IntegrationDisclosuresProvider value={disclosures}>
-        <FrameworkStringsProvider value={frameworkStrings ?? {}}>
-          {children}
-        </FrameworkStringsProvider>
-      </IntegrationDisclosuresProvider>
+      <IntegrationSafeModeProvider value={data?.safeMode ?? false}>
+        <IntegrationDisclosuresProvider value={disclosures}>
+          <FrameworkStringsProvider value={frameworkStrings ?? {}}>
+            {children}
+          </FrameworkStringsProvider>
+        </IntegrationDisclosuresProvider>
+      </IntegrationSafeModeProvider>
     </IntegrationRegistryContext.Provider>
   );
 }

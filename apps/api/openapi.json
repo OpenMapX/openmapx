@@ -175438,7 +175438,7 @@
               "type": "string"
             },
             "in": "path",
-            "name": "*",
+            "name": "wildcard",
             "required": true
           }
         ],
@@ -175460,7 +175460,7 @@
               "type": "string"
             },
             "in": "path",
-            "name": "*",
+            "name": "wildcard",
             "required": true
           }
         ],
@@ -195204,6 +195204,47 @@
         "x-openmapx-auth": "public"
       }
     },
+    "/api/integration-files/{id}/{digest}/{wildcard}": {
+      "get": {
+        "operationId": "getIntegrationFile",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "in": "path",
+            "name": "digest",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "wildcard",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "runtime-metadata"
+        ],
+        "x-openmapx-auth": "public"
+      }
+    },
     "/api/integrations": {
       "get": {
         "operationId": "getApiIntegrations",
@@ -199047,7 +199088,7 @@
               "type": "string"
             },
             "in": "path",
-            "name": "*",
+            "name": "wildcard",
             "required": true
           }
         ],
