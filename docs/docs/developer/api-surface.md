@@ -337,6 +337,9 @@ After changing these contracts, run `pnpm openapi:generate`, then
 and runs in the policy gate. Generation uses the committed OpenAPI document,
 selects the `runtime-metadata` family before validation, and performs no provider
 or database acquisition. Unrelated inventory entries are not SDK input.
+`getIntegrationFile` carries the `runtime-metadata` tag but is left out of the
+generated SDK (`RUNTIME_METADATA_NATIVE_OPERATIONS`) because it answers file
+bytes that the browser loads natively.
 
 Import operations from `@openmapx/core/api-sdk`. Pass an isolated `ApiClient`
 through the operation's options for server/native or independently configured

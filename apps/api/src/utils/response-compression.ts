@@ -42,11 +42,11 @@ function compressible(type: string, compressFiles: boolean): boolean {
  * to mime-db's `compressible` flag, which marks application/octet-stream,
  * text/* and XML compressible, and it treats a missing Content-Type as JSON.
  * The shared onSend hook below therefore opts every other response out through
- * (a route with `compressFiles` keeps `COMPRESSIBLE_FILE_TYPE` replies in)
- * the plugin's documented `x-no-compression` request header. Fastify runs the
- * plugin's route-level onSend after all shared onSend hooks, so this runs
- * first. HEAD responses are never compressed. Hijacked replies (SSE, image
- * proxy, log streams) bypass onSend entirely.
+ * the plugin's documented `x-no-compression` request header. A route declared
+ * with `compressFiles` also keeps `COMPRESSIBLE_FILE_TYPE` replies
+ * compressible. Fastify runs the plugin's route-level onSend after all shared
+ * onSend hooks, so this runs first. HEAD responses are never compressed.
+ * Hijacked replies (SSE, image proxy, log streams) bypass onSend entirely.
  *
  * The hook uses callback style with a synchronous `done`, like the other
  * global hooks in app.ts.

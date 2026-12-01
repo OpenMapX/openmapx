@@ -175439,7 +175439,8 @@
             },
             "in": "path",
             "name": "wildcard",
-            "required": true
+            "required": true,
+            "description": "Matches the remainder of the path, including slashes."
           }
         ],
         "responses": {
@@ -175461,7 +175462,8 @@
             },
             "in": "path",
             "name": "wildcard",
-            "required": true
+            "required": true,
+            "description": "Matches the remainder of the path, including slashes."
           }
         ],
         "responses": {
@@ -195231,7 +195233,8 @@
             },
             "in": "path",
             "name": "wildcard",
-            "required": true
+            "required": true,
+            "description": "Matches the remainder of the path, including slashes."
           }
         ],
         "responses": {
@@ -199089,7 +199092,8 @@
             },
             "in": "path",
             "name": "wildcard",
-            "required": true
+            "required": true,
+            "description": "Matches the remainder of the path, including slashes."
           }
         ],
         "responses": {

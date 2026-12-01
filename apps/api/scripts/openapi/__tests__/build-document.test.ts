@@ -174,7 +174,13 @@ describe("buildDocument", () => {
     const operation = document.paths["/api/files/{id}/{wildcard}"]?.get as Record<string, unknown>;
     expect(operation.parameters).toEqual([
       { schema: { type: "string" }, in: "path", name: "id", required: true },
-      { schema: { type: "string" }, in: "path", name: "wildcard", required: true },
+      {
+        schema: { type: "string" },
+        in: "path",
+        name: "wildcard",
+        required: true,
+        description: "Matches the remainder of the path, including slashes.",
+      },
     ]);
   });
 

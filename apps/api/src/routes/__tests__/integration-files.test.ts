@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
@@ -152,6 +152,41 @@ describe("integration file delivery route", () => {
     expect(html.statusCode).toBe(200);
     expect(html.headers["content-type"]).toBe("application/octet-stream");
     expect(html.headers["content-disposition"]).toBe("attachment");
+  });
+
+  it("answers 404 for a file under a prefix that was added after load", async () => {
+    write(dir, "assets/late.png", "late");
+    const res = await app.inject({ url: `/api/integration-files/demo/${digest}/assets/late.png` });
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: "Not found" });
+  });
+
+  it("answers 404 for a recorded file whose bytes changed after load", async () => {
+    write(dir, "dist/web/index.mjs", "export default { changed: true };");
+    const res = await app.inject({
+      url: `/api/integration-files/demo/${digest}/dist/web/index.mjs`,
+    });
+    expect(res.statusCode).toBe(404);
+    expect(res.headers["cache-control"]).toBeUndefined();
+  });
+
+  it("never follows a symbolic link to a target outside the integration", async () => {
+    await app.close();
+    const outside = mkdtempSync(join(tmpdir(), "openmapx-files-route-outside-"));
+    try {
+      write(outside, "secret.txt", "TOP SECRET");
+      symlinkSync(outside, join(dir, "assets/link"), "dir");
+      symlinkSync(join(outside, "secret.txt"), join(dir, "assets/file-link.txt"), "file");
+      app = await makeApp();
+      const files = describeIntegrationFiles(dir, {});
+      expect(files?.digest).toBe(digest);
+      for (const path of ["assets/link/secret.txt", "assets/file-link.txt"]) {
+        const res = await app.inject({ url: `/api/integration-files/demo/${digest}/${path}` });
+        expect.soft(res.statusCode, path).toBe(404);
+      }
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it("serves message files as JSON", async () => {

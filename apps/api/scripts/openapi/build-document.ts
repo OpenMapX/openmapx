@@ -98,11 +98,11 @@ function pathParameters(path: string): Record<string, unknown>[] {
     in: "path",
     required: true,
     schema: { type: "string" },
-    ...(name === "wildcard"
-      ? { description: "Matches the remainder of the path, including slashes." }
-      : {}),
+    ...(name === "wildcard" ? { description: WILDCARD_DESCRIPTION } : {}),
   }));
 }
+
+const WILDCARD_DESCRIPTION = "Matches the remainder of the path, including slashes.";
 
 /**
  * A core route that declares its wildcard in `params` gets a path parameter
@@ -112,7 +112,11 @@ function pathParameters(path: string): Record<string, unknown>[] {
 function wildcardParameter(parameter: unknown): unknown {
   const { name, in: location } = (parameter ?? {}) as { name?: unknown; in?: unknown };
   return name === "*" && location === "path"
-    ? { ...(parameter as Record<string, unknown>), name: "wildcard" }
+    ? {
+        ...(parameter as Record<string, unknown>),
+        name: "wildcard",
+        description: WILDCARD_DESCRIPTION,
+      }
     : parameter;
 }
 

@@ -2,7 +2,13 @@ import { createHash } from "node:crypto";
 import type { LoadedIntegration } from "@openmapx/integration-framework";
 import type { FastifyPluginAsync } from "fastify";
 import { readIntegrationFile } from "../integration-files";
-import { contentTypeFor, isServablePath, OPAQUE_CONTENT_TYPE } from "../integration-web-files";
+import {
+  contentTypeFor,
+  describedFileSha256,
+  isServablePath,
+  OPAQUE_CONTENT_TYPE,
+  servedFileIsInside,
+} from "../integration-web-files";
 import { declareRouteAuth } from "../utils/route-auth";
 
 interface IntegrationFilesRouteOptions {
@@ -63,12 +69,17 @@ export const integrationFilesRoute: FastifyPluginAsync<IntegrationFilesRouteOpti
       const getIntegrations =
         options.getIntegrations ?? (await import("../integration-host")).getAllIntegrations;
       const integration = getIntegrations().find((candidate) => candidate.id === id);
-      if (!integration?.enabled || integration.files?.digest !== digest) return notFound();
+      const files = integration?.files;
+      if (!integration?.enabled || !files || files.digest !== digest) return notFound();
       if (!isServablePath(path)) return notFound();
+      // Only what the digest covers is served: a file added, changed or
+      // reached through a link leaving the directory after load is not.
+      const sha256 = describedFileSha256(files, path);
+      if (!sha256 || !servedFileIsInside(integration.directory, path)) return notFound();
       const bytes = readFile(integration.directory, path);
-      if (!bytes) return notFound();
+      if (!bytes || createHash("sha256").update(bytes).digest("hex") !== sha256) return notFound();
 
-      const etag = `"${createHash("sha256").update(bytes).digest("hex")}"`;
+      const etag = `"${sha256}"`;
       const type = contentTypeFor(path);
       reply
         .header("Cache-Control", IMMUTABLE)

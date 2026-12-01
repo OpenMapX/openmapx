@@ -1,10 +1,16 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setVerifiedIntegrationFiles } from "../integration-files";
-import { contentTypeFor, describeIntegrationFiles, isServablePath } from "../integration-web-files";
+import {
+  contentTypeFor,
+  describedFileSha256,
+  describeIntegrationFiles,
+  isServablePath,
+  servedFileIsInside,
+} from "../integration-web-files";
 
 let dir: string;
 
@@ -94,6 +100,39 @@ describe("describeIntegrationFiles", () => {
       ]),
     );
     expect(describeIntegrationFiles(dir, {})?.digest).toBe(hashed?.digest);
+  });
+
+  it("records the SHA-256 of each described path and nothing else", () => {
+    write("assets/a.svg", "<svg/>");
+    write("index.ts", "secret");
+    const files = describeIntegrationFiles(dir, {});
+    if (!files) throw new Error("expected a description");
+    expect(describedFileSha256(files, "assets/a.svg")).toBe(sha256("<svg/>"));
+    expect(describedFileSha256(files, "index.ts")).toBeUndefined();
+    expect(describedFileSha256(files, "assets/b.svg")).toBeUndefined();
+  });
+
+  it("follows a link only while its target stays inside the directory", () => {
+    const outside = mkdtempSync(join(tmpdir(), "openmapx-web-files-outside-"));
+    try {
+      writeFileSync(join(outside, "index.mjs"), "export default {}");
+      write("build/index.mjs", "export default { inside: true }");
+      write("assets/a.svg", "<svg/>");
+      mkdirSync(join(dir, "dist"));
+      symlinkSync(outside, join(dir, "dist/web"), "dir");
+      symlinkSync(join(dir, "build"), join(dir, "assets/build"), "dir");
+      symlinkSync(join(dir, "assets"), join(dir, "assets/loop"), "dir");
+      const files = describeIntegrationFiles(dir, {});
+      if (!files) throw new Error("expected a description");
+      expect(describedFileSha256(files, "dist/web/index.mjs")).toBeUndefined();
+      expect(describedFileSha256(files, "assets/build/index.mjs")).toBe(
+        sha256("export default { inside: true }"),
+      );
+      expect(servedFileIsInside(dir, "assets/build/index.mjs")).toBe(true);
+      expect(servedFileIsInside(dir, "dist/web/index.mjs")).toBe(false);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });
 
