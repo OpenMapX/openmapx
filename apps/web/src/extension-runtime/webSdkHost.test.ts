@@ -21,23 +21,27 @@ function sourceFiles(directory: string): string[] {
   });
 }
 
-// Statements that import from or re-export the bare package root, plus dynamic
-// imports of it. Type-only statements vanish at compile time.
+// Statements that import from or re-export the bare package root, side-effect
+// imports of it and dynamic imports of it. Type-only statements vanish at
+// compile time.
 const ROOT_STATEMENT =
   /(?:^|[\n;])\s*((?:import|export)\b[^;]*?\bfrom\s*["']@openmapx\/web-sdk["'])/g;
-const ROOT_DYNAMIC = /\b(?:import|require)\s*\(\s*["']@openmapx\/web-sdk["']\s*\)/g;
+const ROOT_DYNAMIC =
+  /\b(?:import|require)\s*\(\s*["']@openmapx\/web-sdk["']\s*\)|\bimport\s*["']@openmapx\/web-sdk["']/g;
+
+function rootImportsIn(name: string, text: string): string[] {
+  const statements = [...text.matchAll(ROOT_STATEMENT)]
+    .map((match) => match[1] ?? "")
+    .filter((statement) => !/^(?:import|export)\s+type\b/.test(statement))
+    .map((statement) => `${name}: ${statement.split("\n")[0]}`);
+  const dynamic = [...text.matchAll(ROOT_DYNAMIC)].map((match) => `${name}: ${match[0]}`);
+  return [...statements, ...dynamic];
+}
 
 function runtimeRootImports(): string[] {
-  return sourceFiles(WEB_SRC).flatMap((file) => {
-    const text = readFileSync(file, "utf8");
-    const name = relative(WEB_SRC, file);
-    const statements = [...text.matchAll(ROOT_STATEMENT)]
-      .map((match) => match[1] ?? "")
-      .filter((statement) => !/^(?:import|export)\s+type\b/.test(statement))
-      .map((statement) => `${name}: ${statement.split("\n")[0]}`);
-    const dynamic = [...text.matchAll(ROOT_DYNAMIC)].map((match) => `${name}: ${match[0]}`);
-    return [...statements, ...dynamic];
-  });
+  return sourceFiles(WEB_SRC).flatMap((file) =>
+    rootImportsIn(relative(WEB_SRC, file), readFileSync(file, "utf8")),
+  );
 }
 
 describe("webSdkHost", () => {
@@ -83,5 +87,27 @@ describe("webSdkHost", () => {
 
   it("is the only place the app touches the SDK root at run time", () => {
     expect(runtimeRootImports()).toEqual([]);
+  });
+
+  it("recognises every run-time form of a root import", () => {
+    // Spelled with a placeholder so the scan of this very file finds no import.
+    const sample = (text: string) => text.replaceAll("PKG", ["@openmapx", "web-sdk"].join("/"));
+    const runtime = [
+      'import { useMap } from "PKG";',
+      'import "PKG";',
+      "import {\n  useMap,\n} from 'PKG';",
+      'import { type WebSdk, useMap } from "PKG";',
+      'export { useMap } from "PKG";',
+      'export * from "PKG";',
+      'const sdk = await import("PKG");',
+    ];
+    for (const text of runtime) expect(rootImportsIn("x.ts", sample(text)), text).toHaveLength(1);
+    for (const text of [
+      'import type { WebSdk } from "PKG";',
+      'export type { WebSdk } from "PKG";',
+      'import { WEB_SDK_EXPORTS } from "PKG/shared";',
+      'import "PKG/shared";',
+    ])
+      expect(rootImportsIn("x.ts", sample(text)), text).toEqual([]);
   });
 });

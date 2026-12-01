@@ -44,6 +44,13 @@ export const MAP_LAYER_SLOTS = [
   "nav-top",
 ] as const satisfies readonly MapLayerSlot[];
 
+// The union lives in the web SDK contract; `satisfies` only rejects extra names.
+// A contract slot missing here would index as -1 and sink below every slot.
+type SlotMissingFromStack = Exclude<MapLayerSlot, (typeof MAP_LAYER_SLOTS)[number]>;
+const stackListsEverySlot: [SlotMissingFromStack] extends [never] ? true : SlotMissingFromStack =
+  true;
+void stackListsEverySlot;
+
 export type { MapLayerSlot, StackMap };
 
 export interface LayerRegistration {

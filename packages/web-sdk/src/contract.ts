@@ -22,6 +22,16 @@ export type { Attribution, AttributionLogo, AttributionSurface, ContributingReco
 /** `[longitude, latitude]` in WGS84 degrees. */
 export type LngLat = [number, number];
 
+/**
+ * One `sx` style object: neither an array nor a theme callback, so it may be an
+ * element of an `sx` array. MUI calls this `SystemStyleObject`, which lives in
+ * `@mui/system`; deriving it here keeps that package out of an author's install.
+ */
+export type SxStyleObject = Exclude<
+  SxProps<Theme>,
+  readonly unknown[] | ((...args: never[]) => unknown)
+>;
+
 /** What an installed bundle's default export provides; every slot is optional. */
 export interface WebIntegrationModule {
   mapLayer?: ComponentType;
@@ -32,7 +42,7 @@ export interface WebIntegrationModule {
 
 export interface PanelProps {
   params: unknown;
-  close(): void;
+  close: () => void;
 }
 
 export type UnitSystem = "metric" | "imperial";
@@ -110,23 +120,23 @@ export interface ApiResponseOptions extends ApiRequestOptions {
 
 /** The OpenMapX API client, bound to the instance's API origin and session. */
 export interface ApiClient {
-  request<T>(
+  request: <T>(
     path: string,
     init: RequestInit,
     consume: (response: Response, signal: AbortSignal) => Promise<T>,
     options?: ApiResponseOptions,
-  ): Promise<T>;
-  get<T>(path: string, params?: ApiQueryParams, options?: ApiReadOptions): Promise<T>;
+  ) => Promise<T>;
+  get: <T>(path: string, params?: ApiQueryParams, options?: ApiReadOptions) => Promise<T>;
   /** Like `get`, but resolves to `null` when the server answers 204 No Content. */
-  getOptional<T>(
+  getOptional: <T>(
     path: string,
     params?: ApiQueryParams,
     options?: ApiReadOptions,
-  ): Promise<T | null>;
-  post<T>(path: string, body: unknown, options?: ApiReadOptions): Promise<T>;
-  patch<T>(path: string, body: unknown, options?: ApiReadOptions): Promise<T>;
-  put<T>(path: string, body: unknown, options?: ApiReadOptions): Promise<T>;
-  delete<T = void>(path: string, options?: ApiReadOptions): Promise<T>;
+  ) => Promise<T | null>;
+  post: <T>(path: string, body: unknown, options?: ApiReadOptions) => Promise<T>;
+  patch: <T>(path: string, body: unknown, options?: ApiReadOptions) => Promise<T>;
+  put: <T>(path: string, body: unknown, options?: ApiReadOptions) => Promise<T>;
+  delete: <T = void>(path: string, options?: ApiReadOptions) => Promise<T>;
 }
 
 /**
@@ -202,9 +212,9 @@ export type MapLayerSlot =
 
 /** The subset of the MapLibre map that layer ordering drives. */
 export interface StackMap {
-  getLayersOrder(): string[];
-  getLayer(id: string): { type: string } | undefined;
-  moveLayer(id: string, beforeId?: string): unknown;
+  getLayersOrder: () => string[];
+  getLayer: (id: string) => { type: string } | undefined;
+  moveLayer: (id: string, beforeId?: string) => unknown;
 }
 
 export interface VectorLineReference {
@@ -360,10 +370,10 @@ export interface OverlayStoreBase {
 export interface OverlayStore<T> {
   (): T;
   <U>(selector: (state: T) => U): U;
-  getState(): T;
-  getInitialState(): T;
-  setState(partial: T | Partial<T> | ((state: T) => T | Partial<T>), replace?: false): void;
-  subscribe(listener: (state: T, previousState: T) => void): () => void;
+  getState: () => T;
+  getInitialState: () => T;
+  setState: (partial: T | Partial<T> | ((state: T) => T | Partial<T>), replace?: false) => void;
+  subscribe: (listener: (state: T, previousState: T) => void) => () => void;
 }
 
 export interface OverlayStoreConfig<
@@ -616,18 +626,18 @@ export type VoiceInputError =
   | "generic";
 
 export interface VoiceInputCallbacks {
-  onPartial(text: string): void;
-  onFinal(text: string): void;
-  onEnd(): void;
-  onError(error: VoiceInputError): void;
+  onPartial: (text: string) => void;
+  onFinal: (text: string) => void;
+  onEnd: () => void;
+  onError: (error: VoiceInputError) => void;
 }
 
 export interface VoiceInput {
-  start(locale: string, callbacks: VoiceInputCallbacks): void;
+  start: (locale: string, callbacks: VoiceInputCallbacks) => void;
   /** Ends listening and keeps the results that are still to arrive. */
-  stop(): void;
+  stop: () => void;
   /** Ends listening and drops undelivered results. */
-  cancel(): void;
+  cancel: () => void;
 }
 
 /**
@@ -674,7 +684,8 @@ export interface WebSdk {
   LocationMinimap: (props: LocationMinimapProps) => ReactNode;
   /** True below the `sm` breakpoint. */
   useFullScreenOnMobile: () => boolean;
-  mobileFullScreenDialogPaperSx: SxProps<Theme>;
+  /** A style object, so it can sit in an `sx` array: `sx={[mobileFullScreenDialogPaperSx, { p: 0 }]}`. */
+  mobileFullScreenDialogPaperSx: SxStyleObject;
 
   useMap: () => MapContextValue;
   /** The empty GeoJSON payload, with one identity. Never mutate it. */

@@ -3,8 +3,10 @@ import { registerBindings } from "./host";
 
 // Live bindings rather than constants: when a host is bound later (a test's
 // provideWebSdkHost), every module that already imported a name sees it.
+// `defineWebIntegration` is the exception: it needs no host.
 
-export let defineWebIntegration: WebSdk["defineWebIntegration"];
+export { defineWebIntegration } from "./define";
+
 export let useIntegrationId: WebSdk["useIntegrationId"];
 export let useApiBase: WebSdk["useApiBase"];
 export let useAssetUrl: WebSdk["useAssetUrl"];
@@ -96,7 +98,6 @@ export let useVoiceInput: WebSdk["useVoiceInput"];
 export let useWakeLock: WebSdk["useWakeLock"];
 
 registerBindings((host) => {
-  defineWebIntegration = host.defineWebIntegration;
   useIntegrationId = host.useIntegrationId;
   useApiBase = host.useApiBase;
   useAssetUrl = host.useAssetUrl;

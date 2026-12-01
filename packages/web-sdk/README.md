@@ -33,10 +33,14 @@ export default defineWebIntegration({ mapLayer: MapLayer, legend: Legend });
 
 ## Unit tests
 
-Outside the app every export throws "@openmapx/web-sdk is provided by the
-OpenMapX web app; in tests call provideWebSdkHost()" when it is called or
-rendered. A test binds the members it needs; every other member keeps
-throwing, and each call replaces the previous one:
+Outside the app every export except `defineWebIntegration` throws
+"@openmapx/web-sdk is provided by the OpenMapX web app; in tests call
+provideWebSdkHost() with <name>", naming the member, when it is used: a function or component
+when it is called or rendered, an object, list or string when a property is
+read or it is turned into a string. `defineWebIntegration` needs no host, so a
+module that calls it at top level loads in a test as it is. A test binds the
+members it needs; every other member keeps throwing, and each call replaces the
+previous one:
 
 ```ts
 import { provideWebSdkHost } from "@openmapx/web-sdk/testing";
