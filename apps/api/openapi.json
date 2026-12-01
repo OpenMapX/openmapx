@@ -953,6 +953,32 @@
                       "$ref": "#/components/schemas/IntegrationsResponse-__schema0"
                     }
                   }
+                },
+                "files": {
+                  "type": "object",
+                  "properties": {
+                    "digest": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "webEntry": {
+                      "type": "string",
+                      "enum": [
+                        "dist/web/index.mjs"
+                      ]
+                    },
+                    "messageLocales": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "digest",
+                    "messageLocales"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -1104,6 +1130,9 @@
               ]
             }
           },
+          "safeMode": {
+            "type": "boolean"
+          },
           "revision": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
@@ -1113,6 +1142,7 @@
           "integrations",
           "frameworkStrings",
           "disclosures",
+          "safeMode",
           "revision"
         ],
         "additionalProperties": false

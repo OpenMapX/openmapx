@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { crc32, deflateSync } from "node:zlib";
+import { installedUiPayload } from "./installed-ui-payload.mts";
 
 /**
  * A minimal Mapbox Vector Tile encoder for the browser journeys.
@@ -129,9 +130,12 @@ function solidPng([red, green, blue]: readonly [number, number, number]): Uint8A
  */
 const port = Number(process.env.FIXTURE_PORT ?? 3001);
 const origin = `http://127.0.0.1:${port}`;
+/** Where a browser reaches this server; a gateway in front of it sets its own. */
+const publicOrigin = process.env.FIXTURE_PUBLIC_ORIGIN ?? origin;
 
 type Body = string | Uint8Array | object | null;
-type Route = (url: URL) => { status?: number; body: Body; contentType?: string };
+type Answer = { status?: number; body: Body; contentType?: string; nosniff?: boolean };
+type Route = (url: URL) => Answer;
 
 const json = (body: Body, status = 200) => ({ status, body });
 
@@ -312,14 +316,24 @@ const routes: Record<string, Route> = {
   "/api/auth/get-session": () => json(null),
   "/api/capabilities": () => json({ services: {}, features: { osmContributions: false } }),
   "/api/integrations": () =>
-    json({ integrations: [], frameworkStrings: {}, disclosures: [], revision: "0".repeat(64) }),
+    json(
+      process.env.FIXTURE_INSTALLED_UI === "1"
+        ? installedUiPayload()
+        : {
+            integrations: [],
+            frameworkStrings: {},
+            disclosures: [],
+            safeMode: false,
+            revision: "0".repeat(64),
+          },
+    ),
   "/api/integrations/data-source": () => json({ sources: [] }),
   "/api/integrations/poi-search/chip-translations": () => json({ translations: {} }),
   "/api/street-level-imagery/providers": () => json([]),
   "/api/mapterhorn/tiles.json": () =>
     json({
       tilejson: "3.0.0",
-      tiles: [`${origin}/api/mapterhorn/{z}/{x}/{y}.png`],
+      tiles: [`${publicOrigin}/api/mapterhorn/{z}/{x}/{y}.png`],
       minzoom: 0,
       maxzoom: 12,
       tileSize: 256,
@@ -327,7 +341,7 @@ const routes: Record<string, Route> = {
   "/tiles/data/openmapx.json": () =>
     json({
       tilejson: "3.0.0",
-      tiles: [`${origin}/tiles/data/openmapx/{z}/{x}/{y}.pbf`],
+      tiles: [`${publicOrigin}/tiles/data/openmapx/{z}/{x}/{y}.pbf`],
       minzoom: 0,
       maxzoom: 14,
     }),
@@ -345,7 +359,26 @@ const adminFixtures: Record<string, Body> = JSON.parse(
 const ADMIN_COOKIE = "openmapx-fixture-admin=1";
 const SESSION_ROUTES = new Set(["/api/me", "/api/auth/get-session"]);
 
-function resolve(url: URL, request: IncomingMessage): ReturnType<Route> | undefined {
+const INSTALLED_UI_ROOT = new URL("./fixtures/installed-ui/", import.meta.url);
+const INSTALLED_UI_TYPES: Record<string, string> = {
+  ".mjs": "text/javascript; charset=utf-8",
+  ".svg": "image/svg+xml; charset=utf-8",
+};
+
+/** A file of the installed integration `proof`, as the delivery route serves it. */
+function installedUiFile(relativePath: string): Answer | undefined {
+  const contentType = INSTALLED_UI_TYPES[relativePath.slice(relativePath.lastIndexOf("."))];
+  if (!contentType || relativePath.split("/").some((segment) => !segment || segment === ".."))
+    return undefined;
+  try {
+    const body = readFileSync(new URL(relativePath, INSTALLED_UI_ROOT));
+    return { body: new Uint8Array(body), contentType, nosniff: true };
+  } catch {
+    return undefined;
+  }
+}
+
+function resolve(url: URL, request: IncomingMessage): Answer | undefined {
   const adminFixture = adminFixtures[url.pathname];
   if (
     adminFixture !== undefined &&
@@ -356,6 +389,8 @@ function resolve(url: URL, request: IncomingMessage): ReturnType<Route> | undefi
   const route = routes[url.pathname];
   if (route) return route(url);
   if (adminFixture !== undefined && !SESSION_ROUTES.has(url.pathname)) return json(adminFixture);
+  const installedFile = /^\/api\/integration-files\/proof\/[a-f0-9]{64}\/(.+)$/.exec(url.pathname);
+  if (installedFile?.[1]) return installedUiFile(installedFile[1]);
   if (url.pathname.startsWith("/tiles/data/openmapx/")) {
     return { body: encodeVectorTile(), contentType: "application/x-protobuf" };
   }
@@ -390,12 +425,14 @@ function send(
   status: number,
   body: Body,
   contentType = "application/json",
+  nosniff = false,
 ): void {
   const allowedOrigin = request.headers.origin;
   response.writeHead(status, {
     "content-type": contentType,
     // What the admin API sends; contracts such as coverage require it.
     "cache-control": "private, no-store",
+    ...(nosniff ? { "x-content-type-options": "nosniff" } : {}),
     ...(allowedOrigin
       ? {
           "access-control-allow-origin": allowedOrigin,
@@ -419,7 +456,7 @@ const server = createServer((request, response) => {
   }
   const answer = resolve(url, request);
   if (answer) {
-    send(request, response, answer.status ?? 200, answer.body, answer.contentType);
+    send(request, response, answer.status ?? 200, answer.body, answer.contentType, answer.nosniff);
     return;
   }
   // Line breaks in a request target would forge extra log lines.

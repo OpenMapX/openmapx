@@ -101,6 +101,7 @@ describe("runtime metadata wire contracts", () => {
         },
         { type: "email", provider: "smtp", vendorName: "", countryCode: "", transfer: "none" },
       ],
+      safeMode: false,
     };
     expect(integrationMetadataPayloadSchema.parse(payload)).toEqual(payload);
     expect(integrationsResponseSchema.parse({ revision: "a".repeat(64), ...payload })).toEqual({

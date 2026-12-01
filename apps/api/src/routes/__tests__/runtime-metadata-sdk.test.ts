@@ -301,6 +301,7 @@ describe("producer → Fastify JSON → generated runtime metadata SDK", () => {
       ...(rich.disclosures ?? []),
       { type: "email", provider: "smtp", vendorName: "", countryCode: "", transfer: "none" },
     ]);
+    expect(response.data.safeMode).toBe(false);
     for (const item of response.data.integrations) {
       expect(item).not.toHaveProperty("config");
       expect(item).not.toHaveProperty("directory");

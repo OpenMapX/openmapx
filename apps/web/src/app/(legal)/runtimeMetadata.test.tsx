@@ -33,6 +33,7 @@ describe.each(["privacy", "terms"])("%s runtime metadata", (page) => {
       disclosures: [
         { type: "email", provider: "smtp", vendorName: "", countryCode: "", transfer: "none" },
       ],
+      safeMode: false,
     };
     metadata.mockResolvedValue(snapshot);
     const Page =

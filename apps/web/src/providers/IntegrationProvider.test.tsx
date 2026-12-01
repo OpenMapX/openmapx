@@ -66,6 +66,7 @@ describe("IntegrationProvider community bundle boundary", () => {
       integrations: [COMMUNITY_INTEGRATION],
       frameworkStrings: {},
       disclosures: [],
+      safeMode: false,
     };
     fetchMock.mockReset();
     fetchMock.mockImplementation(async () => Response.json(runtimeMetadata));
@@ -93,6 +94,7 @@ describe("IntegrationProvider community bundle boundary", () => {
       integrations: [],
       frameworkStrings: {},
       disclosures: [],
+      safeMode: false,
     };
     await act(() => invalidateIntegrationRuntime(client, "https://api.example.test"));
 
@@ -117,6 +119,7 @@ describe("IntegrationProvider community bundle boundary", () => {
       integrations: [COMMUNITY_INTEGRATION],
       frameworkStrings: {},
       disclosures: [],
+      safeMode: false,
     };
     const { client, queryByText } = renderProvider();
     await waitFor(() =>
@@ -136,7 +139,7 @@ describe("IntegrationProvider community bundle boundary", () => {
     await findByText("metadata-loaded");
     const strings = getByTestId("strings").textContent;
     const disclosures = getByTestId("disclosures").textContent;
-    runtimeMetadata = { integrations: [], frameworkStrings: {}, disclosures: [] };
+    runtimeMetadata = { integrations: [], frameworkStrings: {}, disclosures: [], safeMode: false };
     await act(() => invalidateIntegrationRuntime(client, "https://api.example.test"));
     await waitFor(() =>
       expect(client.getQueryState(["integrations", "https://api.example.test"])?.status).toBe(

@@ -110,6 +110,7 @@ export const integrationsRoute: FastifyPluginAsync<IntegrationsRouteOptions> = a
           integrations: enabled.map(toIntegrationMeta),
           frameworkStrings: sharedStrings,
           disclosures,
+          safeMode: false,
         });
         if (!parsed.success) throw new Error("Invalid integration metadata");
         const metadata = parsed.data;

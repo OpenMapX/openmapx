@@ -62,6 +62,7 @@ beforeEach(() => {
       integrations: metadata,
       frameworkStrings: {},
       disclosures: [],
+      safeMode: false,
     }),
   );
 });

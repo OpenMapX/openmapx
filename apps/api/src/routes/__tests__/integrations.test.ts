@@ -145,6 +145,7 @@ describe("public integration metadata route", () => {
     expect(body.integrations[0]?.frontend?.layerSelector?.preview).toBeNull();
     expect(body.integrations[0]?.dataSources).toEqual(row.manifest.dataSources);
     expect(body.disclosures).toHaveLength(2);
+    expect(body.safeMode).toBe(false);
     expect(response.body).not.toContain("private-");
     const { revision, ...metadata } = body;
     expect(revision).toBe(createHash("sha256").update(JSON.stringify(metadata)).digest("hex"));
