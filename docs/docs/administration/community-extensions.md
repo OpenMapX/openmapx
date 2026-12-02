@@ -231,8 +231,10 @@ unchanged. The normal sequence is:
    shallow-clones the bundle's pinned tag or commit and validates the
    `service.json` of every service the bundle declares against the
    [service manifest](../developer/service-manifest.md) schema and the
-   community sandbox. Other manifests in the repository are neither validated
-   nor installed. If a declared manifest fails or is missing, or a service id
+   community sandbox. Other manifests in the repository are not installed and
+   their contents are not validated, but each must still be a regular file of
+   at most 1 MiB and counts against the repository's size limits; one that is
+   not blocks the install. If a declared manifest fails or is missing, or a service id
    is already taken, the whole install is refused before anything changes. An
    install is also refused while a declared service requests any grant, until
    the install review can approve them. The security preview describes that
@@ -557,6 +559,14 @@ road weather, service vehicles and border-crossing data. The companion
 contributions API accepts crowd reports. Which data is usable depends on the
 installed release, feed credentials, source policy and publication state.
 
+:::caution[No OpenConditions release runs on the development branch yet]
+The published OpenConditions releases rely on per-service network bridges that
+OpenMapX no longer has, and they request none of the grants that replace them.
+Until an OpenConditions release that requests its grants is published, no
+OpenConditions release runs on the development branch. The steps below describe
+the released versions of OpenMapX.
+:::
+
 Inspect the currently authorized catalog entry and pinned service manifests;
 do not assume that a moving upstream release matches an older deployment.
 
@@ -720,15 +730,15 @@ installation does not prove that their database and feed credentials are valid.
 The blank operator token above does not enable restricted feeds. Configure it
 deliberately on both sides when your source terms permit operator-scope access.
 
-Each community service has its own network. Built-in manifests explicitly bridge
-`postgis` and `api` to both OpenConditions services; Data Manager and Overpass
-join the ingest network, and `postgis` and Overpass also join the heavy-feeds
-process's network when it is installed. These bridges are bidirectional: an ingest container can
-reach the bridged API, database and Data Manager, including internal endpoints.
-They are granted by service ID, so another extension claiming those IDs receives
-the same network reach. This exception is part of the trust decision; a separate
-network does not isolate those peers. Community services receive no platform
-public proxy route. See the [service manifest contract](../developer/service-manifest.md).
+Each community service has its own network, and no built-in service joins it.
+An extension reaches platform services only through the fixed extension
+networks, and only with grants an administrator approves when installing it:
+`platform-service:postgis` and `platform-service:overpass` join the service to
+the network of that built-in, `reachable-by-platform` lets the API and Data
+Manager reach it, and `peer-services` joins it to the other services of the
+same extension. Built-in manifests no longer list OpenConditions services by
+ID. Community services receive no platform public proxy route. See
+[Grants and networks](../developer/service-manifest.md#grants-and-networks).
 
 #### The operator token
 

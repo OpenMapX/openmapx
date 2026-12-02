@@ -416,7 +416,15 @@ describe("community repository store", () => {
       transactionId: second.transactionId,
       outcome: "rollback",
     });
-    expect((await store.list()).services[0]?.approvedGrants).toEqual([]);
+    const restored = (await store.list()).services[0];
+    expect(restored?.manifest.version).toBe("1.0.0");
+    expect(restored?.approvedGrants).toEqual([]);
+    const rolledBack = JSON.parse(
+      readFileSync(join(community, `.repository-${REPOSITORY}.json`), "utf8"),
+    );
+    expect(rolledBack.approvedGrants).toEqual({});
+    expect(rolledBack.pending.phase).toBe("rolledBack");
+    expect(rolledBack.pending.next.approvedGrants).toEqual({ alpha: ["privileged"] });
   });
 
   it("installs a commit, keeps the previous checkout until commit, then drops it", async () => {

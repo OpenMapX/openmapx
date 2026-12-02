@@ -339,6 +339,49 @@ describe("community repository records", () => {
         "privileged",
       ]);
     });
+
+    it("keeps the previous grants while the checkout still holds the previous commit", () => {
+      const { repository } = writeRecordedRepository(rootDir, {
+        extensionId: "demo-ext",
+        services: [{ id: "demo", manifest: plainManifest }],
+      });
+      const community = join(rootDir, "infra", "docker", "state", "ops-agent", "community");
+      const recordPath = join(community, communityRecordFileName(repository));
+      const record = JSON.parse(readFileSync(recordPath, "utf8")) as CommunityRepositoryRecord;
+      const nextBytes = Buffer.from(JSON.stringify(privilegedManifest));
+      writeFileSync(
+        recordPath,
+        JSON.stringify({
+          ...record,
+          pending: {
+            transactionId: `txn1_${"b".repeat(24)}`,
+            phase: "prepared",
+            previous: {
+              url: record.url,
+              commit: record.commit,
+              extensionId: record.extensionId,
+              manifests: record.manifests,
+              approvedGrants: record.approvedGrants,
+            },
+            next: {
+              url: record.url,
+              commit: "2".repeat(40),
+              extensionId: "demo-ext",
+              manifests: [{ path: "demo", sha256: manifestSha256(nextBytes) }],
+              approvedGrants: { demo: ["privileged"] },
+            },
+            recovery: {
+              selectionBefore: null,
+              touchedServiceIds: [],
+              previouslyEnabledServiceIds: [],
+            },
+          },
+        }),
+      );
+      const [loaded] = loadRecordedCommunityServices(rootDir);
+      expect(loaded?.service.manifest.container.privileged).toBeUndefined();
+      expect(loaded?.service.extension?.approvedGrants).toEqual([]);
+    });
   });
 
   it("loads nothing without a community directory", () => {
