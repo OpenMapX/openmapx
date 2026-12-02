@@ -582,7 +582,11 @@ async function buildCatalog(sources: ExtensionCatalogSource[]): Promise<CachedCa
   // url therefore surfaces new releases without a catalog edit per release.
   await applyLiveVersions(entries);
 
-  return { entries, killSwitch: { removed, critical }, warnings };
+  return {
+    entries,
+    killSwitch: { removed, critical },
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
 }
 
 export async function getExtensionCatalog(forceRefresh = false): Promise<ExtensionCatalogEntry[]> {

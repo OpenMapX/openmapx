@@ -247,7 +247,6 @@ describe("authoritative inventory through real store, route and generated SDK", 
     expect(JSON.parse(ports.values.get(catalogKey) ?? "null")).toEqual({
       entries: [],
       killSwitch: { removed: [], critical: [] },
-      warnings: [],
     });
   });
   it("keeps failed forced refresh fail-closed without changing cached entries or denials", async () => {
