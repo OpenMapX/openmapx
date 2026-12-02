@@ -301,6 +301,22 @@ dbDescribe("extension name claims on migrated PostgreSQL", () => {
     ]);
   });
 
+  it("tags a binding a configuration import writes inside its transaction", async () => {
+    await installedComponent("import-ext", "integration", "import-int");
+    await fixture.db.transaction(async (tx) => {
+      await bindings.upsertBinding(tx, {
+        integrationId: "import-int",
+        capability: "relay",
+        serviceId: "demo",
+      });
+    });
+    const [row] = await fixture.db
+      .select({ owner: schema.capabilityBinding.ownerExtensionId })
+      .from(schema.capabilityBinding)
+      .where(eq(schema.capabilityBinding.integrationId, "import-int"));
+    expect(row).toEqual({ owner: "import-ext" });
+  });
+
   it("builds the configuration input although an uninstalled extension left a secret row", async () => {
     await insertServiceSecret("gone-service", "TOKEN", { ownerExtensionId: "demo-ext" });
     await fixture.db

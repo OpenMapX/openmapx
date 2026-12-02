@@ -63,7 +63,7 @@ beforeEach(() => {
       );
     if (path.endsWith("/install-preview")) return Response.json(preview());
     if (path.includes("/jobs/")) return Response.json(job());
-    if (path.endsWith("/refresh-catalog")) return Response.json({ entries: 1 });
+    if (path.endsWith("/refresh-catalog")) return Response.json({ entries: 1, warnings: [] });
     return Response.json({ jobId: "job-1" }, { status: 202 });
   });
 });

@@ -107,6 +107,37 @@ describe("catalog failure logging", () => {
   });
 });
 
+describe("catalog refresh", () => {
+  it("skips an entry whose id is reserved and says so in its warnings", async () => {
+    vi.stubEnv("EXTENSION_CATALOG_URL", "https://catalog.example.test/catalog.json");
+    vi.resetModules();
+    try {
+      const store = await import("../extension-store.js");
+      lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
+      stubFetchSequence(
+        makeResponse({
+          headers: { "content-type": "application/json" },
+          bodyText: JSON.stringify({
+            schemaVersion: 1,
+            extensions: [
+              { id: "installed", name: "Shadow", version: "1.0.0" },
+              { id: "demo", name: "Demo", version: "1.0.0" },
+            ],
+          }),
+        }),
+      );
+      const catalog = await store.getExtensionCatalogWithWarnings();
+      expect(catalog.entries.map((e) => e.id)).toEqual(["demo"]);
+      expect(catalog.warnings).toEqual([
+        'Catalog entry "installed" from OpenMapX Community was skipped: its id is reserved for a fixed path of the admin API',
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+});
+
 describe("applyLiveVersions", () => {
   it("overrides version + platform from the manifest url (the source of truth)", async () => {
     const e = entry({

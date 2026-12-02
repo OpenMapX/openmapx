@@ -416,8 +416,16 @@ describe("complete extension administration contracts", () => {
     for (const input of [{ jobId: "" }, { jobId: "job", ok: true }, { ok: true }, {}])
       expect(contracts.adminExtensionAcceptedSchema.safeParse(input).success).toBe(false);
     expect(contracts.adminExtensionOkSchema.safeParse({ ok: true }).success).toBe(true);
-    expect(contracts.adminExtensionRefreshSchema.safeParse({ entries: 0 }).success).toBe(true);
-    for (const input of [{ entries: -1 }, { entries: 1.5 }, { entries: 0, ok: true }, { ok: true }])
+    expect(
+      contracts.adminExtensionRefreshSchema.safeParse({ entries: 0, warnings: [] }).success,
+    ).toBe(true);
+    for (const input of [
+      { entries: -1, warnings: [] },
+      { entries: 1.5, warnings: [] },
+      { entries: 0, warnings: [], ok: true },
+      { entries: 0 },
+      { ok: true },
+    ])
       expect(contracts.adminExtensionRefreshSchema.safeParse(input).success).toBe(false);
   });
 });

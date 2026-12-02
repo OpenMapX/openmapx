@@ -39,17 +39,29 @@ export async function getBinding(key: BindingKey): Promise<string | null> {
 }
 
 export async function setBinding(key: BindingKey, serviceId: string): Promise<void> {
-  await db
+  await upsertBinding(db, { ...key, serviceId });
+}
+
+/**
+ * Writes a binding with the caller's database or transaction. A new row is
+ * tagged with the extension that installed its integration, so removing that
+ * extension's data finds it, whoever wrote it: the admin or an import.
+ */
+export async function upsertBinding(
+  tx: Pick<typeof db, "select" | "insert">,
+  binding: BindingKey & { serviceId: string },
+): Promise<void> {
+  await tx
     .insert(capabilityBinding)
     .values({
-      integrationId: key.integrationId,
-      capability: key.capability,
-      serviceId,
-      ownerExtensionId: await ownerExtensionOf("integration", key.integrationId),
+      integrationId: binding.integrationId,
+      capability: binding.capability,
+      serviceId: binding.serviceId,
+      ownerExtensionId: await ownerExtensionOf("integration", binding.integrationId, tx),
     })
     .onConflictDoUpdate({
       target: [capabilityBinding.integrationId, capabilityBinding.capability],
-      set: { serviceId, updatedAt: new Date() },
+      set: { serviceId: binding.serviceId, updatedAt: new Date() },
     });
 }
 

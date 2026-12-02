@@ -32,6 +32,10 @@ const addSource = vi.fn();
 const removeSource = vi.fn();
 vi.mock("../../services/extension-store", () => ({
   getExtensionCatalog: (...a: unknown[]) => catalog(...a),
+  getExtensionCatalogWithWarnings: async (...a: unknown[]) => ({
+    entries: await catalog(...a),
+    warnings: [],
+  }),
   getExtensionCatalogEntry: (...a: unknown[]) => detail(...a),
   resolveExtensionManifest: (...a: unknown[]) => resolve(...a),
   getKillSwitch: (...a: unknown[]) => kill(...a),
@@ -297,7 +301,7 @@ describe("actual extension producers", () => {
     expect(removeSource).toHaveBeenCalledWith(" https://example.test/custom ");
     expect(await sdk.refreshAdminExtensionCatalog(undefined, options)).toMatchObject({
       status: 200,
-      data: { entries: 1 },
+      data: { entries: 1, warnings: [] },
     });
     expect(catalog).toHaveBeenLastCalledWith(true);
     const settingsManifest = {

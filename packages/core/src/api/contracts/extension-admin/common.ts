@@ -9,7 +9,11 @@ export const adminExtensionEmptyMutationSchema = z.strictObject({}).optional();
 /** Application job acceptance, never a terminal install/remove result. */
 export const adminExtensionAcceptedSchema = z.strictObject({ jobId: z.string().min(1) });
 export const adminExtensionOkSchema = z.strictObject({ ok: z.literal(true) });
-export const adminExtensionRefreshSchema = z.strictObject({ entries: adminCountSchema });
+export const adminExtensionRefreshSchema = z.strictObject({
+  entries: adminCountSchema,
+  /** Entries the refresh left out of the store, and why. */
+  warnings: z.array(z.string()),
+});
 export const adminExtensionSourceSchema = z.strictObject({
   url: z.string(),
   label: z.string(),

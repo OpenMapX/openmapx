@@ -7,4 +7,5 @@ export type RefreshAdminExtensionCatalog200 = {
    * @maximum 9007199254740991
    */
   entries: number;
+  warnings: string[];
 };

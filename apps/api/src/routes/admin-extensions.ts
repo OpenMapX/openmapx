@@ -33,6 +33,7 @@ import {
   type ExtensionCatalogEntry,
   getExtensionCatalog,
   getExtensionCatalogEntry,
+  getExtensionCatalogWithWarnings,
   getKillSwitch,
   isExtensionCompatible,
   type KillSwitch,
@@ -684,13 +685,13 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
   // POST /admin/extensions/refresh-catalog
   registerExtensionAdminRoute(app, "refreshAdminExtensionCatalog", async (request) => {
     const adminSession = getAdminSession(request);
-    const catalog = await getExtensionCatalog(true);
+    const catalog = await getExtensionCatalogWithWarnings(true);
     await writeAuditLog({
       actorId: adminSession.user.id,
       action: "extension.catalog.refresh",
-      details: { entriesLoaded: catalog.length },
+      details: { entriesLoaded: catalog.entries.length, entriesSkipped: catalog.warnings.length },
       request,
     });
-    return { entries: catalog.length };
+    return { entries: catalog.entries.length, warnings: catalog.warnings };
   });
 }
