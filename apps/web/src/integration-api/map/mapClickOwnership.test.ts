@@ -3,6 +3,7 @@ import type { Map as MaplibreMap } from "maplibre-gl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerMapClickMode as registerBuiltInMapClickMode } from "../runtime/mapClickModes";
 import {
+  configureMapClickOwnership,
   getMapClickOwner,
   pickRegisteredMode,
   registerCustomMapHitTester,
@@ -21,6 +22,7 @@ const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   useParkingStore.setState({ picking: false });
+  configureMapClickOwnership(() => null);
 });
 
 describe("custom map hit testers", () => {
@@ -114,6 +116,23 @@ describe("map click modes", () => {
     const removeFirst = registerMapClickMode("acme", { isActive: () => false, onPick: vi.fn() });
     registerMapClickMode("acme", { isActive: () => true, onPick: vi.fn() });
     removeFirst();
+    expect(getMapClickOwner(clickEvent())).toBe("mode:acme");
+  });
+
+  it("registering an id again keeps its place in the order", () => {
+    registerMapClickMode("acme", { isActive: () => true, onPick: vi.fn() });
+    registerMapClickMode("other", { isActive: () => true, onPick: vi.fn() });
+    registerMapClickMode("acme", { isActive: () => true, onPick: vi.fn() });
+    expect(getMapClickOwner(clickEvent())).toBe("mode:acme");
+  });
+
+  it("asks the tool owners before registered modes", () => {
+    registerMapClickMode("acme", { isActive: () => true, onPick: vi.fn() });
+    for (const tool of ["measurement", "travel-time"] as const) {
+      configureMapClickOwnership(() => tool);
+      expect(getMapClickOwner(clickEvent())).toBe(tool);
+    }
+    configureMapClickOwnership(() => null);
     expect(getMapClickOwner(clickEvent())).toBe("mode:acme");
   });
 

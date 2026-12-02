@@ -38,11 +38,11 @@ function reportModeFailure(id: string, error: unknown): void {
  * Lets an integration take the next map clicks while `isActive()` is true, for
  * example to pick a location. Register inside an effect and return the
  * remover, so an unmounted, crashed or disabled integration releases the map.
- * Registering an id again replaces its mode, and the earlier remover then does
- * nothing.
+ * Modes are asked in the order their ids were first registered. Registering an
+ * id again replaces its mode in place, so an effect that re-runs keeps its
+ * priority, and the earlier remover then does nothing.
  */
 export function registerMapClickMode(id: string, mode: MapClickMode): () => void {
-  modes.delete(id);
   modes.set(id, mode);
   loggedModeFailures.delete(id);
   return () => {

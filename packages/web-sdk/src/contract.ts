@@ -878,10 +878,14 @@ export interface WebSdk {
   removeMapOverlayPopup: (map: maplibregl.Map, popup: maplibregl.Popup) => void;
   /**
    * Takes the map's clicks while `isActive()` is true and hands each point to
-   * `onPick`; the click's owner is `mode:<id>`. The id starts with
-   * `useMapIds().prefix`. Register inside an effect and return the result,
-   * which removes the mode. The host also removes it when the integration's
-   * slots unmount or crash, and a parking spot being picked still wins.
+   * `onPick`; the click's owner is `mode:<id>`. The id must start with
+   * `ext:<integration id>:`, which is `useMapIds().prefix`. Register inside an
+   * effect and return the result, which removes the mode. Registering an id
+   * again replaces its mode and keeps its place in the order. When any slot of
+   * the integration crashes, or its last slot unmounts, the host removes all
+   * of the integration's modes; a slot that stays mounted does not get its
+   * mode back until it registers again. A parking spot being picked and the
+   * host's own tools still take the click first.
    */
   registerMapClickMode: (
     id: string,
