@@ -37,56 +37,152 @@ function productionTypescriptFiles(directory: string): string[] {
   return files;
 }
 
-const PROCESS_MODULES = ["node:child_process", "child_process", "execa"];
+const PROCESS_MODULES = new Set(["node:child_process", "child_process", "execa"]);
+const PROCESSLESS_MODULES = new Set(
+  ["zlib", "crypto", "fs", "stream"].flatMap((name) => [name, `node:${name}`]),
+);
+const UTIL_MODULES = new Set(["util", "node:util"]);
+
+/** Where a local name comes from: a module, and the export it names (none for the whole module). */
+interface ImportOrigin {
+  module: string;
+  exported?: string;
+}
+
+function requiredModule(expression: ts.Expression | undefined): string | undefined {
+  return expression &&
+    ts.isCallExpression(expression) &&
+    ts.isIdentifier(expression.expression) &&
+    expression.expression.text === "require" &&
+    expression.arguments[0] &&
+    ts.isStringLiteralLike(expression.arguments[0])
+    ? expression.arguments[0].text
+    : undefined;
+}
+
+/** The names a source file binds at module level to imports and `require()` calls. */
+function importOrigins(source: ts.SourceFile): Map<string, ImportOrigin> {
+  const origins = new Map<string, ImportOrigin>();
+  const bind = (name: ts.BindingName, module: string) => {
+    if (ts.isIdentifier(name)) {
+      origins.set(name.text, { module });
+    } else if (ts.isObjectBindingPattern(name)) {
+      for (const element of name.elements) {
+        const exported = element.propertyName ?? element.name;
+        if (ts.isIdentifier(element.name) && ts.isIdentifier(exported))
+          origins.set(element.name.text, { module, exported: exported.text });
+      }
+    }
+  };
+  for (const statement of source.statements) {
+    if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
+      const module = statement.moduleSpecifier.text;
+      const clause = statement.importClause;
+      // A default import is treated as the whole module, as with esModuleInterop.
+      if (clause?.name) bind(clause.name, module);
+      const bindings = clause?.namedBindings;
+      if (bindings && ts.isNamespaceImport(bindings)) {
+        bind(bindings.name, module);
+      } else if (bindings) {
+        for (const element of bindings.elements)
+          origins.set(element.name.text, {
+            module,
+            exported: (element.propertyName ?? element.name).text,
+          });
+      }
+    } else if (
+      ts.isImportEqualsDeclaration(statement) &&
+      ts.isExternalModuleReference(statement.moduleReference) &&
+      ts.isStringLiteral(statement.moduleReference.expression)
+    ) {
+      bind(statement.name, statement.moduleReference.expression.text);
+    } else if (ts.isVariableStatement(statement)) {
+      for (const declaration of statement.declarationList.declarations) {
+        const module = requiredModule(declaration.initializer);
+        if (module) bind(declaration.name, module);
+      }
+    }
+  }
+  return origins;
+}
 
 /**
  * The `<path>|<callee>|<ordinal>|<target>|` prefixes of the calls in one
- * source file that start a process: a named import of a process module, a
- * function of a process module's namespace, the injected `runner`, or a
- * module-level `promisify` of one of those. Promisifying anything else
- * (compression, crypto, file system) starts no process.
+ * source file that start a process: an imported function of a process
+ * module, a call through the whole process module however it was imported,
+ * the injected `runner`, and every promisified function.
+ *
+ * A promisified function counts unless the file's own imports show that it
+ * comes from a module that starts no process (compression, crypto, file
+ * system, streams): an alias, a bound function, a local re-export or anything
+ * else whose origin the scan cannot see counts. A promisified function that
+ * no variable names counts at the `promisify` call itself.
  */
 function processCallSitesIn(relativePath: string, sourceText: string): string[] {
   const source = ts.createSourceFile(relativePath, sourceText, ts.ScriptTarget.Latest, true);
-  const ordinals = new Map<string, number>();
+  const origins = importOrigins(source);
   const processCallees = new Set(["runner"]);
-  const processNamespaces = new Set<string>();
-  for (const statement of source.statements) {
+  const processModules = new Set<string>();
+  for (const [name, origin] of origins) {
+    if (!PROCESS_MODULES.has(origin.module)) continue;
+    if (origin.exported === undefined) processModules.add(name);
+    else processCallees.add(name);
+  }
+  const isProcessModule = (expression: ts.Expression): boolean =>
+    ts.isIdentifier(expression)
+      ? processModules.has(expression.text)
+      : PROCESS_MODULES.has(requiredModule(expression) ?? "");
+  const isPromisify = (expression: ts.Expression): boolean => {
+    if (ts.isPropertyAccessExpression(expression)) return expression.name.text === "promisify";
+    if (!ts.isIdentifier(expression)) return false;
+    const origin = origins.get(expression.text);
+    return (
+      expression.text === "promisify" ||
+      (origin !== undefined && UTIL_MODULES.has(origin.module) && origin.exported === "promisify")
+    );
+  };
+  const startsNoProcess = (expression: ts.Expression | undefined): boolean => {
+    if (!expression) return false;
+    if (ts.isIdentifier(expression)) {
+      const origin = origins.get(expression.text);
+      return (
+        origin !== undefined &&
+        origin.exported !== undefined &&
+        PROCESSLESS_MODULES.has(origin.module)
+      );
+    }
+    if (ts.isPropertyAccessExpression(expression) && ts.isIdentifier(expression.expression)) {
+      const origin = origins.get(expression.expression.text);
+      return (
+        origin !== undefined &&
+        origin.exported === undefined &&
+        PROCESSLESS_MODULES.has(origin.module)
+      );
+    }
+    return false;
+  };
+  const unnamedPromisifications = new Set<ts.CallExpression>();
+  const findPromisifications = (node: ts.Node) => {
     if (
-      ts.isImportDeclaration(statement) &&
-      ts.isStringLiteral(statement.moduleSpecifier) &&
-      PROCESS_MODULES.includes(statement.moduleSpecifier.text)
+      ts.isCallExpression(node) &&
+      isPromisify(node.expression) &&
+      !startsNoProcess(node.arguments[0])
     ) {
-      const bindings = statement.importClause?.namedBindings;
-      if (bindings && ts.isNamedImports(bindings)) {
-        for (const binding of bindings.elements) processCallees.add(binding.name.text);
-      } else if (bindings && ts.isNamespaceImport(bindings)) {
-        processNamespaces.add(bindings.name.text);
-      }
-    }
-  }
-  const startsProcess = (expression: ts.Expression): boolean =>
-    ts.isPropertyAccessExpression(expression)
-      ? processCallees.has(expression.name.text) ||
-        (ts.isIdentifier(expression.expression) &&
-          processNamespaces.has(expression.expression.text))
-      : ts.isIdentifier(expression) && processCallees.has(expression.text);
-  for (const statement of source.statements) {
-    if (!ts.isVariableStatement(statement)) continue;
-    for (const declaration of statement.declarationList.declarations) {
-      const initializer = declaration.initializer;
+      const parent = node.parent;
       if (
-        ts.isIdentifier(declaration.name) &&
-        initializer &&
-        ts.isCallExpression(initializer) &&
-        initializer.expression.getText(source) === "promisify" &&
-        initializer.arguments[0] &&
-        startsProcess(initializer.arguments[0])
+        ts.isVariableDeclaration(parent) &&
+        parent.initializer === node &&
+        ts.isIdentifier(parent.name)
       ) {
-        processCallees.add(declaration.name.text);
+        processCallees.add(parent.name.text);
+      } else {
+        unnamedPromisifications.add(node);
       }
     }
-  }
+    ts.forEachChild(node, findPromisifications);
+  };
+  findPromisifications(source);
+  const ordinals = new Map<string, number>();
   const discovered: string[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node)) {
@@ -94,7 +190,13 @@ function processCallSitesIn(relativePath: string, sourceText: string): string[] 
       const basename = ts.isPropertyAccessExpression(node.expression)
         ? node.expression.name.text
         : callee;
-      if (processCallees.has(basename)) {
+      if (
+        processCallees.has(basename) ||
+        isProcessModule(node.expression) ||
+        (ts.isPropertyAccessExpression(node.expression) &&
+          isProcessModule(node.expression.expression)) ||
+        unnamedPromisifications.has(node)
+      ) {
         const ordinal = (ordinals.get(callee) ?? 0) + 1;
         ordinals.set(callee, ordinal);
         const argument = node.arguments[0];
@@ -272,6 +374,107 @@ describe("production authority inventory", () => {
       "apps/api/src/example.ts|execAsync|1|ls|",
       "apps/api/src/example.ts|execFileAsync|1|git|",
     ]);
+  });
+
+  const promisified = (...lines: string[]) =>
+    processCallSitesIn(
+      "apps/api/src/example.ts",
+      ['import { promisify } from "node:util";', ...lines, 'await run("ls");'].join("\n"),
+    );
+
+  it.each([
+    [
+      "a function of a default import",
+      'import cp from "node:child_process";',
+      "const run = promisify(cp.spawn);",
+    ],
+    [
+      "a function of an import = require",
+      'import cp = require("child_process");',
+      "const run = promisify(cp.execFile);",
+    ],
+    ["a function of a require() call", "", 'const run = promisify(require("child_process").exec);'],
+    [
+      "a local alias",
+      'import { execFile } from "node:child_process";',
+      "const f = execFile;\nconst run = promisify(f);",
+    ],
+    [
+      "a function re-exported through a local module",
+      'import { execFile } from "./proc";',
+      "const run = promisify(execFile);",
+    ],
+    [
+      "a bound function",
+      'import { execFile } from "node:child_process";',
+      "const run = promisify(execFile.bind(null));",
+    ],
+    ["an identifier of unknown origin", "", "const run = promisify(somethingElse);"],
+  ])("counts the promisification of %s", (_form, importLine, declaration) => {
+    expect(promisified(importLine, declaration)).toEqual(["apps/api/src/example.ts|run|1|ls|"]);
+  });
+
+  it.each([
+    ["util.promisify", 'import util from "node:util";', "const run = util.promisify(execFile);"],
+    [
+      "a renamed promisify",
+      'import { promisify as toPromise } from "node:util";',
+      "const run = toPromise(execFile);",
+    ],
+  ])("counts a process function promisified through %s", (_form, importLine, declaration) => {
+    expect(
+      promisified('import { execFile } from "node:child_process";', importLine, declaration),
+    ).toEqual(["apps/api/src/example.ts|run|1|ls|"]);
+  });
+
+  it("counts a promisified process function that no binding names", () => {
+    expect(
+      processCallSitesIn(
+        "apps/api/src/example.ts",
+        [
+          'import { promisify } from "node:util";',
+          'import { execFile } from "node:child_process";',
+          'await promisify(execFile)("ls");',
+        ].join("\n"),
+      ),
+    ).toEqual(["apps/api/src/example.ts|promisify|1|execFile|"]);
+  });
+
+  it.each([
+    [
+      "a namespace import",
+      'import * as cp from "node:child_process";',
+      'cp.exec("ls");',
+      "cp.exec",
+    ],
+    ["a default import", 'import cp from "child_process";', 'cp.spawn("ls");', "cp.spawn"],
+    ["an import = require", 'import cp = require("child_process");', 'cp.fork("ls");', "cp.fork"],
+    [
+      "a require() binding",
+      "",
+      'const cp = require("node:child_process");\ncp.execSync("ls");',
+      "cp.execSync",
+    ],
+  ])("counts a direct call through %s of a process module", (_form, importLine, call, callee) => {
+    expect(processCallSitesIn("apps/api/src/example.ts", `${importLine}\n${call}`)).toEqual([
+      `apps/api/src/example.ts|${callee}|1|ls|`,
+    ]);
+  });
+
+  it.each([
+    ["zlib by a named import", 'import { gzip } from "node:zlib";', "promisify(gzip)"],
+    [
+      "zlib by a namespace import",
+      'import * as zlib from "zlib";',
+      "promisify(zlib.brotliCompress)",
+    ],
+    ["crypto by a named import", 'import { scrypt } from "node:crypto";', "promisify(scrypt)"],
+    ["crypto by a default import", 'import crypto from "crypto";', "promisify(crypto.scrypt)"],
+    ["fs by a named import", 'import { readFile } from "fs";', "promisify(readFile)"],
+    ["fs by an import = require", 'import fs = require("node:fs");', "promisify(fs.stat)"],
+    ["stream by a named import", 'import { pipeline } from "node:stream";', "promisify(pipeline)"],
+  ])("does not count a promisified function of %s", (_form, importLine, promisifyCall) => {
+    expect(promisified(importLine, `const run = ${promisifyCall};`)).toEqual([]);
   });
 
   it("maps the frozen typed-effect set exactly to its authenticated role and ops-agent owner", () => {
