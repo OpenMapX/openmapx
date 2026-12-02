@@ -16,6 +16,7 @@ import { removeIntegrationData } from "../extension-migrations";
 import { dockerComposePs } from "../utils/docker-compose";
 import { executeAdminJobOperation } from "./admin-job-ops";
 import { readCommunityServices } from "./community-service-inventory";
+import { withExtensionChangeLock } from "./extension-change-lock";
 import { ExtensionPreflightError } from "./extension-errors";
 import { claimsOf, releaseNameClaims } from "./extension-name-claims";
 import { deleteExtensionSettings } from "./extension-settings";
@@ -144,8 +145,22 @@ export async function removeExtensionVolumes(
  * transaction, so a run that stops part-way finds the same names again. A
  * refusal (a volume or network in use, a busy role) stops the run before the
  * rows, which stay until a later run completes.
+ *
+ * Every check that the extension is gone runs before anything irreversible:
+ * no bookkeeping row, no published repository, no container of a service it
+ * claims, and then the networks, which hold no data, go first and refuse
+ * while a container is still attached. It runs under the extension change
+ * lock, the caller's when it holds it, so an install of the same id cannot
+ * interleave with it.
  */
-export async function removeExtensionData(
+export function removeExtensionData(
+  ctx: JobContext,
+  extensionId: string,
+): Promise<{ removed: string[] }> {
+  return withExtensionChangeLock(() => removeExtensionDataLocked(ctx, extensionId));
+}
+
+async function removeExtensionDataLocked(
   ctx: JobContext,
   extensionId: string,
 ): Promise<{ removed: string[] }> {
@@ -167,12 +182,32 @@ export async function removeExtensionData(
     );
 
   const claims = await claimsOf(extensionId);
+  const claimedServices = new Set(
+    claims.filter((claim) => claim.kind === "service").map((claim) => claim.name),
+  );
+  if (claimedServices.size > 0) {
+    const remaining = (await dockerComposePs({ signal: ctx.signal })).find((entry) =>
+      claimedServices.has(entry.service),
+    );
+    if (remaining)
+      throw new ExtensionPreflightError(
+        `Service "${remaining.service}" of extension "${extensionId}" still has a container; remove the extension first`,
+      );
+  }
   const step = (verb: string): OpsStepOptions => ({
     ctx,
     operationKey: createDurableOpsKey(`extension.data.${verb}`, `${ctx.jobId}:${extensionId}`),
     signal: ctx.signal,
   });
   const removed: string[] = [];
+
+  const networks = await removeExtensionNetworks(extensionId, step("networks"));
+  const busyNetwork = networks.inUse[0];
+  if (busyNetwork)
+    throw new ExtensionPreflightError(
+      `Network ${busyNetwork} is still in use; stop the containers attached to it and remove the data again`,
+    );
+  removed.push(...networks.removed.map((name) => `network ${name}`));
 
   const volumes = await removeExtensionVolumes(extensionId, step("volumes"));
   removed.push(...volumes.removed.map((name) => `volume ${name}`));
@@ -185,14 +220,6 @@ export async function removeExtensionData(
       ...database.removedSchemas.map((name) => `database schema ${name}`),
     );
   }
-
-  const networks = await removeExtensionNetworks(extensionId, step("networks"));
-  const busyNetwork = networks.inUse[0];
-  if (busyNetwork)
-    throw new ExtensionPreflightError(
-      `Network ${busyNetwork} is still in use; stop the containers attached to it and remove the data again`,
-    );
-  removed.push(...networks.removed.map((name) => `network ${name}`));
 
   const integrations = claims.filter((claim) => claim.kind === "integration").map((c) => c.name);
   // One postgres.js transaction holds the schema drops and the row deletes,

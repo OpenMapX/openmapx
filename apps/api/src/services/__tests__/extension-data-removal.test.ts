@@ -12,6 +12,7 @@ const fake = vi.hoisted(() => ({
   repositories: [] as Array<{ repository: string; extensionId?: string }>,
   deletedTables: [] as string[],
   failTransaction: false,
+  gate: null as Promise<void> | null,
   afterCommit: vi.fn(async () => {}),
 }));
 
@@ -23,6 +24,7 @@ vi.mock("../admin-job-ops", () => ({
       keyNamespace: string,
       options: { operationKey?: string } = {},
     ) => {
+      if (fake.gate) await fake.gate;
       fake.operations.push({ operation, keyNamespace, operationKey: options.operationKey });
       fake.order.push(operation.kind);
       if (!fake.results.has(operation.kind)) throw new Error(`No result for ${operation.kind}`);
@@ -92,6 +94,7 @@ const { removeIntegrationData } = await import("../../extension-migrations");
 const { createDurableOpsKey } = await import("../ops-client");
 const { ExtensionPreflightError } = await import("../extension-errors");
 const installer = await import("../extension-installer");
+const { withExtensionChangeLock } = await import("../extension-recovery");
 
 const options = { ctx: { jobId: "job-1" } as unknown as JobContext, operationKey: "opk1_step" };
 
@@ -120,6 +123,7 @@ beforeEach(() => {
   fake.repositories = [];
   fake.deletedTables.length = 0;
   fake.failTransaction = false;
+  fake.gate = null;
   fake.afterCommit.mockReset();
   fake.afterCommit.mockImplementation(async () => {
     fake.order.push("after commit");
@@ -160,7 +164,7 @@ function removalResults() {
 }
 
 describe("removing an extension's data", () => {
-  it("removes in order: volumes, roles, networks, then rows", async () => {
+  it("removes in order: networks, volumes, roles, then rows", async () => {
     removalResults();
     claims("demo-ext", [
       { kind: "database-role", name: "demo_writer", source: "verified" },
@@ -169,9 +173,9 @@ describe("removing an extension's data", () => {
     ]);
     const result = await removeExtensionData(options.ctx, "demo-ext");
     expect(order()).toEqual([
+      "extensionNetworks.remove",
       "extensionVolumes.remove",
       "extensionDatabase.remove",
-      "extensionNetworks.remove",
       "transaction",
     ]);
     expect(lastCall("extensionDatabase.remove")).toMatchObject({
@@ -214,16 +218,59 @@ describe("removing an extension's data", () => {
     expect(
       fake.operations.map(({ operation, operationKey }) => [operation.kind, operationKey]),
     ).toEqual([
+      [
+        "extensionNetworks.remove",
+        createDurableOpsKey("extension.data.networks", "job-1:demo-ext"),
+      ],
       ["extensionVolumes.remove", createDurableOpsKey("extension.data.volumes", "job-1:demo-ext")],
       [
         "extensionDatabase.remove",
         createDurableOpsKey("extension.data.database", "job-1:demo-ext"),
       ],
-      [
-        "extensionNetworks.remove",
-        createDurableOpsKey("extension.data.networks", "job-1:demo-ext"),
-      ],
     ]);
+  });
+
+  it("refuses while a container of one of its services remains, before any agent step", async () => {
+    removalResults();
+    claims("demo-ext", [
+      { kind: "database-role", name: "demo_writer", source: "verified" },
+      { kind: "service", name: "demo", source: "verified" },
+    ]);
+    stackStatus([
+      { serviceId: "postgis", state: "running" },
+      { serviceId: "demo", state: "stopped" },
+    ]);
+    await expect(removeExtensionData(options.ctx, "demo-ext")).rejects.toThrow(
+      'Service "demo" of extension "demo-ext" still has a container; remove the extension first',
+    );
+    expect(fake.operations).toHaveLength(0);
+  });
+
+  it("holds the extension change lock, so a change of the same extension waits for it", async () => {
+    removalResults();
+    claims("demo-ext", [{ kind: "database-role", name: "demo_writer", source: "verified" }]);
+    let release: () => void = () => {};
+    fake.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const removal = removeExtensionData(options.ctx, "demo-ext");
+    const events: string[] = [];
+    const install = withExtensionChangeLock(async () => {
+      events.push(`install after ${fake.order.includes("transaction") ? "removal" : "nothing"}`);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(events).toEqual([]);
+    release();
+    await removal;
+    await install;
+    expect(events).toEqual(["install after removal"]);
+  });
+
+  it("runs inside a caller's extension change lock without waiting for itself", async () => {
+    removalResults();
+    await expect(
+      withExtensionChangeLock(() => removeExtensionData(options.ctx, "demo-ext")),
+    ).resolves.toMatchObject({ removed: expect.any(Array) });
   });
 
   it("calls no database operation for an extension without role claims", async () => {
@@ -253,17 +300,17 @@ describe("removing an extension's data", () => {
     await expect(removeExtensionData(options.ctx, "demo-ext")).rejects.toThrow(
       'Database role "demo_writer" is in use',
     );
-    expect(order()).not.toContain("extensionNetworks.remove");
     expect(order()).not.toContain("transaction");
   });
 
-  it("stops before the rows when a network is still in use", async () => {
+  it("stops before any volume or role when a network is still in use", async () => {
     removalResults();
+    claims("demo-ext", [{ kind: "database-role", name: "demo_writer", source: "verified" }]);
     agent.result("extensionNetworks.remove", { removed: [], inUse: ["openmapx-peers-demo-ext"] });
     await expect(removeExtensionData(options.ctx, "demo-ext")).rejects.toThrow(
       "Network openmapx-peers-demo-ext is still in use",
     );
-    expect(order()).not.toContain("transaction");
+    expect(order()).toEqual(["extensionNetworks.remove"]);
   });
 
   it("refuses an installed extension", async () => {

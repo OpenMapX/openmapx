@@ -72,6 +72,9 @@ dbDescribe("removing an extension's data on migrated PostgreSQL", () => {
     vi.doMock("./community-service-inventory", () => ({
       readCommunityServices: async () => ({ services: [], problems: [] }),
     }));
+    vi.doMock("../utils/docker-compose", () => ({
+      dockerComposePs: async () => [{ service: "postgis", state: "running" }],
+    }));
     removal = await import("./extension-data-removal");
     names = await import("./extension-name-claims");
   }, 90_000);
@@ -80,6 +83,7 @@ dbDescribe("removing an extension's data on migrated PostgreSQL", () => {
     vi.doUnmock("../db");
     vi.doUnmock("./admin-job-ops");
     vi.doUnmock("./community-service-inventory");
+    vi.doUnmock("../utils/docker-compose");
     await fixture?.stop();
   });
 
