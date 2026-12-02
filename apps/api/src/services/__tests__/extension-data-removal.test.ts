@@ -164,7 +164,7 @@ function removalResults() {
 }
 
 describe("removing an extension's data", () => {
-  it("removes in order: networks, volumes, roles, then rows", async () => {
+  it("removes in order: networks, roles, volumes, then rows", async () => {
     removalResults();
     claims("demo-ext", [
       { kind: "database-role", name: "demo_writer", source: "verified" },
@@ -174,8 +174,8 @@ describe("removing an extension's data", () => {
     const result = await removeExtensionData(options.ctx, "demo-ext");
     expect(order()).toEqual([
       "extensionNetworks.remove",
-      "extensionVolumes.remove",
       "extensionDatabase.remove",
+      "extensionVolumes.remove",
       "transaction",
     ]);
     expect(lastCall("extensionDatabase.remove")).toMatchObject({
@@ -222,11 +222,11 @@ describe("removing an extension's data", () => {
         "extensionNetworks.remove",
         createDurableOpsKey("extension.data.networks", "job-1:demo-ext"),
       ],
-      ["extensionVolumes.remove", createDurableOpsKey("extension.data.volumes", "job-1:demo-ext")],
       [
         "extensionDatabase.remove",
         createDurableOpsKey("extension.data.database", "job-1:demo-ext"),
       ],
+      ["extensionVolumes.remove", createDurableOpsKey("extension.data.volumes", "job-1:demo-ext")],
     ]);
   });
 
@@ -289,19 +289,22 @@ describe("removing an extension's data", () => {
     expect(order()).not.toContain("transaction");
   });
 
-  it("stops before the rows when a role is busy, so a later run can finish", async () => {
-    removalResults();
-    claims("demo-ext", [{ kind: "database-role", name: "demo_writer", source: "verified" }]);
-    agent.result("extensionDatabase.remove", {
-      removedRoles: [],
-      removedSchemas: [],
-      refused: [{ role: "demo_writer", reason: "busy" }],
-    });
-    await expect(removeExtensionData(options.ctx, "demo-ext")).rejects.toThrow(
-      'Database role "demo_writer" is in use',
-    );
-    expect(order()).not.toContain("transaction");
-  });
+  it.each(["busy", "elsewhere"] as const)(
+    "stops before any volume or row when a role is refused as %s, so a later run can finish",
+    async (reason) => {
+      removalResults();
+      claims("demo-ext", [{ kind: "database-role", name: "demo_writer", source: "verified" }]);
+      agent.result("extensionDatabase.remove", {
+        removedRoles: [],
+        removedSchemas: [],
+        refused: [{ role: "demo_writer", reason }],
+      });
+      await expect(removeExtensionData(options.ctx, "demo-ext")).rejects.toThrow(
+        'Database role "demo_writer"',
+      );
+      expect(order()).toEqual(["extensionNetworks.remove", "extensionDatabase.remove"]);
+    },
+  );
 
   it("stops before any volume or role when a network is still in use", async () => {
     removalResults();

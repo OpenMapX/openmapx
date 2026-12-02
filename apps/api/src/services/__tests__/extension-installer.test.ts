@@ -1189,6 +1189,85 @@ describe("installExtension", () => {
     });
   });
 
+  it("removes the roles it claimed before releasing their claims when provisioning fails", async () => {
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                requests: {
+                  platformServices: ["postgis"],
+                  database: { roles: [{ name: "svc_writer", privileges: ["create-schema:svc"] }] },
+                },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    const roleClaim = { kind: "database-role" as const, name: "svc_writer", source: REPO_URL };
+    vi.mocked(claimNames).mockResolvedValue([
+      { kind: "service", name: "svc-one", source: REPO_URL },
+      roleClaim,
+    ]);
+    // The agent may have created the role before it failed.
+    vi.mocked(provisionExtensionDatabase).mockRejectedValue(new Error("helper exited with 2"));
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow('Install failed at step "database.provision"');
+    expect(removeExtensionDatabase).toHaveBeenCalledWith(
+      { extensionId: "bundle-x", roles: ["svc_writer"] },
+      expect.anything(),
+    );
+    expect(vi.mocked(removeExtensionDatabase).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(releaseNameClaims).mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("keeps the claims of roles it could not remove", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      inspectMock.mockImplementation(
+        async ({ url }) =>
+          inspection(url, {
+            services: [
+              {
+                manifest: communityManifest("svc-one", {
+                  requests: {
+                    platformServices: ["postgis"],
+                    database: {
+                      roles: [{ name: "svc_writer", privileges: ["create-schema:svc"] }],
+                    },
+                  },
+                }),
+                path: "svc-one",
+              },
+            ],
+          }) as never,
+      );
+      vi.mocked(claimNames).mockResolvedValue([
+        { kind: "database-role", name: "svc_writer", source: REPO_URL },
+      ]);
+      vi.mocked(provisionExtensionDatabase).mockRejectedValue(new Error("helper exited with 2"));
+      vi.mocked(removeExtensionDatabase).mockRejectedValueOnce(
+        new ExtensionPreflightError('Database role "svc_writer" belongs to another extension'),
+      );
+      const ctx = makeCtx();
+      await expect(
+        installExtension(ctx, { manifest: MANIFEST, sourceTrust: "community" }),
+      ).rejects.toMatchObject({ reason: "recovery_required" });
+      expect(releaseNameClaims).not.toHaveBeenCalled();
+      expect(ctx.checkpointResult).toMatchObject({
+        rollback: {
+          leftBehind: expect.arrayContaining(["database role svc_writer", "name claims"]),
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("refuses to start while another extension change is unfinished", async () => {
     recoverMock.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
     await expect(

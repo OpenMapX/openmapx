@@ -1120,13 +1120,25 @@ async function rollbackInstall(
   const key = (namespace: string, identity: string) =>
     createDurableOpsKey(namespace, attempt === 0 ? identity : `${identity}:retry-${attempt}`);
   const recoveryNote = (repository: string) => `recovery note of service repository ${repository}`;
+  // The roles this run may have created: the ones it recorded and every role
+  // name it claimed fresh, since a provisioning that failed without a result
+  // can have created some. A name claimed fresh is no other extension's role
+  // and none this one kept; the agent reports one it never created as absent.
+  const roles = [
+    ...new Set([
+      ...ledger.createdRoles,
+      ...ledger.claimedNames
+        .filter((claim) => claim.kind === "database-role")
+        .map((claim) => claim.name),
+    ]),
+  ];
   // What is still to undo, in order.
   const remaining = [
     ...ledger.publishedIntegrations.map(({ integrationId }) => `integration ${integrationId}`),
     ...ledger.enabledServiceIds.map((id) => `container of ${id}`),
     ...(firstInstall && selectionChanged ? ["volumes and networks"] : []),
     ...ledger.publishedRepositories.map(({ repository }) => `service repository ${repository}`),
-    ...ledger.createdRoles.map((role) => `database role ${role}`),
+    ...roles.map((role) => `database role ${role}`),
     ...(ledger.installedBefore ? ["previous database role definitions"] : []),
     ...(restoresSelection ? ["service selection"] : []),
     ...ledger.publishedRepositories.map(({ repository }) => recoveryNote(repository)),
@@ -1244,16 +1256,17 @@ async function rollbackInstall(
     );
   stopIfBlocked();
 
-  // Roles this run created go; an update's previous roles get their previous
+  // Roles this run created go, before their claims are released, so a purge
+  // finds any that stay; an update's previous roles get their previous
   // definition back from the restored repository records. The selection
   // below does not depend on either.
-  if (ledger.createdRoles.length > 0)
+  if (roles.length > 0)
     await undo(
       "roles",
-      ledger.createdRoles.map((role) => `database role ${role}`),
+      roles.map((role) => `database role ${role}`),
       () =>
         removeExtensionDatabase(
-          { extensionId, roles: ledger.createdRoles },
+          { extensionId, roles },
           { ctx, operationKey: key("extension.database.rollback", ctx.jobId) },
         ),
       { blocking: false },

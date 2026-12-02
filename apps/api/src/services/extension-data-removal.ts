@@ -149,7 +149,10 @@ export async function removeExtensionVolumes(
  * Every check that the extension is gone runs before anything irreversible:
  * no bookkeeping row, no published repository, no container of a service it
  * claims, and then the networks, which hold no data, go first and refuse
- * while a container is still attached. It runs under the extension change
+ * while a container is still attached. The roles follow, and their refusals
+ * come before anything is dropped; the volumes come last, so a refusal of
+ * theirs (a container outside the extension still mounting one) is the only
+ * one that can follow an irreversible step. It runs under the extension change
  * lock, the caller's when it holds it, so an install of the same id cannot
  * interleave with it.
  */
@@ -209,9 +212,9 @@ async function removeExtensionDataLocked(
     );
   removed.push(...networks.removed.map((name) => `network ${name}`));
 
-  const volumes = await removeExtensionVolumes(extensionId, step("volumes"));
-  removed.push(...volumes.removed.map((name) => `volume ${name}`));
-
+  // The roles before the volumes: the agent refuses a busy role, or one that
+  // still owns objects in another database, before it drops anything, so such
+  // a refusal arrives while every volume is still there.
   const roles = claims.filter((claim) => claim.kind === "database-role").map((c) => c.name);
   if (roles.length > 0) {
     const database = await removeExtensionDatabase({ extensionId, roles }, step("database"));
@@ -220,6 +223,9 @@ async function removeExtensionDataLocked(
       ...database.removedSchemas.map((name) => `database schema ${name}`),
     );
   }
+
+  const volumes = await removeExtensionVolumes(extensionId, step("volumes"));
+  removed.push(...volumes.removed.map((name) => `volume ${name}`));
 
   const integrations = claims.filter((claim) => claim.kind === "integration").map((c) => c.name);
   // One postgres.js transaction holds the schema drops and the row deletes,
