@@ -353,6 +353,7 @@ export {
   assertRenderSandbox,
   COMMUNITY_SAFE_CAPS,
   checkManifestSandbox,
+  deriveGrants,
   isComposeVarReference,
 } from "./sandbox-policy";
 export { assertValidSecretKey, isValidSecretKey, SECRET_KEY_RE } from "./secret-key";

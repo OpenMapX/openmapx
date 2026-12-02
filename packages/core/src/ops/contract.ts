@@ -2,7 +2,11 @@ import {
   canonicalExtensionLocator,
   extensionLocatorSchema,
 } from "@openmapx/extension-contracts/extension";
-import { grantIdSchema, MAX_GRANTS_PER_SERVICE } from "@openmapx/extension-contracts/grants";
+import {
+  approvedGrantsSchema,
+  grantIdSchema,
+  MAX_GRANTS_PER_SERVICE,
+} from "@openmapx/extension-contracts/grants";
 import { serviceImageReferenceSchema } from "@openmapx/extension-contracts/service";
 import {
   catalogProposalInputSchema,
@@ -432,6 +436,9 @@ const gitRefSchema = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/);
 const repositoryTransactionIdSchema = z.string().regex(/^txn1_[a-f0-9]{24}$/);
 const serviceIdListSchema = z.array(serviceIdSchema).max(256);
+// The services an extension declares from one repository, at most as many as
+// one repository may provide.
+const repositoryServiceIdsSchema = z.array(serviceIdSchema).min(1).max(64);
 // What the API needs to undo an interrupted extension change, kept by the agent
 // with the pending repository transaction so it survives an API restart.
 const repositoryRecoverySchema = z.strictObject({
@@ -610,19 +617,34 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     kind: z.literal("serviceRepository.inspect"),
     url: gitRepositoryUrlSchema,
     ref: gitRefSchema.optional(),
+    // Only these services are read and validated; others in the repository
+    // are skipped.
+    serviceIds: repositoryServiceIdsSchema.optional(),
   }),
   // Installs the exact commit as the repository's checkout. The previous
   // checkout is kept until the transaction is settled.
-  z.strictObject({
-    kind: z.literal("serviceRepository.publish"),
-    url: gitRepositoryUrlSchema,
-    commit: gitCommitSchema,
-    // The ref the commit was inspected at, for hosts that refuse to fetch an
-    // unadvertised commit; it must still resolve to `commit`.
-    ref: gitRefSchema.optional(),
-    extensionId: serviceIdSchema,
-    recovery: repositoryRecoverySchema,
-  }),
+  z
+    .strictObject({
+      kind: z.literal("serviceRepository.publish"),
+      url: gitRepositoryUrlSchema,
+      commit: gitCommitSchema,
+      // The ref the commit was inspected at, for hosts that refuse to fetch an
+      // unadvertised commit; it must still resolve to `commit`.
+      ref: gitRefSchema.optional(),
+      extensionId: serviceIdSchema,
+      recovery: repositoryRecoverySchema,
+      // The services the extension declares from this repository; only these
+      // are installed.
+      serviceIds: repositoryServiceIdsSchema,
+      // What the administrator approved, which must equal what each declared
+      // manifest requests.
+      approvedGrants: approvedGrantsSchema,
+    })
+    .refine(
+      ({ serviceIds, approvedGrants }) =>
+        new Set(serviceIds).size === serviceIds.length &&
+        Object.keys(approvedGrants).every((id) => serviceIds.includes(id)),
+    ),
   z.strictObject({
     kind: z.literal("serviceRepository.settle"),
     repository: repositoryIdSchema,

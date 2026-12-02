@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { ApprovedGrants } from "@openmapx/core/api-contracts";
 import type { OpsResultFor } from "@openmapx/core/ops";
 import { assertAllowedGitUrl, services as coreServices } from "@openmapx/core/server";
 import { eq } from "drizzle-orm";
@@ -65,16 +66,23 @@ function originalOwner(options: OperationOptions): JobContext {
   return options.ctx;
 }
 
-/** Fetch and validate a repository at `ref` without installing it. */
+/**
+ * Fetch and validate a repository at `ref` without installing it. With
+ * `serviceIds`, only those services are read; the others are not validated.
+ */
 export async function inspectServiceRepository(
-  url: string,
-  ref: string | undefined,
+  request: { url: string; ref?: string; serviceIds?: readonly string[] },
   options: OperationOptions,
 ): Promise<RepositoryInspection> {
-  const { canonical } = assertAllowedGitUrl(url);
+  const { canonical } = assertAllowedGitUrl(request.url);
   const result = await executeAndWait(
     createApiOpsClient(),
-    { kind: "serviceRepository.inspect", url: canonical, ...(ref ? { ref } : {}) },
+    {
+      kind: "serviceRepository.inspect",
+      url: canonical,
+      ...(request.ref ? { ref: request.ref } : {}),
+      ...(request.serviceIds ? { serviceIds: [...request.serviceIds] } : {}),
+    },
     options.operationKey,
     { signal: options.signal },
   );
@@ -113,6 +121,10 @@ export async function publishServiceRepository(
     ref?: string;
     extensionId: string;
     recovery: RepositoryRecovery;
+    /** The services the extension declares from this repository; only these are installed. */
+    serviceIds: string[];
+    /** Must equal the grants each declared manifest requests, in stored form. */
+    approvedGrants: ApprovedGrants;
   },
   options: OperationOptions,
 ): Promise<OpsResultFor<"serviceRepository.publish">> {

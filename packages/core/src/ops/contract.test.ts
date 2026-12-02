@@ -369,6 +369,8 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
       touchedServiceIds: ["maps-tiles"],
       previouslyEnabledServiceIds: [],
     },
+    serviceIds: ["maps-tiles"],
+    approvedGrants: { "maps-tiles": ["gpu"] },
   },
   "serviceRepository.settle": {
     kind: "serviceRepository.settle",
@@ -1057,9 +1059,30 @@ describe("ops contract", () => {
       commit: "a".repeat(40),
       extensionId: "maps-bundle",
       recovery: { selectionBefore: null, touchedServiceIds: [], previouslyEnabledServiceIds: [] },
+      serviceIds: ["maps-tiles", "maps-router"],
+      approvedGrants: { "maps-tiles": ["gpu", "privileged"] },
     };
     expect(parseOpsRequest(request(publish), { role: "api" }).operation).toEqual(publish);
+    const inspect = {
+      kind: "serviceRepository.inspect",
+      url: publish.url,
+      serviceIds: ["maps-tiles"],
+    };
+    expect(parseOpsRequest(request(inspect), { role: "api" }).operation).toEqual(inspect);
+    const { serviceIds: _serviceIds, ...withoutServiceIds } = publish;
+    const { approvedGrants: _approvedGrants, ...withoutGrants } = publish;
     for (const operation of [
+      withoutServiceIds,
+      withoutGrants,
+      { ...publish, serviceIds: [] },
+      { ...publish, serviceIds: ["maps-tiles", "maps-tiles"] },
+      { ...publish, serviceIds: Array.from({ length: 65 }, (_, i) => `svc-${i}`) },
+      { ...publish, approvedGrants: { "maps-other": ["gpu"] } },
+      { ...publish, approvedGrants: { "maps-tiles": ["root"] } },
+      { ...publish, approvedGrants: { "maps-tiles": ["privileged", "gpu"] } },
+      { ...publish, approvedGrants: { "maps-tiles": ["gpu", "gpu"] } },
+      { ...inspect, serviceIds: [] },
+      { ...inspect, serviceIds: ["Bad_Id"] },
       { ...publish, url: "http://github.com/example/maps-services" },
       { ...publish, url: "ssh://git@github.com/example/maps-services" },
       { ...publish, url: "https://github.com/example/maps services" },

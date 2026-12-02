@@ -346,7 +346,7 @@ afterEach(() => {
   // Re-prime implementations cleared history relies on but that must persist.
   reloadMock.mockResolvedValue({ message: "ok", reloaded: 1, enabled: 1 });
   composeMock.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-  inspectMock.mockImplementation(async (url) => inspection(url) as never);
+  inspectMock.mockImplementation(async ({ url }) => inspection(url) as never);
   publishMock.mockImplementation(async (request) => {
     const repository = request.url === REPO_URL ? REPO_ONE : REPO_TWO;
     return {
@@ -449,7 +449,7 @@ describe("installExtension", () => {
   });
   it("requires confirmation bound to the exact host-port preview", async () => {
     inspectMock.mockImplementation(
-      async (url) =>
+      async ({ url }) =>
         inspection(url, {
           services: [
             {
@@ -497,8 +497,7 @@ describe("installExtension", () => {
 
     expect(inspectMock).toHaveBeenCalledTimes(1);
     expect(inspectMock).toHaveBeenCalledWith(
-      REPO_URL,
-      undefined,
+      { url: REPO_URL, serviceIds: ["svc-one"] },
       expect.objectContaining({ operationKey: expect.stringMatching(/^opk1_/) }),
     );
     expect(publishMock).toHaveBeenCalledWith(
@@ -508,12 +507,46 @@ describe("installExtension", () => {
         ref: "HEAD",
         extensionId: "bundle-x",
         recovery: RECOVERY,
+        serviceIds: ["svc-one"],
+        approvedGrants: {},
       },
       expect.objectContaining({ operationKey: expect.stringMatching(/^opk1_/) }),
     );
     expect(inspectMock.mock.invocationCallOrder[0]).toBeLessThan(
       publishMock.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
+  });
+
+  it("publishes only the declared services and, until the install review exists, refuses any grant", async () => {
+    await installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
+    expect(publishMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ serviceIds: ["svc-one"], approvedGrants: {} }),
+      expect.anything(),
+    );
+
+    publishMock.mockClear();
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                container: {
+                  image: "registry.example.test/svc-one",
+                  tag: "1.0.0",
+                  digest: `sha256:${"b".repeat(64)}`,
+                  privileged: true,
+                },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow('Service "svc-one" requests grants that need the install review: privileged');
+    expect(publishMock).not.toHaveBeenCalled();
   });
 
   it("recovers interrupted changes under the extension change lock before installing", async () => {
@@ -527,7 +560,7 @@ describe("installExtension", () => {
 
   it("refuses a repository the agent rejects and installs nothing", async () => {
     inspectMock.mockImplementation(
-      async (url) =>
+      async ({ url }) =>
         inspection(url, {
           valid: false,
           problems: [
@@ -557,9 +590,9 @@ describe("installExtension", () => {
 
   it("inspects every repository before installing any of them", async () => {
     inspectMock
-      .mockImplementationOnce(async (url) => inspection(url) as never)
+      .mockImplementationOnce(async ({ url }) => inspection(url) as never)
       .mockImplementationOnce(
-        async (url) =>
+        async ({ url }) =>
           inspection(url, {
             valid: false,
             problems: ["community_bind_mount_forbidden"],
@@ -642,7 +675,10 @@ describe("installExtension", () => {
 
     await installExtension(makeCtx(), { manifest, sourceUrl, sourceTrust: "community" });
 
-    expect(inspectMock).toHaveBeenCalledWith(REPO_URL, undefined, expect.anything());
+    expect(inspectMock).toHaveBeenCalledWith(
+      expect.objectContaining({ url: REPO_URL }),
+      expect.anything(),
+    );
     expect(publishIntegrationMock).toHaveBeenCalledWith(
       expect.objectContaining({
         source: expect.objectContaining({ url: "https://ex.example/intg-one.tar.gz" }),

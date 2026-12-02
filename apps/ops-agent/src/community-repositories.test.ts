@@ -115,9 +115,42 @@ const secondSnapshot = {
 
 function publish(store: CommunityRepositoryStore, commit: string, extensionId = "live-bundle") {
   return store.publish(
-    { kind: "serviceRepository.publish", url: URL, commit, extensionId, recovery: RECOVERY },
+    {
+      kind: "serviceRepository.publish",
+      url: URL,
+      commit,
+      extensionId,
+      recovery: RECOVERY,
+      serviceIds: ["community-live"],
+      approvedGrants: {},
+    },
     signal(),
   );
+}
+
+type PublishOperation = Parameters<CommunityRepositoryStore["publish"]>[0];
+
+function publishOperation(
+  overrides: Pick<PublishOperation, "serviceIds" | "approvedGrants"> & Partial<PublishOperation>,
+): PublishOperation {
+  return {
+    kind: "serviceRepository.publish",
+    url: URL,
+    commit: FIRST,
+    extensionId: "live-bundle",
+    recovery: RECOVERY,
+    ...overrides,
+  };
+}
+
+/** A store whose repository holds `files` at commit FIRST. */
+function storeWith(files: Record<string, string>) {
+  return fixture({ [FIRST]: { commit: FIRST, files }, HEAD: { commit: FIRST, files } }).store;
+}
+
+function privilegedManifest(id: string, version = "1.0.0"): string {
+  const parsed = JSON.parse(manifest(id, version)) as { container: Record<string, unknown> };
+  return JSON.stringify({ ...parsed, container: { ...parsed.container, privileged: true } });
 }
 
 function installedVersion(community: string): string {
@@ -229,6 +262,8 @@ describe("community repository store", () => {
           ref,
           extensionId: "live-bundle",
           recovery: RECOVERY,
+          serviceIds: ["community-live"],
+          approvedGrants: {},
         },
         signal(),
       );
@@ -265,6 +300,123 @@ describe("community repository store", () => {
       extensionId: "demo-ext",
       approvedGrants: [],
     });
+  });
+
+  it("registers only the declared services of a repository", async () => {
+    const store = storeWith({
+      "a/service.json": manifest("alpha", "1.0.0"),
+      "b/service.json": manifest("beta", "1.0.0"),
+    });
+    const published = await store.publish(
+      publishOperation({ serviceIds: ["alpha"], approvedGrants: {} }),
+      signal(),
+    );
+    expect(published.serviceIds).toEqual(["alpha"]);
+    expect((await store.list()).services.map((service) => service.manifest.id)).toEqual(["alpha"]);
+  });
+
+  it("ignores an invalid manifest of a service the extension does not declare", async () => {
+    const store = storeWith({
+      "a/service.json": manifest("alpha", "1.0.0"),
+      "b/service.json": "{ not json",
+      "c/service.json": manifest("unpinned", "1.0.0", {
+        container: { image: "registry.example.test/unpinned", tag: "1", memory: "256m" },
+      }),
+    });
+    await expect(
+      store.publish(publishOperation({ serviceIds: ["alpha"], approvedGrants: {} }), signal()),
+    ).resolves.toBeDefined();
+  });
+
+  it("inspects only the named services of a repository", async () => {
+    const store = storeWith({
+      "a/service.json": manifest("alpha", "1.0.0"),
+      "b/service.json": "{ not json",
+    });
+    const named = await store.inspect(
+      { kind: "serviceRepository.inspect", url: URL, serviceIds: ["alpha"] },
+      signal(),
+    );
+    expect(named).toMatchObject({
+      valid: true,
+      problems: [],
+      services: [{ path: "a", manifest: { id: "alpha" } }],
+    });
+    const all = await store.inspect({ kind: "serviceRepository.inspect", url: URL }, signal());
+    expect(all.problems).toEqual(["b/service.json is not valid UTF-8 JSON"]);
+  });
+
+  it("refuses a declared service the repository does not hold", async () => {
+    const store = storeWith({ "a/service.json": manifest("alpha", "1.0.0") });
+    await expect(
+      store.publish(
+        publishOperation({ serviceIds: ["alpha", "gamma"], approvedGrants: {} }),
+        signal(),
+      ),
+    ).rejects.toThrow("could not be installed");
+  });
+
+  it("refuses a publish whose approved grants differ from the derived ones", async () => {
+    const store = storeWith({ "a/service.json": privilegedManifest("alpha") });
+    await expect(
+      store.publish(publishOperation({ serviceIds: ["alpha"], approvedGrants: {} }), signal()),
+    ).rejects.toThrow("could not be installed");
+    await expect(
+      store.publish(
+        publishOperation({
+          serviceIds: ["alpha"],
+          approvedGrants: { alpha: ["gpu", "privileged"] },
+        }),
+        signal(),
+      ),
+    ).rejects.toThrow("could not be installed");
+    await expect(
+      store.publish(
+        publishOperation({ serviceIds: ["alpha"], approvedGrants: { alpha: ["privileged"] } }),
+        signal(),
+      ),
+    ).resolves.toBeDefined();
+  });
+
+  it("records the approved grants and restores the previous ones on rollback", async () => {
+    const { store, community } = fixture({
+      [FIRST]: { commit: FIRST, files: { "a/service.json": manifest("alpha", "1.0.0") } },
+      [SECOND]: {
+        commit: SECOND,
+        files: { "a/service.json": privilegedManifest("alpha", "2.0.0") },
+      },
+    });
+    const first = await store.publish(
+      publishOperation({ serviceIds: ["alpha"], approvedGrants: {} }),
+      signal(),
+    );
+    await store.settle({
+      kind: "serviceRepository.settle",
+      repository: first.repository,
+      transactionId: first.transactionId,
+      outcome: "commit",
+    });
+    const second = await store.publish(
+      publishOperation({
+        commit: SECOND,
+        serviceIds: ["alpha"],
+        approvedGrants: { alpha: ["privileged"] },
+      }),
+      signal(),
+    );
+    expect((await store.list()).services[0]?.approvedGrants).toEqual(["privileged"]);
+    const record = JSON.parse(
+      readFileSync(join(community, `.repository-${REPOSITORY}.json`), "utf8"),
+    );
+    expect(record.approvedGrants).toEqual({ alpha: ["privileged"] });
+    expect(record.pending.previous.approvedGrants).toEqual({});
+    await store.settle({
+      kind: "serviceRepository.settle",
+      repository: second.repository,
+      transactionId: second.transactionId,
+      outcome: "rollback",
+    });
+    expect((await store.list()).services[0]?.approvedGrants).toEqual([]);
   });
 
   it("installs a commit, keeps the previous checkout until commit, then drops it", async () => {

@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { normalizeGrants } from "@openmapx/core/api-contracts";
 import type { OpsOperation, OpsResultFor } from "@openmapx/core/ops";
 import {
   assertAllowedGitUrl,
@@ -197,6 +198,7 @@ export class CommunityRepositoryStore {
     url: string,
     ref: string,
     signal: AbortSignal,
+    only?: readonly string[],
   ): Promise<{
     directory: string;
     commit: string;
@@ -215,7 +217,12 @@ export class CommunityRepositoryStore {
         return {
           directory,
           commit: cloned.commit,
-          reading: readCommunityRepository(filesystem, directory),
+          reading: readCommunityRepository(
+            filesystem,
+            directory,
+            undefined,
+            only ? new Set(only) : undefined,
+          ),
         };
       } finally {
         filesystem.close();
@@ -365,7 +372,12 @@ export class CommunityRepositoryStore {
   ): Promise<OpsResultFor<"serviceRepository.inspect">> {
     const { canonical } = assertAllowedGitUrl(operation.url);
     const repository = communityRepositoryId(canonical);
-    const staged = await this.stage(canonical, operation.ref ?? "HEAD", signal);
+    const staged = await this.stage(
+      canonical,
+      operation.ref ?? "HEAD",
+      signal,
+      operation.serviceIds,
+    );
     try {
       const problems = [...staged.reading.problems];
       if (staged.reading.services.length === 0 && problems.length === 0) {
@@ -409,9 +421,14 @@ export class CommunityRepositoryStore {
       const record = this.readRecord(repository);
       if (record?.pending) throw new OpsAgentBusyError();
       this.assertOwner(repository, record, operation.extensionId);
-      const staged = await this.stage(canonical, operation.commit, signal).catch((error) => {
+      const staged = await this.stage(
+        canonical,
+        operation.commit,
+        signal,
+        operation.serviceIds,
+      ).catch((error) => {
         if (!operation.ref) throw error;
-        return this.stage(canonical, operation.ref, signal);
+        return this.stage(canonical, operation.ref, signal, operation.serviceIds);
       });
       let current: RepositoryRecord | null = null;
       let pending: PendingTransaction | null = null;
@@ -422,6 +439,22 @@ export class CommunityRepositoryStore {
           staged.reading.services.length === 0
         ) {
           throw new Error(PUBLISH_REJECTED);
+        }
+        // The API derives the approved grants from the same manifests, so a
+        // missing service or a different grant list is a defect, not an
+        // operator condition.
+        const manifests = new Map(
+          staged.reading.services.map(({ service }) => [service.manifest.id, service.manifest]),
+        );
+        for (const id of operation.serviceIds) {
+          const manifest = manifests.get(id);
+          if (
+            !manifest ||
+            JSON.stringify(normalizeGrants(operation.approvedGrants[id] ?? [])) !==
+              JSON.stringify(coreServices.deriveGrants(manifest))
+          ) {
+            throw new Error(PUBLISH_REJECTED);
+          }
         }
         if ((await this.conflicts(repository, staged)).length > 0) {
           throw new Error(PUBLISH_REJECTED);
@@ -450,7 +483,13 @@ export class CommunityRepositoryStore {
             manifests: staged.reading.services
               .map(({ path, bytes }) => ({ path, sha256: manifestSha256(bytes) }))
               .sort((left, right) => left.path.localeCompare(right.path)),
-            approvedGrants: {},
+            // Stored as the record requires: distinct and sorted.
+            approvedGrants: Object.fromEntries(
+              Object.entries(operation.approvedGrants).map(([id, grants]) => [
+                id,
+                normalizeGrants(grants),
+              ]),
+            ),
           },
           recovery: {
             selectionBefore: operation.recovery.selectionBefore,

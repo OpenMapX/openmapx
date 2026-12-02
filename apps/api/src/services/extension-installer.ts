@@ -191,6 +191,35 @@ function buildExtensionInstallPreview(
   };
 }
 
+/** The services the extension declares from one repository; only these are inspected and installed. */
+function declaredServiceIds(opts: InstallExtensionOptions, repo: string): string[] {
+  return (opts.manifest.services ?? [])
+    .filter((component) => component.repo === repo)
+    .map((component) => component.service);
+}
+
+/**
+ * Until the install review lets an administrator approve them, an extension
+ * whose services request any grant is not installed.
+ */
+function assertNoGrantsRequested(
+  opts: InstallExtensionOptions,
+  inspections: ReadonlyMap<string, RepositoryInspection>,
+): void {
+  for (const component of opts.manifest.services ?? []) {
+    const manifest = inspections
+      .get(component.repo)
+      ?.services.find((candidate) => candidate.manifest.id === component.service)?.manifest;
+    if (!manifest) continue;
+    const grants = coreServices.deriveGrants(manifest);
+    if (grants.length > 0) {
+      throw new ExtensionPreflightError(
+        `Service "${component.service}" requests grants that need the install review: ${grants.join(", ")}`,
+      );
+    }
+  }
+}
+
 /**
  * Have the operations agent fetch and validate every service repository the
  * extension names. An inspection pins each ref to an exact commit; installing
@@ -204,10 +233,17 @@ async function inspectExtensionServiceRepos(
   const inspections = new Map<string, RepositoryInspection>();
   for (const component of opts.manifest.services ?? []) {
     if (inspections.has(component.repo)) continue;
-    const inspection = await inspectServiceRepository(component.repo, component.ref, {
-      operationKey: createDurableOpsKey(scope.namespace, `${scope.identity}:${component.repo}`),
-      signal,
-    });
+    const inspection = await inspectServiceRepository(
+      {
+        url: component.repo,
+        ...(component.ref ? { ref: component.ref } : {}),
+        serviceIds: declaredServiceIds(opts, component.repo),
+      },
+      {
+        operationKey: createDurableOpsKey(scope.namespace, `${scope.identity}:${component.repo}`),
+        signal,
+      },
+    );
     if (!inspection.valid) {
       throw new ExtensionPreflightError(
         `Service repository ${inspection.url} was rejected: ${inspection.problems.join("; ")}`,
@@ -510,6 +546,7 @@ async function installExtensionNow(
         )),
       ]),
     );
+    assertNoGrantsRequested(opts, inspections);
     const installPreview = buildExtensionInstallPreview(opts, inspections);
     if (
       installPreview.requiresHostPortConfirmation &&
@@ -539,6 +576,10 @@ async function installExtensionNow(
             touchedServiceIds: ledger.touchedServiceIds,
             previouslyEnabledServiceIds: ledger.previouslyEnabledServiceIds,
           },
+          serviceIds: declaredServiceIds(opts, svc.repo),
+          // Nothing to approve: an extension whose services request grants
+          // was refused after the inspections.
+          approvedGrants: {},
         },
         {
           ctx,

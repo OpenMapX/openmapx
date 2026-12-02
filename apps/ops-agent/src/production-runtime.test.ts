@@ -592,6 +592,8 @@ describe("assembled production service authority", () => {
           touchedServiceIds: ["community-live"],
           previouslyEnabledServiceIds: [],
         },
+        serviceIds: ["community-live"],
+        approvedGrants: {},
       },
       new AbortController().signal,
     );
@@ -704,6 +706,8 @@ async function installedCommunity() {
         touchedServiceIds: ["community-live"],
         previouslyEnabledServiceIds: [],
       },
+      serviceIds: ["community-live"],
+      approvedGrants: {},
     },
     new AbortController().signal,
   );

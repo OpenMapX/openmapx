@@ -228,12 +228,15 @@ operator investigation. Do not assume a failed job left every component
 unchanged. The normal sequence is:
 
 1. **Inspect + pin each service repository**: the operations agent
-   shallow-clones the bundle's pinned tag or commit and validates every
-   `service.json` against the [service manifest](../developer/service-manifest.md)
-   schema and the community sandbox. If any manifest fails, or a service id is
-   already taken, the whole install is refused before anything changes. The
-   security preview describes that exact commit, and only that commit is
-   installed, into the agent's community store
+   shallow-clones the bundle's pinned tag or commit and validates the
+   `service.json` of every service the bundle declares against the
+   [service manifest](../developer/service-manifest.md) schema and the
+   community sandbox. Other manifests in the repository are neither validated
+   nor installed. If a declared manifest fails or is missing, or a service id
+   is already taken, the whole install is refused before anything changes. An
+   install is also refused while a declared service requests any grant, until
+   the install review can approve them. The security preview describes that
+   exact commit, and only that commit is installed, into the agent's community store
    (`infra/docker/state/ops-agent/community/<url-hash>/`), managed by this extension.
 2. **Enable + render + start** the service(s): `compose render` regenerates the
    stack and the container is brought up. Database initialization and migration behavior belongs to the installed service;
