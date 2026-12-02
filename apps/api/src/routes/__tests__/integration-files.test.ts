@@ -7,7 +7,11 @@ import type { LoadedIntegration } from "@openmapx/integration-framework";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readIntegrationFile } from "../../integration-files";
-import { describeIntegrationFiles } from "../../integration-web-files";
+import {
+  describedFileSha256,
+  describeIntegrationFiles,
+  retainDescribedFileSets,
+} from "../../integration-web-files";
 import { registerResponseCompression } from "../../utils/response-compression";
 import { integrationFilesRoute } from "../integration-files";
 
@@ -256,6 +260,25 @@ describe("integration file delivery route", () => {
     await app.register(integrationFilesRoute, { getIntegrations: () => [copied] });
     const res = await app.inject({ url: `/api/integration-files/demo/${digest}/assets/a.svg` });
     expect(res.statusCode).toBe(200);
+  });
+
+  it("forgets a superseded digest's set and answers it with the uniform 404", async () => {
+    await app.close();
+    write(dir, "assets/a.svg", "<svg>v2</svg>");
+    const record = loaded("demo", dir);
+    retainDescribedFileSets([record]);
+    app = Fastify({ logger: false });
+    await app.register(integrationFilesRoute, { getIntegrations: () => [record] });
+    expect(describedFileSha256(dir, digest, "assets/a.svg")).toBeUndefined();
+    const stale = await app.inject({ url: `/api/integration-files/demo/${digest}/assets/a.svg` });
+    expect(stale.statusCode).toBe(404);
+    expect(stale.json()).toEqual({ error: "Not found" });
+    expect(stale.headers["cache-control"]).toBeUndefined();
+    const current = await app.inject({
+      url: `/api/integration-files/demo/${record.files?.digest}/assets/a.svg`,
+    });
+    expect(current.statusCode).toBe(200);
+    expect(current.body).toBe("<svg>v2</svg>");
   });
 
   it("serves message files as JSON", async () => {

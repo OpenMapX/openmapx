@@ -19,6 +19,7 @@ import {
   setInstalledIntegrationResolver,
   shutdownIntegrations,
 } from "./integration-host.js";
+import { describedFileSha256 } from "./integration-web-files";
 import { processLogger } from "./process-logger";
 
 const MANIFEST = {
@@ -114,6 +115,22 @@ describe("installed integrations without an operations agent", () => {
     const preview = await app.inject({ method: "GET", url: "/api/integrations/delta/preview" });
     expect(preview.statusCode).toBe(200);
     expect(preview.body).toBe(PREVIEW);
+  });
+
+  it("forgets the recorded file set of a digest a reload superseded", async () => {
+    setInstalledIntegrationResolver(null);
+    write("assets/a.svg", "<svg/>");
+    await start();
+    const superseded = getIntegration("delta")?.files?.digest ?? "";
+    expect(describedFileSha256(directory, superseded, "assets/a.svg")).toBeDefined();
+
+    write("assets/a.svg", "<svg>v2</svg>");
+    await reloadIntegrations();
+
+    const current = getIntegration("delta")?.files?.digest ?? "";
+    expect(current).not.toBe(superseded);
+    expect(describedFileSha256(directory, superseded, "assets/a.svg")).toBeUndefined();
+    expect(describedFileSha256(directory, current, "assets/a.svg")).toBeDefined();
   });
 });
 

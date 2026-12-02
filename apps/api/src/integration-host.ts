@@ -79,7 +79,7 @@ import {
   SETUP_WARNING_MS,
   SHUTDOWN_HANDLER_DEADLINE_MS,
 } from "./integration-scope";
-import { describeIntegrationFiles } from "./integration-web-files";
+import { describeIntegrationFiles, retainDescribedFileSets } from "./integration-web-files";
 import {
   forgetSubjectDataHandler,
   registerSubjectDataHandlerFor,
@@ -1837,6 +1837,7 @@ export async function initIntegrations(
     }
   }
 
+  retainDescribedFileSets(integrations.values());
   // The integrations that loaded go live now, and their tasks with them.
   integrationScheduler().activate([...integrations.keys()]);
 
@@ -2290,6 +2291,7 @@ async function doReloadIntegrations(
     activationScope.activate();
     integrations.clear();
     for (const [id, integration] of next) integrations.set(id, integration);
+    retainDescribedFileSets(integrations.values());
     providerOrders = stagedProviderOrders;
     commitIntegrationRouteStaging();
     commitPlaceResolverStaging();
@@ -2310,6 +2312,8 @@ async function doReloadIntegrations(
     rollbackIntegrationRouteStaging();
     rollbackPlaceResolverStaging();
     stagedEventBus.removeAll();
+    // The staged generation's sets go; the committed one keeps serving.
+    retainDescribedFileSets(integrations.values());
     for (const integration of next.values()) {
       revokeInstalledScope(integration);
       // Best effort cleanup for resources created by the failed generation.

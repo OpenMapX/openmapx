@@ -78,13 +78,29 @@ function hashServableFiles(directory: string): Map<string, string> {
   };
   for (const prefix of SERVABLE_PREFIXES) {
     const name = prefix.slice(0, -1);
-    try {
-      if (lstatSync(join(directory, name)).isDirectory()) visit(name);
-    } catch {
-      // A prefix the integration does not ship.
-    }
+    if (isUnlinkedDirectory(directory, name)) visit(name);
   }
   return digests;
+}
+
+/**
+ * True when `path` below `directory` is a directory reached without passing a
+ * symbolic link. Every component is checked: a prefix such as `dist/web`
+ * reached through a linked `dist` would otherwise be recorded, although the
+ * route refuses every file below it.
+ */
+function isUnlinkedDirectory(directory: string, path: string): boolean {
+  const segments = path.split("/");
+  try {
+    for (let index = 1; index <= segments.length; index++) {
+      const stats = lstatSync(join(directory, ...segments.slice(0, index)));
+      if (!stats.isDirectory()) return false;
+    }
+  } catch {
+    // A prefix the integration does not ship.
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -95,6 +111,20 @@ function hashServableFiles(directory: string): Map<string, string> {
 const describedDigests = new Map<string, ReadonlyMap<string, string>>();
 
 const describedKey = (directory: string, digest: string) => `${directory}\0${digest}`;
+
+/**
+ * Keeps only the recorded sets of the given integrations' current
+ * descriptions. Called whenever integrations are loaded or reloaded, so the
+ * sets of superseded digests do not accumulate for the life of the process.
+ */
+export function retainDescribedFileSets(
+  integrations: Iterable<{ directory: string; files?: IntegrationFiles }>,
+): void {
+  const current = new Set<string>();
+  for (const { directory, files } of integrations)
+    if (files) current.add(describedKey(directory, files.digest));
+  for (const key of describedDigests.keys()) if (!current.has(key)) describedDigests.delete(key);
+}
 
 /**
  * The SHA-256 recorded for `path` when `directory` was described under

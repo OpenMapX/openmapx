@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setVerifiedIntegrationFiles } from "../integration-files";
 import {
@@ -9,6 +9,7 @@ import {
   describedFileSha256,
   describeIntegrationFiles,
   isServablePath,
+  retainDescribedFileSets,
   servedPathHasNoLink,
 } from "../integration-web-files";
 
@@ -156,6 +157,40 @@ describe("describeIntegrationFiles", () => {
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }
+  });
+
+  it("leaves out every file below a linked directory above a servable prefix", () => {
+    const elsewhere = `${dir}-elsewhere`;
+    mkdirSync(elsewhere);
+    try {
+      writeFileSync(join(elsewhere, "a.svg"), "<svg/>");
+      write("build/web/index.mjs", "export default {}");
+      write("messages/en.json", "{}");
+      symlinkSync("build", join(dir, "dist"), "dir");
+      symlinkSync(`../${basename(elsewhere)}`, join(dir, "assets"), "dir");
+      const files = describeIntegrationFiles(dir, { frontend: { entry: "dist/web/index.mjs" } });
+      if (!files) throw new Error("expected a description");
+      expect(files).not.toHaveProperty("webEntry");
+      expect(files.messageLocales).toEqual(["en"]);
+      expect(describedFileSha256(dir, files.digest, "dist/web/index.mjs")).toBeUndefined();
+      expect(describedFileSha256(dir, files.digest, "assets/a.svg")).toBeUndefined();
+      expect(describedFileSha256(dir, files.digest, "messages/en.json")).toBe(sha256("{}"));
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it("forgets the recorded sets of directories and digests no longer loaded", () => {
+    write("assets/a.svg", "<svg/>");
+    const old = describeIntegrationFiles(dir, {});
+    write("assets/a.svg", "<svg></svg>");
+    const current = describeIntegrationFiles(dir, {});
+    if (!old || !current) throw new Error("expected descriptions");
+    retainDescribedFileSets([{ directory: dir, files: current }]);
+    expect(describedFileSha256(dir, old.digest, "assets/a.svg")).toBeUndefined();
+    expect(describedFileSha256(dir, current.digest, "assets/a.svg")).toBe(sha256("<svg></svg>"));
+    retainDescribedFileSets([{ directory: dir }]);
+    expect(describedFileSha256(dir, current.digest, "assets/a.svg")).toBeUndefined();
   });
 
   it("refuses a directory or a missing path as a served file", () => {
