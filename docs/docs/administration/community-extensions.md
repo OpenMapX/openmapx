@@ -742,6 +742,14 @@ installation does not prove that their database and feed credentials are valid.
 The blank operator token above does not enable restricted feeds. Configure it
 deliberately on both sides when your source terms permit operator-scope access.
 
+Data Manager treats the feed as input from a community container: it stops
+reading a document that grows past its size limit, stalls or takes too long,
+does not follow redirects, and refuses a document of unexpected shape. Its log
+then names the capability and the providing service, and the live writer keeps
+the last good conditions for a few minutes. A malformed
+`OPENMAPX_CAPABILITY_ENDPOINTS` stops Data Manager at start; applying the
+`data-manager` service again renders it.
+
 Each community service has its own network, and no built-in service joins it.
 An extension reaches platform services only through the fixed extension
 networks, and only with grants an administrator approves when installing it:

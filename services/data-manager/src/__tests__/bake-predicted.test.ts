@@ -155,6 +155,22 @@ describe("bakePredicted", () => {
     expect(reached).toEqual([]);
   });
 
+  it("refuses a profiles document that does not match its schema", async () => {
+    await withLoopbackServer(
+      (_request, response) => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify([{ way_id: "3001", dir: "sideways", hourly: [] }]));
+      },
+      async (provider) => {
+        const deps = makeDeps({ openConditionsUrl: provider.replace(/\/fixture$/, "") });
+        delete deps.fetchProfiles;
+        await expect(bakePredicted(deps)).rejects.toThrow(
+          "Predicted traffic inputs are unavailable: road-conditions-feed from 127.0.0.1: profiles feed is malformed",
+        );
+      },
+    );
+  });
+
   it("writes one CSV per tile at its tileSuffix path with the forward-matching row only", async () => {
     const result = await bakePredicted(makeDeps());
 

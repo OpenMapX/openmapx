@@ -47,8 +47,32 @@ function renderedEndpoint(value: unknown): RenderedEndpoint | null {
   return { serviceId, url: url as string, ...(tokenFile ? { tokenFile } : {}) };
 }
 
+/** The variable's map of capability to entries; throws, naming the problem, on any other shape. */
+function renderedEndpoints(rendered: string): Record<string, unknown[]> {
+  const refuse = (reason: string) =>
+    new Error(
+      `${CAPABILITY_ENDPOINTS_ENV} is not the JSON the platform renders: ${reason}. Apply the data-manager service again to render it`,
+    );
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rendered);
+  } catch {
+    throw refuse("it is not JSON");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    throw refuse("it is not an object");
+  for (const [name, entries] of Object.entries(parsed)) {
+    if (!Array.isArray(entries)) throw refuse(`"${name}" is not a list`);
+    if (entries.some((entry) => !entry || typeof entry !== "object" || Array.isArray(entry)))
+      throw refuse(`an entry of "${name}" is not an object`);
+  }
+  return parsed as Record<string, unknown[]>;
+}
+
 /**
- * The first endpoint for a capability, or null. `token` is "" when no token
+ * The first endpoint for a capability, or null. Throws when the variable is
+ * set but is not the platform's JSON, so data-manager does not start with a
+ * feed silently switched off. `token` is "" when no token
  * file is named. The token file is read here, when the endpoint is asked for,
  * and its value goes nowhere but the returned object.
  */
@@ -63,15 +87,13 @@ export function consumedEndpoint(
   const env = options?.env ?? process.env;
   const warn = options?.warn ?? ((message: string) => console.warn(message));
   const readFile = options?.readFile ?? ((path: string) => readFileSync(path, "utf8"));
-  let endpoints: unknown;
-  try {
-    endpoints = JSON.parse(env[CAPABILITY_ENDPOINTS_ENV] ?? "");
-  } catch {
-    return null;
-  }
-  if (!endpoints || typeof endpoints !== "object" || Array.isArray(endpoints)) return null;
-  const listed = (endpoints as Record<string, unknown>)[capability];
-  if (!Array.isArray(listed)) return null;
+  const rendered = env[CAPABILITY_ENDPOINTS_ENV];
+  // Absent only outside the platform (a development run); the platform always
+  // renders the variable, so anything else that does not parse is a broken
+  // render, and consuming nothing would hide it.
+  if (rendered === undefined) return null;
+  const listed = renderedEndpoints(rendered)[capability];
+  if (!listed) return null;
   const usable = listed.map(renderedEndpoint);
   if (usable.some((endpoint) => endpoint === null))
     warnOnce(

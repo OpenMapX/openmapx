@@ -4,13 +4,13 @@ import { dirname, join } from "node:path";
 import { envString } from "@openmapx/core/server-env";
 import { runOpsOperation } from "../../ops-client.js";
 import { fetchCoveredWayIds } from "./covered-ways.js";
-import { openConditionsHeaders } from "./openconditions-auth.js";
 import {
   encodePredictedSpeeds,
   expandHourlyToBuckets,
   HOURS_PER_WEEK,
 } from "./predicted-encode.js";
 import { PredictedTrafficInputError } from "./predicted-input-error.js";
+import { readProfiles } from "./road-conditions-documents.js";
 import {
   loadWaysToEdges as loadWaysToEdgesDefault,
   type RefreshWaysToEdgesResult,
@@ -79,9 +79,9 @@ export interface ProfileSegment {
 }
 
 /**
- * The feed is cast from JSON without a schema, so a short or missing `hourly`
- * array would otherwise be encoded with invented hours that look like real
- * data. Such profiles are dropped here and only counted.
+ * The feed's schema accepts an `hourly` array of any length, so a short one
+ * would otherwise be encoded with invented hours that look like real data.
+ * Such profiles are dropped here and only counted.
  */
 function splitMalformedProfiles(fetched: readonly ProfileSegment[]): {
   wellFormed: ProfileSegment[];
@@ -181,21 +181,8 @@ function defaultCsvDir(): string {
   );
 }
 
-async function defaultFetchProfiles(
-  openConditionsUrl: string,
-  openConditionsToken: string | undefined,
-): Promise<ProfileSegment[]> {
-  // The request carries the feed's token: a provider must not send it on to
-  // another platform address or the internet.
-  const res = await fetch(`${openConditionsUrl}/segments/profiles.json`, {
-    headers: openConditionsHeaders(openConditionsToken),
-    redirect: "error",
-  });
-  if (!res.ok) {
-    throw new Error(`bake-predicted: OpenConditions profiles feed responded ${res.status}`);
-  }
-  return (await res.json()) as ProfileSegment[];
-}
+/** The whole profile feed in one read; generous beside the live reads because it is the largest document. */
+const PROFILES_FETCH_TIMEOUT_MS = 120_000;
 
 const SPEED_FIELD_MIN_KPH = 0;
 /**
@@ -254,10 +241,18 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
 
   const fetchProfiles =
     deps.fetchProfiles ??
-    (() => defaultFetchProfiles(deps.openConditionsUrl, deps.openConditionsToken));
+    (() =>
+      readProfiles({
+        url: deps.openConditionsUrl,
+        token: deps.openConditionsToken,
+        timeoutMs: PROFILES_FETCH_TIMEOUT_MS,
+      }));
   const resolveCoveredWayIds =
     deps.getCoveredWayIds ??
-    (() => fetchCoveredWayIds(deps.openConditionsUrl, deps.openConditionsToken));
+    (() =>
+      fetchCoveredWayIds(deps.openConditionsUrl, deps.openConditionsToken, (message) =>
+        deps.logger?.warn(message),
+      ));
   const loadEdges = deps.loadWaysToEdges ?? (() => loadWaysToEdgesDefault());
   const refreshWays = deps.refreshWaysToEdges ?? refreshWaysToEdgesDefault;
 

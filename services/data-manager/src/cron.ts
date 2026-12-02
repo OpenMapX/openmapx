@@ -33,7 +33,6 @@ import {
   ensureTrafficExtract,
   isTrafficExtractStale,
 } from "./jobs/traffic/ensure-extract.js";
-import { openConditionsHeaders } from "./jobs/traffic/openconditions-auth.js";
 import {
   type RefreshWaysToEdgesResult,
   refreshWaysToEdges as refreshWaysToEdgesDefault,
@@ -706,7 +705,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     dataDir: options.dataDir,
     log,
     openConditionsUrl,
-    openConditionsRequest: { headers: openConditionsHeaders(openConditionsToken) },
+    openConditionsToken,
     nextScheduledRun: () => crons.trafficLiveCron?.nextRun()?.getTime(),
     scheduleGraphMaintenanceCheck,
     refreshWaysToEdges: runWaysToEdgesRefresh,

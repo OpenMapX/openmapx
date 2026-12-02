@@ -53,14 +53,27 @@ describe("consumedEndpoint", () => {
     });
   });
 
-  it.each([undefined, "", "{}", "not json", '{"road-conditions-feed":"x"}'])(
-    "returns null for %j",
-    (value) => {
-      expect(
-        consumedEndpoint("road-conditions-feed", { env: { OPENMAPX_CAPABILITY_ENDPOINTS: value } }),
-      ).toBeNull();
-    },
-  );
+  it.each([undefined, "{}", '{"other-capability":[]}'])("returns null for %j", (value) => {
+    expect(
+      consumedEndpoint("road-conditions-feed", { env: { OPENMAPX_CAPABILITY_ENDPOINTS: value } }),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["", "it is not JSON"],
+    ["not json", "it is not JSON"],
+    ["[]", "it is not an object"],
+    ["null", "it is not an object"],
+    ['{"road-conditions-feed":"x"}', '"road-conditions-feed" is not a list'],
+    ['{"other-capability":{"serviceId":"a"}}', '"other-capability" is not a list'],
+    ['{"road-conditions-feed":["x"]}', 'an entry of "road-conditions-feed" is not an object'],
+  ])("refuses to start with the malformed value %j", (value, reason) => {
+    expect(() =>
+      consumedEndpoint("road-conditions-feed", { env: { OPENMAPX_CAPABILITY_ENDPOINTS: value } }),
+    ).toThrow(
+      `OPENMAPX_CAPABILITY_ENDPOINTS is not the JSON the platform renders: ${reason}. Apply the data-manager service again to render it`,
+    );
+  });
 
   it.each([
     ["another host", { serviceId: "openconditions-ingest", url: "http://evil.example:4100" }],

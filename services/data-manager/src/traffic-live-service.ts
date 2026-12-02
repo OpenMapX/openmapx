@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
-import { readBoundedResponseText } from "@openmapx/core";
 import type { PlannedTrafficClosures } from "@openmapx/core/data-manager-contracts";
 import { envInt, envString } from "@openmapx/core/server-env";
 import { runLocalDataExecution } from "./jobs/execution/local.js";
@@ -27,6 +26,7 @@ import { createLiveTrafficWriter } from "./jobs/traffic/live-writer-client.js";
 import { plannedClosures } from "./jobs/traffic/planned-closures.js";
 import { fetchTrafficPolicy, type TrafficPolicy } from "./jobs/traffic/policy.js";
 import { buildTrafficReceipts, type TrafficApplicationSnapshot } from "./jobs/traffic/receipts.js";
+import { readConditionsJson, readSpeedCsv } from "./jobs/traffic/road-conditions-documents.js";
 import {
   loadSpanEdgeCache,
   type ResolveSpanEdgesResult,
@@ -45,7 +45,6 @@ import {
   type WriteLiveTrafficDeps,
   type WriteLiveTrafficResult,
 } from "./jobs/traffic/write-live.js";
-import { fetchWithTimeout } from "./jobs/transitous/motis-probe.js";
 
 /**
  * How long before a live write's lease ends the next cycle must run. A cycle
@@ -82,15 +81,9 @@ export interface TrafficLiveOptions {
   trafficLiveStatePath?: string;
   /** Versioned traffic freshness evidence path. Defaults beside the live-state file. */
   trafficEvidencePath?: string;
-  /**
-   * Test seam: invoked instead of a real `fetch()` against
-   * `${openConditionsUrl}/segments/speed.csv`.
-   */
+  /** Test seam: invoked instead of the bounded read of `${openConditionsUrl}/segments/speed.csv`. */
   fetchLiveTrafficCsv?: () => Promise<string>;
-  /**
-   * Test seam: invoked instead of a real `fetch()` against
-   * `${openConditionsUrl}/segments/conditions.json`.
-   */
+  /** Test seam: invoked instead of the bounded read of `${openConditionsUrl}/segments/conditions.json`. */
   fetchConditionsJson?: () => Promise<string>;
   fetchTrafficPolicy?: () => Promise<TrafficPolicy>;
   /**
@@ -138,7 +131,8 @@ export interface TrafficLiveServiceDeps {
   log: TrafficLiveLog;
   /** Empty when OpenConditions is not configured; a cycle then does nothing. */
   openConditionsUrl: string;
-  openConditionsRequest: { headers: Record<string, string> };
+  /** Sent as a bearer token with every feed read when non-empty. */
+  openConditionsToken: string;
   /** When the schedule fires next, if it is scheduled at all. */
   nextScheduledRun: () => number | undefined;
   /** Ask for a graph maintenance check after the engine's graph could not be attested. */
@@ -155,26 +149,17 @@ export interface TrafficLiveServiceDeps {
  * would come too late.
  */
 export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
-  const { options, log, openConditionsUrl, openConditionsRequest } = deps;
+  const { options, log, openConditionsUrl, openConditionsToken } = deps;
   const trafficTarPath =
     options.trafficTarPath ??
     envString("TRAFFIC_TAR_PATH", join(deps.dataDir, "valhalla", "osm-pbf", "traffic.tar"));
+  const feedRead = {
+    url: openConditionsUrl,
+    token: openConditionsToken,
+    timeoutMs: TRAFFIC_LIVE_FETCH_TIMEOUT_MS,
+  };
 
-  const fetchLiveTrafficCsv =
-    options.fetchLiveTrafficCsv ??
-    (async (): Promise<string> => {
-      const res = await fetchWithTimeout(
-        `${openConditionsUrl}/segments/speed.csv`,
-        TRAFFIC_LIVE_FETCH_TIMEOUT_MS,
-        openConditionsRequest,
-      );
-      if (!res.ok) {
-        throw new Error(`traffic-live: OpenConditions speed feed responded ${res.status}`);
-      }
-      return readBoundedResponseText(res, 32 * 1024 * 1024, {
-        label: "OpenConditions traffic snapshot",
-      });
-    });
+  const fetchLiveTrafficCsv = options.fetchLiveTrafficCsv ?? (() => readSpeedCsv(feedRead));
 
   const loadCoveredWaysToEdges = options.loadWaysToEdges ?? (() => loadWaysToEdgesDefault());
   const trafficWriter = createLiveTrafficWriter({
@@ -194,21 +179,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
 
   const conditionsStaleMs =
     options.trafficConditionsStaleMs ?? envInt("TRAFFIC_CONDITIONS_STALE_MS", 600_000);
-  const fetchConditionsJson =
-    options.fetchConditionsJson ??
-    (async (): Promise<string> => {
-      const res = await fetchWithTimeout(
-        `${openConditionsUrl}/segments/conditions.json`,
-        TRAFFIC_LIVE_FETCH_TIMEOUT_MS,
-        openConditionsRequest,
-      );
-      if (!res.ok) {
-        throw new Error(`traffic-live: OpenConditions conditions feed responded ${res.status}`);
-      }
-      return readBoundedResponseText(res, 32 * 1024 * 1024, {
-        label: "OpenConditions traffic snapshot",
-      });
-    });
+  const fetchConditionsJson = options.fetchConditionsJson ?? (() => readConditionsJson(feedRead));
 
   // Last good conditions set, reused across a failing fetch for at most
   // `conditionsStaleMs` so one OpenConditions hiccup does not reopen every
@@ -345,7 +316,9 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
             err: (evidenceErr as Error).message,
           });
         }
-        log.warn("traffic-live: flow unavailable; reconciling conditions independently");
+        log.warn("traffic-live: flow unavailable; reconciling conditions independently", {
+          err: (err as Error).message,
+        });
       }
       try {
         if (flowValidated) await recordTrafficFlowSuccess(trafficEvidenceFile);

@@ -275,7 +275,10 @@ async function start(): Promise<void> {
           process.exit(1);
         },
         getCoveredWayIds: openConditionsUrl
-          ? () => fetchCoveredWayIds(openConditionsUrl, openConditionsToken)
+          ? () =>
+              fetchCoveredWayIds(openConditionsUrl, openConditionsToken, (message) =>
+                app.log.warn(message),
+              )
           : undefined,
       }),
   });
