@@ -32,6 +32,7 @@ export let BRAND_HEX: WebSdk["BRAND_HEX"];
 export let Dialog: WebSdk["Dialog"];
 export let AttributionStrip: WebSdk["AttributionStrip"];
 export let LocationMinimap: WebSdk["LocationMinimap"];
+export let MapControlButton: WebSdk["MapControlButton"];
 export let useFullScreenOnMobile: WebSdk["useFullScreenOnMobile"];
 export let mobileFullScreenDialogPaperSx: WebSdk["mobileFullScreenDialogPaperSx"];
 export let useMap: WebSdk["useMap"];
@@ -128,6 +129,7 @@ registerBindings((host) => {
   Dialog = host.Dialog;
   AttributionStrip = host.AttributionStrip;
   LocationMinimap = host.LocationMinimap;
+  MapControlButton = host.MapControlButton;
   useFullScreenOnMobile = host.useFullScreenOnMobile;
   mobileFullScreenDialogPaperSx = host.mobileFullScreenDialogPaperSx;
   useMap = host.useMap;

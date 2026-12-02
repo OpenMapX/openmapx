@@ -748,6 +748,11 @@ export interface WebSdk {
   Dialog: (props: DialogProps) => ReactNode;
   AttributionStrip: (props: AttributionStripProps) => ReactNode;
   LocationMinimap: (props: LocationMinimapProps) => ReactNode;
+  /**
+   * The one button a `mapControl` component renders, built like the stack's
+   * own buttons. `children` is its icon; a dialog it opens is portalled.
+   */
+  MapControlButton: (props: { label: string; onClick(): void; children: ReactNode }) => ReactNode;
   /** True below the `sm` breakpoint. */
   useFullScreenOnMobile: () => boolean;
   /** A style object, so it can sit in an `sx` array: `sx={[mobileFullScreenDialogPaperSx, { p: 0 }]}`. */

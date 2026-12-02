@@ -36,6 +36,7 @@ import { useLocale } from "next-intl";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
 import Dialog from "@/integration-api/components/Dialog";
 import { LocationMinimap } from "@/integration-api/components/LocationMinimap";
+import { MapControlButton } from "@/integration-api/components/MapControlButton";
 import { createHeatmapPaint } from "@/integration-api/map/heatmapLayer";
 import {
   addLayerInSlot,
@@ -152,6 +153,7 @@ export const webSdkHost = Object.freeze({
   Dialog,
   AttributionStrip,
   LocationMinimap,
+  MapControlButton,
   useFullScreenOnMobile,
   mobileFullScreenDialogPaperSx,
 

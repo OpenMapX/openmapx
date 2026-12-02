@@ -1,0 +1,36 @@
+"use client";
+
+import IconButton from "@mui/material/IconButton";
+import Paper from "@mui/material/Paper";
+import Tooltip from "@mui/material/Tooltip";
+import type { ReactNode } from "react";
+
+/**
+ * An integration's button in the map controls stack, built like the stack's
+ * own: the stack's styles then size it with its neighbours on touch screens
+ * and turn it round while navigating.
+ */
+export function MapControlButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick(): void;
+  children: ReactNode;
+}): ReactNode {
+  return (
+    <Tooltip title={label} placement="left">
+      <Paper elevation={2} sx={{ borderRadius: "12px", overflow: "hidden" }}>
+        <IconButton
+          size="small"
+          onClick={() => onClick()}
+          sx={{ width: 36, height: 36 }}
+          aria-label={label}
+        >
+          {children}
+        </IconButton>
+      </Paper>
+    </Tooltip>
+  );
+}

@@ -199,6 +199,7 @@ export const WEB_SDK_EXPORTS: readonly (keyof WebSdk)[] = [
   "Dialog",
   "AttributionStrip",
   "LocationMinimap",
+  "MapControlButton",
   "useFullScreenOnMobile",
   "mobileFullScreenDialogPaperSx",
   "useMap",
