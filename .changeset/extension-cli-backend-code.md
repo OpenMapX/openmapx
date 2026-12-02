@@ -15,8 +15,8 @@ bundle the manifest does not declare, a `migrations/` directory without
 `database.migrations: true`, a native add-on (`*.node`) anywhere outside the root
 `node_modules/` and `.git/`, and an artifact larger than an install accepts. Root
 `index.ts`/`index.js` and other authoring sources are left behind instead of
-refusing the package. Frontend code is still refused, with a new message. Update
-scripts that match the old "declarative-only" messages.
+refusing the package. Update scripts that match the old "declarative-only"
+messages.
 
 The provider HTTP policy recognises `fetchJson` imported from
 `@openmapx/core/http/fetchJson` and no longer lists

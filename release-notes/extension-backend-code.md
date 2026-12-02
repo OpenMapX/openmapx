@@ -7,7 +7,7 @@ impacts: [breaking, operator-action]
 Installed integrations can ship backend code. An integration artifact may carry a
 prebuilt `dist/backend/index.mjs` (declared as `backend.entry`), numbered
 `migrations/NNNN_name.sql` files (declared with `database.migrations: true`) and
-`assets/`. Frontend code, undeclared bundles or migrations, native add-ons and a
+`assets/`. Undeclared bundles or migrations, native add-ons and a
 `node_modules/` directory are refused. The API verifies the bundle against the
 SHA-256 the operations agent recorded, copies it into a cache keyed by that hash
 (`OPENMAPX_INTEGRATION_CODE_CACHE_DIR`, default `<tmp>/openmapx-integration-code`,

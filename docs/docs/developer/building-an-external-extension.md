@@ -59,8 +59,10 @@ not establish publication or compatibility with a deployed host.
 
 An installable integration artifact needs no runtime SDK. It contains a
 manifest, localized strings, and optional safe static assets such as an SVG
-preview. The web app does not execute community scripts. Put all executable
-behavior in the companion service described below.
+preview. It can also ship browser code, one prebuilt bundle that the web app
+loads and runs in every visitor's browser (see [Presentation
+code](#presentation-code)). Put other executable behavior in the companion
+service described below.
 
 ### Scaffold an integration
 
@@ -682,8 +684,9 @@ imports an integration's declared backend bundle into its own process with full
 access; its check of the bundle's imports before loading catches packaging
 mistakes and is not a sandbox. Service containers run subject to the
 [community service restrictions](./service-manifest.md#quality-tiers). The
-data-manager and the same-origin web page do not execute community integration
-modules. Network isolation still permits outbound internet traffic
+data-manager does not execute community integration modules; the web page loads
+an integration's declared browser bundle, which runs with the page's full
+access. Network isolation still permits outbound internet traffic
 and any explicitly reviewed built-in bridge connections.
 
 **Platform-version compatibility.** The host rejects an integration whose

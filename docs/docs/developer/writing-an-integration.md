@@ -758,11 +758,13 @@ An integration under `integrations/` is **built-in**: it runs from workspace
 TypeScript source, needs no build step, and ships in this repository. This
 walkthrough intentionally ends at that trusted boundary.
 
-A community artifact is not a packaged form of this directory. It contains only
-declarative metadata and safe static assets; backend code, providers, POI
-sources, presentation modules, and runtime bundles are rejected. Put executable
-behavior in a companion service, then package the declarative artifact and pin
-both in an `extension.json`. Follow [Building an external
+A community artifact is not a packaged form of this directory. It holds its
+manifest, strings and assets, and optionally two prebuilt bundles: backend code
+at `dist/backend/index.mjs`, which runs in the API process, and browser code at
+`dist/web/index.mjs`, one bundled file that runs in every visitor's browser with
+the page's full access. Unbundled TypeScript source and presentation modules are
+never packaged. Behavior that needs its own process belongs in a companion
+service; package the artifact and pin both in an `extension.json`. Follow [Building an external
 extension](./building-an-external-extension.md) for that separate workflow and
 the [Community extensions](../administration/community-extensions.md) guide for
 operator installation.

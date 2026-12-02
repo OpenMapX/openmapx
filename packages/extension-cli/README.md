@@ -1,6 +1,6 @@
 # @openmapx/extension-cli
 
-Standalone Apache-2.0 CLI for scaffolding, validating, packaging and bundling declarative OpenMapX extensions. It shares its portable contracts with the host through `@openmapx/extension-contracts`.
+Standalone Apache-2.0 CLI for scaffolding, validating, packaging and bundling OpenMapX extensions. It shares its portable contracts with the host through `@openmapx/extension-contracts`.
 
 Node.js 24 or newer is required. For local qualification or an unpublished
 version, run `pnpm --filter @openmapx/extension-cli pack --out /tmp/extension-cli.tgz`
@@ -47,7 +47,7 @@ in a running host.
 
 ### validate
 
-Preflight a declarative integration directory, including the packager’s community-code and referenced-asset checks:
+Preflight an integration directory, including the packager’s bundle, message-file and referenced-asset checks:
 
 ```sh
 openmapx-ext validate ./integrations/my-weather
@@ -93,8 +93,10 @@ openmapx-ext bundle \
 must be a semantic version; `--platform` defaults to this CLI's extension
 protocol. Optional bundle metadata includes `--description`, `--license`, and `--homepage`.
 
-Integration artifacts are declarative. Put executable behavior and its types in
-the companion service rather than depending on an in-process host SDK.
+An integration artifact can carry backend code, which runs in the OpenMapX API
+process, and browser code, one bundled file that runs in every visitor's browser
+and in the mobile app's web view with the page's full access. Behavior that
+needs its own process belongs in a companion service.
 
 For bundles with configuration forwarding, author the complete document and validate it before writing the output:
 
