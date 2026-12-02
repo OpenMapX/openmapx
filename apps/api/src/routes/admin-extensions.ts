@@ -477,24 +477,29 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       (await readExtensionSettingRows(manifest.id)).map((row) => [row.key, row]),
     );
     const { services, integrations } = await settingComponents(manifest);
-    return {
-      settings: describeExtensionSettings(
-        manifest,
-        services,
-        integrations,
-        new Set(rows.keys()),
-      ).map((setting) => {
-        const row = rows.get(setting.key);
-        const value = setting.secret ? null : row?.value;
-        const attention = row
-          ? storedSettingAttention(manifest, row, services, integrations)
-          : undefined;
-        return {
-          ...setting,
-          ...(typeof value === "string" ? { value } : {}),
-          ...(attention ? { attention } : {}),
-        };
+    const attentions = new Map(
+      [...rows.values()].flatMap((row) => {
+        const attention = storedSettingAttention(manifest, row, services, integrations);
+        return attention ? [[row.key, attention] as const] : [];
       }),
+    );
+    // A value stored in the wrong form for its entry counts as absent.
+    const usable = [...rows.keys()].filter(
+      (key) => attentions.get(key)?.code !== "value-must-be-entered-again",
+    );
+    return {
+      settings: describeExtensionSettings(manifest, services, integrations, new Set(usable)).map(
+        (setting) => {
+          const row = rows.get(setting.key);
+          const value = setting.secret ? null : row?.value;
+          const attention = attentions.get(setting.key);
+          return {
+            ...setting,
+            ...(typeof value === "string" ? { value } : {}),
+            ...(attention ? { attention } : {}),
+          };
+        },
+      ),
     };
   });
 

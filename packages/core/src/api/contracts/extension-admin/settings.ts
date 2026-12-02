@@ -10,12 +10,13 @@ const extensionSettingTargetSchema = z.union([
 ]);
 
 /**
- * A stored value that no longer reaches its targets, for example after an
- * update tightened a target field. It is left out of every configuration until
+ * A stored value that no longer reaches its targets: an update tightened a
+ * target field (`value-refused`), or changed whether the setting is secret
+ * (`value-must-be-entered-again`). It is left out of every configuration until
  * an administrator enters a new value.
  */
 export const adminExtensionSettingAttentionSchema = z.strictObject({
-  code: z.enum(["value-refused"]),
+  code: z.enum(["value-refused", "value-must-be-entered-again"]),
   message: z.string(),
 });
 

@@ -46,7 +46,11 @@ vi.mock("../../db", () => ({
     delete: () => h.chain(undefined),
   },
 }));
-vi.mock("../../db/schema", () => ({ integrationSecret: {}, extensionSetting: managed.table }));
+vi.mock("../../db/schema", () => ({
+  integrationSecret: {},
+  extensionSetting: managed.table,
+  installedExtension: {},
+}));
 
 import {
   decrypt,
@@ -304,6 +308,7 @@ describe("service layer swallow behavior", () => {
         {
           extensionId: "demo-ext",
           key: "relayToken",
+          targets: [{ component: "integration:int", key: "k" }],
           ...encrypt("managed-value", secretAad.extensionSetting("demo-ext", "relayToken")),
         },
       ];

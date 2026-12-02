@@ -90326,7 +90326,8 @@
                               "code": {
                                 "type": "string",
                                 "enum": [
-                                  "value-refused"
+                                  "value-refused",
+                                  "value-must-be-entered-again"
                                 ]
                               },
                               "message": {

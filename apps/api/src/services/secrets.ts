@@ -7,6 +7,7 @@ import {
   type AdministrativeConfigurationReadContext,
   assertAdministrativeConfigurationRead,
 } from "./administrative-configuration-context";
+import { currentExtensionSettingRows } from "./extension-setting-rows";
 import { readGeneratedKeyFile } from "./generated-key-file";
 
 const ALGORITHM = "aes-256-gcm" as const;
@@ -224,7 +225,7 @@ export async function managedIntegrationSecret(
   integrationId: string,
   key: string,
 ): Promise<string | null> {
-  const [row] = await db
+  const candidates = await db
     .select()
     .from(extensionSetting)
     .where(
@@ -234,8 +235,16 @@ export async function managedIntegrationSecret(
           { component: `integration:${integrationId}`, key },
         ])}::jsonb`,
       ),
-    )
-    .limit(1);
+    );
+  // Only what the installed manifest still declares, as a secret, reaches the integration.
+  const row = (await currentExtensionSettingRows(candidates)).find((current) =>
+    current.targets.some(
+      (target) =>
+        "component" in target &&
+        target.component === `integration:${integrationId}` &&
+        target.key === key,
+    ),
+  );
   if (!row?.ciphertext || !row.iv || !row.tag || row.keyVersion === null) return null;
   return decrypt(
     { ciphertext: row.ciphertext, iv: row.iv, tag: row.tag, keyVersion: row.keyVersion },

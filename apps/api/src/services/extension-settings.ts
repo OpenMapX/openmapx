@@ -15,6 +15,10 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import { type ExtensionSettingRow, extensionSetting, installedExtension } from "../db/schema";
 import { validateConfigBody } from "../utils/validate-config-body";
+import {
+  currentExtensionSettingRows,
+  readCurrentExtensionSettingRows,
+} from "./extension-setting-rows";
 import { decrypt, encrypt, type SealedSecret, secretAad } from "./secrets";
 
 /** Read through `getSecret`, which reaches an integration as `ctx.secrets.get`. */
@@ -316,21 +320,34 @@ function valueColumns(
   return { value: supplied.value, ...PLAIN_COLUMNS };
 }
 
-/** Writes supplied values, creates missing generated ones, keeps existing rows. Returns the keys it inserted. */
+/**
+ * Brings the stored rows in line with `manifest` and writes supplied values,
+ * in the caller's transaction: an update's bookkeeping transaction, or the
+ * settings route's. Creates missing generated and default values and keeps
+ * existing ones. A row whose entry the manifest dropped is deleted. A row whose
+ * entry became secret is sealed. A row whose entry is no longer secret keeps
+ * its sealed value and reaches nothing: opening it into clear storage is not
+ * done silently, so an administrator enters the value again. Returns the keys
+ * it inserted.
+ */
 export async function stageExtensionSettings(
   tx: Transaction,
   manifest: ExtensionManifest,
   supplied: readonly ExtensionSettingValue[],
 ): Promise<string[]> {
   const extensionId = manifest.id;
-  const existing = new Set(
+  const stored = new Map(
     (
-      await tx
-        .select({ key: extensionSetting.key })
-        .from(extensionSetting)
-        .where(eq(extensionSetting.extensionId, extensionId))
-    ).map((row) => row.key),
+      await tx.select().from(extensionSetting).where(eq(extensionSetting.extensionId, extensionId))
+    ).map((row) => [row.key, row]),
   );
+  const declared = new Set((manifest.config ?? []).map((entry) => entry.key));
+  await deleteExtensionSettings(
+    tx,
+    extensionId,
+    [...stored.keys()].filter((key) => !declared.has(key)),
+  );
+  const existing = new Set([...stored.keys()].filter((key) => declared.has(key)));
   const inserted = new Set<string>();
   const suppliedKeys = new Set<string>();
   for (const value of supplied) {
@@ -349,11 +366,19 @@ export async function stageExtensionSettings(
   }
   for (const entry of manifest.config ?? []) {
     if (suppliedKeys.has(entry.key)) continue;
-    if (existing.has(entry.key)) {
+    const row = stored.get(entry.key);
+    if (row && existing.has(entry.key)) {
       // The value stays; the targets follow the manifest being installed.
+      const plainButSecret = entry.secret === true && row.ciphertext === null;
       await tx
         .update(extensionSetting)
-        .set({ targets: entry.targets })
+        .set({
+          targets: entry.targets,
+          generated: row.generated && entry.generated === true,
+          ...(plainButSecret && row.value
+            ? valueColumns(extensionId, entry, { key: entry.key, value: row.value })
+            : {}),
+        })
         .where(
           and(eq(extensionSetting.extensionId, extensionId), eq(extensionSetting.key, entry.key)),
         );
@@ -404,9 +429,12 @@ export async function deleteExtensionSettings(
     );
 }
 
-/** Every stored extension setting, for a reader without an administrative read context. */
+/**
+ * Every stored extension setting as the installed manifests define it, for a
+ * reader without an administrative read context.
+ */
 export async function listExtensionSettingRows(database: typeof db = db) {
-  return database.select().from(extensionSetting);
+  return readCurrentExtensionSettingRows(database);
 }
 
 /** One extension's stored settings. */
@@ -537,70 +565,8 @@ export function managedCapabilityTokens(
   return tokens;
 }
 
-export function projectExtensionSettings(
-  rows: readonly ExtensionSettingRow[],
-  registered: { serviceIds: ReadonlySet<string>; integrationIds: ReadonlySet<string> },
-): {
-  serviceValues: Map<string, Record<string, string>>;
-  serviceSecrets: Map<string, Record<string, string>>;
-  integrationValues: Map<string, Record<string, string>>;
-  integrationSecrets: Map<string, Record<string, string>>;
-} {
-  const projection = {
-    serviceValues: new Map<string, Record<string, string>>(),
-    serviceSecrets: new Map<string, Record<string, string>>(),
-    integrationValues: new Map<string, Record<string, string>>(),
-    integrationSecrets: new Map<string, Record<string, string>>(),
-  };
-  const put = (map: Map<string, Record<string, string>>, id: string, key: string, value: string) =>
-    map.set(id, { ...map.get(id), [key]: value });
-  for (const row of rows) {
-    const secret = isSecretRow(row);
-    let value: string | undefined;
-    const read = () => {
-      value ??= rowValue(row);
-      return value;
-    };
-    for (const target of row.targets) {
-      if ("capability" in target) {
-        for (const [consumerId, consumed] of Object.entries(PLATFORM_CAPABILITY_CONSUMERS)) {
-          if (!consumed.includes(target.capability) || !registered.serviceIds.has(consumerId))
-            continue;
-          put(
-            projection.serviceSecrets,
-            consumerId,
-            capabilitySecretKey(target.capability, row.extensionId),
-            read(),
-          );
-        }
-        continue;
-      }
-      const component = componentTarget(target);
-      if (!component) continue;
-      if (component.kind === "service") {
-        if (!registered.serviceIds.has(component.id)) continue;
-        put(
-          secret ? projection.serviceSecrets : projection.serviceValues,
-          component.id,
-          component.key,
-          read(),
-        );
-      } else {
-        if (!registered.integrationIds.has(component.id)) continue;
-        put(
-          secret ? projection.integrationSecrets : projection.integrationValues,
-          component.id,
-          component.key,
-          read(),
-        );
-      }
-    }
-  }
-  return projection;
-}
-
 export interface ExtensionSettingAttention {
-  code: "value-refused";
+  code: "value-refused" | "value-must-be-entered-again";
   message: string;
 }
 
@@ -616,7 +582,16 @@ export function storedSettingAttention(
   integrations: ReadonlyMap<string, { configSchema?: Record<string, unknown> }>,
 ): ExtensionSettingAttention | undefined {
   const entry = (manifest.config ?? []).find((candidate) => candidate.key === row.key);
-  if (!entry || row.ciphertext !== null || row.value === null) return undefined;
+  if (!entry) return undefined;
+  if ((row.ciphertext !== null) !== (entry.secret === true))
+    return {
+      code: "value-must-be-entered-again",
+      message:
+        entry.secret === true
+          ? "The setting became secret and its value is still stored in clear text; enter it again so it is stored encrypted."
+          : "The setting is no longer secret and its value is stored encrypted; it is not moved into clear storage, so enter it again.",
+    };
+  if (row.value === null) return undefined;
   const reasons: string[] = [];
   for (const target of entry.targets) {
     const component = componentTarget(target);
@@ -641,12 +616,15 @@ export async function managedSettingFor(
   key: string,
   database: typeof db = db,
 ): Promise<{ extensionId: string; key: string } | null> {
-  const [row] = await database
-    .select({ extensionId: extensionSetting.extensionId, key: extensionSetting.key })
+  const candidates = await database
+    .select()
     .from(extensionSetting)
-    .where(sql`${extensionSetting.targets} @> ${JSON.stringify([{ component, key }])}::jsonb`)
-    .limit(1);
-  return row ?? null;
+    .where(sql`${extensionSetting.targets} @> ${JSON.stringify([{ component, key }])}::jsonb`);
+  return (
+    managedSettingTargets(await currentExtensionSettingRows(candidates, database)).get(
+      `${component}:${key}`,
+    ) ?? null
+  );
 }
 
 /** The extension whose capability token a consumer holds under `key`, or null. */
@@ -656,14 +634,13 @@ export async function managedCapabilityTokenFor(
   database: typeof db = db,
 ): Promise<{ extensionId: string; key: string } | null> {
   const consumed = PLATFORM_CAPABILITY_CONSUMERS[consumerId] ?? [];
-  const rows = await database
-    .select({
-      extensionId: extensionSetting.extensionId,
-      key: extensionSetting.key,
-      targets: extensionSetting.targets,
-    })
-    .from(extensionSetting)
-    .where(sql`jsonb_path_exists(${extensionSetting.targets}, '$[*].capability')`);
+  const rows = await currentExtensionSettingRows(
+    await database
+      .select()
+      .from(extensionSetting)
+      .where(sql`jsonb_path_exists(${extensionSetting.targets}, '$[*].capability')`),
+    database,
+  );
   for (const row of rows) {
     for (const target of row.targets) {
       if (

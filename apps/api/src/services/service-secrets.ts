@@ -144,13 +144,17 @@ export async function resolveServiceVaultSecretsStrict(
           : value;
     }
     // Secrets extension settings manage, and the tokens of the providers a
-    // platform consumer reads, overlay what the vault holds.
+    // platform consumer reads, overlay what the vault holds. Only secret
+    // fields the service declares are overlaid: the render refuses any other
+    // secret, and an outdated row must not block every apply.
     const settings = context
       ? (context.extensionSettingRows ?? [])
       : await listExtensionSettingRows();
+    const declaring = context?.services.find((service) => service.manifest.id === serviceId);
+    const schema = declaring?.manifest.configSchema as Record<string, unknown> | undefined;
     Object.assign(
       result,
-      managedComponentValues(settings, `service:${serviceId}`, true),
+      managedComponentValues(settings, `service:${serviceId}`, true, schema ?? {}),
       managedCapabilityTokens(settings, serviceId),
     );
     return result;

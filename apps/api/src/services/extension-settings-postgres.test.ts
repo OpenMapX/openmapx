@@ -175,6 +175,102 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
     ).toBeNull();
   });
 
+  it("drops, reseals and stops projecting stored settings when an update changes their entries", async () => {
+    const entries = manifest.config ?? [];
+    const before = {
+      ...manifest,
+      config: [
+        ...entries,
+        {
+          key: "legacyHost",
+          targets: [{ component: "service:ingest", key: "OPENCONDITIONS_LEGACY_HOST" }],
+        },
+      ],
+    } as ExtensionManifest;
+    const after = {
+      ...manifest,
+      version: "2.0.0",
+      config: entries.map((entry) =>
+        entry.key === "instanceId"
+          ? { ...entry, secret: true }
+          : entry.key === "relayToken"
+            ? { key: entry.key, targets: entry.targets }
+            : entry,
+      ),
+    } as ExtensionManifest;
+    const install = (installed: ExtensionManifest) => fixture.sql`
+      INSERT INTO installed_extension (id, name, installed_version, manifest)
+      VALUES (${installed.id}, ${installed.name}, ${installed.version}, ${JSON.stringify(installed)}::jsonb)
+      ON CONFLICT (id) DO UPDATE SET manifest = EXCLUDED.manifest,
+        installed_version = EXCLUDED.installed_version`;
+    await fixture.sql`DELETE FROM installed_extension`;
+    await install(before);
+    await fixture.db.transaction((tx) =>
+      settings.stageExtensionSettings(
+        tx,
+        before,
+        settings.sealExtensionSettings(before, {
+          instanceId: "maps.example.org",
+          relayToken: RELAY_TOKEN,
+          legacyHost: "old.example.org",
+        }),
+      ),
+    );
+    expect(
+      await settings.managedSettingFor(
+        "service:ingest",
+        "OPENCONDITIONS_LEGACY_HOST",
+        fixture.db as never,
+      ),
+    ).toEqual({ extensionId: "demo-ext", key: "legacyHost" });
+    const relaySealed = await rawRow("demo-ext", "relayToken");
+
+    // The update's bookkeeping has replaced the manifest; until its rows are
+    // staged, nothing it no longer declares, or stores in the wrong form, reaches a component.
+    await install(after);
+    expect(
+      (await settings.listExtensionSettingRows(fixture.db as never)).map((row) => row.key).sort(),
+    ).toEqual(["logLevel", "secretsKey"]);
+    expect(
+      await settings.managedSettingFor(
+        "service:ingest",
+        "OPENCONDITIONS_LEGACY_HOST",
+        fixture.db as never,
+      ),
+    ).toBeNull();
+    expect(await secrets.getSecret("oc", "relayToken")).toBeNull();
+
+    await fixture.db.transaction((tx) => settings.stageExtensionSettings(tx, after, []));
+    expect(
+      (await fixture.sql`SELECT key FROM extension_setting WHERE key = 'legacyHost'`).length,
+    ).toBe(0);
+    const instance = await rawRow("demo-ext", "instanceId");
+    expect(instance.value).toBeNull();
+    expect(await readSetting("demo-ext", "instanceId")).toBe("maps.example.org");
+    // A secret that is no longer secret is not opened into clear storage.
+    expect(await rawRow("demo-ext", "relayToken")).toMatchObject({
+      value: null,
+      ciphertext: relaySealed.ciphertext,
+    });
+    expect(
+      (await settings.listExtensionSettingRows(fixture.db as never)).map((row) => row.key).sort(),
+    ).toEqual(["instanceId", "logLevel", "secretsKey"]);
+
+    // Entering it again stores it in the entry's form and projects it.
+    await fixture.db.transaction((tx) =>
+      settings.stageExtensionSettings(
+        tx,
+        after,
+        settings.sealExtensionSettings(after, { relayToken: "now-plain" }),
+      ),
+    );
+    expect(await rawRow("demo-ext", "relayToken")).toMatchObject({
+      value: "now-plain",
+      ciphertext: null,
+    });
+    await fixture.sql`DELETE FROM installed_extension`;
+  });
+
   it("deletes the named settings, every setting when none are named, and none for an empty list", async () => {
     await stage(settings.sealExtensionSettings(manifest, { instanceId: "x", relayToken: "y" }));
     await fixture.db.transaction((tx) => settings.deleteExtensionSettings(tx, "demo-ext", []));

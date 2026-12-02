@@ -6,4 +6,5 @@ export type GetAdminExtensionSettings200SettingsItemAttentionCode =
 
 export const GetAdminExtensionSettings200SettingsItemAttentionCode = {
   "value-refused": "value-refused",
+  "value-must-be-entered-again": "value-must-be-entered-again",
 } as const;

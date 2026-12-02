@@ -9,11 +9,13 @@ const {
   describeExtensionSettings,
   extensionSettingProblems,
   extensionSettingValueProblems,
+  managedCapabilityTokens,
+  managedComponentValues,
   managedSettingTargets,
-  projectExtensionSettings,
   sealExtensionSettings,
   storedSettingAttention,
 } = await import("../extension-settings");
+const { reconcileExtensionSettingRows } = await import("../extension-setting-rows");
 const { decrypt, encrypt, secretAad } = await import("../secrets");
 const { openAdministrativeConfigurationRead, withAdministrativeConfigurationReadScope } =
   await import("../administrative-configuration-context");
@@ -220,7 +222,7 @@ function withRead<T>(
   run: (read: ReturnType<typeof openAdministrativeConfigurationRead>) => Promise<T>,
 ): Promise<T> {
   const read = openAdministrativeConfigurationRead({
-    services: [],
+    services: [{ manifest: ingest, directory: "", isBuiltIn: false, enabled: true }] as never,
     integrations: [],
     env: {},
     serviceRows: [],
@@ -509,22 +511,96 @@ describe("sealing extension settings", () => {
 });
 
 describe("projecting extension settings", () => {
-  it("projects one value onto every target, onto capability consumers, and skips unregistered components", () => {
-    const projection = projectExtensionSettings(rows, {
-      serviceIds: new Set(["ingest", "data-manager"]),
-      integrationIds: new Set(["oc"]),
-    });
-    expect(projection.serviceSecrets.get("ingest")).toEqual({
+  it("projects one value onto every target and onto capability consumers", () => {
+    const ingestSchema = ingest.configSchema as Record<string, unknown>;
+    expect(managedComponentValues(rows, "service:ingest", true, ingestSchema)).toEqual({
       OPENCONDITIONS_RELAY_TOKEN: RELAY_TOKEN,
     });
-    expect(projection.serviceValues.get("ingest")).toEqual({
+    expect(managedComponentValues(rows, "service:ingest", false, ingestSchema)).toEqual({
       OPENCONDITIONS_INSTANCE_ID: "maps.example.org",
     });
-    expect(projection.integrationSecrets.get("oc")).toEqual({ relayToken: RELAY_TOKEN });
-    expect(projection.serviceSecrets.get("data-manager")).toEqual({
+    expect(
+      managedComponentValues(rows, "integration:oc", true, integrations.get("oc")?.configSchema),
+    ).toEqual({ relayToken: RELAY_TOKEN });
+    expect(
+      managedComponentValues(
+        rows,
+        "service:contributions",
+        true,
+        contributions.configSchema as Record<string, unknown>,
+      ),
+    ).toEqual({ OPENCONDITIONS_RELAY_TOKEN: RELAY_TOKEN });
+    expect(managedCapabilityTokens(rows, "data-manager")).toEqual({
       [capabilitySecretKey("road-conditions-feed", "demo-ext")]: "operator-token",
     });
-    expect(projection.serviceSecrets.has("contributions")).toBe(false);
+    expect(managedCapabilityTokens(rows, "ingest")).toEqual({});
+  });
+
+  it("limits rows of an installed extension to what its manifest declares, in the entry's form", () => {
+    const updated = extensionManifest([
+      { key: "instanceId", secret: true, targets: [{ component: "service:ingest", key: "PORT" }] },
+      { key: "relayToken", targets: [{ component: "integration:oc", key: "region" }] },
+      { key: "operatorToken", secret: true, targets: [{ capability: "road-conditions-feed" }] },
+    ]);
+    const retained = row(
+      "instanceId",
+      [{ component: "service:gone", key: "X" }],
+      "kept",
+      false,
+      "gone-ext",
+    );
+    expect(
+      reconcileExtensionSettingRows([...rows, retained], new Map([["demo-ext", updated]])).map(
+        (current) => [current.extensionId, current.key, current.targets],
+      ),
+    ).toEqual([
+      ["demo-ext", "operatorToken", [{ capability: "road-conditions-feed" }]],
+      ["gone-ext", "instanceId", [{ component: "service:gone", key: "X" }]],
+    ]);
+    const retargeted = extensionManifest([
+      { key: "instanceId", targets: [{ component: "service:ingest", key: "PORT" }] },
+    ]);
+    expect(
+      reconcileExtensionSettingRows(rows, new Map([["demo-ext", retargeted]])).map(
+        (current) => current.targets,
+      ),
+    ).toEqual([[{ component: "service:ingest", key: "PORT" }]]);
+  });
+
+  it("asks for a value again when its entry changed whether it is secret", () => {
+    const [instance, relay] = rows;
+    if (!instance || !relay) throw new Error("no rows");
+    const flipped = extensionManifest(
+      fullConfig.map((entry) =>
+        entry.key === "instanceId"
+          ? { ...entry, secret: true }
+          : entry.key === "relayToken"
+            ? { key: entry.key, targets: entry.targets }
+            : entry,
+      ),
+    );
+    expect(storedSettingAttention(flipped, instance, services, integrations)?.code).toBe(
+      "value-must-be-entered-again",
+    );
+    expect(storedSettingAttention(flipped, relay, services, integrations)).toEqual({
+      code: "value-must-be-entered-again",
+      message:
+        "The setting is no longer secret and its value is stored encrypted; it is not moved into clear storage, so enter it again.",
+    });
+  });
+
+  it("leaves a managed secret out of a service that no longer declares it as a secret field", async () => {
+    const removed = row(
+      "relayToken",
+      [{ component: "service:ingest", key: "REMOVED_SECRET" }],
+      "v",
+      true,
+    );
+    expect(
+      await withRead({ extensionSettingRows: [removed] }, (read) =>
+        resolveServiceVaultSecretsStrict("ingest", read),
+      ),
+    ).toEqual({});
   });
 
   it("names the extension setting that manages each component key", () => {
