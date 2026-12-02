@@ -57,7 +57,7 @@ under `infra/docker/`. That directory also contains operator input and durable
 state, including `.env`, service selection, secrets, and data; it is not a
 throwaway build directory. Do not hand-edit generated Compose output.
 
-Installed declarative integration artifacts and community service repositories
+Installed integration artifacts and community service repositories
 live in the operations agent's state, in
 `infra/docker/state/ops-agent/custom-integrations/` and
 `infra/docker/state/ops-agent/community/`; `api` mounts the first read-only
@@ -69,11 +69,11 @@ integrations they trust.
 
 ### Applications
 
-| App              | Stack                                                                                   | Responsibility                                                                                                                                                                                                                                                                                                                     |
-| ---------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`       | Next.js 16 · React 19 · MapLibre GL JS 6 · MUI 9 · Zustand · TanStack Query · next-intl | The user-facing App Router UI. Layouts and request boundaries use Next.js normally; the interactive map, panels, and navigation shell are client components. The MapLibre instance is shared through React context rather than serialized into application state.                                                                  |
-| `apps/api`       | Fastify 5                                                                               | The application server behind `/api`, called directly by the web app, native clients and data-manager. It is _also_ the integration host: it discovers and configures integrations, runs trusted built-ins, hosts declarative community artifacts, resolves service requirements, enforces admin access, and runs background jobs. |
-| `apps/ops-agent` | Fastify 5                                                                               | A private, authenticated broker for a closed set of typed Docker and trusted-repository effects. It has no public route, host port, or community network attachment.                                                                                                                                                               |
+| App              | Stack                                                                                   | Responsibility                                                                                                                                                                                                                                                                                                         |
+| ---------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`       | Next.js 16 · React 19 · MapLibre GL JS 6 · MUI 9 · Zustand · TanStack Query · next-intl | The user-facing App Router UI. Layouts and request boundaries use Next.js normally; the interactive map, panels, and navigation shell are client components. The MapLibre instance is shared through React context rather than serialized into application state.                                                      |
+| `apps/api`       | Fastify 5                                                                               | The application server behind `/api`, called directly by the web app, native clients and data-manager. It is _also_ the integration host: it discovers and configures integrations, runs trusted built-ins, hosts community artifacts, resolves service requirements, enforces admin access, and runs background jobs. |
+| `apps/ops-agent` | Fastify 5                                                                               | A private, authenticated broker for a closed set of typed Docker and trusted-repository effects. It has no public route, host port, or community network attachment.                                                                                                                                                   |
 
 The web app calls the API for routing and other provider operations. The API
 reaches bound engines over the Docker network or uses configured external

@@ -11,8 +11,14 @@ shared-module registry, so a bundle uses the same React, MUI theme, query
 client, map and settings as the page around it.
 
 The package is not published yet, and its list of exports is still growing.
-The build command for bundles comes with the extension developer tooling;
-until then, the installer does not accept archives with web code.
+
+The installer accepts an artifact with browser code. An author ships it as one
+prebuilt, bundled file, `dist/web/index.mjs`, which the manifest declares as
+`frontend.entry`, together with the `manifest.webPlatform` it was built for. The
+declaration and the file must match: a declared entry without the file, the file
+without the declaration, or any other file below `dist/web/` is refused. The
+command that builds such a bundle comes with the extension developer tooling
+later.
 
 ## Entry points
 

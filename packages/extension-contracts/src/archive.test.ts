@@ -29,6 +29,13 @@ describe("integration archive layout", () => {
     ])
       expect(integrationArchiveEntryKind(path), path).toBeNull();
   });
+  it("admits paths of at most 512 characters, the longest the file route serves", () => {
+    const longest = `assets/${`${"a".repeat(99)}/`.repeat(5)}b.svg`;
+    expect(longest).toHaveLength(512);
+    expect(integrationArchiveEntryKind(longest)).toBe("asset");
+    const tooLong = `assets/${`${"a".repeat(99)}/`.repeat(5)}bb.svg`;
+    expect(integrationArchiveEntryKind(tooLong)).toBeNull();
+  });
   it("requires migrations numbered from 0001 without gaps", () => {
     expect(migrationSequenceProblem([])).toBeNull();
     expect(migrationSequenceProblem(["0002_b.sql", "0001_a.sql"])).toBeNull();

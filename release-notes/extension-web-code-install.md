@@ -41,7 +41,9 @@ that is not named `<locale>.json` in lower case (hidden files such as
 files or larger ones than the limits allow, and a message file the web app
 could not read (not UTF-8, not JSON, not an object of strings, nested too deep,
 or with a dotted or reserved key). They also refuse a data source whose
-`logoAsset` names a file the archive does not ship. Unbundled `map-layer.tsx`,
+`logoAsset` names a file the archive does not ship or a hard-linked file, and a
+file below `assets/` whose path is longer than 512 characters, which the web
+app would never serve. Unbundled `map-layer.tsx`,
 `legend.tsx` and `panel.tsx` source next to the bundle is neither refused nor
 packaged.
 

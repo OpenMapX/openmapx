@@ -2305,6 +2305,18 @@ function tooManyAssetFiles(): Error {
 }
 
 /**
+ * An asset path the file route would never serve. Refused rather than left
+ * behind or installed unserved, so an asset URL never answers 404.
+ */
+function assertAssetPathLength(path: string): void {
+  if (path.length > INTEGRATION_ARCHIVE_LIMITS.pathLength) {
+    throw new Error(
+      `Asset path ${path} is longer than ${INTEGRATION_ARCHIVE_LIMITS.pathLength} characters, the longest path the web app serves`,
+    );
+  }
+}
+
+/**
  * Build the exact list of files the artifact may contain. Generated metadata and
  * license output are produced as in-memory contents so packaging never mutates
  * the caller's source directory.
@@ -2456,7 +2468,8 @@ function regularDirectory(absolute: string): boolean {
 /**
  * Every regular, single-link file below `assets/` whose path the archive
  * layout admits. Anything else there (hidden files, links, names outside the
- * pattern, deeper trees) is left behind like any other source-tree residue.
+ * pattern, deeper trees) is left behind like any other source-tree residue;
+ * a path too long to be served is refused.
  */
 function collectAssetFiles(directory: string): StagedFile[] {
   const files: StagedFile[] = [];
@@ -2465,6 +2478,7 @@ function collectAssetFiles(directory: string): StagedFile[] {
     if (!regularDirectory(absoluteDirectory)) return;
     for (const name of readdirSync(absoluteDirectory).sort()) {
       const path = `${relativeDirectory}/${name}`;
+      assertAssetPathLength(path);
       if (integrationArchiveEntryKind(path) !== "asset") continue;
       if (regularDirectory(join(directory, path))) {
         walk(path);
@@ -2488,7 +2502,7 @@ function collectAssetFiles(directory: string): StagedFile[] {
 /**
  * The archive layout's asset limits, for a tree published as it is. Every
  * entry below `assets/` counts, since all of it is published; links are
- * counted but not followed.
+ * counted but not followed. A path too long to be served is refused.
  */
 function assertInstallableAssets(directory: string): void {
   let count = 0;
@@ -2496,6 +2510,7 @@ function assertInstallableAssets(directory: string): void {
     const entries = readdirSync(join(directory, relativeDirectory), { withFileTypes: true });
     for (const entry of entries) {
       const path = `${relativeDirectory}/${entry.name}`;
+      assertAssetPathLength(path);
       if (entry.isDirectory()) {
         walk(path);
         continue;
@@ -2770,6 +2785,12 @@ function assertShippedSourceLogos(directory: string, manifest: Record<string, un
       if (!regular) {
         throw new Error(
           `Data source ${String(sourceId)} logoAsset ${logoAsset} is not a regular file`,
+        );
+      }
+      // Packaging leaves a hard-linked file behind, as it does every other.
+      if (depth === segments.length && entry.nlink !== 1) {
+        throw new Error(
+          `Data source ${String(sourceId)} logoAsset ${logoAsset} is hard-linked, and packaging takes no hard-linked file`,
         );
       }
     }

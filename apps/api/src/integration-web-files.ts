@@ -17,7 +17,6 @@ import { integrationFileDigests } from "./integration-files";
  */
 export const SERVABLE_PREFIXES = ["dist/web/", "assets/", "messages/"] as const;
 
-const MAX_PATH_LENGTH = 512;
 const MESSAGE_FILE = /^messages\/([^/]+)\.json$/;
 const SERVABLE_KINDS: ReadonlySet<IntegrationArchiveEntryKind> = new Set([
   "web-entry",
@@ -30,10 +29,10 @@ const SERVABLE_KINDS: ReadonlySet<IntegrationArchiveEntryKind> = new Set([
  * the web entry, an asset or a message file. An installed directory can carry
  * other files below these prefixes (a dot-file, a file packaging leaves out);
  * they are neither recorded nor served, and neither is anything a built-in
- * keeps there.
+ * keeps there. The layout's path length limit is the route's too.
  */
 export function isServablePath(path: string): boolean {
-  if (path.length > MAX_PATH_LENGTH || path.includes("\\")) return false;
+  if (path.includes("\\")) return false;
   const kind = integrationArchiveEntryKind(path);
   return kind !== null && SERVABLE_KINDS.has(kind);
 }

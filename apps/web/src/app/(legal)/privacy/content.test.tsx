@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 
 import type { PublicLegalConfig } from "@openmapx/core/server-api";
+import {
+  CACHE_STORAGE_NAMES,
+  EXTENSION_STORAGE_PREFIX,
+  STORAGE_KEYS,
+} from "@openmapx/core/storage-keys";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import PrivacyContentDe from "./content.de";
@@ -83,6 +88,28 @@ describe("privacy page backup statement", () => {
     const de = render(<PrivacyContentDe legal={legal} />).container;
     expect(de.textContent).toContain("8. Verkehrs- und Gefahrenmeldungen");
     expect(backupStatement(de, "Verkehrs- und Gefahrenmeldungen")).toContain("12 Monate");
+  });
+
+  it("names the browser storage and cache of installed extensions in both languages", () => {
+    const names = [
+      `${EXTENSION_STORAGE_PREFIX}<`,
+      STORAGE_KEYS.integrationStorageOwners.key,
+      CACHE_STORAGE_NAMES.integrationFiles,
+    ];
+    const en = render(<PrivacyContentEn legal={legal} />).container;
+    const enStorage = backupStatement(en, "Storage of installed extensions");
+    for (const name of names.slice(0, 2)) expect(enStorage).toContain(name);
+    expect(enStorage).toContain("deleted when you delete your account in this browser");
+    const enCache = backupStatement(en, "Service Worker cache");
+    expect(enCache).toContain(names[2]);
+    expect(enCache).toContain("30 days without use");
+    const de = render(<PrivacyContentDe legal={legal} />).container;
+    const deStorage = backupStatement(de, "Speicher installierter Erweiterungen");
+    for (const name of names.slice(0, 2)) expect(deStorage).toContain(name);
+    expect(deStorage).toContain("Konto in diesem Browser löschen");
+    const deCache = backupStatement(de, "Service-Worker-Cache");
+    expect(deCache).toContain(names[2]);
+    expect(deCache).toContain("30 Tagen ohne Nutzung");
   });
 
   it("renders the same facts in German", () => {

@@ -326,12 +326,12 @@ describe("integration packaging contract", () => {
 
   it("packages and installs an asset path at the archive layout's limits", async () => {
     const source = sourceTree();
-    const segments = Array.from({ length: 7 }, (_, index) => `${index}`.repeat(100));
-    const leaf = `${"f".repeat(96)}.svg`;
+    const segments = Array.from({ length: 7 }, (_, index) => `${index}`.repeat(63));
+    const leaf = `${"f".repeat(53)}.svg`;
     mkdirSync(join(source, "assets", ...segments), { recursive: true });
     writeFileSync(join(source, "assets", ...segments, leaf), "<svg/>");
     const longPath = ["assets", ...segments, leaf].join("/");
-    expect(Buffer.byteLength(longPath)).toBe(814);
+    expect(longPath).toHaveLength(512);
 
     const target = outFile();
     const result = await packageIntegration({ rootDir: source, source, outFile: target });

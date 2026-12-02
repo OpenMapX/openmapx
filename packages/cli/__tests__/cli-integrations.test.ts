@@ -1101,6 +1101,12 @@ describe("installIntegration (artifact source)", () => {
     );
   });
 
+  it("rejects an asset path longer than the file route serves", async () => {
+    const path = `assets/${`${"a".repeat(99)}/`.repeat(5)}bb.svg`;
+    const artifact = backendArtifact("long-asset", {}, { [path]: "<svg/>" });
+    await expectArtifactRejection(artifact, "long-asset", /is longer than 512 characters/);
+  });
+
   it("installs an artifact with a declared web bundle and its messages", async () => {
     const artifact = backendArtifact("web-artifact", declaredWeb, {
       "dist/web/index.mjs": "export default { mapControl() { return null; } };",
@@ -1377,6 +1383,28 @@ describe("packageIntegration", () => {
         `Data source acme-feed logoAsset ${linked.logo.replaceAll(".", "\\.")} is not a regular file`,
       ),
     );
+  });
+
+  it("refuses to package a source logo that is hard-linked", async () => {
+    const src = logoSource("package-hard-linked-logo", "assets/logo.svg");
+    writeFileSync(join(src, "assets", "logo.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    linkSync(join(src, "assets", "logo.svg"), join(src, "logo-copy.svg"));
+    await expect(
+      packageIntegration({ rootDir: tmp, source: src, outFile: join(tmp, "hard-logo.tar.gz") }),
+    ).rejects.toThrow(
+      /Data source acme-feed logoAsset assets\/logo\.svg is hard-linked, and packaging takes no hard-linked file/,
+    );
+  });
+
+  it("refuses to package an asset path longer than the file route serves", async () => {
+    const src = logoSource("package-long-asset", "assets/logo.svg");
+    writeFileSync(join(src, "assets", "logo.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const directory = join(src, "assets", ...Array.from({ length: 5 }, () => "a".repeat(99)));
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "bb.svg"), "<svg/>");
+    await expect(
+      packageIntegration({ rootDir: tmp, source: src, outFile: join(tmp, "long-asset.tar.gz") }),
+    ).rejects.toThrow(/is longer than 512 characters/);
   });
 
   it("packages a source logo the tree holds", async () => {

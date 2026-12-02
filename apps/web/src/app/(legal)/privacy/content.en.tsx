@@ -54,7 +54,7 @@ export default function PrivacyContent({
           mb: 4,
         }}
       >
-        Last updated: November 26, 2026
+        Last updated: December 2, 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -999,6 +999,20 @@ export default function PrivacyContent({
           </li>
           <li>
             <Typography>
+              <strong>Storage of installed extensions</strong> (localStorage keys beginning{" "}
+              <code>openmapx:ext:&lt;extension id&gt;:</code>, IndexedDB databases named{" "}
+              <code>openmapx:ext:&lt;extension id&gt;</code>) — Extensions that the operator of this
+              instance installed can keep data in this browser under these names; which data an
+              extension keeps is up to that extension. This storage belongs to the browser, not to
+              an account: it is shared by every account that signs in here and stays after sign-out.
+              OpenMapX keeps an index of the extensions that used storage (localStorage{" "}
+              <code>openmapx:extensions:storage-owners</code>) so that it can find their data again.
+              All of it is deleted when you delete your account in this browser, or when you clear
+              this browser&apos;s site data.
+            </Typography>
+          </li>
+          <li>
+            <Typography>
               <strong>Service Worker cache</strong> — A Service Worker caches static assets (HTML,
               CSS, JavaScript), online map tiles, and versioned offline-package glyph assets using
               the browser&apos;s Cache Storage API. Offline map archives are stored in IndexedDB or
@@ -1006,7 +1020,9 @@ export default function PrivacyContent({
               functionality and faster loading. Cached entries expire automatically (static assets:
               30 days; online map tiles: 3&ndash;7 days). Runtime API response caches for search,
               route, place, autocomplete, weather, and photo lookups are only written when you
-              enable the recent map-data cache.
+              enable the recent map-data cache. The files of installed extensions (their browser
+              code, images and texts, which are public) are cached in{" "}
+              <code>openmapx:integration-files</code> and removed after 30 days without use.
             </Typography>
           </li>
           <li>

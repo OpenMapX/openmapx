@@ -21,10 +21,15 @@ the retired `dist/frontend/index.js`, a file below `messages/` not named
 file that is not UTF-8, not JSON or not accepted by `checkIntegrationMessages`,
 naming the file and the reason. They also refuse a data source whose
 `logoAsset` names a file the package does not ship or that is not a regular
-file ("Data source <id> declares logoAsset <path> but the file is missing").
-A source tree that packaged before can therefore be refused now, because of a
-message file (which packaging used to leave out) or a missing logo; fix the
-file or the manifest. The message "Executable community integration
+file ("Data source <id> declares logoAsset <path> but the file is missing"),
+or a hard-linked one, which packaging used to leave out silently, and a file
+below `assets/` whose path is longer than 512 characters, which the web app
+would never serve. A source tree that packaged before can therefore be refused
+now, because of a message file (which packaging used to leave out), a missing
+or hard-linked logo or an over-long asset path; fix the file or the manifest.
+`INTEGRATION_ARCHIVE_LIMITS.pathLength` in `@openmapx/extension-contracts`
+holds the 512-character limit, and `integrationArchiveEntryKind` classifies no
+longer path. The message "Executable community integration
 code cannot be installed without an isolation boundary" is gone; update scripts
 that match it.
 

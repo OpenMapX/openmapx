@@ -73,7 +73,7 @@ Package an integration into a distributable `.tar.gz` artifact:
 openmapx-ext package ./integrations/my-weather --out my-weather.tar.gz
 ```
 
-Creates a `.tar.gz` artifact suitable for installation via the OpenMapX admin panel. It holds the manifest, strings, legal files, assets, `messages/<locale>.json` and the prebuilt backend and web bundles the manifest declares. The packager rejects a bundle the manifest does not declare (or the reverse), a message file the web app could not load, and the retired `dist/frontend/index.js`.
+Creates a `.tar.gz` artifact suitable for installation via the OpenMapX admin panel. It holds the manifest, strings, legal files, assets, `messages/<locale>.json` and the prebuilt backend and web bundles the manifest declares. The packager rejects a bundle the manifest does not declare (or the reverse), any other file below `dist/web/` (browser code is one bundled file), a message file that fails the message check (name, size, UTF-8, JSON and shape), a `dataSources[].logoAsset` the tree does not ship as a regular, single-link file, an asset path longer than 512 characters, and the retired `dist/frontend/index.js`.
 
 ### bundle
 
