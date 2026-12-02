@@ -42,6 +42,23 @@ vi.mock("../integration-host", () => ({
   failedIntegrationLoads: () => [],
   heldBackIntegrationLoads: () => [],
 }));
+// The real wait over the real agent's services.inspect, with a settle window
+// and polling interval short enough for a test.
+vi.mock("./extension-health-wait", async (actual) => {
+  const real = await actual<typeof import("./extension-health-wait")>();
+  return {
+    ...real,
+    waitForExtensionServicesHealthy: (
+      services: Parameters<typeof real.waitForExtensionServicesHealthy>[0],
+      options: Parameters<typeof real.waitForExtensionServicesHealthy>[1] = {},
+    ) =>
+      real.waitForExtensionServicesHealthy(services, {
+        ...options,
+        intervalMs: 20,
+        stableRunningMs: 100,
+      }),
+  };
+});
 const enabled = process.env.OPENMAPX_RUN_DATABASE_TESTS === "1";
 let fixture: Awaited<ReturnType<typeof createMigratedPostgresFixture>>;
 let host: Awaited<ReturnType<typeof ownedServiceHost>>;
@@ -328,16 +345,20 @@ it.skipIf(!enabled)(
     await initServiceRegistry({ strict: true });
     host.setCreatingProcess(async (args) => {
       if (!args.includes("community-live")) return;
+      // Compose records the file it was given and the image reference of the
+      // service, as the container's labels and configuration say.
+      const compose = args[args.indexOf("-f") + 1];
+      if (!compose) throw Error("Compose was started without its generation's file");
       const { services } = await import("@openmapx/core/server");
-      const revision = services.currentConfigurationGeneration(host.infraDir);
-      if (!revision) throw Error("Actual committed configuration generation unavailable");
-      const compose = services.configurationGenerationComposeFile(host.infraDir, revision);
+      const { getServiceRegistry } = await import("./service-registry");
+      const registered = getServiceRegistry().get("community-live");
+      if (!registered) throw Error("community-live is not registered");
       host.setRows([
         host.row,
         {
           ...host.row,
           Id: "c".repeat(64),
-          ConfigImage: `example/community-live@sha256:${"b".repeat(64)}`,
+          ConfigImage: services.serviceContainerImageReference(registered.manifest.container),
           Labels: {
             ...host.row.Labels,
             "com.docker.compose.service": "community-live",
