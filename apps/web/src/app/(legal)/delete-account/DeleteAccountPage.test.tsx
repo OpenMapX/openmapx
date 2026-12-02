@@ -9,19 +9,26 @@ const sessionState: { data: unknown; isPending: boolean } = { data: null, isPend
 const deleteCalls: unknown[] = [];
 let deleteResult: { error?: unknown } = {};
 
-vi.mock("@openmapx/core", async (importOriginal) => ({
-  INDEXED_DB_DATABASES: (await importOriginal<typeof import("@openmapx/core")>())
-    .INDEXED_DB_DATABASES,
-  FRESH_SIGN_IN_REQUIRED: "FRESH_SIGN_IN_REQUIRED",
-  IMPERSONATION_NOT_ALLOWED: "IMPERSONATION_NOT_ALLOWED",
-  useSession: () => sessionState,
-  authClient: {
-    deleteUser: async (input: unknown) => {
-      deleteCalls.push(input);
-      return deleteResult;
+vi.mock("@openmapx/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@openmapx/core")>();
+  return {
+    // The device cleanup after a deletion names browser storage through these.
+    INDEXED_DB_DATABASES: actual.INDEXED_DB_DATABASES,
+    STORAGE_KEYS: actual.STORAGE_KEYS,
+    EXTENSION_STORAGE_PREFIX: actual.EXTENSION_STORAGE_PREFIX,
+    integrationDatabaseName: actual.integrationDatabaseName,
+    getStorage: actual.getStorage,
+    FRESH_SIGN_IN_REQUIRED: "FRESH_SIGN_IN_REQUIRED",
+    IMPERSONATION_NOT_ALLOWED: "IMPERSONATION_NOT_ALLOWED",
+    useSession: () => sessionState,
+    authClient: {
+      deleteUser: async (input: unknown) => {
+        deleteCalls.push(input);
+        return deleteResult;
+      },
     },
-  },
-}));
+  };
+});
 
 const { DeleteAccountActions } = await import("./DeleteAccountActions");
 const DeleteAccountPage = (await import("./page")).default;
