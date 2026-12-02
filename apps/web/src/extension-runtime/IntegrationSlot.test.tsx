@@ -6,6 +6,7 @@ import {
   forwardRef,
   lazy,
   memo,
+  Profiler,
   type ReactElement,
   StrictMode,
   useState,
@@ -146,6 +147,25 @@ describe("IntegrationSlot", () => {
     renderSlot({ ...installed, isBuiltIn: true, files: undefined }, "mapLayer", loadBuiltIn);
     expect(await screen.findByText("built-in")).toBeInTheDocument();
     expect(importMock).not.toHaveBeenCalled();
+  });
+
+  it("mounts a built-in whose code was already loaded in the slot's first commit", async () => {
+    const loadBuiltIn = vi.fn(async () => ({ default: () => <span>built-in</span> }));
+    const builtIn = { ...installed, isBuiltIn: true, files: undefined };
+    const first = renderSlot(builtIn, "mapLayer", loadBuiltIn);
+    expect(await screen.findByText("built-in")).toBeInTheDocument();
+    first.unmount();
+
+    // Each entry is one commit of the slot's subtree, with whether the content
+    // was in the document when React committed it.
+    const commits: boolean[] = [];
+    render(
+      <Profiler id="slot" onRender={() => commits.push(screen.queryByText("built-in") !== null)}>
+        {slot(builtIn, "mapLayer", loadBuiltIn)}
+      </Profiler>,
+    );
+    expect(commits).toEqual([true]);
+    expect(loadBuiltIn).toHaveBeenCalledTimes(1);
   });
 
   it("renders a built-in that has files but no web entry through the host loader", async () => {

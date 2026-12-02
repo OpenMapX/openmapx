@@ -160,18 +160,18 @@ export function IntegrationSlot({
   // renders, and its strings arrive when a retry succeeds.
   const messagesSettled = useIntegrationMessagesSettled(id);
 
-  const load: SlotLoad =
-    webEntry !== undefined && filesBase !== null
-      ? () =>
-          loadInstalledModule(`${filesBase}/${webEntry}`).then((module) => {
-            const component = slotComponent(module, slot);
-            if (!component) throw new Error(`${id}: no ${slot} component`);
-            return { default: asLazyResult(component) };
-          })
-      : () =>
-          loadBuiltIn().then((module) => ({
-            default: builtInComponent(id, slot, module as Record<string, unknown>),
-          }));
+  const installedCode = webEntry !== undefined && filesBase !== null;
+  const load: SlotLoad = installedCode
+    ? () =>
+        loadInstalledModule(`${filesBase}/${webEntry}`).then((module) => {
+          const component = slotComponent(module, slot);
+          if (!component) throw new Error(`${id}: no ${slot} component`);
+          return { default: asLazyResult(component) };
+        })
+    : () =>
+        loadBuiltIn().then((module) => ({
+          default: builtInComponent(id, slot, module as Record<string, unknown>),
+        }));
   const canMount = hasSlotCode(integration) && !hasSlotFailed(key);
   const loadRef = useRef(load);
   useLayoutEffect(() => {
@@ -188,30 +188,36 @@ export function IntegrationSlot({
 
   const Slot = messagesSettled ? lazySlot(key, load, isCurrent) : null;
 
+  const content = Slot && (
+    <IntegrationSlotContext.Provider value={context}>
+      <SlotErrorBoundary
+        key={key}
+        integrationId={id}
+        slot={slot}
+        failureKey={key}
+        isCurrent={isCurrent}
+        onFailed={onFailed}
+      >
+        <Suspense fallback={null}>
+          <Slot {...componentProps} />
+        </Suspense>
+      </SlotErrorBoundary>
+    </IntegrationSlotContext.Provider>
+  );
+
+  // Built-in code registers its click modes through the host's own function,
+  // which needs no mounted slot, so it mounts without waiting for a hold.
+  if (!installedCode) return content;
+
   return (
     <ClickModeHold key={key} integrationId={id}>
-      {Slot && (
-        <IntegrationSlotContext.Provider value={context}>
-          <SlotErrorBoundary
-            key={key}
-            integrationId={id}
-            slot={slot}
-            failureKey={key}
-            isCurrent={isCurrent}
-            onFailed={onFailed}
-          >
-            <Suspense fallback={null}>
-              <Slot {...componentProps} />
-            </Suspense>
-          </SlotErrorBoundary>
-        </IntegrationSlotContext.Provider>
-      )}
+      {content}
     </ClickModeHold>
   );
 }
 
 /**
- * Click modes the code registered go with its integration's last mounted
+ * Click modes installed code registered go with its integration's last mounted
  * slot, also when a new digest replaces it: keyed by the slot key, the old
  * hold releases before the new code mounts. The content renders only once the
  * hold is in place, so a component whose code was already loaded may register
