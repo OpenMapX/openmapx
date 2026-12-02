@@ -3,6 +3,7 @@ import { type Dirent, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import type { IntegrationFiles } from "@openmapx/core/api-contracts";
 import { WEB_ENTRY_PATH } from "@openmapx/extension-contracts/archive";
+import { integrationFileCache } from "./integration-file-cache";
 import { integrationFileDigests } from "./integration-files";
 
 /**
@@ -116,6 +117,8 @@ const describedKey = (directory: string, digest: string) => `${directory}\0${dig
  * Keeps only the recorded sets of the given integrations' current
  * descriptions. Called whenever integrations are loaded or reloaded, so the
  * sets of superseded digests do not accumulate for the life of the process.
+ * Their files held in memory go with them, so a superseded digest is never
+ * served from there either.
  */
 export function retainDescribedFileSets(
   integrations: Iterable<{ directory: string; files?: IntegrationFiles }>,
@@ -124,6 +127,7 @@ export function retainDescribedFileSets(
   for (const { directory, files } of integrations)
     if (files) current.add(describedKey(directory, files.digest));
   for (const key of describedDigests.keys()) if (!current.has(key)) describedDigests.delete(key);
+  integrationFileCache.retain((directory, digest) => current.has(describedKey(directory, digest)));
 }
 
 /**
@@ -141,8 +145,9 @@ export function describedFileSha256(
 
 /**
  * True when no component of `path` below `directory` is a symbolic link and
- * the path names a regular file. Checked on every request, so a file swapped
- * for a link after load is refused whatever the link points at.
+ * the path names a regular file. Checked whenever the route reads a file, so
+ * a file swapped for a link after load is refused whatever the link points
+ * at; bytes already held in memory were verified before the swap.
  */
 export function servedPathHasNoLink(directory: string, path: string): boolean {
   const segments = path.split("/");

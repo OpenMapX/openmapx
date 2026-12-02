@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { LoadedIntegration } from "@openmapx/integration-framework";
 import type { FastifyPluginAsync } from "fastify";
+import { integrationFileCache, type VerifiedFileCache } from "../integration-file-cache";
 import { readIntegrationFile } from "../integration-files";
 import {
   contentTypeFor,
@@ -9,11 +10,17 @@ import {
   OPAQUE_CONTENT_TYPE,
   servedPathHasNoLink,
 } from "../integration-web-files";
+import {
+  compressesFileReply,
+  negotiateResponseEncoding,
+  varyOnAcceptEncoding,
+} from "../utils/response-compression";
 import { declareRouteAuth } from "../utils/route-auth";
 
 interface IntegrationFilesRouteOptions {
   getIntegrations?: () => LoadedIntegration[];
   readFile?: typeof readIntegrationFile;
+  fileCache?: VerifiedFileCache;
 }
 
 interface IntegrationFileParams {
@@ -51,6 +58,7 @@ export const integrationFilesRoute: FastifyPluginAsync<IntegrationFilesRouteOpti
 ) => {
   declareRouteAuth(app, "public");
   const readFile = options.readFile ?? readIntegrationFile;
+  const fileCache = options.fileCache ?? integrationFileCache;
   app.get<{ Params: IntegrationFileParams }>(
     "/api/integration-files/:id/:digest/*",
     {
@@ -72,7 +80,9 @@ export const integrationFilesRoute: FastifyPluginAsync<IntegrationFilesRouteOpti
       },
     },
     async (request, reply) => {
-      const notFound = () => reply.status(404).send({ error: "Not found" });
+      // A digest URL that is refused now can be valid again after a rollback.
+      const notFound = () =>
+        reply.header("Cache-Control", "no-store").status(404).send({ error: "Not found" });
       if (request.validationError) return notFound();
       const { id, digest, "*": path } = request.params;
       const getIntegrations =
@@ -81,25 +91,48 @@ export const integrationFilesRoute: FastifyPluginAsync<IntegrationFilesRouteOpti
       const files = integration?.files;
       if (!integration?.enabled || !files || files.digest !== digest) return notFound();
       if (!isServablePath(path)) return notFound();
+      const { directory } = integration;
       // Only what the digest covers is served: a file added or changed after
-      // load is not, and nothing is ever served through a symbolic link.
-      const sha256 = describedFileSha256(integration.directory, files.digest, path);
-      if (!sha256 || !servedPathHasNoLink(integration.directory, path)) return notFound();
-      const bytes = readFile(integration.directory, path);
-      if (!bytes || createHash("sha256").update(bytes).digest("hex") !== sha256) return notFound();
+      // load is not, and nothing is ever read through a symbolic link.
+      const sha256 = describedFileSha256(directory, digest, path);
+      if (!sha256) return notFound();
+      // The digest commits to every file's hash, so a held file under the
+      // same directory, digest and path is these bytes; none is read again.
+      let held = fileCache.get(directory, digest, path);
+      let uncached: Buffer | undefined;
+      if (!held) {
+        if (!servedPathHasNoLink(directory, path)) return notFound();
+        const read = readFile(directory, path);
+        if (!read || createHash("sha256").update(read).digest("hex") !== sha256) return notFound();
+        held = fileCache.add(directory, digest, path, read, sha256);
+        if (!held) uncached = read;
+      }
 
       const etag = `"${sha256}"`;
       const type = contentTypeFor(path);
+      const negotiated = held !== undefined && compressesFileReply(type, held.bytes.length);
       reply
         .header("Cache-Control", IMMUTABLE)
         .header("X-Content-Type-Options", "nosniff")
         .header("Cross-Origin-Resource-Policy", "cross-origin")
         .header("ETag", etag);
+      if (negotiated) varyOnAcceptEncoding(reply);
       if (ifNoneMatchHits(request.headers["if-none-match"], etag)) return reply.status(304).send();
       reply.header("Content-Type", type);
       if (type === OPAQUE_CONTENT_TYPE) reply.header("Content-Disposition", "attachment");
       if (type.startsWith("image/svg+xml")) reply.header("Content-Security-Policy", SVG_POLICY);
-      return reply.send(bytes);
+      // A file too large to hold is compressed by the plugin, as any reply.
+      if (!held) return reply.send(uncached);
+      // A held file is sent as it is or in a held form; the plugin passes a
+      // reply that carries Content-Encoding and skips one marked like this.
+      request.headers["x-no-compression"] = "1";
+      const encoding =
+        negotiated && request.method !== "HEAD"
+          ? negotiateResponseEncoding(request.headers["accept-encoding"])
+          : undefined;
+      if (!encoding) return reply.send(held.bytes);
+      const encoded = await fileCache.encode(held, encoding);
+      return reply.header("Content-Encoding", encoding).send(encoded);
     },
   );
 };

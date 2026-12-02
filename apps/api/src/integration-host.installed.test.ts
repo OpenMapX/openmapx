@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createIntegrationHostTestApp as makeApp } from "./__tests__/support/integration-host-environment.js";
+import { integrationFileCache } from "./integration-file-cache";
 import {
   type AgentInstalledIntegration,
   getIntegration,
@@ -123,6 +124,7 @@ describe("installed integrations without an operations agent", () => {
     await start();
     const superseded = getIntegration("delta")?.files?.digest ?? "";
     expect(describedFileSha256(directory, superseded, "assets/a.svg")).toBeDefined();
+    integrationFileCache.add(directory, superseded, "assets/a.svg", Buffer.from("<svg/>"), "x");
 
     write("assets/a.svg", "<svg>v2</svg>");
     await reloadIntegrations();
@@ -131,6 +133,52 @@ describe("installed integrations without an operations agent", () => {
     expect(current).not.toBe(superseded);
     expect(describedFileSha256(directory, superseded, "assets/a.svg")).toBeUndefined();
     expect(describedFileSha256(directory, current, "assets/a.svg")).toBeDefined();
+    expect(integrationFileCache.get(directory, superseded, "assets/a.svg")).toBeUndefined();
+  });
+
+  it("prunes the staged generation's file set when a reload rolls back", async () => {
+    setInstalledIntegrationResolver(null);
+    const g = globalThis as Record<string, unknown>;
+    const builtInRoot = `${root}-built-in`;
+    mkdirSync(join(builtInRoot, "fragile"), { recursive: true });
+    writeFileSync(
+      join(builtInRoot, "fragile", "manifest.json"),
+      JSON.stringify({
+        id: "fragile",
+        version: "1.0.0",
+        license: "MIT",
+        domains: ["knowledge"],
+        quality: "built-in",
+      }),
+    );
+    writeFileSync(
+      join(builtInRoot, "fragile", "index.js"),
+      'export function setup() { if (globalThis.__omxRollbackFragile) throw new Error("fragile setup"); }\n',
+    );
+    write("assets/a.svg", "<svg/>");
+    try {
+      await initIntegrations(makeApp(), [
+        { directory: root, isBuiltIn: false },
+        { directory: builtInRoot, isBuiltIn: true },
+      ]);
+      const committed = getIntegration("delta")?.files?.digest ?? "";
+      integrationFileCache.add(directory, committed, "assets/a.svg", Buffer.from("<svg/>"), "x");
+      write("assets/a.svg", "<svg>v2</svg>");
+      const staged = createHash("sha256")
+        .update(`assets/a.svg\0${createHash("sha256").update("<svg>v2</svg>").digest("hex")}\n`)
+        .digest("hex");
+      g.__omxRollbackFragile = true;
+
+      await expect(reloadIntegrations()).rejects.toThrow("fragile setup");
+
+      expect(getIntegration("delta")?.files?.digest).toBe(committed);
+      expect(describedFileSha256(directory, committed, "assets/a.svg")).toBeDefined();
+      expect(describedFileSha256(directory, staged, "assets/a.svg")).toBeUndefined();
+      expect(integrationFileCache.get(directory, committed, "assets/a.svg")).toBeDefined();
+    } finally {
+      delete g.__omxRollbackFragile;
+      rmSync(builtInRoot, { recursive: true, force: true });
+    }
   });
 });
 
