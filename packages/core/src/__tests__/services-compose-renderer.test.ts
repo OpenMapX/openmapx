@@ -11,9 +11,12 @@ import {
 import { serviceContainerName, serviceNetworkAlias } from "../services/core-service-ids";
 import { CURRENT_CONFIGURATION } from "../services/deployment";
 import {
+  DEFAULT_EXTENSIONS_SUBNET,
   EXTENSION_PLATFORM_MEMBER_IDS,
   EXTENSION_REACHABLE_SERVICE_IDS,
+  EXTENSIONS_SUBNET_ENV,
   hostPathTouchesCheckout,
+  readExtensionsSubnet,
 } from "../services/extension-networks";
 import type { LoadedService } from "../services/types";
 
@@ -1602,7 +1605,46 @@ describe("extension networks and grants", () => {
     expect(doc.services.postgis.networks?.["openmapx-ext-postgis"]).toEqual({
       aliases: ["openmapx-postgis"],
     });
-    expect(doc.networks["openmapx-extensions"]).toEqual({ driver: "bridge" });
+    expect(doc.networks["openmapx-extensions"]).toEqual({
+      driver: "bridge",
+      enable_ipv6: false,
+      ipam: { config: [{ subnet: DEFAULT_EXTENSIONS_SUBNET }] },
+    });
+  });
+
+  it("gives the extensions network the operator's subnet", () => {
+    const { composeYaml } = renderCompose([builtIn("api")], {
+      domain: "example.com",
+      externalProxyNetwork: null,
+      existsSync: () => true,
+      extensionsSubnet: "10.99.0.0/24",
+    });
+    expect((parseYaml(composeYaml) as RenderedDocument).networks["openmapx-extensions"]).toEqual({
+      driver: "bridge",
+      enable_ipv6: false,
+      ipam: { config: [{ subnet: "10.99.0.0/24" }] },
+    });
+  });
+
+  it.each([
+    ["10.99.0.0", /must be an IPv4 subnet/],
+    ["fd00::/64", /must be an IPv4 subnet/],
+    ["10.99.0.1/24", /first address/],
+    ["10.0.0.0/8", /between \/16 and \/28/],
+    ["8.8.8.0/24", /private range/],
+    ["172.17.4.0/24", /overlaps Docker's default bridge 172\.17\.0\.0\/16/],
+  ])("refuses the extensions subnet %s", (value, message) => {
+    expect(() =>
+      renderCompose([builtIn("api")], {
+        domain: "example.com",
+        externalProxyNetwork: null,
+        existsSync: () => true,
+        extensionsSubnet: value,
+      }),
+    ).toThrow(message);
+    expect(() => readExtensionsSubnet({ [EXTENSIONS_SUBNET_ENV]: value })).toThrow(
+      /OPENMAPX_EXTENSIONS_SUBNET/,
+    );
   });
 
   it("renders every built-in's networks identically whether or not an extension is installed", () => {

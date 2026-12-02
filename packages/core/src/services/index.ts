@@ -208,13 +208,20 @@ export {
   embeddedBuiltInServiceManifests,
 } from "./embedded-built-in-services";
 export {
+  DEFAULT_EXTENSIONS_SUBNET,
   EXTENSION_LABEL,
   EXTENSION_PLATFORM_MEMBER_IDS,
   EXTENSION_REACHABLE_SERVICE_IDS,
   EXTENSIONS_NETWORK,
+  EXTENSIONS_SUBNET_ENV,
   hostPathTouchesCheckout,
+  type Ipv4Cidr,
+  ipv4CidrsOverlap,
+  ipv4CidrWithin,
+  parseIpv4Cidr,
   peerNetworkName,
   platformServiceNetworkName,
+  readExtensionsSubnet,
 } from "./extension-networks";
 export {
   canonicalExtensionLocator,

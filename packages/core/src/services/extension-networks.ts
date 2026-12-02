@@ -6,6 +6,114 @@ import { resolve } from "node:path";
  */
 export const EXTENSIONS_NETWORK = "openmapx-extensions";
 
+/** The setting that moves `EXTENSIONS_NETWORK` to another IPv4 subnet. */
+export const EXTENSIONS_SUBNET_ENV = "OPENMAPX_EXTENSIONS_SUBNET";
+
+/**
+ * The fixed IPv4 subnet of `EXTENSIONS_NETWORK`. The API never trusts
+ * forwarding headers from it, because community containers send from there.
+ * It lies outside Docker's default address pools (172.17.0.0/16 to
+ * 172.31.0.0/16 and 192.168.0.0/16), so the daemon never hands it to another
+ * network first.
+ */
+export const DEFAULT_EXTENSIONS_SUBNET = "10.231.0.0/24";
+
+const PRIVATE_IPV4_BLOCKS = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"] as const;
+
+/** Docker's default bridge, which exists on every host. */
+const DOCKER_DEFAULT_BRIDGE = "172.17.0.0/16";
+
+export interface Ipv4Cidr {
+  /** The network address as an unsigned 32-bit number. */
+  network: number;
+  prefix: number;
+}
+
+function ipv4Number(address: string): number | undefined {
+  const parts = address.split(".");
+  if (parts.length !== 4) return undefined;
+  let value = 0;
+  for (const part of parts) {
+    if (!/^(0|[1-9][0-9]{0,2})$/.test(part)) return undefined;
+    const octet = Number(part);
+    if (octet > 255) return undefined;
+    value = value * 256 + octet;
+  }
+  return value;
+}
+
+/** Parses `a.b.c.d/n` or a bare address (as `/32`), or undefined when it is neither. */
+export function parseIpv4Cidr(value: string): Ipv4Cidr | undefined {
+  const [address = "", prefixText, ...rest] = value.split("/");
+  if (rest.length > 0) return undefined;
+  const network = ipv4Number(address);
+  if (network === undefined) return undefined;
+  if (prefixText === undefined) return { network, prefix: 32 };
+  if (!/^(0|[1-9][0-9]?)$/.test(prefixText)) return undefined;
+  const prefix = Number(prefixText);
+  if (prefix > 32) return undefined;
+  return { network, prefix };
+}
+
+function blockSize(prefix: number): number {
+  return 2 ** (32 - prefix);
+}
+
+/** Whether `inner` lies entirely inside `outer`. */
+export function ipv4CidrWithin(inner: Ipv4Cidr, outer: Ipv4Cidr): boolean {
+  if (inner.prefix < outer.prefix) return false;
+  const innerStart = inner.network - (inner.network % blockSize(inner.prefix));
+  const start = outer.network - (outer.network % blockSize(outer.prefix));
+  return innerStart >= start && innerStart < start + blockSize(outer.prefix);
+}
+
+/** Two CIDR blocks either nest or are disjoint. */
+export function ipv4CidrsOverlap(a: Ipv4Cidr, b: Ipv4Cidr): boolean {
+  return ipv4CidrWithin(a, b) || ipv4CidrWithin(b, a);
+}
+
+/**
+ * The subnet of `EXTENSIONS_NETWORK`: the setting when present, else the
+ * default. The renderer writes it and the API excludes it from its trusted
+ * proxies, both through this function. Throws on a value Docker would reject
+ * or that would collide with a network every host has.
+ */
+export function readExtensionsSubnet(
+  env: Record<string, string | undefined> = typeof process !== "undefined" ? process.env : {},
+): string {
+  const value = env[EXTENSIONS_SUBNET_ENV]?.trim();
+  if (!value) return DEFAULT_EXTENSIONS_SUBNET;
+  const cidr = parseIpv4Cidr(value);
+  if (!cidr || !value.includes("/")) {
+    throw new Error(
+      `${EXTENSIONS_SUBNET_ENV} must be an IPv4 subnet such as ${DEFAULT_EXTENSIONS_SUBNET}: "${value}"`,
+    );
+  }
+  if (cidr.network % blockSize(cidr.prefix) !== 0) {
+    throw new Error(
+      `${EXTENSIONS_SUBNET_ENV} must name the subnet's first address, not a host inside it: "${value}"`,
+    );
+  }
+  if (cidr.prefix < 16 || cidr.prefix > 28) {
+    throw new Error(
+      `${EXTENSIONS_SUBNET_ENV} must have a prefix length between /16 and /28: "${value}"`,
+    );
+  }
+  if (
+    !PRIVATE_IPV4_BLOCKS.some((block) => ipv4CidrWithin(cidr, parseIpv4Cidr(block) as Ipv4Cidr))
+  ) {
+    throw new Error(
+      `${EXTENSIONS_SUBNET_ENV} must lie inside a private range (${PRIVATE_IPV4_BLOCKS.join(", ")}): "${value}"`,
+    );
+  }
+  if (ipv4CidrsOverlap(cidr, parseIpv4Cidr(DOCKER_DEFAULT_BRIDGE) as Ipv4Cidr)) {
+    throw new Error(
+      `${EXTENSIONS_SUBNET_ENV} overlaps Docker's default bridge ${DOCKER_DEFAULT_BRIDGE}: "${value}"`,
+    );
+  }
+  return value;
+}
+
 /** Built-ins that always join `EXTENSIONS_NETWORK`, whatever is installed. */
 export const EXTENSION_PLATFORM_MEMBER_IDS = ["api", "data-manager"] as const;
 

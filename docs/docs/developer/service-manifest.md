@@ -289,6 +289,7 @@ so outbound traffic keeps its route.
 
 Services of different extensions that are on a shared network can reach each other.
 A service reachable by the platform can call the internal endpoints of the API and of data-manager.
+`openmapx-extensions` is IPv4-only with a fixed subnet, `OPENMAPX_EXTENSIONS_SUBNET` (default `10.231.0.0/24`), and the API never trusts forwarding headers from it: a request from there counts as coming from the container's own address for rate limits and the audit log.
 A requested platform service that is not enabled gives a warning and no network. After enabling it, apply the extension's service again.
 
 ### Private bundle networks

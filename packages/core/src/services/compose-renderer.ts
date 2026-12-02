@@ -12,9 +12,11 @@ import {
   EXTENSION_PLATFORM_MEMBER_IDS,
   EXTENSION_REACHABLE_SERVICE_IDS,
   EXTENSIONS_NETWORK,
+  EXTENSIONS_SUBNET_ENV,
   hostPathTouchesCheckout,
   peerNetworkName,
   platformServiceNetworkName,
+  readExtensionsSubnet,
 } from "./extension-networks";
 import {
   EXTERNAL_PROXY_NETWORK_KEY,
@@ -353,6 +355,12 @@ export interface RenderContext {
    * Traefik regardless of the environment.
    */
   externalProxyNetwork?: string | null;
+  /**
+   * IPv4 subnet of the extensions network. `undefined` reads
+   * `OPENMAPX_EXTENSIONS_SUBNET` (or its default), the same value the API
+   * excludes from its trusted proxies.
+   */
+  extensionsSubnet?: string;
   /**
    * Where a generation keeps the files built-in services mount from a service
    * directory: the host path of `path` of `serviceId` in its service-file
@@ -1316,13 +1324,30 @@ export function renderCompose(services: LoadedService[], ctx: RenderContext): Re
 
   // Each network a rendered service joins: a community or peer network carries
   // the label of the extension that owns it.
-  const extensionNetworks: Record<string, { driver: "bridge"; labels?: Record<string, string> }> =
-    {};
+  const extensionNetworks: Record<string, Record<string, unknown>> = {};
   for (const s of sorted) {
     const snippet = composeServices[s.manifest.id];
     if (!snippet?.networks || Array.isArray(snippet.networks)) continue;
     for (const network of Object.keys(snippet.networks)) {
-      if (network === EXTENSIONS_NETWORK || network.startsWith(platformServiceNetworkName(""))) {
+      if (network === EXTENSIONS_NETWORK) {
+        // A fixed IPv4-only subnet, so the API can tell a community container
+        // from its real proxy by address and never trust its forwarding headers.
+        extensionNetworks[network] = {
+          driver: "bridge",
+          enable_ipv6: false,
+          ipam: {
+            config: [
+              {
+                subnet: readExtensionsSubnet(
+                  ctx.extensionsSubnet === undefined
+                    ? undefined
+                    : { [EXTENSIONS_SUBNET_ENV]: ctx.extensionsSubnet },
+                ),
+              },
+            ],
+          },
+        };
+      } else if (network.startsWith(platformServiceNetworkName(""))) {
         extensionNetworks[network] = { driver: "bridge" };
       } else if (
         !s.isBuiltIn &&

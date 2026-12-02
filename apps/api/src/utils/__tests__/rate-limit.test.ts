@@ -1,12 +1,18 @@
 import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { trustProxyConfig } from "../../server-wiring";
 import { RateLimiter, statusPublicApiLimit } from "../rate-limit";
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-function buildApp(limiter: RateLimiter, opts: { trustProxy?: boolean | string | string[] } = {}) {
+function buildApp(
+  limiter: RateLimiter,
+  opts: {
+    trustProxy?: boolean | string | string[] | ((address: string, hop: number) => boolean);
+  } = {},
+) {
   const app = Fastify({ trustProxy: opts.trustProxy ?? false });
   app.get("/ping", { preHandler: [limiter.preHandler()] }, async () => ({ ok: true }));
   return app;
@@ -128,6 +134,26 @@ describe("RateLimiter", () => {
 
     await app.close();
     limiter.destroy();
+  });
+
+  it("keeps one bucket for a container on the extensions network whatever it forwards", async () => {
+    vi.stubEnv("TRUST_PROXY_RANGES", "uniquelocal");
+    const limiter = new RateLimiter({ max: 1, windowMs: 60_000 });
+    const app = buildApp(limiter, { trustProxy: trustProxyConfig() });
+    const hit = (forwarded: string) =>
+      app.inject({
+        method: "GET",
+        url: "/ping",
+        remoteAddress: "10.231.0.9",
+        headers: { "x-forwarded-for": forwarded },
+      });
+
+    expect((await hit("198.51.100.1")).statusCode).toBe(200);
+    expect((await hit("198.51.100.2")).statusCode).toBe(429);
+
+    await app.close();
+    limiter.destroy();
+    vi.unstubAllEnvs();
   });
 });
 

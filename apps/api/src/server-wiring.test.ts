@@ -27,6 +27,7 @@ import {
   registerBodyReadDeadline,
   registerControlledRequestLogging,
   trustProxyConfig,
+  trustProxyRanges,
   uniformErrorHandler,
 } from "./server-wiring.js";
 import { AppLogger } from "./services/app-logger.js";
@@ -46,12 +47,94 @@ describe("trustProxyConfig", () => {
 
   it("parses explicit IP, CIDR, and private-network aliases", () => {
     vi.stubEnv("TRUST_PROXY_RANGES", " loopback, 172.16.0.0/12, fd4d:5058::/64, uniquelocal ");
-    expect(trustProxyConfig()).toEqual([
+    expect(trustProxyRanges()).toEqual([
       "loopback",
       "172.16.0.0/12",
       "fd4d:5058::/64",
       "uniquelocal",
     ]);
+  });
+
+  it("trusts the configured ranges as proxy-addr reads them", () => {
+    vi.stubEnv("TRUST_PROXY_RANGES", "loopback,172.20.0.0/16,fd4d:5058::/64,203.0.113.7");
+    const trust = trustProxyConfig();
+    assert(trust !== false);
+    expect(trust("127.0.0.1", 0)).toBe(true);
+    expect(trust("::1", 0)).toBe(true);
+    expect(trust("172.20.3.4", 0)).toBe(true);
+    expect(trust("::ffff:172.20.3.4", 0)).toBe(true);
+    expect(trust("fd4d:5058::9", 0)).toBe(true);
+    expect(trust("203.0.113.7", 0)).toBe(true);
+    expect(trust("203.0.113.8", 0)).toBe(false);
+    expect(trust("172.21.0.1", 0)).toBe(false);
+    expect(trust("not-an-address", 0)).toBe(false);
+  });
+
+  describe("on the extensions network", () => {
+    async function clientAddress(remoteAddress: string, env: Record<string, string> = {}) {
+      vi.stubEnv("TRUST_PROXY_RANGES", "uniquelocal");
+      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+      const app = Fastify({ trustProxy: trustProxyConfig() });
+      app.get("/ip", async (request) => ({ ip: request.ip }));
+      await app.ready();
+      try {
+        const response = await app.inject({
+          method: "GET",
+          url: "/ip",
+          remoteAddress,
+          headers: { "x-forwarded-for": "198.51.100.23" },
+        });
+        return (response.json() as { ip: string }).ip;
+      } finally {
+        await app.close();
+      }
+    }
+
+    it("ignores forwarding headers from a container on the extensions network", async () => {
+      expect(await clientAddress("10.231.0.5")).toBe("10.231.0.5");
+      expect(await clientAddress("::ffff:10.231.0.5")).toBe("::ffff:10.231.0.5");
+    });
+
+    it("still reads the forwarded client from the real proxy's network", async () => {
+      expect(await clientAddress("172.18.0.4")).toBe("198.51.100.23");
+      expect(await clientAddress("fd4d:5058::4")).toBe("198.51.100.23");
+    });
+
+    it("never trusts a forged hop that claims an extensions-network address", async () => {
+      vi.stubEnv("TRUST_PROXY_RANGES", "uniquelocal");
+      const app = Fastify({ trustProxy: trustProxyConfig() });
+      app.get("/ip", async (request) => ({ ip: request.ip }));
+      const response = await app.inject({
+        method: "GET",
+        url: "/ip",
+        remoteAddress: "172.18.0.4",
+        headers: { "x-forwarded-for": "198.51.100.23, 10.231.0.5" },
+      });
+      expect((response.json() as { ip: string }).ip).toBe("10.231.0.5");
+      await app.close();
+    });
+
+    it("follows the operator's subnet", async () => {
+      const env = { OPENMAPX_EXTENSIONS_SUBNET: "10.99.0.0/24" };
+      expect(await clientAddress("10.99.0.5", env)).toBe("10.99.0.5");
+      expect(await clientAddress("10.231.0.5", env)).toBe("198.51.100.23");
+    });
+
+    it.each(["10.231.0.1", "10.231.0.0/28"])(
+      "refuses a trusted entry %s inside the extensions network",
+      (entry) => {
+        vi.stubEnv("TRUST_PROXY_RANGES", `loopback,${entry}`);
+        expect(() => trustProxyConfig()).toThrow(
+          /TRUST_PROXY_RANGES entry ".*" lies inside the extensions network 10\.231\.0\.0\/24/,
+        );
+      },
+    );
+
+    it("refuses an invalid extensions subnet", () => {
+      vi.stubEnv("TRUST_PROXY_RANGES", "uniquelocal");
+      vi.stubEnv("OPENMAPX_EXTENSIONS_SUBNET", "172.17.0.0/24");
+      expect(() => trustProxyConfig()).toThrow(/OPENMAPX_EXTENSIONS_SUBNET overlaps/);
+    });
   });
 
   it.each([

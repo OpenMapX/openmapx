@@ -1,4 +1,4 @@
-import { isIP, type Socket } from "node:net";
+import { BlockList, isIP, type Socket } from "node:net";
 import {
   isSupportedMobileProtocol,
   MOBILE_PROTOCOL_HEADER,
@@ -6,6 +6,7 @@ import {
   MOBILE_PROTOCOL_MIN,
   MOBILE_PROTOCOL_UNSUPPORTED,
 } from "@openmapx/core/api-contracts";
+import { services as coreServices } from "@openmapx/core/server";
 import type {
   FastifyBaseLogger,
   FastifyError,
@@ -298,10 +299,30 @@ export async function cancelStartupMigrations(
   );
 }
 
-const TRUST_PROXY_ALIASES = new Set(["loopback", "linklocal", "uniquelocal"]);
+type AddressFamily = "ipv4" | "ipv6";
+
+// The ranges proxy-addr, which Fastify uses for a list, gives these aliases.
+const TRUST_PROXY_ALIASES: Readonly<
+  Record<string, ReadonlyArray<[string, number, AddressFamily]>>
+> = {
+  loopback: [
+    ["127.0.0.0", 8, "ipv4"],
+    ["::1", 128, "ipv6"],
+  ],
+  linklocal: [
+    ["169.254.0.0", 16, "ipv4"],
+    ["fe80::", 10, "ipv6"],
+  ],
+  uniquelocal: [
+    ["10.0.0.0", 8, "ipv4"],
+    ["172.16.0.0", 12, "ipv4"],
+    ["192.168.0.0", 16, "ipv4"],
+    ["fc00::", 7, "ipv6"],
+  ],
+};
 
 function validateProxyRange(value: string): void {
-  if (TRUST_PROXY_ALIASES.has(value)) return;
+  if (Object.hasOwn(TRUST_PROXY_ALIASES, value)) return;
   const parts = value.split("/");
   const address = parts[0] ?? "";
   const family = isIP(address);
@@ -320,14 +341,9 @@ function validateProxyRange(value: string): void {
   }
 }
 
-// Forwarding headers are ignored unless the immediate socket peer belongs to
-// an explicitly trusted IP/CIDR range. The default container deployment sets
-// `uniquelocal`, which covers Docker's private IPv4 and ULA IPv6 networks; a
-// directly run development server leaves the variable unset and trusts none.
-// Address-based trust is essential: hop counts cannot distinguish the real
-// reverse proxy from a client that reaches the origin directly.
-export function trustProxyConfig(): false | string[] {
-  const raw = process.env.TRUST_PROXY_RANGES?.trim();
+/** The validated entries of `TRUST_PROXY_RANGES`, or false when it is unset. */
+export function trustProxyRanges(env: NodeJS.ProcessEnv = process.env): false | string[] {
+  const raw = env.TRUST_PROXY_RANGES?.trim();
   if (raw === undefined || raw === "") return false;
   const ranges = raw.split(",").map((value) => value.trim());
   if (ranges.some((value) => value.length === 0)) {
@@ -335,6 +351,56 @@ export function trustProxyConfig(): false | string[] {
   }
   for (const range of ranges) validateProxyRange(range);
   return ranges;
+}
+
+function addRange(list: BlockList, range: string): void {
+  const alias = TRUST_PROXY_ALIASES[range];
+  if (alias) {
+    for (const [address, prefix, family] of alias) list.addSubnet(address, prefix, family);
+    return;
+  }
+  const [address = "", prefixText] = range.split("/");
+  const family: AddressFamily = isIP(address) === 6 ? "ipv6" : "ipv4";
+  const prefix = prefixText === undefined ? (family === "ipv4" ? 32 : 128) : Number(prefixText);
+  list.addSubnet(address, prefix, family);
+}
+
+// Forwarding headers are ignored unless the immediate socket peer belongs to
+// an explicitly trusted IP/CIDR range. The default container deployment sets
+// `uniquelocal`, which covers Docker's private IPv4 and ULA IPv6 networks; a
+// directly run development server leaves the variable unset and trusts none.
+// Address-based trust is essential: hop counts cannot distinguish the real
+// reverse proxy from a client that reaches the origin directly.
+//
+// The extensions network is never trusted, whatever the ranges say: community
+// containers reach the API there, and one that could set `X-Forwarded-For`
+// would choose the address that rate limits and the audit log see. Its subnet
+// comes from the same setting the renderer writes into Compose.
+export function trustProxyConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): false | ((address: string, hop: number) => boolean) {
+  const ranges = trustProxyRanges(env);
+  if (ranges === false) return false;
+  const subnetText = coreServices.readExtensionsSubnet(env);
+  const subnet = coreServices.parseIpv4Cidr(subnetText) as coreServices.Ipv4Cidr;
+  for (const range of ranges) {
+    const entry = coreServices.parseIpv4Cidr(range);
+    if (entry && coreServices.ipv4CidrWithin(entry, subnet)) {
+      throw new Error(
+        `TRUST_PROXY_RANGES entry "${range}" lies inside the extensions network ${subnetText} (${coreServices.EXTENSIONS_SUBNET_ENV}), whose forwarding headers are never trusted; move one of them`,
+      );
+    }
+  }
+  const trusted = new BlockList();
+  for (const range of ranges) addRange(trusted, range);
+  const untrusted = new BlockList();
+  untrusted.addSubnet(subnetText.split("/")[0] ?? "", subnet.prefix, "ipv4");
+  return (address: string) => {
+    const family = isIP(address);
+    if (family === 0) return false;
+    const type: AddressFamily = family === 6 ? "ipv6" : "ipv4";
+    return trusted.check(address, type) && !untrusted.check(address, type);
+  };
 }
 
 // Uniform error body. Throwing handlers/guards (requireAuth/requireAdmin throw
