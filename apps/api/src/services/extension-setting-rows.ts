@@ -47,20 +47,39 @@ export interface ExtensionBeingInstalled {
   pendingRows: ExtensionSettingRow[];
 }
 
-const extensionBeingInstalled = new AsyncLocalStorage<ExtensionBeingInstalled>();
+/**
+ * The storage holds a holder rather than the install itself: timers and jobs
+ * started inside `work` inherit the storage, and must read the stored
+ * manifests once `work` has ended.
+ */
+const extensionBeingInstalled = new AsyncLocalStorage<{
+  install: ExtensionBeingInstalled;
+  active: boolean;
+}>();
+
+function activeInstall(): ExtensionBeingInstalled | undefined {
+  const holder = extensionBeingInstalled.getStore();
+  return holder?.active ? holder.install : undefined;
+}
 
 /**
  * Runs `work` with `install` standing in for the installed manifest of its
- * extension and for its pending rows, for the reads of `work` alone: an install
- * job renders and starts the version it installs before its bookkeeping
- * records that version, and an update's new entries and values must reach the
- * new containers. The job may fill `pendingRows` while `work` runs.
+ * extension and for its pending rows, for the reads of `work` alone and only
+ * until it settles: an install job renders and starts the version it installs
+ * before its bookkeeping records that version, and an update's new entries
+ * and values must reach the new containers. The job may fill `pendingRows`
+ * while `work` runs.
  */
-export function withExtensionBeingInstalled<T>(
+export async function withExtensionBeingInstalled<T>(
   install: ExtensionBeingInstalled,
   work: () => Promise<T>,
-) {
-  return extensionBeingInstalled.run(install, work);
+): Promise<T> {
+  const holder = { install, active: true };
+  try {
+    return await extensionBeingInstalled.run(holder, work);
+  } finally {
+    holder.active = false;
+  }
 }
 
 /** The parsed manifests of the installed extensions among `ids` (all when omitted). */
@@ -78,7 +97,7 @@ export async function installedExtensionManifests(
     const parsed = coreServices.extensionManifestSchema.safeParse(row.manifest);
     if (parsed.success && parsed.data.id === row.id) manifests.set(row.id, parsed.data);
   }
-  const pending = extensionBeingInstalled.getStore()?.manifest;
+  const pending = activeInstall()?.manifest;
   if (pending && (!ids || ids.includes(pending.id))) manifests.set(pending.id, pending);
   return manifests;
 }
@@ -92,7 +111,7 @@ export async function currentExtensionSettingRows(
   rows: readonly ExtensionSettingRow[],
   database: Reader = db,
 ): Promise<ExtensionSettingRow[]> {
-  const install = extensionBeingInstalled.getStore();
+  const install = activeInstall();
   const pendingRows = install?.pendingRows ?? [];
   const held = new Set(pendingRows.map((row) => row.key));
   const current =

@@ -611,6 +611,28 @@ describe("projecting extension settings", () => {
     expect(await read()).toEqual(["maps.example.org"]);
   });
 
+  it("ends the stand-in manifest with the job, also for timers the job started", async () => {
+    const { installedExtensionManifests, withExtensionBeingInstalled } = await import(
+      "../extension-setting-rows"
+    );
+    const nothingInstalled = {
+      select: () => ({ from: () => ({ where: async () => [] }) }),
+    } as never;
+    const ids = async () => [...(await installedExtensionManifests(nothingInstalled)).keys()];
+    let later: Promise<string[]> | undefined;
+    const fired = new Promise<void>((resolve) => {
+      withExtensionBeingInstalled({ manifest, pendingRows: [] }, async () => {
+        expect(await ids()).toEqual(["demo-ext"]);
+        setTimeout(() => {
+          later = ids();
+          resolve();
+        }, 5);
+      });
+    });
+    await fired;
+    expect(await later).toEqual([]);
+  });
+
   it("leaves a managed secret out of a service that no longer declares it as a secret field", async () => {
     const removed = row(
       "relayToken",
