@@ -19,7 +19,12 @@ as a code chunk or a source map (the browser code must be one bundled file),
 the retired `dist/frontend/index.js`, a file below `messages/` not named
 `<locale>.json` in lower case (hidden files are left out), and a message
 file that is not UTF-8, not JSON or not accepted by `checkIntegrationMessages`,
-naming the file and the reason. The message "Executable community integration
+naming the file and the reason. They also refuse a data source whose
+`logoAsset` names a file the package does not ship or that is not a regular
+file ("Data source <id> declares logoAsset <path> but the file is missing").
+A source tree that packaged before can therefore be refused now, because of a
+message file (which packaging used to leave out) or a missing logo; fix the
+file or the manifest. The message "Executable community integration
 code cannot be installed without an isolation boundary" is gone; update scripts
 that match it.
 

@@ -9,5 +9,5 @@ nested objects, at most 8 levels deep, with no dot in a key and none of the keys
 `__proto__`, `constructor` or `prototype`. It returns
 `{ ok: true, messages }` or `{ ok: false, reason }`; the file's size limit
 (`INTEGRATION_ARCHIVE_LIMITS.messageBytes`) is still the caller's check. The
-manifest and archive schemas are unchanged, and packaging does not apply the
-check yet.
+manifest and archive schemas are unchanged. `openmapx-ext package` and
+`validate` and every install path apply the check to each message file.
