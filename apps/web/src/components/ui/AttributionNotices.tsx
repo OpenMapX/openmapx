@@ -4,19 +4,22 @@ import Box from "@mui/material/Box";
 import Link from "@mui/material/Link";
 import { useTheme } from "@mui/material/styles";
 import { safeHref } from "@openmapx/core";
-import type { VisibleAttribution } from "@openmapx/core/attribution";
-import type { AttributionLogo } from "@openmapx/mobility-core/licensing";
-import { ATTRIBUTION_LOGO_ASSETS } from "@/lib/attributionCredits";
+import type { AttributionLogoRef, VisibleAttribution } from "@openmapx/core/attribution";
+import { resolveAttributionLogos, useAttributionLogoAssets } from "@/lib/useAttributionLogoAssets";
 import { AttributionText } from "./AttributionText";
 
-/** Required branding comes from reviewed local assets, never provider image URLs. */
-export function AttributionLogos({ logos }: { logos: readonly AttributionLogo[] }) {
+/**
+ * Required branding comes from reviewed local assets or from the supplying
+ * integration's own files, never provider image URLs; a reference that does
+ * not resolve renders nothing.
+ */
+export function AttributionLogos({ logos }: { logos: readonly AttributionLogoRef[] }) {
   const theme = useTheme();
-  return [...new Set(logos)].map((id) => {
-    const logo = ATTRIBUTION_LOGO_ASSETS[id];
+  const resolve = useAttributionLogoAssets();
+  return resolveAttributionLogos(logos, resolve).map(({ ref, asset: logo }) => {
     return (
       <Link
-        key={id}
+        key={ref}
         onClick={(event) => event.stopPropagation()}
         href={safeHref(logo.href)}
         target="_blank"

@@ -17,7 +17,8 @@ import {
 } from "react";
 import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
 import { useIntegrationMessagesSettled } from "./IntegrationMessagesProvider";
-import { integrationFilesBase, loadInstalledModule, slotComponent } from "./installedModules";
+import { loadInstalledModule, slotComponent } from "./installedModules";
+import { integrationFilesBase } from "./integrationFiles";
 import { holdIntegrationMapClickModes } from "./mapClickModeScope";
 import { SlotErrorBoundary } from "./SlotErrorBoundary";
 import { IntegrationSlotContext, type SlotName } from "./slotContext";

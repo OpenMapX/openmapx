@@ -7,7 +7,7 @@ vi.mock("@/components/share/SharedMapView", () => ({
   SharedMapView: () => <div data-testid="shared-map" />,
 }));
 vi.mock("@openmapx/integration-framework/react", () => ({
-  useIntegrationRegistry: () => ({ getByDomain: () => [] }),
+  useIntegrationRegistry: () => ({ getByDomain: () => [], getAll: () => [] }),
 }));
 vi.mock("@openmapx/core", async (importOriginal) => {
   const original = await importOriginal<typeof import("@openmapx/core")>();

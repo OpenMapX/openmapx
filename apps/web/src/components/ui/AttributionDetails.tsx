@@ -7,11 +7,11 @@ import ButtonBase from "@mui/material/ButtonBase";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
-import type { AttributionDetail } from "@openmapx/core/attribution";
-import type { AttributionLogo } from "@openmapx/mobility-core/licensing";
+import type { AttributionDetail, AttributionLogoRef } from "@openmapx/core/attribution";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { resolveAttributionLogos, useAttributionLogoAssets } from "@/lib/useAttributionLogoAssets";
 import { AttributionEntry } from "./AttributionEntry";
 import { AttributionLogos } from "./AttributionNotices";
 
@@ -24,12 +24,14 @@ export function AttributionDetails({
 }: {
   entries: readonly AttributionDetail[];
   label?: string;
-  logos?: readonly AttributionLogo[];
+  logos?: readonly AttributionLogoRef[];
   /** Small image captions retain the same named, keyboard-accessible action. */
   iconOnly?: boolean;
 }) {
   const t = useTranslations("footer");
   const tc = useTranslations("common");
+  const resolveLogo = useAttributionLogoAssets();
+  const hasLogos = resolveAttributionLogos(logos, resolveLogo).length > 0;
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -103,7 +105,7 @@ export function AttributionDetails({
         <DialogTitle id={titleId} sx={{ fontWeight: 600, pb: 2 }}>
           {title}
         </DialogTitle>
-        {logos.length > 0 && (
+        {hasLogos && (
           <Box sx={{ px: 3, pb: 1 }}>
             <AttributionLogos logos={logos} />
           </Box>

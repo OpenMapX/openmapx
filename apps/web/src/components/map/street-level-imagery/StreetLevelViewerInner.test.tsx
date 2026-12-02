@@ -16,7 +16,10 @@ const fixture = vi.hoisted(() => ({
   },
 }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
-vi.mock("@/integration-api/runtime/EnvProvider", () => ({ useEnv: () => fixture.env }));
+vi.mock("@/integration-api/runtime/EnvProvider", () => ({
+  useEnv: () => fixture.env,
+  useOptionalEnv: () => fixture.env,
+}));
 vi.mock("@/integration-api/map/MapContext", () => ({ useMap: () => ({ flyTo: fixture.flyTo }) }));
 vi.mock("@/components/search/SearchBar", () => ({ SearchBar: () => null }));
 vi.mock("./StreetLevelInfoCard", () => ({ StreetLevelInfoCard: () => null }));

@@ -27,7 +27,7 @@ vi.mock("@openmapx/mangrove-react", async (importOriginal) => ({
 }));
 const registry = vi.hoisted(() => ({ source: undefined as unknown }));
 vi.mock("@openmapx/integration-framework/react", () => ({
-  useIntegrationRegistry: () => ({ findDataSource: () => registry.source }),
+  useIntegrationRegistry: () => ({ findDataSource: () => registry.source, getAll: () => [] }),
 }));
 vi.mock("@/components/auth/AuthDialog", () => ({ AuthDialog: () => null }));
 vi.mock("@/components/auth/MangroveSetupWizard", () => ({ MangroveSetupWizard: () => null }));

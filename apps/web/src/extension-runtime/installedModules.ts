@@ -3,11 +3,6 @@ import type { ComponentType } from "react";
 import { importInstalledModule } from "./importInstalledModule";
 import type { SlotName } from "./slotContext";
 
-/** `<apiBase>/api/integration-files/<id>/<digest>`; an empty base stays same-origin. */
-export function integrationFilesBase(apiBase: string, id: string, digest: string): string {
-  return `${apiBase.replace(/\/+$/, "")}/api/integration-files/${id}/${digest}`;
-}
-
 /**
  * One promise per URL for the life of the page: a module is evaluated once,
  * so its module-level state is one instance however many slots read it. A

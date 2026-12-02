@@ -1,7 +1,8 @@
 import { forwardRef, lazy, memo } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { importInstalledModule } from "./importInstalledModule";
-import { integrationFilesBase, loadInstalledModule, slotComponent } from "./installedModules";
+import { loadInstalledModule, slotComponent } from "./installedModules";
+import { integrationFilesBase } from "./integrationFiles";
 import { hasSlotFailed, recordSlotFailure, slotKey } from "./slotFailures";
 
 vi.mock("./importInstalledModule");

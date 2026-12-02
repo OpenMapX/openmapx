@@ -254,14 +254,25 @@ export interface AttributionDetail {
   attribution?: Attribution;
 }
 
+/**
+ * A logo a credit may show: a reviewed host asset, or `source:<sourceId>` for
+ * the logo file the integration supplying that source ships under its own
+ * `assets/`. The renderer resolves either kind and shows nothing for a
+ * reference it cannot resolve.
+ */
+export type AttributionLogoRef = AttributionLogo | `source:${string}`;
+
 export interface AttributionPresentation {
   detail?: Attribution;
   /** Complete captured receipt, including software subjects and supplied notices. */
   fullHtml: string;
   /** Empty only when every applicable obligation supports direct details. */
   visibleHtml: string;
-  /** Approved host assets, not remote URLs supplied by records or extensions. */
-  logos: AttributionLogo[];
+  /**
+   * Approved host assets and source references, never remote URLs supplied by
+   * records or extensions.
+   */
+  logos: AttributionLogoRef[];
   prominence?: "normal";
 }
 
@@ -333,18 +344,17 @@ export function buildAttributionPresentation(
   const licensing =
     attribution.licensing === undefined ? undefined : parseLicensing(attribution.licensing);
   const noted = (html: string) => (html && modified ? `${html} — ${modified}` : html);
+  // A credit shown beside the data may carry its source's own logo; a credit
+  // kept in the details names none.
+  const sourceLogo: AttributionLogoRef = `source:${attribution.sourceId}`;
   if (!licensing || licensing.bindings.length === 0) {
-    return {
-      detail,
-      fullHtml,
-      visibleHtml: noted(buildRuntimeAttributionHtml(attribution)),
-      logos: [],
-    };
+    const visibleHtml = noted(buildRuntimeAttributionHtml(attribution));
+    return { detail, fullHtml, visibleHtml, logos: visibleHtml ? [sourceLogo] : [] };
   }
   const visible = licensing.bindings
     .map((binding) => ({ binding, decision: resolveBindingPlacement(binding, surface) }))
     .filter(({ decision }) => decision.placement === "visible");
-  const logos = [
+  const logos: AttributionLogoRef[] = [
     ...new Set(visible.flatMap(({ decision }) => (decision.logo ? [decision.logo] : []))),
   ];
   if (visible.length === 0) return { detail, fullHtml, visibleHtml: "", logos };
@@ -386,15 +396,16 @@ export function buildAttributionPresentation(
     : visible.flatMap(({ decision }) =>
         decision.compactText ? [sanitizeAttributionHtml(decision.compactText)] : [],
       );
+  const shownHtml = noted(
+    [...new Set([visibleHtml, ...supplemental, ...perItemNotices, publisher])]
+      .filter(Boolean)
+      .join(" | "),
+  );
   return {
     detail,
     fullHtml,
-    visibleHtml: noted(
-      [...new Set([visibleHtml, ...supplemental, ...perItemNotices, publisher])]
-        .filter(Boolean)
-        .join(" | "),
-    ),
-    logos,
+    visibleHtml: shownHtml,
+    logos: shownHtml ? [...logos, sourceLogo] : logos,
     ...(prominence ? { prominence } : {}),
   };
 }

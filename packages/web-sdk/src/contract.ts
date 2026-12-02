@@ -426,6 +426,23 @@ export interface PopupCreditsOptions {
   detailsLabel?: string;
   /** Names a bare source URL inside a complete credit ("Source"). */
   sourceLinkLabel?: string;
+  /**
+   * Resolves the logos credits name, including the logo a source's integration
+   * ships under its `assets/`; `usePopupCreditOptions` supplies it. Without it
+   * only the host's own logos show.
+   */
+  logoAssets?: (ref: AttributionLogoRef) => AttributionLogoAsset | undefined;
+}
+
+/** A logo a credit names: a host logo, or `source:<sourceId>` for a source's own. */
+export type AttributionLogoRef = AttributionLogo | `source:${string}`;
+
+/** A resolved credit logo; the host builds `src` from its own files. */
+export interface AttributionLogoAsset {
+  src: string;
+  darkSrc?: string;
+  name: string;
+  href: string;
 }
 
 /** The state every overlay store holds, whatever it adds. */

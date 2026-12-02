@@ -9,7 +9,10 @@ import { SharedMapView } from "./SharedMapView";
 
 const fake = createFakeMap();
 const env = { styleProvider: "openmapx" };
-vi.mock("@/integration-api/runtime/EnvProvider", () => ({ useEnv: () => env }));
+vi.mock("@/integration-api/runtime/EnvProvider", () => ({
+  useEnv: () => env,
+  useOptionalEnv: () => env,
+}));
 vi.mock("@mui/material/styles", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@mui/material/styles")>()),
   useColorScheme: () => ({ mode: "light" }),

@@ -1,14 +1,13 @@
 "use client";
 
-import type { AttributionDetail } from "@openmapx/core/attribution";
+import type { AttributionDetail, AttributionLogoRef } from "@openmapx/core/attribution";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
-import type { AttributionLogo } from "@openmapx/mobility-core/licensing";
 import { createContext, useContext, useEffect, useId } from "react";
 
 export interface AttributionGroupContribution {
   attributions: readonly Attribution[];
   entries: readonly AttributionDetail[];
-  logos: readonly AttributionLogo[];
+  logos: readonly AttributionLogoRef[];
 }
 type Register = (id: string, contribution: AttributionGroupContribution | null) => void;
 export type AttributionGroupPlacement = "details" | "footer";

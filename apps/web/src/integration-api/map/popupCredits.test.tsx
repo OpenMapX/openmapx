@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
+import { resolveAttributionLogo } from "@/lib/useAttributionLogoAssets";
 import { buildPopupCreditsHtml } from "./popupCredits";
 
 vi.mock("next-intl", () => ({
@@ -147,5 +149,98 @@ describe("buildPopupCreditsHtml", () => {
     const html = buildPopupCreditsHtml([{ sourceId: "x", name: '<img src=x onerror="1">' }]);
     expect(html).not.toContain("<img");
     expect(html).toContain("&lt;img");
+  });
+});
+
+describe("installed source logos in popup credits", () => {
+  const digest = "d".repeat(64);
+  const acmeCredit: Attribution = {
+    sourceId: "acme-src",
+    name: "Acme",
+    url: "https://acme.example/",
+    licensing: {
+      version: 1,
+      bindings: [
+        {
+          scope: "data",
+          subject: "Data",
+          license: { kind: "spdx", expression: "CC-BY-4.0" },
+          attribution: {
+            placement: "visible",
+            surfaces: ["content"],
+            basis: "provider-terms",
+            reviewedAt: "2026-10-14",
+            evidenceUrls: ["https://acme.example/terms"],
+            reason: "Visible source name",
+            compactText: "Acme",
+          },
+        },
+      ],
+    },
+  };
+  function integration(name: string, logoAsset: string): IntegrationMetadata {
+    return {
+      id: "acme",
+      name: "Acme",
+      domains: ["map-overlay"],
+      isBuiltIn: false,
+      enabled: true,
+      files: { digest, messageLocales: [] },
+      dataSources: [
+        {
+          sourceId: "acme-src",
+          name,
+          url: "https://acme.example/",
+          providerCountry: "DE",
+          providerPrivacyUrl: "https://acme.example/privacy",
+          logoAsset,
+          licensing: { version: 1, bindings: [] },
+        },
+      ],
+    };
+  }
+  const logoAssetsFor =
+    (integrations: IntegrationMetadata[]) => (ref: Parameters<typeof resolveAttributionLogo>[0]) =>
+      resolveAttributionLogo(ref, integrations, "https://api.example.test/");
+  const images = (html: string) => {
+    const root = document.createElement("div");
+    root.innerHTML = html;
+    return [...root.querySelectorAll("img")];
+  };
+
+  it("writes an installed source's logo into popup credits with the URL escaped", () => {
+    const html = buildPopupCreditsHtml([acmeCredit], {
+      logoAssets: logoAssetsFor([integration("Acme", "assets/logo.svg")]),
+    });
+    const [img, ...rest] = images(html);
+    expect(rest).toHaveLength(0);
+    expect(img?.getAttribute("src")).toBe(
+      `https://api.example.test/api/integration-files/acme/${digest}/assets/logo.svg`,
+    );
+    expect(img?.getAttribute("alt")).toBe("Acme");
+    expect(img?.className).toBe("omx-credits__logo");
+    expect(img?.closest("a")?.getAttribute("href")).toBe("https://acme.example/");
+    // The logo is the link, so the notice itself is not wrapped in another one.
+    expect(img?.closest("a")?.parentElement?.closest("a")).toBeNull();
+  });
+
+  it("keeps a hostile source name and path inside their attributes", () => {
+    const name = '"><img src=x onerror="alert(1)">';
+    const html = buildPopupCreditsHtml([acmeCredit], {
+      logoAssets: logoAssetsFor([integration(name, 'assets/" onerror="alert(1).svg')]),
+    });
+    const found = images(html);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.getAttribute("alt")).toBe(name);
+    expect(found[0]?.hasAttribute("onerror")).toBe(false);
+    expect(found[0]?.getAttribute("src")).toBe(
+      `https://api.example.test/api/integration-files/acme/${digest}/assets/%22%20onerror%3D%22alert(1).svg`,
+    );
+  });
+
+  it("links an installed source's notice as a whole when its logo does not resolve", () => {
+    const html = buildPopupCreditsHtml([acmeCredit], { logoAssets: logoAssetsFor([]) });
+    expect(images(html)).toHaveLength(0);
+    expect(read(html).links.map(([href]) => href)).toContain("https://acme.example/");
   });
 });

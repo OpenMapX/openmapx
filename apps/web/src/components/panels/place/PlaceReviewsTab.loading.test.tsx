@@ -19,7 +19,7 @@ vi.mock("@openmapx/mangrove-react", () => ({
   useReviewAggregate: () => state.aggregate,
 }));
 vi.mock("@openmapx/integration-framework/react", () => ({
-  useIntegrationRegistry: () => ({ findDataSource: () => undefined }),
+  useIntegrationRegistry: () => ({ findDataSource: () => undefined, getAll: () => [] }),
 }));
 vi.mock("@/components/auth/AuthDialog", () => ({ AuthDialog: () => null }));
 vi.mock("@/components/auth/MangroveSetupWizard", () => ({ MangroveSetupWizard: () => null }));

@@ -182,7 +182,7 @@ describe("placement-aware complete and visible credits", () => {
     expect(credit.visibleHtml).not.toContain("onerror");
     expect(credit.visibleHtml).not.toContain("Long complete");
     expect(credit.fullHtml).toContain("Long complete required disclaimer");
-    expect(credit.logos).toEqual(["openweather"]);
+    expect(credit.logos).toEqual(["openweather", "source:provider"]);
   });
   it("does not let one compact override abbreviate another unresolved binding", () => {
     const attr = {

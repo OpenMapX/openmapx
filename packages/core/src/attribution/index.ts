@@ -1,6 +1,7 @@
 export {
   type AttributionDetail,
   type AttributionLabels,
+  type AttributionLogoRef,
   type AttributionPresentation,
   buildAttributionHtml,
   buildAttributionPresentation,

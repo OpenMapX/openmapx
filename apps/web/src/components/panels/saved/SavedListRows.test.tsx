@@ -17,7 +17,7 @@ import { nth } from "@/test";
 import { SavedListRows } from "./SavedListRows";
 
 vi.mock("@openmapx/integration-framework/react", () => ({
-  useIntegrationRegistry: () => ({ findDataSource: () => undefined }),
+  useIntegrationRegistry: () => ({ findDataSource: () => undefined, getAll: () => [] }),
 }));
 
 const getMock = vi.spyOn(apiClient, "get");
