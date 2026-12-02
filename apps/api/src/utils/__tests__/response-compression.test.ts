@@ -2,7 +2,11 @@ import { Readable } from "node:stream";
 import { brotliDecompressSync, gunzipSync, gzipSync } from "node:zlib";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
-import { COMPRESSIBLE_RESPONSE_TYPE, registerResponseCompression } from "../response-compression";
+import {
+  COMPRESSIBLE_FILE_TYPE,
+  COMPRESSIBLE_RESPONSE_TYPE,
+  registerResponseCompression,
+} from "../response-compression";
 
 const big = {
   items: Array.from({ length: 400 }, (_, i) => ({ id: i, name: `place-${i}`, kind: "poi" })),
@@ -138,6 +142,9 @@ describe("registerResponseCompression", () => {
     server.get("/sse-typed", async (_request, reply) =>
       reply.type("text/event-stream").send(bigText),
     );
+    server.get("/js-unflagged", async (_request, reply) =>
+      reply.type("text/javascript; charset=utf-8").send(bigText),
+    );
 
     for (const url of [
       "/png",
@@ -147,6 +154,7 @@ describe("registerResponseCompression", () => {
       "/text",
       "/csv",
       "/sse-typed",
+      "/js-unflagged",
     ]) {
       const res = await server.inject({
         method: "GET",
@@ -158,6 +166,39 @@ describe("registerResponseCompression", () => {
       expect.soft(contentEncoding(res), url).toBeUndefined();
       expect.soft(res.rawPayload.equals(bigBuffer), url).toBe(true);
     }
+  });
+
+  it("compresses script, style and SVG files only for a route that asks for it", async () => {
+    const server = await makeApp();
+    for (const type of [
+      "text/javascript; charset=utf-8",
+      "text/css; charset=utf-8",
+      "image/svg+xml; charset=utf-8",
+    ]) {
+      server.get(
+        `/files/${type.split(/[/;]/)[1]}`,
+        { config: { compressFiles: true } },
+        async (_request, reply) => reply.type(type).send(bigText),
+      );
+    }
+    server.get("/files/png", { config: { compressFiles: true } }, async (_request, reply) =>
+      reply.type("image/png").send(bigBuffer),
+    );
+    for (const name of ["javascript", "css", "svg+xml"]) {
+      const res = await server.inject({
+        method: "GET",
+        url: `/files/${name}`,
+        headers: { "accept-encoding": "gzip" },
+      });
+      expect.soft(contentEncoding(res), name).toBe("gzip");
+      expect.soft(gunzipSync(res.rawPayload).toString(), name).toBe(bigText);
+    }
+    const png = await server.inject({
+      method: "GET",
+      url: "/files/png",
+      headers: { "accept-encoding": "gzip" },
+    });
+    expect(contentEncoding(png)).toBeUndefined();
   });
 
   it("leaves hijacked SSE replies untouched", async () => {
@@ -321,6 +362,20 @@ describe("registerResponseCompression", () => {
       "text/event-stream",
     ]) {
       expect(COMPRESSIBLE_RESPONSE_TYPE.test(type), type).toBe(false);
+    }
+  });
+
+  it("matches the script, style and SVG file types with or without parameters", () => {
+    for (const type of [
+      "text/javascript",
+      "text/javascript; charset=utf-8",
+      "text/css;charset=utf-8",
+      "image/svg+xml; charset=utf-8",
+    ]) {
+      expect(COMPRESSIBLE_FILE_TYPE.test(type), type).toBe(true);
+    }
+    for (const type of ["text/javascriptx", "text/plain", "image/png", "application/json"]) {
+      expect(COMPRESSIBLE_FILE_TYPE.test(type), type).toBe(false);
     }
   });
 });

@@ -32,6 +32,8 @@ interface SidebarShellProps {
   obscured?: boolean;
   /** Mobile: swiping the sheet down past its lowest detent closes the panel this way. */
   onDismiss?: () => void;
+  /** Mobile: the sheet's accessible name. Defaults to the search results label. */
+  ariaLabel?: string;
 }
 
 export function SidebarShell({
@@ -40,6 +42,7 @@ export function SidebarShell({
   detents = LIST_DETENTS,
   obscured,
   onDismiss,
+  ariaLabel,
 }: SidebarShellProps) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -54,7 +57,7 @@ export function SidebarShell({
           detents={detents}
           obscured={obscured}
           onDismiss={onDismiss}
-          ariaLabel={t("resultsPanelAriaLabel")}
+          ariaLabel={ariaLabel ?? t("resultsPanelAriaLabel")}
         >
           {children}
         </MobileBottomSheet>

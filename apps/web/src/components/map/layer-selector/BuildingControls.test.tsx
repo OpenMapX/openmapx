@@ -27,7 +27,7 @@ vi.mock("./useLayerSelectorConfig", () => {
   const entry = {
     id: "3d-buildings",
     overlayId: "3d-buildings",
-    labelKey: "3D view",
+    label: "3D view",
     preview: null,
     icon: null,
     serviceId: "overlay-3d-buildings",

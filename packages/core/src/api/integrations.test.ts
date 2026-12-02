@@ -18,6 +18,7 @@ describe("server integration metadata acquisition", () => {
       disclosures: [
         { type: "email", provider: "smtp", vendorName: "", countryCode: "", transfer: "none" },
       ],
+      safeMode: false,
     };
     const fetch = vi.fn(async () => Response.json(snapshot));
     vi.stubGlobal("fetch", fetch);

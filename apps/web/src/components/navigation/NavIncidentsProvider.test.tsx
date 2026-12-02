@@ -359,15 +359,16 @@ describe("useNavIncidents production call sites", () => {
   }
 
   const files = ROOTS.flatMap((root) => productionSources(join(REPO_ROOT, root), []));
-  const referencing = files
-    .filter((path) => /\buseNavIncidents\(/.test(codeOnly(readFileSync(path, "utf8"))))
+  // A declaration is not a call: the web SDK host declares its own
+  // `useNavIncidents`, which only reads the provider's context.
+  const calling = files
+    .filter((path) =>
+      /(?<!\bfunction\s+)\buseNavIncidents\(/.test(codeOnly(readFileSync(path, "utf8"))),
+    )
     .map((path) => relative(REPO_ROOT, path).split(sep).join("/"))
     .sort();
 
-  it("calls useNavIncidents() only from its own declaration and the nav-incident provider", () => {
-    expect(referencing).toEqual([
-      "apps/web/src/components/navigation/NavIncidentsProvider.tsx",
-      "apps/web/src/lib/navigation/useNavIncidents.ts",
-    ]);
+  it("calls useNavIncidents() only from the nav-incident provider", () => {
+    expect(calling).toEqual(["apps/web/src/components/navigation/NavIncidentsProvider.tsx"]);
   });
 });

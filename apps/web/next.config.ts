@@ -96,6 +96,7 @@ const nextConfig: NextConfig = {
     "@openmapx/place-ids",
     "@openmapx/presets",
     "@openmapx/provider-kit",
+    "@openmapx/web-sdk",
   ],
   // esbuild is loaded lazily by @openmapx/core's integration installer (only
   // when the CLI builds a community integration). Server components never run

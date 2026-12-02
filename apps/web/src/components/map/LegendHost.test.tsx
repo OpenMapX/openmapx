@@ -16,8 +16,9 @@ import {
 import { publishMapObstruction } from "@/lib/mapObstructions";
 import { LegendHost } from "./LegendHost";
 
+// The catalogue knows no label key, so a legend's tab shows the integration's name.
 vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => Object.assign((key: string) => key, { has: () => false }),
 }));
 
 const sheet = vi.hoisted(() => ({

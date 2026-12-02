@@ -20,16 +20,20 @@ export const COLORS = {
  * after a style change (`[map] "…" should be on the map and is not`), and the
  * browser's line for every request the fixture server answered 404.
  */
-export const test = base.extend<{ errors: string[] }>({
+export const test = base.extend<{ errors: { messages: string[]; allowed: RegExp[] } }>({
   errors: [
     async ({ page }, use) => {
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
+      // A test adds to `allowed` the errors its environment is known to raise.
+      const errors = { messages: [] as string[], allowed: [] as RegExp[] };
+      page.on("pageerror", (error) => errors.messages.push(`pageerror: ${error.message}`));
       page.on("console", (message) => {
-        if (message.type() === "error") errors.push(`console.error: ${message.text()}`);
+        if (message.type() === "error") errors.messages.push(`console.error: ${message.text()}`);
       });
       await use(errors);
-      expect(errors, "page and console errors").toEqual([]);
+      const unexpected = errors.messages.filter(
+        (message) => !errors.allowed.some((rule) => rule.test(message)),
+      );
+      expect(unexpected, "page and console errors").toEqual([]);
     },
     { auto: true },
   ],

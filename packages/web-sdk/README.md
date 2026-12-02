@@ -1,0 +1,87 @@
+# @openmapx/web-sdk
+
+The contract an installed OpenMapX integration's browser bundle compiles
+against: hooks, components and helpers for map layers, legends, panels and map
+controls, typed by the `WebSdk` interface.
+
+Inside OpenMapX the web app provides every export. A bundle built for
+OpenMapX contains none of this package's code: each import of
+`@openmapx/web-sdk` becomes a read of the host object the page put into its
+shared-module registry, so a bundle uses the same React, MUI theme, query
+client, map and settings as the page around it.
+
+The package is not published yet, and its list of exports is still growing.
+The build command for bundles comes with the extension developer tooling;
+until then, the installer does not accept archives with web code.
+
+## Entry points
+
+| Entry point                 | What it is                                                                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `@openmapx/web-sdk`         | Everything a bundle uses at run time, plus the contract's types (`WebSdk`, `WebIntegrationModule`, `PanelProps`, `IncidentAlert`, …). |
+| `@openmapx/web-sdk/shared`  | `SHARED_SPECIFIERS`, `SHARED_MUI_SUBPATHS`, `isSharedSpecifier` and `WEB_SDK_EXPORTS`, for build tools.                               |
+| `@openmapx/web-sdk/testing` | `provideWebSdkHost`, for unit tests outside the app.                                                                                  |
+
+`./shared` and `./testing` are refused inside a web bundle; only the package
+root and the other shared specifiers may be imported there.
+
+A bundle's default export names the slots it fills:
+
+```ts
+import { defineWebIntegration } from "@openmapx/web-sdk";
+import { Legend } from "./Legend";
+import { MapLayer } from "./MapLayer";
+
+export default defineWebIntegration({ mapLayer: MapLayer, legend: Legend });
+```
+
+## Unit tests
+
+Outside the app every export except `defineWebIntegration` throws
+"@openmapx/web-sdk is provided by the OpenMapX web app; in tests call
+provideWebSdkHost() with <name>", naming the member, when it is used: a function or component
+when it is called or rendered, an object, list or string when a property is
+read or it is turned into a string. `defineWebIntegration` needs no host, so a
+module that calls it at top level loads in a test as it is. A test binds the
+members it needs; every other member keeps throwing, and each call replaces the
+previous one:
+
+```ts
+import { provideWebSdkHost } from "@openmapx/web-sdk/testing";
+
+beforeEach(() => {
+  provideWebSdkHost({
+    useLocale: () => "de",
+    useIntegrationId: () => "acme-parking",
+  });
+});
+
+afterEach(() => provideWebSdkHost({}));
+```
+
+Modules that imported the package before the call see the new members too.
+
+## Device functions
+
+- `useDeviceCapabilities()` says whether the page runs inside the installed
+  mobile app (`shell`) and which page APIs it may use.
+- `useCurrentLocation()` answers from the browser or from the installed app's
+  native fix, never from both.
+- `useVoiceInput()` returns native voice input inside the installed app once
+  the app answered its voice probe, and `null` everywhere else. In a browser,
+  check `pageMicrophone` and use the page API.
+- `useWakeLock(active)` holds the page's screen wake lock in a browser and does
+  nothing inside the installed app.
+- Notifications have no message to the installed app: `pageNotifications` is
+  `false` there, and the SDK offers no notification function.
+
+## Assets and fonts
+
+`useAssetUrl()` turns a path under the integration's `assets/` directory into
+the URL the instance serves it from.
+
+On an instance with a separate API origin, fonts load only as data URLs.
+
+## License
+
+Apache-2.0

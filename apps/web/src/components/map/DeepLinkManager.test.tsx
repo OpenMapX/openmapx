@@ -609,3 +609,15 @@ describe("DeepLinkManager directions waypoints", () => {
     expect(nth(slots(), 1).coords).toBeNull();
   });
 });
+
+describe("DeepLinkManager integration panels", () => {
+  it("leaves an open integration panel out of the link", () => {
+    render(<DeepLinkManager />);
+    act(() => {
+      useSidebarStore.getState().openSidebar("integration:acme");
+      window.dispatchEvent(new Event(DEEPLINK_UPDATE_EVENT));
+    });
+    expect(useSidebarStore.getState().activeSidebarId).toBe("integration:acme");
+    expect(new URLSearchParams(window.location.search).has("panel")).toBe(false);
+  });
+});

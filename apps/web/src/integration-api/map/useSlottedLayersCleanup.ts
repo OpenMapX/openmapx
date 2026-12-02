@@ -1,13 +1,11 @@
 "use client";
 
+import type { SlottedLayersToRemove } from "@openmapx/web-sdk";
 import { useEffect, useRef } from "react";
 import type { MapContextValue } from "@/integration-api/map/MapContext";
 import { removeSlottedLayers, unregisterLayerSlot } from "./layerStack";
 
-export interface SlottedLayersToRemove {
-  layerIds: readonly string[];
-  sourceIds?: readonly string[];
-}
+export type { SlottedLayersToRemove };
 
 /**
  * Remove an imperative overlay's layers and sources when it unmounts, for

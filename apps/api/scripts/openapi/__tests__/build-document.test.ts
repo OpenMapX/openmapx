@@ -155,6 +155,35 @@ describe("buildDocument", () => {
     expect(operation["x-openmapx-auth"]).toBe("public");
   });
 
+  it("names a core route's declared wildcard parameter after its path template", () => {
+    const document = buildDocument(
+      input({
+        corePaths: {
+          "/api/files/{id}/{*}": {
+            get: {
+              parameters: [
+                { schema: { type: "string" }, in: "path", name: "id", required: true },
+                { schema: { type: "string" }, in: "path", name: "*", required: true },
+              ],
+            },
+          },
+        },
+      }),
+    );
+
+    const operation = document.paths["/api/files/{id}/{wildcard}"]?.get as Record<string, unknown>;
+    expect(operation.parameters).toEqual([
+      { schema: { type: "string" }, in: "path", name: "id", required: true },
+      {
+        schema: { type: "string" },
+        in: "path",
+        name: "wildcard",
+        required: true,
+        description: "Matches the remainder of the path, including slashes.",
+      },
+    ]);
+  });
+
   it("never claims an unannotated core route is public", () => {
     const document = buildDocument(input({ corePaths: { "/api/me": { get: {} } }, coreAuth: [] }));
     const operation = document.paths["/api/me"]?.get as Record<string, unknown>;

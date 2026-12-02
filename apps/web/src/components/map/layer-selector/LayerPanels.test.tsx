@@ -20,7 +20,7 @@ vi.mock("./useLayerSelectorConfig", () => {
   const detail = (id: string) => ({
     id,
     overlayId: id,
-    labelKey: id,
+    label: id,
     preview: null,
     icon: null,
     serviceId: id,

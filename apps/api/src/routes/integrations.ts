@@ -8,6 +8,7 @@ import {
 import { type LoadedIntegration, toIntegrationMeta } from "@openmapx/integration-framework";
 import { sharedStrings } from "@openmapx/integration-framework/strings";
 import type { FastifyPluginAsync } from "fastify";
+import { isSafeModeActive } from "../safe-mode";
 import { declareRouteAuth } from "../utils/route-auth";
 import { runtimeMetadataJsonSchema } from "./runtime-metadata-schemas";
 
@@ -23,8 +24,12 @@ interface IntegrationsRouteOptions {
  * `setDataSources` assigns a new array; `registerDisclosure` appends, which the
  * count and element entries catch) and never mutates below them in place.
  */
-function metadataInputs(enabled: readonly LoadedIntegration[], emailKey: string | null): unknown[] {
-  const key: unknown[] = [emailKey, enabled.length];
+function metadataInputs(
+  enabled: readonly LoadedIntegration[],
+  emailKey: string | null,
+  safeMode: boolean,
+): unknown[] {
+  const key: unknown[] = [emailKey, safeMode, enabled.length];
   for (const integration of enabled) {
     const { manifest } = integration;
     const disclosures = integration.disclosures ?? [];
@@ -33,6 +38,7 @@ function metadataInputs(enabled: readonly LoadedIntegration[], emailKey: string 
       integration.enabled,
       integration.isBuiltIn,
       integration.strings,
+      integration.files,
       manifest.name,
       manifest.description,
       manifest.domains,
@@ -102,7 +108,12 @@ export const integrationsRoute: FastifyPluginAsync<IntegrationsRouteOptions> = a
       // No await from here until the memo is stored: the inputs snapshot and the
       // payload built from it always belong to the same registry generation.
       const enabled = getIntegrations().filter((integration) => integration.enabled);
-      const inputs = metadataInputs(enabled, email === null ? null : JSON.stringify(email));
+      const safeMode = isSafeModeActive();
+      const inputs = metadataInputs(
+        enabled,
+        email === null ? null : JSON.stringify(email),
+        safeMode,
+      );
       if (memo === null || !sameInputs(memo.inputs, inputs)) {
         const disclosures = enabled.flatMap((integration) => integration.disclosures ?? []);
         if (email !== null) disclosures.push(email);
@@ -110,6 +121,7 @@ export const integrationsRoute: FastifyPluginAsync<IntegrationsRouteOptions> = a
           integrations: enabled.map(toIntegrationMeta),
           frameworkStrings: sharedStrings,
           disclosures,
+          safeMode,
         });
         if (!parsed.success) throw new Error("Invalid integration metadata");
         const metadata = parsed.data;

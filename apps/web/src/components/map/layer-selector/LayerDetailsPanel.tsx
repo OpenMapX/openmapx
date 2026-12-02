@@ -172,7 +172,7 @@ export function LayerDetailsPanel({ onClose, variant = "popover" }: LayerDetails
             <OverlayDetailTile
               key={item.id}
               item={item}
-              label={t(item.labelKey)}
+              label={item.label}
               labelWidth={labelWidth}
             />
           ))}
@@ -189,7 +189,7 @@ export function LayerDetailsPanel({ onClose, variant = "popover" }: LayerDetails
           <LayerDetailsTile
             key={item.id}
             item={{ ...item, selected: tool?.active }}
-            label={t(item.labelKey)}
+            label={item.label}
             labelWidth={labelWidth}
             onClick={tool?.toggle}
           />

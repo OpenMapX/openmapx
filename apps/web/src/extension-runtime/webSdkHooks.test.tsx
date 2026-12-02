@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+
+import { useNavigationStore } from "@openmapx/core";
+import { renderHook } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
+import { IntegrationSlotContext, type IntegrationSlotValue } from "./slotContext";
+import {
+  registerInteractiveLayers,
+  useAssetUrl,
+  useIntegrationFetch,
+  useNavIncidents,
+  useNavigationProgress,
+} from "./webSdkHooks";
+
+vi.mock("@/integration-api/runtime/EnvProvider", () => ({
+  useEnv: () => ({ apiUrl: "https://api.example/" }),
+  useOptionalEnv: () => ({ apiUrl: "https://api.example/" }),
+}));
+
+function slot(value: Partial<IntegrationSlotValue> = {}) {
+  const slotValue: IntegrationSlotValue = {
+    integrationId: "acme",
+    slot: "mapLayer",
+    filesBase: null,
+    ...value,
+  };
+  return ({ children }: { children: ReactNode }) => (
+    <IntegrationSlotContext.Provider value={slotValue}>{children}</IntegrationSlotContext.Provider>
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("web SDK hooks", () => {
+  it("useIntegrationFetch requests the integration's API path with credentials", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useIntegrationFetch(), { wrapper: slot() });
+
+    await result.current("/x", { method: "POST" });
+
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example/api/integrations/acme/x", {
+      credentials: "include",
+      method: "POST",
+    });
+  });
+
+  it("useAssetUrl builds file URLs and throws without files", () => {
+    const base = "https://api.example/api/integration-files/acme/abc";
+    const withFiles = renderHook(() => useAssetUrl(), { wrapper: slot({ filesBase: base }) });
+    expect(withFiles.result.current("icons/dot.svg")).toBe(`${base}/assets/icons/dot.svg`);
+
+    const withoutFiles = renderHook(() => useAssetUrl(), { wrapper: slot() });
+    expect(() => withoutFiles.result.current("icons/dot.svg")).toThrow(/acme/);
+  });
+
+  it("useNavigationProgress is null while idle", () => {
+    useNavigationStore.setState({ status: "idle", progress: null });
+    const { result } = renderHook(() => useNavigationProgress());
+    expect(result.current).toBeNull();
+  });
+
+  it("useNavIncidents returns no incidents outside the provider", () => {
+    const { result } = renderHook(() => useNavIncidents());
+    expect(result.current).toEqual({ incidents: [] });
+  });
+
+  it("registerInteractiveLayers adds the layers and removes them again", () => {
+    const remove = registerInteractiveLayers(["ext:acme:a", "ext:acme:b"]);
+    expect(INTERACTIVE_LAYER_IDS.has("ext:acme:a")).toBe(true);
+    expect(INTERACTIVE_LAYER_IDS.has("ext:acme:b")).toBe(true);
+    remove();
+    expect(INTERACTIVE_LAYER_IDS.has("ext:acme:a")).toBe(false);
+    expect(INTERACTIVE_LAYER_IDS.has("ext:acme:b")).toBe(false);
+  });
+
+  it("registerInteractiveLayers leaves layers it did not add in place", () => {
+    const remove = registerInteractiveLayers(["category-results-layer"]);
+    remove();
+    expect(INTERACTIVE_LAYER_IDS.has("category-results-layer")).toBe(true);
+  });
+});

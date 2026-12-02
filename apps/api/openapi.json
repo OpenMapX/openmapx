@@ -953,6 +953,32 @@
                       "$ref": "#/components/schemas/IntegrationsResponse-__schema0"
                     }
                   }
+                },
+                "files": {
+                  "type": "object",
+                  "properties": {
+                    "digest": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "webEntry": {
+                      "type": "string",
+                      "enum": [
+                        "dist/web/index.mjs"
+                      ]
+                    },
+                    "messageLocales": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "digest",
+                    "messageLocales"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -1104,6 +1130,9 @@
               ]
             }
           },
+          "safeMode": {
+            "type": "boolean"
+          },
           "revision": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
@@ -1113,6 +1142,7 @@
           "integrations",
           "frameworkStrings",
           "disclosures",
+          "safeMode",
           "revision"
         ],
         "additionalProperties": false
@@ -175408,8 +175438,9 @@
               "type": "string"
             },
             "in": "path",
-            "name": "*",
-            "required": true
+            "name": "wildcard",
+            "required": true,
+            "description": "Matches the remainder of the path, including slashes."
           }
         ],
         "responses": {
@@ -175430,8 +175461,9 @@
               "type": "string"
             },
             "in": "path",
-            "name": "*",
-            "required": true
+            "name": "wildcard",
+            "required": true,
+            "description": "Matches the remainder of the path, including slashes."
           }
         ],
         "responses": {
@@ -195174,6 +195206,48 @@
         "x-openmapx-auth": "public"
       }
     },
+    "/api/integration-files/{id}/{digest}/{wildcard}": {
+      "get": {
+        "operationId": "getIntegrationFile",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "in": "path",
+            "name": "digest",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "wildcard",
+            "required": true,
+            "description": "Matches the remainder of the path, including slashes."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "runtime-metadata"
+        ],
+        "x-openmapx-auth": "public"
+      }
+    },
     "/api/integrations": {
       "get": {
         "operationId": "getApiIntegrations",
@@ -199017,8 +199091,9 @@
               "type": "string"
             },
             "in": "path",
-            "name": "*",
-            "required": true
+            "name": "wildcard",
+            "required": true,
+            "description": "Matches the remainder of the path, including slashes."
           }
         ],
         "responses": {

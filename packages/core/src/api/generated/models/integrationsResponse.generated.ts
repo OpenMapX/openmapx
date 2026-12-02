@@ -84,6 +84,7 @@ export const integrationsResponseIntegrationsItemDataSourcesItemUsageConditionsI
 
 export const integrationsResponseIntegrationsItemDataSourcesItemUsageConditionsMax = 32;
 
+export const integrationsResponseIntegrationsItemFilesDigestRegExp = new RegExp("^[a-f0-9]{64}$");
 export const integrationsResponseRevisionRegExp = new RegExp("^[a-f0-9]{64}$");
 
 export const IntegrationsResponse = zod.strictObject({
@@ -470,6 +471,13 @@ export const IntegrationsResponse = zod.strictObject({
       strings: zod
         .record(zod.string(), zod.record(zod.string(), IntegrationsResponseSchema0))
         .optional(),
+      files: zod
+        .strictObject({
+          digest: zod.string().regex(integrationsResponseIntegrationsItemFilesDigestRegExp),
+          webEntry: zod.enum(["dist/web/index.mjs"]).optional(),
+          messageLocales: zod.array(zod.string()),
+        })
+        .optional(),
     }),
   ),
   frameworkStrings: zod.record(zod.string(), zod.record(zod.string(), IntegrationsResponseSchema0)),
@@ -504,6 +512,7 @@ export const IntegrationsResponse = zod.strictObject({
       }),
     ]),
   ),
+  safeMode: zod.boolean(),
   revision: zod.string().regex(integrationsResponseRevisionRegExp),
 });
 

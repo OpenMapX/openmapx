@@ -5,12 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useFrameworkStrings } from "@/lib/frameworkStringsContext";
 import { useIntegrationDisclosures } from "@/lib/integrationDisclosuresContext";
 import { invalidateIntegrationRuntime } from "@/lib/integrationRuntimeQuery";
-import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
-import { IntegrationProvider } from "./IntegrationProvider";
+import { IntegrationProvider, useIntegrationSafeMode } from "./IntegrationProvider";
 
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: "https://api.example.test" }),
 }));
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
 const COMMUNITY_INTEGRATION = {
   id: "community-layer",
@@ -28,9 +28,11 @@ function MetadataProbe() {
   const registry = useIntegrationRegistry();
   const disclosures = useIntegrationDisclosures();
   const strings = useFrameworkStrings();
+  const safeMode = useIntegrationSafeMode();
   return (
     <>
       <span>{registry.get(COMMUNITY_INTEGRATION.id) ? "metadata-loaded" : "metadata-pending"}</span>
+      <span data-testid="safe-mode">{String(safeMode)}</span>
       <span data-testid="disclosures">
         {disclosures === undefined ? "pending" : JSON.stringify(disclosures)}
       </span>
@@ -39,13 +41,13 @@ function MetadataProbe() {
   );
 }
 
-function renderProvider() {
+function renderProvider({ publicOnly = false }: { publicOnly?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return {
     client,
     ...render(
       <QueryClientProvider client={client}>
-        <IntegrationProvider>
+        <IntegrationProvider publicOnly={publicOnly}>
           <span>child</span>
           <MetadataProbe />
         </IntegrationProvider>
@@ -54,18 +56,14 @@ function renderProvider() {
   };
 }
 
-const bundleScripts = () =>
-  Array.from(document.head.querySelectorAll("script")).filter((script) =>
-    script.src.includes("/bundle/index.js"),
-  );
-
-describe("IntegrationProvider community bundle boundary", () => {
+describe("IntegrationProvider runtime metadata", () => {
   beforeEach(() => {
     runtimeMetadata = {
       revision: "a".repeat(64),
       integrations: [COMMUNITY_INTEGRATION],
       frameworkStrings: {},
       disclosures: [],
+      safeMode: false,
     };
     fetchMock.mockReset();
     fetchMock.mockImplementation(async () => Response.json(runtimeMetadata));
@@ -74,14 +72,14 @@ describe("IntegrationProvider community bundle boundary", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    for (const script of bundleScripts()) script.remove();
-    delete (globalThis as Record<string, unknown>)[CHANNEL_GLOBAL];
   });
 
-  it("executes no community bundle in an ordinary browser", async () => {
-    const { findByText } = renderProvider();
+  it("provides the safe mode the payload reports", async () => {
+    runtimeMetadata.safeMode = true;
+    const { findByText, getByTestId } = renderProvider();
+    expect(getByTestId("safe-mode").textContent).toBe("false");
     await findByText("metadata-loaded");
-    await waitFor(() => expect(bundleScripts()).toEqual([]));
+    expect(getByTestId("safe-mode").textContent).toBe("true");
   });
 
   it("replaces runtime metadata when an admin invalidates the shared query", async () => {
@@ -93,23 +91,11 @@ describe("IntegrationProvider community bundle boundary", () => {
       integrations: [],
       frameworkStrings: {},
       disclosures: [],
+      safeMode: false,
     };
     await act(() => invalidateIntegrationRuntime(client, "https://api.example.test"));
 
     await findByText("metadata-pending");
-  });
-
-  it("executes no community bundle inside the installed shell", async () => {
-    // The descriptor alone decides this. Waiting for the handshake would leave a
-    // window in which code no reviewer saw had already run.
-    (globalThis as Record<string, unknown>)[CHANNEL_GLOBAL] = { nonce: "abc123" };
-
-    const { findByText } = renderProvider();
-    await findByText("metadata-loaded");
-    // Give the metadata query and its effect the chance the browser case took.
-    await waitFor(() => expect(bundleScripts()).toEqual([]));
-
-    expect(bundleScripts()).toEqual([]);
   });
 
   it("rejects malformed initial metadata instead of publishing it", async () => {
@@ -117,6 +103,7 @@ describe("IntegrationProvider community bundle boundary", () => {
       integrations: [COMMUNITY_INTEGRATION],
       frameworkStrings: {},
       disclosures: [],
+      safeMode: false,
     };
     const { client, queryByText } = renderProvider();
     await waitFor(() =>
@@ -136,7 +123,7 @@ describe("IntegrationProvider community bundle boundary", () => {
     await findByText("metadata-loaded");
     const strings = getByTestId("strings").textContent;
     const disclosures = getByTestId("disclosures").textContent;
-    runtimeMetadata = { integrations: [], frameworkStrings: {}, disclosures: [] };
+    runtimeMetadata = { integrations: [], frameworkStrings: {}, disclosures: [], safeMode: false };
     await act(() => invalidateIntegrationRuntime(client, "https://api.example.test"));
     await waitFor(() =>
       expect(client.getQueryState(["integrations", "https://api.example.test"])?.status).toBe(
@@ -146,6 +133,25 @@ describe("IntegrationProvider community bundle boundary", () => {
     await findByText("metadata-loaded");
     expect(getByTestId("strings").textContent).toBe(strings);
     expect(getByTestId("disclosures").textContent).toBe(disclosures);
+  });
+
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])("with publicOnly %s, requests %i message files", async (publicOnly, expected) => {
+    runtimeMetadata.integrations = [
+      {
+        ...COMMUNITY_INTEGRATION,
+        files: { digest: "1".repeat(64), webEntry: "dist/web/index.mjs", messageLocales: ["en"] },
+      },
+    ];
+    const messageRequests = () =>
+      fetchMock.mock.calls.filter(([url]) => String(url).includes("/messages/"));
+    const { findByText } = renderProvider({ publicOnly });
+    await findByText("metadata-loaded");
+    if (expected > 0) await waitFor(() => expect(messageRequests()).toHaveLength(expected));
+    await act(async () => {});
+    expect(messageRequests()).toHaveLength(expected);
   });
 
   it("keeps disclosures pending during acquisition and permits fallback after initial failure", async () => {

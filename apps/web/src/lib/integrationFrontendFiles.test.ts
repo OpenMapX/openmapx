@@ -121,6 +121,9 @@ function boundaryViolation(
     }
     return null;
   }
+  if (specifier === "@openmapx/web-sdk" || specifier.startsWith("@openmapx/web-sdk/")) {
+    return { reason: "built-in integration UI uses @/integration-api, not the web SDK" };
+  }
   if (specifier.startsWith("@/")) {
     return { reason: "integration frontend imports a private web module" };
   }
@@ -172,6 +175,37 @@ function scanFrontendImports(roots: readonly string[]): {
       `${a.file}:${a.specifier}`.localeCompare(`${b.file}:${b.specifier}`),
     ),
   };
+}
+
+/**
+ * Run-time imports of the bare `@openmapx/web-sdk` root in one module: value and
+ * side-effect imports, re-exports and dynamic imports. Type-only statements are
+ * erased at compile time and pass.
+ */
+function runtimeSdkRootImports(file: string, source: string): string[] {
+  if (!source.includes("@openmapx/web-sdk")) return [];
+  const scriptKind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind);
+  const isRoot = (node: ts.Node | undefined) =>
+    node !== undefined && ts.isStringLiteral(node) && node.text === "@openmapx/web-sdk";
+  const found: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node) && isRoot(node.moduleSpecifier)) {
+      if (!node.importClause?.isTypeOnly) found.push(node.getText(sourceFile));
+    } else if (ts.isExportDeclaration(node) && isRoot(node.moduleSpecifier)) {
+      if (!node.isTypeOnly) found.push(node.getText(sourceFile));
+    } else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === "require")) &&
+      isRoot(node.arguments[0])
+    ) {
+      found.push(node.getText(sourceFile));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return found;
 }
 
 function integrationApiSources(): string[] {
@@ -321,6 +355,15 @@ describe("integration frontend modules", () => {
     expect(boundaryViolation(importer, "@/integration-api")?.reason).toContain("focused");
     expect(boundaryViolation(importer, "@/integration-api/map")?.reason).toContain("focused");
     expect(boundaryViolation(importer, "@/integration-api/map/context")).toBeNull();
+    for (const specifier of [
+      "@openmapx/web-sdk",
+      "@openmapx/web-sdk/shared",
+      "@openmapx/web-sdk/testing",
+    ]) {
+      expect(boundaryViolation(importer, specifier)?.reason).toBe(
+        "built-in integration UI uses @/integration-api, not the web SDK",
+      );
+    }
     const interpolation = "${";
     expect(
       moduleSpecifiers(
@@ -357,6 +400,35 @@ describe("integration frontend modules", () => {
   it("keeps production integration frontends on the focused integration API", () => {
     const { violations } = scanFrontendImports(productionFrontendRoots());
     expect(violations).toEqual([]);
+  });
+
+  it("keeps every integration module off the web SDK root at run time", () => {
+    const files = filesUnder(INTEGRATIONS_DIR).filter((file) => /\.tsx?$/.test(file));
+    const violations = files.flatMap((file) =>
+      runtimeSdkRootImports(file, fs.readFileSync(file, "utf8")).map(
+        (statement) => `${path.relative(INTEGRATIONS_DIR, file)}: ${statement}`,
+      ),
+    );
+    expect(files.some((file) => file.endsWith(".ts"))).toBe(true);
+    expect(violations).toEqual([]);
+
+    // Spelled with a placeholder so the app's own root-import scan skips this file.
+    const file = path.join(INTEGRATIONS_DIR, "example/server.ts");
+    const scan = (text: string) =>
+      runtimeSdkRootImports(file, text.replaceAll("PKG", ["@openmapx", "web-sdk"].join("/")));
+    for (const text of [
+      'import { useMap } from "PKG";',
+      'import "PKG";',
+      'export * from "PKG";',
+      'const sdk = await import("PKG");',
+    ])
+      expect(scan(text), text).toHaveLength(1);
+    for (const text of [
+      'import type { WebSdk } from "PKG";',
+      'export type { WebSdk } from "PKG";',
+      'import "PKG/shared";',
+    ])
+      expect(scan(text), text).toEqual([]);
   });
 
   it("keeps the integration API independent from dynamic integration entry points", () => {

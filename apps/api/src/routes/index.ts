@@ -34,6 +34,7 @@ import { dataManagerRoute } from "./data-manager";
 import { elevationRoute } from "./elevation";
 import { garageRoute } from "./garage";
 import { imageProxyRoute } from "./image-proxy";
+import { integrationFilesRoute } from "./integration-files";
 import { integrationsRoute } from "./integrations";
 import { internalMetricsRoute } from "./internal-metrics";
 import { isochroneRoute } from "./isochrone";
@@ -95,6 +96,7 @@ export async function registerCoreRoutes(
 
   await server.register(capabilitiesRoute, { prefix: "/api" });
   await server.register(integrationsRoute);
+  await server.register(integrationFilesRoute);
   await server.register(legalConfigRoute, { prefix: "/api" });
   await server.register(privacyRequestsRoute, {
     prefix: "/api",

@@ -172,8 +172,8 @@ described in [Capability requirement resolution](#capability-requirement-resolut
 ```
 
 `mapLayer` / `legend` / `panel` advertise **trusted built-in code** components.
-Installable community manifests that set those flags are rejected until a
-cross-origin sandbox and capability protocol exist. `searchCategory` and `layerSelector` are pure
+Installable community manifests that set those flags are rejected, because the
+installer does not yet accept archives with web code. `searchCategory` and `layerSelector` are pure
 declarations the host renders (a search-bar category chip; a layer-selector
 entry). `overlay` carries mutual-exclusion rules (`excludes`), `minZoom`, and an
 optional **declarative legend** the host draws from the manifest, which an
@@ -1933,17 +1933,20 @@ receipts and visible projection.
 
 ### Community presentation boundary
 
-Community integration artifacts are declarative-only. The installer rejects
-`map-layer.tsx`, `legend.tsx`, `panel.tsx`, and prebuilt frontend bundles; the API
-does not serve a bundle route; and the web provider never appends community
-scripts. This is deliberate: a same-origin script has the signed-in user's full
-authority, and CSP cannot sandbox code the application intentionally executes.
-The app-local integration API does not alter this boundary and is unavailable
-to installed extensions. Community presentation JavaScript remains prohibited.
-Executable community presentation will remain disabled until it can run on a
-separate origin (or equivalently isolated worker) behind a narrow, versioned
-message/capability API. Static SVG previews and host-rendered manifest fields
-remain supported.
+Community integration artifacts are declarative-only for now: the installer
+rejects `map-layer.tsx`, `legend.tsx`, `panel.tsx`, and archives with web code
+such as prebuilt frontend bundles. The API serves an enabled integration's
+`dist/web/`, `assets/` and `messages/` files under
+`GET /api/integration-files/<id>/<digest>/<path>`, only files recorded when the
+integration was loaded, whose bytes match the digest, and never through a
+symbolic link. The web app can load an installed integration's bundle from that
+route with a native `import()`; the bundle compiles against `@openmapx/web-sdk`
+and uses the page's React, MUI, query client and map through the shared-module
+registry. Such code runs on the application's origin with the signed-in user's
+authority, which CSP cannot narrow; because the installer does not yet accept
+archives with web code, no installed extension ships a bundle. The app-local integration API
+is unavailable to installed extensions. Static SVG previews and host-rendered
+manifest fields remain supported.
 
 ## Lifecycle: discovery, loading, and hosting
 
@@ -2075,8 +2078,9 @@ The host treats the two install locations differently, and the
   honest packaging mistake a clear error and is not a sandbox. A failing
   installed integration is left out while the rest load; a failing built-in
   aborts a reload. Host and Docker operations are separately owned by the
-  operations agent. Frontend code is still rejected; executable presentation
-  remains disabled until a cross-origin sandbox exists. A community
+  operations agent. The installer still rejects archives with web code, although
+  the API serves an enabled integration's web files and the web app can load
+  its bundle (see the community presentation boundary above). A community
   integration must declare a minimum `platform` version in its manifest; if the
   running platform's major version differs, or its minor is lower, the host skips
   the integration with a warning. The platform version uses simple

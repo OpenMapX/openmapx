@@ -82,6 +82,13 @@ export const publicIntegrationHealthCheckSchema = manifestHealthCheckSchema
   .strict();
 export type PublicIntegrationHealthCheck = z.infer<typeof publicIntegrationHealthCheckSchema>;
 
+export const integrationFilesSchema = z.strictObject({
+  digest: z.string().regex(/^[a-f0-9]{64}$/),
+  webEntry: z.literal("dist/web/index.mjs").optional(),
+  messageLocales: z.array(z.string()),
+});
+export type IntegrationFiles = z.infer<typeof integrationFilesSchema>;
+
 export const integrationMetadataSchema = z.strictObject({
   id: z.string(),
   name: z.string(),
@@ -95,11 +102,13 @@ export const integrationMetadataSchema = z.strictObject({
     .union([publicIntegrationHealthCheckSchema, z.array(publicIntegrationHealthCheckSchema)])
     .optional(),
   strings: localeStringsSchema.optional(),
+  files: integrationFilesSchema.optional(),
 });
 export const integrationMetadataPayloadSchema = z.strictObject({
   integrations: z.array(integrationMetadataSchema),
   frameworkStrings: localeStringsSchema,
   disclosures: z.array(disclosureSchema),
+  safeMode: z.boolean(),
 });
 export const integrationsResponseSchema = integrationMetadataPayloadSchema.extend({
   revision: z.string().regex(/^[a-f0-9]{64}$/),

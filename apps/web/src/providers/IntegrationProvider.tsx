@@ -6,6 +6,7 @@ import { IntegrationRegistry } from "@openmapx/integration-framework";
 import { IntegrationRegistryContext } from "@openmapx/integration-framework/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
+import { IntegrationMessagesProvider } from "@/extension-runtime/IntegrationMessagesProvider";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { FrameworkStringsProvider } from "@/lib/frameworkStringsContext";
 import { IntegrationDisclosuresProvider } from "@/lib/integrationDisclosuresContext";
@@ -13,6 +14,9 @@ import {
   INTEGRATION_METADATA_REFRESH_MS,
   integrationRuntimeQueryKey,
 } from "@/lib/integrationRuntimeQuery";
+import { IntegrationSafeModeProvider } from "@/lib/integrationSafeModeContext";
+
+export { useIntegrationSafeMode } from "@/lib/integrationSafeModeContext";
 
 export function IntegrationProvider({
   children,
@@ -62,11 +66,18 @@ export function IntegrationProvider({
 
   return (
     <IntegrationRegistryContext.Provider value={registry}>
-      <IntegrationDisclosuresProvider value={disclosures}>
-        <FrameworkStringsProvider value={frameworkStrings ?? {}}>
-          {children}
-        </FrameworkStringsProvider>
-      </IntegrationDisclosuresProvider>
+      <IntegrationSafeModeProvider value={data?.safeMode ?? false}>
+        <IntegrationDisclosuresProvider value={disclosures}>
+          <FrameworkStringsProvider value={frameworkStrings ?? {}}>
+            {/* The car surface loads no integration messages; its slots mount at once. */}
+            {publicOnly ? (
+              children
+            ) : (
+              <IntegrationMessagesProvider>{children}</IntegrationMessagesProvider>
+            )}
+          </FrameworkStringsProvider>
+        </IntegrationDisclosuresProvider>
+      </IntegrationSafeModeProvider>
     </IntegrationRegistryContext.Provider>
   );
 }

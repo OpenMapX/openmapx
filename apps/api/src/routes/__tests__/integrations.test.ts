@@ -8,12 +8,15 @@ import type { LoadedIntegration } from "@openmapx/integration-framework";
 import { toIntegrationMeta } from "@openmapx/integration-framework";
 import Fastify from "fastify";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { isSafeModeActive } from "../../safe-mode";
 import { integrationsRoute } from "../integrations";
 
 vi.mock("@openmapx/integration-framework", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/integration-framework")>();
   return { ...actual, toIntegrationMeta: vi.fn(actual.toIntegrationMeta) };
 });
+
+vi.mock("../../safe-mode", () => ({ isSafeModeActive: vi.fn(() => false) }));
 
 const app = Fastify({ logger: false });
 afterEach(() => app.close());
@@ -145,6 +148,7 @@ describe("public integration metadata route", () => {
     expect(body.integrations[0]?.frontend?.layerSelector?.preview).toBeNull();
     expect(body.integrations[0]?.dataSources).toEqual(row.manifest.dataSources);
     expect(body.disclosures).toHaveLength(2);
+    expect(body.safeMode).toBe(false);
     expect(response.body).not.toContain("private-");
     const { revision, ...metadata } = body;
     expect(revision).toBe(createHash("sha256").update(JSON.stringify(metadata)).digest("hex"));
@@ -163,6 +167,46 @@ describe("public integration metadata route", () => {
     // The host replaces strings (a reload builds new objects); it never edits them in place.
     row.strings = { ...row.strings, en: { name: "Changed" } };
     expect((await app.inject("/api/integrations")).headers.etag).not.toBe(response.headers.etag);
+  });
+
+  it("reports safe mode from the host", async () => {
+    const isolated = Fastify({ logger: false });
+    await isolated.register(integrationsRoute, {
+      getIntegrations: () => [],
+      getEmailDisclosure: vi.fn().mockRejectedValue(new Error("no mail provider")),
+    });
+    const off = await isolated.inject("/api/integrations");
+    expect(integrationsResponseSchema.parse(off.json()).safeMode).toBe(false);
+
+    vi.mocked(isSafeModeActive).mockReturnValue(true);
+    try {
+      const on = await isolated.inject("/api/integrations");
+      expect(integrationsResponseSchema.parse(on.json()).safeMode).toBe(true);
+      expect(on.headers.etag).not.toBe(off.headers.etag);
+    } finally {
+      vi.mocked(isSafeModeActive).mockReturnValue(false);
+      await isolated.close();
+    }
+  });
+
+  it("carries the files of an enabled integration and leaves a disabled one out", async () => {
+    const isolated = Fastify({ logger: false });
+    const files = {
+      digest: "c".repeat(64),
+      webEntry: "dist/web/index.mjs" as const,
+      messageLocales: ["de", "en"],
+    };
+    const row = { ...integration(), files };
+    const off = { ...integration(), id: "off", enabled: false, files };
+    await isolated.register(integrationsRoute, {
+      getIntegrations: () => [row, off],
+      getEmailDisclosure: vi.fn().mockRejectedValue(new Error("no mail provider")),
+    });
+    const response = await isolated.inject("/api/integrations");
+    const body = integrationsResponseSchema.parse(response.json());
+    expect(body.integrations.map((entry) => entry.id)).toEqual(["fixture"]);
+    expect(body.integrations[0]?.files).toEqual(files);
+    await isolated.close();
   });
 
   it("omits unavailable email disclosure without weakening required payload fields", async () => {
@@ -335,6 +379,18 @@ describe("integration metadata memo", () => {
     await isolated.close();
   });
 
+  it("changes the revision when the integration's files change", async () => {
+    const a = { ...integration(), files: { digest: "a".repeat(64), messageLocales: ["en"] } };
+    const { isolated, get } = await memoApp({ list: [a] });
+    const first = integrationsResponseSchema.parse((await get()).json());
+
+    a.files = { digest: "b".repeat(64), messageLocales: ["en"] };
+    const second = integrationsResponseSchema.parse((await get()).json());
+    expect(second.revision).not.toBe(first.revision);
+    expect(second.integrations[0]?.files?.digest).toBe("b".repeat(64));
+    await isolated.close();
+  });
+
   it("rebuilds for replaced and appended disclosures", async () => {
     const a = integration();
     const { isolated, get } = await memoApp({ list: [a] });
@@ -439,7 +495,15 @@ describe("integration metadata memo", () => {
     actual.toIntegrationMeta(wrapped);
 
     for (const prop of integrationReads) {
-      expect(["id", "enabled", "isBuiltIn", "strings", "manifest", "disclosures"]).toContain(prop);
+      expect([
+        "id",
+        "enabled",
+        "isBuiltIn",
+        "strings",
+        "files",
+        "manifest",
+        "disclosures",
+      ]).toContain(prop);
     }
     for (const prop of manifestReads) {
       expect([

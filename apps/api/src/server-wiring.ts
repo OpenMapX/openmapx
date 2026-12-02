@@ -431,6 +431,7 @@ export const TILE_ROUTE_PREFIXES = [
   "/api/tiles",
   "/api/traffic",
   "/api/offline/packages/glyphs",
+  "/api/integration-files",
 ] as const;
 
 export const EXPENSIVE_ROUTE_PREFIXES = [

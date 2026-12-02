@@ -69,6 +69,7 @@ import {
 import type { TransportMode } from "@openmapx/mobility-core/transit";
 import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef } from "react";
+import { INTEGRATION_PANEL_PREFIX } from "@/extension-runtime/integrationPanels";
 import { useMap } from "@/integration-api/map/MapContext";
 import {
   isStrictPrefix,
@@ -705,7 +706,11 @@ function encodePanelState(params: URLSearchParams, map: maplibregl.Map | null): 
   const saved = useSavedPlacesStore.getState();
   const fallbackBbox = mapBounds(map);
 
-  if (sidebar.activeSidebarId) params.set(P.panel, sidebar.activeSidebarId);
+  // An integration's panel shows what its code opened it with, which a link
+  // cannot carry, so a shared link leaves it out.
+  if (sidebar.activeSidebarId && !sidebar.activeSidebarId.startsWith(INTEGRATION_PANEL_PREFIX)) {
+    params.set(P.panel, sidebar.activeSidebarId);
+  }
   if (sidebar.activeDetailId === PANEL.PLACE_CARD) params.set(P.panel, PANEL.PLACE_CARD);
 
   encodeDirections(params);

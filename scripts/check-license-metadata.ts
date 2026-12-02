@@ -48,6 +48,7 @@ const APACHE_PACKAGES = new Set([
   "extension-contracts", // portable Apache-2.0 authoring contracts
   "extension-cli", // standalone Apache-2.0 authoring CLI (scaffold / package / validate)
   "integration-sdk", // public surface that installed extension backends import
+  "web-sdk", // public contract that installed extension browser bundles compile against
   "presets", // integration-poi-search depends on it
   "brands", // brand/chain catalog distilled from NSI, mirrors presets
   "mobility-formats",

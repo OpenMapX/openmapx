@@ -3,6 +3,7 @@
 import { IntegrationRegistry } from "@openmapx/integration-framework";
 import { IntegrationRegistryContext } from "@openmapx/integration-framework/react";
 import { render, renderHook } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
 
 import { describe, expect, it } from "vitest";
@@ -45,13 +46,18 @@ function getPreview(preview: string | null | undefined): ReactNode {
     },
   };
   const registry = new IntegrationRegistry([integration]);
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <IntegrationRegistryContext.Provider value={registry}>
-      {children}
-    </IntegrationRegistryContext.Provider>
+  return renderHook(() => useLayerSelectorConfig(), { wrapper: withRegistry(registry) }).result
+    .current.mapDetails[0]?.preview;
+}
+
+function withRegistry(registry: IntegrationRegistry, messages: Record<string, unknown> = {}) {
+  return ({ children }: { children: ReactNode }) => (
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <IntegrationRegistryContext.Provider value={registry}>
+        {children}
+      </IntegrationRegistryContext.Provider>
+    </NextIntlClientProvider>
   );
-  return renderHook(() => useLayerSelectorConfig(), { wrapper }).result.current.mapDetails[0]
-    ?.preview;
 }
 
 describe("useLayerSelectorConfig previews", () => {
@@ -98,13 +104,9 @@ describe("purpose-based layer groups", () => {
         frontend: { layerSelector: { group: "map-details" as const, labelKey: id } },
       })),
     );
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <IntegrationRegistryContext.Provider value={registry}>
-        {children}
-      </IntegrationRegistryContext.Provider>
-    );
-
-    const { result } = renderHook(() => useLayerSelectorConfig(), { wrapper });
+    const { result } = renderHook(() => useLayerSelectorConfig(), {
+      wrapper: withRegistry(registry),
+    });
     expect(
       result.current.detailGroups.map(({ id, entries }) => [
         id,
@@ -122,6 +124,36 @@ describe("purpose-based layer groups", () => {
       "weather",
       "street-level-imagery",
       "new-detail",
+    ]);
+  });
+});
+
+describe("layer labels", () => {
+  it("resolves each label from the integration, then the host, then the name", () => {
+    const detail = (id: string, name: string, labelKey: string) => ({
+      id,
+      name,
+      enabled: true,
+      domains: ["map-overlay"],
+      isBuiltIn: id !== "acme-quakes",
+      frontend: { layerSelector: { group: "map-details" as const, labelKey } },
+    });
+    const registry = new IntegrationRegistry([
+      detail("acme-quakes", "Acme quakes", "quakes"),
+      detail("overlay-hiking", "Hiking", "hiking"),
+      detail("overlay-new-detail", "New detail", "newDetail"),
+    ]);
+    const messages = {
+      layers: { quakes: "Host quakes", hiking: "Hiking trails" },
+      integrations: { "acme-quakes": { quakes: "Earthquakes" } },
+    };
+    const { result } = renderHook(() => useLayerSelectorConfig(), {
+      wrapper: withRegistry(registry, messages),
+    });
+    expect(result.current.mapDetails.map((entry) => entry.label)).toEqual([
+      "Earthquakes",
+      "Hiking trails",
+      "New detail",
     ]);
   });
 });

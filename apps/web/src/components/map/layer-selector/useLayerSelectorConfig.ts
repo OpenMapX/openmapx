@@ -3,11 +3,13 @@
 import Icon from "@mui/material/Icon";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { createElement, type ReactNode, useMemo } from "react";
+import { useIntegrationLabel } from "@/extension-runtime/integrationLabels";
 import { genericPreview, IntegrationLayerPreview } from "./IntegrationLayerPreview";
 
 export interface GeneratedLayerEntry {
   id: string;
-  labelKey: string;
+  /** The resolved `labelKey`: the integration's message, the host's, or its name. */
+  label: string;
   overlayId: string;
   preview: ReactNode;
   icon: ReactNode;
@@ -63,6 +65,7 @@ function integrationIdToOverlayId(integrationId: string): string {
 
 export function useLayerSelectorConfig() {
   const registry = useIntegrationRegistry();
+  const label = useIntegrationLabel();
 
   return useMemo(() => {
     const withLayerSelector = registry.getWithLayerSelector();
@@ -86,7 +89,7 @@ export function useLayerSelectorConfig() {
       const iconName = ls.icon;
       const entry: GeneratedLayerEntry = {
         id: overlayId,
-        labelKey: ls.labelKey,
+        label: label(integration, ls.labelKey, "layers"),
         overlayId,
         serviceId: integration.id,
         preview:
@@ -119,5 +122,5 @@ export function useLayerSelectorConfig() {
     })).filter((group) => group.entries.length > 0);
 
     return { mapDetails, mapTools, quickDetails, detailGroups };
-  }, [registry]);
+  }, [registry, label]);
 }

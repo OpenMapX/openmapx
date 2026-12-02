@@ -1,3 +1,6 @@
+export type { IntegrationMessages, IntegrationMessagesCheck } from "./messages";
+export { checkIntegrationMessages, MESSAGE_FILE_MAX_DEPTH } from "./messages";
+
 /** Archive path of the integration's backend module. */
 export const BACKEND_ENTRY_PATH = "dist/backend/index.mjs";
 /** Archive path of the integration's browser module. */
