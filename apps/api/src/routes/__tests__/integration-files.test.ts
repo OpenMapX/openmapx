@@ -143,6 +143,22 @@ describe("integration file delivery route", () => {
     }
   });
 
+  it("neither digests nor serves a file below dist/web other than the entry", async () => {
+    await app.close();
+    write(dir, "dist/web/chunk.mjs", "export const chunk = 1;");
+    write(dir, "dist/web/index.mjs.map", "{}");
+    app = await makeApp();
+    expect(describeIntegrationFiles(dir, {})?.digest).toBe(digest);
+    for (const path of ["dist/web/chunk.mjs", "dist/web/index.mjs.map"]) {
+      const res = await app.inject({ url: `/api/integration-files/demo/${digest}/${path}` });
+      expect.soft(res.statusCode, path).toBe(404);
+    }
+    const entry = await app.inject({
+      url: `/api/integration-files/demo/${digest}/dist/web/index.mjs`,
+    });
+    expect(entry.statusCode).toBe(200);
+  });
+
   it("never touches the file system for a request path outside the recorded set", async () => {
     await app.close();
     const readFile = vi.fn<typeof readIntegrationFile>(readIntegrationFile);

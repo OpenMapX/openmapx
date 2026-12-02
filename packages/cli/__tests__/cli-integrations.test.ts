@@ -77,6 +77,19 @@ function logoSources(logoAsset: string): Record<string, unknown> {
   };
 }
 
+/** Files below `dist/web/` other than the entry, and the path the refusal names. */
+const EXTRA_WEB_FILES = [
+  { label: "a code chunk", path: "dist/web/chunk.mjs", named: "dist/web/chunk.mjs" },
+  { label: "a source map", path: "dist/web/index.mjs.map", named: "dist/web/index.mjs.map" },
+  { label: "a second entry", path: "dist/web/other/index.mjs", named: "dist/web/other" },
+];
+
+function extraWebFileRefusal(named: string): RegExp {
+  return new RegExp(
+    `${named.replaceAll(".", "\\.")} is not part of the archive layout; an extension's browser code must be one bundled file, dist/web/index\\.mjs`,
+  );
+}
+
 function writeTarGz(sourceDir: string, artifactPath: string): void {
   const result = spawnSync("tar", ["-czf", artifactPath, "-C", sourceDir, "."], {
     stdio: "pipe",
@@ -411,6 +424,29 @@ describe("installIntegration (local source)", () => {
       /dist\/web\/index\.mjs is not a regular file/,
     );
     expect(existsSync(join(tmp, "custom_integrations", "linked-web"))).toBe(false);
+  });
+
+  it.each(EXTRA_WEB_FILES)("refuses $label beside the web entry", async ({ path, named }) => {
+    const src = join(tmp, "extra-web-int");
+    mkdirSync(join(src, "dist", "web"), { recursive: true });
+    writeFileSync(
+      join(src, "manifest.json"),
+      JSON.stringify({
+        ...baseManifest,
+        id: "extra-web",
+        webPlatform: "1.0",
+        frontend: { entry: "dist/web/index.mjs", mapLayer: true },
+      }),
+      "utf-8",
+    );
+    writeFileSync(join(src, "dist", "web", "index.mjs"), "export default {};", "utf-8");
+    mkdirSync(join(src, path, ".."), { recursive: true });
+    writeFileSync(join(src, path), "export {};", "utf-8");
+
+    await expect(installIntegration({ source: src, rootDir: tmp })).rejects.toThrow(
+      extraWebFileRefusal(named),
+    );
+    expect(existsSync(join(tmp, "custom_integrations", "extra-web"))).toBe(false);
   });
 
   it("refuses a source logo the local directory does not hold", async () => {
@@ -1165,6 +1201,33 @@ describe("installIntegration (artifact source)", () => {
     await expectArtifactRejection(artifact, id, /Unsupported artifact entry type '2'/);
   });
 
+  it.each(EXTRA_WEB_FILES)("rejects $label beside the web entry", async ({ path, named }) => {
+    const artifact = backendArtifact("extra-web-artifact", declaredWeb, {
+      "dist/web/index.mjs": "export default {};",
+      [path]: "export {};",
+    });
+    await expectArtifactRejection(artifact, "extra-web-artifact", extraWebFileRefusal(named));
+  });
+
+  it("rejects a code chunk below dist/web without a web entry", async () => {
+    const artifact = backendArtifact("chunk-only", {}, { "dist/web/chunk.mjs": "export {};" });
+    await expectArtifactRejection(
+      artifact,
+      "chunk-only",
+      extraWebFileRefusal("dist/web/chunk.mjs"),
+    );
+  });
+
+  it("installs an artifact whose messages directory holds a dot-file", async () => {
+    const artifact = backendArtifact("dotfile-messages", declaredWeb, {
+      "dist/web/index.mjs": "export default {};",
+      "messages/en.json": '{ "label": "Report" }',
+      "messages/.DS_Store": "\u0000\u0001",
+    });
+    await installIntegration({ source: artifact, sourceKind: "artifact", rootDir: tmp });
+    expect(existsSync(join(tmp, "custom_integrations", "dotfile-messages", "messages"))).toBe(true);
+  });
+
   it("rejects obsolete executable-bundle metadata", async () => {
     const src = join(tmp, "bad-checksum-artifact-src");
     mkdirSync(src, { recursive: true });
@@ -1337,6 +1400,44 @@ describe("packageIntegration", () => {
     });
     await expect(failure).rejects.toThrow(/messages\/de\.json/);
     await expect(failure).rejects.toThrow(reason);
+  });
+
+  it.each(EXTRA_WEB_FILES)(
+    "refuses to package $label beside the web entry",
+    async ({ path, named }) => {
+      const src = webSource("package-extra-web");
+      writeFileSync(join(src, "dist", "web", "index.mjs"), "export default {};", "utf-8");
+      mkdirSync(join(src, path, ".."), { recursive: true });
+      writeFileSync(join(src, path), "export {};", "utf-8");
+      await expect(
+        packageIntegration({ rootDir: tmp, source: src, outFile: join(tmp, "extra-web.tar.gz") }),
+      ).rejects.toThrow(extraWebFileRefusal(named));
+    },
+  );
+
+  it("leaves a dot-file in messages behind and packages the message files", async () => {
+    const src = webSource("package-dotfile");
+    writeFileSync(join(src, "dist", "web", "index.mjs"), "export default {};", "utf-8");
+    writeFileSync(join(src, "messages", "en.json"), '{ "legend": "Legend" }', "utf-8");
+    writeFileSync(join(src, "messages", ".DS_Store"), "\u0000\u0001");
+    const result = await packageIntegration({
+      rootDir: tmp,
+      source: src,
+      outFile: join(tmp, "package-dotfile.tar.gz"),
+    });
+    expect(result.files).toContain("messages/en.json");
+    expect(result.files).not.toContain("messages/.DS_Store");
+  });
+
+  it("still refuses to package any other stray file in messages", async () => {
+    const src = webSource("package-stray-message");
+    writeFileSync(join(src, "dist", "web", "index.mjs"), "export default {};", "utf-8");
+    writeFileSync(join(src, "messages", "README.md"), "# Messages", "utf-8");
+    await expect(
+      packageIntegration({ rootDir: tmp, source: src, outFile: join(tmp, "stray.tar.gz") }),
+    ).rejects.toThrow(
+      /messages\/README\.md is not named messages\/<locale>\.json with a lower-case locale/,
+    );
   });
 
   it("preserves a static preview without creating a frontend bundle", async () => {

@@ -50,6 +50,38 @@ describe("describeIntegrationFiles", () => {
     ).not.toBe(files?.digest);
   });
 
+  it("records nothing below dist/web but the entry, and no stray file below messages", () => {
+    write("dist/web/index.mjs", "export default {}");
+    write("messages/en.json", "{}");
+    const manifest = { frontend: { entry: "dist/web/index.mjs" } };
+    const plain = describeIntegrationFiles(dir, manifest);
+    if (!plain) throw new Error("expected a description");
+    write("dist/web/chunk.mjs", "export {}");
+    write("dist/web/index.mjs.map", "{}");
+    write("dist/web/other/index.mjs", "export {}");
+    write("messages/.DS_Store", "x");
+    write("messages/README.md", "x");
+    const files = describeIntegrationFiles(dir, manifest);
+    expect(files).toEqual(plain);
+    for (const path of [
+      "dist/web/chunk.mjs",
+      "dist/web/index.mjs.map",
+      "dist/web/other/index.mjs",
+      "messages/.DS_Store",
+      "messages/README.md",
+    ])
+      expect.soft(describedFile(dir, plain.digest, path), path).toBeUndefined();
+    const recorded = ["dist/web/index.mjs", "dist/web/chunk.mjs", "messages/.DS_Store"].map(
+      (path) => ({ path, sha256: sha256(path) }),
+    );
+    setVerifiedIntegrationFiles([dirname(dir)], new Map([[dir, recorded]]));
+    const verified = describeIntegrationFiles(dir, manifest);
+    if (!verified) throw new Error("expected a description");
+    expect(describedFile(dir, verified.digest, "dist/web/index.mjs")).toBeDefined();
+    expect(describedFile(dir, verified.digest, "dist/web/chunk.mjs")).toBeUndefined();
+    expect(describedFile(dir, verified.digest, "messages/.DS_Store")).toBeUndefined();
+  });
+
   it("describes messages without an entry for an integration that ships no web code", () => {
     write("messages/de.json", "{}");
     expect(describeIntegrationFiles(dir, {})).toEqual({
@@ -214,9 +246,16 @@ describe("isServablePath", () => {
       "assets//a.svg",
       "assets\\a.svg",
       "strings/en.json",
+      "dist/web/chunk.mjs",
+      "dist/web/index.mjs.map",
+      "dist/web/other/index.mjs",
+      "messages/.DS_Store",
+      "messages/en/extra.json",
     ])
       expect(isServablePath(p), p).toBe(false);
     expect(isServablePath("assets/img/a.png")).toBe(true);
+    expect(isServablePath("dist/web/index.mjs")).toBe(true);
+    expect(isServablePath("messages/pt-br.json")).toBe(true);
   });
 
   it("refuses dot segments, a bare prefix and paths longer than 512 characters", () => {

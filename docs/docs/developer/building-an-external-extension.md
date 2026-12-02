@@ -286,6 +286,14 @@ Everything else is excluded: source and tests, source maps, `package.json`,
 lockfiles, dotfiles and `.env*`, VCS data, `node_modules/`, caches, unreferenced
 `assets/`, symlinks, hard links, sockets, and devices.
 
+Two directories are refused rather than filtered, so a bundle that needs a file
+packaging would leave behind fails when you package it, not in visitors'
+browsers. Any file or directory below `dist/web/` other than `index.mjs` (a code
+chunk, a source map, a second entry) stops packaging and installation: the
+browser code must be one bundled file. Below `messages/`, hidden files such as
+`.DS_Store` are left out, and any other file not named `<locale>.json` stops
+packaging.
+
 Packaging never writes into your source tree, and two builds from the same
 source and resolved dependency-notice inputs produce byte-identical archives.
 

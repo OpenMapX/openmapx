@@ -1937,9 +1937,10 @@ receipts and visible projection.
 A community integration artifact can ship a prebuilt `dist/web/index.mjs`, which
 its manifest declares as `frontend.entry`, and `messages/<locale>.json`. The
 installer refuses a bundle the manifest does not declare (or the reverse), a
-code slot without the bundle and the retired `dist/frontend/index.js`; it never
+code slot without the bundle, any other file below `dist/web/` (the browser code
+is one bundled file) and the retired `dist/frontend/index.js`; it never
 collects or serves `map-layer.tsx`, `legend.tsx` or `panel.tsx` source. The API serves an enabled integration's
-`dist/web/`, `assets/` and `messages/` files under
+`dist/web/index.mjs`, `assets/` files and message files under
 `GET /api/integration-files/<id>/<digest>/<path>`, only files recorded when the
 integration was loaded, whose bytes match the digest, and never through a
 symbolic link. The web app can load an installed integration's bundle from that

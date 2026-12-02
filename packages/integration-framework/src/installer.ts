@@ -2670,6 +2670,9 @@ function manifestDeclaresCodeSlot(manifest: Record<string, unknown>): boolean {
   );
 }
 
+/** The directory of the web entry, which holds nothing else. */
+const WEB_DIRECTORY = "dist/web";
+
 /** Where builds before the web bundle placed their browser code. */
 const RETIRED_FRONTEND_BUNDLE_PATH = "dist/frontend/index.js";
 
@@ -2683,7 +2686,11 @@ function assertInstallableMessages(directory: string): void {
   const messages = join(directory, "messages");
   if (lstatOrNull(messages) === null) return;
   if (!regularDirectory(messages)) throw new Error("messages/ is not a directory");
-  const names = readdirSync(messages).sort();
+  // Hidden files such as `.DS_Store` are left alone, as below `assets/` and
+  // `strings/`: packaging never collects them and the file route never serves them.
+  const names = readdirSync(messages)
+    .filter((name) => !name.startsWith("."))
+    .sort();
   if (names.length > INTEGRATION_ARCHIVE_LIMITS.messageFiles) {
     throw new Error(
       `messages/ holds more than ${INTEGRATION_ARCHIVE_LIMITS.messageFiles} message files`,
@@ -2715,6 +2722,24 @@ function assertInstallableMessages(directory: string): void {
     }
     const checked = checkIntegrationMessages(parsed);
     if (!checked.ok) throw new Error(`${path}: ${checked.reason}`);
+  }
+}
+
+/**
+ * Nothing below `dist/web/` but the entry. An installed tree is published as
+ * it is, so a chunk or source map there would reach every visitor outside the
+ * entry's size limit; a source tree is refused too, because packaging would
+ * leave the file behind and the bundle would then fail in visitors' browsers.
+ */
+function assertOnlyWebEntry(directory: string): void {
+  const web = join(directory, WEB_DIRECTORY);
+  if (!regularDirectory(web)) return;
+  for (const name of readdirSync(web).sort()) {
+    const path = `${WEB_DIRECTORY}/${name}`;
+    if (integrationArchiveEntryKind(path) === "web-entry") continue;
+    throw new Error(
+      `${path} is not part of the archive layout; an extension's browser code must be one bundled file, ${WEB_ENTRY_PATH}`,
+    );
   }
 }
 
@@ -2781,6 +2806,7 @@ export function assertInstallableFrontend(
   if (bundle && bundle.size > INTEGRATION_ARCHIVE_LIMITS.webEntryBytes) {
     throw new Error(`${WEB_ENTRY_PATH} exceeds ${INTEGRATION_ARCHIVE_LIMITS.webEntryBytes} bytes`);
   }
+  assertOnlyWebEntry(directory);
   if (lstatOrNull(join(directory, RETIRED_FRONTEND_BUNDLE_PATH)) !== null) {
     throw new Error(`${RETIRED_FRONTEND_BUNDLE_PATH} is not supported; build ${WEB_ENTRY_PATH}`);
   }

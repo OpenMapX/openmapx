@@ -30,8 +30,11 @@ Every install path (the admin install, the extension store, the
 `openmapx-ext package` now check the browser files the same way. They refuse a
 bundle the manifest does not declare, a declared bundle that is missing or is
 not a regular file, a manifest declaring a map layer, legend, panel or map
-control without `frontend.entry`, the retired `dist/frontend/index.js`, a file
-below `messages/` that is not named `<locale>.json` in lower case, more message
+control without `frontend.entry`, any other file or directory below `dist/web/`
+(a code chunk, a source map or a second entry: the browser code must be one
+bundled file), the retired `dist/frontend/index.js`, a file below `messages/`
+that is not named `<locale>.json` in lower case (hidden files such as
+`.DS_Store` are ignored), more message
 files or larger ones than the limits allow, and a message file the web app
 could not read (not UTF-8, not JSON, not an object of strings, nested too deep,
 or with a dotted or reserved key). Unbundled `map-layer.tsx`, `legend.tsx` and

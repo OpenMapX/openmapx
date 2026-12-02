@@ -12,6 +12,9 @@ describe("integration archive layout", () => {
     expect(integrationArchiveEntryKind(`assets/${"d/".repeat(7)}pin.svg`)).toBe("asset");
     for (const path of [
       "dist/backend/chunk.mjs",
+      "dist/web/chunk.mjs",
+      "dist/web/index.mjs.map",
+      "dist/web/other/index.mjs",
       "migrations/1_x.sql",
       "migrations/0001_X.sql",
       "migrations/0001_a__b.sql",

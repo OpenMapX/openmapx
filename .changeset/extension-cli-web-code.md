@@ -14,8 +14,10 @@ whose bundle was not built ("Manifest declares frontend.entry but
 dist/web/index.mjs is missing") or is a symbolic link, a bundle the manifest
 does not declare, a map layer, legend, panel or map control declared without
 `frontend.entry` ("manifest.frontend.entry: required when the manifest declares
-mapLayer, legend, panel or mapControl"), the retired `dist/frontend/index.js`,
-a file below `messages/` not named `<locale>.json` in lower case, and a message
+mapLayer, legend, panel or mapControl"), any other file below `dist/web/` such
+as a code chunk or a source map (the browser code must be one bundled file),
+the retired `dist/frontend/index.js`, a file below `messages/` not named
+`<locale>.json` in lower case (hidden files are left out), and a message
 file that is not UTF-8, not JSON or not accepted by `checkIntegrationMessages`,
 naming the file and the reason. The message "Executable community integration
 code cannot be installed without an isolation boundary" is gone; update scripts
