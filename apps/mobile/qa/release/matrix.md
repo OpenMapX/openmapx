@@ -82,7 +82,7 @@ consent screen, verified App Links.
 - [ ] Iframes and popups cannot address the bridge.
 - [ ] A wrong nonce, version or revision is rejected with the right code.
 - [ ] Oversized and prototype-polluting payloads are refused before parsing.
-- [ ] Installed extension UI renders in the shell as in a browser and reaches device functions only through the bridge.
+- [ ] Installed extension UI renders in the shell as in a browser and has the page's full access: the WebView's own denials (camera and microphone capture on both platforms, geolocation on Android only) and the origin allowlist apply to it, and it reaches native functions only through the bridge's fixed vocabulary.
 - [ ] CSP fixtures: inline script, inline handler, `javascript:`, foreign frame.
 - [ ] IPv6-only, proxied and captive-portal networks degrade honestly.
 - [ ] Server downtime and an incompatible deploy show the right message.

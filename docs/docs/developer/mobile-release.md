@@ -34,15 +34,21 @@ there is no runtime server selector.
 
 ## The distribution boundary
 
-The installed WebView is restricted to the compiled origin. WebView camera,
-microphone and geolocation access are disabled. Native on-device voice search
+The installed WebView navigates only within the compiled origin. WebView camera
+and microphone capture is denied on both platforms; WebView geolocation is
+disabled on Android only, so on iOS page code can ask for location through
+WebKit's own prompt. Native on-device voice search
 is designed for iOS and Android 13+ with available on-device language support; it does not
 grant microphone access to the page. iOS uses our fail-closed recognizer patch; candidate device qualification is still required.
 See [On-device voice input](./voice-input.md) for the recognition boundary and
 open device checks. Extension UI an administrator installs is served by the
-instance and runs in the WebView like the rest of the page. The shell's
-restrictions are the compiled origin and the device capabilities: they apply to
-that UI as to the rest of the page.
+instance and runs in the WebView as part of the page, with the page's full
+access. The WebView's own denials apply to it; the shell's feature flags only
+tell the host's code and the SDK's device functions which page APIs not to use,
+and do not restrict it. It can use the bridge's fixed message vocabulary like
+any page code but cannot extend it. The
+[authority matrix](./mobile-architecture.md#the-authority-matrix) lists what
+the WebView denies on each platform.
 
 Run these focused checks after a boundary change:
 

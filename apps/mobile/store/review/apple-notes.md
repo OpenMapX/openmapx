@@ -45,13 +45,15 @@ that iOS relaunches it automatically.
 
 ## Security and offline wording
 
-The source restricts WebView navigation to the compiled origin, disables camera,
-microphone and WebView geolocation, and exposes a bounded bridge vocabulary.
+The source restricts WebView navigation to the compiled origin, denies WebView
+camera and microphone capture, and exposes a bounded bridge vocabulary.
 The web UI is served by the server the app is bound to. Extensions that the
-server's administrator installs can add JavaScript to that web UI. It runs only
-inside the WebView, under the same origin restriction and the same bounded bridge
-vocabulary as the rest of the page, and has no access to native APIs beyond that
-vocabulary. There is no native OTA update channel in the release design. The remotely
+server's administrator installs can add JavaScript to that web UI. This code
+runs inside the WebView as part of the web UI. It can use the web APIs the
+WebView permits, including network requests, and the app's bridge functions. It
+cannot call native APIs outside the bridge's fixed vocabulary or navigate the
+WebView away from the server the app is bound to. There is no native OTA update
+channel in the release design. The remotely
 served web UI still changes when that web build is deployed, so freeze it during
 review.
 
