@@ -744,7 +744,8 @@ deliberately on both sides when your source terms permit operator-scope access.
 
 Data Manager treats the feed as input from a community container: it stops
 reading a document that grows past its size limit, stalls or takes too long,
-does not follow redirects, and refuses a document of unexpected shape. Its log
+does not follow redirects, and refuses a document of unexpected shape or a
+conditions document of more than 10,000 rows. Its log
 then names the capability and the providing service, and the live writer keeps
 the last good conditions for a few minutes. A malformed
 `OPENMAPX_CAPABILITY_ENDPOINTS` stops Data Manager at start; applying the

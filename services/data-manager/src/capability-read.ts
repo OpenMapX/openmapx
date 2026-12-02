@@ -39,6 +39,11 @@ export interface CapabilityDocumentRequest<T> {
   timeoutMs: number;
   idleTimeoutMs?: number;
   format: "json" | "text";
+  /**
+   * Runs on the text before it is parsed and returns why it is refused, or
+   * null; for a bound that parsing the document would already exceed.
+   */
+  precheck?: (text: string) => string | null;
   /** Checked against the parsed JSON, or against the text itself. */
   schema: z.ZodType<T>;
 }
@@ -184,6 +189,8 @@ export async function readCapabilityDocument<T>(
     }
   }
 
+  const refused = read.precheck?.(text);
+  if (refused) throw fail(refused);
   let parsed: unknown = text;
   if (read.format === "json") {
     try {

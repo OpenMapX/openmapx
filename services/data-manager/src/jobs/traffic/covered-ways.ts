@@ -1,4 +1,4 @@
-import { readConditionsJson, readProfiles, readSpeedCsv } from "./road-conditions-documents.js";
+import { readConditionsDocument, readProfiles, readSpeedCsv } from "./road-conditions-documents.js";
 
 const COVERED_WAYS_FETCH_TIMEOUT_MS = 30_000;
 
@@ -56,24 +56,19 @@ export function parseProfileWayIds(json: string): Set<number> {
 }
 
 /**
- * Parses the set of OSM way ids an OpenConditions `/segments/conditions.json`
- * body binds its road conditions to. Every span of every condition counts —
- * the map has to contain a way before a closure on it can reach an edge.
+ * The set of OSM way ids an OpenConditions `/segments/conditions.json`
+ * document, as `readConditionsDocument` parsed it, binds its road conditions
+ * to. Every span of every condition counts — the map has to contain a way
+ * before a closure on it can reach an edge.
  *
  * Never throws, for the same reason {@link parseProfileWayIds} doesn't: this
  * feed is one of three inputs to the way→edge key set and the live-speed
- * writer that shares it must survive a malformed response.
+ * writer that shares it must survive a malformed row.
  */
-export function parseConditionsWayIds(json: string): Set<number> {
+export function parseConditionsWayIds(document: { conditions?: unknown } | null): Set<number> {
   const ids = new Set<number>();
-  let parsed: { conditions?: unknown };
-  try {
-    parsed = JSON.parse(json) as { conditions?: unknown };
-  } catch {
-    return ids;
-  }
-  if (!Array.isArray(parsed?.conditions)) return ids;
-  for (const condition of parsed.conditions as unknown[]) {
+  if (!Array.isArray(document?.conditions)) return ids;
+  for (const condition of document.conditions as unknown[]) {
     const segments = (condition as { segments?: unknown } | null)?.segments;
     if (!Array.isArray(segments)) continue;
     for (const segment of segments as unknown[]) {
@@ -130,7 +125,7 @@ export async function fetchCoveredWayIds(
   }
 
   try {
-    for (const id of parseConditionsWayIds(await readConditionsJson(read))) ids.add(id);
+    for (const id of parseConditionsWayIds(await readConditionsDocument(read))) ids.add(id);
   } catch (error) {
     // Best-effort: the live-speed half above is what the frequent writer needs.
     warn(`covered-ways: leaving out condition ways; ${(error as Error).message}`);

@@ -69,7 +69,7 @@ describe("parseProfileWayIds", () => {
 
 describe("parseConditionsWayIds", () => {
   it("collects way ids from every segment span", () => {
-    const json = JSON.stringify({
+    const document = {
       conditions: [
         {
           id: "a",
@@ -80,19 +80,20 @@ describe("parseConditionsWayIds", () => {
         },
         { id: "b", segments: [{ way_id: 10, dir: "b" }] },
       ],
-    });
-    expect(parseConditionsWayIds(json)).toEqual(new Set([10, 11]));
+    };
+    expect(parseConditionsWayIds(document)).toEqual(new Set([10, 11]));
   });
 
-  it("tolerates a malformed body", () => {
-    expect(parseConditionsWayIds("{")).toEqual(new Set());
+  it("tolerates a document without a conditions array", () => {
+    expect(parseConditionsWayIds(null)).toEqual(new Set());
+    expect(parseConditionsWayIds({ conditions: "no" })).toEqual(new Set());
   });
 
   it("tolerates a condition without segments and a non-integer way id", () => {
-    const json = JSON.stringify({
+    const document = {
       conditions: [{ id: "a" }, { id: "b", segments: [{ way_id: "nope" }, { way_id: "42" }] }],
-    });
-    expect(parseConditionsWayIds(json)).toEqual(new Set([42]));
+    };
+    expect(parseConditionsWayIds(document)).toEqual(new Set([42]));
   });
 });
 

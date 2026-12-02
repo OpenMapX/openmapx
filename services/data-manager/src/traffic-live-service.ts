@@ -9,7 +9,7 @@ import {
   conditionRoutingDecision,
   conditionsToEdges,
   emptyConditionsToEdges,
-  parseConditionsJson,
+  parseConditionsDocument,
   spanKey,
 } from "./jobs/traffic/conditions-to-edges.js";
 import {
@@ -26,7 +26,7 @@ import { createLiveTrafficWriter } from "./jobs/traffic/live-writer-client.js";
 import { plannedClosures } from "./jobs/traffic/planned-closures.js";
 import { fetchTrafficPolicy, type TrafficPolicy } from "./jobs/traffic/policy.js";
 import { buildTrafficReceipts, type TrafficApplicationSnapshot } from "./jobs/traffic/receipts.js";
-import { readConditionsJson, readSpeedCsv } from "./jobs/traffic/road-conditions-documents.js";
+import { readConditionsDocument, readSpeedCsv } from "./jobs/traffic/road-conditions-documents.js";
 import {
   loadSpanEdgeCache,
   type ResolveSpanEdgesResult,
@@ -83,7 +83,7 @@ export interface TrafficLiveOptions {
   trafficEvidencePath?: string;
   /** Test seam: invoked instead of the bounded read of `${openConditionsUrl}/segments/speed.csv`. */
   fetchLiveTrafficCsv?: () => Promise<string>;
-  /** Test seam: invoked instead of the bounded read of `${openConditionsUrl}/segments/conditions.json`. */
+  /** Test seam: the document's text, invoked instead of the bounded read of `${openConditionsUrl}/segments/conditions.json`. */
   fetchConditionsJson?: () => Promise<string>;
   fetchTrafficPolicy?: () => Promise<TrafficPolicy>;
   /**
@@ -179,7 +179,10 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
 
   const conditionsStaleMs =
     options.trafficConditionsStaleMs ?? envInt("TRAFFIC_CONDITIONS_STALE_MS", 600_000);
-  const fetchConditionsJson = options.fetchConditionsJson ?? (() => readConditionsJson(feedRead));
+  const fetchConditionsJson = options.fetchConditionsJson;
+  const fetchConditions = fetchConditionsJson
+    ? async (): Promise<unknown> => JSON.parse(await fetchConditionsJson())
+    : () => readConditionsDocument(feedRead);
 
   // Last good conditions set, reused across a failing fetch for at most
   // `conditionsStaleMs` so one OpenConditions hiccup does not reopen every
@@ -221,7 +224,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
   // live-speed write that shares this cycle.
   const currentConditions = async (): Promise<BoundCondition[]> => {
     try {
-      const parsed = parseConditionsJson(await fetchConditionsJson());
+      const parsed = parseConditionsDocument(await fetchConditions());
       lastConditions = { ...parsed, fetchedAt: Date.now() };
       try {
         await recordTrafficConditionsSuccess(trafficEvidenceFile);
