@@ -6,6 +6,13 @@ const fake = vi.hoisted(() => ({
   results: new Map<string, unknown>(),
   operations: [] as Array<{ operation: OpsOperation; keyNamespace: string; operationKey?: string }>,
   ps: [] as Array<{ service: string; state: string }>,
+  order: [] as string[],
+  installed: [] as Array<{ id: string }>,
+  claims: new Map<string, Array<{ kind: string; name: string; source: string }>>(),
+  repositories: [] as Array<{ repository: string; extensionId?: string }>,
+  deletedTables: [] as string[],
+  failTransaction: false,
+  afterCommit: vi.fn(async () => {}),
 }));
 
 vi.mock("../admin-job-ops", () => ({
@@ -17,6 +24,7 @@ vi.mock("../admin-job-ops", () => ({
       options: { operationKey?: string } = {},
     ) => {
       fake.operations.push({ operation, keyNamespace, operationKey: options.operationKey });
+      fake.order.push(operation.kind);
       if (!fake.results.has(operation.kind)) throw new Error(`No result for ${operation.kind}`);
       return fake.results.get(operation.kind);
     },
@@ -25,14 +33,63 @@ vi.mock("../admin-job-ops", () => ({
 vi.mock("../../utils/docker-compose", () => ({
   dockerComposePs: vi.fn(async () => fake.ps),
 }));
+vi.mock("../../db", () => ({
+  db: {
+    select: () => ({ from: () => ({ where: () => ({ limit: async () => fake.installed }) }) }),
+  },
+  sql: {
+    begin: async (run: (client: unknown) => Promise<unknown>) => {
+      fake.order.push("transaction");
+      const result = await run({ client: true });
+      if (fake.failTransaction) throw new Error("connection lost before COMMIT");
+      fake.order.push("commit");
+      return result;
+    },
+  },
+}));
+vi.mock("drizzle-orm/postgres-js", () => ({
+  drizzle: () => ({
+    delete: (table: Record<symbol, string>) => ({
+      where: async () => {
+        fake.deletedTables.push(String(table[Symbol.for("drizzle:Name")] ?? "unknown"));
+      },
+    }),
+  }),
+}));
+vi.mock("../../extension-migrations", () => ({
+  removeIntegrationData: vi.fn(async (_client: unknown, integrationId: string) => {
+    fake.order.push(`integration data ${integrationId}`);
+    return { schema: `ext_${integrationId}`, droppedErasures: 0, afterCommit: fake.afterCommit };
+  }),
+}));
+vi.mock("../extension-name-claims", () => ({
+  claimsOf: vi.fn(async (extensionId: string) => fake.claims.get(extensionId) ?? []),
+  releaseNameClaims: vi.fn(async () => {
+    fake.order.push("release claims");
+  }),
+}));
+vi.mock("../extension-settings", () => ({
+  deleteExtensionSettings: vi.fn(async () => {
+    fake.order.push("delete settings");
+  }),
+}));
+vi.mock("../community-service-inventory", () => ({
+  readCommunityServices: vi.fn(async () => ({
+    services: fake.repositories.map((entry) => ({ ...entry, manifest: {}, directory: "" })),
+    problems: [],
+  })),
+}));
 
 const {
   ExtensionDatabaseRefusedError,
   provisionExtensionDatabase,
+  removeExtensionData,
   removeExtensionDatabase,
   removeExtensionNetworks,
   removeExtensionVolumes,
 } = await import("../extension-data-removal");
+const { removeIntegrationData } = await import("../../extension-migrations");
+const { createDurableOpsKey } = await import("../ops-client");
 const { ExtensionPreflightError } = await import("../extension-errors");
 const installer = await import("../extension-installer");
 
@@ -57,7 +114,192 @@ function stackStatus(services: Array<{ serviceId: string; state: string }>): voi
 beforeEach(() => {
   fake.results.clear();
   fake.operations.length = 0;
+  fake.order.length = 0;
+  fake.installed = [];
+  fake.claims.clear();
+  fake.repositories = [];
+  fake.deletedTables.length = 0;
+  fake.failTransaction = false;
+  fake.afterCommit.mockReset();
+  fake.afterCommit.mockImplementation(async () => {
+    fake.order.push("after commit");
+  });
+  vi.mocked(removeIntegrationData).mockClear();
   stackStatus([{ serviceId: "postgis", state: "running" }]);
+});
+
+function claims(extensionId: string, list: Array<{ kind: string; name: string; source: string }>) {
+  fake.claims.set(extensionId, list);
+}
+function order() {
+  return fake.order.filter((step) =>
+    [
+      "extensionVolumes.remove",
+      "extensionDatabase.remove",
+      "extensionNetworks.remove",
+      "transaction",
+    ].includes(step),
+  );
+}
+const lastCall = (kind: string) => agent.calls(kind).at(-1)?.operation;
+async function installedExtensionRow(id: string) {
+  fake.installed = [{ id }];
+}
+function removalResults() {
+  agent.result("extensionVolumes.remove", {
+    removed: ["openmapx_openmapx-demo-data"],
+    inUse: [],
+    platformOwned: [],
+  });
+  agent.result("extensionDatabase.remove", {
+    removedRoles: ["demo_writer"],
+    removedSchemas: ["demo"],
+    refused: [],
+  });
+  agent.result("extensionNetworks.remove", { removed: ["openmapx-peers-demo-ext"], inUse: [] });
+}
+
+describe("removing an extension's data", () => {
+  it("removes in order: volumes, roles, networks, then rows", async () => {
+    removalResults();
+    claims("demo-ext", [
+      { kind: "database-role", name: "demo_writer", source: "verified" },
+      { kind: "integration", name: "demo-int", source: "verified" },
+      { kind: "service", name: "demo", source: "verified" },
+    ]);
+    const result = await removeExtensionData(options.ctx, "demo-ext");
+    expect(order()).toEqual([
+      "extensionVolumes.remove",
+      "extensionDatabase.remove",
+      "extensionNetworks.remove",
+      "transaction",
+    ]);
+    expect(lastCall("extensionDatabase.remove")).toMatchObject({
+      extensionId: "demo-ext",
+      roles: ["demo_writer"],
+    });
+    expect(removeIntegrationData).toHaveBeenCalledWith(expect.anything(), "demo-int");
+    expect(result.removed).toEqual(
+      expect.arrayContaining([
+        "volume openmapx_openmapx-demo-data",
+        "database role demo_writer",
+        "database schema demo",
+        "network openmapx-peers-demo-ext",
+        "integration data demo-int",
+        "settings and stored configuration",
+      ]),
+    );
+    expect(fake.deletedTables.sort()).toEqual([
+      "capability_binding",
+      "integration_config",
+      "integration_secret",
+      "service_config",
+      "service_secret",
+    ]);
+    // Claims go last, inside the transaction, after the rows and settings.
+    expect(fake.order.slice(fake.order.indexOf("transaction"))).toEqual([
+      "transaction",
+      "integration data demo-int",
+      "delete settings",
+      "release claims",
+      "commit",
+      "after commit",
+    ]);
+  });
+
+  it("runs each agent operation under a key the job and extension determine", async () => {
+    removalResults();
+    claims("demo-ext", [{ kind: "database-role", name: "demo_writer", source: "verified" }]);
+    await removeExtensionData(options.ctx, "demo-ext");
+    expect(
+      fake.operations.map(({ operation, operationKey }) => [operation.kind, operationKey]),
+    ).toEqual([
+      ["extensionVolumes.remove", createDurableOpsKey("extension.data.volumes", "job-1:demo-ext")],
+      [
+        "extensionDatabase.remove",
+        createDurableOpsKey("extension.data.database", "job-1:demo-ext"),
+      ],
+      [
+        "extensionNetworks.remove",
+        createDurableOpsKey("extension.data.networks", "job-1:demo-ext"),
+      ],
+    ]);
+  });
+
+  it("calls no database operation for an extension without role claims", async () => {
+    removalResults();
+    claims("plain-ext", [{ kind: "service", name: "plain", source: "verified" }]);
+    await removeExtensionData(options.ctx, "plain-ext");
+    expect(agent.calls("extensionDatabase.remove")).toHaveLength(0);
+  });
+
+  it("stops before the rows when a volume is still in use", async () => {
+    removalResults();
+    agent.result("extensionVolumes.remove", { removed: [], inUse: ["v1"], platformOwned: [] });
+    await expect(removeExtensionData(options.ctx, "demo-ext")).rejects.toThrow(
+      "Volume v1 is still in use",
+    );
+    expect(order()).not.toContain("transaction");
+  });
+
+  it("stops before the rows when a role is busy, so a later run can finish", async () => {
+    removalResults();
+    claims("demo-ext", [{ kind: "database-role", name: "demo_writer", source: "verified" }]);
+    agent.result("extensionDatabase.remove", {
+      removedRoles: [],
+      removedSchemas: [],
+      refused: [{ role: "demo_writer", reason: "busy" }],
+    });
+    await expect(removeExtensionData(options.ctx, "demo-ext")).rejects.toThrow(
+      'Database role "demo_writer" is in use',
+    );
+    expect(order()).not.toContain("extensionNetworks.remove");
+    expect(order()).not.toContain("transaction");
+  });
+
+  it("stops before the rows when a network is still in use", async () => {
+    removalResults();
+    agent.result("extensionNetworks.remove", { removed: [], inUse: ["openmapx-peers-demo-ext"] });
+    await expect(removeExtensionData(options.ctx, "demo-ext")).rejects.toThrow(
+      "Network openmapx-peers-demo-ext is still in use",
+    );
+    expect(order()).not.toContain("transaction");
+  });
+
+  it("refuses an installed extension", async () => {
+    removalResults();
+    await installedExtensionRow("demo-ext");
+    await expect(removeExtensionData(options.ctx, "demo-ext")).rejects.toThrow(
+      'Extension "demo-ext" is installed; its data is removed by uninstalling it',
+    );
+    expect(fake.operations).toHaveLength(0);
+  });
+
+  it("refuses while a service repository of the extension is still published", async () => {
+    removalResults();
+    fake.repositories = [{ repository: "demo-repo", extensionId: "demo-ext" }];
+    await expect(removeExtensionData(options.ctx, "demo-ext")).rejects.toThrow(
+      'Extension "demo-ext" still has a published service repository (demo-repo); remove the extension first',
+    );
+    expect(fake.operations).toHaveLength(0);
+  });
+
+  it("finishes integration data only after the commit, and not when the transaction fails", async () => {
+    removalResults();
+    claims("demo-ext", [{ kind: "integration", name: "demo-int", source: "verified" }]);
+    fake.failTransaction = true;
+    await expect(removeExtensionData(options.ctx, "demo-ext")).rejects.toThrow(
+      "connection lost before COMMIT",
+    );
+    expect(removeIntegrationData).toHaveBeenCalledOnce();
+    expect(fake.afterCommit).not.toHaveBeenCalled();
+    // The rerun finds the same claims and completes.
+    fake.failTransaction = false;
+    await removeExtensionData(options.ctx, "demo-ext");
+    expect(fake.afterCommit).toHaveBeenCalledOnce();
+    expect(fake.order.at(-2)).toBe("commit");
+    expect(fake.order.at(-1)).toBe("after commit");
+  });
 });
 
 describe("extension data removal", () => {

@@ -309,6 +309,7 @@
         "apps/api/src/services/extension-data-removal.ts#removeExtensionDatabase",
         "apps/api/src/services/extension-data-removal.ts#removeExtensionVolumes",
         "apps/api/src/services/extension-data-removal.ts#removeExtensionNetworks",
+        "apps/api/src/services/extension-data-removal.ts#removeExtensionData",
         "apps/api/src/services/extension-installer.ts#installExtension",
         "apps/api/src/services/extension-installer.ts#removeExtension"
       ],

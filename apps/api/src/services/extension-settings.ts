@@ -316,7 +316,7 @@ export async function stageExtensionSettings(
 }
 
 export async function deleteExtensionSettings(
-  tx: Transaction,
+  tx: Pick<Transaction, "delete">,
   extensionId: string,
   keys?: readonly string[],
 ): Promise<void> {

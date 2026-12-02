@@ -1,8 +1,26 @@
 import type { OpsResultFor } from "@openmapx/core/ops";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
+import type { Sql } from "postgres";
+import { db, sql } from "../db";
+import * as schema from "../db/schema";
+import {
+  capabilityBinding,
+  installedExtension,
+  integrationConfig,
+  integrationSecret,
+  serviceConfig,
+  serviceSecret,
+} from "../db/schema";
+import { removeIntegrationData } from "../extension-migrations";
 import { dockerComposePs } from "../utils/docker-compose";
 import { executeAdminJobOperation } from "./admin-job-ops";
+import { readCommunityServices } from "./community-service-inventory";
 import { ExtensionPreflightError } from "./extension-errors";
+import { claimsOf, releaseNameClaims } from "./extension-name-claims";
+import { deleteExtensionSettings } from "./extension-settings";
 import type { JobContext } from "./job-runner";
+import { createDurableOpsKey } from "./ops-client";
 
 /**
  * The typed operations that provision and remove what an extension's services
@@ -109,6 +127,104 @@ export async function removeExtensionVolumes(
   if (platformOwned)
     throw new ExtensionPreflightError(`Volume ${platformOwned} belongs to the platform`);
   return { removed: result.removed };
+}
+
+/**
+ * Removes everything an extension keeps outside its containers: its volumes,
+ * database roles with their schemas, networks, integration schemas and
+ * bookkeeping, the configuration rows it owns, its settings and, last, its
+ * name claims. Irreversible, so it refuses while the extension is installed
+ * or still has a published service repository: the caller uninstalls first.
+ *
+ * Each agent operation runs under a key of the job and the extension, so a
+ * resumed job reuses what the first attempt did; every step is idempotent.
+ * The claims are read before the first step and released in the final
+ * transaction, so a run that stops part-way finds the same names again. A
+ * refusal (a volume or network in use, a busy role) stops the run before the
+ * rows, which stay until a later run completes.
+ */
+export async function removeExtensionData(
+  ctx: JobContext,
+  extensionId: string,
+): Promise<{ removed: string[] }> {
+  const [installed] = await db
+    .select({ id: installedExtension.id })
+    .from(installedExtension)
+    .where(eq(installedExtension.id, extensionId))
+    .limit(1);
+  if (installed)
+    throw new ExtensionPreflightError(
+      `Extension "${extensionId}" is installed; its data is removed by uninstalling it`,
+    );
+  const published = (await readCommunityServices({ signal: ctx.signal })).services
+    .filter((service) => service.extensionId === extensionId)
+    .map((service) => service.repository);
+  if (published.length > 0)
+    throw new ExtensionPreflightError(
+      `Extension "${extensionId}" still has a published service repository (${[...new Set(published)].join(", ")}); remove the extension first`,
+    );
+
+  const claims = await claimsOf(extensionId);
+  const step = (verb: string): OpsStepOptions => ({
+    ctx,
+    operationKey: createDurableOpsKey(`extension.data.${verb}`, `${ctx.jobId}:${extensionId}`),
+    signal: ctx.signal,
+  });
+  const removed: string[] = [];
+
+  const volumes = await removeExtensionVolumes(extensionId, step("volumes"));
+  removed.push(...volumes.removed.map((name) => `volume ${name}`));
+
+  const roles = claims.filter((claim) => claim.kind === "database-role").map((c) => c.name);
+  if (roles.length > 0) {
+    const database = await removeExtensionDatabase({ extensionId, roles }, step("database"));
+    removed.push(
+      ...database.removedRoles.map((name) => `database role ${name}`),
+      ...database.removedSchemas.map((name) => `database schema ${name}`),
+    );
+  }
+
+  const networks = await removeExtensionNetworks(extensionId, step("networks"));
+  const busyNetwork = networks.inUse[0];
+  if (busyNetwork)
+    throw new ExtensionPreflightError(
+      `Network ${busyNetwork} is still in use; stop the containers attached to it and remove the data again`,
+    );
+  removed.push(...networks.removed.map((name) => `network ${name}`));
+
+  const integrations = claims.filter((claim) => claim.kind === "integration").map((c) => c.name);
+  // One postgres.js transaction holds the schema drops and the row deletes,
+  // so they commit together; Drizzle runs over the same transaction.
+  const finished = await sql.begin(async (client) => {
+    // A postgres.js transaction answers the queries Drizzle sends like the
+    // pool does. Drizzle also sets its type parsers on the client's options,
+    // which the transaction shares with the pool but does not expose.
+    const tx = drizzle(Object.assign(client, { options: sql.options }) as unknown as Sql, {
+      schema,
+    });
+    const afterCommit: Array<() => Promise<void>> = [];
+    for (const integrationId of integrations) {
+      const result = await removeIntegrationData(client, integrationId);
+      afterCommit.push(result.afterCommit);
+    }
+    for (const table of [
+      serviceConfig,
+      serviceSecret,
+      integrationConfig,
+      integrationSecret,
+      capabilityBinding,
+    ])
+      await tx.delete(table).where(eq(table.ownerExtensionId, extensionId));
+    await deleteExtensionSettings(tx, extensionId);
+    await releaseNameClaims(tx, extensionId);
+    return afterCommit;
+  });
+  for (const afterCommit of finished) await afterCommit();
+  removed.push(
+    ...integrations.map((id) => `integration data ${id}`),
+    "settings and stored configuration",
+  );
+  return { removed };
 }
 
 /** Removes the extension's labelled networks that no container uses, and reports the others. */
