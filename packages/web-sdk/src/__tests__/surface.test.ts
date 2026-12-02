@@ -72,10 +72,13 @@ describe("@openmapx/web-sdk surface", () => {
   });
 
   it("lets an author put the dialog paper style into an sx array", () => {
-    const paper: WebSdk["mobileFullScreenDialogPaperSx"] = { height: "100%" };
-    // The assignment is the assertion: an sx array element must be a single style object.
-    const composed: SxProps<Theme> = [paper, { p: 0 }];
-    expect(composed).toHaveLength(2);
+    // A parameter keeps the declared type; a local assignment would narrow it to the literal.
+    // The return type is the assertion: an sx array element must be a single style object.
+    const compose = (paper: WebSdk["mobileFullScreenDialogPaperSx"]): SxProps<Theme> => [
+      paper,
+      { p: 0 },
+    ];
+    expect(compose({ height: "100%" })).toHaveLength(2);
   });
 
   it("rebinds every importer when a test provides a host", () => {

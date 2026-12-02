@@ -68,6 +68,13 @@ async function settle(): Promise<void> {
   });
 }
 
+/** The slot's own log lines, without React's report of the caught error. */
+function integrationErrors(): unknown[][] {
+  return vi
+    .mocked(console.error)
+    .mock.calls.filter(([first]) => typeof first === "string" && first.startsWith("[integration]"));
+}
+
 beforeEach(async () => {
   vi.resetModules();
   ({ IntegrationSlot, hasSlotCode } = await import("./IntegrationSlot"));
@@ -180,10 +187,34 @@ describe("IntegrationSlot", () => {
         },
       },
     });
-    const { rerender } = renderSlot(installed, "mapLayer");
+    const { unmount } = renderSlot(installed, "mapLayer");
     await waitFor(() => expect(hasSlotFailed(`acme@${D1}:mapLayer`)).toBe(true));
-    rerender(slot(installed));
-    expect(importMock).toHaveBeenCalledTimes(1);
+    unmount();
+    // A fresh mount, as when a legend is reopened, has a new boundary of its own.
+    const { container } = renderSlot(installed, "mapLayer");
+    await settle();
+    expect(container).toBeEmptyDOMElement();
+    expect(integrationErrors()).toHaveLength(1);
+  });
+
+  it("does not record a throw from a superseded digest's code", async () => {
+    importMock.mockResolvedValue({
+      default: {
+        mapLayer: () => {
+          throw new Error("render");
+        },
+      },
+    });
+    const superseded = () => slot(installed, "mapLayer", undefined, { registryDigest: D2 });
+    const { container, rerender } = render(superseded());
+    await waitFor(() => expect(importMock).toHaveBeenCalled());
+    await settle();
+    // Render the settled lazy component again, so its component runs and throws.
+    rerender(superseded());
+    await settle();
+    expect(container).toBeEmptyDOMElement();
+    expect(hasSlotFailed(`acme@${D1}:mapLayer`)).toBe(false);
+    expect(integrationErrors()).toHaveLength(0);
   });
 
   it("ignores a module whose slot export is not a component", async () => {
