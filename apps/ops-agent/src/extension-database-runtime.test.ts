@@ -370,6 +370,17 @@ describe("extension database runtime", () => {
     expect(existsSync(join(stateDir, "extension-database", "demo_writer.json"))).toBe(true);
   });
 
+  it("reports a role that still owns objects in another database, and keeps its state", async () => {
+    await provisioned();
+    answers.remove = "elsewhere\n";
+    await expect(remove({ extensionId: "demo-ext" })).resolves.toEqual({
+      removedRoles: [],
+      removedSchemas: [],
+      refused: [{ role: "demo_writer", reason: "elsewhere" }],
+    });
+    expect(existsSync(join(stateDir, "extension-database", "demo_writer.json"))).toBe(true);
+  });
+
   it("forgets a role the database no longer has", async () => {
     await provisioned();
     answers.remove = "absent\n";

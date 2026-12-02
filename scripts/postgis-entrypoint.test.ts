@@ -769,7 +769,7 @@ describe("the extension role helper", () => {
       expect(result.psql?.stdin).not.toContain(VERIFIER);
       expect(result.psql?.args).toContain("ext_role=demo_role");
       expect(` ${result.psql?.pgoptions}`.split(" -c ")).toContain(
-        args[0] === "remove" ? "transaction_timeout=8min" : "transaction_timeout=20s",
+        args[0] === "remove" ? "transaction_timeout=480s" : "transaction_timeout=20s",
       );
     }
   });
@@ -786,6 +786,19 @@ describe("the extension role helper", () => {
     expect(
       await runHelper(["remove", "demo_role", "demo-ext"], "", "psql:<stdin>:24: ERROR:  55P03"),
     ).toMatchObject({ code: 0, stdout: "busy\n" });
+  });
+
+  it("answers busy when a removal ran past its deadline", async () => {
+    expect(await runHelper(["remove", "demo_role", "demo-ext"], "", "FATAL:  25P04")).toMatchObject(
+      { code: 0, stdout: "busy\n" },
+    );
+  });
+
+  it("checks the role's dependencies in other databases before it changes anything", async () => {
+    const remove = await runHelper(["remove", "demo_role", "demo-ext"]);
+    const stdin = remove.psql?.stdin ?? "";
+    expect(stdin.indexOf("'elsewhere'")).toBeGreaterThan(0);
+    expect(stdin.indexOf("'elsewhere'")).toBeLessThan(stdin.indexOf("NOLOGIN"));
   });
 
   it("fails a removal that broke for any other reason, printing no verdict", async () => {

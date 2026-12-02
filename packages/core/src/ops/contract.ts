@@ -1137,12 +1137,14 @@ const refusedDatabaseRolesSchema = z
   .max(64);
 // `busy`: another session held a lock on the role's objects for the helper's
 // whole wait (a backup's dump, say); nothing was changed, and a later
-// removal can succeed.
+// removal can succeed. `elsewhere`: the role still owns objects in another
+// database, such as the previous database a restore kept; nothing was
+// changed, and a removal succeeds once that database is dropped.
 const refusedDatabaseRoleRemovalsSchema = z
   .array(
     z.strictObject({
       role: databaseRoleNameSchema,
-      reason: z.enum(["foreign-owner", "invalid", "busy"]),
+      reason: z.enum(["foreign-owner", "invalid", "busy", "elsewhere"]),
     }),
   )
   .max(64);

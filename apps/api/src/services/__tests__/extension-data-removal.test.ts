@@ -379,7 +379,18 @@ describe("extension data removal", () => {
       refused: [{ role: "demo_writer", reason: "busy" }],
     });
     await expect(removeExtensionDatabase({ extensionId: "demo-ext" }, options)).rejects.toThrow(
-      'Database role "demo_writer" is in use: another session, such as a running backup, held a lock on its data for two minutes. Nothing was removed from it; remove the data again once that has finished',
+      'Database role "demo_writer" is in use: another session, such as a running backup, held a lock on its data for longer than the removal may wait. Nothing was removed from it; remove the data again once that has finished',
+    );
+  });
+
+  it("tells the admin to drop a kept previous database when a role still owns objects there", async () => {
+    agent.result("extensionDatabase.remove", {
+      removedRoles: [],
+      removedSchemas: [],
+      refused: [{ role: "demo_writer", reason: "elsewhere" }],
+    });
+    await expect(removeExtensionDatabase({ extensionId: "demo-ext" }, options)).rejects.toThrow(
+      'Database role "demo_writer" still owns objects in another database, such as the openmapx__previous database a restore kept. Nothing was removed from it; drop the kept previous database first, then remove the data again',
     );
   });
 

@@ -41,7 +41,9 @@ function refusalMessage(refused: RefusedRoles): string | null {
     case "foreign-owner":
       return `Database role "${first.role}" belongs to another extension`;
     case "busy":
-      return `Database role "${first.role}" is in use: another session, such as a running backup, held a lock on its data for two minutes. Nothing was removed from it; remove the data again once that has finished`;
+      return `Database role "${first.role}" is in use: another session, such as a running backup, held a lock on its data for longer than the removal may wait. Nothing was removed from it; remove the data again once that has finished`;
+    case "elsewhere":
+      return `Database role "${first.role}" still owns objects in another database, such as the openmapx__previous database a restore kept. Nothing was removed from it; drop the kept previous database first, then remove the data again`;
     default:
       return `Database role "${first.role}" was refused`;
   }

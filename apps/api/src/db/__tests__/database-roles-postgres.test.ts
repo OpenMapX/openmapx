@@ -1040,6 +1040,74 @@ integration("code planted for another role", () => {
     }
   }, 180_000);
 
+  it("refuses to remove a role that still owns objects in a kept previous database, changing nothing", async () => {
+    const password = randomBytes(32).toString("hex");
+    expect(
+      await helper(
+        ["provision", "kept_owner", "kept-ext", "kept_data", "kept_data,extensions"],
+        password,
+      ),
+    ).toBe("created\n");
+    await roles.superuser.unsafe("CREATE DATABASE openmapx__previous");
+    try {
+      // What a restore keeps: the replaced database, with the role's objects in it.
+      const previous = login("postgres", passwords.superuser, "openmapx__previous");
+      try {
+        await previous.unsafe(`
+          CREATE SCHEMA kept_data AUTHORIZATION kept_owner;
+          CREATE TABLE kept_data.report (id int);
+          ALTER TABLE kept_data.report OWNER TO kept_owner;
+        `);
+      } finally {
+        await previous.end();
+      }
+      expect(await helper(["remove", "kept_owner", "kept-ext"])).toBe("elsewhere\n");
+      expect(
+        await roles.superuser`SELECT rolcanlogin FROM pg_roles WHERE rolname = 'kept_owner'`,
+      ).toEqual([{ rolcanlogin: true }]);
+    } finally {
+      await roles.superuser.unsafe("DROP DATABASE IF EXISTS openmapx__previous");
+    }
+    expect(await helper(["remove", "kept_owner", "kept-ext"])).toBe("removed\n");
+  }, 120_000);
+
+  it("answers busy when a removal's waits together pass its deadline", async () => {
+    const password = randomBytes(32).toString("hex");
+    expect(
+      await helper(
+        ["provision", "slow_owner", "slow-ext", "slow_data", "slow_data,extensions"],
+        password,
+      ),
+    ).toBe("created\n");
+    const self = login("slow_owner", password);
+    try {
+      await self.unsafe("CREATE SCHEMA slow_data; CREATE TABLE slow_data.t (id int);");
+    } finally {
+      await self.end();
+    }
+    // Each lock may be waited for longer than the whole removal may take.
+    let blocked: Awaited<ReturnType<typeof runRoleHelper>> | undefined;
+    const started = Date.now();
+    await roles.superuser.begin(async (tx) => {
+      await tx.unsafe("LOCK TABLE slow_data.t IN ACCESS SHARE MODE");
+      blocked = await db.exec([EXTENSION_ROLES_HELPER, "remove", "slow_owner", "slow-ext"], {
+        env: {
+          OPENMAPX_EXTENSION_ROLE_LOCK_WAIT: "60s",
+          OPENMAPX_EXTENSION_ROLE_REMOVE_DEADLINE: "4s",
+        },
+      });
+    });
+    expect({ exitCode: blocked?.exitCode, stdout: blocked?.stdout }).toEqual({
+      exitCode: 0,
+      stdout: "busy\n",
+    });
+    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(
+      await roles.superuser`SELECT rolcanlogin FROM pg_roles WHERE rolname = 'slow_owner'`,
+    ).toEqual([{ rolcanlogin: true }]);
+    expect(await helper(["remove", "slow_owner", "slow-ext"])).toBe("removed\nslow_data\n");
+  }, 120_000);
+
   it("keeps the password and its verifier out of the server log and pg_stat_statements", async () => {
     // Every statement logged, and tracked where pg_stat_statements is loaded.
     for (const setting of [

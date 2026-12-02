@@ -40,11 +40,12 @@ export type RefusedDatabaseRole = { role: string; reason: "foreign-owner" | "inv
 /**
  * A role a removal left in place. `busy`: another session (a backup's dump,
  * say) held a lock on its objects for the helper's whole wait, and nothing
- * was changed.
+ * was changed. `elsewhere`: the role still owns objects in another database
+ * (the previous database a restore kept), and nothing was changed.
  */
 export type RefusedDatabaseRoleRemoval = {
   role: string;
-  reason: RefusedDatabaseRole["reason"] | "busy";
+  reason: RefusedDatabaseRole["reason"] | "busy" | "elsewhere";
 };
 
 const MAX_STATE_FILE_BYTES = 4096;
@@ -392,8 +393,8 @@ export async function removeExtensionDatabaseRoles(
       forget(role);
     } else if (answer === "foreign" || answer === "invalid") {
       result.refused.push({ role, reason: answer === "foreign" ? "foreign-owner" : "invalid" });
-    } else if (answer === "busy") {
-      result.refused.push({ role, reason: "busy" });
+    } else if (answer === "busy" || answer === "elsewhere") {
+      result.refused.push({ role, reason: answer });
     } else {
       throw new Error("The database role helper gave an unknown answer");
     }

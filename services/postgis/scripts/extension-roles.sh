@@ -7,10 +7,12 @@
 #       stdin: the password's SCRAM-SHA-256 verifier, one line
 #       stdout line 1: created | updated | foreign | invalid
 #   openmapx-extension-roles remove <role> <extensionId>
-#       stdout line 1: removed | absent | foreign | invalid | busy
+#       stdout line 1: removed | absent | foreign | invalid | busy | elsewhere
 #       after "removed", one dropped schema name per line; "busy" means
 #       another session held a lock on the role's objects for the whole wait,
-#       and nothing was changed
+#       and nothing was changed; "elsewhere" means the role still owns or
+#       holds something in another database (a database a restore kept, say),
+#       which no command run in this database can drop, and nothing was changed
 #   openmapx-extension-roles inspect <role>
 #       stdout line 1: absent | untagged | tagged | invalid
 #       after "tagged", line 2 is the tag
@@ -198,30 +200,42 @@ remove() {
 
   # Only the schemas the tag names and the role owns are dropped by name, so a
   # schema of another role is never dropped with CASCADE. DROP OWNED then
-  # removes everything else the role owns in this database, and its grants.
-  # The role can connect to no other database, so it owns nothing elsewhere
-  # that would keep DROP ROLE from succeeding.
+  # removes everything else the role owns in this database, and its grants,
+  # also those on shared objects. The role can connect to no other database,
+  # but a database a restore kept as `<db>__previous` still holds what it
+  # owned there, and that keeps DROP ROLE from succeeding: such a role answers
+  # "elsewhere" before anything is changed.
   #
   # Dropping a schema waits for every lock on its tables, and a backup's
   # pg_dump holds one for as long as it dumps, so this waits two minutes per
-  # lock rather than ten seconds. A wait that still runs out answers "busy":
-  # the transaction rolled back, and the caller tells the operator to retry.
-  # Its output is held back until it committed, so a rolled-back run never
-  # reports what it would have removed. Errors print only their SQLSTATE.
-  # The database test shortens the wait; nothing in the product sets it.
+  # lock rather than ten seconds, and eight minutes for the whole removal,
+  # below the caller's nine. A wait that still runs out, for one lock or all
+  # of them, answers "busy": the transaction rolled back, and the caller tells
+  # the operator to retry. Its output is held back until it committed, so a
+  # rolled-back run never reports what it would have removed. Errors print
+  # only their SQLSTATE. The database test shortens both waits; nothing in
+  # the product sets them.
   local lock_wait="${OPENMAPX_EXTENSION_ROLE_LOCK_WAIT:-120s}"
+  local deadline="${OPENMAPX_EXTENSION_ROLE_REMOVE_DEADLINE:-480s}"
   [[ $lock_wait =~ ^[1-9][0-9]{0,3}s$ ]] || answer invalid
+  [[ $deadline =~ ^[1-9][0-9]{0,2}s$ ]] || answer invalid
   local output status=0 errors
   errors="$(mktemp)"
   # shellcheck disable=SC2064 # the path is fixed now, on purpose
   trap "rm -f '$errors'" EXIT
-  output="$(run_psql 8min "$lock_wait" -v ext_role="$role" -v ext_id="$extension" 2>"$errors" <<'SQL'
+  output="$(run_psql "$deadline" "$lock_wait" -v ext_role="$role" -v ext_id="$extension" 2>"$errors" <<'SQL'
 \set VERBOSITY sqlstate
 SELECT CASE
     WHEN r.oid IS NULL THEN 'absent'
-    WHEN starts_with(coalesce(pg_catalog.shobj_description(r.oid, 'pg_authid'), ''),
-      'openmapx:extension=' || :'ext_id' || ';') THEN 'removed'
-    ELSE 'foreign'
+    WHEN NOT starts_with(coalesce(pg_catalog.shobj_description(r.oid, 'pg_authid'), ''),
+      'openmapx:extension=' || :'ext_id' || ';') THEN 'foreign'
+    WHEN EXISTS (
+      SELECT FROM pg_catalog.pg_shdepend d
+      WHERE d.refclassid = 'pg_catalog.pg_authid'::regclass AND d.refobjid = r.oid
+        AND (d.dbid NOT IN (0, (SELECT oid FROM pg_catalog.pg_database
+                                WHERE datname = current_database()))
+          OR (d.dbid = 0 AND d.deptype = 'o'))) THEN 'elsewhere'
+    ELSE 'removed'
   END AS ext_verdict
   FROM (VALUES (1)) AS one LEFT JOIN pg_catalog.pg_roles r ON r.rolname = :'ext_role'
 \gset
@@ -254,8 +268,9 @@ SQL
     printf '%s\n' "$output"
     return 0
   fi
-  # 55P03 is lock_not_available, what an expired lock_timeout raises.
-  if grep -q '55P03' "$errors"; then answer busy; fi
+  # 55P03 is lock_not_available, what an expired lock_timeout raises; 25P04
+  # is what an expired transaction_timeout ends the session with.
+  if grep -qE '55P03|25P04' "$errors"; then answer busy; fi
   exit "$status"
 }
 
