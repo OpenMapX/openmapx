@@ -308,8 +308,9 @@ namespaced named volume (`openmapx-<serviceId>-<suffix>`) for persistent service
 state instead, or request a host directory with `requests.hostPaths`. They may
 not use a deployment `envFile` or Compose-variable bind paths, and may not
 request a host path that is, lies inside or contains the Docker socket, `/run`,
-`/var/run`, `/var/lib/docker`, `/etc/docker`, `/proc`, `/sys`, `/dev` or a
-`.docker` directory (`host_authority_path`). Host networking, `privileged: true`,
+`/var/run`, `/var/lib/docker`, `/var/lib/containerd`, `/root/.docker`,
+`/etc/docker`, `/proc`, `/sys`, `/dev` or a `.docker` directory
+(`host_authority_path`). Host networking, `privileged: true`,
 host devices, a GPU, added Linux capabilities, a logging driver and everything
 under `requests` are grants: a community service with any of them is not
 rendered into the stack until its installation has approved each grant. Network aliases may not collide with another

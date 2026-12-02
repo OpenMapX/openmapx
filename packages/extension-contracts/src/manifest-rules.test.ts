@@ -503,6 +503,24 @@ describe("service requests", () => {
     expect(result.errors.join("\n")).toMatch(/^host_authority_path: \/etc\/docker: /m);
   });
 
+  it.each(["/dev//sda", "/dev/sda/", "/dev/", "/dev/./sda", "/dev/../sda"])(
+    "refuses the device path %s that is not normalized",
+    (device) => {
+      for (const provenance of [community, { firstParty: true }]) {
+        const result = validateServiceManifest(
+          {
+            ...svc,
+            quality: provenance === community ? "community" : "built-in",
+            container: { ...svc.container, devices: [device] },
+          },
+          provenance,
+        );
+        expect(result.valid).toBe(false);
+        expect(result.errors.join("\n")).toContain("container.devices.0: ");
+      }
+    },
+  );
+
   it("lets a setting that is not a connection key stay in configSchema", () => {
     expect(
       validateServiceManifest(

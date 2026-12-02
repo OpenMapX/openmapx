@@ -95,7 +95,13 @@ describe("service grants", () => {
     "/run/docker.sock",
     "/var/run",
     "/var",
+    "/var/lib",
     "/var/lib/docker/volumes",
+    "/var/lib/containerd",
+    "/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs",
+    "/root",
+    "/root/.docker",
+    "/root/.docker/config.json",
     "/etc/docker",
     "/etc",
     "/proc/1",
@@ -114,7 +120,15 @@ describe("service grants", () => {
     expect(hostPathProblems(source)).not.toEqual([]);
   });
 
-  it.each(["/srv/media", "/mnt/tracks", "/etc/localtime", "/home/op/data"])(
+  it("refuses a directory that contains the Docker credentials or the container store", () => {
+    expect(hostPathProblems("/root")).toContain("overlaps /root/.docker");
+    expect(hostPathProblems("/var/lib")).toEqual([
+      "overlaps /var/lib/docker",
+      "overlaps /var/lib/containerd",
+    ]);
+  });
+
+  it.each(["/srv/media", "/mnt/tracks", "/etc/localtime", "/home/op/data", "/rooted"])(
     "accepts host path %s",
     (source) => {
       expect(hostPathProblems(source)).toEqual([]);

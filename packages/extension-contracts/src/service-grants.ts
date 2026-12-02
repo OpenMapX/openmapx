@@ -48,12 +48,17 @@ export interface Grant {
 /**
  * Paths through which a container controls the Docker daemon, the host's
  * services or its kernel and devices. Mounting one of them, a directory inside
- * one or a directory that contains one hands the service the host.
+ * one or a directory that contains one hands the service the host. The
+ * platform's default Docker client configuration, which holds the registry
+ * credentials, lives in `/root/.docker`; containerd's image store holds the
+ * root filesystems of every container, the operations agent's included.
  */
 const HOST_AUTHORITY_PATHS = [
   "/var/run",
   "/run",
   "/var/lib/docker",
+  "/var/lib/containerd",
+  "/root/.docker",
   "/etc/docker",
   "/proc",
   "/sys",

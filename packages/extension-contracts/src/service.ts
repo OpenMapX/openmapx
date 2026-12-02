@@ -365,7 +365,19 @@ const containerSchema = z.strictObject({
     .array(z.string())
     .refine((caps) => caps.every((c) => ALLOWED_CAPS.has(c) || c === "ALL"), "unknown capability")
     .optional(),
-  devices: z.array(z.string().max(255).regex(DEVICE_PATH_PATTERN)).optional(),
+  devices: z
+    .array(
+      z
+        .string()
+        .max(255)
+        .regex(DEVICE_PATH_PATTERN)
+        // One device has one grant id, so it has one spelling.
+        .refine(
+          (path) => !path.endsWith("/") && !path.includes("//"),
+          "must be normalized, without '//' or a trailing '/'",
+        ),
+    )
+    .optional(),
   gpu: z
     .object({
       driver: z.string().default("nvidia"),
