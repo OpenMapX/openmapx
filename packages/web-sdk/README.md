@@ -4,11 +4,15 @@ The contract an installed OpenMapX integration's browser bundle compiles
 against: hooks, components and helpers for map layers, legends, panels and map
 controls, typed by the `WebSdk` interface.
 
-Inside OpenMapX the web app provides every export. A bundle built by
-`openmapx-ext build` contains none of this package's code: each import of
+Inside OpenMapX the web app provides every export. A bundle built for
+OpenMapX contains none of this package's code: each import of
 `@openmapx/web-sdk` becomes a read of the host object the page put into its
 shared-module registry, so a bundle uses the same React, MUI theme, query
 client, map and settings as the page around it.
+
+The package is not published yet, and its list of exports is still growing.
+The build command for bundles comes with the extension developer tooling;
+until then, the installer does not accept archives with web code.
 
 ## Entry points
 
@@ -69,7 +73,7 @@ Modules that imported the package before the call see the new members too.
 - `useWakeLock(active)` holds the page's screen wake lock in a browser and does
   nothing inside the installed app.
 - Notifications have no message to the installed app: `pageNotifications` is
-  `false` there, and the SDK offers no notification function in 1.0.
+  `false` there, and the SDK offers no notification function.
 
 ## Assets and fonts
 

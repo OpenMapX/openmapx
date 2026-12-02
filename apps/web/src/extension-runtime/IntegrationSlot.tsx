@@ -137,7 +137,8 @@ export function IntegrationSlot({
   const isCurrent = useCallback(() => currentDigest.current === digest, [digest]);
 
   const context = useMemo(() => ({ integrationId: id, slot, filesBase }), [id, slot, filesBase]);
-  // A component never renders before its strings, so it never shows raw keys.
+  // A component waits for its message requests to settle; after a failure it
+  // renders, and its strings arrive when a retry succeeds.
   const messagesSettled = useIntegrationMessagesSettled(id);
 
   const load: SlotLoad =
