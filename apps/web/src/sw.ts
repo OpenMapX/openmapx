@@ -182,11 +182,21 @@ const maplibreRuntimeStrategy = new CacheFirst({
 // integration's files, so an answer never changes and is fetched once. Every
 // extension update leaves the previous digest's entries behind; the entry
 // limit with least-recently-used expiry drops those as the current ones are
-// used. A 404 (a superseded or unknown digest), the route's unverified
-// `no-store` fallback and an opaque answer are never stored.
+// used, and an entry unused for 30 days expires, as the privacy page says of
+// cached JavaScript. A 404 (a superseded or unknown digest), the route's
+// uncompressed `no-store` fallback after a failed compression and an opaque
+// answer are never stored.
 const integrationFilesStrategy = new CacheFirst({
   cacheName: INTEGRATION_FILES_CACHE,
-  plugins: [storableOnly, new ExpirationPlugin({ maxEntries: 512, maxAgeFrom: "last-used" })],
+  plugins: [
+    storableOnly,
+    new ExpirationPlugin({
+      maxEntries: 512,
+      maxAgeSeconds: 30 * 24 * 60 * 60,
+      maxAgeFrom: "last-used",
+      purgeOnQuotaError: true,
+    }),
+  ],
 });
 
 const serwist = new Serwist({

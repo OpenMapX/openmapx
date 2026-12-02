@@ -460,7 +460,8 @@ describe("installed integration files", () => {
     expect(responseAllowsStorage(new Response("x", { status: 200, headers: immutable }))).toBe(
       true,
     );
-    // A missing or superseded digest, and the rare fallback that skips verification.
+    // A missing or superseded digest, and the route's uncompressed `no-store`
+    // fallback after a failed compression.
     expect(
       responseAllowsStorage(
         new Response("{}", { status: 404, headers: { "Cache-Control": "no-store" } }),
@@ -483,7 +484,7 @@ describe("installed integration files", () => {
     );
     const strategy = worker.slice(worker.indexOf("const integrationFilesStrategy"));
     expect(strategy).toMatch(
-      /^const integrationFilesStrategy = new CacheFirst\(\{\s*cacheName: INTEGRATION_FILES_CACHE,\s*plugins: \[storableOnly, new ExpirationPlugin\(\{ maxEntries: 512, maxAgeFrom: "last-used" \}\)\],/,
+      /^const integrationFilesStrategy = new CacheFirst\(\{\s*cacheName: INTEGRATION_FILES_CACHE,\s*plugins: \[\s*storableOnly,\s*new ExpirationPlugin\(\{\s*maxEntries: 512,\s*maxAgeSeconds: 30 \* 24 \* 60 \* 60,\s*maxAgeFrom: "last-used",\s*purgeOnQuotaError: true,\s*\}\),\s*\],/,
     );
     expect(INTEGRATION_FILES_CACHE).toBe("openmapx:integration-files");
     expect(CLEARABLE_TILE_CACHES).not.toContain(INTEGRATION_FILES_CACHE);
