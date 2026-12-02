@@ -575,6 +575,22 @@ it("compares projections independent of object ordering while preserving array a
 });
 
 describe("ops contract", () => {
+  it("carries Docker's health of an inspected service, and only Docker's four values", () => {
+    const decision = { available: true, execution: "direct", reason: null, workflow: null };
+    const actions = Object.fromEntries(
+      ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((action) => [
+        action,
+        decision,
+      ]),
+    );
+    const entry = (health?: string) => ({
+      services: [{ serviceId: "motis", state: "running", actions, ...(health ? { health } : {}) }],
+    });
+    expect(parseOpsResult("services.inspect", entry("starting"))).toEqual(entry("starting"));
+    expect(parseOpsResult("services.inspect", entry())).toEqual(entry());
+    expect(() => parseOpsResult("services.inspect", entry("unknown"))).toThrow();
+  });
+
   it.each([
     "stack.start",
     "service.start",

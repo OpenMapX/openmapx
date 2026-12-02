@@ -1,4 +1,8 @@
-import type { AdminServiceStatus, AdminServices } from "@openmapx/core/api-contracts";
+import type {
+  AdminServiceHealth,
+  AdminServiceStatus,
+  AdminServices,
+} from "@openmapx/core/api-contracts";
 import { type OpsResultFor, SERVICE_ACTIONS, serviceActionsSchema } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
@@ -34,6 +38,9 @@ export async function readServiceInventory(): Promise<AdminServices> {
       : !observed || observed.state === "stopped"
         ? "not-running"
         : observed.state;
+    // A stopped container may still carry its last health status, which must not show.
+    const health: AdminServiceHealth =
+      observed && observed.state !== "stopped" && observed.health ? observed.health : "unknown";
     return {
       id: service.manifest.id,
       name: service.manifest.name,
@@ -46,6 +53,7 @@ export async function readServiceInventory(): Promise<AdminServices> {
       enabled: service.enabled,
       isBuiltIn: service.isBuiltIn,
       status,
+      health,
       actions:
         status === "unknown" ? unavailableActions() : (observed?.actions ?? unavailableActions()),
     };

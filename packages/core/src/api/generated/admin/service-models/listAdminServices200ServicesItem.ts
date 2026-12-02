@@ -3,6 +3,7 @@
 import type { ListAdminServices200ServicesItemActions } from "./listAdminServices200ServicesItemActions";
 import type { ListAdminServices200ServicesItemConsumesItem } from "./listAdminServices200ServicesItemConsumesItem";
 import type { ListAdminServices200ServicesItemExposure } from "./listAdminServices200ServicesItemExposure";
+import type { ListAdminServices200ServicesItemHealth } from "./listAdminServices200ServicesItemHealth";
 import type { ListAdminServices200ServicesItemQuality } from "./listAdminServices200ServicesItemQuality";
 import type { ListAdminServices200ServicesItemStatus } from "./listAdminServices200ServicesItemStatus";
 
@@ -24,5 +25,6 @@ export type ListAdminServices200ServicesItem = {
   enabled: boolean;
   isBuiltIn: boolean;
   status: ListAdminServices200ServicesItemStatus;
+  health: ListAdminServices200ServicesItemHealth;
   actions: ListAdminServices200ServicesItemActions;
 };

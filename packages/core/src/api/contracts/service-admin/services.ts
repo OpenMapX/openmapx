@@ -56,6 +56,17 @@ export const adminServiceStatusSchema = z.enum([
   "not-running",
   "unknown",
 ]);
+/**
+ * Docker's health of a running container: `none` without a health check,
+ * `unknown` when it is not running or the inspection gave none.
+ */
+export const adminServiceHealthSchema = z.enum([
+  "healthy",
+  "unhealthy",
+  "starting",
+  "none",
+  "unknown",
+]);
 export const adminServiceAcquisitionSchema = z.union([
   z.strictObject({ state: z.literal("available"), reason: z.null() }),
   z.strictObject({ state: z.literal("unavailable"), reason: z.literal("ops_unavailable") }),
@@ -72,6 +83,7 @@ export const adminServiceSummarySchema = z.strictObject({
   enabled: z.boolean(),
   isBuiltIn: z.boolean(),
   status: adminServiceStatusSchema,
+  health: adminServiceHealthSchema,
   actions: serviceActionsSchema,
 });
 export const adminServiceCapabilityInventorySchema = z.strictObject({
@@ -115,6 +127,7 @@ export const adminServiceDetailSchema = z.strictObject({
   isBuiltIn: z.boolean(),
   enabled: z.boolean(),
   status: adminServiceStatusSchema,
+  health: adminServiceHealthSchema,
   actions: serviceActionsSchema,
 });
 export const adminServiceConfigSourceSchema = z.enum([
@@ -226,6 +239,7 @@ export const adminServiceLogsQuerySchema = z.strictObject({
 
 export type AdminServiceManifest = z.infer<typeof adminServiceManifestSchema>;
 export type AdminServiceStatus = z.infer<typeof adminServiceStatusSchema>;
+export type AdminServiceHealth = z.infer<typeof adminServiceHealthSchema>;
 export type AdminServiceSummary = z.infer<typeof adminServiceSummarySchema>;
 export type AdminServices = z.infer<typeof adminServicesSchema>;
 export type AdminServiceDetail = z.infer<typeof adminServiceDetailSchema>;

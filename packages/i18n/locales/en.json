@@ -5717,6 +5717,11 @@
     }
   },
   "adminServices": {
+    "health": {
+      "healthy": "Healthy",
+      "unhealthy": "Unhealthy",
+      "starting": "Starting"
+    },
     "failedToLoadCredentials": "Failed to load credentials.",
     "thisServiceDeclaresNoCredentials": "This service declares no credentials.",
     "secretVaultNotConfigured": "The secret vault is not configured. Run <code>{command}</code> so the <code>api</code> service receives its secrets key file (<code>{variable}</code>, 32 random bytes as 43 base64url characters) before storing credentials. Keys in the former 64-character hex format are not accepted.",

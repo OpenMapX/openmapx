@@ -399,6 +399,22 @@ describe("assembled production service authority", () => {
     });
     expect(host.calls.some((args) => args.includes("up"))).toBe(false);
   });
+  it("reports an owned container's health in the service status, and none for a service without a container", async () => {
+    const host = await fixture();
+    host.row.Health = "unhealthy";
+    const inspect = { kind: "services.inspect" } as const;
+    const status = await dispatchOpsOperation(host.runtime, inspect, await host.context(inspect));
+    const motis = status.services.find((service) => service.serviceId === "motis");
+    expect(motis).toEqual({
+      serviceId: "motis",
+      state: "running",
+      health: "unhealthy",
+      actions: motis?.actions,
+    });
+    const withoutContainer = status.services.find((service) => service.serviceId !== "motis");
+    expect(withoutContainer).toBeDefined();
+    expect(withoutContainer).not.toHaveProperty("health");
+  });
   it("executes Stop and post-stop Logs for a deselected owned container through the installed adapters", async () => {
     const host = await fixture();
     await host.deselect();

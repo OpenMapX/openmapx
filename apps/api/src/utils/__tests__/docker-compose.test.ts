@@ -65,7 +65,7 @@ describe("typed Compose facade", () => {
       value: { services: [{ serviceId: "motis", state: "unknown" }] },
     });
     await expect(dockerComposePs({ client: clientWithExecute(execute) })).resolves.toEqual([
-      { service: "motis", state: "unknown" },
+      { service: "motis", state: "unknown", health: "unknown" },
     ]);
   });
 
@@ -189,7 +189,12 @@ describe("typed Compose facade", () => {
       .mockResolvedValueOnce({
         execution: "sync",
         kind: "stack.status",
-        value: { services: [{ serviceId: "redis", state: "running" }] },
+        value: {
+          services: [
+            { serviceId: "redis", state: "running" },
+            { serviceId: "motis", state: "running", health: "starting" },
+          ],
+        },
       })
       .mockResolvedValueOnce({
         execution: "sync",
@@ -198,8 +203,10 @@ describe("typed Compose facade", () => {
       }) as ApiOpsClient["execute"];
     const client = clientWithExecute(execute);
 
+    // Health is kept for the extension health wait; unknown when the agent omits it.
     await expect(dockerComposePs({ client })).resolves.toEqual([
-      { service: "redis", state: "running" },
+      { service: "redis", state: "running", health: "unknown" },
+      { service: "motis", state: "running", health: "starting" },
     ]);
     await expect(dockerComposeLogSnapshot("redis", 2, { client })).resolves.toEqual({
       lines: ["one", "two"],

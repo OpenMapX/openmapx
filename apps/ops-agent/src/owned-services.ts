@@ -8,6 +8,8 @@ export interface OwnedServiceSnapshot {
   serviceId: string;
   containerId: string;
   state: "running" | "stopped" | "created" | "restarting" | "paused" | "unknown";
+  /** Docker's health of the container; `none` without a health check, unset for a value outside these. */
+  health?: "healthy" | "unhealthy" | "starting" | "none";
   provenance: {
     project: string;
     composeWorkingDirectory: string;
@@ -30,8 +32,11 @@ export interface OwnedServiceResolver {
 const FAILED = "Owned service inventory unavailable";
 const ID = /^[a-f0-9]{64}$/;
 const IMAGE = /^sha256:[a-f0-9]{64}$/;
+// `.State.Health` is absent for a container without a health check, and a
+// template that reads a field of it would fail.
 const FORMAT =
-  '{"Id":{{json .Id}},"Image":{{json .Image}},"State":{{json .State.Status}},"ConfigImage":{{json .Config.Image}},"Labels":{{json .Config.Labels}}}';
+  '{"Id":{{json .Id}},"Image":{{json .Image}},"State":{{json .State.Status}},"Health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}"none"{{end}},"ConfigImage":{{json .Config.Image}},"Labels":{{json .Config.Labels}}}';
+const HEALTH = ["healthy", "unhealthy", "starting", "none"] as const;
 
 /**
  * The stack's containers the agent can tell it created: each from a retained
@@ -231,6 +236,7 @@ export function createOwnedServiceResolver(options: {
           if (row.Image !== current) continue;
         }
         if (found.some((entry) => entry.serviceId === serviceId)) throw new Error(FAILED);
+        const health = HEALTH.find((value) => value === row.Health);
         found.push({
           serviceId,
           containerId: row.Id as string,
@@ -240,6 +246,7 @@ export function createOwnedServiceResolver(options: {
               : ["running", "stopped", "created", "restarting", "paused"].includes(row.State)
                 ? (row.State as OwnedServiceSnapshot["state"])
                 : "unknown",
+          ...(health ? { health } : {}),
           provenance: {
             project: services.STACK_PROJECT,
             composeWorkingDirectory: workingDirectory,

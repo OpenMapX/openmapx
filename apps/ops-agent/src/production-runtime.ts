@@ -355,7 +355,12 @@ export async function createProductionOpsRuntime(
         const actions = Object.fromEntries(
           SERVICE_ACTIONS.map((action) => [action, decideServiceAction(scoped, snapshot, action)]),
         ) as Record<(typeof SERVICE_ACTIONS)[number], ServiceActionDecision>;
-        return { serviceId: service.serviceId, state: snapshot?.state ?? "stopped", actions };
+        return {
+          serviceId: service.serviceId,
+          state: snapshot?.state ?? "stopped",
+          actions,
+          ...(snapshot?.health ? { health: snapshot.health } : {}),
+        };
       }),
     };
   };

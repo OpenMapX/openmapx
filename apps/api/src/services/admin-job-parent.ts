@@ -8,15 +8,13 @@ import {
   opsExecutionBudget,
   opsOperationFingerprint,
 } from "@openmapx/core/ops";
+import { HEALTH_WAIT_DEADLINE_MS } from "./extension-health-wait";
 import type { JobContext } from "./job-runner";
 import { createDurableOpsKey } from "./ops-client";
 
 export { type ApiJobChildAttempt, apiJobChildAttemptSchema } from "@openmapx/core/ops";
 
 import type { ApiJobChildAttempt } from "@openmapx/core/ops";
-
-/** How long an install waits for its services to become healthy. */
-const EXTENSION_HEALTH_WAIT_DEADLINE_MS = 15 * 60_000;
 
 function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
   if (ctx.jobType === "standalone.remove")
@@ -61,7 +59,7 @@ function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
         "extensionVolumes.remove",
         "extensionNetworks.remove",
       ].reduce((sum, kind) => sum + opsExecutionBudget(kind).processMs, 0) +
-      EXTENSION_HEALTH_WAIT_DEADLINE_MS;
+      HEALTH_WAIT_DEADLINE_MS;
     // Freeze once at the first admission. Child normalization and all recovered
     // attempts still use their original shorter absolute deadlines.
     return Math.min(

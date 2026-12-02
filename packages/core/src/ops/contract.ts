@@ -1161,6 +1161,7 @@ export const OPS_RESULT_SCHEMAS = {
           serviceId: serviceIdSchema,
           state: serviceRuntimeState,
           actions: serviceActionsSchema,
+          health: z.enum(["healthy", "unhealthy", "starting", "none"]).optional(),
         }),
       )
       .max(256),

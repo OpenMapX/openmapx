@@ -5717,6 +5717,11 @@
     }
   },
   "adminServices": {
+    "health": {
+      "healthy": "Gesund",
+      "unhealthy": "Nicht gesund",
+      "starting": "Startet"
+    },
     "failedToLoadCredentials": "Zugangsdaten konnten nicht geladen werden.",
     "thisServiceDeclaresNoCredentials": "Dieser Dienst deklariert keine Zugangsdaten.",
     "secretVaultNotConfigured": "Der Tresor für Geheimnisse ist nicht eingerichtet. Führen Sie <code>{command}</code> aus, damit der Dienst <code>api</code> seine Schlüsseldatei (<code>{variable}</code>, 32 zufällige Bytes als 43 Base64url-Zeichen) erhält, bevor Sie Zugangsdaten speichern. Schlüssel im früheren Hex-Format mit 64 Zeichen werden nicht akzeptiert.",

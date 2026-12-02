@@ -76,11 +76,13 @@ export async function adminOverviewRoute(app: FastifyInstance): Promise<void> {
     }).length;
 
     const dockerServices =
-      inventory?.services.map((s) => ({ service: s.id, state: s.status })) ?? [];
+      inventory?.services.map((s) => ({ service: s.id, state: s.status, health: s.health })) ?? [];
     const runningServices = inventory?.summary.running ?? 0;
     const stoppedServices = inventory?.summary.stopped ?? 0;
     const unknownServices = inventory?.summary.unknown ?? 0;
-    const unhealthyServices = dockerServices.filter((s) => s.state === "restarting").length;
+    const unhealthyServices = dockerServices.filter(
+      (s) => s.state === "restarting" || s.health === "unhealthy",
+    ).length;
 
     // System health
     const unhealthyCount = unhealthyIntegrations + unhealthyServices;

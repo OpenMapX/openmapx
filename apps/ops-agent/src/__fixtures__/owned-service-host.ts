@@ -123,6 +123,8 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
     Id: "a".repeat(64),
     Image: imageId,
     State: "running",
+    // What the inspect template prints for a container without a health check.
+    Health: "none",
     ConfigImage: services.serviceContainerImageReference(motis.manifest.container),
     Labels: {
       "com.docker.compose.project": services.STACK_PROJECT,

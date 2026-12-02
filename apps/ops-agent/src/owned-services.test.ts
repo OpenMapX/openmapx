@@ -19,6 +19,29 @@ afterEach(() => {
 });
 const signal = () => new AbortController().signal;
 
+describe("owned service health", () => {
+  it.each([
+    ["unhealthy", "unhealthy"],
+    ["none", "none"],
+    ["starting", "starting"],
+    ["bogus", undefined],
+  ])("reports the container's health %s as %s", async (reported, expected) => {
+    const host = await fixture();
+    host.row.Health = reported;
+    const [snapshot] = await host.owned.inspectOwnedServices(signal());
+    expect(snapshot?.health).toBe(expected);
+    expect(snapshot?.state).toBe("running");
+  });
+  it("asks Docker for health without failing on a container that has no health check", async () => {
+    const host = await fixture();
+    await host.owned.inspectOwnedServices(signal());
+    const inspect = host.calls.find((args) => args[0] === "container" && args[1] === "inspect");
+    expect(inspect?.[3]).toContain(
+      '"Health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}"none"{{end}}',
+    );
+  });
+});
+
 describe("owned service cleanup", () => {
   it("deselected owned service retains stop and logs but cannot start", async () => {
     const host = await fixture();

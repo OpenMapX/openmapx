@@ -71,6 +71,7 @@ it("does not expand reviewed Build All targets when the inventory refreshes", as
     enabled: true,
     isBuiltIn: true,
     status: "running",
+    health: "none",
     actions: availableActions,
   };
   const requests = setup((url, init) =>
@@ -247,6 +248,7 @@ function setup(
             isBuiltIn: true,
             actions: availableActions,
             status: "not-running",
+            health: "unknown",
           },
         ],
         summary: { unknown: 0, running: 0, stopped: 1, total: 1 },
@@ -259,6 +261,7 @@ function setup(
       actions: availableActions,
       enabled: true,
       status: "not-running",
+      health: "unknown",
     });
   });
   return requests;
@@ -306,6 +309,7 @@ describe("service administration visible behavior with the generated SDK", () =>
             actions: availableActions,
             enabled: true,
             status: "not-running",
+            health: "unknown",
           })
         : undefined,
     );
@@ -608,6 +612,7 @@ describe("service administration visible behavior with the generated SDK", () =>
             isBuiltIn: true,
             actions: availableActions,
             status: "not-running",
+            health: "unknown",
           });
         return undefined;
       });
@@ -723,6 +728,7 @@ describe("service administration visible behavior with the generated SDK", () =>
               isBuiltIn: true,
               actions: availableActions,
               status: revision === 2 ? "running" : "not-running",
+              health: revision === 2 ? "none" : "unknown",
             },
           ],
           summary: {
@@ -805,6 +811,7 @@ it("uses capabilities for deselected running service cleanup", async () => {
           isBuiltIn: true,
           enabled: false,
           status: "running",
+          health: "none",
           acquisition,
           actions: {
             ...availableActions,
@@ -841,6 +848,7 @@ it("disables unavailable controls and keeps outage guidance visible", async () =
           isBuiltIn: true,
           enabled: true,
           status: "unknown",
+          health: "unknown",
           acquisition: { state: "unavailable", reason: "ops_unavailable" },
           actions,
         })
@@ -877,6 +885,7 @@ it("disables a mixed bulk action and lists ineligible IDs", async () => {
               enabled: true,
               isBuiltIn: true,
               status: "running",
+              health: "none",
               actions: availableActions,
             },
             {
@@ -889,6 +898,7 @@ it("disables a mixed bulk action and lists ineligible IDs", async () => {
               enabled: true,
               isBuiltIn: true,
               status: "running",
+              health: "none",
               actions: core,
             },
           ],
@@ -922,6 +932,7 @@ function catalogWith(services: { id: string; actions: Record<string, unknown> }[
             enabled: true,
             isBuiltIn: true,
             status: "running",
+            health: "none",
             actions,
           })),
           summary: { running: services.length, stopped: 0, unknown: 0, total: services.length },
@@ -1033,6 +1044,7 @@ it("filters enabled state and exact capabilities while exposing custom vocabular
               isBuiltIn: true,
               actions: availableActions,
               status: "running",
+              health: "none",
             },
             {
               id: "other",
@@ -1045,6 +1057,7 @@ it("filters enabled state and exact capabilities while exposing custom vocabular
               isBuiltIn: true,
               actions: availableActions,
               status: "not-running",
+              health: "unknown",
             },
           ],
           summary: { running: 1, stopped: 1, unknown: 0, total: 2 },
@@ -1113,6 +1126,7 @@ it("sends update dependency options and build options only on their correspondin
               isBuiltIn: true,
               actions: availableActions,
               status: "not-running",
+              health: "unknown",
             },
           ],
           summary: { running: 0, stopped: 1, unknown: 0, total: 1 },
@@ -1177,6 +1191,7 @@ it.each(["file", "env"])(
               isBuiltIn: true,
               actions: availableActions,
               status: "running",
+              health: "none",
             },
             {
               id: "dependency",
@@ -1189,6 +1204,7 @@ it.each(["file", "env"])(
               isBuiltIn: true,
               actions: availableActions,
               status: "running",
+              health: "none",
             },
             {
               id: "valhalla",
@@ -1201,6 +1217,7 @@ it.each(["file", "env"])(
               isBuiltIn: true,
               actions: availableActions,
               status: "not-running",
+              health: "unknown",
             },
           ],
           summary: { running: 2, stopped: 1, unknown: 0, total: 3 },
@@ -1302,6 +1319,7 @@ it("reviews and submits captured Build All targets in the established build orde
             enabled: true,
             isBuiltIn: true,
             status: "not-running",
+            health: "unknown",
             actions: availableActions,
             provides: [],
             consumes: [],

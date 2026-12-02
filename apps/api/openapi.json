@@ -128589,6 +128589,16 @@
                               "unknown"
                             ]
                           },
+                          "health": {
+                            "type": "string",
+                            "enum": [
+                              "healthy",
+                              "unhealthy",
+                              "starting",
+                              "none",
+                              "unknown"
+                            ]
+                          },
                           "actions": {
                             "type": "object",
                             "properties": {
@@ -129088,6 +129098,7 @@
                           "enabled",
                           "isBuiltIn",
                           "status",
+                          "health",
                           "actions"
                         ],
                         "additionalProperties": false
@@ -143081,6 +143092,16 @@
                         "unknown"
                       ]
                     },
+                    "health": {
+                      "type": "string",
+                      "enum": [
+                        "healthy",
+                        "unhealthy",
+                        "starting",
+                        "none",
+                        "unknown"
+                      ]
+                    },
                     "actions": {
                       "type": "object",
                       "properties": {
@@ -143577,6 +143598,7 @@
                     "isBuiltIn",
                     "enabled",
                     "status",
+                    "health",
                     "actions"
                   ],
                   "additionalProperties": false
