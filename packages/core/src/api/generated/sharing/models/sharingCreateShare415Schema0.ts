@@ -7,7 +7,7 @@ export interface SharingCreateShare415Schema0 {
   serviceId: string;
   /**
    * @minItems 1
-   * @maxItems 64
+   * @maxItems 512
    */
   keys: SharingCreateShare415Schema1[];
 }

@@ -96,7 +96,7 @@ export type CreateAdminAccount400 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -134,7 +134,7 @@ export type CreateAdminAccount401 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -172,7 +172,7 @@ export type CreateAdminAccount403 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -210,7 +210,7 @@ export type CreateAdminAccount404 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -248,7 +248,7 @@ export type CreateAdminAccount409 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -286,7 +286,7 @@ export type CreateAdminAccount413 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -324,7 +324,7 @@ export type CreateAdminAccount415 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -373,7 +373,7 @@ export type CreateAdminAccount500 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -411,7 +411,7 @@ export type CreateAdminAccount503 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -516,7 +516,7 @@ export type GetAdminAuthPolicy400 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -554,7 +554,7 @@ export type GetAdminAuthPolicy401 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -592,7 +592,7 @@ export type GetAdminAuthPolicy403 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -630,7 +630,7 @@ export type GetAdminAuthPolicy413 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -668,7 +668,7 @@ export type GetAdminAuthPolicy415 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -717,7 +717,7 @@ export type GetAdminAuthPolicy500 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -755,7 +755,7 @@ export type GetAdminAuthPolicy503 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -857,7 +857,7 @@ export type ApplyAdminAuthPolicy400 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -895,7 +895,7 @@ export type ApplyAdminAuthPolicy401 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -933,7 +933,7 @@ export type ApplyAdminAuthPolicy403 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -971,7 +971,7 @@ export type ApplyAdminAuthPolicy409 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1009,7 +1009,7 @@ export type ApplyAdminAuthPolicy413 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1047,7 +1047,7 @@ export type ApplyAdminAuthPolicy415 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1096,7 +1096,7 @@ export type ApplyAdminAuthPolicy500 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1134,7 +1134,7 @@ export type ApplyAdminAuthPolicy503 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1216,7 +1216,7 @@ export type GetAdminAccountDelivery400 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1254,7 +1254,7 @@ export type GetAdminAccountDelivery401 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1292,7 +1292,7 @@ export type GetAdminAccountDelivery403 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1330,7 +1330,7 @@ export type GetAdminAccountDelivery404 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1368,7 +1368,7 @@ export type GetAdminAccountDelivery409 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1406,7 +1406,7 @@ export type GetAdminAccountDelivery413 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1444,7 +1444,7 @@ export type GetAdminAccountDelivery415 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1493,7 +1493,7 @@ export type GetAdminAccountDelivery500 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1531,7 +1531,7 @@ export type GetAdminAccountDelivery503 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1609,7 +1609,7 @@ export type InviteAdminAccount400 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1647,7 +1647,7 @@ export type InviteAdminAccount401 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1685,7 +1685,7 @@ export type InviteAdminAccount403 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1723,7 +1723,7 @@ export type InviteAdminAccount404 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1761,7 +1761,7 @@ export type InviteAdminAccount409 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1799,7 +1799,7 @@ export type InviteAdminAccount413 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1837,7 +1837,7 @@ export type InviteAdminAccount415 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1886,7 +1886,7 @@ export type InviteAdminAccount500 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -1924,7 +1924,7 @@ export type InviteAdminAccount503 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2017,7 +2017,7 @@ export type SetAdminAccountPassword400 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2055,7 +2055,7 @@ export type SetAdminAccountPassword401 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2093,7 +2093,7 @@ export type SetAdminAccountPassword403 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2131,7 +2131,7 @@ export type SetAdminAccountPassword404 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2169,7 +2169,7 @@ export type SetAdminAccountPassword409 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2207,7 +2207,7 @@ export type SetAdminAccountPassword413 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2245,7 +2245,7 @@ export type SetAdminAccountPassword415 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2294,7 +2294,7 @@ export type SetAdminAccountPassword500 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2332,7 +2332,7 @@ export type SetAdminAccountPassword503 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2410,7 +2410,7 @@ export type SendAdminAccountPasswordReset400 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2448,7 +2448,7 @@ export type SendAdminAccountPasswordReset401 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2486,7 +2486,7 @@ export type SendAdminAccountPasswordReset403 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2524,7 +2524,7 @@ export type SendAdminAccountPasswordReset404 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2562,7 +2562,7 @@ export type SendAdminAccountPasswordReset409 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2600,7 +2600,7 @@ export type SendAdminAccountPasswordReset413 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2638,7 +2638,7 @@ export type SendAdminAccountPasswordReset415 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2687,7 +2687,7 @@ export type SendAdminAccountPasswordReset500 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2725,7 +2725,7 @@ export type SendAdminAccountPasswordReset503 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2803,7 +2803,7 @@ export type ChangeAdminAccountRole400 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2841,7 +2841,7 @@ export type ChangeAdminAccountRole401 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2879,7 +2879,7 @@ export type ChangeAdminAccountRole403 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2917,7 +2917,7 @@ export type ChangeAdminAccountRole404 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2955,7 +2955,7 @@ export type ChangeAdminAccountRole409 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -2993,7 +2993,7 @@ export type ChangeAdminAccountRole413 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3031,7 +3031,7 @@ export type ChangeAdminAccountRole415 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3080,7 +3080,7 @@ export type ChangeAdminAccountRole500 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3118,7 +3118,7 @@ export type ChangeAdminAccountRole503 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3196,7 +3196,7 @@ export type SendAdminAccountVerificationEmail400 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3234,7 +3234,7 @@ export type SendAdminAccountVerificationEmail401 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3272,7 +3272,7 @@ export type SendAdminAccountVerificationEmail403 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3310,7 +3310,7 @@ export type SendAdminAccountVerificationEmail404 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3348,7 +3348,7 @@ export type SendAdminAccountVerificationEmail409 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3386,7 +3386,7 @@ export type SendAdminAccountVerificationEmail413 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3424,7 +3424,7 @@ export type SendAdminAccountVerificationEmail415 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3473,7 +3473,7 @@ export type SendAdminAccountVerificationEmail500 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3511,7 +3511,7 @@ export type SendAdminAccountVerificationEmail503 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3604,7 +3604,7 @@ export type VerifyAdminAccount400 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3642,7 +3642,7 @@ export type VerifyAdminAccount401 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3680,7 +3680,7 @@ export type VerifyAdminAccount403 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3718,7 +3718,7 @@ export type VerifyAdminAccount404 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3756,7 +3756,7 @@ export type VerifyAdminAccount409 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3794,7 +3794,7 @@ export type VerifyAdminAccount413 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3832,7 +3832,7 @@ export type VerifyAdminAccount415 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3881,7 +3881,7 @@ export type VerifyAdminAccount500 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3919,7 +3919,7 @@ export type VerifyAdminAccount503 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -3971,7 +3971,7 @@ export type CompleteAdminReauthentication400 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4009,7 +4009,7 @@ export type CompleteAdminReauthentication401 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4047,7 +4047,7 @@ export type CompleteAdminReauthentication403 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4085,7 +4085,7 @@ export type CompleteAdminReauthentication409 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4123,7 +4123,7 @@ export type CompleteAdminReauthentication413 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4161,7 +4161,7 @@ export type CompleteAdminReauthentication415 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4210,7 +4210,7 @@ export type CompleteAdminReauthentication500 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4248,7 +4248,7 @@ export type CompleteAdminReauthentication503 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4333,7 +4333,7 @@ export type StartAdminReauthentication400 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4371,7 +4371,7 @@ export type StartAdminReauthentication401 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4409,7 +4409,7 @@ export type StartAdminReauthentication403 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4447,7 +4447,7 @@ export type StartAdminReauthentication409 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4485,7 +4485,7 @@ export type StartAdminReauthentication413 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4523,7 +4523,7 @@ export type StartAdminReauthentication415 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4572,7 +4572,7 @@ export type StartAdminReauthentication500 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -4610,7 +4610,7 @@ export type StartAdminReauthentication503 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */

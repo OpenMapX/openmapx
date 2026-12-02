@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import z from "zod/v4";
 import { COMPONENT_ID_PATTERN } from "../component-id";
+import { MAX_CONFIGURATION_FIELDS_PER_SERVICE } from "../configuration-limits";
 import { platformConfigurationSchema } from "../services/platform-configuration";
 import { canonicalJson } from "./canonical-json";
 
@@ -74,10 +75,14 @@ function hasUnsafeJsonKeys(value: unknown): boolean {
 
 const configValues = z
   .record(configKey, boundedJson)
-  .refine((value) => Object.keys(value).length <= 128 && boundedJsonTree(value).valid);
+  .refine(
+    (value) =>
+      Object.keys(value).length <= MAX_CONFIGURATION_FIELDS_PER_SERVICE &&
+      boundedJsonTree(value).valid,
+  );
 const secretValues = z
   .record(configKey, z.string().max(64 * 1024))
-  .refine((value) => Object.keys(value).length <= 128);
+  .refine((value) => Object.keys(value).length <= MAX_CONFIGURATION_FIELDS_PER_SERVICE);
 const domain = z
   .string()
   .min(1)
@@ -108,7 +113,7 @@ export const trustedConfigurationPayloadSchema = z
           // Keys whose value the host env supplies; rendered as a reference, never a value.
           envKeys: z
             .array(configKey)
-            .max(128)
+            .max(MAX_CONFIGURATION_FIELDS_PER_SERVICE)
             .refine((keys) => new Set(keys).size === keys.length)
             .optional(),
         }),

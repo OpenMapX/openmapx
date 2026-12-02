@@ -146,7 +146,10 @@ const key = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/)
   .refine((key) => !key.includes("..") && !["__proto__", "prototype", "constructor"].includes(key));
 const config = trustedConfigurationPayloadSchema.shape.serviceConfigs.element.shape.values;
-const ordinary = { set: config, unset: z.array(key).max(128) };
+const ordinary = {
+  set: config,
+  unset: z.array(key).max(coreServices.MAX_CONFIGURATION_FIELDS_PER_SERVICE),
+};
 const secretSet = {
   key,
   action: z.literal("set"),

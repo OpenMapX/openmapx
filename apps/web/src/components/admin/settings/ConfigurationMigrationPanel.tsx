@@ -153,7 +153,7 @@ export function ConfigurationMigrationPanel() {
     <Paper variant="outlined" sx={{ p: 2 }}>
       <Stack spacing={2}>
         <Typography variant="h6">{t("title")}</Typography>
-        <Typography>{t("intro", { fields: 1000, groups: 512, keys: 128 })}</Typography>
+        <Typography>{t("intro", { fields: 1000, groups: 512, keys: 512 })}</Typography>
         {failure && <Alert severity="error">{t(failure)}</Alert>}
         {inventory.isError && <Alert severity="error">{t("inventoryUnavailable")}</Alert>}
         {inventory.data && (

@@ -25,7 +25,7 @@ export type SetAdminServiceCredential409 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */

@@ -7,7 +7,7 @@ export interface SavedImportSavedPlaces429Schema0 {
   serviceId: string;
   /**
    * @minItems 1
-   * @maxItems 64
+   * @maxItems 512
    */
   keys: SavedImportSavedPlaces429Schema1[];
 }

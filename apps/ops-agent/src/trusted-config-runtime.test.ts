@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { provisionControlDirectories } from "@openmapx/core/build-artifacts";
 import {
   type OpsOperation,
   opsOperationFingerprint,
@@ -572,6 +573,61 @@ describe("ops-agent trusted configuration runtime", () => {
       }),
     ).resolves.toMatchObject({ outcome: "not_committed", reason: "failed" });
     expect(existsSync(paths.current)).toBe(false);
+  });
+
+  it("inspects the sources of a service with 512 configuration fields and refuses 513 by name", async () => {
+    const paths = fixture();
+    mkdirSync(join(paths.infraDir, "data"), { recursive: true, mode: 0o700 });
+    await provisionControlDirectories(paths.infraDir);
+    const ingest = (settings: number): services.LoadedService => {
+      const community = service("openconditions-ingest");
+      community.isBuiltIn = false;
+      community.extension = { id: "openconditions", approvedGrants: [] };
+      community.manifest.quality = "community";
+      community.manifest.configSchema = {
+        type: "object",
+        properties: Object.fromEntries(
+          Array.from({ length: settings }, (_, index) => [
+            `OPENCONDITIONS_FEED_SETTING_${index}`,
+            { type: "string" },
+          ]),
+        ),
+      };
+      return community;
+    };
+    const inspect = async (settings: number) => {
+      const runtime = createUnavailableRuntime();
+      const registered = [service("alpha"), ingest(settings)];
+      installTrustedConfigurationRuntime(runtime, {
+        services: registered,
+        integrationSchemas: new Map(),
+        loadAuthority: async () => ({
+          revisionId: `authority-${settings}`,
+          services: registered,
+          integrationSchemas: new Map(),
+        }),
+        infraDir: paths.infraDir,
+      });
+      const operation = { kind: "configuration.sources.inspect" } as const;
+      return dispatchOpsOperation(runtime, operation, {
+        execution: testExecution(),
+        signal: new AbortController().signal,
+        emitLog() {},
+        claim: {
+          operation,
+          fingerprint: opsOperationFingerprint(operation),
+          source: "registry",
+          capability: { revisionId: "registry-v1", values: {} },
+        },
+      });
+    };
+    const observed = await inspect(510);
+    expect(
+      observed.services.find((entry) => entry.serviceId === "openconditions-ingest")?.fields,
+    ).toHaveLength(512);
+    await expect(inspect(511)).rejects.toThrow(
+      'Service "openconditions-ingest" has 513 configuration fields; a service may have at most 512',
+    );
   });
 
   it("refreshes one agent-owned service/integration authority snapshot for install, schema update, and removal", async () => {

@@ -117,6 +117,10 @@ export {
 } from "./configuration-ownership";
 export {
   assertTrustedConfigurationSchema,
+  configurationFieldKeys,
+  configurationFieldLimitProblem,
+  MAX_CONFIGURATION_FIELDS_PER_SERVICE,
+  PLATFORM_CONFIGURATION_FIELDS,
   validateTrustedConfigurationValues,
 } from "./configuration-schema";
 export {

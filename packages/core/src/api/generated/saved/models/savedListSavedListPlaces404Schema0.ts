@@ -7,7 +7,7 @@ export interface SavedListSavedListPlaces404Schema0 {
   serviceId: string;
   /**
    * @minItems 1
-   * @maxItems 64
+   * @maxItems 512
    */
   keys: SavedListSavedListPlaces404Schema1[];
 }

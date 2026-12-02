@@ -1,5 +1,8 @@
 import { PLATFORM_VERSION, satisfiesPlatformVersion } from "@openmapx/extension-contracts/platform";
-import { assertTrustedConfigurationSchema } from "./configuration-schema";
+import {
+  assertTrustedConfigurationSchema,
+  configurationFieldLimitProblem,
+} from "./configuration-schema";
 import { serviceNetworkAlias } from "./core-service-ids";
 import { EXTENSION_REACHABLE_SERVICE_IDS } from "./extension-networks";
 import { validateServiceManifest } from "./manifest-schema";
@@ -110,6 +113,10 @@ export function communityServiceManifestProblems(raw: unknown): string[] {
   if (!/^sha256:[a-f0-9]{64}$/.test(manifest.container.digest ?? "")) {
     problems.push(`Service "${manifest.id}" must pin its container image by sha256 digest`);
   }
+  // Checked before installation, so the operator reads it in the review rather
+  // than as a failed apply.
+  const tooManyFields = configurationFieldLimitProblem(manifest);
+  if (tooManyFields) problems.push(tooManyFields);
   try {
     assertTrustedConfigurationSchema(manifest.configSchema);
   } catch (error) {
