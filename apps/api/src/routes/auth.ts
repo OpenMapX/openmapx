@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
+import { AUTH_CLIENT_ADDRESS_HEADER } from "../auth-client-address";
 import { safeAuthErrorEvent } from "../utils/auth-error-log";
 import { declareRouteAuth } from "../utils/route-auth";
 
@@ -76,8 +77,10 @@ export const authRoute: FastifyPluginAsync<AuthRouteOptions> = async (server, op
         const url = new URL(request.url, `http://${request.headers.host}`);
         const headers = new Headers();
         for (const [key, value] of Object.entries(request.headers)) {
+          if (key.toLowerCase() === AUTH_CLIENT_ADDRESS_HEADER) continue;
           if (value) headers.append(key, Array.isArray(value) ? value.join(", ") : value);
         }
+        headers.set(AUTH_CLIENT_ADDRESS_HEADER, request.ip);
         const body =
           request.body === undefined || request.body === null
             ? undefined

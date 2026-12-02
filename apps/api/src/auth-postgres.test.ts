@@ -181,6 +181,60 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     return { userId, cookie: cookies(signin) };
   }
 
+  it("records the address Fastify resolved, never a forwarded one from an untrusted peer", async () => {
+    const email = "client-address-fixture@example.test";
+    const { userId } = await verifiedUser(email);
+    const { getIP } = await import("better-auth/api");
+    const { trustProxyConfig } = await import("./server-wiring");
+    // What Better Auth's own rate limiter keys on, read from the very request
+    // the bridge hands to the real handler.
+    const limiterAddresses: Array<string | null> = [];
+    const proxied = Fastify({
+      trustProxy: trustProxyConfig({ TRUST_PROXY_RANGES: "uniquelocal" }),
+    });
+    await proxied.register(authRoute, {
+      authHandler: (authRequest) => {
+        limiterAddresses.push(getIP(authRequest, auth.options));
+        return auth.handler(authRequest);
+      },
+      authUiOrigin: "http://localhost:3000",
+    });
+    await proxied.ready();
+    const signIn = (remoteAddress: string, forwarded: Record<string, string>) =>
+      proxied.inject({
+        method: "POST",
+        url: "/api/auth/sign-in/email",
+        remoteAddress,
+        headers: {
+          host: "localhost:3001",
+          origin: "http://localhost:3000",
+          "user-agent": "auth-postgres-fixture",
+          ...forwarded,
+        },
+        payload: { email, password: PASSWORD },
+      });
+    const newestAddress = async () => {
+      const rows = await sessions(userId);
+      return rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]?.ipAddress;
+    };
+    try {
+      const forged = await signIn("10.231.0.5", {
+        "x-forwarded-for": "198.51.100.66",
+        "x-openmapx-client-address": "198.51.100.67",
+      });
+      expect(forged.statusCode, forged.body).toBe(200);
+      expect(await newestAddress()).toBe("10.231.0.5");
+      expect(limiterAddresses.at(-1)).toBe("10.231.0.5");
+
+      const viaProxy = await signIn("172.18.0.4", { "x-forwarded-for": "198.51.100.23" });
+      expect(viaProxy.statusCode, viaProxy.body).toBe(200);
+      expect(await newestAddress()).toBe("198.51.100.23");
+      expect(limiterAddresses.at(-1)).toBe("198.51.100.23");
+    } finally {
+      await proxied.close();
+    }
+  });
+
   it("requires email verification, stores password assurance and projects the session through the bridge", async () => {
     const email = "password-fixture@example.test";
     const { userId, cookie } = await verifiedUser(email);
