@@ -239,7 +239,7 @@ describe("the host directory probe", () => {
     const exists = dockerHostPathProbe(async (_file, args) => {
       seen.push(args);
       if (args[1] === "inspect") return { stdout: `${image}\n`, stderr: "" };
-      if (args[1] === "rm") return { stdout: "", stderr: "" };
+      if (args[1] === "rm" || args[1] === "ls") return { stdout: "", stderr: "" };
       const mount = args[args.indexOf("--mount") + 1] ?? "";
       const source = /source=([^,]+)/.exec(mount)?.[1] ?? "";
       if (!existing.includes(source)) throw new Error("Contained process failed");
@@ -267,6 +267,61 @@ describe("the host directory probe", () => {
     await expect(exists("/srv/present", signal())).rejects.toThrow(
       "Docker cannot check host directories",
     );
+  });
+
+  it("labels each probe container, so a leftover is recognisable", async () => {
+    const { exists, seen } = probe(["/opt/openmapx/infra/docker", "/srv/present"]);
+    await exists("/srv/present", signal());
+    const creates = seen.filter((args) => args[1] === "create");
+    expect(
+      creates.every((args) => args[args.indexOf("--label") + 1] === "org.openmapx.probe=host-path"),
+    ).toBe(true);
+  });
+
+  it("removes the probe container by its label when the check is aborted", async () => {
+    const controller = new AbortController();
+    const calls: Array<{ args: readonly string[]; aborted: boolean }> = [];
+    const leftover = "a".repeat(64);
+    const exists = dockerHostPathProbe(async (_file, args, options) => {
+      calls.push({ args, aborted: options.signal.aborted });
+      if (args[1] === "inspect") return { stdout: `${image}\n`, stderr: "" };
+      if (args[1] === "ls") return { stdout: `${leftover}\n`, stderr: "" };
+      if (args[1] === "rm") return { stdout: "", stderr: "" };
+      const mount = args[args.indexOf("--mount") + 1] ?? "";
+      if (mount.includes("/srv/slow")) {
+        // Docker created the container, but the caller gave up first.
+        controller.abort();
+        throw Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
+      }
+      return { stdout: `${"f".repeat(64)}\n`, stderr: "" };
+    }, "/opt/openmapx/infra/docker");
+    await expect(exists("/srv/slow", controller.signal)).rejects.toThrow();
+    const cleanup = calls.filter(({ args }) => args[1] === "ls" || args[1] === "rm");
+    expect(cleanup.map(({ args }) => args)).toContainEqual([
+      "container",
+      "ls",
+      "--all",
+      "--quiet",
+      "--no-trunc",
+      "--filter",
+      "label=org.openmapx.probe=host-path",
+    ]);
+    expect(cleanup.map(({ args }) => args)).toContainEqual(["container", "rm", "-f", leftover]);
+    expect(cleanup.every(({ aborted }) => !aborted)).toBe(true);
+  });
+
+  it("treats an answer that is not a container id as a failure and removes by label", async () => {
+    const seen: Array<readonly string[]> = [];
+    const exists = dockerHostPathProbe(async (_file, args) => {
+      seen.push(args);
+      if (args[1] === "inspect") return { stdout: `${image}\n`, stderr: "" };
+      if (args[1] === "ls" || args[1] === "rm") return { stdout: "", stderr: "" };
+      return { stdout: "WARNING: something unexpected\n", stderr: "" };
+    }, "/opt/openmapx/infra/docker");
+    await expect(exists("/srv/present", signal())).rejects.toThrow(
+      "Docker cannot check host directories",
+    );
+    expect(seen.some((args) => args[1] === "ls")).toBe(true);
   });
 
   it("refuses a source outside the host path grammar without asking Docker", async () => {

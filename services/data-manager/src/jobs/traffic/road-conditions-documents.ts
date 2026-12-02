@@ -14,14 +14,33 @@ export const ROAD_CONDITIONS_CAPABILITY = "road-conditions-feed";
  * A conditions row is one bound effect of a road situation. The rows of the
  * contract fixtures are 2 to 3 KiB, and a national feed binds a few hundred
  * closures (the Autobahn feed about 180), so 10,000 rows is fifty times the
- * largest feed; 32 MiB holds 10,000 of the largest contract rows. Parsing JSON
- * costs about twenty times its size in heap, so the byte limit is what bounds
- * a parse, and the row cap is checked on the text before it is parsed.
+ * largest feed; 32 MiB holds 10,000 of the largest contract rows. 65,536
+ * profiles of about 1 KiB fill the profiles limit, five times today's feed.
+ *
+ * Parsing JSON made of empty objects costs about twenty times its size in
+ * heap, so the byte limit alone does not bound a parse. The text is checked
+ * before it is parsed instead: the row count, the fields a conditions
+ * snapshot may have, and the number of objects and arrays in the whole
+ * document. A contract row holds about 30 of them, a geometry point one per
+ * 20 bytes, so 1,000,000 leaves room for every legitimate snapshot; a profile
+ * holds exactly two. What a parse can then cost is bounded by those counts
+ * and the byte limit: about 60 bytes per object or array and 8 per number,
+ * plus the text. The worst document either reader accepts grows the heap by
+ * about 180 MiB (a conditions snapshot of a million empty objects and 15
+ * million numbers) and 255 MiB (a profiles document of 32 million numbers),
+ * measured on Node 24; `FEED_READ_MAX_HEAP_BYTES` is the bound a read stays
+ * under, so `FEED_READS_IN_FLIGHT` reads stay under twice that.
  */
 export const SPEED_CSV_MAX_BYTES = 32 * 1024 * 1024;
 export const CONDITIONS_JSON_MAX_BYTES = 32 * 1024 * 1024;
 export const PROFILES_JSON_MAX_BYTES = 64 * 1024 * 1024;
 export const CONDITIONS_MAX_ROWS = 10_000;
+export const CONDITIONS_MAX_CONTAINERS = 1_000_000;
+export const PROFILES_MAX_ROWS = 65_536;
+export const FEED_READ_MAX_HEAP_BYTES = 384 * 1024 * 1024;
+
+/** The fields of a conditions snapshot; the text is refused with any other. */
+const CONDITIONS_FIELDS = ["schema_version", "complete", "resolver_version", "conditions"];
 
 /**
  * Per-row bounds `parseConditionsDocument` enforces. A span is one directed
@@ -57,19 +76,34 @@ async function withFeedReadSlot<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
+interface DocumentShape {
+  /** Where the rows are: the top-level array, or the array under this top-level field. */
+  rows: { topLevel: true } | { field: string };
+  /** What a row is, in the refusal. */
+  rowLabel: string;
+  maxRows: number;
+  /** Objects and arrays in the whole document, the top level included. */
+  maxContainers: number;
+  /** The fields a top-level object may have; any other is refused. */
+  fields?: readonly string[];
+}
+
 /**
- * The number of elements of the top-level `key` array, counted on the text
- * without parsing it; stops counting once `limit` is passed. Strings are
- * skipped with their escapes, so a comma or bracket inside one never counts.
- * Of a duplicated key the largest array counts.
+ * Why the text of a JSON document exceeds `shape`, or null; read once,
+ * without parsing it. Strings are skipped with their escapes, so a comma,
+ * bracket or colon inside one never counts. Of a duplicated field each array
+ * counts on its own. Malformed JSON is left to the parse.
  */
-export function topLevelArrayLength(text: string, key: string, limit: number): number {
+export function documentShapeProblem(text: string, shape: DocumentShape): string | null {
+  const rowsAtTop = "topLevel" in shape.rows;
+  const rowDepth = rowsAtTop ? 1 : 2;
   let depth = 0;
+  let topIsObject = false;
   let lastString: string | null = null;
-  let currentKey: string | null = null;
+  let currentField: string | null = null;
+  let containers = 0;
   let counting = false;
-  let count = 0;
-  let largest = 0;
+  let rows = 0;
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
     if (code === 0x22) {
@@ -82,41 +116,50 @@ export function topLevelArrayLength(text: string, key: string, limit: number): n
           i++;
         } else if (c === 0x22) break;
       }
-      if (depth === 1) {
+      if (depth === 1 && topIsObject) {
         const raw = text.slice(start, i);
         lastString = escaped ? safeUnescape(raw) : raw;
       }
-      if (counting && depth === 2 && count === 0) count = 1;
+      if (counting && depth === rowDepth && rows === 0) rows = 1;
       continue;
     }
     if (code === 0x20 || code === 0x0a || code === 0x0d || code === 0x09) continue;
     if (code === 0x3a) {
-      if (depth === 1) currentKey = lastString;
+      if (depth === 1 && topIsObject) {
+        currentField = lastString;
+        if (shape.fields && (currentField === null || !shape.fields.includes(currentField)))
+          return `has an unknown field ${JSON.stringify((currentField ?? "").slice(0, 64))}`;
+      }
       continue;
     }
-    if (counting && depth === 2 && count === 0 && code !== 0x5d) count = 1;
+    if (counting && depth === rowDepth && rows === 0 && code !== 0x5d) rows = 1;
     if (code === 0x7b || code === 0x5b) {
+      containers += 1;
+      if (containers > shape.maxContainers)
+        return `has more than ${shape.maxContainers} objects and arrays`;
+      if (depth === 0) topIsObject = code === 0x7b;
       depth += 1;
-      if (depth === 2 && code === 0x5b && currentKey === key) {
+      if (
+        code === 0x5b &&
+        depth === rowDepth &&
+        (rowsAtTop || (depth === 2 && currentField === (shape.rows as { field: string }).field))
+      ) {
         counting = true;
-        count = 0;
+        rows = 0;
       }
     } else if (code === 0x7d || code === 0x5d) {
-      if (depth === 2 && counting) {
-        counting = false;
-        largest = Math.max(largest, count);
-      }
+      if (depth === rowDepth && counting) counting = false;
       depth -= 1;
-      if (depth === 1) currentKey = null;
+      if (depth === 1) currentField = null;
     } else if (code === 0x2c) {
-      if (depth === 1) currentKey = null;
-      else if (counting && depth === 2) {
-        count += 1;
-        if (count > limit) return count;
+      if (depth === 1 && topIsObject) currentField = null;
+      else if (counting && depth === rowDepth) {
+        rows += 1;
+        if (rows > shape.maxRows) return `has more than ${shape.maxRows} ${shape.rowLabel}`;
       }
     }
   }
-  return Math.max(largest, counting ? count : 0);
+  return null;
 }
 
 function safeUnescape(raw: string): string | null {
@@ -176,16 +219,46 @@ export const conditionsDocumentSchema = z.unknown().transform((value, ctx) => {
   return document as ConditionsDocument;
 });
 
-/** `/segments/profiles.json`. A profile with other than 168 hours is counted and skipped by the bake. */
-export const profilesDocumentSchema = z.array(
-  z.object({
-    way_id: z.string().regex(/^[0-9]{1,20}$/),
-    dir: z.enum(["f", "b"]),
-    free_flow_kph: z.number().finite(),
-    constrained_kph: z.number().finite(),
-    hourly: z.array(z.number().finite().nullable()).max(1_000),
-  }),
-);
+export interface PredictedProfile {
+  way_id: string;
+  dir: "f" | "b";
+  free_flow_kph: number;
+  constrained_kph: number;
+  hourly: Array<number | null>;
+}
+
+function isPredictedProfile(value: unknown): value is PredictedProfile {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.way_id === "string" &&
+    /^[0-9]{1,20}$/.test(row.way_id) &&
+    (row.dir === "f" || row.dir === "b") &&
+    Number.isFinite(row.free_flow_kph) &&
+    Number.isFinite(row.constrained_kph) &&
+    Array.isArray(row.hourly) &&
+    row.hourly.length <= 1_000 &&
+    row.hourly.every((speed) => speed === null || Number.isFinite(speed))
+  );
+}
+
+/**
+ * `/segments/profiles.json`, checked on the parsed value row by row without
+ * copying it; the first malformed row is named. A profile with other than
+ * 168 hours is counted and skipped by the bake.
+ */
+export const profilesDocumentSchema = z.unknown().transform((value, ctx) => {
+  if (!Array.isArray(value)) {
+    ctx.addIssue({ code: "custom", message: "not a list of predicted profiles" });
+    return z.NEVER;
+  }
+  const bad = value.findIndex((row) => !isPredictedProfile(row));
+  if (bad !== -1) {
+    ctx.addIssue({ code: "custom", message: "not a predicted profile", path: [bad] });
+    return z.NEVER;
+  }
+  return value as PredictedProfile[];
+});
 
 interface FeedRead {
   url: string;
@@ -227,20 +300,25 @@ export async function readConditionsDocument({
       timeoutMs,
       format: "json",
       precheck: (text) =>
-        topLevelArrayLength(text, "conditions", CONDITIONS_MAX_ROWS) > CONDITIONS_MAX_ROWS
-          ? `has more than ${CONDITIONS_MAX_ROWS} conditions`
-          : null,
+        documentShapeProblem(text, {
+          rows: { field: "conditions" },
+          rowLabel: "conditions",
+          maxRows: CONDITIONS_MAX_ROWS,
+          maxContainers: CONDITIONS_MAX_CONTAINERS,
+          fields: CONDITIONS_FIELDS,
+        }),
       schema: conditionsDocumentSchema,
     }),
   );
   return document;
 }
 
+/** The profiles document, parsed once, with its row count and size checked on the text. */
 export async function readProfiles({
   url,
   token,
   timeoutMs,
-}: FeedRead): Promise<z.infer<typeof profilesDocumentSchema>> {
+}: FeedRead): Promise<PredictedProfile[]> {
   const { document } = await withFeedReadSlot(() =>
     readCapabilityDocument({
       capability: ROAD_CONDITIONS_CAPABILITY,
@@ -251,6 +329,14 @@ export async function readProfiles({
       maxBytes: PROFILES_JSON_MAX_BYTES,
       timeoutMs,
       format: "json",
+      precheck: (text) =>
+        documentShapeProblem(text, {
+          rows: { topLevel: true },
+          rowLabel: "profiles",
+          maxRows: PROFILES_MAX_ROWS,
+          // The list, and per profile itself and its hourly speeds.
+          maxContainers: 1 + 2 * PROFILES_MAX_ROWS,
+        }),
       schema: profilesDocumentSchema,
     }),
   );

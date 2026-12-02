@@ -50,6 +50,8 @@ function ownedLabels(json: string, extensionId: string): boolean {
 const HOST_PATH = /^\/(?:[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)?$/;
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
 const CONTAINER_ID = /^[a-f0-9]{64}$/;
+/** On every host-directory probe container. */
+const PROBE_LABEL = "org.openmapx.probe=host-path";
 
 /**
  * Whether a directory exists on the host, as Docker sees it. The agent's own
@@ -58,6 +60,11 @@ const CONTAINER_ID = /^[a-f0-9]{64}$/;
  * syntax does, which refuses a source that does not exist. A failed create
  * says nothing on its own, so the same create with `control`, a directory the
  * host has (the checkout's infra directory), must succeed first.
+ *
+ * Every probe container carries `PROBE_LABEL` and is removed on every way out,
+ * with its own deadline rather than the operation's signal, which may already
+ * be aborted. A create that failed, timed out or was aborted may still have
+ * created one, so those remove whatever carries the label.
  */
 export function dockerHostPathProbe(
   execFile: ExecFile,
@@ -66,6 +73,18 @@ export function dockerHostPathProbe(
   const docker = async (args: string[], signal: AbortSignal) =>
     (await execFile("docker", args, { signal, timeout: DOCKER_TIMEOUT_MS, maxBuffer: 64 * 1024 }))
       .stdout;
+  const cleanupSignal = () => AbortSignal.timeout(DOCKER_TIMEOUT_MS);
+  const removeLabelled = async () => {
+    const ids = lines(
+      await docker(
+        ["container", "ls", "--all", "--quiet", "--no-trunc", "--filter", `label=${PROBE_LABEL}`],
+        cleanupSignal(),
+      ),
+    );
+    for (const id of ids.filter((candidate) => CONTAINER_ID.test(candidate)))
+      await docker(["container", "rm", "-f", id], cleanupSignal()).catch(() => {});
+  };
+  /** Whether Docker created the container; throws when its answer says neither. */
   const creates = async (source: string, image: string, signal: AbortSignal) => {
     let id: string;
     try {
@@ -74,6 +93,8 @@ export function dockerHostPathProbe(
           [
             "container",
             "create",
+            "--label",
+            PROBE_LABEL,
             "--network",
             "none",
             "--mount",
@@ -85,10 +106,18 @@ export function dockerHostPathProbe(
           signal,
         )
       ).trim();
-    } catch {
+    } catch (error) {
+      await removeLabelled().catch(() => {});
+      if (signal.aborted) throw error;
       return false;
     }
-    if (CONTAINER_ID.test(id)) await docker(["container", "rm", "-f", id], signal).catch(() => {});
+    if (!CONTAINER_ID.test(id)) {
+      await removeLabelled().catch(() => {});
+      throw new Error("Docker cannot check host directories");
+    }
+    await docker(["container", "rm", "-f", id], cleanupSignal()).catch(() =>
+      removeLabelled().catch(() => {}),
+    );
     return true;
   };
   return async (source, signal) => {

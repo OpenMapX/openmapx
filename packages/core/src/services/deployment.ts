@@ -331,12 +331,12 @@ export function loadIntegrationSchemas(rootDir: string): Map<string, Record<stri
   return new Map([...found].sort(([a], [b]) => a.localeCompare(b)));
 }
 
-/** Replace `service-selection.json` atomically. */
 /** Removes the operator's selection file, so the default selection applies again. */
 export function removeServiceSelectionFile(infraDir: string): void {
   rmSync(serviceSelectionPath(infraDir), { force: true });
 }
 
+/** Replace `service-selection.json` atomically. */
 export function writeServiceSelectionFile(infraDir: string, roots: Iterable<string>): void {
   const path = serviceSelectionPath(infraDir);
   mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true, mode: 0o700 });
