@@ -89,6 +89,17 @@ vi.mock("../../services/service-registry.js", () => ({
 }));
 vi.mock("../../integration-host.js", () => ({ getAllIntegrations: () => [] }));
 
+const mockLookupMaintenance = vi.fn().mockResolvedValue(null);
+vi.mock("../../services/retained-maintenance-job.js", async (original) => ({
+  ...(await original<typeof import("../../services/retained-maintenance-job.js")>()),
+  lookupMaintenanceJob: (...a: unknown[]) => mockLookupMaintenance(...a),
+}));
+const mockFindReload = vi.fn().mockResolvedValue(null);
+vi.mock("../../services/extension-settings-request.js", async (original) => ({
+  ...(await original<typeof import("../../services/extension-settings-request.js")>()),
+  findExtensionSettingsReload: (...a: unknown[]) => mockFindReload(...a),
+}));
+
 const mockInstalledManifest = vi.fn().mockResolvedValue(null);
 const mockReadSettingRows = vi.fn().mockResolvedValue([]);
 const mockSaveSettings = vi.fn().mockResolvedValue([]);
@@ -578,6 +589,7 @@ describe("extension settings", () => {
       { service: "ingest" },
       fakeSession.user.id,
       expect.stringMatching(/^extension-settings-[a-f0-9]{40}$/),
+      { service: "ingest", request: expect.stringMatching(/^[a-f0-9]{64}$/) },
     );
     expect(mockEnqueue).not.toHaveBeenCalledWith(
       "integration.reload",
@@ -595,6 +607,99 @@ describe("extension settings", () => {
       details: { keys: ["instanceId"] },
     });
     expect(JSON.stringify(audit.details)).not.toContain("maps.example.org");
+  });
+
+  describe("a reused Idempotency-Key", () => {
+    const put = (values: Record<string, string>) =>
+      app.inject({
+        method: "PUT",
+        url: "/admin/extensions/demo-ext/settings",
+        headers,
+        payload: { values },
+      });
+    const requestDigest = (call: number) =>
+      (callArg(mockEnqueueMaintenance, call, 4) as { request: string }).request;
+
+    it("binds the key to a keyed digest of the values, never the values", async () => {
+      installed();
+      await put({ instanceId: "maps.example.org", relayToken: "s3cr$t-relay" });
+      await put({ instanceId: "maps.example.org", relayToken: "s3cr$t-relay" });
+      await put({ instanceId: "other.example.org", relayToken: "s3cr$t-relay" });
+      expect(requestDigest(0)).toBe(requestDigest(1));
+      expect(requestDigest(2)).not.toBe(requestDigest(0));
+      const recorded = JSON.stringify([
+        mockEnqueueMaintenance.mock.calls,
+        mockLookupMaintenance.mock.calls,
+      ]);
+      expect(recorded).not.toContain("s3cr$t-relay");
+      expect(recorded).not.toContain("maps.example.org");
+      expect(callArg(mockLookupMaintenance, 0, 1)).toEqual({
+        service: "ingest",
+        request: requestDigest(0),
+      });
+    });
+
+    it("answers the first attempt's jobs for the same values without storing or auditing again", async () => {
+      installed();
+      mockLookupMaintenance.mockResolvedValueOnce("job-apply-1");
+      const res = await put({ instanceId: "maps.example.org" });
+      expect(res.statusCode).toBe(202);
+      expect(res.json()).toEqual({ jobIds: ["job-apply-1"] });
+      expect(mockSaveSettings).not.toHaveBeenCalled();
+      expect(mockWriteAuditLog).not.toHaveBeenCalled();
+    });
+
+    it("refuses other values with 409 and stores and audits nothing", async () => {
+      installed();
+      const { MaintenanceRequestConflict } = await import(
+        "../../services/retained-maintenance-job.js"
+      );
+      mockLookupMaintenance.mockRejectedValueOnce(new MaintenanceRequestConflict("conflict"));
+      const res = await put({ instanceId: "other.example.org" });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toEqual({
+        code: "IDEMPOTENCY_KEY_REUSED",
+        error: "Idempotency-Key belongs to a settings request with other values",
+      });
+      expect(mockSaveSettings).not.toHaveBeenCalled();
+      expect(mockWriteAuditLog).not.toHaveBeenCalled();
+      expect(mockEnqueueMaintenance).not.toHaveBeenCalled();
+    });
+
+    it("binds an integration reload the same way", async () => {
+      mockInstalledManifest.mockResolvedValue({
+        ...SETTINGS_MANIFEST,
+        integrations: [
+          { artifact: "https://example.test/oc.tgz", sha256: "a".repeat(64), id: "oc" },
+        ],
+        config: [{ key: "region", targets: [{ component: "integration:oc", key: "region" }] }],
+      });
+      const first = await put({ region: "eu" });
+      expect(first.json()).toEqual({ jobIds: ["job-ext-1"] });
+      expect(mockEnqueue).toHaveBeenCalledWith(
+        "integration.reload",
+        {
+          extensionSettingsRequest: {
+            actorId: fakeSession.user.id,
+            key: headers["idempotency-key"],
+            digest: expect.stringMatching(/^[a-f0-9]{64}$/),
+          },
+        },
+        fakeSession.user.id,
+      );
+      expect(mockSaveSettings).toHaveBeenCalledTimes(1);
+      mockFindReload.mockResolvedValueOnce("job-reload-1");
+      const retry = await put({ region: "eu" });
+      expect(retry.json()).toEqual({ jobIds: ["job-reload-1"] });
+      expect(mockSaveSettings).toHaveBeenCalledTimes(1);
+      expect(mockEnqueue).toHaveBeenCalledTimes(1);
+      const { ExtensionSettingsRequestConflict } = await import(
+        "../../services/extension-settings-request.js"
+      );
+      mockFindReload.mockRejectedValueOnce(new ExtensionSettingsRequestConflict());
+      expect((await put({ region: "us" })).statusCode).toBe(409);
+      expect(mockSaveSettings).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("never puts a secret value into the store call in clear text", async () => {

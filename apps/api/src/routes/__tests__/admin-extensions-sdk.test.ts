@@ -65,6 +65,10 @@ vi.mock("../../services/extension-settings", async (original) => ({
   saveExtensionSettings: (...a: unknown[]) => saveSettings(...a),
 }));
 vi.mock("../../utils/audit-log", () => ({ writeAuditLog: (...a: unknown[]) => audit(...a) }));
+vi.mock("../../services/retained-maintenance-job", async (original) => ({
+  ...(await original<typeof import("../../services/retained-maintenance-job")>()),
+  lookupMaintenanceJob: async () => null,
+}));
 const registry = vi.fn();
 vi.mock("../../services/service-registry", () => ({ getServiceRegistry: () => registry() }));
 let app: FastifyInstance;

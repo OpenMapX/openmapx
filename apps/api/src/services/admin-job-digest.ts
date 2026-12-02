@@ -8,7 +8,7 @@ import { resolveBetterAuthSecret } from "../auth-secret";
  * secret for `purpose`.
  */
 export function apiKeyedDigest(
-  purpose: "immediate-configuration-intent" | "configuration-source",
+  purpose: "immediate-configuration-intent" | "configuration-source" | "extension-settings-request",
   value: unknown,
 ): string {
   const key = Buffer.from(

@@ -37,7 +37,11 @@ export const adminExtensionSettingsSchema = z.strictObject({
 export const adminExtensionSettingsUpdateSchema = z.strictObject({
   values: z.record(z.string().max(64), z.string().max(EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH)),
 });
-/** A retry with the same key enqueues nothing new and answers the same jobs. */
+/**
+ * A retry with the same key and values stores nothing again and answers the
+ * same jobs; the same key with other values is refused with 409
+ * `IDEMPOTENCY_KEY_REUSED`.
+ */
 export const adminExtensionIdempotencyHeadersSchema = z.object({
   "idempotency-key": z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/),
 });
