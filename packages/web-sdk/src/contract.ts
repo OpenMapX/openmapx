@@ -827,8 +827,11 @@ export interface WebSdk {
    * Draws the group and redraws it after every style change; `null` draws
    * nothing. Every source key, layer id and image key must start with
    * `useMapIds().prefix`; a group that breaks this draws nothing and is reported.
-   * When the component unmounts, the group's layers, sources and images go
-   * with it, so an updated bundle's image loaders run again for the same ids.
+   * When the component unmounts, the group's layers and sources go with it,
+   * and each image goes once no mounted group of the integration names it, so
+   * an updated bundle's image loaders run again for the same ids. A loader's
+   * `addImage` does nothing once its group is gone or when the id is already
+   * on the map.
    */
   useMapLayerGroup: (group: MapLayerGroup | null) => void;
   /** The empty GeoJSON payload, with one identity. Never mutate it. */

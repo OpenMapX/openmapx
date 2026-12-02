@@ -1,6 +1,15 @@
 import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
-import { render, screen, waitFor } from "@testing-library/react";
-import { type ComponentType, forwardRef, lazy, memo, type ReactElement } from "react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import type * as maplibregl from "maplibre-gl";
+import {
+  type ComponentType,
+  forwardRef,
+  lazy,
+  memo,
+  type ReactElement,
+  StrictMode,
+  useState,
+} from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
@@ -315,7 +324,11 @@ describe("map layer groups of installed slots", () => {
   });
 
   /** A bundle's map layer that draws one icon through the SDK's layer group. */
-  async function iconLayer(load: (map: { addImage(id: string, image: unknown): void }) => void) {
+  async function iconLayer(
+    load:
+      | ((map: { addImage(id: string, image: unknown): void }) => void)
+      | NonNullable<MapLayerGroup["images"]>[string],
+  ) {
     const { useMapLayerGroup } = await import("./webSdkHooks");
     return () => {
       const group: MapLayerGroup = {
@@ -338,6 +351,98 @@ describe("map layer groups of installed slots", () => {
     expect(load).toHaveBeenCalledTimes(1);
     expect(fake.state.images.has(ICON)).toBe(true);
     view.unmount();
+    expect(fake.state.images.has(ICON)).toBe(false);
+  });
+
+  /**
+   * A bundle's map layer split into two groups that share the icon; `b` can
+   * be hidden through the returned setter.
+   */
+  async function sharedIconLayers(load: NonNullable<MapLayerGroup["images"]>[string]) {
+    const { useMapLayerGroup } = await import("./webSdkHooks");
+    const Sub = ({ name }: { name: string }) => {
+      useMapLayerGroup({
+        sources: { [`ext:acme:${name}`]: { type: "geojson", data: EMPTY_COLLECTION } },
+        layers: [
+          {
+            id: `ext:acme:${name}`,
+            type: "symbol",
+            source: `ext:acme:${name}`,
+            slot: "overlay-points",
+            layout: { "icon-image": ICON },
+          },
+        ],
+        images: { [ICON]: load },
+      });
+      return <span>{`group ${name}`}</span>;
+    };
+    const control: { showB?: (show: boolean) => void } = {};
+    const Layer = () => {
+      const [showB, setShowB] = useState(true);
+      control.showB = setShowB;
+      return (
+        <>
+          <Sub name="a" />
+          {showB && <Sub name="b" />}
+        </>
+      );
+    };
+    return { Layer, control };
+  }
+
+  const EMPTY_COLLECTION = { type: "FeatureCollection" as const, features: [] };
+
+  it("keeps an image another group of the integration still draws", async () => {
+    const load = vi.fn((map: maplibregl.Map) => map.addImage(ICON, {} as ImageData));
+    const { Layer, control } = await sharedIconLayers(load);
+    importMock.mockResolvedValue({ default: { mapLayer: Layer } });
+    const view = renderSlot(installed, "mapLayer");
+    await screen.findByText("group b");
+    expect(fake.state.images.has(ICON)).toBe(true);
+
+    act(() => control.showB?.(false));
+    expect(screen.queryByText("group b")).toBeNull();
+    expect(fake.state.images.has(ICON)).toBe(true);
+    expect(fake.map.getLayer("ext:acme:a")).toBeDefined();
+
+    view.unmount();
+    expect(fake.state.images.has(ICON)).toBe(false);
+  });
+
+  it("adds the images the remaining groups need again after a style change", async () => {
+    const load = vi.fn((map: maplibregl.Map) => map.addImage(ICON, {} as ImageData));
+    const { Layer, control } = await sharedIconLayers(load);
+    importMock.mockResolvedValue({ default: { mapLayer: Layer } });
+    renderSlot(installed, "mapLayer");
+    await screen.findByText("group b");
+    act(() => control.showB?.(false));
+
+    act(() => fake.map.setStyle(null));
+    expect(fake.state.images.has(ICON)).toBe(true);
+    expect(fake.map.getLayer("ext:acme:a")).toBeDefined();
+  });
+
+  it("keeps the image of a group that StrictMode mounts twice", async () => {
+    const load = vi.fn((map: maplibregl.Map) => map.addImage(ICON, {} as ImageData));
+    importMock.mockResolvedValue({ default: { mapLayer: await iconLayer(load) } });
+    const view = render(<StrictMode>{slot(installed, "mapLayer")}</StrictMode>);
+    await screen.findByText("icon layer");
+    expect(fake.state.images.has(ICON)).toBe(true);
+    view.unmount();
+    expect(fake.state.images.has(ICON)).toBe(false);
+  });
+
+  it("ignores an image a loader adds after its group is gone", async () => {
+    let finish: (() => void) | undefined;
+    const load = vi.fn((map: maplibregl.Map) => {
+      finish = () => map.addImage(ICON, {} as ImageData);
+    });
+    importMock.mockResolvedValue({ default: { mapLayer: await iconLayer(load) } });
+    const view = renderSlot(installed, "mapLayer");
+    await screen.findByText("icon layer");
+    expect(load).toHaveBeenCalledTimes(1);
+    view.unmount();
+    finish?.();
     expect(fake.state.images.has(ICON)).toBe(false);
   });
 
