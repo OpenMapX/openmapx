@@ -23,7 +23,7 @@ describe("administration registry binding", () => {
     vi.stubGlobal("fetch", acquire);
     const update = bindAdminOperation("updateAdminExtension");
     await expect(
-      update("/api/admin/extensions/update/a%2Fb", {
+      update("/api/admin/extensions/a%2Fb/update", {
         client,
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -36,7 +36,7 @@ describe("administration registry binding", () => {
     ]) {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
       await expect(
-        update("/api/admin/extensions/update/a%2Fb", { client, method: "POST" }),
+        update("/api/admin/extensions/a%2Fb/update", { client, method: "POST" }),
       ).rejects.toBeInstanceOf(ApiContractError);
     }
     expect(acquire).toHaveBeenCalledTimes(1);

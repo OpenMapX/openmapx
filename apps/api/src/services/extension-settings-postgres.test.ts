@@ -271,6 +271,45 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
     await fixture.sql`DELETE FROM installed_extension`;
   });
 
+  it("keeps a generated value an update drops, and gives it back when a later version declares it again", async () => {
+    await stage();
+    const generated = await readSetting("demo-ext", "secretsKey");
+    const without = {
+      ...manifest,
+      version: "2.0.0",
+      config: (manifest.config ?? []).filter((entry) => entry.key !== "secretsKey"),
+    } as ExtensionManifest;
+    await fixture.db.transaction((tx) => settings.stageExtensionSettings(tx, without, []));
+    expect((await rawRow("demo-ext", "secretsKey")).generated).toBe(true);
+    await fixture.db.transaction((tx) => settings.stageExtensionSettings(tx, manifest, []));
+    expect(await readSetting("demo-ext", "secretsKey")).toBe(generated);
+  });
+
+  it("only adds while an install has not reached its commit point", async () => {
+    await stage(settings.sealExtensionSettings(manifest, { instanceId: "maps.example.org" }));
+    const next = {
+      ...manifest,
+      version: "2.0.0",
+      config: [
+        ...(manifest.config ?? [])
+          .filter((entry) => entry.key !== "logLevel")
+          .map((entry) => (entry.key === "instanceId" ? { ...entry, secret: true } : entry)),
+        {
+          key: "regionName",
+          default: "eu",
+          targets: [{ component: "service:ingest", key: "OPENCONDITIONS_REGION" }],
+        },
+      ],
+    } as ExtensionManifest;
+    const inserted = await fixture.db.transaction((tx) =>
+      settings.stageExtensionSettings(tx, next, [], { reconcile: false }),
+    );
+    expect(inserted).toEqual(["regionName"]);
+    // The installed version's rows stay as they were: nothing dropped, nothing resealed.
+    expect(await rawRow("demo-ext", "logLevel")).toBeDefined();
+    expect((await rawRow("demo-ext", "instanceId")).value).toBe("maps.example.org");
+  });
+
   it("deletes the named settings, every setting when none are named, and none for an empty list", async () => {
     await stage(settings.sealExtensionSettings(manifest, { instanceId: "x", relayToken: "y" }));
     await fixture.db.transaction((tx) => settings.deleteExtensionSettings(tx, "demo-ext", []));

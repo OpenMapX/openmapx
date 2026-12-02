@@ -5,6 +5,7 @@ import * as sdk from "@openmapx/core/api-admin-sdk";
 import type {
   AdminExtensionCatalogQuery,
   AdminExtensionInstallRequest,
+  AdminExtensionPreviewRequest,
 } from "@openmapx/core/api-contracts";
 import {
   type QueryClient,
@@ -111,22 +112,22 @@ export function usePreviewExtensionInstall(binding?: ExtensionAdministrationClie
   return useMutation({
     mutationKey: ["extension-preview", apiUrl],
     retry: false,
-    mutationFn: (body: AdminExtensionInstallRequest) =>
+    mutationFn: (body: AdminExtensionPreviewRequest) =>
       extensionOrThrow(sdk.previewAdminExtensionInstall(body, options(client))),
   });
 }
 export function useUpdateExtension(binding?: ExtensionAdministrationClient) {
   return useExtensionWrite(
-    (client, request: { id: string; hostPortConfirmation?: string }) =>
-      extensionOrThrow(
+    (client, request: { id: string; confirmation?: string; settings?: Record<string, string> }) => {
+      const { id, ...body } = request;
+      return extensionOrThrow(
         sdk.updateAdminExtension(
-          request.id,
-          request.hostPortConfirmation === undefined
-            ? undefined
-            : { hostPortConfirmation: request.hostPortConfirmation },
+          id,
+          Object.keys(body).length > 0 ? body : undefined,
           options(client),
         ),
-      ),
+      );
+    },
     binding,
   );
 }

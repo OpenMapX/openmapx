@@ -134,7 +134,7 @@ it.skipIf(!enabled)(
     const { openExtensionWorkflow } = await import("./extension-workflow");
     const { handleExtensionInstallJob } = await import("./extension-installer");
     const artifact = readFileSync(join(host.root, "workflow.tar.gz"));
-    const payload = {
+    const reviewed = {
       manifest: {
         id: "workflow-bundle",
         name: "Workflow bundle",
@@ -148,8 +148,12 @@ it.skipIf(!enabled)(
           },
         ],
       },
-      sourceTrust: "community",
+      sourceTrust: "community" as const,
     };
+    // The install an administrator confirmed after reviewing it.
+    const { previewExtensionInstall } = await import("./extension-preview");
+    const { confirmation } = await previewExtensionInstall(reviewed);
+    const payload = { ...reviewed, confirmation };
     const execution = { owner: randomUUID(), version: 1 };
     const id = randomUUID();
     await fixture.db.insert(schema.adminJob).values({
@@ -400,7 +404,7 @@ it.skipIf(!enabled)(
       };
       return ctx;
     }
-    const payload = {
+    const reviewed = {
       manifest: {
         id: "service-workflow",
         name: "Service workflow",
@@ -410,8 +414,11 @@ it.skipIf(!enabled)(
           { repo: "https://github.com/example/community-services", service: "community-live" },
         ],
       },
-      sourceTrust: "community",
+      sourceTrust: "community" as const,
     };
+    const { previewExtensionInstall } = await import("./extension-preview");
+    const { confirmation } = await previewExtensionInstall(reviewed);
+    const payload = { ...reviewed, confirmation };
     const ctx = await context("extension.install", payload);
     await openExtensionWorkflow(ctx, payload);
     async function complete<T>(owner: JobContext, run: () => Promise<T>): Promise<T> {

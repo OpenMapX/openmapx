@@ -45,6 +45,8 @@ export interface RepositoryInspection {
   commit: string;
   valid: boolean;
   problems: string[];
+  /** Host directories the services request that do not exist on the host. */
+  missingHostPaths: string[];
   services: InspectedRepositoryService[];
 }
 
@@ -109,6 +111,7 @@ export async function inspectServiceRepository(
     commit: result.commit,
     valid: result.valid && problems.length === result.problems.length,
     problems,
+    missingHostPaths: [...result.missingHostPaths],
     services,
   };
 }

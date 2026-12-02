@@ -324,17 +324,26 @@ function valueColumns(
  * Brings the stored rows in line with `manifest` and writes supplied values,
  * in the caller's transaction: an update's bookkeeping transaction, or the
  * settings route's. Creates missing generated and default values and keeps
- * existing ones. A row whose entry the manifest dropped is deleted. A row whose
- * entry became secret is sealed. A row whose entry is no longer secret keeps
- * its sealed value and reaches nothing: opening it into clear storage is not
- * done silently, so an administrator enters the value again. Returns the keys
- * it inserted.
+ * existing ones. A row whose entry the manifest dropped is deleted, except a
+ * generated one: it stays, reaching nothing, until the extension's data is
+ * removed, so a later version that declares the entry again gets the value a
+ * service may have sealed its data with. A row whose entry became secret is
+ * sealed. A row whose entry is no longer secret keeps its sealed value and
+ * reaches nothing: opening it into clear storage is not done silently, so an
+ * administrator enters the value again. Returns the keys it inserted.
+ *
+ * With `reconcile: false` (an install job staging values before its commit
+ * point) it only adds: supplied values and missing generated and default
+ * ones. It deletes nothing and leaves the stored form of existing rows alone,
+ * so a rolled-back update leaves the installed version's rows as they were.
  */
 export async function stageExtensionSettings(
   tx: Transaction,
   manifest: ExtensionManifest,
   supplied: readonly ExtensionSettingValue[],
+  options: { reconcile?: boolean } = {},
 ): Promise<string[]> {
+  const reconcile = options.reconcile ?? true;
   const extensionId = manifest.id;
   const stored = new Map(
     (
@@ -342,11 +351,14 @@ export async function stageExtensionSettings(
     ).map((row) => [row.key, row]),
   );
   const declared = new Set((manifest.config ?? []).map((entry) => entry.key));
-  await deleteExtensionSettings(
-    tx,
-    extensionId,
-    [...stored.keys()].filter((key) => !declared.has(key)),
-  );
+  if (reconcile)
+    await deleteExtensionSettings(
+      tx,
+      extensionId,
+      [...stored.entries()]
+        .filter(([key, row]) => !declared.has(key) && !row.generated)
+        .map(([key]) => key),
+    );
   const existing = new Set([...stored.keys()].filter((key) => declared.has(key)));
   const inserted = new Set<string>();
   const suppliedKeys = new Set<string>();
@@ -368,6 +380,7 @@ export async function stageExtensionSettings(
     if (suppliedKeys.has(entry.key)) continue;
     const row = stored.get(entry.key);
     if (row && existing.has(entry.key)) {
+      if (!reconcile) continue;
       // The value stays; the targets follow the manifest being installed.
       const plainButSecret = entry.secret === true && row.ciphertext === null;
       await tx

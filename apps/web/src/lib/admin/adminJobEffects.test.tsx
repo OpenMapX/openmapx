@@ -19,7 +19,10 @@ function Caller() {
   const svc = useServiceAction("demo");
   return (
     <>
-      <button type="button" onClick={() => ext.mutate({ id: "demo" })}>
+      <button
+        type="button"
+        onClick={() => ext.mutate({ id: "demo", confirmation: "b".repeat(64) })}
+      >
         Extension
       </button>
       <button type="button" onClick={() => svc.mutate("start")}>

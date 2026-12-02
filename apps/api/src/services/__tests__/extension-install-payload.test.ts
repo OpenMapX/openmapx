@@ -25,7 +25,12 @@ const base = {
   sourceUrl: "https://EXAMPLE.test:443/releases/../extension.json",
   sourceTrust: "community",
   actorId: "actor-1",
-  hostPortConfirmation: "c".repeat(64),
+  confirmation: "c".repeat(64),
+  settings: [
+    { key: "instanceId", value: "maps.example.org" },
+    { key: "relayToken", sealed: { ciphertext: "Y2lw", iv: "aXY=", tag: "dGFn", keyVersion: 1 } },
+  ],
+  backup: false,
 };
 
 describe("normalizeExtensionInstallPayload", () => {
@@ -64,10 +69,41 @@ describe("normalizeExtensionInstallPayload", () => {
     expect(
       normalizeExtensionInstallPayload({
         ...base,
-        hostPortConfirmation:
+        confirmation:
           "https://sentinel-user:sentinel-password@example.test/private?token=sentinel-query",
       }),
-    ).not.toHaveProperty("hostPortConfirmation");
+    ).not.toHaveProperty("confirmation");
+  });
+
+  it("keeps confirmation, settings and a boolean backup, and no longer knows hostPortConfirmation", () => {
+    const normalized = normalizeExtensionInstallPayload({
+      ...base,
+      hostPortConfirmation: "d".repeat(64),
+    });
+    expect(normalized).toMatchObject({
+      confirmation: "c".repeat(64),
+      settings: base.settings,
+      backup: false,
+    });
+    expect(normalized).not.toHaveProperty("hostPortConfirmation");
+    expect(normalizeExtensionInstallPayload({ ...base, backup: "no" })).not.toHaveProperty(
+      "backup",
+    );
+  });
+
+  it("drops a setting that carries both a value and a sealed value", () => {
+    const normalized = normalizeExtensionInstallPayload({
+      ...base,
+      settings: [
+        { key: "instanceId", value: "maps.example.org" },
+        {
+          key: "relayToken",
+          value: "clear",
+          sealed: { ciphertext: "Y2lw", iv: "aXY=", tag: "dGFn", keyVersion: 1 },
+        },
+      ],
+    });
+    expect(normalized.settings).toEqual([{ key: "instanceId", value: "maps.example.org" }]);
   });
 
   it.each([

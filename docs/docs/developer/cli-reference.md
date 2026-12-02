@@ -209,13 +209,15 @@ stops the API.
 | `ext remove <id>`                   | Queue removal of the installed bundle's services and integrations.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `extensions disable <id> --offline` | Host only, without the API: mark the installed extension disabled in the database through the PostGIS container, so the API leaves its integrations out at its next start; restart the `api` service afterwards. Stops no container. Exits 1 with `No installed extension <id>` for an unknown id and with `The database is not running; use: openmapx control safe-mode on` when PostGIS is down. Without `--offline` it prints `Pass --offline to disable an extension without the API` and exits 1. |
 
-For an install or update that exposes host ports, inspect the preview and supply
-its exact fingerprint with `--host-port-confirmation <fingerprint>`. An updated
-snapshot requires a new review. A preview alone does not authorize exposure.
+An install needs the exact fingerprint of the review you inspected, given with
+`--confirmation <fingerprint>`, and each required setting with
+`--set <key>=<value>` or `--set-file <key>=<path>`. An update needs it when it
+asks for a new grant, host port or required setting. An updated snapshot
+requires a new review. A preview alone authorizes nothing.
 
 ```bash
 pnpm openmapx ext preview openconditions --session-file "$HOME/.local/state/openmapx/admin-session"
-pnpm openmapx ext install openconditions --session-file "$HOME/.local/state/openmapx/admin-session"
+pnpm openmapx ext install openconditions --confirmation <fingerprint> --set instanceId=maps.example.org --session-file "$HOME/.local/state/openmapx/admin-session"
 ```
 
 The install command can require the confirmation flag after preview; it does not

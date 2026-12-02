@@ -378,9 +378,10 @@ For distribution, wrap the artifact in an [`extension.json`](#bundle-it-as-an-ex
 so an operator installs it from the **Extensions** store (or
 `pnpm openmapx ext install <extension.json-url>`): that's the recommended path,
 and it's required once your extension also ships a companion service. The operator
-CLI previews before queuing an install. For host ports, first inspect
+CLI previews before queuing an install. First inspect
 `pnpm openmapx ext preview <extension.json-url>` and deliberately pass its exact
-fingerprint with `--host-port-confirmation <fingerprint>`. See the
+fingerprint with `--confirmation <fingerprint>`, and each required setting with
+`--set <key>=<value>` or `--set-file <key>=<path>`. See the
 [operator confirmation workflow](../administration/community-extensions.md) for
 snapshot changes, request limits and queued-job handling.
 
@@ -647,9 +648,9 @@ components, applies configuration, starts services and reloads integrations:
 ```sh
 SESSION="$HOME/.local/state/openmapx/admin-session"   # the operator's administrator session cookie
 pnpm openmapx ext preview https://example.com/extension.json --session-file "$SESSION"
-# Inspect the complete output. If it exposes host ports:
-pnpm openmapx ext install https://example.com/extension.json --host-port-confirmation <fingerprint> --session-file "$SESSION"
-# Without host ports, omit the confirmation option. Catalog IDs also work.
+# Inspect the complete output, then confirm exactly what it showed:
+pnpm openmapx ext install https://example.com/extension.json --confirmation <fingerprint> --set instanceId=maps.example.org --session-file "$SESSION"
+# Catalog IDs also work.
 ```
 
 A queued response is acceptance only. Inspect Activity for the terminal result.
@@ -663,11 +664,12 @@ action in the admin panel, offered once the store sees your newer release); it
 applies the new component set as one job. The companion service remains
 responsible for schema compatibility and migration recovery. Something installed directly by URL (not via a
 catalog) is updated by re-running `pnpm openmapx ext install <newer extension.json url>`.
-For a catalog update with host ports, run `pnpm openmapx ext preview <id>` first,
-review the current commit, bindings, source trust and full security rating, then
-use `pnpm openmapx ext update <id> --host-port-confirmation <fingerprint>`.
-Install/update obtain another preview and refuse missing or mismatched port
-confirmation before writing. A changed snapshot requires new deliberate review;
+For a catalog update that asks for a new grant, host port or required setting,
+run `pnpm openmapx ext preview <id>` first, review its changes, commits, grants,
+source trust and full security rating, then use
+`pnpm openmapx ext update <id> --confirmation <fingerprint>`. Without a
+confirmation, the update job refuses such an update before it changes anything
+and names what was added. A changed snapshot requires new deliberate review;
 there is no automatic consent or retry. Preview may fetch and stage repositories.
 
 A critical advisory blocks preview, admission and execution of every version up to

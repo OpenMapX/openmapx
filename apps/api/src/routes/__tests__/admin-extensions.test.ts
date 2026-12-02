@@ -32,12 +32,25 @@ vi.mock("../../services/job-runner.js", () => ({
 const INSTALL_PREVIEW = {
   extension: { id: "openconditions", name: "OpenConditions", version: "1.0.0" },
   sourceTrust: "verified",
+  changelog: null,
+  code: { backend: false, web: false },
+  integrations: [],
   services: [
     {
       id: "oc-ingest",
       name: "OpenConditions ingest",
       version: "1.0.0",
+      optional: false,
       repositoryCommit: "a".repeat(40),
+      imageDigest: `sha256:${"c".repeat(64)}`,
+      grants: [
+        {
+          id: "platform-service:postgis",
+          kind: "platform-service",
+          subject: "postgis",
+          risk: "elevated",
+        },
+      ],
       hostPorts: [
         {
           host: 8080,
@@ -56,8 +69,28 @@ const INSTALL_PREVIEW = {
       },
     },
   ],
-  requiresHostPortConfirmation: true,
-  confirmation: "b".repeat(64),
+  settings: [
+    {
+      key: "instanceId",
+      secret: false,
+      generated: false,
+      required: true,
+      hasValue: false,
+      targets: [{ component: "service:oc-ingest", key: "OPENCONDITIONS_INSTANCE_ID" }],
+    },
+    {
+      key: "relayToken",
+      secret: true,
+      generated: false,
+      required: false,
+      hasValue: false,
+      targets: [{ component: "service:oc-ingest", key: "RELAY_TOKEN" }],
+    },
+  ],
+  changes: null,
+  warnings: [],
+  problems: [] as string[],
+  confirmation: "b".repeat(64) as string | null,
 };
 const mockPreviewExtensionInstall = vi.fn().mockResolvedValue(INSTALL_PREVIEW);
 vi.mock("../../services/extension-installer.js", () => ({
@@ -125,6 +158,17 @@ const MANIFEST = {
   version: "1.0.0",
   platform: "1.0",
   services: [{ repo: "https://github.com/openconditions/openconditions", service: "oc-ingest" }],
+  config: [
+    {
+      key: "instanceId",
+      targets: [{ component: "service:oc-ingest", key: "OPENCONDITIONS_INSTANCE_ID" }],
+    },
+    {
+      key: "relayToken",
+      secret: true,
+      targets: [{ component: "service:oc-ingest", key: "RELAY_TOKEN" }],
+    },
+  ],
 };
 
 const mockGetCatalog = vi.fn().mockResolvedValue([ENTRY]);
@@ -285,10 +329,17 @@ describe("POST /admin/extensions/install", () => {
   });
 
   it("installs by catalog id and retains only a safe audit source summary", async () => {
+    vi.stubEnv("OPENMAPX_SECRETS_KEY_FILE", "");
+    vi.stubEnv("OPENMAPX_SECRETS_KEY", "A".repeat(43));
+    const secret = "relay-secret-value-that-must-not-leak";
     const res = await app.inject({
       method: "POST",
       url: "/admin/extensions/install",
-      payload: { id: "openconditions", hostPortConfirmation: "b".repeat(64) },
+      payload: {
+        id: "openconditions",
+        confirmation: "b".repeat(64),
+        settings: { instanceId: "maps.example.org", relayToken: secret },
+      },
     });
     expect(res.statusCode).toBe(202);
     expect(res.json().jobId).toBe("job-ext-1");
@@ -297,10 +348,18 @@ describe("POST /admin/extensions/install", () => {
       expect.objectContaining({
         sourceTrust: "verified",
         manifest: MANIFEST,
-        hostPortConfirmation: "b".repeat(64),
+        confirmation: "b".repeat(64),
+        settings: [
+          { key: "instanceId", value: "maps.example.org" },
+          { key: "relayToken", sealed: expect.objectContaining({ keyVersion: 1 }) },
+        ],
       }),
       fakeSession.user.id,
     );
+    expect(JSON.stringify(callArg(mockEnqueue, 0, 1))).not.toContain(secret);
+    expect(
+      JSON.stringify((callArg(mockWriteAuditLog, 0, 0) as { details: unknown }).details),
+    ).not.toContain(secret);
     const auditEntry = callArg(mockWriteAuditLog, 0, 0) as {
       action: string;
       details: Record<string, unknown>;
@@ -315,9 +374,91 @@ describe("POST /admin/extensions/install", () => {
           digest: "cf94dbe3b601505f26ac39027507e188",
         },
         jobId: "job-ext-1",
+        grants: { "oc-ingest": ["platform-service:postgis"] },
+        settingKeys: ["instanceId", "relayToken"],
       },
     });
     expect(JSON.stringify(auditEntry.details)).not.toMatch(/private\/extension/);
+  });
+
+  it("refuses an install without a confirmation through its schema", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/install",
+      payload: { id: "openconditions" },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(mockEnqueue).not.toHaveBeenCalled();
+  });
+
+  it("refuses an install whose required setting is missing", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/install",
+      payload: { id: "openconditions", confirmation: "b".repeat(64) },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: "Required settings are missing: instanceId" });
+    expect(mockEnqueue).not.toHaveBeenCalled();
+  });
+
+  it("refuses an install whose confirmation is of another snapshot, or whose review lists problems", async () => {
+    const stale = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/install",
+      payload: {
+        id: "openconditions",
+        confirmation: "f".repeat(64),
+        settings: { instanceId: "x" },
+      },
+    });
+    expect(stale.statusCode).toBe(400);
+    expect(stale.json()).toEqual({
+      error: "This extension needs a fresh review and explicit confirmation",
+    });
+    mockPreviewExtensionInstall.mockResolvedValueOnce({
+      ...INSTALL_PREVIEW,
+      problems: [
+        'Service "oc-ingest" has 600 configuration fields; a service may have at most 512',
+      ],
+      confirmation: null,
+    });
+    const refused = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/install",
+      payload: {
+        id: "openconditions",
+        confirmation: "b".repeat(64),
+        settings: { instanceId: "x" },
+      },
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().error).toContain("at most 512");
+    expect(mockEnqueue).not.toHaveBeenCalled();
+  });
+
+  it("enqueues an update without a review, and backup only when the body sets it", async () => {
+    const first = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/openconditions/update",
+    });
+    expect(first.statusCode).toBe(202);
+    expect(mockPreviewExtensionInstall).not.toHaveBeenCalled();
+    expect(callArg(mockEnqueue, 0, 1)).not.toHaveProperty("backup");
+    const second = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/openconditions/update",
+      payload: { backup: false },
+    });
+    expect(second.statusCode).toBe(202);
+    expect(callArg(mockEnqueue, 1, 1)).toMatchObject({ backup: false });
+    const invalid = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/openconditions/update",
+      payload: { backup: "no" },
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(mockEnqueue).toHaveBeenCalledTimes(2);
   });
 
   it("rejects a request with neither id nor manifestUrl", async () => {

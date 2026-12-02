@@ -18,6 +18,7 @@ import { adminExtensionInstalledListSchema } from "./installed";
 import {
   adminExtensionInstallPreviewSchema,
   adminExtensionInstallRequestSchema,
+  adminExtensionPreviewRequestSchema,
   adminExtensionUpdateRequestSchema,
 } from "./preview";
 import {
@@ -64,7 +65,7 @@ export const extensionAdminOperations = {
     method: "POST",
     path: "/api/admin/extensions/install-preview",
     auth: "admin",
-    request: { body: adminExtensionInstallRequestSchema },
+    request: { body: adminExtensionPreviewRequestSchema },
     responses: {
       ...adminCommonResponses,
       200: adminJson(adminExtensionInstallPreviewSchema),
@@ -84,7 +85,7 @@ export const extensionAdminOperations = {
   },
   updateAdminExtension: {
     method: "POST",
-    path: "/api/admin/extensions/update/:id",
+    path: "/api/admin/extensions/:id/update",
     auth: "admin",
     request: { params: adminExtensionParamsSchema, body: adminExtensionUpdateRequestSchema },
     responses: { ...adminCommonResponses, 202: adminJson(adminExtensionAcceptedSchema) },

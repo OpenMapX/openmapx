@@ -105,6 +105,9 @@ export const trustedConfigurationPayloadSchema = z
     // A new selection, carried by `serviceSelection.apply` only; every other
     // apply renders the operator's selection as it stands.
     selectedRoots: z.array(serviceId).max(256).optional(),
+    // With `selectedRoots`: they are the default selection, which no file
+    // holds; the agent removes the selection file instead of writing it.
+    defaultSelection: z.literal(true).optional(),
     serviceConfigs: z
       .array(
         z.strictObject({
@@ -129,6 +132,7 @@ export const trustedConfigurationPayloadSchema = z
       value.selectedRoots === undefined ||
       new Set(value.selectedRoots).size === value.selectedRoots.length,
   )
+  .refine((value) => value.defaultSelection === undefined || value.selectedRoots !== undefined)
   .refine((value) => uniqueBy(value.serviceConfigs, (entry) => entry.serviceId))
   .refine((value) => uniqueBy(value.integrationConfigs, (entry) => entry.integrationId))
   .refine((value) => uniqueBy(value.serviceSecrets, (entry) => entry.serviceId));

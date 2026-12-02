@@ -1230,9 +1230,14 @@ describe("ops contract", () => {
       commit: "a".repeat(40),
       valid: false,
       problems: ["service.json: invalid"],
+      missingHostPaths: ["/srv/tiles"],
       services: [{ path: "tiles", manifest: { id: "maps-tiles" } }],
     };
     expect(parseOpsResult("serviceRepository.inspect", inspection)).toEqual(inspection);
+    for (const missingHostPaths of [["relative/path"], ["/srv/a b"], undefined])
+      expect(() =>
+        parseOpsResult("serviceRepository.inspect", { ...inspection, missingHostPaths }),
+      ).toThrow();
     expect(() =>
       parseOpsResult("serviceRepository.inspect", {
         ...inspection,

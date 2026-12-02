@@ -10,6 +10,7 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  rmSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { atomicWrite } from "../release-files";
@@ -331,6 +332,11 @@ export function loadIntegrationSchemas(rootDir: string): Map<string, Record<stri
 }
 
 /** Replace `service-selection.json` atomically. */
+/** Removes the operator's selection file, so the default selection applies again. */
+export function removeServiceSelectionFile(infraDir: string): void {
+  rmSync(serviceSelectionPath(infraDir), { force: true });
+}
+
 export function writeServiceSelectionFile(infraDir: string, roots: Iterable<string>): void {
   const path = serviceSelectionPath(infraDir);
   mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true, mode: 0o700 });

@@ -51,9 +51,11 @@ function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
       opsExecutionBudget("catalogIntegration.publish").processMs +
       opsExecutionBudget("catalogIntegration.settle").processMs;
     // Once per install: the extension's database roles, the removal of its
-    // volumes and networks on a rollback, and the wait for healthy services.
+    // volumes and networks on a rollback, the wait for healthy services, and
+    // an update's backup before it changes anything.
     const extensionBudget =
       [
+        "backup.create",
         "extensionDatabase.provision",
         "extensionDatabase.remove",
         "extensionVolumes.remove",

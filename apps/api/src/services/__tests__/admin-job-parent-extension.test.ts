@@ -33,7 +33,7 @@ it("freezes a bounded whole-extension parent lifetime while retaining the shorte
   expect(prepareApiJobRoot(ctx, "service.start", "next-step").parent).toEqual(root.parent);
 });
 
-it("counts the extension's database, volume and network steps and the health wait once", () => {
+it("counts an update's backup, the extension's database, volume and network steps and the health wait once", () => {
   const ctx: JobContext = {
     jobId: randomUUID(),
     jobType: "extension.install",
@@ -49,6 +49,7 @@ it("counts the extension's database, volume and network steps and the health wai
   const expected =
     120_000 +
     budget([
+      "backup.create",
       "extensionDatabase.provision",
       "extensionDatabase.remove",
       "extensionVolumes.remove",

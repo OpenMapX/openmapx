@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { ApiClientError, createApiClient, isApiRequestAbortedError } from "@openmapx/core";
 import type { AdminExtensionInstallPreview } from "@openmapx/core/api-admin-sdk";
 import { AdminSessionError, type AdminSessionOptions, adminSessionRequest } from "./admin-session";
@@ -29,10 +30,14 @@ export async function runExtensionAction(action: () => Promise<void>): Promise<v
   } catch (error) {
     if (error instanceof AdminSessionError) {
       log.err(error.message);
-    } else if (error instanceof HostPortReviewRequired) {
+    } else if (error instanceof ReviewRequired) {
       log.err(
-        "Host-port confirmation is missing or no longer matches the current preview. Run ext preview <idOrUrl>, inspect the complete current snapshot, then deliberately supply --host-port-confirmation <fingerprint>. For an update, preview the same catalog ID. Review again if the snapshot changed.",
+        error.problems.length > 0
+          ? `This extension cannot be installed here: ${error.problems.join("; ")}`
+          : "The confirmation is missing or no longer matches the current review. Run ext preview <idOrUrl>, inspect the complete current review, then deliberately supply --confirmation <fingerprint>. For an update, preview the same catalog ID. Review again if the snapshot changed.",
       );
+    } else if (error instanceof SettingsInputError) {
+      log.err(error.message);
     } else if (isApiRequestAbortedError(error)) {
       log.err(
         "Extension request ended without a confirmed result. Work may still be running; this does not cancel a host job. Check Admin → Activity before deliberately retrying. No automatic retry was made.",
@@ -52,27 +57,97 @@ export async function runExtensionAction(action: () => Promise<void>): Promise<v
   }
 }
 
-class HostPortReviewRequired extends Error {}
-
-/** A fresh preview is a check, never consent. Worker enforcement remains authoritative. */
-export function requireHostPortReview(
-  preview: AdminExtensionInstallPreview,
-  supplied: string | undefined,
-): void {
-  const hasPorts = preview.services.some((service) => service.hostPorts.length > 0);
-  if (
-    (hasPorts || preview.requiresHostPortConfirmation || supplied !== undefined) &&
-    supplied !== preview.confirmation
-  ) {
-    throw new HostPortReviewRequired();
+class ReviewRequired extends Error {
+  constructor(readonly problems: readonly string[]) {
+    super("review required");
   }
 }
 
+class SettingsInputError extends Error {}
+
+/** A fresh preview is a check, never consent. Worker enforcement remains authoritative. */
+export function requireReviewedConfirmation(
+  preview: AdminExtensionInstallPreview,
+  supplied: string | undefined,
+): string {
+  if (preview.confirmation === null) throw new ReviewRequired(preview.problems);
+  if (supplied !== preview.confirmation) throw new ReviewRequired([]);
+  return supplied;
+}
+
+/**
+ * The settings given as `--set key=value` and `--set-file key=path`, by key.
+ * A file's content is read as it is, without one trailing newline.
+ */
+export function collectSettings(
+  set: readonly string[] = [],
+  setFile: readonly string[] = [],
+): Record<string, string> | undefined {
+  const settings: Record<string, string> = {};
+  const add = (pair: string, option: string, read: (value: string) => string) => {
+    const separator = pair.indexOf("=");
+    const key = pair.slice(0, separator);
+    if (separator < 1) throw new SettingsInputError(`${option} takes <key>=<value>`);
+    if (Object.hasOwn(settings, key))
+      throw new SettingsInputError(`Setting "${key}" is given more than once`);
+    settings[key] = read(pair.slice(separator + 1));
+  };
+  for (const pair of set) add(pair, "--set", (value) => value);
+  for (const pair of setFile)
+    add(pair, "--set-file", (path) => {
+      try {
+        return readFileSync(path, "utf8").replace(/\r?\n$/, "");
+      } catch {
+        throw new SettingsInputError(
+          `The file for --set-file ${pair.split("=")[0]} cannot be read`,
+        );
+      }
+    });
+  return Object.keys(settings).length > 0 ? settings : undefined;
+}
+
+/** Repeatable option values. */
+export function repeatable(value: string, previous: string[] = []): string[] {
+  return [...previous, value];
+}
+
 export function printExtensionPreview(preview: AdminExtensionInstallPreview): void {
-  log.info("Inspected extension preview (may fetch and stage repositories):");
+  log.info("Inspected extension review (may fetch and stage repositories):");
   // Complete validated projection, with JSON-escaped manifest text for the terminal.
   log.info(JSON.stringify(preview, null, 2));
+  for (const service of preview.services) {
+    log.info(
+      `Service ${service.id}${service.optional ? " (optional)" : ""}: grants ${service.grants.map((grant) => grant.id).join(", ") || "none"}; host ports ${service.hostPorts.map((port) => `${port.host}/${port.protocol}/${port.bindAddress}`).join(", ") || "none"}`,
+    );
+  }
+  const required = preview.settings.filter((setting) => setting.required && !setting.hasValue);
   log.info(
-    "Inspect all fields before install/update. For host ports, deliberately supply --host-port-confirmation <fingerprint> using the inspected confirmation value. A changed snapshot requires a new review. Acceptance is queued; check Admin → Activity for completion.",
+    `Required settings: ${required.map((setting) => setting.key).join(", ") || "none"}${required.length > 0 ? " (pass each with --set <key>=<value> or --set-file <key>=<path>)" : ""}`,
+  );
+  if (preview.changes) {
+    const added = preview.changes.grants.filter((entry) => entry.added.length > 0);
+    log.info(
+      `Changes against the installed version: ${
+        [
+          ...added.map((entry) => `grants for ${entry.serviceId}: ${entry.added.join(", ")}`),
+          ...(preview.changes.addedHostPorts.length > 0
+            ? [`host ports: ${preview.changes.addedHostPorts.join(", ")}`]
+            : []),
+          ...(preview.changes.addedRequiredSettings.length > 0
+            ? [`required settings: ${preview.changes.addedRequiredSettings.join(", ")}`]
+            : []),
+        ].join("; ") || "nothing new to approve"
+      }`,
+    );
+  }
+  for (const warning of preview.warnings) log.info(`Warning: ${warning}`);
+  for (const problem of preview.problems) log.info(`Problem: ${problem}`);
+  log.info(
+    preview.confirmation === null
+      ? "Confirmation: none, because of the problems above."
+      : `Confirmation: ${preview.confirmation}`,
+  );
+  log.info(
+    "Inspect all fields before install/update, then deliberately supply --confirmation <fingerprint>. A changed snapshot requires a new review. Acceptance is queued; check Admin → Activity for completion.",
   );
 }

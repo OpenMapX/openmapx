@@ -83,6 +83,11 @@ export interface CommunityRepositoryStoreOptions {
   uid: number;
   loadAuthority: () => Promise<TrustedConfigurationAuthoritySnapshot>;
   clone?: CommunityRepositoryClone;
+  /**
+   * Whether a directory exists on the host, as Docker would mount it. Without
+   * it, inspections report no host directory as missing.
+   */
+  hostPathExists?: (source: string, signal: AbortSignal) => Promise<boolean>;
 }
 
 export function communityRepositoryId(canonicalUrl: string): string {
@@ -366,6 +371,22 @@ export class CommunityRepositoryStore {
     syncDirectory(this.community);
   }
 
+  /** The host directories the staged services request that the host does not have, sorted. */
+  private async missingHostPaths(
+    staged: { reading: ReturnType<typeof readCommunityRepository> },
+    signal: AbortSignal,
+  ): Promise<string[]> {
+    const exists = this.options.hostPathExists;
+    if (!exists) return [];
+    const sources = new Set<string>();
+    for (const { service } of staged.reading.services)
+      for (const path of service.manifest.requests?.hostPaths ?? []) sources.add(path.source);
+    const missing: string[] = [];
+    for (const source of [...sources].sort().slice(0, 64))
+      if (!(await exists(source, signal))) missing.push(source);
+    return missing;
+  }
+
   async inspect(
     operation: Extract<OpsOperation, { kind: "serviceRepository.inspect" }>,
     signal: AbortSignal,
@@ -398,6 +419,7 @@ export class CommunityRepositoryStore {
         commit: staged.commit,
         valid: problems.length === 0,
         problems: boundedProblems(problems),
+        missingHostPaths: problems.length === 0 ? await this.missingHostPaths(staged, signal) : [],
         services: reportable
           ? staged.reading.services.map(({ service, path }) => ({
               path,

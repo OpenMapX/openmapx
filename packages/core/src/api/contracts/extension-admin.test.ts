@@ -10,7 +10,7 @@ const inventory = [
   ["listAdminInstalledExtensions", "GET", "/installed", 200, false],
   ["previewAdminExtensionInstall", "POST", "/install-preview", 200, true],
   ["installAdminExtension", "POST", "/install", 202, true],
-  ["updateAdminExtension", "POST", "/update/:id", 202, false],
+  ["updateAdminExtension", "POST", "/:id/update", 202, false],
   ["removeAdminExtension", "DELETE", "/:id", 202, false],
   ["listAdminExtensionSources", "GET", "/sources", 200, false],
   ["addAdminExtensionSource", "POST", "/sources", 200, false],
@@ -80,18 +80,52 @@ const previewService = {
   id: "example",
   name: "Example",
   version: "1",
+  optional: false,
   repositoryCommit: "a".repeat(40),
+  imageDigest: `sha256:${"c".repeat(64)}`,
   hostPorts: [
     previewHostPort,
     { host: 65535, container: 1, protocol: "udp", bindAddress: "0.0.0.0" },
+  ],
+  grants: [
+    { id: "host-path:/srv/data:ro", kind: "host-path", subject: "/srv/data", risk: "elevated" },
+    { id: "privileged", kind: "privileged", risk: "host" },
   ],
   securityRating: rating,
 };
 const preview = {
   extension: { id: "example", name: "Synthetic", version: "opaque version" },
   sourceTrust: "community",
+  changelog: null,
+  code: { backend: true, web: false },
+  integrations: [{ id: "example-ui", sha256: "b".repeat(64), backend: true, web: false }],
   services: [previewService],
-  requiresHostPortConfirmation: true,
+  settings: [
+    {
+      key: "instanceId",
+      secret: false,
+      generated: false,
+      required: true,
+      hasValue: false,
+      targets: [{ component: "service:example", key: "INSTANCE_ID" }],
+    },
+    {
+      key: "feedToken",
+      secret: true,
+      generated: true,
+      required: false,
+      hasValue: true,
+      targets: [{ capability: "road-conditions-feed" }],
+    },
+  ],
+  changes: {
+    grants: [{ serviceId: "example", added: ["privileged"], removed: [] }],
+    addedHostPorts: ["8080/tcp/127.0.0.1"],
+    addedRequiredSettings: ["instanceId"],
+    reviewRequired: true,
+  },
+  warnings: ['Service "example" asks to reach "overpass", which is not enabled on this instance'],
+  problems: [],
   confirmation: "b".repeat(64),
 };
 
@@ -322,10 +356,21 @@ describe("complete extension administration contracts", () => {
       expect(
         contracts.adminExtensionSecurityRatingSchema.safeParse({ ...rating, ...patch }).success,
       ).toBe(false);
+    expect(
+      contracts.adminExtensionInstallPreviewSchema.parse({
+        ...preview,
+        changes: null,
+        problems: ['Service id "example" belongs to extension "other"'],
+        confirmation: null,
+      }).confirmation,
+    ).toBeNull();
     for (const patch of [
       { confirmation: "A".repeat(64) },
       { confirmation: "a".repeat(63) },
-      { requiresHostPortConfirmation: null },
+      { requiresHostPortConfirmation: true },
+      { problems: undefined },
+      { changes: { reviewRequired: true } },
+      { settings: [{ key: "x" }] },
       { extra: true },
     ])
       expect(
@@ -334,6 +379,9 @@ describe("complete extension administration contracts", () => {
     for (const patch of [
       { repositoryCommit: "a".repeat(39) },
       { repositoryCommit: "A".repeat(40) },
+      { imageDigest: "sha256:short" },
+      { optional: undefined },
+      { grants: [{ id: "gpu", kind: "gpu", risk: "low" }] },
       { securityRating: { ...rating, deploymentVariables: undefined } },
       ...[
         { host: 0 },
@@ -364,27 +412,39 @@ describe("complete extension administration contracts", () => {
     expect(contracts.adminExtensionCatalogQuerySchema.parse({})).toEqual({});
     for (const query of [{ q: ["a", "b"] }, { type: {} }, { sort: null }, { extra: "x" }])
       expect(contracts.adminExtensionCatalogQuerySchema.safeParse(query).success).toBe(false);
+    const confirmation = "c".repeat(64);
     for (const input of [
-      { id: "catalog / id", manifestUrl: "not a URL", hostPortConfirmation: "opaque" },
-      { id: "", manifestUrl: "raw" },
-      { id: "x", manifestUrl: "" },
+      { id: "catalog / id", manifestUrl: "not a URL", confirmation },
+      { id: "", manifestUrl: "raw", confirmation, settings: { instanceId: "maps.example.org" } },
+      { id: "x", manifestUrl: "", confirmation },
     ])
       expect(contracts.adminExtensionInstallRequestSchema.parse(input)).toEqual(input);
     for (const input of [
-      {},
-      { id: "", manifestUrl: "" },
-      { id: 1 },
-      { manifestUrl: null },
-      { id: "x", sourceTrust: "verified" },
-      { id: "x", hostPortConfirmation: 1 },
+      { id: "x" },
+      { id: "", manifestUrl: "", confirmation },
+      { id: 1, confirmation },
+      { id: "x", confirmation: "C".repeat(64) },
+      { id: "x", confirmation, sourceTrust: "verified" },
+      { id: "x", confirmation, hostPortConfirmation: confirmation },
+      { id: "x", confirmation, settings: { key: 1 } },
       null,
     ])
       expect(contracts.adminExtensionInstallRequestSchema.safeParse(input).success).toBe(false);
+    for (const input of [{ id: "x" }, { id: "", manifestUrl: "raw" }])
+      expect(contracts.adminExtensionPreviewRequestSchema.parse(input)).toEqual(input);
+    for (const input of [{}, { id: "x", confirmation }, null])
+      expect(contracts.adminExtensionPreviewRequestSchema.safeParse(input).success).toBe(false);
     expect(contracts.adminExtensionUpdateRequestSchema.parse(undefined)).toBeUndefined();
-    expect(contracts.adminExtensionUpdateRequestSchema.parse({ hostPortConfirmation: "" })).toEqual(
-      { hostPortConfirmation: "" },
-    );
-    for (const input of [null, { id: "x" }, { hostPortConfirmation: false }])
+    expect(
+      contracts.adminExtensionUpdateRequestSchema.parse({ confirmation, backup: false }),
+    ).toEqual({ confirmation, backup: false });
+    for (const input of [
+      null,
+      { id: "x" },
+      { backup: "no" },
+      { confirmation: "" },
+      { hostPortConfirmation: confirmation },
+    ])
       expect(contracts.adminExtensionUpdateRequestSchema.safeParse(input).success).toBe(false);
     expect(contracts.adminExtensionEmptyMutationSchema.parse(undefined)).toBeUndefined();
     expect(contracts.adminExtensionEmptyMutationSchema.parse({})).toEqual({});

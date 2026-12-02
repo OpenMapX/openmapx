@@ -706,11 +706,12 @@ sends it, with the origin as `Origin`, only to the HTTPS API origin
 redirects refused. It does not configure the global client, discover browser
 cookies or create a session.
 
-`ext preview <idOrUrl>` displays the complete validated inspected snapshot.
-Install/update preview again with their invocation client and selector before
-writing; port-bearing snapshots require an explicit matching
-`--host-port-confirmation <fingerprint>` supplied after human review. A mismatch
-requires new deliberate inspection. Generated functions own encoding exactly
+`ext preview <idOrUrl>` displays the complete validated review and its
+`Confirmation: <fingerprint>` line. `ext install` requires
+`--confirmation <fingerprint>` and previews again with its invocation client and
+selector before writing; `ext update` does so when it is given one, and without
+one the job refuses an update that asks for anything the installed version was
+not approved for. A mismatch requires new deliberate inspection. Generated functions own encoding exactly
 once, and omitted optional update/remove bodies stay absent. Reads use 30 seconds;
 preview and writes use finite 180-second deadlines through body consumption.
 Status/media/body/byte limits remain in the bound SDK transport. CLI failures use

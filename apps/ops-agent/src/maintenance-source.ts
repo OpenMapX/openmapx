@@ -262,7 +262,9 @@ export async function planConfigurationMaintenance(
       ...candidate.payload,
       selectedRoots: candidate.payload.selectedRoots ?? desired.roots,
     },
-    allowMissingSelected: !candidate.payload.selectedRoots && desired.source === "default",
+    allowMissingSelected:
+      candidate.payload.defaultSelection === true ||
+      (!candidate.payload.selectedRoots && desired.source === "default"),
     ...(release
       ? { release: services.parseReleaseManifest(release.canonicalManifest, release.imagePrefix) }
       : {}),

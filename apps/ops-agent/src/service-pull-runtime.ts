@@ -69,7 +69,9 @@ export function renderCoordinatorCandidate(
         ...candidate.payload,
         selectedRoots: candidate.payload.selectedRoots ?? desired.roots,
       },
-      allowMissingSelected: !candidate.payload.selectedRoots && desired.source === "default",
+      allowMissingSelected:
+        candidate.payload.defaultSelection === true ||
+        (!candidate.payload.selectedRoots && desired.source === "default"),
     }),
     selected = services.readServiceReleaseImageSelection(infraDir, "data-manager"),
     imageReference =

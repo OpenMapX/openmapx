@@ -7,6 +7,7 @@
  * entry reaches nothing until a value is entered again. This module opens no
  * value, so the vault's reader can use it.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { services as coreServices } from "@openmapx/core/server";
 import { inArray } from "drizzle-orm";
 import { db } from "../db";
@@ -34,6 +35,18 @@ export function reconcileExtensionSettingRows<
   });
 }
 
+const manifestBeingInstalled = new AsyncLocalStorage<ExtensionManifest>();
+
+/**
+ * Runs `work` with `manifest` standing in for the installed manifest of its
+ * extension, for the reads of `work` alone: an install job renders and starts
+ * the version it installs before its bookkeeping records that version, and an
+ * update's new entries must reach the new containers.
+ */
+export function withManifestBeingInstalled<T>(manifest: ExtensionManifest, work: () => Promise<T>) {
+  return manifestBeingInstalled.run(manifest, work);
+}
+
 /** The parsed manifests of the installed extensions among `ids` (all when omitted). */
 export async function installedExtensionManifests(
   database: Reader = db,
@@ -49,6 +62,8 @@ export async function installedExtensionManifests(
     const parsed = coreServices.extensionManifestSchema.safeParse(row.manifest);
     if (parsed.success && parsed.data.id === row.id) manifests.set(row.id, parsed.data);
   }
+  const pending = manifestBeingInstalled.getStore();
+  if (pending && (!ids || ids.includes(pending.id))) manifests.set(pending.id, pending);
   return manifests;
 }
 

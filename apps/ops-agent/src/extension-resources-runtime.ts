@@ -47,6 +47,70 @@ function ownedLabels(json: string, extensionId: string): boolean {
   );
 }
 
+const HOST_PATH = /^\/(?:[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)?$/;
+const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
+const CONTAINER_ID = /^[a-f0-9]{64}$/;
+
+/**
+ * Whether a directory exists on the host, as Docker sees it. The agent's own
+ * file system does not show the host's, so it asks Docker to create, without
+ * starting, a container that binds the directory the way Compose's long
+ * syntax does, which refuses a source that does not exist. A failed create
+ * says nothing on its own, so the same create with `control`, a directory the
+ * host has (the checkout's infra directory), must succeed first.
+ */
+export function dockerHostPathProbe(
+  execFile: ExecFile,
+  control: string,
+): (source: string, signal: AbortSignal) => Promise<boolean> {
+  const docker = async (args: string[], signal: AbortSignal) =>
+    (await execFile("docker", args, { signal, timeout: DOCKER_TIMEOUT_MS, maxBuffer: 64 * 1024 }))
+      .stdout;
+  const creates = async (source: string, image: string, signal: AbortSignal) => {
+    let id: string;
+    try {
+      id = (
+        await docker(
+          [
+            "container",
+            "create",
+            "--network",
+            "none",
+            "--mount",
+            `type=bind,source=${source},target=/openmapx-probe,readonly`,
+            "--entrypoint",
+            "true",
+            image,
+          ],
+          signal,
+        )
+      ).trim();
+    } catch {
+      return false;
+    }
+    if (CONTAINER_ID.test(id)) await docker(["container", "rm", "-f", id], signal).catch(() => {});
+    return true;
+  };
+  return async (source, signal) => {
+    if (!HOST_PATH.test(source)) return false;
+    const image = (
+      await docker(
+        [
+          "container",
+          "inspect",
+          "--format",
+          "{{.Image}}",
+          services.serviceContainerName("ops-agent"),
+        ],
+        signal,
+      )
+    ).trim();
+    if (!IMAGE_ID.test(image) || !(await creates(control, image, signal)))
+      throw new Error("Docker cannot check host directories");
+    return creates(source, image, signal);
+  };
+}
+
 /** `extensionVolumes.remove` and `extensionNetworks.remove`, found by the extension's Docker label. */
 export function installExtensionResourcesRuntime(
   runtime: OpsRuntime,

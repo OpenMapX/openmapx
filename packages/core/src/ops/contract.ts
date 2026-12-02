@@ -7,6 +7,8 @@ import {
   DATABASE_ROLE_NAME_PATTERN,
   DATABASE_SCHEMA_NAME_PATTERN,
   grantIdSchema,
+  HOST_PATH_MAX_LENGTH,
+  HOST_PATH_PATTERN,
   MAX_GRANTS_PER_SERVICE,
 } from "@openmapx/extension-contracts/grants";
 import {
@@ -1371,6 +1373,12 @@ export const OPS_RESULT_SCHEMAS = {
     commit: gitCommitSchema,
     valid: z.boolean(),
     problems: z.array(z.string().max(1_024)).max(64),
+    // The requested host directories Docker could not find. Compose does not
+    // create the source of a bind mount in its long syntax, so the start
+    // would fail; the install refuses such a service before it changes anything.
+    missingHostPaths: z
+      .array(z.string().regex(HOST_PATH_PATTERN).max(HOST_PATH_MAX_LENGTH))
+      .max(64),
     services: z
       .array(z.strictObject({ path: z.string().max(512), manifest: serviceManifestObjectSchema }))
       .max(64),

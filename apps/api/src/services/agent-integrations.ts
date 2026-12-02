@@ -38,11 +38,21 @@ interface OperationOptions {
   signal?: AbortSignal;
 }
 
-/** Fetch and validate an integration archive without installing it. */
+/**
+ * Fetch and validate an integration archive without installing it. Without a
+ * job (an install review), the request is the caller's own.
+ */
 export function inspectIntegration(
   source: IntegrationSource,
-  options: OperationOptions,
+  options: Omit<OperationOptions, "ctx"> & { ctx?: JobContext },
 ): Promise<OpsResultFor<"catalogIntegration.inspect">> {
+  if (!options.ctx)
+    return executeAndWait(
+      createApiOpsClient(),
+      { kind: "catalogIntegration.inspect", source },
+      options.operationKey,
+      { signal: options.signal },
+    );
   return executeAdminJobOperation(
     options.ctx,
     { kind: "catalogIntegration.inspect", source },

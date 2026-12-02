@@ -2,7 +2,10 @@ import { type OpsOperation, opsOperationFingerprint } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { beforeEach, describe, expect, it } from "vitest";
 import { testExecution } from "./__fixtures__/execution";
-import { installExtensionResourcesRuntime } from "./extension-resources-runtime";
+import {
+  dockerHostPathProbe,
+  installExtensionResourcesRuntime,
+} from "./extension-resources-runtime";
 import { createUnavailableRuntime, dispatchOpsOperation } from "./runtime";
 
 const { STACK_PROJECT } = services;
@@ -226,5 +229,49 @@ describe("extension resources runtime", () => {
       platformOwned: [],
     });
     await expect(removeNetworks("demo-ext")).resolves.toEqual({ removed: [], inUse: [] });
+  });
+});
+
+describe("the host directory probe", () => {
+  const image = `sha256:${"e".repeat(64)}`;
+  function probe(existing: string[], control = "/opt/openmapx/infra/docker") {
+    const seen: Array<readonly string[]> = [];
+    const exists = dockerHostPathProbe(async (_file, args) => {
+      seen.push(args);
+      if (args[1] === "inspect") return { stdout: `${image}\n`, stderr: "" };
+      if (args[1] === "rm") return { stdout: "", stderr: "" };
+      const mount = args[args.indexOf("--mount") + 1] ?? "";
+      const source = /source=([^,]+)/.exec(mount)?.[1] ?? "";
+      if (!existing.includes(source)) throw new Error("Contained process failed");
+      return { stdout: `${"f".repeat(64)}\n`, stderr: "" };
+    }, control);
+    return { exists, seen };
+  }
+  const signal = () => new AbortController().signal;
+
+  it("asks Docker to bind the directory without starting anything, and removes the probe", async () => {
+    const { exists, seen } = probe(["/opt/openmapx/infra/docker", "/srv/present"]);
+    await expect(exists("/srv/present", signal())).resolves.toBe(true);
+    await expect(exists("/srv/missing", signal())).resolves.toBe(false);
+    const creates = seen.filter((args) => args[1] === "create");
+    expect(creates.every((args) => args.includes("none") && args.includes("true"))).toBe(true);
+    expect(creates.map((args) => args[args.indexOf("--mount") + 1])).toContain(
+      "type=bind,source=/srv/present,target=/openmapx-probe,readonly",
+    );
+    expect(seen.filter((args) => args[1] === "rm")).toHaveLength(3);
+    expect(seen.some((args) => args[0] === "run" || args[1] === "start")).toBe(false);
+  });
+
+  it("decides nothing when Docker cannot bind a directory the host has", async () => {
+    const { exists } = probe([]);
+    await expect(exists("/srv/present", signal())).rejects.toThrow(
+      "Docker cannot check host directories",
+    );
+  });
+
+  it("refuses a source outside the host path grammar without asking Docker", async () => {
+    const { exists, seen } = probe(["/opt/openmapx/infra/docker"]);
+    await expect(exists("/srv/a,b", signal())).resolves.toBe(false);
+    expect(seen).toEqual([]);
   });
 });

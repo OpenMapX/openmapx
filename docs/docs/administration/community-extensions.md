@@ -183,17 +183,22 @@ refused. The API's administrator-access rules apply as in the panel.
 Every accepted install/update/remove is recorded in the audit log under that
 administrator.
 
-Install and update always acquire a fresh preview first, using the same API
-client and selector as the subsequent write. Without host ports they may proceed.
-With host ports, first deliberately inspect the explicit preview:
+An install always acquires a fresh preview first, using the same API client and
+selector as the subsequent write, and proceeds only with the confirmation of the
+review you inspected. Pass each setting the review lists as required:
 
 ```bash
 pnpm openmapx ext preview <idOrUrl> --session-file "$SESSION"
-pnpm openmapx ext install <idOrUrl> --host-port-confirmation <fingerprint> --session-file "$SESSION"
-# For an update, preview the same catalog ID:
+pnpm openmapx ext install <idOrUrl> --confirmation <fingerprint> --set <key>=<value> --set-file <key>=<path> --session-file "$SESSION"
+# An update that asks for anything new needs a review of the same catalog ID:
 pnpm openmapx ext preview <id> --session-file "$SESSION"
-pnpm openmapx ext update <id> --host-port-confirmation <fingerprint> --session-file "$SESSION"
+pnpm openmapx ext update <id> --confirmation <fingerprint> --session-file "$SESSION"
 ```
+
+Without `--confirmation`, an update is queued directly, and its job refuses it,
+before anything changes, when it adds a grant, a host port or a required
+setting; the failure names what was added. By default an update first takes a
+full backup named `pre-extension-update-<job id>`.
 
 Use the `confirmation` fingerprint from the inspected output. Preview shows the
 complete extension identity and source trust, each service's full repository
@@ -400,9 +405,9 @@ manifest detail may still return an empty component list if resolution fails.
 That fallback does not prove the extension has no components.
 
 The internal operator CLI provides `ext preview <idOrUrl>` and
-`ext install/update --host-port-confirmation <fingerprint>` as described above.
-Host-port approval is bound to the exact inspected snapshot and is never granted
-automatically.
+`ext install/update --confirmation <fingerprint>` as described above. Approval
+of grants, host ports and settings is bound to the exact inspected snapshot and
+is never granted automatically.
 
 ### Browser review and request lifetime
 
@@ -584,11 +589,10 @@ do not assume that a moving upstream release matches an older deployment.
 SESSION="$HOME/.local/state/openmapx/admin-session"   # your administrator session cookie
 pnpm openmapx ext preview openconditions --session-file "$SESSION"
 # After reviewing the preview, wait for its preview rate-limit window if needed:
-pnpm openmapx ext install openconditions --host-port-confirmation <fingerprint> --session-file "$SESSION"
+pnpm openmapx ext install openconditions --confirmation <fingerprint> --set instanceId=<your instance> --session-file "$SESSION"
 ```
 
-Use the exact fingerprint from the reviewed output when host-port consent is
-required. Check **Activity**, then configure the installed services. A completed
+Use the exact fingerprint from the reviewed output. Check **Activity**, then configure the installed services. A completed
 installation does not prove that their database and feed credentials are valid.
 
 ### Configuring the OpenConditions services

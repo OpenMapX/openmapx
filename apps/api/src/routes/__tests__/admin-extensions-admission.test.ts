@@ -59,6 +59,8 @@ const manifest = {
   ],
 };
 const url = "https://example.test/extension.json";
+/** The confirmation of the review these installs follow. */
+const reviewed = { confirmation: extensionPreviewFixture.confirmation ?? "" };
 const sensitive =
   "https://sentinel-user:sentinel-password@example.test/sentinel-path?token=sentinel-query /sentinel-local/file";
 let app: FastifyInstance;
@@ -99,9 +101,11 @@ beforeEach(async () => {
       }),
   );
   ports.enqueue.mockResolvedValue("synthetic-job");
+  // A review with nothing to enter, so admission alone decides these requests.
   ports.preview.mockResolvedValue({
     ...extensionPreviewFixture,
     extension: { id: manifest.id, name: manifest.name, version: manifest.version },
+    settings: [],
   });
   ports.session.mockResolvedValue(mockAdminSession());
   catalog();
@@ -134,7 +138,7 @@ describe("real resolver through extension routes and final SDK", () => {
       status: 200,
       data: { extension: { id: manifest.id }, sourceTrust: "community" },
     });
-    const result = await sdk.installAdminExtension({ manifestUrl: url }, opts);
+    const result = await sdk.installAdminExtension({ manifestUrl: url, ...reviewed }, opts);
     expect(result).toMatchObject({ status: 202, data: { jobId: "synthetic-job" } });
     expect(ports.enqueue).toHaveBeenCalledWith(
       "extension.install",
@@ -144,7 +148,10 @@ describe("real resolver through extension routes and final SDK", () => {
   });
   it("canonicalizes a direct manifest locator before fetch and enqueue", async () => {
     const supplied = "https://EXAMPLE.test:443/releases/../extension.json";
-    const result = await sdk.installAdminExtension({ manifestUrl: supplied }, options());
+    const result = await sdk.installAdminExtension(
+      { manifestUrl: supplied, ...reviewed },
+      options(),
+    );
     expect(result.status).toBe(202);
     expect(ports.provider.mock.calls[0]?.[0]).toBe(url);
     expect(ports.enqueue).toHaveBeenCalledWith(
@@ -164,14 +171,19 @@ describe("real resolver through extension routes and final SDK", () => {
       expect(previewAgain.headers.get("retry-after")).toBe("30");
       const accepted =
         operation === "install"
-          ? await sdk.installAdminExtension({ id: manifest.id }, opts)
+          ? await sdk.installAdminExtension({ id: manifest.id, ...reviewed }, opts)
           : await sdk.updateAdminExtension(manifest.id, undefined, opts);
       expect(accepted.status).toBe(202);
       const limited = await sdk.updateAdminExtension(manifest.id, undefined, opts);
       expect(limited).toMatchObject({ status: 429, data: { retryAfter: 30 } });
       expect(limited.headers.get("retry-after")).toBe("30");
       expect(
-        (await sdk.installAdminExtension({ id: manifest.id }, options("198.51.100.32"))).status,
+        (
+          await sdk.installAdminExtension(
+            { id: manifest.id, ...reviewed },
+            options("198.51.100.32"),
+          )
+        ).status,
       ).toBe(202);
       expect(
         (await sdk.previewAdminExtensionInstall({ id: manifest.id }, options("198.51.100.32")))
@@ -202,7 +214,7 @@ describe("real resolver through extension routes and final SDK", () => {
           data: { error: "Extension flagged critical" },
         });
         await resetLimits();
-        expect(await sdk.installAdminExtension(selector, opts)).toMatchObject({
+        expect(await sdk.installAdminExtension({ ...selector, ...reviewed }, opts)).toMatchObject({
           status: 400,
           data: { error: "Extension flagged critical" },
         });
@@ -267,7 +279,7 @@ describe("real resolver through extension routes and final SDK", () => {
     "https://example.test/extension.json?token=secret",
     "https://example.test/extension.json#secret",
   ])("rejects a non-portable direct manifest locator before fetching: %s", async (manifestUrl) => {
-    expect(await sdk.installAdminExtension({ manifestUrl }, options())).toMatchObject({
+    expect(await sdk.installAdminExtension({ manifestUrl, ...reviewed }, options())).toMatchObject({
       status: 400,
       data: { error: "Invalid extension.json" },
     });
@@ -293,7 +305,9 @@ describe("real resolver through extension routes and final SDK", () => {
             { headers: { "content-type": "application/json" } },
           ),
       );
-      expect(await sdk.installAdminExtension({ manifestUrl: url }, options())).toMatchObject({
+      expect(
+        await sdk.installAdminExtension({ manifestUrl: url, ...reviewed }, options()),
+      ).toMatchObject({
         status: 400,
         data: { error: "Invalid extension.json" },
       });
@@ -343,7 +357,9 @@ describe("real resolver through extension routes and final SDK", () => {
             headers: { "content-type": "application/json" },
           }),
         );
-      expect((await sdk.installAdminExtension({ manifestUrl: url }, options())).status).toBe(400);
+      expect(
+        (await sdk.installAdminExtension({ manifestUrl: url, ...reviewed }, options())).status,
+      ).toBe(400);
       expect(ports.enqueue).not.toHaveBeenCalled();
       if (kind === "private") expect(ports.provider).not.toHaveBeenCalled();
     },
@@ -351,7 +367,7 @@ describe("real resolver through extension routes and final SDK", () => {
   it("keeps ID precedence and safe known missing, delisted and platform failures", async () => {
     const opts = options();
     expect(
-      await sdk.installAdminExtension({ id: "missing", manifestUrl: url }, opts),
+      await sdk.installAdminExtension({ id: "missing", manifestUrl: url, ...reviewed }, opts),
     ).toMatchObject({ status: 404, data: { error: "Extension not found" } });
     await resetLimits();
     expect(await sdk.updateAdminExtension("missing", undefined, opts)).toMatchObject({
@@ -360,7 +376,7 @@ describe("real resolver through extension routes and final SDK", () => {
     });
     advisory = { removed: [{ id: manifest.id, reason: sensitive }] };
     await resetLimits();
-    expect(await sdk.installAdminExtension({ manifestUrl: url }, opts)).toMatchObject({
+    expect(await sdk.installAdminExtension({ manifestUrl: url, ...reviewed }, opts)).toMatchObject({
       status: 400,
       data: { error: "Extension delisted" },
     });
@@ -389,7 +405,7 @@ describe("real resolver through extension routes and final SDK", () => {
       expect(
         (
           await sdk.installAdminExtension(
-            { id: kind === "id" ? "different-id" : manifest.id },
+            { id: kind === "id" ? "different-id" : manifest.id, ...reviewed },
             options(),
           )
         ).status,
@@ -405,7 +421,9 @@ describe("real resolver through extension routes and final SDK", () => {
           { headers: { "content-type": "application/json" } },
         ),
     );
-    expect((await sdk.installAdminExtension({ manifestUrl: url }, options())).status).toBe(400);
+    expect(
+      (await sdk.installAdminExtension({ manifestUrl: url, ...reviewed }, options())).status,
+    ).toBe(400);
     expect(ports.enqueue).not.toHaveBeenCalled();
     await resetLimits();
     const raw = manifest;
@@ -415,14 +433,18 @@ describe("real resolver through extension routes and final SDK", () => {
           headers: { "content-type": "application/json" },
         }),
     );
-    expect((await sdk.installAdminExtension({ manifestUrl: url }, options())).status).toBe(202);
+    expect(
+      (await sdk.installAdminExtension({ manifestUrl: url, ...reviewed }, options())).status,
+    ).toBe(202);
     expect(ports.enqueue.mock.calls[0]?.[1].sourceTrust).toBe("community");
     await resetLimits();
     catalog({
       trust: "verified",
       manifestSha256: createHash("sha256").update(JSON.stringify(raw)).digest("hex"),
     });
-    expect((await sdk.installAdminExtension({ id: manifest.id }, options())).status).toBe(202);
+    expect(
+      (await sdk.installAdminExtension({ id: manifest.id, ...reviewed }, options())).status,
+    ).toBe(202);
     expect(ports.enqueue.mock.calls[1]?.[1].sourceTrust).toBe("verified");
   });
   it.each(["provider", "JSON", "staging", "Redis"])(
@@ -445,7 +467,7 @@ describe("real resolver through extension routes and final SDK", () => {
       else {
         results.push(await sdk.previewAdminExtensionInstall({ id: manifest.id }, opts));
         await resetLimits();
-        results.push(await sdk.installAdminExtension({ id: manifest.id }, opts));
+        results.push(await sdk.installAdminExtension({ id: manifest.id, ...reviewed }, opts));
         await resetLimits();
         results.push(await sdk.updateAdminExtension(manifest.id, undefined, opts));
       }

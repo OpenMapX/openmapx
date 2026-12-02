@@ -1,0 +1,339 @@
+import type { services as coreServices } from "@openmapx/core/server";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  services: new Map<string, Record<string, unknown>>(),
+  registered: [] as Array<{
+    manifest: Record<string, unknown>;
+    isBuiltIn: boolean;
+    enabled: boolean;
+    extension?: { id: string; approvedGrants: string[] };
+  }>,
+  installed: null as Record<string, unknown> | null,
+  storedKeys: [] as string[],
+  claimRefusal: null as string | null,
+  missingHostPaths: [] as string[],
+  inspectedRepositories: [] as Array<{ url: string; serviceIds?: readonly string[] }>,
+}));
+
+vi.mock("../../db", () => ({ db: {} }));
+vi.mock("../extension-store", () => ({
+  getKillSwitch: async () => ({ removed: new Map(), critical: new Map(), stale: false }),
+}));
+vi.mock("../extension-component-ownership", () => ({
+  assertComponentOwnership: async () => undefined,
+}));
+vi.mock("../community-repositories", () => ({
+  inspectServiceRepository: vi.fn(
+    async (request: { url: string; serviceIds?: readonly string[] }) => {
+      state.inspectedRepositories.push(request);
+      return {
+        url: request.url,
+        repository: "1111111111111111",
+        commit: "d".repeat(40),
+        valid: true,
+        problems: [],
+        missingHostPaths: state.missingHostPaths,
+        services: (request.serviceIds ?? []).flatMap((id) => {
+          const manifest = state.services.get(id);
+          return manifest ? [{ manifest, path: id }] : [];
+        }),
+      };
+    },
+  ),
+}));
+vi.mock("../agent-integrations", () => ({ inspectIntegration: vi.fn() }));
+vi.mock("../service-registry", () => ({
+  getServiceRegistry: () => ({
+    list: () => state.registered,
+    get: (id: string) => state.registered.find((service) => service.manifest.id === id),
+  }),
+}));
+vi.mock("../extension-settings", async (actual) => ({
+  ...(await actual<typeof import("../extension-settings")>()),
+  installedExtensionManifest: async () => state.installed,
+  readExtensionSettingRows: async () => state.storedKeys.map((key) => ({ key })),
+}));
+vi.mock("../extension-name-claims", async (actual) => ({
+  ...(await actual<typeof import("../extension-name-claims")>()),
+  assertNoForeignConfigurationRows: async () => undefined,
+  assertNamesClaimable: async () => {
+    if (state.claimRefusal) {
+      const { ExtensionPreflightError } = await import("../extension-errors");
+      throw new ExtensionPreflightError(state.claimRefusal);
+    }
+  },
+}));
+
+let previewExtensionInstall: typeof import("../extension-preview").previewExtensionInstall;
+beforeAll(async () => {
+  ({ previewExtensionInstall } = await import("../extension-preview"));
+}, 30_000);
+
+const REPO = "https://github.com/example/demo.git";
+const DIGEST = `sha256:${"b".repeat(64)}`;
+
+function demoService(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: "demo",
+    name: "Demo",
+    version: "1.0.0",
+    quality: "community",
+    container: {
+      image: "registry.example.test/demo",
+      tag: "1.0.0",
+      digest: DIGEST,
+      expose: [8080],
+    },
+    configSchema: {
+      properties: { DEMO_INSTANCE_ID: { type: "string" } },
+      required: ["DEMO_INSTANCE_ID"],
+    },
+    requests: {
+      platformServices: ["postgis"],
+      reachableByPlatform: true,
+      database: { roles: [{ name: "demo_writer", privileges: ["create-schema:demo"] }] },
+    },
+    ...overrides,
+  };
+}
+
+function manifest(
+  overrides: Partial<coreServices.ExtensionManifest> = {},
+): coreServices.ExtensionManifest {
+  return {
+    id: "demo-ext",
+    name: "Demo extension",
+    version: "1.0.0",
+    platform: "1.0",
+    services: [{ repo: REPO, service: "demo" }],
+    config: [
+      {
+        key: "instanceId",
+        targets: [{ component: "service:demo", key: "DEMO_INSTANCE_ID" }],
+      },
+    ],
+    ...overrides,
+  } as coreServices.ExtensionManifest;
+}
+
+const options = () => ({ manifest: manifest(), sourceTrust: "community" as const });
+
+function registered(id: string, extension: { approvedGrants: string[] }, service = demoService()) {
+  state.registered.push({
+    manifest: { ...service, id },
+    isBuiltIn: false,
+    enabled: true,
+    extension: { id: "demo-ext", ...extension },
+  });
+  state.installed = manifest();
+  state.storedKeys = ["instanceId"];
+}
+
+afterEach(() => {
+  state.services = new Map([["demo", demoService()]]);
+  state.registered = [];
+  state.installed = null;
+  state.storedKeys = [];
+  state.claimRefusal = null;
+  state.missingHostPaths = [];
+  state.inspectedRepositories = [];
+});
+state.services = new Map([["demo", demoService()]]);
+
+describe("previewExtensionInstall", () => {
+  it("describes grants, code and settings and binds them into the confirmation", async () => {
+    const preview = await previewExtensionInstall(options());
+    expect(preview.services[0]?.grants.map((grant) => grant.id)).toEqual([
+      "database-role:demo_writer",
+      "platform-service:postgis",
+      "reachable-by-platform",
+    ]);
+    expect(preview.services[0]?.optional).toBe(false);
+    expect(preview.services[0]?.imageDigest).toBe(DIGEST);
+    expect(preview.code).toEqual({ backend: false, web: false });
+    expect(preview.settings).toContainEqual({
+      key: "instanceId",
+      secret: false,
+      generated: false,
+      required: true,
+      hasValue: false,
+      targets: [{ component: "service:demo", key: "DEMO_INSTANCE_ID" }],
+    });
+    expect(preview.changes).toBeNull();
+    expect(preview.problems).toEqual([]);
+    expect(preview.confirmation).toMatch(/^[a-f0-9]{64}$/);
+    expect(state.inspectedRepositories.map((request) => request.serviceIds)).toEqual([["demo"]]);
+
+    state.services.set(
+      "demo",
+      demoService({
+        container: { ...(demoService().container as object), privileged: true },
+      }),
+    );
+    expect((await previewExtensionInstall(options())).confirmation).not.toBe(preview.confirmation);
+    state.services.set("demo", demoService());
+    state.services.set("demo-heavy", {
+      ...demoService({ requests: undefined, configSchema: undefined }),
+      id: "demo-heavy",
+    });
+    const withHeavy = (optional: boolean) =>
+      previewExtensionInstall({
+        manifest: manifest({
+          services: [
+            { repo: REPO, service: "demo" },
+            { repo: REPO, service: "demo-heavy", optional },
+          ],
+        }),
+        sourceTrust: "community",
+      });
+    const required = await withHeavy(false);
+    const optional = await withHeavy(true);
+    expect(optional.services.find((service) => service.id === "demo-heavy")?.optional).toBe(true);
+    expect(optional.confirmation).not.toBe(required.confirmation);
+  });
+
+  it("does not let what the instance has stored change the confirmation", async () => {
+    const first = await previewExtensionInstall(options());
+    state.storedKeys = ["instanceId"];
+    const second = await previewExtensionInstall(options());
+    expect(second.settings[0]?.hasValue).toBe(true);
+    expect(second.confirmation).toBe(first.confirmation);
+  });
+
+  it("lists what an update adds, against the grants the registry reports", async () => {
+    registered("demo", { approvedGrants: ["platform-service:postgis", "reachable-by-platform"] });
+    expect((await previewExtensionInstall(options())).changes).toEqual({
+      grants: [{ serviceId: "demo", added: ["database-role:demo_writer"], removed: [] }],
+      addedHostPorts: [],
+      addedRequiredSettings: [],
+      reviewRequired: true,
+    });
+  });
+
+  it("counts every grant and host port of a service the update adds", async () => {
+    registered("demo", {
+      approvedGrants: [
+        "database-role:demo_writer",
+        "platform-service:postgis",
+        "reachable-by-platform",
+      ],
+    });
+    state.services.set("demo-worker", {
+      ...demoService({ requests: undefined, configSchema: undefined }),
+      id: "demo-worker",
+      container: {
+        ...(demoService().container as object),
+        gpu: { driver: "nvidia", count: 1, capabilities: ["gpu"] },
+      },
+      exposure: { hostPorts: [{ host: 8089, container: 8080 }] },
+    });
+    const update = manifest({
+      services: [
+        { repo: REPO, service: "demo" },
+        { repo: REPO, service: "demo-worker" },
+      ],
+    });
+    const changes = (await previewExtensionInstall({ manifest: update, sourceTrust: "community" }))
+      .changes;
+    expect(changes?.grants).toContainEqual({
+      serviceId: "demo-worker",
+      added: ["gpu"],
+      removed: [],
+    });
+    expect(changes?.addedHostPorts).toEqual(["8089/tcp/127.0.0.1"]);
+    expect(changes?.reviewRequired).toBe(true);
+  });
+
+  it("needs no review for an update that asks for nothing new", async () => {
+    registered("demo", {
+      approvedGrants: [
+        "database-role:demo_writer",
+        "platform-service:postgis",
+        "reachable-by-platform",
+      ],
+    });
+    expect((await previewExtensionInstall(options())).changes?.reviewRequired).toBe(false);
+  });
+
+  it("names a required setting an update adds that has no value yet", async () => {
+    registered("demo", {
+      approvedGrants: [
+        "database-role:demo_writer",
+        "platform-service:postgis",
+        "reachable-by-platform",
+      ],
+    });
+    state.storedKeys = [];
+    expect((await previewExtensionInstall(options())).changes).toMatchObject({
+      addedRequiredSettings: ["instanceId"],
+      reviewRequired: true,
+    });
+  });
+
+  it("warns when a requested platform service is not enabled", async () => {
+    state.services.set(
+      "demo",
+      demoService({
+        requests: { platformServices: ["overpass"] },
+        configSchema: undefined,
+      }),
+    );
+    const preview = await previewExtensionInstall({
+      manifest: manifest({ config: [] }),
+      sourceTrust: "community",
+    });
+    expect(preview.warnings).toContain(
+      'Service "demo" asks to reach "overpass", which is not enabled on this instance',
+    );
+  });
+
+  it("lists every host path with the note that it must exist", async () => {
+    state.services.set(
+      "demo",
+      demoService({
+        requests: { hostPaths: [{ source: "/srv/demo", target: "/data", readOnly: true }] },
+        configSchema: undefined,
+      }),
+    );
+    const preview = await previewExtensionInstall({
+      manifest: manifest({ config: [] }),
+      sourceTrust: "community",
+    });
+    expect(preview.warnings).toContain(
+      'Service "demo" mounts the host directory /srv/demo (read-only), which must exist on the host before the install',
+    );
+  });
+
+  it("lists the problems instead of a confirmation when the install cannot work here", async () => {
+    state.claimRefusal = 'Service id "demo" belongs to extension "other-ext"';
+    state.missingHostPaths = ["/srv/missing"];
+    state.services.set(
+      "demo",
+      demoService({
+        configSchema: {
+          properties: {
+            DEMO_INSTANCE_ID: { type: "string" },
+            DEMO_TOKEN: { type: "string" },
+            ...Object.fromEntries(
+              Array.from({ length: 520 }, (_, index) => [`FIELD_${index}`, { type: "string" }]),
+            ),
+          },
+          required: ["DEMO_INSTANCE_ID", "DEMO_TOKEN"],
+        },
+      }),
+    );
+    const preview = await previewExtensionInstall(options());
+    expect(preview.confirmation).toBeNull();
+    expect(preview.problems).toEqual(
+      expect.arrayContaining([
+        'Service id "demo" belongs to extension "other-ext"',
+        'Service "demo" requires "DEMO_TOKEN", which no config entry of the extension sets',
+        expect.stringMatching(
+          /^Service "demo" has 52\d configuration fields; a service may have at most 512$/,
+        ),
+        "Host path /srv/missing does not exist on the host; create it before installing",
+      ]),
+    );
+  });
+});

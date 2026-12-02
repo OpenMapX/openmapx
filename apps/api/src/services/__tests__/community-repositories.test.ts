@@ -97,6 +97,7 @@ describe("inspectServiceRepository", () => {
       commit: COMMIT,
       valid: true,
       problems: [],
+      missingHostPaths: ["/srv/missing"],
       services: [{ path: "svc-one", manifest: manifest("svc-one") }],
     } as never);
 
@@ -111,7 +112,13 @@ describe("inspectServiceRepository", () => {
       "opk1_key",
       { signal: undefined },
     );
-    expect(result).toMatchObject({ url: URL, repository, commit: COMMIT, valid: true });
+    expect(result).toMatchObject({
+      url: URL,
+      repository,
+      commit: COMMIT,
+      valid: true,
+      missingHostPaths: ["/srv/missing"],
+    });
     expect(result.services.map((service) => service.manifest.id)).toEqual(["svc-one"]);
   });
 
@@ -122,6 +129,7 @@ describe("inspectServiceRepository", () => {
       commit: COMMIT,
       valid: true,
       problems: [],
+      missingHostPaths: [],
       services: [
         { path: "svc-one", manifest: manifest("svc-one") },
         { path: "svc-two", manifest: manifest("svc-two", { quality: "built-in" }) },

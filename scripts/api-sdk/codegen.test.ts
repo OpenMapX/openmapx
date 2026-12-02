@@ -175,7 +175,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       previewAdminExtensionInstall({id: "a", manifestUrl: "https://example.test"}).then(response => {
         if (response.status === 200) { const preview: AdminExtensionInstallPreview = response.data; }
       });
-      installAdminExtension({id: "a", hostPortConfirmation: "opaque"}).then(response => {
+      installAdminExtension({id: "a", confirmation: "a".repeat(64), settings: {instanceId: "x"}}).then(response => {
         if (response.status === 202) {
           const job: string = response.data.jobId;
           // @ts-expect-error Accepted jobs have no synchronous success flag.
@@ -184,7 +184,11 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
         // @ts-expect-error Install acceptance is 202, never 200.
         if (response.status === 200) { throw Error(); }
       });
-      updateAdminExtension("id", undefined); updateAdminExtension("id", {hostPortConfirmation: "opaque"});
+      updateAdminExtension("id", undefined); updateAdminExtension("id", {confirmation: "a".repeat(64), backup: false});
+      // @ts-expect-error An install needs the confirmation of a review.
+      installAdminExtension({id: "a"});
+      // @ts-expect-error The host-port confirmation is gone.
+      updateAdminExtension("id", {hostPortConfirmation: "opaque"});
       removeAdminExtension("id", undefined); removeAdminExtension("id", {});
       refreshAdminExtensionCatalog(undefined); refreshAdminExtensionCatalog({});
       listAdminExtensionSources().then(response => { if (response.status === 200) { for (const entry of response.data.sources) { const source: AdminExtensionSource = entry; } } });

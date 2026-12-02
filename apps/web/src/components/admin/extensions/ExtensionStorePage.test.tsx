@@ -158,7 +158,7 @@ describe("actual extension forms and SDK ownership", () => {
       vi.stubGlobal("confirm", () => true);
       fireEvent.click(screen.getByRole("button", { name: "Uninstall" }));
       await waitFor(() => expect(calls.filter((c) => c.init.method === "DELETE")).toHaveLength(1));
-      expect(calls.filter((c) => c.url.pathname.includes("/update/"))).toHaveLength(0);
+      expect(calls.filter((c) => c.url.pathname.endsWith("/update"))).toHaveLength(0);
     },
   );
   it("does not show an empty success after refetch failure of a previously empty inventory", async () => {
@@ -246,7 +246,7 @@ describe("actual extension forms and SDK ownership", () => {
     await waitFor(() => expect(installCalls()).toHaveLength(1));
     expect(JSON.parse(String(nth(installCalls(), 0).init.body))).toEqual({
       manifestUrl: "https://manifest.test/a.json",
-      hostPortConfirmation: "b".repeat(64),
+      confirmation: "b".repeat(64),
     });
     expect(nth(installCalls(), 0).url.origin).toBe(nth(previewCalls(), 0).url.origin);
   });
@@ -335,7 +335,7 @@ describe("actual extension forms and SDK ownership", () => {
   );
   it("uses explicit update wording and a server port mismatch never retries or approves a new preview", async () => {
     intercept = (u) =>
-      u.pathname.includes("/update/")
+      u.pathname.endsWith("/update")
         ? Response.json({ error: "Host port confirmation does not match" }, { status: 400 })
         : undefined;
     mount();
@@ -344,7 +344,7 @@ describe("actual extension forms and SDK ownership", () => {
     await screen.findByText("Review extension security");
     fireEvent.click(screen.getByRole("button", { name: "Confirm ports and update" }));
     await screen.findByText("Host port confirmation does not match");
-    expect(calls.filter((c) => c.url.pathname.includes("/update/"))).toHaveLength(1);
+    expect(calls.filter((c) => c.url.pathname.endsWith("/update"))).toHaveLength(1);
     expect(previewCalls()).toHaveLength(1);
   });
   it("retires a displayed preview when its catalog snapshot changes", async () => {
@@ -405,7 +405,7 @@ describe("actual extension forms and SDK ownership", () => {
       await waitFor(() => expect(installCalls()).toHaveLength(1));
       expect(JSON.parse(String(nth(installCalls(), 0).init.body))).toEqual({
         manifestUrl: "https://manifest.test/new.json",
-        hostPortConfirmation: "c".repeat(64),
+        confirmation: "c".repeat(64),
       });
     },
   );

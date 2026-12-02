@@ -69,7 +69,10 @@ function manifest(id: string, version: string, overrides: Record<string, unknown
 
 type Snapshot = { commit: string; files: Record<string, string> };
 
-function fixture(snapshots: Record<string, Snapshot>) {
+function fixture(
+  snapshots: Record<string, Snapshot>,
+  hostPathExists?: (source: string) => Promise<boolean>,
+) {
   const root = mkdtempSync(join(tmpdir(), "openmapx-community-repositories-"));
   roots.push(root);
   chmodSync(root, 0o755);
@@ -98,6 +101,7 @@ function fixture(snapshots: Record<string, Snapshot>) {
     uid: process.geteuid?.() ?? 0,
     loadAuthority,
     clone,
+    ...(hostPathExists ? { hostPathExists } : {}),
   });
   const community = join(root, "infra", "docker", "state", "ops-agent", "community");
   return { root, community, store, loadAuthority, clones };
@@ -160,6 +164,37 @@ function installedVersion(community: string): string {
 }
 
 describe("community repository store", () => {
+  it("reports the requested host directories the host does not have", async () => {
+    const asked: string[] = [];
+    const { store } = fixture(
+      {
+        HEAD: {
+          commit: FIRST,
+          files: {
+            "services/live/service.json": manifest("community-live", "1.0.0", {
+              requests: {
+                hostPaths: [
+                  { source: "/srv/present", target: "/a", readOnly: true },
+                  { source: "/srv/missing", target: "/b", readOnly: false },
+                ],
+              },
+            }),
+          },
+        },
+      },
+      async (source) => {
+        asked.push(source);
+        return source === "/srv/present";
+      },
+    );
+    const inspected = await store.inspect(
+      { kind: "serviceRepository.inspect", url: URL },
+      signal(),
+    );
+    expect(inspected).toMatchObject({ valid: true, missingHostPaths: ["/srv/missing"] });
+    expect(asked).toEqual(["/srv/missing", "/srv/present"]);
+  });
+
   it("inspects a repository without installing it and explains problems", async () => {
     const { store, community } = fixture({
       HEAD: firstSnapshot,

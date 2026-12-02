@@ -156,7 +156,7 @@ describe("extension browser acquisition through the real generated SDK", () => {
     expect(fetch.mock.calls[0]?.[0]).toBe("http://admin.test/api/admin/extensions/x%2Fy");
   });
   it("refreshes installed badges and inactive catalog data on synchronous refresh, only at the executing origin", async () => {
-    vi.stubGlobal("fetch", () => Response.json({ entries: 0 }));
+    vi.stubGlobal("fetch", () => Response.json({ entries: 0, warnings: [] }));
     const { result, qc } = mount(useRefreshExtensionCatalog);
     const keys = [
       ["admin", "extensions", apiUrl, "catalog", {}],
@@ -196,7 +196,7 @@ describe("extension browser acquisition through the real generated SDK", () => {
         work =
           kind === "refresh"
             ? result.current.refresh.mutateAsync()
-            : result.current[kind].mutateAsync({ id: "demo" });
+            : result.current[kind].mutateAsync({ id: "demo", confirmation: "b".repeat(64) });
         work.catch(() => {});
       });
       await act(async () => {
@@ -232,7 +232,8 @@ describe("extension browser acquisition through the real generated SDK", () => {
       }));
       const run = () =>
         ({
-          install: () => result.current.install.mutateAsync({ id: "x/y" }),
+          install: () =>
+            result.current.install.mutateAsync({ id: "x/y", confirmation: "b".repeat(64) }),
           update: () => result.current.update.mutateAsync({ id: "x/y" }),
           remove: () => result.current.remove.mutateAsync("x/y"),
           preview: () =>
@@ -254,7 +255,7 @@ describe("extension browser acquisition through the real generated SDK", () => {
         expect(JSON.parse(String(nth(calls, 0).init.body))).toEqual({
           url: "https://catalog.test",
         });
-      if (kind === "update") expect(nth(calls, 0).url).toContain("update/x%2Fy");
+      if (kind === "update") expect(nth(calls, 0).url).toContain("x%2Fy/update");
     },
   );
   it.each(["installed", "sources"] as const)(

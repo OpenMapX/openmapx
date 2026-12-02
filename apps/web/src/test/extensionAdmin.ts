@@ -37,12 +37,18 @@ export function preview(
   return {
     extension: { id: "demo", name: "Demo extension", version: "2" },
     sourceTrust: "community",
+    changelog: null,
+    code: { backend: false, web: false },
+    integrations: [],
     services: [
       {
         id: "service-demo",
         name: "Demo service",
         version: "2",
+        optional: false,
         repositoryCommit: "a".repeat(40),
+        imageDigest: `sha256:${"c".repeat(64)}`,
+        grants: [],
         hostPorts: [
           { host: 8080, container: 80, protocol: "tcp", bindAddress: "127.0.0.1" },
           { host: 5353, container: 53, protocol: "udp", bindAddress: "::" },
@@ -50,7 +56,10 @@ export function preview(
         securityRating: rating,
       },
     ],
-    requiresHostPortConfirmation: true,
+    settings: [],
+    changes: null,
+    warnings: [],
+    problems: [],
     confirmation: "b".repeat(64),
     ...overrides,
   };

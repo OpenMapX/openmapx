@@ -209,7 +209,11 @@ const overlaySchema = z.strictObject({
           nextVersion: z.uuid(),
           desiredRevision: z.string().regex(/^[a-f0-9]{64}$/),
         }),
-        z.strictObject({ kind: z.literal("selection"), selectedRoots: z.array(id).max(256) }),
+        z.strictObject({
+          kind: z.literal("selection"),
+          selectedRoots: z.array(id).max(256),
+          defaultSelection: z.literal(true).optional(),
+        }),
         z.strictObject({
           kind: z.literal("platform"),
           patch: coreServices.platformConfigurationSchema.omit({ version: true }),
@@ -1596,7 +1600,12 @@ export async function prepareProspectiveConfiguration(input: {
           ...(await withAdministrativeConfigurationReadScope(read, () =>
             buildConfigurationInput(read, platformIntent?.configuration ?? source.platform),
           )),
-          ...(selection?.kind === "selection" ? { selectedRoots: selection.selectedRoots } : {}),
+          ...(selection?.kind === "selection"
+            ? {
+                selectedRoots: selection.selectedRoots,
+                ...(selection.defaultSelection ? { defaultSelection: true as const } : {}),
+              }
+            : {}),
         });
         if (platformIntent)
           assertPlatformConfigurationSource(writer, source, {

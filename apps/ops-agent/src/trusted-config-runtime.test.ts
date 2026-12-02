@@ -224,6 +224,44 @@ describe("ops-agent trusted configuration runtime", () => {
     await expect(initializeTrustedConfigurationRuntime(paths.infraDir)).resolves.toBeUndefined();
   });
 
+  it("restores the default selection by removing the selection file, and nothing else", async () => {
+    const paths = fixture();
+    const runtime = createUnavailableRuntime();
+    installTrustedConfigurationRuntime(runtime, {
+      services: [service("alpha"), service("beta")],
+      integrationSchemas: new Map([["routing", { enabled: { type: "boolean" } }]]),
+      infraDir: paths.infraDir,
+    });
+    select(paths.infraDir, ["beta"]);
+    const apply = async (selectedRoots: string[], revisionId: string) => {
+      const operation = {
+        ...(await configurationSource(runtime, paths.infraDir)),
+        expectedCurrentRevisionId: services.currentConfigurationGeneration(paths.infraDir),
+        kind: "serviceSelection.apply" as const,
+        revisionId,
+        payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      };
+      return dispatchOpsOperation(runtime, operation, {
+        execution: testExecution(),
+        signal: new AbortController().signal,
+        emitLog: vi.fn(),
+        claim: claim(operation, payload({ selectedRoots, defaultSelection: true })),
+      });
+    };
+    await expect(
+      apply(["alpha"], "cfg1_1123456789abcdef0123456789abcdef0123456789a"),
+    ).resolves.toMatchObject({ outcome: "not_committed" });
+    expect(existsSync(services.serviceSelectionPath(paths.infraDir))).toBe(true);
+    await expect(
+      apply(
+        services.normalizeServiceIds(services.DEFAULT_SELECTED_SERVICE_IDS),
+        "cfg1_2123456789abcdef0123456789abcdef0123456789a",
+      ),
+    ).resolves.toMatchObject({ outcome: "committed" });
+    expect(existsSync(services.serviceSelectionPath(paths.infraDir))).toBe(false);
+    expect(services.readDesiredSelection(paths.infraDir, {}).source).toBe("default");
+  });
+
   it("renders an env-sourced config key as a reference to the host env, never as a value", async () => {
     const paths = fixture();
     const runtime = createUnavailableRuntime();

@@ -64,7 +64,7 @@ it("collects all thirteen actual extension producers in the current path invento
       Object.keys(extensionAdminOperations[id].responses).sort(),
     );
   }
-  for (const suffix of ["update/{id}", "{id}", "refresh-catalog"]) {
+  for (const suffix of ["{id}/update", "{id}", "refresh-catalog"]) {
     const method = suffix === "{id}" ? "delete" : "post";
     expect(document.paths[`/api/admin/extensions/${suffix}`][method].requestBody).toMatchObject({
       required: false,

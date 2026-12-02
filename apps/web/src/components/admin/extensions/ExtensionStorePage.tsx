@@ -41,7 +41,7 @@ import Typography from "@mui/material/Typography";
 import type {
   AdminExtensionCatalogEntry,
   AdminExtensionInstallPreview,
-  AdminExtensionInstallRequest,
+  AdminExtensionPreviewRequest,
   AdminExtensionSecurityRating,
 } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
@@ -227,8 +227,13 @@ function ExtensionSecurityPreviewDialog({
         <Button onClick={onClose} disabled={busy}>
           {tCommon("cancel")}
         </Button>
-        <Button variant="contained" color="warning" onClick={onConfirm} disabled={busy}>
-          {preview?.requiresHostPortConfirmation
+        <Button
+          variant="contained"
+          color="warning"
+          onClick={onConfirm}
+          disabled={busy || !preview?.confirmation}
+        >
+          {preview?.services.some((service) => service.hostPorts.length > 0)
             ? t("confirmPortsAndAction", { action })
             : action === "update"
               ? t("updateExtension")
@@ -276,7 +281,7 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
   const update = useUpdateExtension(ui.binding);
   const showToast = useAdminToast();
   type Bundle = Readonly<{
-    request: Readonly<AdminExtensionInstallRequest>;
+    request: Readonly<AdminExtensionPreviewRequest>;
     preview: AdminExtensionInstallPreview;
     owner: typeof ui.owner;
     action: typeof action;
@@ -299,7 +304,7 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
       retire();
     }
   }, [snapshot, retire]);
-  const start = async (input: AdminExtensionInstallRequest) => {
+  const start = async (input: AdminExtensionPreviewRequest) => {
     if (executing.current) return;
     retire();
     const current = ui.capture();
@@ -324,17 +329,13 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
     executing.current = true;
     setBusy(true);
     try {
+      const { confirmation } = captured.preview;
+      if (!confirmation) return;
       if (captured.action === "update") {
         if (!captured.request.id) throw new AdminDisplayError(t("noExtensionSelectedForUpdate"));
-        await update.mutateAsync({
-          id: captured.request.id,
-          hostPortConfirmation: captured.preview.confirmation,
-        });
+        await update.mutateAsync({ id: captured.request.id, confirmation });
       } else {
-        await install.mutateAsync({
-          ...captured.request,
-          hostPortConfirmation: captured.preview.confirmation,
-        });
+        await install.mutateAsync({ ...captured.request, confirmation });
       }
       if (!captured.current()) return;
       showToast(

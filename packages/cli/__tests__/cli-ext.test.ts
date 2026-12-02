@@ -19,24 +19,49 @@ const previewService: AdminExtensionInstallPreview["services"][number] = {
   id: "synthetic-service",
   name: "Synthetic service",
   version: "2",
+  optional: false,
   repositoryCommit: "a".repeat(40),
+  imageDigest: `sha256:${"c".repeat(64)}`,
   hostPorts: [
     { host: 8080, container: 80, protocol: "tcp", bindAddress: "::" },
     { host: 5353, container: 53, protocol: "udp", bindAddress: "127.0.0.1" },
+  ],
+  grants: [
+    {
+      id: "database-role:demo_writer",
+      kind: "database-role",
+      subject: "demo_writer",
+      risk: "elevated",
+    },
+    { id: "reachable-by-platform", kind: "reachable-by-platform", risk: "elevated" },
   ],
   securityRating: rating,
 };
 const preview: AdminExtensionInstallPreview = {
   extension: { id: "synthetic", name: "Synthetic bundle", version: "2" },
   sourceTrust: "community",
+  changelog: null,
+  code: { backend: false, web: false },
+  integrations: [],
   services: [previewService],
-  requiresHostPortConfirmation: true,
+  settings: [
+    {
+      key: "instanceId",
+      secret: false,
+      generated: false,
+      required: true,
+      hasValue: false,
+      targets: [{ component: "service:synthetic-service", key: "INSTANCE_ID" }],
+    },
+  ],
+  changes: null,
+  warnings: [],
+  problems: [],
   confirmation: fingerprint,
 };
 const noPorts: AdminExtensionInstallPreview = {
   ...preview,
   services: [],
-  requiresHostPortConfirmation: false,
 };
 const catalogEntry = {
   id: "synthetic",
@@ -91,7 +116,14 @@ function writeSession(name: string, cookie: string, mode = 0o600): string {
 /** Every action takes the administrator session file, as `system update` does. */
 const withSession = (args: string[]) =>
   args.includes("--session-file") ? args : [...args, "--session-file", sessionFile];
+/** An install or update after the review its fingerprint names, unless the case gives its own. */
+const reviewed = (args: string[]) =>
+  ["install", "update"].includes(args[0] ?? "") && !args.includes("--confirmation")
+    ? [...args, "--confirmation", fingerprint]
+    : args;
 const run = (...args: string[]) =>
+  makeProgram().parseAsync(["ext", ...withSession(reviewed(args))], { from: "user" });
+const runUnreviewed = (...args: string[]) =>
   makeProgram().parseAsync(["ext", ...withSession(args)], { from: "user" });
 function request(index = 0): { url: string; init: RequestInit } {
   const call = fetchMock.mock.calls[index];
@@ -257,19 +289,34 @@ describe("extension CLI through the final generated SDK", () => {
       .find((value) => value.startsWith("{"));
     expect(JSON.parse(rendered ?? "null")).toEqual(preview);
     expect(stdout()).toContain("may fetch");
-    expect(stdout()).toContain("--host-port-confirmation");
+    expect(stdout()).toContain(
+      "Service synthetic-service: grants database-role:demo_writer, reachable-by-platform; host ports 8080/tcp/::, 5353/udp/127.0.0.1",
+    );
+    expect(stdout()).toContain("Required settings: instanceId");
+    expect(stdout()).toContain(`Confirmation: ${fingerprint}`);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+  it("prints the problems instead of a confirmation when the install cannot work here", async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond({ ...preview, problems: ["Host path /srv/x does not exist"], confirmation: null }),
+    );
+    await run("preview", "synthetic");
+    expect(stdout()).toContain("Problem: Host path /srv/x does not exist");
+    expect(stdout()).toContain("Confirmation: none, because of the problems above.");
+  });
   it.each(["synthetic", "https://example.test/extension.json?q=a%2Fb#snapshot"])(
-    "previews then queues a no-port install with the exact selector: %s",
+    "checks the review, then queues an install with the exact selector: %s",
     async (selector) => {
       acceptedAfter();
-      await run("install", selector);
+      await run("install", selector, "--confirmation", fingerprint);
       const body = selector.startsWith("https:") ? { manifestUrl: selector } : { id: selector };
       expect(request().url).toBe("https://maps.example.test/api/admin/extensions/install-preview");
       expect(request(1).url).toBe("https://maps.example.test/api/admin/extensions/install");
       expect(JSON.parse(String(request().init.body))).toEqual(body);
-      expect(JSON.parse(String(request(1).init.body))).toEqual(body);
+      expect(JSON.parse(String(request(1).init.body))).toEqual({
+        ...body,
+        confirmation: fingerprint,
+      });
       expect(request(1).init.method).toBe("POST");
       expect(stdout()).toContain(
         "Install queued (job job-synthetic-1). Track it under Admin → Activity.",
@@ -277,44 +324,88 @@ describe("extension CLI through the final generated SDK", () => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
     },
   );
+  it("sends the settings it was given, a file's without its trailing newline", async () => {
+    const secretFile = join(sessionDir, "relay-token");
+    writeFileSync(secretFile, "SECRET_SENTINEL-value\n", { mode: 0o600 });
+    acceptedAfter(preview);
+    await run(
+      "install",
+      "synthetic",
+      "--confirmation",
+      fingerprint,
+      "--set",
+      "instanceId=maps.example.org",
+      "--set-file",
+      `relayToken=${secretFile}`,
+    );
+    expect(JSON.parse(String(request(1).init.body))).toEqual({
+      id: "synthetic",
+      confirmation: fingerprint,
+      settings: { instanceId: "maps.example.org", relayToken: "SECRET_SENTINEL-value" },
+    });
+    expect(`${stdout()}${stderr()}`).not.toContain("SECRET_SENTINEL");
+  });
+  it("refuses an install without --confirmation before any request", async () => {
+    const program = makeProgram();
+    await expect(
+      program.parseAsync(["ext", ...withSession(["install", "synthetic"])], { from: "user" }),
+    ).rejects.toMatchObject({ code: "commander.missingMandatoryOptionValue" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("no longer knows --host-port-confirmation", async () => {
+    const program = makeProgram();
+    await expect(
+      program.parseAsync(
+        [
+          "ext",
+          ...withSession([
+            "install",
+            "synthetic",
+            "--confirmation",
+            fingerprint,
+            "--host-port-confirmation",
+            fingerprint,
+          ]),
+        ],
+        { from: "user" },
+      ),
+    ).rejects.toMatchObject({ code: "commander.unknownOption" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
   it.each(["install", "update"])(
-    "%s with ports requires an explicit matching fingerprint",
+    "%s refuses a wrong or changed-snapshot fingerprint before a write",
     async (action) => {
-      acceptedAfter(preview);
-      await run(action, "synthetic", "--host-port-confirmation", fingerprint);
-      expect(JSON.parse(String(request().init.body))).toEqual({ id: "synthetic" });
-      expect(JSON.parse(String(request(1).init.body))).toEqual(
-        action === "install"
-          ? { id: "synthetic", hostPortConfirmation: fingerprint }
-          : { hostPortConfirmation: fingerprint },
-      );
-      expect(stdout()).toContain(
-        `${action === "install" ? "Install" : "Update"} queued (job job-synthetic-1).`,
-      );
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-    },
-  );
-  it.each(["install", "update"])(
-    "%s refuses absent, wrong, and changed-snapshot fingerprints before a write",
-    async (action) => {
-      for (const supplied of [undefined, "wrong", "c".repeat(64)]) {
+      for (const supplied of ["wrong", "c".repeat(64)]) {
         fetchMock.mockReset().mockResolvedValueOnce(respond(preview));
         vi.mocked(console.error).mockClear();
-        await expectFailure([
-          action,
-          "synthetic",
-          ...(supplied === undefined ? [] : ["--host-port-confirmation", supplied]),
-        ]);
+        await expectFailure([action, "synthetic", "--confirmation", supplied]);
         expect(stderr()).toMatch(/preview/);
         expect(stderr()).toMatch(/inspect|review/i);
         expect(stderr()).not.toContain(fingerprint);
       }
     },
   );
+  it("refuses an install whose review lists problems, and names them", async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond({ ...preview, problems: ["Host path /srv/x does not exist"], confirmation: null }),
+    );
+    await expectFailure(["install", "synthetic", "--confirmation", fingerprint]);
+    expect(stderr()).toContain("Host path /srv/x does not exist");
+  });
+  it("sends an update with a confirmation it checked against a fresh review", async () => {
+    acceptedAfter(preview);
+    await run("update", "synthetic", "--confirmation", fingerprint, "--set", "instanceId=x");
+    expect(request().url).toBe("https://maps.example.test/api/admin/extensions/install-preview");
+    expect(JSON.parse(String(request(1).init.body))).toEqual({
+      confirmation: fingerprint,
+      settings: { instanceId: "x" },
+    });
+    expect(stdout()).toContain("Update queued (job job-synthetic-1).");
+  });
   it("does not offer a --yes host-port bypass", async () => {
     const program = makeProgram();
     await expect(
-      program.parseAsync(["ext", ...withSession(["install", "synthetic", "--yes"])], {
+      program.parseAsync(["ext", ...withSession(reviewed(["install", "synthetic", "--yes"]))], {
         from: "user",
       }),
     ).rejects.toMatchObject({ code: "commander.unknownOption", exitCode: 1 });
@@ -332,22 +423,18 @@ describe("extension CLI through the final generated SDK", () => {
         services: [{ ...previewService, repositoryCommit: "d".repeat(40) }],
       }),
     );
-    await expectFailure(["install", url, "--host-port-confirmation", fingerprint], 2);
+    await expectFailure(["install", url, "--confirmation", fingerprint], 2);
   });
-  it("does not trust a false confirmation flag when effective bindings still expose ports", async () => {
-    fetchMock.mockResolvedValueOnce(respond({ ...preview, requiresHostPortConfirmation: false }));
-    await expectFailure(["install", "synthetic"]);
-  });
-  it("updates the same ID it previews with a bodyless optional body and exactly one path encoding", async () => {
-    acceptedAfter();
-    await run("update", "space % / ? # 雪");
-    expect(JSON.parse(String(request().init.body))).toEqual({ id: "space % / ? # 雪" });
-    expect(request(1).url).toBe(
-      "https://maps.example.test/api/admin/extensions/update/space%20%25%20%2F%20%3F%20%23%20%E9%9B%AA",
+  it("queues an update without a review, with a bodyless optional body and exactly one path encoding", async () => {
+    fetchMock.mockResolvedValueOnce(respond({ jobId: "job-synthetic-1" }, 202));
+    await runUnreviewed("update", "space % / ? # 雪");
+    expect(request().url).toBe(
+      "https://maps.example.test/api/admin/extensions/space%20%25%20%2F%20%3F%20%23%20%E9%9B%AA/update",
     );
-    expect(request(1).init.method).toBe("POST");
-    expect(request(1).init.body).toBeUndefined();
-    expect(new Headers(request(1).init.headers).has("content-type")).toBe(false);
+    expect(request().init.method).toBe("POST");
+    expect(request().init.body).toBeUndefined();
+    expect(new Headers(request().init.headers).has("content-type")).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(stdout()).toContain("Update queued (job job-synthetic-1).");
   });
   it("removes with an absent optional body, single encoded ID, and validated queued ID", async () => {
@@ -361,37 +448,9 @@ describe("extension CLI through the final generated SDK", () => {
     expect(new Headers(request().init.headers).has("content-type")).toBe(false);
     expect(stdout()).toContain("Remove queued (job job-synthetic-1).");
   });
-  it("permits a service with no effective ports without inventing confirmation", async () => {
-    acceptedAfter({
-      ...noPorts,
-      services: [{ ...previewService, hostPorts: [], securityRating: { ...rating, hostPorts: 0 } }],
-    });
-    await run("install", "synthetic");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(String(request(1).init.body))).toEqual({ id: "synthetic" });
-    expect(stdout()).toContain("Install queued (job job-synthetic-1).");
-    expect(process.exitCode).toBe(0);
-  });
-  it("forwards only the explicitly supplied fingerprint for a port-bearing direct URL", async () => {
-    acceptedAfter(preview);
-    await run(
-      "install",
-      "https://example.test/extension.json?ref=v2#snapshot",
-      "--host-port-confirmation",
-      fingerprint,
-    );
-    expect(JSON.parse(String(request().init.body))).toEqual({
-      manifestUrl: "https://example.test/extension.json?ref=v2#snapshot",
-    });
-    expect(JSON.parse(String(request(1).init.body))).toEqual({
-      manifestUrl: "https://example.test/extension.json?ref=v2#snapshot",
-      hostPortConfirmation: fingerprint,
-    });
-    expect(process.exitCode).toBe(0);
-  });
   it("refuses stale supplied confirmation even if the new snapshot has no ports", async () => {
     fetchMock.mockResolvedValueOnce(respond(noPorts));
-    await expectFailure(["update", "synthetic", "--host-port-confirmation", "c".repeat(64)]);
+    await expectFailure(["update", "synthetic", "--confirmation", "c".repeat(64)]);
   });
   it.each(["browse", "list", "preview", "install", "update", "remove"])(
     "%s sends the administrator session without browser credentials on every request",
@@ -440,7 +499,10 @@ describe("extension CLI through the final generated SDK", () => {
       "https://second.test/api/admin/extensions/installed",
       "https://first.test/api/admin/extensions/install",
     ]);
-    expect(JSON.parse(String(request(2).init.body))).toEqual({ id: "synthetic" });
+    expect(JSON.parse(String(request(2).init.body))).toEqual({
+      id: "synthetic",
+      confirmation: fingerprint,
+    });
     expect(new Headers(request(2).init.headers).get("cookie")).toBe(COOKIE);
     expect(new Headers(request(2).init.headers).get("origin")).toBe("https://first.test");
     expect(new Headers(request(1).init.headers).get("cookie")).toBe(
@@ -539,7 +601,7 @@ describe("safe finite CLI failures without retry", () => {
         services: [{ ...previewService, securityRating: incompleteRating }],
       }),
     );
-    await expectFailure(["install", "synthetic", "--host-port-confirmation", fingerprint]);
+    await expectFailure(["install", "synthetic", "--confirmation", fingerprint]);
   });
   it("stops at preview 429 after explicit inspection without retrying or spending a write", async () => {
     fetchMock.mockResolvedValueOnce(respond(preview));
@@ -548,7 +610,7 @@ describe("safe finite CLI failures without retry", () => {
     fetchMock.mockResolvedValueOnce(
       respond({ error: "SECRET_SENTINEL", retryAfter: 30 }, 429, { "Retry-After": "30" }),
     );
-    await expectFailure(["install", "synthetic", "--host-port-confirmation", fingerprint], 2);
+    await expectFailure(["install", "synthetic", "--confirmation", fingerprint], 2);
     expect(request(1).url).toBe("https://maps.example.test/api/admin/extensions/install-preview");
     expect(stderr()).toContain("Retry-After (30s)");
   });

@@ -223,7 +223,10 @@
     {
       "id": "api.admin-cli.backup",
       "callSiteIds": [],
-      "semanticSources": ["apps/api/src/services/admin-job-handlers.ts#BackupOperation"],
+      "semanticSources": [
+        "apps/api/src/services/admin-job-handlers.ts#BackupOperation",
+        "apps/api/src/services/extension-installer.ts#installExtension"
+      ],
       "typedKinds": ["backup.create", "backup.restore", "backup.delete", "backup.list"]
     },
     {
@@ -311,7 +314,9 @@
         "apps/api/src/services/extension-data-removal.ts#removeExtensionNetworks",
         "apps/api/src/services/extension-data-removal.ts#removeExtensionData",
         "apps/api/src/services/extension-installer.ts#installExtension",
-        "apps/api/src/services/extension-installer.ts#removeExtension"
+        "apps/api/src/services/extension-installer.ts#removeExtension",
+        "apps/api/src/services/extension-preview.ts#inspectExtensionServiceRepos",
+        "apps/api/src/services/extension-preview.ts#previewExtensionInstall"
       ],
       "typedKinds": [
         "serviceRepository.inspect",
@@ -337,7 +342,9 @@
         "apps/api/src/services/agent-integrations.ts#readLoadableIntegrations",
         "apps/api/src/services/agent-integrations.ts#recoverAgentIntegrations",
         "apps/api/src/services/extension-installer.ts#installExtension",
-        "apps/api/src/services/extension-installer.ts#removeExtension"
+        "apps/api/src/services/extension-installer.ts#removeExtension",
+        "apps/api/src/services/extension-preview.ts#inspectExtensionIntegrations",
+        "apps/api/src/services/extension-preview.ts#previewExtensionInstall"
       ],
       "typedKinds": [
         "catalogIntegration.inspect",

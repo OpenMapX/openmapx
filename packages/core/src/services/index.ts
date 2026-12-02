@@ -200,6 +200,7 @@ export {
   readDesiredSelection,
   readOwnedStateFile,
   readServiceSelectionFile,
+  removeServiceSelectionFile,
   SERVICE_SELECTION_FILE,
   STACK_PROJECT,
   type StackPaths,
