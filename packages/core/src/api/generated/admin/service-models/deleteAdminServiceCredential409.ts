@@ -3,7 +3,7 @@
 
 export type DeleteAdminServiceCredential409 =
   | {
-      code: "DAWARICH_CREDENTIAL_MANAGED" | "TRANSIT_CREDENTIALS_MANAGED";
+      code: "DAWARICH_CREDENTIAL_MANAGED" | "MANAGED_BY_PLATFORM" | "TRANSIT_CREDENTIALS_MANAGED";
       error: string;
     }
   | {

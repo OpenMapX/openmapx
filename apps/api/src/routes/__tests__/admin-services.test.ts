@@ -955,6 +955,45 @@ describe("service credentials", () => {
     expect(mockWriteAuditLog).not.toHaveBeenCalled();
   });
 
+  it("rejects generic PUT/DELETE for a database credential the platform provisions", async () => {
+    mockRegistryGet.mockReturnValue({
+      manifest: {
+        id: "demo",
+        name: "demo",
+        version: "1.0.0",
+        quality: "community",
+        container: { image: "ghcr.io/example/demo", tag: "1.0.0" },
+        requests: {
+          database: { roles: [{ name: "demo_writer", privileges: ["create-schema:demo"] }] },
+        },
+      },
+      directory: "/community/demo",
+      enabled: true,
+      isBuiltIn: false,
+      extension: { id: "demo-ext", approvedGrants: ["database-role:demo_writer"] },
+    });
+
+    const [put, remove] = await Promise.all([
+      app.inject({
+        method: "PUT",
+        url: "/admin/services/demo/credentials/DATABASE_URL",
+        payload: { value: "must-not-be-written" },
+      }),
+      app.inject({
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0002" },
+        method: "DELETE",
+        url: "/admin/services/demo/credentials/DATABASE_URL",
+      }),
+    ]);
+
+    for (const response of [put, remove]) {
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toMatchObject({ code: "MANAGED_BY_PLATFORM" });
+    }
+    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
+  });
+
   it("rejects concurrent generic writes without bypassing managed ownership", async () => {
     mockRegistryGet.mockImplementation((serviceId: string) =>
       managedDawarichService(serviceId, "DATABASE_PASSWORD"),

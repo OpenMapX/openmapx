@@ -218,6 +218,7 @@ export {
   type ExtensionRoleHelper,
   provisionExtensionDatabaseRoles,
   type RefusedDatabaseRole,
+  readProvisionedRolePassword,
   removeExtensionDatabaseRoles,
   scramSha256Verifier,
 } from "./extension-database-provisioning";
@@ -303,6 +304,13 @@ export {
   type PlatformConfigurationPreview,
 } from "./platform-preview";
 export { expandPresets, PRESETS, type PresetName, UnknownPresetError } from "./presets";
+export {
+  databaseSecretKey,
+  PLATFORM_DATABASE_NAME,
+  provisionedDatabaseRoles,
+  provisionedSecretKeys,
+  readProvisionedDatabaseSecrets,
+} from "./provisioned-secrets";
 export {
   clearRecoverableLock,
   LockBusyError,

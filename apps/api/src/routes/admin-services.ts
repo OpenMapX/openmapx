@@ -26,7 +26,10 @@ import {
 import { jobRunner } from "../services/job-runner";
 import {
   isManagedTransitCredential,
+  isPlatformProvisionedCredential,
   managedServiceCredential,
+  PLATFORM_CREDENTIAL_MANAGED_CODE,
+  PLATFORM_CREDENTIAL_MANAGED_ERROR,
   TRANSIT_CREDENTIAL_MANAGED_CODE,
 } from "../services/managed-service-credentials";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
@@ -561,6 +564,13 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
           error: DAWARICH_CREDENTIAL_MANAGED_ERROR,
         };
       }
+      if (isPlatformProvisionedCredential(svc, req.params.key)) {
+        reply.status(409);
+        return {
+          code: PLATFORM_CREDENTIAL_MANAGED_CODE,
+          error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
+        };
+      }
       const keyProblem = secretsKeyProblem();
       if (keyProblem) {
         reply.status(400);
@@ -628,6 +638,11 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
             code: DAWARICH_CREDENTIAL_MANAGED_CODE,
             error: DAWARICH_CREDENTIAL_MANAGED_ERROR,
           });
+        if (isPlatformProvisionedCredential(svc, key))
+          return reply.code(409).send({
+            code: PLATFORM_CREDENTIAL_MANAGED_CODE,
+            error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
+          });
       },
     },
   );
@@ -656,6 +671,13 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         return {
           code: DAWARICH_CREDENTIAL_MANAGED_CODE,
           error: DAWARICH_CREDENTIAL_MANAGED_ERROR,
+        };
+      }
+      if (isPlatformProvisionedCredential(svc, req.params.key)) {
+        reply.status(409);
+        return {
+          code: PLATFORM_CREDENTIAL_MANAGED_CODE,
+          error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
         };
       }
       // Mirror the PUT handler's declared-field check. A stored key can
@@ -721,6 +743,11 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
           return reply.code(409).send({
             code: DAWARICH_CREDENTIAL_MANAGED_CODE,
             error: DAWARICH_CREDENTIAL_MANAGED_ERROR,
+          });
+        if (isPlatformProvisionedCredential(svc, key))
+          return reply.code(409).send({
+            code: PLATFORM_CREDENTIAL_MANAGED_CODE,
+            error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
           });
       },
     },

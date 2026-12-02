@@ -102,6 +102,20 @@ function readRoleState(path: string, uid: number): RoleState | null {
   }
 }
 
+/**
+ * The password of a role provisioning finished for this extension, or null
+ * when it has no state file, an unfinished one or one of another extension.
+ * Readable only where the agent's state is: the agent and the host CLI.
+ */
+export function readProvisionedRolePassword(
+  infraDir: string,
+  role: string,
+  extensionId: string,
+): string | null {
+  const state = readRoleState(statePath(infraDir, role), effectiveUid());
+  return state && !state.pending && state.extensionId === extensionId ? state.password : null;
+}
+
 function writeRoleState(infraDir: string, state: RoleState): void {
   const directory = stateDirectory(infraDir);
   mkdirSync(directory, { recursive: true, mode: 0o700 });

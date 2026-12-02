@@ -147148,6 +147148,7 @@
                           "type": "string",
                           "enum": [
                             "DAWARICH_CREDENTIAL_MANAGED",
+                            "MANAGED_BY_PLATFORM",
                             "TRANSIT_CREDENTIALS_MANAGED"
                           ]
                         },
@@ -148251,6 +148252,7 @@
                           "type": "string",
                           "enum": [
                             "DAWARICH_CREDENTIAL_MANAGED",
+                            "MANAGED_BY_PLATFORM",
                             "TRANSIT_CREDENTIALS_MANAGED"
                           ]
                         },

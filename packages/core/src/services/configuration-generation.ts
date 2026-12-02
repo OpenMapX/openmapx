@@ -67,6 +67,11 @@ import {
   resolvePlatformConfiguration,
 } from "./platform-configuration";
 import {
+  provisionedDatabaseRoles,
+  provisionedSecretKeys,
+  readProvisionedDatabaseSecrets,
+} from "./provisioned-secrets";
+import {
   canonicalReleaseManifest,
   parseReleaseManifest,
   type ReleaseManifest,
@@ -517,13 +522,20 @@ function resolveInput(
   }
   const serviceSecrets = new Map<string, Record<string, string>>();
   for (const entry of input.serviceSecrets) {
-    const properties = schemaProperties(known(entry.serviceId).manifest.configSchema);
-    for (const key of Object.keys(entry.values)) {
+    const service = known(entry.serviceId);
+    const properties = schemaProperties(service.manifest.configSchema);
+    // A provisioned connection string is no schema field. The CLI reads it
+    // back from the previous generation; the commit writes it afresh.
+    const provisioned = new Set(provisionedSecretKeys(service));
+    const values = Object.fromEntries(
+      Object.entries(entry.values).filter(([key]) => !provisioned.has(key)),
+    );
+    for (const key of Object.keys(values)) {
       if (properties[key]?.["x-openmapx-secret"] !== true) {
         throw new Error(`Secret ${key} of ${entry.serviceId} is not a secret field`);
       }
     }
-    serviceSecrets.set(entry.serviceId, entry.values);
+    serviceSecrets.set(entry.serviceId, values);
   }
   // A service that declares a setting required runs only once the operator
   // supplied it. Services that are not enabled are not held to it.
@@ -1510,6 +1522,45 @@ function releaseReportedVersion(release: ReleaseManifest): string | undefined {
 }
 
 /**
+ * The stored secrets with each enabled service's provisioned connection
+ * strings, read from the agent's state. A role whose provisioning did not
+ * finish fails the commit: the service would start without its database.
+ */
+function withProvisionedSecrets(
+  infraDir: string,
+  stored: ReadonlyMap<string, Record<string, string>>,
+  enabled: readonly LoadedService[],
+): Map<string, Record<string, string>> {
+  const secrets = new Map(stored);
+  const provisioned = readProvisionedDatabaseSecrets(infraDir, enabled);
+  for (const service of enabled) {
+    const id = service.manifest.id;
+    for (const { role, key } of provisionedDatabaseRoles(service)) {
+      const value = provisioned.get(id)?.[key];
+      if (value === undefined)
+        throw new Error(`Database role "${role}" of service "${id}" is not provisioned`);
+      secrets.set(id, { ...secrets.get(id), [key]: value });
+    }
+  }
+  return secrets;
+}
+
+/** Each service's secret keys: the stored ones, then those the platform provisions. */
+function renderedSecretKeys(
+  stored: ReadonlyMap<string, Record<string, string>>,
+  services: readonly LoadedService[],
+): Map<string, string[]> {
+  const keys = new Map([...stored].map(([id, values]) => [id, Object.keys(values)]));
+  for (const service of services) {
+    const provisioned = provisionedSecretKeys(service);
+    if (provisioned.length === 0) continue;
+    const id = service.manifest.id;
+    keys.set(id, [...new Set([...(keys.get(id) ?? []), ...provisioned])]);
+  }
+  return keys;
+}
+
+/**
  * What a generation would hold, without writing it: the compose preview and
  * every apply render through here. The release's service files, with the
  * operator's overrides in their place.
@@ -1556,9 +1607,7 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
     allServices: resolved.allServices,
     resolvedServiceConfigs: resolved.serviceConfigs,
     serviceConfigEnvKeys: resolved.serviceConfigEnvKeys,
-    serviceSecretKeys: new Map(
-      [...resolved.serviceSecrets].map(([id, values]) => [id, Object.keys(values)]),
-    ),
+    serviceSecretKeys: renderedSecretKeys(resolved.serviceSecrets, resolved.allServices),
     serviceFileSource: (serviceId, path) => {
       const tree = serviceFiles.trees.get(serviceId);
       return tree
@@ -1637,6 +1686,7 @@ async function commitOwnedConfigurationFiles(
 ): Promise<CommittedConfiguration> {
   const { infraDir, input } = options;
   const { resolved, context, rendered, serviceFiles, overrides, release: pinned } = prepared;
+  const secrets = withProvisionedSecrets(infraDir, resolved.serviceSecrets, resolved.enabled);
   const generations = join(infraDir, CONFIGURATION_GENERATIONS);
   await retainConfigurationGenerations(
     infraDir,
@@ -1744,9 +1794,7 @@ async function commitOwnedConfigurationFiles(
       );
       await syncDirectory(join(temporary, dirname(TRAEFIK_STATIC_GENERATION_FILE)));
     }
-    const populatedSecrets = [...resolved.serviceSecrets].filter(
-      ([, values]) => Object.keys(values).length > 0,
-    );
+    const populatedSecrets = [...secrets].filter(([, values]) => Object.keys(values).length > 0);
     if (populatedSecrets.length > 0) {
       const secretsRoot = join(temporary, GENERATED_SECRETS_DIRNAME);
       mkdirSync(secretsRoot, { mode: 0o700 });

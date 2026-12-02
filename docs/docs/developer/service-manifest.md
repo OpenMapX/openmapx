@@ -262,7 +262,13 @@ An approved grant renders as follows:
 | `platform-service:<id>` | the network `openmapx-ext-<id>`, while that built-in is enabled                                |
 | `reachable-by-platform` | the network `openmapx-extensions`                                                              |
 | `peer-services`         | the network `openmapx-peers-<extensionId>`                                                     |
-| `database-role:<name>`  | nothing in the service's Compose entry                                                         |
+| `database-role:<name>`  | the Docker secret `<connectionKey>` (default `DATABASE_URL`) and `<connectionKey>_FILE`        |
+
+The secret holds `postgresql://<role>:<password>@openmapx-postgis:5432/openmapx`
+for the provisioned role; the service reads it from `/run/secrets/<connectionKey>`.
+The value never appears in the Compose file or the environment, and an
+administrator cannot set or remove it as a credential (`409 MANAGED_BY_PLATFORM`).
+A configuration apply refuses to start a service whose role is not provisioned.
 
 A requested host path is refused when it is, lies inside or contains the
 OpenMapX checkout, as well as the host-authority paths listed under

@@ -15,6 +15,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { composePathHost, installedCompose } from "../__fixtures__/compose-path-host";
 import { releaseProvenance } from "../__fixtures__/release-provenance";
+import { agentStatePaths } from "../agent-state";
+import { GENERATED_SECRETS_DIRNAME } from "../compose-renderer";
 import {
   type ConfigurationInput,
   commitConfigurationGeneration,
@@ -29,8 +31,10 @@ import {
   withConfigurationGenerationWriter,
 } from "../configuration-generation";
 import {
+  CONFIGURATION_GENERATIONS,
   CURRENT_CONFIGURATION,
   configurationGenerationBasePath,
+  GENERATED_COMPOSE_FILE,
   readDesiredSelection,
   readServiceSelectionFile,
   serviceSelectionPath,
@@ -532,6 +536,116 @@ it("applied selector and retention follow the current generation and explicit re
     readAppliedPlatformValues(infraDir, { ...env, RETENTION_BACKUP_DAYS: "45" })
       .backupRetentionDays,
   ).toBe(45);
+});
+
+describe("provisioned database credentials", () => {
+  const demo: LoadedService = {
+    manifest: {
+      id: "demo",
+      name: "demo",
+      version: "1.0.0",
+      platform: "1.0",
+      quality: "community",
+      container: {
+        image: "ghcr.io/example/demo",
+        tag: "1.0.0",
+        digest: `sha256:${"a".repeat(64)}`,
+        memory: "256m",
+      },
+      requests: {
+        database: { roles: [{ name: "demo_writer", privileges: ["create-schema:demo"] }] },
+      },
+    } as LoadedService["manifest"],
+    directory: "/community/demo",
+    isBuiltIn: false,
+    enabled: false,
+    extension: { id: "demo-ext", approvedGrants: ["database-role:demo_writer"] },
+  };
+  const password = "ab".repeat(32);
+  function writeRoleState(infraDir: string): void {
+    const directory = agentStatePaths(infraDir).extensionDatabase;
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    writeFileSync(
+      join(directory, "demo_writer.json"),
+      `${JSON.stringify({
+        version: 1,
+        role: "demo_writer",
+        extensionId: "demo-ext",
+        password,
+        schemas: ["demo"],
+        searchPath: ["demo", "extensions"],
+        provisionedAt: new Date().toISOString(),
+      })}\n`,
+      { mode: 0o600 },
+    );
+  }
+
+  it("mounts a provisioned key although the schema does not declare it", () => {
+    const { infraDir } = checkout();
+    const { context, rendered } = renderConfiguration({
+      infraDir,
+      services: [...services, demo],
+      input: input({ selectedRoots: ["demo"] }),
+    });
+    expect(context.serviceSecretKeys?.get("demo")).toEqual(["DATABASE_URL"]);
+    const compose = parseYaml(rendered.composeYaml) as {
+      services: Record<string, { environment?: Record<string, string> }>;
+    };
+    expect(compose.services.demo?.environment?.DATABASE_URL_FILE).toBe("/run/secrets/DATABASE_URL");
+  });
+
+  it("drops a provisioned key read back from the previous generation instead of refusing it", () => {
+    const { infraDir } = checkout();
+    expect(() =>
+      renderConfiguration({
+        infraDir,
+        services: [...services, demo],
+        input: input({
+          selectedRoots: ["demo"],
+          serviceSecrets: [{ serviceId: "demo", values: { DATABASE_URL: "stale" } }],
+        }),
+      }),
+    ).not.toThrow();
+  });
+
+  it("fails the commit when an enabled service's role has no state", async () => {
+    const { infraDir } = checkout();
+    await expect(
+      commitConfigurationGeneration({
+        infraDir,
+        services: [...services, demo],
+        input: input({ selectedRoots: ["demo"] }),
+      }),
+    ).rejects.toThrow('Database role "demo_writer" of service "demo" is not provisioned');
+  });
+
+  it("writes the connection string into the generation, not into the compose file", async () => {
+    const { infraDir } = checkout();
+    writeRoleState(infraDir);
+    const committed = await commitConfigurationGeneration({
+      infraDir,
+      services: [...services, demo],
+      input: input({ selectedRoots: ["demo"] }),
+    });
+    const generation = join(infraDir, CONFIGURATION_GENERATIONS, committed.revisionId);
+    expect(
+      readFileSync(join(generation, GENERATED_SECRETS_DIRNAME, "demo", "DATABASE_URL"), "utf8"),
+    ).toBe(`postgresql://demo_writer:${password}@openmapx-postgis:5432/openmapx`);
+    expect(readFileSync(join(generation, GENERATED_COMPOSE_FILE), "utf8")).not.toContain(password);
+    // A later render from what the generation holds keeps working.
+    await commitConfigurationGeneration({
+      infraDir,
+      services: [...services, demo],
+      input: input({ ...readAppliedConfiguration(infraDir), selectedRoots: ["demo"] }),
+    });
+  });
+
+  it("skips a disabled service's role", async () => {
+    const { infraDir } = checkout();
+    await expect(
+      commitConfigurationGeneration({ infraDir, services: [...services, demo], input: input() }),
+    ).resolves.toBeDefined();
+  });
 });
 
 it("reads only frozen generated service IDs", async () => {
