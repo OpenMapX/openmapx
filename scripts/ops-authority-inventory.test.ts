@@ -37,64 +37,92 @@ function productionTypescriptFiles(directory: string): string[] {
   return files;
 }
 
+const PROCESS_MODULES = ["node:child_process", "child_process", "execa"];
+
+/**
+ * The `<path>|<callee>|<ordinal>|<target>|` prefixes of the calls in one
+ * source file that start a process: a named import of a process module, a
+ * function of a process module's namespace, the injected `runner`, or a
+ * module-level `promisify` of one of those. Promisifying anything else
+ * (compression, crypto, file system) starts no process.
+ */
+function processCallSitesIn(relativePath: string, sourceText: string): string[] {
+  const source = ts.createSourceFile(relativePath, sourceText, ts.ScriptTarget.Latest, true);
+  const ordinals = new Map<string, number>();
+  const processCallees = new Set(["runner"]);
+  const processNamespaces = new Set<string>();
+  for (const statement of source.statements) {
+    if (
+      ts.isImportDeclaration(statement) &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      PROCESS_MODULES.includes(statement.moduleSpecifier.text)
+    ) {
+      const bindings = statement.importClause?.namedBindings;
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const binding of bindings.elements) processCallees.add(binding.name.text);
+      } else if (bindings && ts.isNamespaceImport(bindings)) {
+        processNamespaces.add(bindings.name.text);
+      }
+    }
+  }
+  const startsProcess = (expression: ts.Expression): boolean =>
+    ts.isPropertyAccessExpression(expression)
+      ? processCallees.has(expression.name.text) ||
+        (ts.isIdentifier(expression.expression) &&
+          processNamespaces.has(expression.expression.text))
+      : ts.isIdentifier(expression) && processCallees.has(expression.text);
+  for (const statement of source.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const declaration of statement.declarationList.declarations) {
+      const initializer = declaration.initializer;
+      if (
+        ts.isIdentifier(declaration.name) &&
+        initializer &&
+        ts.isCallExpression(initializer) &&
+        initializer.expression.getText(source) === "promisify" &&
+        initializer.arguments[0] &&
+        startsProcess(initializer.arguments[0])
+      ) {
+        processCallees.add(declaration.name.text);
+      }
+    }
+  }
+  const discovered: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression.getText(source);
+      const basename = ts.isPropertyAccessExpression(node.expression)
+        ? node.expression.name.text
+        : callee;
+      if (processCallees.has(basename)) {
+        const ordinal = (ordinals.get(callee) ?? 0) + 1;
+        ordinals.set(callee, ordinal);
+        const argument = node.arguments[0];
+        const target =
+          argument &&
+          (ts.isStringLiteralLike(argument) || ts.isNoSubstitutionTemplateLiteral(argument))
+            ? argument.text
+            : (argument?.getText(source) ?? "missing");
+        discovered.push(`${relativePath}|${callee}|${ordinal}|${target}|`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return discovered.sort();
+}
+
 function discoverProcessCallSites(): string[] {
   const files = [join(root, "apps/api/src"), join(root, "services/data-manager/src")]
     .flatMap(productionTypescriptFiles)
     .sort();
   const discovered: string[] = [];
   for (const path of files) {
-    const sourceText = readFileSync(path, "utf8");
-    const source = ts.createSourceFile(path, sourceText, ts.ScriptTarget.Latest, true);
-    const ordinals = new Map<string, number>();
-    const processCallees = new Set(["runner"]);
-    for (const statement of source.statements) {
-      if (
-        ts.isImportDeclaration(statement) &&
-        ts.isStringLiteral(statement.moduleSpecifier) &&
-        ["node:child_process", "child_process", "execa"].includes(statement.moduleSpecifier.text)
-      ) {
-        const bindings = statement.importClause?.namedBindings;
-        if (bindings && ts.isNamedImports(bindings)) {
-          for (const binding of bindings.elements) processCallees.add(binding.name.text);
-        }
-      }
-      if (ts.isVariableStatement(statement)) {
-        for (const declaration of statement.declarationList.declarations) {
-          if (
-            ts.isIdentifier(declaration.name) &&
-            declaration.initializer &&
-            ts.isCallExpression(declaration.initializer) &&
-            declaration.initializer.expression.getText(source) === "promisify"
-          ) {
-            processCallees.add(declaration.name.text);
-          }
-        }
-      }
+    const relativePath = path.slice(root.length + 1);
+    for (const prefix of processCallSitesIn(relativePath, readFileSync(path, "utf8"))) {
+      const expected = inventory.callSites.find((entry) => entry.startsWith(prefix));
+      discovered.push(expected ?? `${prefix}UNCLASSIFIED|UNCLASSIFIED`);
     }
-    const visit = (node: ts.Node) => {
-      if (ts.isCallExpression(node)) {
-        const callee = node.expression.getText(source);
-        const basename = ts.isPropertyAccessExpression(node.expression)
-          ? node.expression.name.text
-          : callee;
-        if (processCallees.has(basename)) {
-          const ordinal = (ordinals.get(callee) ?? 0) + 1;
-          ordinals.set(callee, ordinal);
-          const argument = node.arguments[0];
-          const target =
-            argument &&
-            (ts.isStringLiteralLike(argument) || ts.isNoSubstitutionTemplateLiteral(argument))
-              ? argument.text
-              : (argument?.getText(source) ?? "missing");
-          const relativePath = path.slice(root.length + 1);
-          const prefix = `${relativePath}|${callee}|${ordinal}|${target}|`;
-          const expected = inventory.callSites.find((entry) => entry.startsWith(prefix));
-          discovered.push(expected ?? `${prefix}UNCLASSIFIED|UNCLASSIFIED`);
-        }
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(source);
   }
   return discovered.sort();
 }
@@ -225,6 +253,25 @@ describe("production authority inventory", () => {
       expect(["ops-agent", "data-manager-worker", "transitous-runner"]).toContain(owner);
       expect(effectId).toMatch(/^[a-z][A-Za-z0-9.-]+$/);
     }
+  });
+
+  it("counts a promisified process function and not a promisified function that starts no process", () => {
+    const sourceText = [
+      'import * as childProcess from "node:child_process";',
+      'import { execFile } from "node:child_process";',
+      'import { promisify } from "node:util";',
+      'import { gzip } from "node:zlib";',
+      "const execFileAsync = promisify(execFile);",
+      "const execAsync = promisify(childProcess.exec);",
+      "const gzipAsync = promisify(gzip);",
+      'await execFileAsync("git", ["status"]);',
+      'await execAsync("ls");',
+      "await gzipAsync(bytes);",
+    ].join("\n");
+    expect(processCallSitesIn("apps/api/src/example.ts", sourceText)).toEqual([
+      "apps/api/src/example.ts|execAsync|1|ls|",
+      "apps/api/src/example.ts|execFileAsync|1|git|",
+    ]);
   });
 
   it("maps the frozen typed-effect set exactly to its authenticated role and ops-agent owner", () => {
