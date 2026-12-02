@@ -120,13 +120,20 @@ async function serviceComposeAction(
   return { exitCode: 0 };
 }
 
+/**
+ * `retry` names a later attempt of the same start (an extension rollback that
+ * is tried again), so it runs as new operations instead of replaying the
+ * failed ones.
+ */
 export async function serviceStart(
   service: string,
   ctx: JobContext,
   scope: "start" | "extension-restore" = "start",
+  retry = 0,
 ): Promise<void> {
   assertKnownService(service);
-  const prepared = await prepareServiceGeneration(ctx, `${scope}:${service}`, {
+  const identity = retry === 0 ? service : `${service}:retry-${retry}`;
+  const prepared = await prepareServiceGeneration(ctx, `${scope}:${identity}`, {
     coordinatorMode: "ensure-running",
   });
   await ctx.checkpoint({
@@ -134,7 +141,7 @@ export async function serviceStart(
     _completion: {
       operationKey: createDurableOpsKey(
         scope === "start" ? "admin-job.service.start" : "admin-job.extension.restore",
-        `${ctx.jobId}:${service}`,
+        `${ctx.jobId}:${identity}`,
       ),
       result: { service, action: "start" },
     },
@@ -147,7 +154,7 @@ export async function serviceStart(
       expectedConfigurationRevisionId: prepared.revisionId,
     },
     scope === "start" ? "admin-job.service.start" : "admin-job.extension.restore",
-    { durableIdentity: service },
+    { durableIdentity: identity },
   );
 }
 

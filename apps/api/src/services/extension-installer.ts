@@ -13,6 +13,7 @@ import {
   heldBackIntegrationLoads,
   reloadIntegrations,
 } from "../integration-host";
+import { processLogger } from "../process-logger";
 import { actorUserIdOrNull } from "../utils/actor";
 import { dockerComposeAction } from "../utils/docker-compose";
 import { sanitizeExtensionOutputString } from "../utils/safe-log-fields";
@@ -27,6 +28,7 @@ import {
   removeIntegration,
   settleIntegration,
 } from "./agent-integrations";
+import { raiseAttention, resolveAttention } from "./attention";
 import {
   applyChangedCapabilityConsumers,
   capabilityEndpointSnapshot,
@@ -258,13 +260,10 @@ interface InstallFailure {
   message: string;
 }
 
-/** A rollback that stopped; `leftBehind` names what it did not undo. */
+/** A rollback attempt that stopped; `leftBehind` names what it did not undo. */
 class RollbackIncomplete extends Error {
-  constructor(
-    readonly failure: unknown,
-    readonly leftBehind: string[],
-  ) {
-    super(safeDiagnostic(failure));
+  constructor(readonly leftBehind: string[]) {
+    super(`The rollback left behind: ${leftBehind.join("; ")}`);
   }
 }
 
@@ -297,10 +296,28 @@ export function installExtension(
 ): Promise<{ id: string; components: number }> {
   const normalized = normalizedInstallOptions(opts);
   return withExtensionChangeLock(async () => {
-    if (!ctx.checkpointResult?._extensionWorkflow)
-      await recoverInterruptedExtensionChanges(ctx.signal, { ctx });
+    await recoverBeforeStarting(ctx);
     return installExtensionNow(ctx, normalized);
   });
+}
+
+/**
+ * Finish what an interrupted change left behind before a job starts its own.
+ * A change only the job that started it can settle (one whose rollback is
+ * still being retried) refuses this job outright: it has changed nothing, and
+ * a job that has not started its own steps cannot wait and resume.
+ */
+async function recoverBeforeStarting(ctx: JobContext): Promise<void> {
+  if (ctx.checkpointResult?._extensionWorkflow) return;
+  try {
+    await recoverInterruptedExtensionChanges(ctx.signal, { ctx });
+  } catch (error) {
+    if (error instanceof JobObservationPending && error.reason === "recovery_required")
+      throw new ExtensionPreflightError(
+        "Another extension change has not finished yet; try again once it has (see Activity)",
+      );
+    throw error;
+  }
 }
 
 async function installExtensionNow(
@@ -321,12 +338,7 @@ async function installExtensionNow(
     workflow,
     "rollback.intent",
   );
-  if (rollback) {
-    await extensionStep(workflow, "rollback", rollback.ledger, () =>
-      rollbackInstall(ctx, rollback.ledger, workflow),
-    );
-    throw failedInstall(rollback, { outcome: "completed" });
-  }
+  if (rollback) return finishRollback(ctx, workflow, rollback.ledger, rollback);
   const { manifest } = opts;
   const installedByUserId = actorUserIdOrNull(opts.actorId);
 
@@ -973,252 +985,356 @@ async function installExtensionNow(
       )
       .catch(() => {});
     await extensionStep(workflow, "rollback.intent", {}, async () => ({ ledger, ...failure }));
-    try {
-      await extensionStep(workflow, "rollback", ledger, () =>
-        rollbackInstall(ctx, ledger, workflow),
-      );
-    } catch (rbErr) {
-      const leftBehind = rbErr instanceof RollbackIncomplete ? rbErr.leftBehind : [];
-      await ctx
-        .log(
-          `Rollback did not finish: ${safeDiagnostic(rbErr)}${leftBehind.length > 0 ? `. Left behind: ${leftBehind.join("; ")}` : ""}`,
-          "stderr",
-        )
-        .catch(() => {});
-      const cause = rbErr instanceof RollbackIncomplete ? rbErr.failure : rbErr;
-      if (isPending(cause)) throw cause;
-      throw failedInstall(failure, { outcome: "incomplete", leftBehind });
-    }
-    await ctx.log("Rollback complete: nothing of this install remains.").catch(() => {});
-    throw failedInstall(failure, { outcome: "completed" });
+    return finishRollback(ctx, workflow, ledger, failure);
   }
 }
 
+/** How long an unfinished rollback waits before each further attempt. */
+const ROLLBACK_RETRY_DELAYS_MS = [2, 10, 30].map((minutes) => minutes * 60_000);
+
+const rollbackAttentionKey = (jobId: string) => `extension-rollback:${jobId}`;
+
+/** The attempts of this job's rollback that stopped, oldest first. */
+function stoppedRollbackAttempts(
+  workflow: ExtensionWorkflow,
+): Array<{ at: string; leftBehind: string[] }> {
+  const attempts: Array<{ at: string; leftBehind: string[] }> = [];
+  for (;;) {
+    const attempt = completedExtensionStep<{ at: string; leftBehind: string[] }>(
+      workflow,
+      `rollback.stopped:${attempts.length}`,
+    );
+    if (!attempt) return attempts;
+    attempts.push(attempt);
+  }
+}
+
+/**
+ * Undo this run and fail the job. A rollback whose undo cannot finish does not
+ * fail the job: the job keeps the operations agent's repository changes, which
+ * only it can settle, says what it left behind in its result and on the
+ * attention list, and stays pending. Each later run of the job tries the
+ * undo steps that failed again, as new operations, after a growing delay,
+ * until they succeed; once the delays are used up it stays pending until
+ * an administrator has resolved what blocks it, and other extension changes
+ * are refused until then.
+ */
+async function finishRollback(
+  ctx: JobContext,
+  workflow: ExtensionWorkflow,
+  ledger: InstallLedger,
+  failure: InstallFailure,
+): Promise<never> {
+  const stopped = stoppedRollbackAttempts(workflow);
+  const last = stopped.at(-1);
+  if (last && completedExtensionStep(workflow, "rollback") === undefined) {
+    const delay = ROLLBACK_RETRY_DELAYS_MS[stopped.length - 1];
+    if (delay === undefined || Date.now() < Date.parse(last.at) + delay)
+      throw new JobObservationPending("recovery_required");
+  }
+  try {
+    await extensionStep(workflow, "rollback", ledger, () =>
+      rollbackInstall(ctx, ledger, workflow, stopped.length),
+    );
+  } catch (error) {
+    if (!(error instanceof RollbackIncomplete)) throw error;
+    const attempt = await extensionStep(
+      workflow,
+      `rollback.stopped:${stopped.length}`,
+      {},
+      async () => ({ at: new Date().toISOString(), leftBehind: error.leftBehind }),
+    );
+    await reportUnfinishedRollback(ctx, ledger, failure, attempt.leftBehind, stopped.length + 1);
+    throw new JobObservationPending("recovery_required");
+  }
+  if (last)
+    await resolveAttention(rollbackAttentionKey(ctx.jobId)).catch((error) => {
+      processLogger.warn(
+        { component: "extension-installer", err: error },
+        "The attention item of a finished rollback could not be resolved",
+      );
+    });
+  await ctx.log("Rollback complete: nothing of this install remains.").catch(() => {});
+  throw failedInstall(failure, { outcome: "completed" });
+}
+
+async function reportUnfinishedRollback(
+  ctx: JobContext,
+  ledger: InstallLedger,
+  failure: InstallFailure,
+  leftBehind: string[],
+  attempts: number,
+): Promise<void> {
+  const retrying = attempts <= ROLLBACK_RETRY_DELAYS_MS.length;
+  const next = retrying
+    ? `It is tried again in ${(ROLLBACK_RETRY_DELAYS_MS[attempts - 1] ?? 0) / 60_000} minutes.`
+    : "Automatic retries have ended; once what blocks it is resolved, the job finishes the rollback the next time it runs.";
+  await ctx
+    .checkpoint({
+      ...ctx.checkpointResult,
+      failedStep: failure.step,
+      rollback: { outcome: "incomplete", leftBehind },
+      configuration: null,
+    })
+    .catch(() => {});
+  await ctx
+    .log(`Rollback did not finish. Left behind: ${leftBehind.join("; ")}. ${next}`, "stderr")
+    .catch(() => {});
+  await raiseAttention({
+    key: rollbackAttentionKey(ctx.jobId),
+    severity: "critical",
+    source: "extensions",
+    title: `The failed install of extension "${ledger.extensionId}" is not undone yet`,
+    detail: `Install failed at step "${failure.step}": ${failure.message}. Left behind: ${leftBehind.join("; ")}. ${next} Other extension changes are refused until it has finished.`,
+    action: { label: "Open Activity", href: "/admin/activity" },
+  }).catch((error) => {
+    processLogger.warn(
+      { component: "extension-installer", err: error },
+      "The attention item of an unfinished rollback could not be raised",
+    );
+  });
+}
+
+/**
+ * One attempt to undo what the run did, newest first. Each undo step is a
+ * workflow step, so a later attempt (`attempt` > 0) replays the ones that
+ * finished and runs the ones that failed again under new operation keys: a
+ * failed operation replays its failure under its own key. An undo step that
+ * fails stops the steps that depend on it; the attempt then throws
+ * `RollbackIncomplete` naming what is left. The repository changes are
+ * released, and the claims and staged settings removed, only once everything
+ * before them is undone, so the job keeps what it needs to finish later.
+ */
 async function rollbackInstall(
   ctx: JobContext,
   ledger: InstallLedger,
   workflow: ExtensionWorkflow,
+  attempt: number,
 ): Promise<void> {
-  const {
-    settleIntegration,
-    settleServiceRepository,
-    dockerComposeAction,
-    renderAndPersistCompose,
-  } = extensionEffects(workflow, ctx);
   const { extensionId } = ledger;
   const firstInstall = !ledger.installedBefore;
   const selectionChanged =
     ledger.publishedRepositories.length > 0 || ledger.enabledServiceIds.length > 0;
-  // What is still to undo, in order; a step that cannot finish reports the rest.
+  const restoresSelection =
+    ledger.touchedServiceIds.length > 0 && ledger.selectedRootsBefore !== null && selectionChanged;
+  const key = (namespace: string, identity: string) =>
+    createDurableOpsKey(namespace, attempt === 0 ? identity : `${identity}:retry-${attempt}`);
+  const recoveryNote = (repository: string) => `recovery note of service repository ${repository}`;
+  // What is still to undo, in order.
   const remaining = [
     ...ledger.publishedIntegrations.map(({ integrationId }) => `integration ${integrationId}`),
     ...ledger.enabledServiceIds.map((id) => `container of ${id}`),
-    ...(firstInstall && extensionId && selectionChanged ? ["volumes and networks"] : []),
+    ...(firstInstall && selectionChanged ? ["volumes and networks"] : []),
     ...ledger.publishedRepositories.map(({ repository }) => `service repository ${repository}`),
     ...ledger.createdRoles.map((role) => `database role ${role}`),
-    ...(ledger.touchedServiceIds.length > 0 && selectionChanged ? ["service selection"] : []),
+    ...(ledger.installedBefore ? ["previous database role definitions"] : []),
+    ...(restoresSelection ? ["service selection"] : []),
+    ...ledger.publishedRepositories.map(({ repository }) => recoveryNote(repository)),
     ...(ledger.claimedNames.length > 0 ? ["name claims"] : []),
     ...(firstInstall && ledger.stagedSettingKeys.length > 0 ? ["settings"] : []),
   ];
-  const done = (count = 1) => remaining.splice(0, count);
-  const stop = (error: unknown): never => {
-    throw new RollbackIncomplete(error, [...remaining]);
+  // A failure that later steps depend on stops them; one they do not depend
+  // on only keeps the changes from being released.
+  let blocked = false;
+  let unfinished = false;
+  const undo = async (
+    name: string,
+    labels: string[],
+    effect: () => Promise<unknown>,
+    options: { blocking: boolean } = { blocking: true },
+  ): Promise<void> => {
+    try {
+      await extensionStep(workflow, `rollback.undo:${name}`, {}, async () => {
+        await effect();
+        return null;
+      });
+    } catch (error) {
+      if (isPending(error) || ctx.signal.aborted) throw error;
+      if (options.blocking) blocked = true;
+      unfinished = true;
+      await ctx
+        .log(`Rollback: could not undo ${labels.join(", ")}: ${failureMessage(error)}`, "stderr")
+        .catch(() => {});
+      return;
+    }
+    for (const label of labels) {
+      const index = remaining.indexOf(label);
+      if (index !== -1) remaining.splice(index, 1);
+    }
+  };
+  const stopIfBlocked = () => {
+    if (blocked) throw new RollbackIncomplete([...remaining]);
+  };
+  const stopIfUnfinished = () => {
+    if (unfinished) throw new RollbackIncomplete([...remaining]);
   };
 
   // Integrations first (cheap), then services. Newest first: the agent
-  // restores each previous copy, or removes an integration this run added. One
-  // it cannot undo yet stays pending, and recovery rolls it back, since no
-  // bookkeeping row records it.
-  for (const transaction of [...ledger.publishedIntegrations].reverse()) {
-    try {
-      await settleIntegration(
-        { ...transaction, outcome: "rollback" },
-        {
-          ctx,
-          operationKey: createDurableOpsKey(
-            "extension.integration.rollback",
-            `${ctx.jobId}:${transaction.integrationId}:${transaction.transactionId}`,
-          ),
-        },
-      );
-      done();
-    } catch (error) {
-      if (isPending(error)) stop(error);
-      await ctx
-        .log(
-          `Rollback: the operations agent could not restore integration ${transaction.integrationId}: ${safeDiagnostic(error)}`,
-          "stderr",
-        )
-        .catch(() => {});
-      stop(new JobObservationPending("recovery_required"));
-    }
-  }
-  if (ledger.publishedIntegrations.length > 0) {
-    await reloadIntegrations().catch(() => {});
-  }
-
-  for (const svc of ledger.enabledServiceIds) {
-    const removed = await dockerComposeAction(svc, "remove", {
-      ctx,
-      operationKey: createDurableOpsKey("extension.service.rollback", `${ctx.jobId}:${svc}`),
-    }).catch(stop);
-    if (removed.exitCode !== 0) stop(new Error(`Community runtime rollback failed for ${svc}`));
-    done();
-  }
-  // A first install leaves nothing for the next claimant of its service ids
-  // to start with: its labelled volumes and networks go with it.
-  if (firstInstall && extensionId && selectionChanged) {
-    try {
-      await removeExtensionVolumes(extensionId, {
-        ctx,
-        operationKey: createDurableOpsKey("extension.volumes.rollback", ctx.jobId),
-      });
-      const networks = await removeExtensionNetworks(extensionId, {
-        ctx,
-        operationKey: createDurableOpsKey("extension.networks.rollback", ctx.jobId),
-      });
-      if (networks.inUse.length > 0)
-        await ctx
-          .log(`Rollback: networks still in use: ${networks.inUse.join(", ")}`, "stderr")
-          .catch(() => {});
-      done();
-    } catch (error) {
-      stop(error);
-    }
-  }
-  // Newest first: the agent restores each previous checkout, or removes a
-  // repository this run added, and keeps this run's recovery note.
-  const rolledBack: InstallLedger["publishedRepositories"] = [];
-  for (const transaction of [...ledger.publishedRepositories].reverse()) {
-    try {
-      await settleServiceRepository(
-        { ...transaction, outcome: "rollback" },
-        {
-          ctx,
-          operationKey: createDurableOpsKey(
-            "extension.repository.rollback",
-            `${ctx.jobId}:${transaction.repository}:${transaction.transactionId}`,
-          ),
-        },
-      );
-      rolledBack.push(transaction);
-      done();
-    } catch (error) {
-      await ctx
-        .log(
-          `Rollback: the operations agent could not restore repository ${transaction.repository}: ${safeDiagnostic(error)}`,
-          "stderr",
-        )
-        .catch(() => {});
-      stop(new JobObservationPending("recovery_required"));
-    }
-  }
-  // Roles this run created go; an update's previous roles get their previous
-  // definition back from the restored repository records.
-  if (extensionId) {
-    try {
-      if (ledger.createdRoles.length > 0) {
-        await removeExtensionDatabase(
-          { extensionId, roles: ledger.createdRoles },
+  // restores each previous copy, or removes an integration this run added.
+  for (const transaction of [...ledger.publishedIntegrations].reverse())
+    await undo(
+      `integration:${transaction.integrationId}`,
+      [`integration ${transaction.integrationId}`],
+      () =>
+        settleIntegration(
+          { ...transaction, outcome: "rollback" },
           {
             ctx,
-            operationKey: createDurableOpsKey("extension.database.rollback", ctx.jobId),
+            operationKey: key(
+              "extension.integration.rollback",
+              `${ctx.jobId}:${transaction.integrationId}:${transaction.transactionId}`,
+            ),
           },
-        );
-        done(ledger.createdRoles.length);
-      }
-      if (ledger.installedBefore)
-        await extensionStep(workflow, "database.restore", { extensionId }, async () => {
-          const registered = await readCommunityServices({ signal: ctx.signal });
-          // Only when the restored version requests a role at all.
-          if (
-            registered.services.some(
-              (service) =>
-                service.extensionId === extensionId &&
-                (service.manifest as { requests?: { database?: unknown } }).requests?.database,
-            )
-          )
-            await provisionExtensionDatabase(extensionId, {
-              ctx,
-              operationKey: createDurableOpsKey("extension.database.restore", ctx.jobId),
-            });
-          return null;
+        ),
+    );
+  if (ledger.publishedIntegrations.length > 0) await reloadIntegrations().catch(() => {});
+  stopIfBlocked();
+
+  for (const svc of ledger.enabledServiceIds)
+    await undo(`container:${svc}`, [`container of ${svc}`], async () => {
+      const removed = await dockerComposeAction(svc, "remove", {
+        ctx,
+        operationKey: key("extension.service.rollback", `${ctx.jobId}:${svc}`),
+      });
+      if (removed.exitCode !== 0) throw new Error(`Community runtime rollback failed for ${svc}`);
+    });
+  stopIfBlocked();
+
+  // A first install leaves nothing for the next claimant of its service ids
+  // to start with: its labelled volumes and networks go with it. Nothing
+  // below depends on them, so a failure here does not stop the rest.
+  if (firstInstall && selectionChanged)
+    await undo(
+      "volumes",
+      ["volumes and networks"],
+      async () => {
+        await removeExtensionVolumes(extensionId, {
+          ctx,
+          operationKey: key("extension.volumes.rollback", ctx.jobId),
         });
-    } catch (error) {
-      stop(error);
-    }
-  }
+        const networks = await removeExtensionNetworks(extensionId, {
+          ctx,
+          operationKey: key("extension.networks.rollback", ctx.jobId),
+        });
+        if (networks.inUse.length > 0)
+          await ctx
+            .log(`Rollback: networks still in use: ${networks.inUse.join(", ")}`, "stderr")
+            .catch(() => {});
+      },
+      { blocking: false },
+    );
+
+  // Newest first: the agent restores each previous checkout, or removes a
+  // repository this run added, and keeps this run's recovery note.
+  for (const transaction of [...ledger.publishedRepositories].reverse())
+    await undo(
+      `repository:${transaction.repository}`,
+      [`service repository ${transaction.repository}`],
+      () =>
+        settleServiceRepository(
+          { ...transaction, outcome: "rollback" },
+          {
+            ctx,
+            operationKey: key(
+              "extension.repository.rollback",
+              `${ctx.jobId}:${transaction.repository}:${transaction.transactionId}`,
+            ),
+          },
+        ),
+    );
+  stopIfBlocked();
+
+  // Roles this run created go; an update's previous roles get their previous
+  // definition back from the restored repository records. The selection
+  // below does not depend on either.
+  if (ledger.createdRoles.length > 0)
+    await undo(
+      "roles",
+      ledger.createdRoles.map((role) => `database role ${role}`),
+      () =>
+        removeExtensionDatabase(
+          { extensionId, roles: ledger.createdRoles },
+          { ctx, operationKey: key("extension.database.rollback", ctx.jobId) },
+        ),
+      { blocking: false },
+    );
+  if (ledger.installedBefore)
+    await undo(
+      "database.restore",
+      ["previous database role definitions"],
+      async () => {
+        const registered = await readCommunityServices({ signal: ctx.signal });
+        // Only when the restored version requests a role at all.
+        if (
+          registered.services.some(
+            (service) =>
+              service.extensionId === extensionId &&
+              (service.manifest as { requests?: { database?: unknown } }).requests?.database,
+          )
+        )
+          await provisionExtensionDatabase(extensionId, {
+            ctx,
+            operationKey: key("extension.database.restore", ctx.jobId),
+          });
+      },
+      { blocking: false },
+    );
+
   // With the previous checkouts back, restore the selection and runtimes. The
-  // agent drops the recovery notes only after that succeeds; otherwise the
-  // next recovery finishes the job from them.
-  if (ledger.touchedServiceIds.length > 0 && ledger.selectedRootsBefore && selectionChanged) {
-    try {
+  // agent keeps the recovery notes until that succeeds.
+  if (restoresSelection && ledger.selectedRootsBefore)
+    await undo("selection", ["service selection"], async () => {
       await initServiceRegistry({ strict: true });
       await applySelectionRoots(
         ctx,
-        ledger.selectedRootsBefore,
+        ledger.selectedRootsBefore ?? [],
         false,
-        createDurableOpsKey("extension.selection.rollback", ctx.jobId),
+        key("extension.selection.rollback", ctx.jobId),
         ctx.signal,
         ledger.selectionWasDefault,
       );
       await renderAndPersistCompose({
         ctx,
-        operationKey: createDurableOpsKey("extension.rollback.render", ctx.jobId),
+        operationKey: key("extension.rollback.render", ctx.jobId),
         signal: ctx.signal,
       });
-      for (const serviceId of ledger.previouslyEnabledServiceIds) {
-        await serviceStart(serviceId, ctx, "extension-restore");
-      }
-      done();
-    } catch (error) {
-      await ctx
-        .log(`Rollback: failed to restore service state: ${safeDiagnostic(error)}`, "stderr")
-        .catch(() => {});
-      stop(new JobObservationPending("recovery_required"));
-    }
-  }
-  for (const transaction of rolledBack) {
-    try {
-      await settleServiceRepository(
+      for (const serviceId of ledger.previouslyEnabledServiceIds)
+        await serviceStart(serviceId, ctx, "extension-restore", attempt);
+    });
+  stopIfUnfinished();
+
+  for (const transaction of [...ledger.publishedRepositories].reverse())
+    await undo(`release:${transaction.repository}`, [recoveryNote(transaction.repository)], () =>
+      settleServiceRepository(
         { ...transaction, outcome: "release" },
         {
           ctx,
-          operationKey: createDurableOpsKey(
+          operationKey: key(
             "extension.repository.release",
             `${ctx.jobId}:${transaction.repository}:${transaction.transactionId}`,
           ),
         },
-      );
-    } catch (error) {
-      await ctx
-        .log(
-          `Rollback: the operations agent could not release repository ${transaction.repository}: ${safeDiagnostic(error)}`,
-          "stderr",
-        )
-        .catch(() => {});
-      stop(new JobObservationPending("recovery_required"));
-    }
-  }
-  if (extensionId && ledger.claimedNames.length > 0) {
-    await extensionDatabaseStep(
-      workflow,
-      "rollback.claims",
-      { claims: ledger.claimedNames },
-      (tx) => releaseNameClaims(tx, extensionId, ledger.claimedNames),
-    ).catch(stop);
-    done();
-  }
+      ),
+    );
+  stopIfUnfinished();
+
+  if (ledger.claimedNames.length > 0)
+    await undo("claims", ["name claims"], () =>
+      extensionDatabaseStep(workflow, "rollback.claims", { claims: ledger.claimedNames }, (tx) =>
+        releaseNameClaims(tx, extensionId, ledger.claimedNames),
+      ),
+    );
   // A failed update keeps what it generated, so a retry reuses it.
-  if (extensionId && firstInstall && ledger.stagedSettingKeys.length > 0) {
-    await extensionDatabaseStep(
-      workflow,
-      "rollback.settings",
-      { keys: ledger.stagedSettingKeys },
-      (tx) => deleteExtensionSettings(tx, extensionId, ledger.stagedSettingKeys),
-    ).catch(stop);
-    done();
-  }
+  if (firstInstall && ledger.stagedSettingKeys.length > 0)
+    await undo("settings", ["settings"], () =>
+      extensionDatabaseStep(
+        workflow,
+        "rollback.settings",
+        { keys: ledger.stagedSettingKeys },
+        (tx) => deleteExtensionSettings(tx, extensionId, ledger.stagedSettingKeys),
+      ),
+    );
+  stopIfUnfinished();
 }
 
 /**
@@ -1230,8 +1346,7 @@ export function removeExtension(
   id: string,
 ): Promise<{ id: string; removed: number }> {
   return withExtensionChangeLock(async () => {
-    if (!ctx.checkpointResult?._extensionWorkflow)
-      await recoverInterruptedExtensionChanges(ctx.signal, { ctx });
+    await recoverBeforeStarting(ctx);
     return removeExtensionNow(ctx, id);
   });
 }

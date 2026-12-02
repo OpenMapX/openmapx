@@ -7,6 +7,7 @@ import { db } from "../db";
 import { adminJob } from "../db/schema";
 import { JobObservationPending } from "./admin-job-failure";
 import { jobCheckpoint, jobOwnership, replaceJobCheckpoint } from "./admin-job-state";
+import { ExtensionPreflightError } from "./extension-errors";
 import type { JobContext } from "./job-runner";
 
 const stepSchema = z.strictObject({
@@ -153,6 +154,9 @@ export async function extensionDatabaseStep<T>(
       return output;
     })
     .catch((error) => {
+      // A refusal the write raised aborted the transaction before COMMIT, so
+      // nothing was written: the step fails with its reason.
+      if (error instanceof ExtensionPreflightError) throw error;
       // These server transaction-abort codes prove no bookkeeping commit.
       // Lost COMMIT acknowledgement and all unclassified I/O remain unknown.
       const source = error as { code?: unknown; cause?: { code?: unknown } };

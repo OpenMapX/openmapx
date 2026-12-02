@@ -15,6 +15,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../db";
 import { type ExtensionSettingRow, extensionSetting, installedExtension } from "../db/schema";
 import { validateConfigBody } from "../utils/validate-config-body";
+import { ExtensionPreflightError } from "./extension-errors";
 import { readCurrentExtensionSettingRows } from "./extension-setting-rows";
 import { decrypt, encrypt, type SealedSecret, secretAad } from "./secrets";
 
@@ -271,7 +272,8 @@ export function extensionSettingValueProblems(
 
 function configEntry(manifest: ExtensionManifest, key: string): ExtensionConfigEntry {
   const entry = (manifest.config ?? []).find((candidate) => candidate.key === key);
-  if (!entry) throw new Error(`Extension "${manifest.id}" has no setting "${key}"`);
+  if (!entry)
+    throw new ExtensionPreflightError(`Extension "${manifest.id}" has no setting "${key}"`);
   return entry;
 }
 
@@ -301,7 +303,7 @@ function valueColumns(
       (supplied.value
         ? encrypt(supplied.value, secretAad.extensionSetting(extensionId, entry.key))
         : undefined);
-    if (!sealed) throw new Error(`Setting "${entry.key}" has no value`);
+    if (!sealed) throw new ExtensionPreflightError(`Setting "${entry.key}" has no value`);
     // Opening it once proves it was sealed for this row before it is stored.
     decrypt(sealed, secretAad.extensionSetting(extensionId, entry.key));
     return {
@@ -313,7 +315,7 @@ function valueColumns(
     };
   }
   if (supplied.value === undefined || supplied.value === "")
-    throw new Error(`Setting "${entry.key}" has no value`);
+    throw new ExtensionPreflightError(`Setting "${entry.key}" has no value`);
   return { value: supplied.value, ...PLAIN_COLUMNS };
 }
 
@@ -361,7 +363,8 @@ export async function stageExtensionSettings(
   const suppliedKeys = new Set<string>();
   for (const value of supplied) {
     const entry = configEntry(manifest, value.key);
-    if (entry.generated === true) throw new Error(`Setting "${entry.key}" is generated`);
+    if (entry.generated === true)
+      throw new ExtensionPreflightError(`Setting "${entry.key}" is generated`);
     suppliedKeys.add(entry.key);
     const columns = valueColumns(extensionId, entry, value);
     await tx

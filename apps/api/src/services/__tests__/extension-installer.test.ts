@@ -15,7 +15,7 @@ import { TrustedConfigurationApplyError } from "../trusted-config-outcome";
 import { itemAt } from "@openmapx/core/item-at";
 import { canonicalJson } from "@openmapx/core/ops";
 import type { services as coreServices } from "@openmapx/core/server";
-import { assert, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminJob, installedExtension } from "../../db/schema";
 import { createDbMock, type DbMock, makeQueryChain } from "../../test/db.js";
 
@@ -143,6 +143,11 @@ vi.mock("../extension-recovery", () => ({
   recoverInterruptedExtensionChanges: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock("../attention", () => ({
+  raiseAttention: vi.fn(async () => "inserted"),
+  resolveAttention: vi.fn(async () => undefined),
+}));
+
 import {
   failedIntegrationLoads,
   heldBackIntegrationLoads,
@@ -150,6 +155,7 @@ import {
 } from "../../integration-host";
 import { dockerComposeAction } from "../../utils/docker-compose";
 import { getServiceSelectionSummary } from "../admin-cli";
+import { JobObservationPending } from "../admin-job-failure";
 import { executeAdminJobOperation } from "../admin-job-ops";
 import { renderAndPersistCompose, serviceStart } from "../admin-ops";
 import {
@@ -159,6 +165,7 @@ import {
   removeIntegration,
   settleIntegration,
 } from "../agent-integrations";
+import { raiseAttention, resolveAttention } from "../attention";
 import { applyChangedCapabilityConsumers } from "../capability-consumers";
 import {
   inspectServiceRepository,
@@ -173,6 +180,7 @@ import {
   removeExtensionNetworks,
   removeExtensionVolumes,
 } from "../extension-data-removal";
+import { ExtensionPreflightError } from "../extension-errors";
 import { waitForExtensionServicesHealthy } from "../extension-health-wait";
 import { claimNames, releaseNameClaims, tagOwnedConfigurationRows } from "../extension-name-claims";
 import { recoverInterruptedExtensionChanges, withExtensionChangeLock } from "../extension-recovery";
@@ -1000,38 +1008,215 @@ describe("installExtension", () => {
     );
   });
 
-  it("says what a rollback that cannot finish left behind", async () => {
-    vi.mocked(stageExtensionSettings).mockResolvedValue(["instanceId"]);
-    composeMock.mockImplementation(async (_service, action) =>
-      action === "remove"
-        ? { exitCode: 1, stdout: "", stderr: "" }
-        : action === "pull"
-          ? { exitCode: 0, stdout: "", stderr: "" }
-          : { exitCode: 0, stdout: "", stderr: "" },
+  describe("a rollback that cannot finish", () => {
+    const ROLE_SERVICE = () =>
+      inspectMock.mockImplementation(
+        async ({ url }) =>
+          inspection(url, {
+            services: [
+              {
+                manifest: communityManifest("svc-one", {
+                  requests: {
+                    platformServices: ["postgis"],
+                    database: {
+                      roles: [{ name: "svc_writer", privileges: ["create-schema:svc"] }],
+                    },
+                  },
+                }),
+                path: "svc-one",
+              },
+            ],
+          }) as never,
+      );
+    const opts = { manifest: MANIFEST, sourceTrust: "community" as const };
+    const resumedFrom = (ctx: JobContext) => {
+      const resumed = makeCtx();
+      resumed.checkpointResult = ctx.checkpointResult;
+      return resumed;
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.mocked(stageExtensionSettings).mockResolvedValue(["secretsKey"]);
+      vi.mocked(waitForExtensionServicesHealthy).mockRejectedValue(new Error("unhealthy"));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("stays pending, names what it left behind and retries until the undo succeeds", async () => {
+      ROLE_SERVICE();
+      vi.mocked(provisionExtensionDatabase).mockResolvedValue([
+        { name: "svc_writer", created: true, schemas: ["svc"] },
+      ]);
+      vi.mocked(claimNames).mockResolvedValue([
+        { kind: "service", name: "svc-one", source: REPO_URL },
+        { kind: "database-role", name: "svc_writer", source: REPO_URL },
+      ]);
+      vi.mocked(removeExtensionDatabase).mockRejectedValueOnce(
+        new ExtensionPreflightError('Database role "svc_writer" is in use'),
+      );
+      const ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      // The repository is restored but the job keeps its recovery note.
+      expect(settleMock.mock.calls.map(([request]) => request.outcome)).toEqual(["rollback"]);
+      expect(writeSelectionMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ selectedRoots: [] }),
+      );
+      expect(releaseNameClaims).not.toHaveBeenCalled();
+      expect(deleteExtensionSettings).not.toHaveBeenCalled();
+      expect(ctx.checkpointResult).toMatchObject({
+        failedStep: "health.wait",
+        rollback: {
+          outcome: "incomplete",
+          leftBehind: [
+            "database role svc_writer",
+            `recovery note of service repository ${REPO_ONE}`,
+            "name claims",
+            "settings",
+          ],
+        },
+      });
+      expect(raiseAttention).toHaveBeenCalledWith(
+        expect.objectContaining({
+          key: `extension-rollback:${JOB_ID}`,
+          severity: "critical",
+          source: "extensions",
+          action: { label: "Open Activity", href: "/admin/activity" },
+        }),
+      );
+      const firstKey = vi.mocked(removeExtensionDatabase).mock.calls[0]?.[1].operationKey;
+
+      // Too early for the next attempt: nothing is tried again.
+      vi.clearAllMocks();
+      const early = resumedFrom(ctx);
+      await expect(installExtension(early, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(removeExtensionDatabase).not.toHaveBeenCalled();
+
+      vi.setSystemTime(Date.now() + 3 * 60_000);
+      const later = resumedFrom(early);
+      const error = await installExtension(later, opts).catch((caught: unknown) => caught);
+      expect((error as { result?: unknown }).result).toEqual({
+        failedStep: "health.wait",
+        rollback: { outcome: "completed" },
+        configuration: null,
+      });
+      // Only the undo that failed runs again, under a new operation.
+      expect(removeExtensionDatabase).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(removeExtensionDatabase).mock.calls[0]?.[1].operationKey).not.toBe(firstKey);
+      expect(composeMock).not.toHaveBeenCalled();
+      expect(settleMock.mock.calls.map(([request]) => request.outcome)).toEqual(["release"]);
+      expect(releaseNameClaims).toHaveBeenCalledTimes(1);
+      expect(deleteExtensionSettings).toHaveBeenCalledWith(expect.anything(), "bundle-x", [
+        "secretsKey",
+      ]);
+      expect(resolveAttention).toHaveBeenCalledWith(`extension-rollback:${JOB_ID}`);
+    });
+
+    it("keeps the job pending and the repositories unsettled when a container cannot be removed", async () => {
+      composeMock.mockImplementation(async (_service, action) => ({
+        exitCode: action === "remove" ? 1 : 0,
+        stdout: "",
+        stderr: "",
+      }));
+      const ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(settleMock).not.toHaveBeenCalled();
+      expect(ctx.checkpointResult).toMatchObject({
+        rollback: {
+          outcome: "incomplete",
+          leftBehind: expect.arrayContaining([
+            "container of svc-one",
+            `service repository ${REPO_ONE}`,
+            "settings",
+          ]),
+        },
+      });
+      expect(
+        vi
+          .mocked(ctx.log)
+          .mock.calls.map(([line]) => line)
+          .join("\n"),
+      ).toContain("Left behind: container of svc-one");
+    });
+
+    it("restores the selection but keeps the repositories when volumes cannot be removed", async () => {
+      vi.mocked(removeExtensionVolumes).mockRejectedValueOnce(
+        new ExtensionPreflightError("Volume openmapx-svc-one-data is still in use"),
+      );
+      const ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(settleMock.mock.calls.map(([request]) => request.outcome)).toEqual(["rollback"]);
+      expect(writeSelectionMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ selectedRoots: [] }),
+      );
+      expect(ctx.checkpointResult).toMatchObject({
+        rollback: { leftBehind: expect.arrayContaining(["volumes and networks"]) },
+      });
+    });
+
+    it("stops retrying on its own after the last attempt and stays pending", async () => {
+      composeMock.mockImplementation(async (_service, action) => ({
+        exitCode: action === "remove" ? 1 : 0,
+        stdout: "",
+        stderr: "",
+      }));
+      let ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        vi.setSystemTime(Date.now() + 60 * 60_000);
+        ctx = resumedFrom(ctx);
+        await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+          reason: "recovery_required",
+        });
+      }
+      expect(
+        composeMock.mock.calls.filter(([, action]) => action === "remove").length,
+      ).toBeLessThanOrEqual(4);
+      expect(vi.mocked(raiseAttention).mock.calls.at(-1)?.[0].detail).toContain(
+        "Automatic retries have ended",
+      );
+    });
+  });
+
+  it("refuses to start while another extension change is unfinished", async () => {
+    recoverMock.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow("Another extension change has not finished yet; try again once it has");
+    expect(inspectMock).not.toHaveBeenCalled();
+    recoverMock.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
+    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).rejects.toThrow(
+      "Another extension change has not finished yet; try again once it has",
     );
-    vi.mocked(waitForExtensionServicesHealthy).mockRejectedValue(new Error("unhealthy"));
-    const ctx = makeCtx();
-    const error = await installExtension(ctx, {
+  });
+
+  it("fails and rolls back when a database step refuses, instead of waiting for ever", async () => {
+    vi.mocked(stageExtensionSettings).mockResolvedValue(["secretsKey"]);
+    vi.mocked(claimNames).mockRejectedValueOnce(
+      new ExtensionPreflightError('Service id "svc-one" belongs to extension "other-ext"'),
+    );
+    const error = await installExtension(makeCtx(), {
       manifest: MANIFEST,
       sourceTrust: "community",
     }).catch((caught: unknown) => caught);
-    expect((error as { result?: unknown }).result).toMatchObject({
-      failedStep: "health.wait",
-      rollback: {
-        outcome: "incomplete",
-        leftBehind: expect.arrayContaining([
-          "container of svc-one",
-          `service repository ${REPO_ONE}`,
-          "settings",
-        ]),
-      },
-    });
-    expect(
-      vi
-        .mocked(ctx.log)
-        .mock.calls.map(([line]) => line)
-        .join("\n"),
-    ).toContain("Left behind: container of svc-one");
+    expect((error as Error).message).toBe(
+      'Install failed at step "names.claim": Service id "svc-one" belongs to extension "other-ext"',
+    );
+    expect(deleteExtensionSettings).toHaveBeenCalledWith(expect.anything(), "bundle-x", [
+      "secretsKey",
+    ]);
+    expect(publishMock).not.toHaveBeenCalled();
   });
 
   it("after a failed update keeps existing roles, volumes and settings and reapplies the previous role definition", async () => {
@@ -1783,11 +1968,11 @@ describe("installExtension", () => {
 
     await expect(
       installExtension(makeCtx(), { manifest: TWO_REPO_MANIFEST, sourceTrust: "community" }),
-    ).rejects.toThrow("start failed");
+    ).rejects.toMatchObject({ reason: "recovery_required" });
 
     expect(composeMock).toHaveBeenCalledWith("svc-one", "remove", expect.anything());
     expect(composeMock).toHaveBeenCalledWith("svc-two", "remove", expect.anything());
-    // Recovery repairs the runtimes, restores the selection, then rolls back.
+    // The job keeps its repository transactions and retries the rollback.
     expect(settleMock).not.toHaveBeenCalled();
     expect(writeSelectionMock).toHaveBeenCalledTimes(1);
     expect(renderMock).toHaveBeenCalledTimes(1);
