@@ -1,14 +1,18 @@
 #!/usr/bin/env node
 
 /**
- * Fails when the shell would hand a device capability to the page, or let the
- * WebView leave the origin it was built for.
+ * Fails when the WebView would grant the page camera, microphone or
+ * geolocation, or leave the origin it was built for, or when host code stops
+ * consulting the shell's feature flags.
  *
  * The page is the instance's web app, with whatever UI its administrator
- * installed. Native owns the microphone, location, speech, notifications,
- * session persistence and the wake lock; the page reaches them only through
- * the bridge's bounded messages. The WebView loads only the compiled origin,
- * denies the page camera, microphone and geolocation, and injects no script.
+ * installed; that installed UI runs as page code. Native owns the microphone,
+ * location, speech, notifications, session persistence and the wake lock. The
+ * shell's feature flags tell host code and the web SDK's device functions to
+ * leave those page APIs alone and use the bridge's bounded messages instead;
+ * the flags take nothing away from the page. What binds every page script is
+ * separate: the WebView loads only the compiled origin, denies the page camera,
+ * microphone and geolocation, and injects no script.
  *
  * The guard is structural rather than behavioural: it checks the sources and
  * the installed native patches that keep those limits, not a running shell.

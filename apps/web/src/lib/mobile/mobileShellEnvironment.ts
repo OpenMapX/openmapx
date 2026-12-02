@@ -57,12 +57,17 @@ export function isInstalledShell(scope: unknown = globalThis): boolean {
 }
 
 /**
- * Capabilities the installed shell removes outright.
+ * Page APIs that host code does not use inside the installed shell.
  *
  * Each of these is a device capability native owns inside the app: a second
- * owner in the page would race it or disagree with it, whoever wrote the page's
- * code. The page reaches them through the bridge instead. None of them depend on
- * the protocol version, so none of them wait for a handshake.
+ * owner in the page would race it or disagree with it. The flags tell host code
+ * and the web SDK's device functions which page APIs to leave alone and reach
+ * through the bridge instead; they take nothing away from the page. What the
+ * WebView itself denies the page (camera, microphone and geolocation) is
+ * enforced natively and separately. Installed extension UI runs as page code,
+ * so only the WebView's denials bind it; it learns of these flags through the
+ * SDK. None of them depend on the protocol version, so none of them wait for a
+ * handshake.
  */
 export interface ShellFeatureBoundary {
   /** Browser microphone access; native voice input is a separate capability. */
