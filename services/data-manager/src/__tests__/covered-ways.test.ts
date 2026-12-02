@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { withLoopbackServer } from "../../__tests__/helpers/loopback-server.js";
 import {
   fetchCoveredWayIds,
   parseConditionsWayIds,
@@ -171,5 +172,31 @@ describe("fetchCoveredWayIds", () => {
       throw new Error("request timed out");
     });
     expect(await fetchCoveredWayIds("http://oc")).toEqual(new Set([11, 22]));
+  });
+});
+
+describe("a consumed endpoint that redirects", () => {
+  it("is never followed, so its token reaches no other address", async () => {
+    const reached: Array<string | undefined> = [];
+    await withLoopbackServer(
+      (request, response) => {
+        reached.push(request.headers.authorization);
+        response.writeHead(200);
+        response.end("way_id,dir,current_kph,free_flow_kph,los\n11,f,50,100,heavy\n");
+      },
+      async (target) =>
+        withLoopbackServer(
+          (_request, response) => {
+            response.writeHead(302, { location: target });
+            response.end();
+          },
+          async (provider) => {
+            await expect(
+              fetchCoveredWayIds(provider.replace(/\/fixture$/, ""), "operator-token"),
+            ).rejects.toThrow("responded 302");
+          },
+        ),
+    );
+    expect(reached).toEqual([]);
   });
 });

@@ -185,8 +185,11 @@ async function defaultFetchProfiles(
   openConditionsUrl: string,
   openConditionsToken: string | undefined,
 ): Promise<ProfileSegment[]> {
+  // The request carries the feed's token: a provider must not send it on to
+  // another platform address or the internet.
   const res = await fetch(`${openConditionsUrl}/segments/profiles.json`, {
     headers: openConditionsHeaders(openConditionsToken),
+    redirect: "error",
   });
   if (!res.ok) {
     throw new Error(`bake-predicted: OpenConditions profiles feed responded ${res.status}`);
