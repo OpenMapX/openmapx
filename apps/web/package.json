@@ -44,6 +44,7 @@
     "@openmapx/command-palette": "workspace:^",
     "@openmapx/core": "workspace:^",
     "@openmapx/ev-charge-planner": "workspace:^",
+    "@openmapx/extension-contracts": "workspace:^",
     "@openmapx/i18n": "workspace:*",
     "@openmapx/integration-framework": "workspace:^",
     "@openmapx/mangrove-client": "workspace:^",

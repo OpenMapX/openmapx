@@ -1,10 +1,11 @@
 import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider, useNow, useTranslations } from "next-intl";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type * as TranslationsModule from "@/integration-api/runtime/useIntegrationTranslations";
+import { INTEGRATION_METADATA_REFRESH_MS } from "@/lib/integrationRuntimeQuery";
 import type * as MessagesModule from "./IntegrationMessagesProvider";
 import type * as SlotModule from "./IntegrationSlot";
 import type * as LabelsModule from "./integrationLabels";
@@ -157,6 +158,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   client.clear();
+  onlineManager.setOnline(true);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -223,8 +225,9 @@ describe("IntegrationMessagesProvider", () => {
     );
     const { container, unmount } = renderWithHostMessages({}, "en", [integration], slot);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    // The code loads alongside the strings, but the slot waits for both.
+    await waitFor(() => expect(importMock).toHaveBeenCalled());
     await act(async () => {});
-    expect(importMock).not.toHaveBeenCalled();
     expect(container).toBeEmptyDOMElement();
     pending.resolve(Response.json({ title: "Quakes" }));
     expect(await screen.findByText("Quakes")).toBeInTheDocument();
@@ -262,15 +265,158 @@ describe("IntegrationMessagesProvider", () => {
 
   it("fetches the current locale when it is shipped", async () => {
     fetchMock.mockResolvedValue(Response.json({ title: "Erdbeben" }));
+    renderWithHostMessages({}, "de", [acme(["de"])], <Probe ns="integrations.acme" k="title" />);
+    expect(await screen.findByText("Erdbeben")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(messagesUrl("acme", D1, "de"), expect.anything());
+  });
+
+  it("fetches only English for an English reader", async () => {
+    fetchMock.mockResolvedValue(Response.json({ title: "Earthquakes" }));
+    renderWithHostMessages(
+      {},
+      "en",
+      [acme(["de", "en"])],
+      <Probe ns="integrations.acme" k="title" />,
+    );
+    expect(await screen.findByText("Earthquakes")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(messagesUrl("acme", D1, "en"), expect.anything());
+  });
+
+  it("fills keys the locale's file lacks from the English file", async () => {
+    fetchMock.mockImplementation(async (url) =>
+      url.endsWith("/de.json")
+        ? Response.json({ title: "Erdbeben", legend: { strong: "Stark" } })
+        : Response.json({
+            title: "Earthquakes",
+            onlyInEnglish: "Only English",
+            legend: { strong: "Strong", weak: "Weak" },
+          }),
+    );
     renderWithHostMessages(
       {},
       "de",
       [acme(["de", "en"])],
-      <Probe ns="integrations.acme" k="title" />,
+      <>
+        <Probe ns="integrations.acme" k="title" />
+        <Probe ns="integrations.acme" k="onlyInEnglish" />
+        <Probe ns="integrations.acme" k="legend.strong" />
+        <Probe ns="integrations.acme" k="legend.weak" />
+      </>,
     );
     expect(await screen.findByText("Erdbeben")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Only English")).toBeInTheDocument();
+    expect(screen.getByText("Stark")).toBeInTheDocument();
+    expect(screen.getByText("Weak")).toBeInTheDocument();
+    expect(screen.queryByText("Earthquakes")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock).toHaveBeenCalledWith(messagesUrl("acme", D1, "de"), expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith(messagesUrl("acme", D1, "en"), expect.anything());
+  });
+
+  it("holds a slot back until both the locale's and the English file have settled", async () => {
+    const english = deferred<Response>();
+    fetchMock.mockImplementation(async (url) =>
+      url.endsWith("/de.json") ? Response.json({ title: "Erdbeben" }) : english.promise,
+    );
+    importMock.mockResolvedValue({
+      default: { mapLayer: () => <span>{useIntegrationTranslations()("title")}</span> },
+    });
+    const integration = acme(["de", "en"]);
+    const { container } = renderWithHostMessages(
+      {},
+      "de",
+      [integration],
+      <IntegrationSlot integration={integration} slot="mapLayer" loadBuiltIn={vi.fn()} />,
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(container).toBeEmptyDOMElement();
+    english.resolve(Response.json({ title: "Earthquakes" }));
+    expect(await screen.findByText("Erdbeben")).toBeInTheDocument();
+  });
+
+  it("keeps one file when the other of the pair fails", async () => {
+    fetchMock.mockImplementation(async (url) =>
+      url.includes("/acme/") === url.endsWith("/en.json")
+        ? new Response("unavailable", { status: 503 })
+        : Response.json({ title: url.endsWith("/de.json") ? "Erdbeben" : "Earthquakes" }),
+    );
+    renderWithHostMessages(
+      {},
+      "de",
+      [acme(["de", "en"]), { ...acme(["de", "en"]), id: "other" }],
+      <>
+        <Probe ns="integrations.acme" k="title" />
+        <Probe ns="integrations.other" k="title" />
+      </>,
+    );
+    // acme's English file fails, other's German one: each keeps the file that loaded.
+    expect(await screen.findByText("Erdbeben")).toBeInTheDocument();
+    expect(await screen.findByText("Earthquakes")).toBeInTheDocument();
+    expect(messageErrors()).toHaveLength(2);
+  });
+
+  it("retries a file after a failed request, keeping the slot mounted", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let mounts = 0;
+    const Layer = () => {
+      const t = useIntegrationTranslations();
+      useEffect(() => {
+        mounts += 1;
+      }, []);
+      return <span>{t.has("title") ? t("title") : "no strings"}</span>;
+    };
+    importMock.mockResolvedValue({ default: { mapLayer: Layer } });
+    fetchMock
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(new Response("unavailable", { status: 503 }))
+      .mockResolvedValue(Response.json({ title: "Quakes" }));
+    const integration = acme(["en"]);
+    renderWithHostMessages(
+      {},
+      "en",
+      [integration],
+      <IntegrationSlot integration={integration} slot="mapLayer" loadBuiltIn={vi.fn()} />,
+    );
+    expect(await screen.findByText("no strings")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(INTEGRATION_METADATA_REFRESH_MS));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("no strings")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(INTEGRATION_METADATA_REFRESH_MS));
+    expect(await screen.findByText("Quakes")).toBeInTheDocument();
+    expect(mounts).toBe(1);
+    expect(messageErrors()).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(INTEGRATION_METADATA_REFRESH_MS * 2));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("logs a 404 for the current digest once and does not retry it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fetchMock.mockResolvedValue(Response.json({ error: "Not found" }, { status: 404 }));
+    renderWithHostMessages({}, "en", [acme(["en"])], <Probe ns="layers" k="traffic" />);
+    await waitFor(() => expect(messageErrors()).toHaveLength(1));
+    expect(String(messageErrors()[0]?.[0])).toContain("acme");
+    expect(String(messageErrors()[0]?.[0])).toContain("HTTP 404");
+    await act(() => vi.advanceTimersByTimeAsync(INTEGRATION_METADATA_REFRESH_MS * 2));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(messageErrors()).toHaveLength(1);
+  });
+
+  it("requests the files while the browser reports being offline", async () => {
+    onlineManager.setOnline(false);
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    importMock.mockResolvedValue({ default: { mapLayer: () => <span>mounted</span> } });
+    const integration = acme(["en"]);
+    renderWithHostMessages(
+      {},
+      "en",
+      [integration],
+      <IntegrationSlot integration={integration} slot="mapLayer" loadBuiltIn={vi.fn()} />,
+    );
+    expect(await screen.findByText("mounted")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(messagesUrl("acme", D1, "en"), expect.anything());
   });
 
   it("fetches nothing for an integration without message files", async () => {
@@ -342,6 +488,49 @@ describe("IntegrationMessagesProvider", () => {
     expect(screen.getByText("Traffic")).toBeInTheDocument();
     expect(messageErrors()).toHaveLength(1);
     expect(String(messageErrors()[0]?.[0])).toContain("acme");
+  });
+
+  it("drops a message file whose shape a translator cannot read", async () => {
+    const files: Record<string, string> = {
+      dotted: JSON.stringify({ "legend.strong": "Strong" }),
+      // Deep enough to exhaust a recursive walk, within the size limit.
+      deep: `${'{"k":'.repeat(40_000)}"leaf"${"}".repeat(40_000)}`,
+      numeric: JSON.stringify({ count: 3 }),
+    };
+    fetchMock.mockImplementation(async (url) => {
+      const id = /integration-files\/([^/]+)\//.exec(url)?.[1] ?? "";
+      return new Response(files[id]);
+    });
+    const integrations = Object.keys(files).map((id) => ({ ...acme(["en"]), id }));
+    renderWithHostMessages(
+      { layers: { traffic: "Traffic" } },
+      "en",
+      integrations,
+      <Probe ns="layers" k="traffic" />,
+    );
+    await waitFor(() => expect(messageErrors()).toHaveLength(3));
+    expect(screen.getByText("Traffic")).toBeInTheDocument();
+    const lines = messageErrors().map(([line]) => String(line));
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/dotted .*contains a dot/),
+        expect.stringMatching(/deep .*nested deeper than 8 levels/),
+        expect.stringMatching(/numeric .*not a string/),
+      ]),
+    );
+    expect(console.error).toHaveBeenCalledTimes(3);
+  });
+
+  it("falls back to the name for a labelKey that is no plain label", async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({ counted: "{n} quakes", tagged: "<b>Quakes</b>", group: { a: "A" } }),
+    );
+    const { result } = renderLabel({}, [acme(["en"])]);
+    const label = (key: string) => result.current({ id: "acme", name: "Acme quakes" }, key, null);
+    await waitFor(() => expect(label("group.a")).toBe("A"));
+    for (const key of ["counted", "tagged", "group", "constructor", "toString", "group.missing"])
+      expect(label(key), key).toBe("Acme quakes");
+    expect(console.error).not.toHaveBeenCalled();
   });
 
   it("drops a message file larger than 256 KiB", async () => {

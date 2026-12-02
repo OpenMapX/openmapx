@@ -41,13 +41,13 @@ function MetadataProbe() {
   );
 }
 
-function renderProvider() {
+function renderProvider({ publicOnly = false }: { publicOnly?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return {
     client,
     ...render(
       <QueryClientProvider client={client}>
-        <IntegrationProvider>
+        <IntegrationProvider publicOnly={publicOnly}>
           <span>child</span>
           <MetadataProbe />
         </IntegrationProvider>
@@ -133,6 +133,25 @@ describe("IntegrationProvider runtime metadata", () => {
     await findByText("metadata-loaded");
     expect(getByTestId("strings").textContent).toBe(strings);
     expect(getByTestId("disclosures").textContent).toBe(disclosures);
+  });
+
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])("with publicOnly %s, requests %i message files", async (publicOnly, expected) => {
+    runtimeMetadata.integrations = [
+      {
+        ...COMMUNITY_INTEGRATION,
+        files: { digest: "1".repeat(64), webEntry: "dist/web/index.mjs", messageLocales: ["en"] },
+      },
+    ];
+    const messageRequests = () =>
+      fetchMock.mock.calls.filter(([url]) => String(url).includes("/messages/"));
+    const { findByText } = renderProvider({ publicOnly });
+    await findByText("metadata-loaded");
+    if (expected > 0) await waitFor(() => expect(messageRequests()).toHaveLength(expected));
+    await act(async () => {});
+    expect(messageRequests()).toHaveLength(expected);
   });
 
   it("keeps disclosures pending during acquisition and permits fallback after initial failure", async () => {

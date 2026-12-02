@@ -9,6 +9,7 @@ import {
   type ReactNode,
   Suspense,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -41,20 +42,38 @@ export function hasSlotCode(integration: IntegrationMetadata): boolean {
  */
 const lazySlots = new Map<string, LazyExoticComponent<AnyComponent>>();
 
+type SlotLoad = () => Promise<{ default: AnyComponent }>;
+
+/**
+ * One load per slot key for the page, shared by the early start while the
+ * slot waits for its messages and by the lazy component that renders it.
+ */
+const slotLoads = new Map<string, Promise<{ default: AnyComponent }>>();
+
+function loadSlot(key: string, load: SlotLoad): Promise<{ default: AnyComponent }> {
+  let pending = slotLoads.get(key);
+  if (!pending) {
+    pending = load();
+    slotLoads.set(key, pending);
+  }
+  return pending;
+}
+
 function lazySlot(
   key: string,
-  load: () => Promise<{ default: AnyComponent }>,
+  load: SlotLoad,
   isCurrent: () => boolean,
 ): LazyExoticComponent<AnyComponent> {
   let component = lazySlots.get(key);
   if (!component) {
     component = lazy(() =>
-      load().catch((error: unknown) => {
+      loadSlot(key, load).catch((error: unknown) => {
         // The file route answers 404 for every digest but the current one. Once
         // the registry moved on, that is no crash: render nothing until the new
         // digest remounts the slot, and keep React from reporting it.
         if (isCurrent()) throw error;
         lazySlots.delete(key);
+        slotLoads.delete(key);
         return { default: Nothing };
       }),
     );
@@ -121,9 +140,7 @@ export function IntegrationSlot({
   // A component never renders before its strings, so it never shows raw keys.
   const messagesSettled = useIntegrationMessagesSettled(id);
 
-  if (!hasSlotCode(integration) || hasSlotFailed(key) || !messagesSettled) return null;
-
-  const load =
+  const load: SlotLoad =
     webEntry !== undefined && filesBase !== null
       ? () =>
           loadInstalledModule(`${filesBase}/${webEntry}`).then((module) => {
@@ -135,6 +152,20 @@ export function IntegrationSlot({
           loadBuiltIn().then((module) => ({
             default: builtInComponent(id, slot, module as Record<string, unknown>),
           }));
+  const canMount = hasSlotCode(integration) && !hasSlotFailed(key);
+  const loadRef = useRef(load);
+  useLayoutEffect(() => {
+    loadRef.current = load;
+  });
+
+  // The code loads while the messages do, rather than after them. A failure
+  // is reported once the slot renders and the lazy component reads it.
+  useEffect(() => {
+    if (canMount && !messagesSettled) loadSlot(key, loadRef.current).catch(() => {});
+  }, [canMount, messagesSettled, key]);
+
+  if (!canMount || !messagesSettled) return null;
+
   const Slot = lazySlot(key, load, isCurrent);
 
   return (

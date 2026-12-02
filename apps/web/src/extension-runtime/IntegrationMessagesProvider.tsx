@@ -1,13 +1,14 @@
 "use client";
 
-import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
-import { useQueries } from "@tanstack/react-query";
 import {
-  type AbstractIntlMessages,
-  NextIntlClientProvider,
-  useLocale,
-  useMessages,
-} from "next-intl";
+  checkIntegrationMessages,
+  INTEGRATION_ARCHIVE_LIMITS,
+  type IntegrationMessages,
+  MESSAGE_FILE_MAX_DEPTH,
+} from "@openmapx/extension-contracts/archive";
+import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
+import { type Query, useQueries } from "@tanstack/react-query";
+import { NextIntlClientProvider, useLocale, useMessages } from "next-intl";
 import {
   createContext,
   type ReactNode,
@@ -18,9 +19,10 @@ import {
   useRef,
 } from "react";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { INTEGRATION_METADATA_REFRESH_MS } from "@/lib/integrationRuntimeQuery";
 import { integrationFilesBase } from "./installedModules";
 
-const MAX_MESSAGE_FILE_BYTES = 256 * 1024;
+const MAX_MESSAGE_FILE_BYTES = INTEGRATION_ARCHIVE_LIMITS.messageBytes;
 const FALLBACK_LOCALE = "en";
 
 interface MessageRequest {
@@ -30,11 +32,25 @@ interface MessageRequest {
   url: string;
 }
 
-/** Ids whose message file is still loading; absent outside the provider. */
+/**
+ * One file's outcome. `retryable` marks a failure that may pass (a failed
+ * request, a server error, a timeout or rate limit): the query keeps this
+ * value as its data while it retries, so it never returns to `pending` and
+ * the integration's slots stay mounted.
+ */
+interface MessageFile {
+  messages: IntegrationMessages | null;
+  retryable: boolean;
+}
+
+/** Ids whose message files are still loading; absent outside the provider. */
 const PendingMessagesContext = createContext<ReadonlySet<string> | null>(null);
 
+/** `<id>@<digest>` of every integration whose retryable failure was logged. */
+const loggedRetryableFailures = new Set<string>();
+
 /**
- * True when the integration ships no messages, once its message request has
+ * True when the integration ships no messages, once its message requests have
  * settled either way, and outside the provider (on `/car`, where none load).
  */
 export function useIntegrationMessagesSettled(integrationId: string): boolean {
@@ -42,39 +58,48 @@ export function useIntegrationMessagesSettled(integrationId: string): boolean {
   return !pending?.has(integrationId);
 }
 
-function messageLocale(shipped: readonly string[], locale: string): string | null {
-  if (shipped.includes(locale)) return locale;
-  if (shipped.includes(FALLBACK_LOCALE)) return FALLBACK_LOCALE;
-  return null;
-}
-
-function isMessageObject(value: unknown): value is AbstractIntlMessages {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
- * Loads one message file. A file that cannot be used resolves to `null`
- * rather than rejecting, so a failure is logged once and never retried on
- * focus or remount: the integration renders as if it shipped no messages.
+ * The files to load: the reader's locale, with English under it when both are
+ * shipped so a key the translation lacks still reads in English; English
+ * alone when the locale is not shipped.
  */
+function messageLocales(shipped: readonly string[], locale: string): string[] {
+  if (!shipped.includes(locale)) return shipped.includes(FALLBACK_LOCALE) ? [FALLBACK_LOCALE] : [];
+  return locale !== FALLBACK_LOCALE && shipped.includes(FALLBACK_LOCALE)
+    ? [locale, FALLBACK_LOCALE]
+    : [locale];
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status >= 500 || status === 408 || status === 429;
+}
+
 async function loadMessages(
   request: MessageRequest,
   signal: AbortSignal,
   isCurrent: () => boolean,
-): Promise<AbstractIntlMessages | null> {
-  const drop = (reason: string, error?: unknown) => {
-    console.error(
-      `[integration] ${request.id} messages/${request.locale}.json was not loaded: ${reason}`,
-      ...(error === undefined ? [] : [error]),
-    );
-    return null;
+): Promise<MessageFile> {
+  const describe = (reason: string) =>
+    `[integration] ${request.id} messages/${request.locale}.json was not loaded: ${reason}`;
+  const drop = (reason: string, error?: unknown): MessageFile => {
+    console.error(describe(reason), ...(error === undefined ? [] : [error]));
+    return { messages: null, retryable: false };
+  };
+  const retryLater = (reason: string, error?: unknown): MessageFile => {
+    const logKey = `${request.id}@${request.digest}`;
+    if (!loggedRetryableFailures.has(logKey)) {
+      loggedRetryableFailures.add(logKey);
+      console.error(describe(`${reason}; retrying`), ...(error === undefined ? [] : [error]));
+    }
+    return { messages: null, retryable: true };
   };
   try {
     const response = await fetch(request.url, { signal });
     if (!response.ok) {
       // The file route answers 404 for every digest but the current one, so a
       // request the registry has moved past is no failure.
-      if (response.status === 404 && !isCurrent()) return null;
+      if (response.status === 404 && !isCurrent()) return { messages: null, retryable: false };
+      if (isRetryableStatus(response.status)) return retryLater(`HTTP ${response.status}`);
       return drop(`HTTP ${response.status}`);
     }
     const declared = Number(response.headers.get("content-length"));
@@ -89,13 +114,36 @@ async function loadMessages(
     } catch (error) {
       return drop("not JSON", error);
     }
-    if (!isMessageObject(parsed)) return drop("not a JSON object");
-    return parsed;
+    // A file next-intl cannot walk safely never reaches it: use-intl's
+    // development build recurses through every message and would overflow.
+    const checked = checkIntegrationMessages(parsed);
+    if (!checked.ok) return drop(checked.reason);
+    return { messages: checked.messages, retryable: false };
   } catch (error) {
+    // TanStack aborted its own request: the query is cancelled, not failed.
     if (signal.aborted) throw error;
-    return drop("the request failed", error);
+    return retryLater("the request failed", error);
   }
 }
+
+/** `over` wins per key; both are checked files, so own keys and bounded depth. */
+function mergeMessages(
+  under: IntegrationMessages,
+  over: IntegrationMessages,
+  depth = 1,
+): IntegrationMessages {
+  const merged: IntegrationMessages = { ...under };
+  for (const [key, value] of Object.entries(over)) {
+    const below = merged[key];
+    merged[key] =
+      typeof value === "object" && typeof below === "object" && depth < MESSAGE_FILE_MAX_DEPTH
+        ? mergeMessages(below, value, depth + 1)
+        : value;
+  }
+  return merged;
+}
+
+const isRetrying = (query: Query<MessageFile>) => query.state.data?.retryable === true;
 
 /**
  * Serves every enabled integration's `messages/<locale>.json` under
@@ -114,17 +162,13 @@ export function IntegrationMessagesProvider({ children }: { children: ReactNode 
       registry.getEnabled().flatMap((integration): MessageRequest[] => {
         const files = integration.files;
         if (!files) return [];
-        const fileLocale = messageLocale(files.messageLocales, locale);
-        if (!fileLocale) return [];
         const base = integrationFilesBase(apiBase, integration.id, files.digest);
-        return [
-          {
-            id: integration.id,
-            digest: files.digest,
-            locale: fileLocale,
-            url: `${base}/messages/${fileLocale}.json`,
-          },
-        ];
+        return messageLocales(files.messageLocales, locale).map((fileLocale) => ({
+          id: integration.id,
+          digest: files.digest,
+          locale: fileLocale,
+          url: `${base}/messages/${fileLocale}.json`,
+        }));
       }),
     [registry, apiBase, locale],
   );
@@ -144,23 +188,30 @@ export function IntegrationMessagesProvider({ children }: { children: ReactNode 
       queryKey: ["integration-messages", request.id, request.digest, request.locale],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         loadMessages(request, signal, () => isCurrent(request)),
-      staleTime: Number.POSITIVE_INFINITY,
+      staleTime: (query: Query<MessageFile>) => (isRetrying(query) ? 0 : Number.POSITIVE_INFINITY),
+      refetchInterval: (query: Query<MessageFile>) =>
+        isRetrying(query) ? INTEGRATION_METADATA_REFRESH_MS : false,
+      // Offline, a paused query would keep the slots empty; failing settles them.
+      networkMode: "always" as const,
       retry: false,
     })),
     // The combined result is structurally shared, so it changes, and the tree
     // re-renders, only when a file arrives or a request settles.
-    combine: (results) => ({
-      files: Object.fromEntries(
-        results.flatMap((result, index) => {
-          const request = requests[index];
-          return request && result.data ? [[request.id, result.data]] : [];
-        }),
-      ) as Record<string, AbstractIntlMessages>,
-      pending: results.flatMap((result, index) => {
+    combine: (results) => {
+      const loaded: Record<string, IntegrationMessages> = {};
+      const waiting = new Set<string>();
+      results.forEach((result, index) => {
         const request = requests[index];
-        return request && result.isPending ? [request.id] : [];
-      }),
-    }),
+        if (!request) return;
+        if (result.isPending) waiting.add(request.id);
+        const messages = result.data?.messages;
+        if (!messages) return;
+        // Requests list the reader's locale before English, so English goes under it.
+        const above = loaded[request.id];
+        loaded[request.id] = above ? mergeMessages(messages, above) : messages;
+      });
+      return { files: loaded, pending: [...waiting] };
+    },
   });
 
   const merged = useMemo(() => ({ ...hostMessages, integrations: files }), [hostMessages, files]);
