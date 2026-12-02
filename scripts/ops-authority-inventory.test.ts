@@ -48,6 +48,7 @@ const PROCESSLESS_MODULES = new Set(
   ["zlib", "crypto", "fs", "stream"].flatMap((name) => [name, `node:${name}`]),
 );
 const UTIL_MODULES = new Set(["util", "node:util"]);
+const MODULE_MODULES = new Set(["module", "node:module"]);
 
 /** Where a local name comes from: a module, and the export it names (none for the whole module). */
 interface ImportOrigin {
@@ -228,9 +229,15 @@ function localProcessExports(sourceText: string): Set<string> {
  * - A module reference the scan cannot follow counts at that reference: a
  *   dynamic `import()` of a process module, a `require` (or a function made
  *   by `createRequire`) of a process module outside a module-level binding,
- *   or of a module it cannot read, and a re-export from a process module.
- *   A dynamic `import()` of a computed specifier does not count: production
- *   code uses it to load integration modules into its own process.
+ *   or of a module it cannot read, a dynamic `import()` of a computed
+ *   specifier, and a re-export from a process module. `createRequire` is
+ *   recognised under any local name and through a namespace import of
+ *   `node:module`. The production scan exempts only the computed imports
+ *   that load integration code (`INTEGRATION_LOADERS`).
+ * - Any other string that names a process module counts where it stands,
+ *   keyed by the call it is an argument of (`module.require`, an aliased
+ *   `require`) or as `literal`, unless it is in a type or a module
+ *   declaration.
  * - A name imported from a local module that re-exports a process function
  *   is followed one level, given `readLocalModule`, and counts like a direct
  *   import; its re-export counts in that module too. A function that wraps a
@@ -315,8 +322,24 @@ function processCallSitesIn(
   const promisifiedArguments = new Set<ts.Node>();
   /** Functions `createRequire` made; calling one loads a module like `require`. */
   const requireFunctions = new Set(["require"]);
-  const isCreateRequire = (expression: ts.Expression): boolean =>
-    ts.isIdentifier(expression) && expression.text === "createRequire";
+  const isCreateRequire = (expression: ts.Expression): boolean => {
+    if (ts.isIdentifier(expression)) {
+      const origin = origins.get(expression.text);
+      return origin === undefined
+        ? expression.text === "createRequire"
+        : MODULE_MODULES.has(origin.module) && origin.exported === "createRequire";
+    }
+    if (ts.isPropertyAccessExpression(expression) && ts.isIdentifier(expression.expression)) {
+      const origin = origins.get(expression.expression.text);
+      return (
+        expression.name.text === "createRequire" &&
+        origin !== undefined &&
+        origin.exported === undefined &&
+        MODULE_MODULES.has(origin.module)
+      );
+    }
+    return false;
+  };
   const findPromisifications = (node: ts.Node) => {
     if (
       ts.isCallExpression(node) &&
@@ -398,7 +421,41 @@ function processCallSitesIn(
       record(name, reference, `${name}|${reference}`);
     }
   };
+  /** Module names the scan already follows or counts as a module reference. */
+  const understoodModuleNames = new Set<ts.Node>();
+  const isProcessModuleName = (node: ts.Node): node is ts.StringLiteralLike =>
+    ts.isStringLiteralLike(node) && PROCESS_MODULES.has(node.text);
+  const withinTypeOrModuleDeclaration = (node: ts.Node): boolean => {
+    for (let ancestor: ts.Node = node; !ts.isSourceFile(ancestor); ancestor = ancestor.parent) {
+      if (ts.isTypeNode(ancestor) || ts.isModuleDeclaration(ancestor)) return true;
+    }
+    return false;
+  };
   const visit = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node)) {
+      understoodModuleNames.add(node.moduleSpecifier);
+    } else if (ts.isExternalModuleReference(node)) {
+      understoodModuleNames.add(node.expression);
+    } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
+      understoodModuleNames.add(node.moduleSpecifier);
+    }
+    if (ts.isCallExpression(node) && isModuleLoad(node) && node.arguments[0]) {
+      understoodModuleNames.add(node.arguments[0]);
+    }
+    if (
+      isProcessModuleName(node) &&
+      !understoodModuleNames.has(node) &&
+      !withinTypeOrModuleDeclaration(node)
+    ) {
+      // A loader the scan does not know (`module.require`, an aliased
+      // `require`), or a name kept for later use.
+      const parent = node.parent;
+      const callee =
+        ts.isCallExpression(parent) && parent.arguments.includes(node as ts.Expression)
+          ? parent.expression.getText(source)
+          : "literal";
+      record(callee, node.text);
+    }
     if (ts.isCallExpression(node)) {
       const callee = node.expression.getText(source);
       const basename = ts.isPropertyAccessExpression(node.expression)
@@ -415,14 +472,10 @@ function processCallSitesIn(
       } else if (isModuleLoad(node) && !withinPromisifiedArgument(node)) {
         const loaded = node.arguments[0];
         const literal = loaded !== undefined && ts.isStringLiteralLike(loaded);
-        const isImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
         // A module-level `require` binding is followed through its references.
         const followed =
           requiredModule(node) !== undefined && isModuleLevelDeclaration(node.parent);
-        if (
-          !followed &&
-          (literal ? PROCESS_MODULES.has(loaded.text) : !isImport && loaded !== undefined)
-        ) {
+        if (!followed && (literal ? PROCESS_MODULES.has(loaded.text) : loaded !== undefined)) {
           recordUse(node, textOf(loaded), node.expression.getText(source));
         }
       }
@@ -459,11 +512,53 @@ function processCallSitesIn(
   return discovered.sort();
 }
 
-function discoverProcessCallSites(): string[] {
+/**
+ * The computed `import()`s that load integration code into the API's own
+ * process. They start no process, and no owner the inventory permits would
+ * describe them truthfully. Each is named by its file, its key without the
+ * ordinal, the call around it (`marker`) and how often it occurs; any other
+ * computed import is reported.
+ */
+const INTEGRATION_LOADERS = [
+  {
+    path: "apps/api/src/integration-host.ts",
+    key: "import|specifier",
+    marker: "runInIntegrationScope(scope, () => import(specifier))",
+    count: 2,
+  },
+];
+
+function withoutIntegrationLoaders(prefixes: string[]): { kept: string[]; exempted: number } {
+  const remaining = new Map(
+    INTEGRATION_LOADERS.map((loader) => [`${loader.path}|${loader.key}`, loader.count]),
+  );
+  const kept: string[] = [];
+  let exempted = 0;
+  for (const prefix of [...prefixes].sort(byOrdinal)) {
+    const [path, callee, , target] = prefix.split("|");
+    const key = `${path}|${callee}|${target}`;
+    const left = remaining.get(key) ?? 0;
+    if (left > 0) {
+      remaining.set(key, left - 1);
+      exempted += 1;
+    } else {
+      kept.push(prefix);
+    }
+  }
+  return { kept: kept.sort(), exempted };
+}
+
+/** Earlier ordinals first, so the known loaders are the first ones a file has. */
+function byOrdinal(a: string, b: string): number {
+  return Number(a.split("|")[2]) - Number(b.split("|")[2]) || a.localeCompare(b);
+}
+
+function discoverProcessCallSites(): { callSites: string[]; exemptedLoaders: number } {
   const files = [join(root, "apps/api/src"), join(root, "services/data-manager/src")]
     .flatMap(productionTypescriptFiles)
     .sort();
   const discovered: string[] = [];
+  let exemptedLoaders = 0;
   for (const path of files) {
     const relativePath = path.slice(root.length + 1);
     const readLocalModule = (specifier: string): string | undefined => {
@@ -473,16 +568,16 @@ function discoverProcessCallSites(): string[] {
       );
       return found === undefined ? undefined : readFileSync(found, "utf8");
     };
-    for (const prefix of processCallSitesIn(
-      relativePath,
-      readFileSync(path, "utf8"),
-      readLocalModule,
-    )) {
+    const { kept, exempted } = withoutIntegrationLoaders(
+      processCallSitesIn(relativePath, readFileSync(path, "utf8"), readLocalModule),
+    );
+    exemptedLoaders += exempted;
+    for (const prefix of kept) {
       const expected = inventory.callSites.find((entry) => entry.startsWith(prefix));
       discovered.push(expected ?? `${prefix}UNCLASSIFIED|UNCLASSIFIED`);
     }
   }
-  return discovered.sort();
+  return { callSites: discovered.sort(), exemptedLoaders };
 }
 
 function discoverAuthorityMounts(): string[] {
@@ -605,7 +700,12 @@ function readLiteralUnion(sourceId: string): string[] {
 describe("production authority inventory", () => {
   it("compares the exact bidirectional process-callsite/effect/owner set", () => {
     expect(inventory.schemaVersion).toBe(2);
-    expect(discoverProcessCallSites()).toEqual([...inventory.callSites].sort());
+    const { callSites, exemptedLoaders } = discoverProcessCallSites();
+    expect(callSites).toEqual([...inventory.callSites].sort());
+    expect(exemptedLoaders).toBe(INTEGRATION_LOADERS.reduce((sum, { count }) => sum + count, 0));
+    for (const { path, marker, count } of INTEGRATION_LOADERS) {
+      expect(readFileSync(join(root, path), "utf8").split(marker).length - 1, path).toBe(count);
+    }
     for (const entry of inventory.callSites) {
       const [, , , , owner, effectId] = entry.split("|");
       expect(["ops-agent", "data-manager-worker", "transitous-runner"]).toContain(owner);
@@ -784,6 +884,40 @@ describe("production authority inventory", () => {
       ["export|1|node:child_process"],
     ],
     ["a wholesale re-export of a process module", ['export * from "execa";'], ["export|1|execa"]],
+    [
+      "a dynamic import of a computed specifier",
+      ['const m = "node:child_" + "process";', "await import(m);"],
+      ["import|1|m"],
+    ],
+    [
+      "a function made by a renamed createRequire",
+      [
+        'import { createRequire as mk } from "node:module";',
+        "const load = mk(import.meta.url);",
+        'load("child_process");',
+      ],
+      ["load|1|child_process"],
+    ],
+    [
+      "createRequire through a namespace import",
+      [
+        'import * as mod from "node:module";',
+        'mod.createRequire(import.meta.url)("child_process");',
+      ],
+      ["mod.createRequire(import.meta.url)|1|child_process"],
+    ],
+    ["an aliased require", ["const r = require;", 'r("child_process");'], ["r|1|child_process"]],
+    ["module.require", ['module.require("child_process");'], ["module.require|1|child_process"]],
+    [
+      "process.mainModule.require",
+      ['process.mainModule.require("node:cluster");'],
+      ["process.mainModule.require|1|node:cluster"],
+    ],
+    [
+      "a process module named in a string",
+      ['const name = "execa";', "load(name);"],
+      ["literal|1|execa"],
+    ],
   ])("counts %s", (_form, lines, expected) => {
     expect(sites(...lines)).toEqual(expected.map((site) => `apps/api/src/example.ts|${site}|`));
   });
@@ -812,8 +946,46 @@ describe("production authority inventory", () => {
         'load.resolve("zod");',
       ],
     ],
+    [
+      "a process module named in a type or a module declaration",
+      ['type C = typeof import("node:child_process");', 'declare module "execa" {}'],
+    ],
   ])("does not count %s", (_form, lines) => {
     expect(sites(...lines)).toEqual([]);
+  });
+
+  it("counts a process module that a followed import or require names once, at its use", () => {
+    expect(
+      sites(
+        'import { spawn } from "node:child_process";',
+        'const cp = require("child_process");',
+        'spawn("a");',
+        'cp.exec("b");',
+      ),
+    ).toEqual(["apps/api/src/example.ts|cp.exec|1|b|", "apps/api/src/example.ts|spawn|1|a|"]);
+  });
+
+  describe("computed imports that load integration code", () => {
+    const host = "apps/api/src/integration-host.ts";
+    const loader = "runInIntegrationScope(scope, () => import(specifier))";
+
+    it("exempts exactly the known loaders and reports any further computed import", () => {
+      const discovered = processCallSitesIn(
+        host,
+        [`await ${loader};`, `await ${loader};`, `await ${loader};`].join("\n"),
+      );
+      expect(discovered).toHaveLength(3);
+      expect(withoutIntegrationLoaders(discovered)).toEqual({
+        kept: [`${host}|import|3|specifier|`],
+        exempted: 2,
+      });
+    });
+
+    it("exempts no computed import in another file", () => {
+      const other = "apps/api/src/other.ts";
+      const discovered = processCallSitesIn(other, `await ${loader};`);
+      expect(withoutIntegrationLoaders(discovered)).toEqual({ kept: discovered, exempted: 0 });
+    });
   });
 
   describe("functions re-exported through a local module", () => {
