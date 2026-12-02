@@ -196,13 +196,20 @@ function communityServiceNetworks(
 function grantedHostPathMounts(service: LoadedService, ctx: RenderContext): ComposeBindMount[] {
   const m = service.manifest;
   const approved = new Set<string>(service.extension?.approvedGrants ?? []);
-  const infraDir = ctx.infraDir ?? ctx.composeOutDir;
+  // Only the infra directory locates the checkout: the compose directory may be
+  // a generation alias at another depth.
+  const infraDir = ctx.checkoutInfraDir ?? ctx.infraDir;
   const mounts: ComposeBindMount[] = [];
   for (const path of m.requests?.hostPaths ?? []) {
     // The grant names the access mode, so an approved read-only directory can
     // never be mounted writable.
     if (!approved.has(`host-path:${path.source}:${path.readOnly ? "ro" : "rw"}`)) continue;
-    if (infraDir && hostPathTouchesCheckout(path.source, infraDir)) {
+    if (!infraDir) {
+      throw new Error(
+        `Service "${m.id}" requests host path ${path.source}, which renders only when the OpenMapX checkout is known`,
+      );
+    }
+    if (hostPathTouchesCheckout(path.source, infraDir)) {
       throw new Error(
         `Service "${m.id}" requests host path ${path.source}, which reaches the OpenMapX checkout`,
       );
@@ -284,6 +291,12 @@ export interface RenderContext {
    * must remain rooted here rather than following the generation directory.
    */
   infraDir?: string;
+  /**
+   * The host's path of the infra root, where it differs from `infraDir`: a
+   * renderer inside the API container sees the checkout at another path than
+   * the host, and a granted host path is a host path. Defaults to `infraDir`.
+   */
+  checkoutInfraDir?: string;
   /**
    * Full list of services in the registry. Required for resolving
    * `@service:<slug>:<path>` bind-mount sources (the renderer needs to know

@@ -243,6 +243,7 @@ describe("configuration generations", () => {
     const strict = () => {
       const ingest = service("ingest");
       ingest.isBuiltIn = false;
+      ingest.extension = { id: "ingest-ext", approvedGrants: [] };
       ingest.manifest.quality = "community";
       ingest.manifest.container.memory = "512m";
       ingest.manifest.configSchema = {

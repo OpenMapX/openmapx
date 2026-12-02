@@ -30,6 +30,7 @@ const service: LoadedService = {
   directory: "/fake/services/openconditions-ingest",
   isBuiltIn: false,
   enabled: true,
+  extension: { id: "openconditions", approvedGrants: [] },
 };
 
 type Property = { default?: unknown; "x-openmapx-secret"?: boolean };

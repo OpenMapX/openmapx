@@ -130,6 +130,7 @@ describe("Gate A — community containment", () => {
         directory: "/tmp/community-weather",
         isBuiltIn: false,
         enabled: true,
+        extension: { id: "weather", approvedGrants: [] },
       };
       expect(sharedWith(networksOf(service), "community-weather")).toEqual({});
     });
@@ -200,6 +201,7 @@ describe("Gate A — community containment", () => {
       directory: "/tmp/community-weather",
       isBuiltIn: false,
       enabled: true,
+      extension: { id: "weather", approvedGrants: [] },
     };
 
     const rendered = renderCompose([community], { domain: "maps.example.test" }).composeYaml;

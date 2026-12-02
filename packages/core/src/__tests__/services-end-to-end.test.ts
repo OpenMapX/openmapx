@@ -56,6 +56,7 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
         directory: `/community/${id}`,
         isBuiltIn: false,
         enabled: true,
+        extension: { id: `${id}-ext`, approvedGrants: [] },
       };
     }
 

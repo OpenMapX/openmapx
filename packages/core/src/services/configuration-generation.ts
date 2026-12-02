@@ -1494,7 +1494,10 @@ export type RenderConfigurationOptions = Pick<
   | "allowMissingSelected"
   | "releaseServiceFiles"
   | "release"
->;
+> & {
+  /** The host's path of `infraDir`, when the caller sees it elsewhere (`RenderContext.checkoutInfraDir`). */
+  checkoutInfraDir?: string;
+};
 
 /**
  * The version a release reports, for example in the `created_by` tag of an
@@ -1549,6 +1552,7 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
     // Keep these bytes compatible with existing current/retained generations.
     composeOutDir: join(infraDir, CURRENT_CONFIGURATION),
     infraDir,
+    ...(options.checkoutInfraDir ? { checkoutInfraDir: options.checkoutInfraDir } : {}),
     allServices: resolved.allServices,
     resolvedServiceConfigs: resolved.serviceConfigs,
     serviceConfigEnvKeys: resolved.serviceConfigEnvKeys,

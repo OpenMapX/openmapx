@@ -154,4 +154,24 @@ describe("admin Compose routes", () => {
       await a.close();
     }
   });
+  it("checks granted host paths in the preview against the host's checkout", async () => {
+    vi.stubEnv("OPENMAPX_HOST_DIR", "/opt/openmapx");
+    f.inspect.mockResolvedValue({ revisionId: null, integrationConfigDigests: [], platform: null });
+    f.build.mockResolvedValue({ domain: "example.test", serviceConfigs: [] });
+    f.render.mockReturnValue({ rendered: { composeYaml: "services: {}\n" } });
+    const a = await app();
+    try {
+      expect((await a.inject("/api/admin/compose/preview")).statusCode).toBe(200);
+      expect(f.render.mock.calls[0]?.[0]).toMatchObject({
+        infraDir: "/trusted/infra",
+        checkoutInfraDir: "/opt/openmapx/infra/docker",
+      });
+    } finally {
+      await a.close();
+      vi.unstubAllEnvs();
+    }
+    const { previewCheckoutInfraDir } = await import("../admin-compose.js");
+    expect(previewCheckoutInfraDir({})).toEqual({});
+    expect(previewCheckoutInfraDir({ OPENMAPX_HOST_DIR: "relative" })).toEqual({});
+  });
 });

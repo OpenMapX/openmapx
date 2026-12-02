@@ -1,3 +1,4 @@
+import { isAbsolute, join } from "node:path";
 import { ADMIN_COMPOSE_REVISION_HEADER } from "@openmapx/core/api-contracts";
 import { repoPaths, services } from "@openmapx/core/server";
 import type { FastifyInstance } from "fastify";
@@ -17,6 +18,20 @@ import { STACK_STOP_GUIDANCE } from "../utils/docker-compose";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
 import { declareRouteAuth } from "../utils/route-auth";
 import { registerServiceAdminRoute } from "./admin-service-contract";
+
+/**
+ * The host's infra directory for the preview's checkout check. The API
+ * container sees the checkout elsewhere, while a granted host path names a
+ * host path, which the agent's apply (the authority) compares with the host's.
+ */
+export function previewCheckoutInfraDir(env: NodeJS.ProcessEnv = process.env): {
+  checkoutInfraDir?: string;
+} {
+  const hostDir = env.OPENMAPX_HOST_DIR?.trim();
+  return hostDir && isAbsolute(hostDir)
+    ? { checkoutInfraDir: join(hostDir, "infra", "docker") }
+    : {};
+}
 
 export async function registerAdminComposeRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: accept any Fastify logger variant
@@ -44,6 +59,7 @@ export async function registerAdminComposeRoutes(
     );
     const { rendered } = services.renderConfiguration({
       infraDir: repoPaths().infraDir,
+      ...previewCheckoutInfraDir(),
       services: registry.list(),
       integrationSchemas: integrationSchemas(),
       input: {

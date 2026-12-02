@@ -49,7 +49,10 @@ release pins, its key in the release manifest. The API is `api`, the web app
 something because of which one it is, uses `CORE_SERVICE_ID` and the lists in
 `packages/core/src/services/core-service-ids.ts` rather than a string literal.
 A community service may not use the ID of a built-in service: the community
-manifest rules refuse it when a repository is inspected, installed or read.
+manifest rules refuse it when a repository is inspected, installed or read, and
+the renderer refuses it again. The renderer also refuses a community service
+that has no extension record, because only the record names the extension
+whose label its volumes and networks carry.
 
 Community services are trusted by digest: the agent records the SHA-256 of
 every manifest it validated when it installed a repository, and the agent and
@@ -307,7 +310,7 @@ A built-in that stays on `openmapx` and lists the same private network is a
 bridge: Traefik routes to a bundle's web container this way, and the API calls
 it. A bridge joins the network only while an enabled member that left
 `openmapx` declares it. A default install without the bundle therefore renders
-no extra network. As with community bridges, the network carries traffic both
+no extra network. Like the extension networks, the network carries traffic both
 ways: bundle containers on it can open connections to the bridge. Give that
 network only the members that must be reachable, and keep workers on a
 separate private network without bridges.

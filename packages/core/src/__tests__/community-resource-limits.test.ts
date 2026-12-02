@@ -42,6 +42,7 @@ function service(
     directory: "/tmp/limits",
     isBuiltIn: builtIn,
     enabled: true,
+    ...(builtIn ? {} : { extension: { id: "limits-ext", approvedGrants: [] } }),
   };
 }
 
@@ -166,10 +167,10 @@ describe("community container hardening", () => {
     expect(renderServiceSnippet(service({}, { builtIn: true }), {})).not.toHaveProperty("cap_drop");
   });
 
-  it("locks a community service even when its id matches a listed first-party one", () => {
+  it("never renders a community service under a listed first-party id", () => {
     const community = service({ memory: "256m" }, { builtIn: false });
     community.manifest = { ...community.manifest, id: "nominatim" };
-    expect(renderServiceSnippet(community, {}).security_opt).toEqual(["no-new-privileges:true"]);
+    expect(() => renderServiceSnippet(community, {})).toThrow(/has the id of a built-in service/);
   });
 });
 

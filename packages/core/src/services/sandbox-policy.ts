@@ -1,4 +1,5 @@
 import { checkManifestSandbox, missingGrants } from "@openmapx/extension-contracts/service";
+import { RELEASE_BUILT_IN_SERVICE_IDS } from "./release-authority-inventory";
 import type { LoadedService } from "./types";
 
 export {
@@ -28,12 +29,28 @@ export function assertRenderSandbox(service: LoadedService, allServices: LoadedS
 
   if (service.isBuiltIn) return;
 
-  // A service loaded without its extension record has approved nothing, so it
-  // renders only while it needs no grant.
+  // Compose keys services by id, so a community service under a built-in's id
+  // would replace it, container name and networks included.
+  if (
+    (RELEASE_BUILT_IN_SERVICE_IDS as readonly string[]).includes(service.manifest.id) ||
+    allServices.some((other) => other.isBuiltIn && other.manifest.id === service.manifest.id)
+  ) {
+    throw new Error(`Community service "${service.manifest.id}" has the id of a built-in service`);
+  }
+
+  // A service loaded without its extension record has approved nothing.
   const unapproved = missingGrants(service.manifest, service.extension?.approvedGrants ?? []);
   if (unapproved.length) {
     throw new Error(
       `Service "${service.manifest.id}" requests grants its installation did not approve: ${unapproved.join(", ")}`,
+    );
+  }
+  // Community services come only from the agent's records, which always name
+  // the extension; without it the service's volumes and networks would carry
+  // no owner label, and removing the extension would never find them.
+  if (!service.extension) {
+    throw new Error(
+      `Community service "${service.manifest.id}" has no extension record; only an installed extension renders a community service`,
     );
   }
 

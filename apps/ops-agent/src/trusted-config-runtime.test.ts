@@ -578,6 +578,7 @@ describe("ops-agent trusted configuration runtime", () => {
     const paths = fixture();
     const community = service("community-live");
     community.isBuiltIn = false;
+    community.extension = { id: "community-live-ext", approvedGrants: [] };
     community.manifest.quality = "community";
     community.manifest.container.digest = `sha256:${"a".repeat(64)}`;
     community.manifest.container.memory = "256m";

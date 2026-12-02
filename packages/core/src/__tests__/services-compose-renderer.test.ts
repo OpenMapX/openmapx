@@ -56,6 +56,7 @@ function communitySvc(id: string, opts: Partial<LoadedService["manifest"]> = {})
       container: { memory: "256m", ...service.manifest.container },
     },
     isBuiltIn: false,
+    extension: { id: `${id}-ext`, approvedGrants: [] },
   };
 }
 
@@ -1509,7 +1510,12 @@ describe("extension networks and grants", () => {
   /** Renders the enabled services among `services`, the way a configuration apply does. */
   function render(
     services: LoadedService[],
-    options: { warnings?: string[]; infraDir?: string } = {},
+    options: {
+      warnings?: string[];
+      infraDir?: string;
+      composeOutDir?: string;
+      checkoutInfraDir?: string;
+    } = {},
   ): RenderedDocument {
     const { composeYaml } = renderCompose(
       services.filter((service) => service.enabled),
@@ -1518,6 +1524,7 @@ describe("extension networks and grants", () => {
         domain: "example.com",
         externalProxyNetwork: null,
         existsSync: () => true,
+        infraDir: "/opt/openmapx/infra/docker",
         ...options,
       },
     );
@@ -1889,6 +1896,29 @@ describe("extension networks and grants", () => {
     expect(hostPathTouchesCheckout("/opt/openmapx-media", "/opt/openmapx/infra/docker")).toBe(
       false,
     );
+  });
+
+  it("locates the checkout from the infra directory, never from the compose directory", () => {
+    const service = community(
+      "demo",
+      { requests: { hostPaths: [{ source: "/opt/openmapx", target: "/s", readOnly: true }] } },
+      { extension: { id: "demo-ext", approvedGrants: ["host-path:/opt/openmapx:ro"] } },
+    );
+    // `<root>/infra/docker/current` alone once pointed the check at `<root>/infra`.
+    expect(() =>
+      render([service], {
+        infraDir: undefined,
+        composeOutDir: `/opt/openmapx/infra/docker/${CURRENT_CONFIGURATION}`,
+      }),
+    ).toThrow(
+      'Service "demo" requests host path /opt/openmapx, which renders only when the OpenMapX checkout is known',
+    );
+    expect(() =>
+      render([service], {
+        infraDir: "/app/infra/docker",
+        checkoutInfraDir: "/opt/openmapx/infra/docker",
+      }),
+    ).toThrow(/reaches the OpenMapX checkout/);
   });
 
   it("renders host networking without any network", () => {

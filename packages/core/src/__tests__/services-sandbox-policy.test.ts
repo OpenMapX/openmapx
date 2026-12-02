@@ -43,6 +43,7 @@ function externalService(
     directory,
     isBuiltIn: false,
     enabled: true,
+    extension: { id: `${id}-ext`, approvedGrants: [] },
   };
 }
 
@@ -51,10 +52,11 @@ function firstPartyService(
   directory: string,
   overrides: Partial<ServiceManifest> = {},
 ): LoadedService {
-  return {
-    ...externalService(id, directory, { ...overrides, quality: "built-in" }),
-    isBuiltIn: true,
-  };
+  const { extension: _extension, ...service } = externalService(id, directory, {
+    ...overrides,
+    quality: "built-in",
+  });
+  return { ...service, isBuiltIn: true };
 }
 
 // biome-ignore-start lint/suspicious/noTemplateCurlyInString: these are literal Docker Compose references under test
@@ -410,6 +412,29 @@ describe("community service grants", () => {
   it("treats a community service without an extension record as approving nothing", () => {
     expect(() => assertRenderSandbox(loaded(privilegedManifest, {}), [])).toThrow(
       /did not approve: privileged/,
+    );
+  });
+
+  it("refuses to render a community service without its extension record", () => {
+    const service = loaded(base, {});
+    expect(() => assertRenderSandbox(service, [service])).toThrow(
+      'Community service "demo" has no extension record; only an installed extension renders a community service',
+    );
+    expect(() => renderCompose([service], {})).toThrow(/has no extension record/);
+  });
+
+  it("refuses to render a community service under a built-in service's id", () => {
+    const extension = { id: "demo-ext", approvedGrants: [] };
+    const impostor = loaded(community({ id: "api" }), { extension });
+    const builtIn = firstPartyService("api", "/repo/services/api");
+    expect(() => assertRenderSandbox(impostor, [builtIn, impostor])).toThrow(
+      'Community service "api" has the id of a built-in service',
+    );
+    expect(() => renderCompose([impostor, builtIn], {})).toThrow(/has the id of a built-in/);
+    // A release built-in is refused even when it is not part of this render.
+    const nominatim = loaded(community({ id: "nominatim" }), { extension });
+    expect(() => assertRenderSandbox(nominatim, [nominatim])).toThrow(
+      'Community service "nominatim" has the id of a built-in service',
     );
   });
 });
