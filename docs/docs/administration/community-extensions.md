@@ -322,7 +322,10 @@ service without one with `community_memory_limit_required`. The platform also
 limits each community container to 512 processes and threads
 (`deploy.resources.limits.pids`, beside the memory limit) and starts it with
 `no-new-privileges`, so a runaway extension cannot take the host down or gain
-privileges through a setuid binary. Operator configuration belongs in
+privileges through a setuid binary. It also drops the `NET_RAW` capability,
+which Docker grants by default, so a container on a network shared with other
+extensions cannot forge packets to intercept their traffic; a service that
+needs raw sockets requests the grant `capability:NET_RAW`. Operator configuration belongs in
 `configSchema`; secret fields are delivered as `/run/secrets/<KEY>` with
 `<KEY>_FILE` set. A community Git URL must also be `https://` on a short
 allowlist of public hosts (`github.com`, `gitlab.com`, `codeberg.org`,

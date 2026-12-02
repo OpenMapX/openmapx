@@ -137,6 +137,35 @@ describe("community container hardening", () => {
     expect(renderServiceSnippet(listed, {})).not.toHaveProperty("security_opt");
   });
 
+  it("drops the raw-network capability from a community service", () => {
+    expect(
+      renderServiceSnippet(service({ memory: "256m" }, { builtIn: false }), {}).cap_drop,
+    ).toEqual(["NET_RAW"]);
+  });
+
+  it("keeps the capabilities a community service drops itself", () => {
+    expect(
+      renderServiceSnippet(service({ memory: "256m", capDrop: ["MKNOD"] }, { builtIn: false }), {})
+        .cap_drop,
+    ).toEqual(["MKNOD", "NET_RAW"]);
+    expect(
+      renderServiceSnippet(service({ memory: "256m", capDrop: ["ALL"] }, { builtIn: false }), {})
+        .cap_drop,
+    ).toEqual(["ALL"]);
+  });
+
+  it("keeps the raw-network capability once its grant is approved", () => {
+    const granted = service({ memory: "256m", capAdd: ["NET_RAW"] }, { builtIn: false });
+    granted.extension = { id: "limits-ext", approvedGrants: ["capability:NET_RAW"] };
+    const snippet = renderServiceSnippet(granted, {});
+    expect(snippet.cap_add).toEqual(["NET_RAW"]);
+    expect(snippet).not.toHaveProperty("cap_drop");
+  });
+
+  it("leaves a first-party service's capabilities as declared", () => {
+    expect(renderServiceSnippet(service({}, { builtIn: true }), {})).not.toHaveProperty("cap_drop");
+  });
+
   it("locks a community service even when its id matches a listed first-party one", () => {
     const community = service({ memory: "256m" }, { builtIn: false });
     community.manifest = { ...community.manifest, id: "nominatim" };

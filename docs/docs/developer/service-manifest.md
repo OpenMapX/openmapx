@@ -245,21 +245,21 @@ not approve.
 
 An approved grant renders as follows:
 
-| Grant                   | Compose output                                                        |
-| :---------------------- | :-------------------------------------------------------------------- |
-| none                    | the community network, a process limit of 512 and `no-new-privileges` |
-| `host-path:<source>:ro` | a bind mount in the long syntax with `read_only: true`                |
-| `host-path:<source>:rw` | a bind mount in the long syntax with `read_only: false`               |
-| `host-network`          | `network_mode: host`, and no network                                  |
-| `device:<path>`         | `devices`                                                             |
-| `gpu`                   | a device reservation under `deploy.resources.reservations`            |
-| `capability:<NAME>`     | `cap_add`                                                             |
-| `privileged`            | `privileged: true`                                                    |
-| `logging`               | `logging`                                                             |
-| `platform-service:<id>` | the network `openmapx-ext-<id>`, while that built-in is enabled       |
-| `reachable-by-platform` | the network `openmapx-extensions`                                     |
-| `peer-services`         | the network `openmapx-peers-<extensionId>`                            |
-| `database-role:<name>`  | nothing in the service's Compose entry                                |
+| Grant                   | Compose output                                                                                 |
+| :---------------------- | :--------------------------------------------------------------------------------------------- |
+| none                    | the community network, a process limit of 512, `no-new-privileges` and `NET_RAW` in `cap_drop` |
+| `host-path:<source>:ro` | a bind mount in the long syntax with `read_only: true`                                         |
+| `host-path:<source>:rw` | a bind mount in the long syntax with `read_only: false`                                        |
+| `host-network`          | `network_mode: host`, and no network                                                           |
+| `device:<path>`         | `devices`                                                                                      |
+| `gpu`                   | a device reservation under `deploy.resources.reservations`                                     |
+| `capability:<NAME>`     | `cap_add`; `capability:NET_RAW` also keeps `NET_RAW` out of `cap_drop`                         |
+| `privileged`            | `privileged: true`                                                                             |
+| `logging`               | `logging`                                                                                      |
+| `platform-service:<id>` | the network `openmapx-ext-<id>`, while that built-in is enabled                                |
+| `reachable-by-platform` | the network `openmapx-extensions`                                                              |
+| `peer-services`         | the network `openmapx-peers-<extensionId>`                                                     |
+| `database-role:<name>`  | nothing in the service's Compose entry                                                         |
 
 A requested host path is refused when it is, lies inside or contains the
 OpenMapX checkout, as well as the host-authority paths listed under
@@ -831,6 +831,12 @@ service:
   cannot gain privileges through a setuid binary or file capability. An image
   that starts as root and drops to its own user, for example with `gosu`, still
   works; an image that relies on `sudo` or a setuid helper does not.
+- The renderer adds `NET_RAW` to `cap_drop`, after any capabilities the
+  manifest drops itself, unless `capAdd` holds `NET_RAW` (the grant
+  `capability:NET_RAW`) or `capDrop` already holds `ALL`. Docker grants raw
+  sockets by default; on a network shared with other extensions they would let
+  one container forge ARP replies and intercept another's database login or the
+  tokens platform services send it.
 
 First-party services keep whatever memory and process limits their manifests
 declare; the renderer adds no process limit to them. It does give them the same

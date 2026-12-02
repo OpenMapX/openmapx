@@ -1042,6 +1042,18 @@ export function renderServiceSnippet(
     resources.limits = { ...resources.limits, pids: COMMUNITY_PIDS_LIMIT };
     snippet.deploy = { ...snippet.deploy, resources };
     snippet.security_opt = ["no-new-privileges:true"];
+    // Docker grants raw sockets by default. On a network shared with other
+    // extensions they would let one forge ARP replies and intercept another's
+    // database login or the tokens platform services send it, so a service
+    // keeps them only through the approved `capability:NET_RAW` grant.
+    const dropped = c.capDrop ?? [];
+    if (
+      !c.capAdd?.includes("NET_RAW") &&
+      !dropped.includes("ALL") &&
+      !dropped.includes("NET_RAW")
+    ) {
+      snippet.cap_drop = [...dropped, "NET_RAW"];
+    }
     deepEscapeCommunitySnippet(snippet);
   } else if (!BUILT_IN_SERVICES_WITHOUT_PRIVILEGE_LOCK.has(m.id)) {
     snippet.security_opt = ["no-new-privileges:true"];
