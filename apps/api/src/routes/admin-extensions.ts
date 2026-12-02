@@ -15,10 +15,12 @@ import { normalizeExtensionInstallPayload } from "../services/extension-install-
 import { previewExtensionInstall } from "../services/extension-installer";
 import {
   describeExtensionSettings,
+  extensionSettingValueProblems,
   installedExtensionManifest,
   readExtensionSettingRows,
   saveExtensionSettings,
   sealExtensionSettings,
+  storedSettingAttention,
 } from "../services/extension-settings";
 import {
   addExtensionSource,
@@ -482,8 +484,16 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         integrations,
         new Set(rows.keys()),
       ).map((setting) => {
-        const value = setting.secret ? null : rows.get(setting.key)?.value;
-        return typeof value === "string" ? { ...setting, value } : setting;
+        const row = rows.get(setting.key);
+        const value = setting.secret ? null : row?.value;
+        const attention = row
+          ? storedSettingAttention(manifest, row, services, integrations)
+          : undefined;
+        return {
+          ...setting,
+          ...(typeof value === "string" ? { value } : {}),
+          ...(attention ? { attention } : {}),
+        };
       }),
     };
   });
@@ -517,8 +527,18 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           .status(400)
           .send({ error: `Setting "${key}" may hold at most ${limit} characters` });
     }
+    const { services, integrations } = await settingComponents(manifest);
+    const problems = extensionSettingValueProblems(manifest, values, services, integrations);
+    if (problems.length > 0)
+      return reply.status(400).send({
+        code: "INVALID_EXTENSION_SETTING",
+        error: problems.map(({ key, reason }) => `Setting "${key}": ${reason}`).join("; "),
+      });
     const adminSession = getAdminSession(request);
-    await saveExtensionSettings(manifest, sealExtensionSettings(manifest, values));
+    // An empty value clears an optional entry; a required one was refused above.
+    const entered = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ""));
+    const cleared = Object.keys(values).filter((key) => values[key] === "");
+    await saveExtensionSettings(manifest, sealExtensionSettings(manifest, entered), cleared);
     const keys = Object.keys(values).sort();
     await writeAuditLog({
       actorId: adminSession.user.id,

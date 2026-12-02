@@ -403,6 +403,10 @@ describe("extension settings", () => {
         secret: true,
         targets: [{ component: "service:ingest", key: "OPENCONDITIONS_RELAY_TOKEN" }],
       },
+      {
+        key: "logLevel",
+        targets: [{ component: "service:ingest", key: "OPENCONDITIONS_LOG_LEVEL" }],
+      },
     ],
   };
   const INGEST = {
@@ -419,6 +423,7 @@ describe("extension settings", () => {
           OPENCONDITIONS_SECRETS_KEY: { type: "string", "x-openmapx-secret": true },
           OPENCONDITIONS_INSTANCE_ID: { type: "string" },
           OPENCONDITIONS_RELAY_TOKEN: { type: "string", "x-openmapx-secret": true },
+          OPENCONDITIONS_LOG_LEVEL: { type: "string", enum: ["info", "debug"] },
         },
       },
     },
@@ -452,6 +457,7 @@ describe("extension settings", () => {
     mockReadSettingRows.mockResolvedValueOnce([
       { key: "instanceId", value: "maps.example.org", ciphertext: null },
       { key: "secretsKey", value: null, ciphertext: "c2VhbGVk" },
+      { key: "logLevel", value: "trace", ciphertext: null },
     ]);
     const res = await app.inject({ method: "GET", url: "/admin/extensions/demo-ext/settings" });
     expect(res.statusCode).toBe(200);
@@ -481,7 +487,57 @@ describe("extension settings", () => {
         hasValue: false,
         targets: SETTINGS_MANIFEST.config[2]?.targets,
       },
+      {
+        key: "logLevel",
+        secret: false,
+        generated: false,
+        required: false,
+        hasValue: true,
+        value: "trace",
+        attention: {
+          code: "value-refused",
+          message:
+            'The stored value no longer reaches its targets; enter a new one. service "ingest" refuses it: "OPENCONDITIONS_LOG_LEVEL" must be one of: info, debug',
+        },
+        targets: SETTINGS_MANIFEST.config[3]?.targets,
+      },
     ]);
+  });
+
+  it("refuses a value a target field refuses before storing anything, naming the key and the reason", async () => {
+    installed();
+    const res = await app.inject({
+      method: "PUT",
+      url: "/admin/extensions/demo-ext/settings",
+      headers,
+      payload: { values: { instanceId: "maps.example.org", logLevel: "trace" } },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({
+      code: "INVALID_EXTENSION_SETTING",
+      error:
+        'Setting "logLevel": service "ingest" refuses it: "OPENCONDITIONS_LOG_LEVEL" must be one of: info, debug',
+    });
+    expect(mockSaveSettings).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
+    expect(mockEnqueueMaintenance).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty value for a required setting and clears an optional one", async () => {
+    installed();
+    const put = (values: Record<string, string>) =>
+      app.inject({
+        method: "PUT",
+        url: "/admin/extensions/demo-ext/settings",
+        headers,
+        payload: { values },
+      });
+    const refused = await put({ instanceId: "" });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json().error).toBe('Setting "instanceId": a value is required');
+    expect(mockSaveSettings).not.toHaveBeenCalled();
+    expect((await put({ logLevel: "" })).statusCode).toBe(202);
+    expect(mockSaveSettings).toHaveBeenCalledWith(SETTINGS_MANIFEST, [], ["logLevel"]);
   });
 
   it("refuses a value too long for the configuration payload, an unknown key and a generated entry", async () => {
@@ -511,9 +567,11 @@ describe("extension settings", () => {
     });
     expect(res.statusCode).toBe(202);
     expect(res.json()).toEqual({ jobIds: ["job-apply-1"] });
-    expect(mockSaveSettings).toHaveBeenCalledWith(SETTINGS_MANIFEST, [
-      { key: "instanceId", value: "maps.example.org" },
-    ]);
+    expect(mockSaveSettings).toHaveBeenCalledWith(
+      SETTINGS_MANIFEST,
+      [{ key: "instanceId", value: "maps.example.org" }],
+      [],
+    );
     expect(mockEnqueueMaintenance).toHaveBeenCalledTimes(1);
     expect(mockEnqueueMaintenance).toHaveBeenCalledWith(
       "service.apply",

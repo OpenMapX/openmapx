@@ -130,7 +130,7 @@ export async function resolveConfigWithSources(
   const managed = (secret: boolean) => {
     try {
       for (const [key, value] of Object.entries(
-        managedComponentValues(settings, `integration:${manifest.id}`, secret),
+        managedComponentValues(settings, `integration:${manifest.id}`, secret, schema ?? {}),
       ))
         if (knownKeys.has(key)) result[key] = { value, source: "extension" };
     } catch {
@@ -216,18 +216,17 @@ export async function resolveIntegrationConfigWithSourcesStrict(
     };
     overlay(rows[0]?.config ?? {}, "database");
     // Managed keys: plain values above what is saved, secrets above the vault.
-    // A key the manifest no longer declares is left out, so a retained row
-    // never blocks a configuration apply.
+    // A key the manifest no longer declares, or a value its field refuses, is
+    // left out, so a retained or outdated row never blocks a configuration apply.
     const settings = context.extensionSettingRows ?? [];
-    const declared = (values: Record<string, string>) =>
-      Object.fromEntries(Object.entries(values).filter(([key]) => Object.hasOwn(properties, key)));
+    const schema = (manifest.configSchema ?? {}) as Record<string, unknown>;
     overlay(
-      declared(managedComponentValues(settings, `integration:${manifest.id}`, false)),
+      managedComponentValues(settings, `integration:${manifest.id}`, false, schema),
       "extension",
     );
     overlay(await resolveIntegrationVaultSecretsStrict(manifest.id, context), "vault");
     overlay(
-      declared(managedComponentValues(settings, `integration:${manifest.id}`, true)),
+      managedComponentValues(settings, `integration:${manifest.id}`, true, schema),
       "extension",
     );
     const path = join(directory, "config.json");

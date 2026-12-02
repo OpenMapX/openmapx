@@ -223,7 +223,12 @@ export async function resolveServiceConfigWithSourcesStrict(
   // A key an extension setting manages: above what is saved for the service,
   // below the host environment.
   for (const [key, value] of Object.entries(
-    managedComponentValues(context.extensionSettingRows ?? [], `service:${manifest.id}`, false),
+    managedComponentValues(
+      context.extensionSettingRows ?? [],
+      `service:${manifest.id}`,
+      false,
+      manifest.configSchema ?? {},
+    ),
   ))
     if (known.has(key)) result[key] = { value, source: "extension" };
   for (const [key, entry] of Object.entries(envLayer))

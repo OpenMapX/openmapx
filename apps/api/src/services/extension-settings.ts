@@ -14,6 +14,7 @@ import { services as coreServices } from "@openmapx/core/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import { type ExtensionSettingRow, extensionSetting, installedExtension } from "../db/schema";
+import { validateConfigBody } from "../utils/validate-config-body";
 import { decrypt, encrypt, type SealedSecret, secretAad } from "./secrets";
 
 /** Read through `getSecret`, which reaches an integration as `ctx.secrets.get`. */
@@ -65,6 +66,36 @@ function componentTarget(
 const isSecretField = (definition: FieldDefinition | undefined) =>
   definition?.["x-openmapx-secret"] === true;
 
+type ComponentSchemas = {
+  services: ReadonlyMap<string, ServiceManifest>;
+  integrations: ReadonlyMap<string, { configSchema?: Record<string, unknown> }>;
+};
+
+function targetSchema(
+  component: { kind: "service" | "integration"; id: string },
+  { services, integrations }: ComponentSchemas,
+): Record<string, unknown> | undefined {
+  return component.kind === "service"
+    ? (services.get(component.id)?.configSchema as Record<string, unknown> | undefined)
+    : integrations.get(component.id)?.configSchema;
+}
+
+/**
+ * Why the field `key` of a component refuses a non-secret value, with the
+ * validator the component's own settings routes use; null when it accepts it.
+ */
+function fieldRefusal(
+  schema: Record<string, unknown> | undefined,
+  key: string,
+  value: string,
+): string | null {
+  const { errors } = validateConfigBody({ [key]: value }, schema, {
+    rejectEnabled: false,
+    rejectSecrets: true,
+  });
+  return errors.length > 0 ? errors.join("; ") : null;
+}
+
 /** Problems of a manifest's config[] against the manifests of its components. Empty when installable. */
 export function extensionSettingProblems(
   manifest: ExtensionManifest,
@@ -94,10 +125,7 @@ export function extensionSettingProblems(
         continue;
       }
       const label = `${component.kind} "${component.id}"`;
-      const schema =
-        component.kind === "service"
-          ? (services.get(component.id)?.configSchema as Record<string, unknown> | undefined)
-          : integrations.get(component.id)?.configSchema;
+      const schema = targetSchema(component, { services, integrations });
       const definition = properties(schema)[component.key];
       if (!definition) {
         problems.push(
@@ -122,6 +150,12 @@ export function extensionSettingProblems(
         problems.push(
           `config "${entry.key}" sets "${component.key}" of ${label}, which is not a string field`,
         );
+      } else if (entry.secret !== true && entry.default !== undefined) {
+        const refusal = fieldRefusal(schema, component.key, entry.default);
+        if (refusal)
+          problems.push(
+            `config "${entry.key}" has a default that "${component.key}" of ${label} refuses: ${refusal}`,
+          );
       }
       if (component.kind === "service") {
         const keys = covered.get(component.id) ?? new Set<string>();
@@ -196,6 +230,44 @@ export function describeExtensionSettings(
   }));
 }
 
+/**
+ * Why values an administrator entered cannot be stored, one problem per key.
+ * A non-secret value must satisfy the field of every component it is
+ * projected onto, as that component's own settings route would require. An
+ * empty value is refused for a required entry; for any other it means "unset"
+ * and is not checked here.
+ */
+export function extensionSettingValueProblems(
+  manifest: ExtensionManifest,
+  values: Record<string, string>,
+  services: ReadonlyMap<string, ServiceManifest>,
+  integrations: ReadonlyMap<string, { configSchema?: Record<string, unknown> }>,
+): Array<{ key: string; reason: string }> {
+  const problems: Array<{ key: string; reason: string }> = [];
+  for (const [key, value] of Object.entries(values)) {
+    const entry = configEntry(manifest, key);
+    if (value === "") {
+      if (entryRequired(manifest, entry, services))
+        problems.push({ key, reason: "a value is required" });
+      continue;
+    }
+    if (entry.secret === true) continue;
+    const reasons: string[] = [];
+    for (const target of entry.targets) {
+      const component = componentTarget(target);
+      if (!component) continue;
+      const schema = targetSchema(component, { services, integrations });
+      // A component that is not registered has no field to check against;
+      // it checks the value itself when it is registered again.
+      if (!schema) continue;
+      const refusal = fieldRefusal(schema, component.key, value);
+      if (refusal) reasons.push(`${component.kind} "${component.id}" refuses it: ${refusal}`);
+    }
+    if (reasons.length > 0) problems.push({ key, reason: reasons.join("; ") });
+  }
+  return problems;
+}
+
 function configEntry(manifest: ExtensionManifest, key: string): ExtensionConfigEntry {
   const entry = (manifest.config ?? []).find((candidate) => candidate.key === key);
   if (!entry) throw new Error(`Extension "${manifest.id}" has no setting "${key}"`);
@@ -225,7 +297,7 @@ function valueColumns(
   if (entry.secret === true) {
     const sealed =
       supplied.sealed ??
-      (supplied.value !== undefined
+      (supplied.value
         ? encrypt(supplied.value, secretAad.extensionSetting(extensionId, entry.key))
         : undefined);
     if (!sealed) throw new Error(`Setting "${entry.key}" has no value`);
@@ -239,7 +311,8 @@ function valueColumns(
       keyVersion: sealed.keyVersion,
     };
   }
-  if (supplied.value === undefined) throw new Error(`Setting "${entry.key}" has no value`);
+  if (supplied.value === undefined || supplied.value === "")
+    throw new Error(`Setting "${entry.key}" has no value`);
   return { value: supplied.value, ...PLAIN_COLUMNS };
 }
 
@@ -344,12 +417,20 @@ export async function readExtensionSettingRows(extensionId: string, database: ty
     .where(eq(extensionSetting.extensionId, extensionId));
 }
 
-/** Stores the values an administrator entered for an installed extension, in one transaction. */
+/**
+ * Stores the values an administrator entered for an installed extension and
+ * removes the ones they cleared, in one transaction. A cleared entry with a
+ * default gets its default again.
+ */
 export async function saveExtensionSettings(
   manifest: ExtensionManifest,
   supplied: readonly ExtensionSettingValue[],
+  cleared: readonly string[] = [],
 ): Promise<string[]> {
-  return db.transaction((tx) => stageExtensionSettings(tx, manifest, supplied));
+  return db.transaction(async (tx) => {
+    await deleteExtensionSettings(tx, manifest.id, cleared);
+    return stageExtensionSettings(tx, manifest, supplied);
+  });
 }
 
 /** The manifest an installed extension was installed with, or null when it is not installed. */
@@ -399,20 +480,42 @@ function rowValue(row: ExtensionSettingRow): string {
 }
 
 /**
+ * Whether a stored value may reach the field `key` of a component with this
+ * schema: the field is declared, is a secret field exactly when the value is
+ * stored sealed, and a non-secret value satisfies it the way the render checks
+ * saved values. A value that does not is left out rather than failing every
+ * configuration apply of the instance.
+ */
+function projectable(
+  schema: Record<string, unknown> | undefined,
+  key: string,
+  value: string,
+  secret: boolean,
+): boolean {
+  const definition = properties(schema)[key];
+  if (!definition || isSecretField(definition) !== secret || value === "") return false;
+  return secret || coreServices.validateTrustedConfigurationValues({ [key]: value }, schema);
+}
+
+/**
  * The managed values of one component: its non-secret values or its secrets.
- * Only the rows that reach it are opened.
+ * Only the rows that reach it are opened. With the component's schema, values
+ * its fields do not accept are left out.
  */
 export function managedComponentValues(
   rows: readonly ExtensionSettingRow[],
   component: `service:${string}` | `integration:${string}`,
   secret: boolean,
+  configSchema?: Record<string, unknown>,
 ): Record<string, string> {
   const values: Record<string, string> = {};
   for (const row of rows) {
     if (isSecretRow(row) !== secret) continue;
     for (const target of row.targets) {
       if ("capability" in target || target.component !== component) continue;
-      values[target.key] = rowValue(row);
+      const value = rowValue(row);
+      if (configSchema && !projectable(configSchema, target.key, value, secret)) continue;
+      values[target.key] = value;
     }
   }
   return values;
@@ -494,6 +597,42 @@ export function projectExtensionSettings(
     }
   }
   return projection;
+}
+
+export interface ExtensionSettingAttention {
+  code: "value-refused";
+  message: string;
+}
+
+/**
+ * Why a stored value no longer reaches its targets under the installed
+ * manifest, for the settings read; undefined when it does. Such a value is left
+ * out of every projection until an administrator enters a new one.
+ */
+export function storedSettingAttention(
+  manifest: ExtensionManifest,
+  row: Pick<ExtensionSettingRow, "key" | "value" | "ciphertext">,
+  services: ReadonlyMap<string, ServiceManifest>,
+  integrations: ReadonlyMap<string, { configSchema?: Record<string, unknown> }>,
+): ExtensionSettingAttention | undefined {
+  const entry = (manifest.config ?? []).find((candidate) => candidate.key === row.key);
+  if (!entry || row.ciphertext !== null || row.value === null) return undefined;
+  const reasons: string[] = [];
+  for (const target of entry.targets) {
+    const component = componentTarget(target);
+    if (!component) continue;
+    const schema = targetSchema(component, { services, integrations });
+    if (!schema || projectable(schema, component.key, row.value, false)) continue;
+    const refusal =
+      fieldRefusal(schema, component.key, row.value) ?? `"${component.key}" does not accept it`;
+    reasons.push(`${component.kind} "${component.id}" refuses it: ${refusal}`);
+  }
+  return reasons.length > 0
+    ? {
+        code: "value-refused",
+        message: `The stored value no longer reaches its targets; enter a new one. ${reasons.join("; ")}`,
+      }
+    : undefined;
 }
 
 /** The extension setting that manages a component key, or null. */

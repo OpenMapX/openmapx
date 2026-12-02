@@ -8,9 +8,11 @@ vi.mock("../../db", () => ({ db: {} }));
 const {
   describeExtensionSettings,
   extensionSettingProblems,
+  extensionSettingValueProblems,
   managedSettingTargets,
   projectExtensionSettings,
   sealExtensionSettings,
+  storedSettingAttention,
 } = await import("../extension-settings");
 const { decrypt, encrypt, secretAad } = await import("../secrets");
 const { openAdministrativeConfigurationRead, withAdministrativeConfigurationReadScope } =
@@ -305,6 +307,145 @@ describe("extension setting problems", () => {
     expect(extensionSettingProblems(manifest, withoutProvider, integrations)).toEqual([
       'config "operatorToken" targets capability "road-conditions-feed", which no service of the extension provides',
     ]);
+  });
+});
+
+describe("checking entered values against their target fields", () => {
+  const logLevelField = { type: "string", enum: ["info", "debug"] };
+  const servicesWithLogLevel = new Map([
+    ...services,
+    [
+      "ingest",
+      {
+        ...ingest,
+        configSchema: {
+          ...ingest.configSchema,
+          properties: { ...ingestProperties(), LOG_LEVEL: logLevelField },
+        },
+      },
+    ],
+    [
+      "contributions",
+      {
+        ...contributions,
+        configSchema: {
+          ...contributions.configSchema,
+          properties: {
+            ...(contributions.configSchema as { properties: Record<string, unknown> }).properties,
+            LOG_LEVEL: { type: "string", maxLength: 4 },
+          },
+        },
+      },
+    ],
+  ]) as Map<string, ServiceManifest>;
+  const withLogLevel = (entry: Record<string, unknown> = {}) =>
+    extensionManifest([
+      ...fullConfig,
+      {
+        key: "logLevel",
+        targets: [
+          { component: "service:ingest", key: "LOG_LEVEL" },
+          { component: "service:contributions", key: "LOG_LEVEL" },
+        ],
+        ...entry,
+      },
+    ]);
+
+  it("refuses a value any target field refuses, naming the component and the reason", () => {
+    expect(
+      extensionSettingValueProblems(
+        withLogLevel(),
+        { logLevel: "off" },
+        servicesWithLogLevel,
+        integrations,
+      ),
+    ).toEqual([
+      {
+        key: "logLevel",
+        reason: 'service "ingest" refuses it: "LOG_LEVEL" must be one of: info, debug',
+      },
+    ]);
+    expect(
+      extensionSettingValueProblems(
+        withLogLevel(),
+        { logLevel: "debug" },
+        servicesWithLogLevel,
+        integrations,
+      ),
+    ).toEqual([
+      {
+        key: "logLevel",
+        reason: 'service "contributions" refuses it: "LOG_LEVEL" must have at most 4 characters',
+      },
+    ]);
+    expect(
+      extensionSettingValueProblems(
+        withLogLevel(),
+        { logLevel: "info" },
+        servicesWithLogLevel,
+        integrations,
+      ),
+    ).toEqual([]);
+  });
+
+  it("refuses an empty value for a required entry and lets an optional one be cleared", () => {
+    expect(
+      extensionSettingValueProblems(
+        withLogLevel(),
+        { instanceId: "", relayToken: "", logLevel: "" },
+        servicesWithLogLevel,
+        integrations,
+      ),
+    ).toEqual([
+      { key: "instanceId", reason: "a value is required" },
+      { key: "relayToken", reason: "a value is required" },
+    ]);
+  });
+
+  it("refuses a default a target field refuses", () => {
+    expect(
+      extensionSettingProblems(
+        withLogLevel({ default: "trace" }),
+        servicesWithLogLevel,
+        integrations,
+      ),
+    ).toEqual([
+      'config "logLevel" has a default that "LOG_LEVEL" of service "ingest" refuses: "LOG_LEVEL" must be one of: info, debug',
+      'config "logLevel" has a default that "LOG_LEVEL" of service "contributions" refuses: "LOG_LEVEL" must have at most 4 characters',
+    ]);
+  });
+
+  it("leaves a stored value its field no longer accepts out of the projection and reports it", async () => {
+    const tightened = serviceManifest(
+      "ingest",
+      {
+        ...ingestProperties(),
+        OPENCONDITIONS_INSTANCE_ID: { type: "string", pattern: "^[a-z]+$" },
+      },
+      [],
+    ) as ServiceManifest;
+    const resolved = await withRead({ extensionSettingRows: rows }, (read) =>
+      resolveServiceConfigWithSourcesStrict(
+        { ...ingestInput, configSchema: tightened.configSchema },
+        read,
+      ),
+    );
+    expect(resolved.OPENCONDITIONS_INSTANCE_ID).toBeUndefined();
+    const stored = rows[0];
+    if (!stored) throw new Error("no row");
+    expect(
+      storedSettingAttention(
+        manifest,
+        stored,
+        new Map([...services, ["ingest", tightened]]),
+        integrations,
+      ),
+    ).toEqual({
+      code: "value-refused",
+      message:
+        'The stored value no longer reaches its targets; enter a new one. service "ingest" refuses it: "OPENCONDITIONS_INSTANCE_ID" has an invalid format',
+    });
+    expect(storedSettingAttention(manifest, stored, services, integrations)).toBeUndefined();
   });
 });
 

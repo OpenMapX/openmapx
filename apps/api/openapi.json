@@ -90320,6 +90320,25 @@
                           "value": {
                             "type": "string"
                           },
+                          "attention": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string",
+                                "enum": [
+                                  "value-refused"
+                                ]
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          },
                           "targets": {
                             "type": "array",
                             "items": {

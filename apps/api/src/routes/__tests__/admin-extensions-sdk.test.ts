@@ -303,6 +303,16 @@ describe("actual extension producers", () => {
     };
     installedManifest.mockResolvedValue(settingsManifest);
     saveSettings.mockResolvedValue([]);
+    const labelled = {
+      ...service,
+      configSchema: {
+        ...service.configSchema,
+        properties: { ...service.configSchema.properties, LABEL: { type: "string" } },
+      },
+    };
+    registry.mockReturnValue({
+      get: (id: string) => (id === "synthetic" ? { enabled: true, manifest: labelled } : undefined),
+    });
     expect(await sdk.getAdminExtensionSettings(entry.id, options)).toMatchObject({
       status: 200,
       data: {
@@ -326,9 +336,11 @@ describe("actual extension producers", () => {
         options,
       ),
     ).toMatchObject({ status: 202, data: { jobIds: ["job-synthetic-202"] } });
-    expect(saveSettings).toHaveBeenCalledWith(settingsManifest, [
-      { key: "label", value: "Synthetic" },
-    ]);
+    expect(saveSettings).toHaveBeenCalledWith(
+      settingsManifest,
+      [{ key: "label", value: "Synthetic" }],
+      [],
+    );
     expect(
       recorded.map((r) => `${r.method} ${new URL(r.url, "https://app.test").pathname}`).sort(),
     ).toEqual(

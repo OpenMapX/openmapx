@@ -9,6 +9,16 @@ const extensionSettingTargetSchema = z.union([
   z.strictObject({ capability: z.string() }),
 ]);
 
+/**
+ * A stored value that no longer reaches its targets, for example after an
+ * update tightened a target field. It is left out of every configuration until
+ * an administrator enters a new value.
+ */
+export const adminExtensionSettingAttentionSchema = z.strictObject({
+  code: z.enum(["value-refused"]),
+  message: z.string(),
+});
+
 /** One `config[]` entry of an installed extension; a secret's value never leaves the server. */
 export const adminExtensionSettingSchema = z.strictObject({
   key: z.string(),
@@ -17,6 +27,7 @@ export const adminExtensionSettingSchema = z.strictObject({
   required: z.boolean(),
   hasValue: z.boolean(),
   value: z.string().optional(),
+  attention: adminExtensionSettingAttentionSchema.optional(),
   targets: z.array(extensionSettingTargetSchema),
 });
 export const adminExtensionSettingsSchema = z.strictObject({
@@ -33,6 +44,7 @@ export const adminExtensionSettingsAcceptedSchema = z.strictObject({
   jobIds: z.array(z.string().min(1)),
 });
 
+export type AdminExtensionSettingAttention = z.infer<typeof adminExtensionSettingAttentionSchema>;
 export type AdminExtensionSetting = z.infer<typeof adminExtensionSettingSchema>;
 export type AdminExtensionSettings = z.infer<typeof adminExtensionSettingsSchema>;
 export type AdminExtensionSettingsUpdate = z.infer<typeof adminExtensionSettingsUpdateSchema>;

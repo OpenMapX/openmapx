@@ -29,6 +29,8 @@ export * from "./getAdminExtensionCatalogEntry429";
 export * from "./getAdminExtensionCatalogEntry500";
 export * from "./getAdminExtensionSettings200";
 export * from "./getAdminExtensionSettings200SettingsItem";
+export * from "./getAdminExtensionSettings200SettingsItemAttention";
+export * from "./getAdminExtensionSettings200SettingsItemAttentionCode";
 export * from "./getAdminExtensionSettings200SettingsItemTargetsItem";
 export * from "./getAdminExtensionSettings400";
 export * from "./getAdminExtensionSettings401";
