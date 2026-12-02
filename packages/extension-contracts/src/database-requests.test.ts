@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { databaseRequestProblems, planDatabaseRoles } from "./database-requests";
+import { checkManifestSandbox } from "./service-policy";
+import type { ServiceManifest } from "./service-types";
+
+function manifest(
+  id: string,
+  roles: Array<{ name: string; privileges: string[]; connectionKey?: string }>,
+): ServiceManifest {
+  return {
+    id,
+    name: id,
+    version: "1.0.0",
+    platform: "1.0",
+    quality: "community",
+    container: {
+      image: `ghcr.io/example/${id}`,
+      tag: "1.0.0",
+      digest: `sha256:${"a".repeat(64)}`,
+      memory: "256m",
+    },
+    requests: { database: { roles } },
+  };
+}
+
+describe("database requests", () => {
+  it("plans the two OpenConditions roles", () => {
+    const { roles, problems } = planDatabaseRoles([
+      manifest("openconditions-ingest", [
+        { name: "openconditions_ingest", privileges: ["create-schema:conditions"] },
+      ]),
+      manifest("openconditions-contributions-api", [
+        { name: "openconditions_contributions", privileges: ["use-schema:conditions"] },
+      ]),
+      manifest("openconditions-ingest-heavy", [
+        { name: "openconditions_ingest", privileges: ["create-schema:conditions"] },
+      ]),
+    ]);
+    expect(problems).toEqual([]);
+    expect(roles).toEqual([
+      {
+        name: "openconditions_contributions",
+        createSchemas: [],
+        searchPath: ["conditions", "extensions"],
+        serviceIds: ["openconditions-contributions-api"],
+      },
+      {
+        name: "openconditions_ingest",
+        createSchemas: ["conditions"],
+        searchPath: ["conditions", "extensions"],
+        serviceIds: ["openconditions-ingest", "openconditions-ingest-heavy"],
+      },
+    ]);
+  });
+
+  it.each(["public", "ext_demo", "pg_x", "openmapx_x", "ambient_places__staging"])(
+    "refuses the reserved create-schema target %s",
+    (schema) => {
+      const raw = manifest("demo", [{ name: "demo_w", privileges: [`create-schema:${schema}`] }]);
+      expect(databaseRequestProblems(raw)).toEqual([
+        `requests.database: schema "${schema}" is reserved`,
+      ]);
+    },
+  );
+
+  it("refuses a use-schema target nobody creates", () => {
+    expect(
+      planDatabaseRoles([manifest("demo", [{ name: "demo_w", privileges: ["use-schema:other"] }])])
+        .problems,
+    ).toEqual([
+      'database role "demo_w" uses schema "other", which no role of this extension creates',
+    ]);
+  });
+
+  it("refuses one role declared with different privileges", () => {
+    expect(
+      planDatabaseRoles([
+        manifest("a", [{ name: "demo_w", privileges: ["create-schema:demo"] }]),
+        manifest("b", [{ name: "demo_w", privileges: [] }]),
+      ]).problems,
+    ).toEqual(['database role "demo_w" is declared with different privileges by "a" and "b"']);
+  });
+
+  it("accepts one role declared by several services with their own connection keys", () => {
+    const { problems, roles } = planDatabaseRoles([
+      manifest("a", [{ name: "demo_w", privileges: ["create-schema:demo"] }]),
+      manifest("b", [
+        { name: "demo_w", privileges: ["create-schema:demo"], connectionKey: "WRITER_URL" },
+      ]),
+    ]);
+    expect(problems).toEqual([]);
+    expect(roles.map((role) => role.serviceIds)).toEqual([["a", "b"]]);
+  });
+
+  it("refuses a schema that two roles create", () => {
+    expect(
+      planDatabaseRoles([
+        manifest("a", [
+          { name: "demo_a", privileges: ["create-schema:demo"] },
+          { name: "demo_b", privileges: ["create-schema:demo"] },
+        ]),
+      ]).problems,
+    ).toEqual(['database schema "demo" is created by database roles "demo_a" and "demo_b"']);
+  });
+
+  it("refuses more than eight roles in one extension", () => {
+    const roles = Array.from({ length: 9 }, (_, index) => ({
+      name: `demo_role_${index}`,
+      privileges: [],
+    }));
+    expect(
+      planDatabaseRoles([manifest("a", roles.slice(0, 5)), manifest("b", roles.slice(5))]).problems,
+    ).toEqual(["an extension may request at most 8 database roles; this one requests 9"]);
+  });
+
+  it("orders the search path by created schemas, used schemas, then extensions, without repeats", () => {
+    const { roles } = planDatabaseRoles([
+      manifest("a", [
+        {
+          name: "demo_w",
+          privileges: [
+            "use-schema:extensions",
+            "create-schema:demo",
+            "use-schema:shared",
+            "create-schema:demo_staging",
+          ],
+        },
+        { name: "demo_s", privileges: ["create-schema:shared"] },
+      ]),
+    ]);
+    expect(roles.find((role) => role.name === "demo_w")).toEqual({
+      name: "demo_w",
+      createSchemas: ["demo", "demo_staging"],
+      searchPath: ["demo", "demo_staging", "shared", "extensions"],
+      serviceIds: ["a"],
+    });
+  });
+
+  it.each(["user", "between", "authorization", "table"])(
+    "refuses the PostgreSQL keyword %s as a schema to create",
+    (schema) => {
+      const raw = manifest("demo", [{ name: "demo_w", privileges: [`create-schema:${schema}`] }]);
+      expect(databaseRequestProblems(raw)).toEqual([
+        `requests.database: schema "${schema}" is a PostgreSQL keyword, which needs quoting`,
+      ]);
+    },
+  );
+
+  it("accepts an unreserved keyword such as abort, which needs no quoting", () => {
+    const raw = manifest("demo", [{ name: "demo_w", privileges: ["create-schema:abort"] }]);
+    expect(databaseRequestProblems(raw)).toEqual([]);
+  });
+
+  it("is part of the community sandbox check and not of the first-party one", () => {
+    const raw = manifest("demo", [{ name: "demo_w", privileges: ["create-schema:public"] }]);
+    expect(checkManifestSandbox(raw, { firstParty: false })).toContain(
+      'requests.database: schema "public" is reserved',
+    );
+  });
+});

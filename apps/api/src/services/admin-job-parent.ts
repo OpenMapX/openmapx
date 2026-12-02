@@ -15,6 +15,9 @@ export { type ApiJobChildAttempt, apiJobChildAttemptSchema } from "@openmapx/cor
 
 import type { ApiJobChildAttempt } from "@openmapx/core/ops";
 
+/** How long an install waits for its services to become healthy. */
+const EXTENSION_HEALTH_WAIT_DEADLINE_MS = 15 * 60_000;
+
 function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
   if (ctx.jobType === "standalone.remove")
     return (
@@ -49,11 +52,24 @@ function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
     const integrationBudget =
       opsExecutionBudget("catalogIntegration.publish").processMs +
       opsExecutionBudget("catalogIntegration.settle").processMs;
+    // Once per install: the extension's database roles, the removal of its
+    // volumes and networks on a rollback, and the wait for healthy services.
+    const extensionBudget =
+      [
+        "extensionDatabase.provision",
+        "extensionDatabase.remove",
+        "extensionVolumes.remove",
+        "extensionNetworks.remove",
+      ].reduce((sum, kind) => sum + opsExecutionBudget(kind).processMs, 0) +
+      EXTENSION_HEALTH_WAIT_DEADLINE_MS;
     // Freeze once at the first admission. Child normalization and all recovered
     // attempts still use their original shorter absolute deadlines.
     return Math.min(
       24 * 60 * 60_000,
-      120_000 + Math.max(1, services) * serviceBudget + integrations * integrationBudget,
+      120_000 +
+        extensionBudget +
+        Math.max(1, services) * serviceBudget +
+        integrations * integrationBudget,
     );
   }
   if (ctx.jobType === "system.update") return opsExecutionBudget("system.update").processMs;

@@ -785,6 +785,12 @@ export function validateServiceManifest(
   return { valid: errors.length === 0, errors };
 }
 
+export {
+  databaseRequestProblems,
+  type PlannedDatabaseRole,
+  planDatabaseRoles,
+  USABLE_PLATFORM_SCHEMAS,
+} from "./database-requests";
 export { assertValidSecretKey, isValidSecretKey, SECRET_KEY_RE } from "./secret-key";
 export type { Grant, GrantKind, GrantRisk } from "./service-grants";
 export {

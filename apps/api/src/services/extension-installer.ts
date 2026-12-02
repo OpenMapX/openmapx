@@ -39,6 +39,7 @@ import {
 } from "./community-repositories";
 import { assertComponentOwnership } from "./extension-component-ownership";
 import { criticalAdvisoryFor } from "./extension-critical-advisory";
+import { ExtensionPreflightError } from "./extension-errors";
 import { normalizeExtensionInstallPayload } from "./extension-install-payload";
 import { recoverInterruptedExtensionChanges, withExtensionChangeLock } from "./extension-recovery";
 import { getKillSwitch } from "./extension-store";
@@ -113,9 +114,7 @@ export interface ExtensionInstallPreflight {
   >;
 }
 
-export class ExtensionPreflightError extends Error {
-  override readonly name = "ExtensionPreflightError";
-}
+export { ExtensionPreflightError };
 
 function normalizedInstallOptions(opts: InstallExtensionOptions): InstallExtensionOptions {
   return normalizeExtensionInstallPayload({

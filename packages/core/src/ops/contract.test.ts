@@ -384,6 +384,14 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     extensionId: "maps-bundle",
   },
   "communityServices.inspect": { kind: "communityServices.inspect" },
+  "extensionDatabase.provision": { kind: "extensionDatabase.provision", extensionId: "demo-ext" },
+  "extensionDatabase.remove": {
+    kind: "extensionDatabase.remove",
+    extensionId: "demo-ext",
+    roles: ["demo_writer"],
+  },
+  "extensionVolumes.remove": { kind: "extensionVolumes.remove", extensionId: "demo-ext" },
+  "extensionNetworks.remove": { kind: "extensionNetworks.remove", extensionId: "demo-ext" },
   "catalogIntegration.inspect": {
     kind: "catalogIntegration.inspect",
     source: {
@@ -1122,6 +1130,81 @@ describe("ops contract", () => {
         extensionId: "maps-bundle",
       }),
     ).toBe("0123456789abcdef");
+  });
+
+  it("carries only an extension id, and role names, into the extension resource operations", () => {
+    for (const kind of [
+      "extensionDatabase.provision",
+      "extensionDatabase.remove",
+      "extensionVolumes.remove",
+      "extensionNetworks.remove",
+    ] as const) {
+      expect(() => parseOpsRequest(request(samples[kind]), { role: "api" })).not.toThrow();
+      for (const operation of [
+        { kind, extensionId: "demo-ext", volume: "openmapx_openmapx-pgdata" },
+        { kind, extensionId: "../x" },
+        { kind },
+      ]) {
+        expect(
+          () => parseOpsRequest(request(operation), { role: "api" }),
+          JSON.stringify(operation),
+        ).toThrow(OpsContractError);
+      }
+      expect(() => parseOpsRequest(request(samples[kind]), { role: "data-manager" })).toThrow(
+        OpsContractError,
+      );
+    }
+    for (const roles of [
+      ["Robert'); DROP"],
+      [],
+      Array.from({ length: 65 }, (_, i) => `role_${i}`),
+    ]) {
+      expect(
+        () =>
+          parseOpsRequest(
+            request({ kind: "extensionDatabase.remove", extensionId: "demo-ext", roles }),
+            { role: "api" },
+          ),
+        JSON.stringify(roles),
+      ).toThrow(OpsContractError);
+    }
+  });
+
+  it("returns refusals an operator reads as results of the extension resource operations", () => {
+    expect(
+      parseOpsResult("extensionDatabase.provision", {
+        roles: [{ name: "demo_writer", created: true, schemas: ["demo"] }],
+        refused: [{ role: "other_role", reason: "foreign-owner" }],
+      }),
+    ).toEqual({
+      roles: [{ name: "demo_writer", created: true, schemas: ["demo"] }],
+      refused: [{ role: "other_role", reason: "foreign-owner" }],
+    });
+    expect(
+      parseOpsResult("extensionDatabase.remove", {
+        removedRoles: ["demo_writer"],
+        removedSchemas: ["demo"],
+        refused: [],
+      }),
+    ).toEqual({ removedRoles: ["demo_writer"], removedSchemas: ["demo"], refused: [] });
+    expect(
+      parseOpsResult("extensionVolumes.remove", { removed: ["a"], inUse: [], platformOwned: [] }),
+    ).toEqual({ removed: ["a"], inUse: [], platformOwned: [] });
+    expect(parseOpsResult("extensionNetworks.remove", { removed: [], inUse: ["b"] })).toEqual({
+      removed: [],
+      inUse: ["b"],
+    });
+    for (const [kind, result] of [
+      ["extensionDatabase.provision", { roles: [], refused: [{ role: "x", reason: "taken" }] }],
+      ["extensionDatabase.provision", { roles: [], refused: [], password: "a".repeat(64) }],
+      [
+        "extensionDatabase.remove",
+        { removedRoles: ["Robert'); DROP"], removedSchemas: [], refused: [] },
+      ],
+      ["extensionVolumes.remove", { removed: [], inUse: [] }],
+    ] as const) {
+      expect(() => parseOpsResult(kind, result), JSON.stringify(result)).toThrow();
+    }
   });
 
   it("bounds community repository inspection results", () => {

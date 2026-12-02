@@ -1,3 +1,4 @@
+import { databaseRequestProblems } from "./database-requests";
 import { hostPathProblems } from "./service-grants";
 import type { ManifestProvenance, ServiceManifest } from "./service-types";
 
@@ -131,6 +132,7 @@ export function checkManifestSandbox(m: ServiceManifest, provenance: ManifestPro
         errors.push(`host_authority_path: ${path.source}: ${problem}`);
       }
     }
+    errors.push(...databaseRequestProblems(m));
     // Consumed data is shared with the platform's data pipeline through
     // hardlinks, so a community service may read it but never write to it.
     for (const consumed of m.consumes ?? []) {

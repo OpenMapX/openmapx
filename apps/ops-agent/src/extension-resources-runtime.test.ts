@@ -1,0 +1,230 @@
+import { type OpsOperation, opsOperationFingerprint } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
+import { beforeEach, describe, expect, it } from "vitest";
+import { testExecution } from "./__fixtures__/execution";
+import { installExtensionResourcesRuntime } from "./extension-resources-runtime";
+import { createUnavailableRuntime, dispatchOpsOperation } from "./runtime";
+
+const { STACK_PROJECT } = services;
+
+interface DockerObject {
+  name: string;
+  labels: Record<string, string>;
+}
+
+let calls: Array<{ file: string; args: readonly string[] }>;
+let docker: {
+  volumes: DockerObject[];
+  networks: Array<DockerObject & { containers: number }>;
+  containersUsing: Record<string, string[]>;
+  /** A daemon that lists more than the filters ask for. */
+  ignoreFilters?: boolean;
+};
+
+const labelled = (extensionId: string) => ({
+  "org.openmapx.extension": extensionId,
+  "com.docker.compose.project": STACK_PROJECT,
+});
+
+function matches(object: DockerObject, args: readonly string[]): boolean {
+  return args
+    .filter((_, index) => args[index - 1] === "--filter")
+    .every((filter) => {
+      const [key, value] = filter.replace(/^label=/, "").split("=");
+      return object.labels[key ?? ""] === value;
+    });
+}
+
+async function fakeDocker(file: string, args: readonly string[]) {
+  calls.push({ file, args });
+  const [group, verb] = args;
+  const objects = group === "volume" ? docker.volumes : docker.networks;
+  if (group === "ps") {
+    const volume = args[args.indexOf("--filter") + 1]?.replace(/^volume=/, "") ?? "";
+    return { stdout: (docker.containersUsing[volume] ?? []).join("\n"), stderr: "" };
+  }
+  if (verb === "ls") {
+    const names = objects
+      .filter((object) => docker.ignoreFilters || matches(object, args))
+      .map((object) => object.name);
+    return { stdout: names.map((name) => `${name}\n`).join(""), stderr: "" };
+  }
+  if (verb === "inspect") {
+    const object = objects.find((entry) => entry.name === args.at(-1));
+    if (!object) throw new Error("No such object");
+    const containers = "containers" in object ? (object.containers as number) : 0;
+    return {
+      stdout:
+        group === "volume"
+          ? `${JSON.stringify(object.labels)}\n`
+          : `${JSON.stringify(object.labels)} ${containers}\n`,
+      stderr: "",
+    };
+  }
+  if (verb === "rm") return { stdout: `${args[2]}\n`, stderr: "" };
+  throw new Error(`Unexpected docker ${args.join(" ")}`);
+}
+
+function runtime() {
+  const instance = createUnavailableRuntime();
+  installExtensionResourcesRuntime(instance, {
+    execFile: fakeDocker,
+    loadAuthority: async () => ({
+      revisionId: "authority-v1",
+      integrationSchemas: new Map(),
+      services: [
+        {
+          manifest: {
+            id: "postgis",
+            name: "PostGIS",
+            version: "1.0.0",
+            quality: "built-in",
+            container: { image: "example/postgis", tag: "1" },
+            volumes: [{ name: "openmapx-pgdata", mountAt: "/var/lib/postgresql" }],
+          },
+          directory: "/repo/services/postgis",
+          isBuiltIn: true,
+          enabled: true,
+        },
+      ],
+    }),
+  });
+  return instance;
+}
+
+function run<K extends "extensionVolumes.remove" | "extensionNetworks.remove">(
+  operation: Extract<OpsOperation, { kind: K }>,
+) {
+  return dispatchOpsOperation(runtime(), operation, {
+    execution: testExecution(),
+    signal: new AbortController().signal,
+    emitLog() {},
+    claim: {
+      operation,
+      fingerprint: opsOperationFingerprint(operation),
+      source: "registry",
+      capability: { revisionId: "registry-v1", values: {} },
+    },
+  });
+}
+
+const removeVolumes = (extensionId: string) =>
+  run({ kind: "extensionVolumes.remove", extensionId });
+const removeNetworks = (extensionId: string) =>
+  run({ kind: "extensionNetworks.remove", extensionId });
+
+beforeEach(() => {
+  calls = [];
+  docker = { volumes: [], networks: [], containersUsing: {} };
+});
+
+describe("extension resources runtime", () => {
+  it("removes the labelled volumes of an extension and nothing else", async () => {
+    docker.volumes = [
+      { name: "openmapx_openmapx-demo-data", labels: labelled("demo-ext") },
+      { name: "docker_openmapx-pgdata", labels: {} },
+    ];
+    await expect(removeVolumes("demo-ext")).resolves.toEqual({
+      removed: ["openmapx_openmapx-demo-data"],
+      inUse: [],
+      platformOwned: [],
+    });
+    expect(calls.find((call) => call.args[1] === "ls")?.args).toEqual([
+      "volume",
+      "ls",
+      "--format",
+      "{{.Name}}",
+      "--filter",
+      "label=org.openmapx.extension=demo-ext",
+      "--filter",
+      `label=com.docker.compose.project=${STACK_PROJECT}`,
+    ]);
+    expect(
+      calls
+        .filter((call) => call.args[0] === "volume" && call.args[1] === "rm")
+        .map((call) => call.args[2]),
+    ).toEqual(["openmapx_openmapx-demo-data"]);
+    expect(calls.every((call) => call.file === "docker")).toBe(true);
+  });
+
+  it("reports a volume a container still uses and removes nothing of it", async () => {
+    docker.volumes = [{ name: "openmapx_openmapx-demo-data", labels: labelled("demo-ext") }];
+    docker.containersUsing["openmapx_openmapx-demo-data"] = ["abc"];
+    await expect(removeVolumes("demo-ext")).resolves.toEqual({
+      removed: [],
+      inUse: ["openmapx_openmapx-demo-data"],
+      platformOwned: [],
+    });
+    expect(calls.find((call) => call.args[0] === "ps")?.args).toEqual([
+      "ps",
+      "-a",
+      "--filter",
+      "volume=openmapx_openmapx-demo-data",
+      "-q",
+    ]);
+    expect(calls.some((call) => call.args[1] === "rm")).toBe(false);
+  });
+
+  it("reports a labelled volume that a built-in service declares", async () => {
+    docker.volumes = [{ name: "openmapx_openmapx-pgdata", labels: labelled("demo-ext") }];
+    await expect(removeVolumes("demo-ext")).resolves.toEqual({
+      removed: [],
+      inUse: [],
+      platformOwned: ["openmapx_openmapx-pgdata"],
+    });
+    expect(calls.some((call) => call.args[1] === "rm")).toBe(false);
+  });
+
+  it("never removes a volume whose labels name another extension or project", async () => {
+    docker.ignoreFilters = true;
+    docker.volumes = [
+      { name: "openmapx_openmapx-other-data", labels: labelled("demo-ext-2") },
+      {
+        name: "elsewhere_openmapx-demo-data",
+        labels: { "org.openmapx.extension": "demo-ext", "com.docker.compose.project": "elsewhere" },
+      },
+    ];
+    await expect(removeVolumes("demo-ext")).resolves.toEqual({
+      removed: [],
+      inUse: [],
+      platformOwned: [],
+    });
+    expect(calls.some((call) => call.args[1] === "rm")).toBe(false);
+  });
+
+  it("removes the labelled networks of an extension that no container uses", async () => {
+    docker.networks = [
+      { name: "openmapx_openmapx-peers-demo-ext", labels: labelled("demo-ext"), containers: 0 },
+      { name: "openmapx_openmapx-community-demo", labels: labelled("demo-ext"), containers: 1 },
+      { name: "openmapx_openmapx-extensions", labels: {}, containers: 2 },
+    ];
+    await expect(removeNetworks("demo-ext")).resolves.toEqual({
+      removed: ["openmapx_openmapx-peers-demo-ext"],
+      inUse: ["openmapx_openmapx-community-demo"],
+    });
+    expect(calls.find((call) => call.args[1] === "ls")?.args).toEqual([
+      "network",
+      "ls",
+      "--format",
+      "{{.Name}}",
+      "--filter",
+      "label=org.openmapx.extension=demo-ext",
+      "--filter",
+      `label=com.docker.compose.project=${STACK_PROJECT}`,
+    ]);
+    expect(
+      calls
+        .filter((call) => call.args[0] === "network" && call.args[1] === "rm")
+        .map((call) => call.args[2]),
+    ).toEqual(["openmapx_openmapx-peers-demo-ext"]);
+  });
+
+  it("is done when nothing is labelled", async () => {
+    await expect(removeVolumes("demo-ext")).resolves.toEqual({
+      removed: [],
+      inUse: [],
+      platformOwned: [],
+    });
+    await expect(removeNetworks("demo-ext")).resolves.toEqual({ removed: [], inUse: [] });
+  });
+});

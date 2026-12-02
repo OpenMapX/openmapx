@@ -4,6 +4,8 @@ import {
 } from "@openmapx/extension-contracts/extension";
 import {
   approvedGrantsSchema,
+  DATABASE_ROLE_NAME_PATTERN,
+  DATABASE_SCHEMA_NAME_PATTERN,
   grantIdSchema,
   MAX_GRANTS_PER_SERVICE,
 } from "@openmapx/extension-contracts/grants";
@@ -172,6 +174,10 @@ export const OPS_OPERATION_KINDS = [
   "serviceRepository.settle",
   "serviceRepository.remove",
   "communityServices.inspect",
+  "extensionDatabase.provision",
+  "extensionDatabase.remove",
+  "extensionVolumes.remove",
+  "extensionNetworks.remove",
   "catalogIntegration.inspect",
   "catalogIntegration.publish",
   "catalogIntegration.settle",
@@ -321,6 +327,10 @@ export const OPS_KIND_POLICIES = {
   "serviceRepository.settle": asyncEffect("api", 5 * 60_000),
   "serviceRepository.remove": asyncEffect("api", 5 * 60_000),
   "communityServices.inspect": sync("api", 15_000, 1024 * 1024),
+  "extensionDatabase.provision": asyncEffect("api", 2 * 60_000),
+  "extensionDatabase.remove": asyncEffect("api", 10 * 60_000),
+  "extensionVolumes.remove": asyncEffect("api", 10 * 60_000),
+  "extensionNetworks.remove": asyncEffect("api", 2 * 60_000),
   "catalogIntegration.inspect": asyncEffect("api", 5 * 60_000, 256 * 1024),
   "catalogIntegration.publish": asyncEffect("api", 10 * 60_000),
   "catalogIntegration.settle": asyncEffect("api", 5 * 60_000),
@@ -659,6 +669,17 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     extensionId: serviceIdSchema,
   }),
   kindOnly("communityServices.inspect"),
+  // The resources of one extension. No input names a privilege, a schema, a
+  // volume or a network: the agent reads them from its records and from Docker
+  // labels, so nothing the admin did not approve can be asked for.
+  z.strictObject({ kind: z.literal("extensionDatabase.provision"), extensionId: serviceIdSchema }),
+  z.strictObject({
+    kind: z.literal("extensionDatabase.remove"),
+    extensionId: serviceIdSchema,
+    roles: z.array(z.string().regex(DATABASE_ROLE_NAME_PATTERN)).min(1).max(64).optional(),
+  }),
+  z.strictObject({ kind: z.literal("extensionVolumes.remove"), extensionId: serviceIdSchema }),
+  z.strictObject({ kind: z.literal("extensionNetworks.remove"), extensionId: serviceIdSchema }),
   // Fetches an integration archive into staging, validates it and discards it.
   // Validation problems are part of the result, not a failure.
   z.strictObject({
@@ -1102,6 +1123,15 @@ const pinnedImageReference = z
   .string()
   .max(512)
   .regex(/^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$/);
+const databaseRoleNameSchema = z.string().regex(DATABASE_ROLE_NAME_PATTERN);
+const refusedDatabaseRolesSchema = z
+  .array(
+    z.strictObject({
+      role: databaseRoleNameSchema,
+      reason: z.enum(["foreign-owner", "invalid"]),
+    }),
+  )
+  .max(64);
 
 export const OPS_RESULT_SCHEMAS = {
   ...standaloneIntegrationResultSchemas,
@@ -1369,6 +1399,34 @@ export const OPS_RESULT_SCHEMAS = {
         }),
       )
       .max(256),
+  }),
+  // A refusal an operator must read is a successful result with a non-empty
+  // list: a failed operation reaches the API only as its error class.
+  "extensionDatabase.provision": z.strictObject({
+    roles: z
+      .array(
+        z.strictObject({
+          name: databaseRoleNameSchema,
+          created: z.boolean(),
+          schemas: z.array(z.string().regex(DATABASE_SCHEMA_NAME_PATTERN)).max(8),
+        }),
+      )
+      .max(8),
+    refused: refusedDatabaseRolesSchema,
+  }),
+  "extensionDatabase.remove": z.strictObject({
+    removedRoles: z.array(databaseRoleNameSchema).max(64),
+    removedSchemas: z.array(z.string().regex(DATABASE_SCHEMA_NAME_PATTERN)).max(64),
+    refused: refusedDatabaseRolesSchema,
+  }),
+  "extensionVolumes.remove": z.strictObject({
+    removed: z.array(z.string().max(255)).max(256),
+    inUse: z.array(z.string().max(255)).max(256),
+    platformOwned: z.array(z.string().max(255)).max(256),
+  }),
+  "extensionNetworks.remove": z.strictObject({
+    removed: z.array(z.string().max(255)).max(256),
+    inUse: z.array(z.string().max(255)).max(256),
   }),
   "catalogIntegration.inspect": z.strictObject({
     integrationId: serviceIdSchema.nullable(),

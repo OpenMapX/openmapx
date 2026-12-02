@@ -212,6 +212,15 @@ export {
   embeddedBuiltInServiceManifests,
 } from "./embedded-built-in-services";
 export {
+  EXTENSION_ROLE_PROVISION_TIMEOUT_MS,
+  EXTENSION_ROLE_REMOVE_TIMEOUT_MS,
+  EXTENSION_ROLES_HELPER,
+  type ExtensionRoleHelper,
+  provisionExtensionDatabaseRoles,
+  type RefusedDatabaseRole,
+  removeExtensionDatabaseRoles,
+} from "./extension-database-provisioning";
+export {
   DEFAULT_EXTENSIONS_SUBNET,
   EXTENSION_LABEL,
   EXTENSION_PLATFORM_MEMBER_IDS,

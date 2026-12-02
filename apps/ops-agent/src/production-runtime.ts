@@ -27,6 +27,8 @@ import {
   type DockerRuntimeOptions,
   runContainedProcess,
 } from "./docker-runtime";
+import { installExtensionDatabaseRuntime } from "./extension-database-runtime";
+import { installExtensionResourcesRuntime } from "./extension-resources-runtime";
 import { installImageStageRuntime } from "./image-stage-runtime";
 import { type IntegrationStore, installIntegrationRuntime } from "./integration-store";
 import {
@@ -251,6 +253,16 @@ export async function createProductionOpsRuntime(
   });
   if (options.integrationStore) installIntegrationRuntime(runtime, options.integrationStore);
   installCommunityRepositoryRuntime(runtime, options.communityRepositories, owned);
+  installExtensionDatabaseRuntime(runtime, {
+    rootDir: options.rootDir,
+    infraDir: options.stack.infraDir,
+    uid: process.geteuid?.() ?? 0,
+    execFile: options.docker?.execFile ?? runContainedProcess,
+  });
+  installExtensionResourcesRuntime(runtime, {
+    execFile: options.docker?.execFile ?? runContainedProcess,
+    loadAuthority: options.loadAuthority,
+  });
   installConfigurationHardlinksRuntime(runtime, { infraDir: options.stack.infraDir });
   registerConfigurationMaintenanceSource(runtime, {
     rootDir: options.rootDir,
