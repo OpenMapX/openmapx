@@ -5320,6 +5320,7 @@
     "updateExtension": "Erweiterung aktualisieren",
     "installExtension": "Erweiterung installieren",
     "jobRunning": "{action, select, update {Aktualisierung} other {Installation}} von {name} läuft. Sie können diesen Dialog schließen und den Vorgang unter „Aktivität“ verfolgen.",
+    "jobRunningHealthWait": "Nach dem Start seiner Dienste wartet der Vorgang, bis sie bereit sind: Ein Dienst ohne Health-Check wird 30 Sekunden lang beobachtet, bevor er als gestartet gilt.",
     "jobSucceeded": "{action, select, update {{name} wurde aktualisiert.} other {{name} wurde installiert.}}",
     "jobFailedTitle": "{action, select, update {Die Aktualisierung ist fehlgeschlagen} other {Die Installation ist fehlgeschlagen}}",
     "jobFailedStep": "Sie brach ab beim {step, select, preflight {Prüfen der Erweiterung} review {Prüfen der Freigaben} backup {Sichern} settings {Speichern der Einstellungen} names {Reservieren der Namen} repository {Veröffentlichen der Dienst-Repositorys} database {Anlegen der Datenbankanmeldungen} selection {Auswählen der Dienste} render {Schreiben der Konfiguration} pull {Laden der Images} start {Starten der Dienste} health {Warten darauf, dass die Dienste bereit sind} integration {Installieren der Integrationen} reload {Neuladen der Integrationen} bookkeeping {Erfassen der Installation} other {Ausführen eines weiteren Schritts}}.",

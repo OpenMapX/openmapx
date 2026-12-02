@@ -401,7 +401,12 @@ function JobOutcome({
     return (
       <Stack direction="row" role="status" sx={{ gap: 1.5, alignItems: "center" }}>
         <CircularProgress size={20} aria-hidden />
-        <Typography variant="body2">{t("jobRunning", { action, name })}</Typography>
+        <Box>
+          <Typography variant="body2">{t("jobRunning", { action, name })}</Typography>
+          <Typography variant="caption" component="p" sx={{ color: "text.secondary", mt: 0.5 }}>
+            {t("jobRunningHealthWait")}
+          </Typography>
+        </Box>
       </Stack>
     );
   if (job.status === "succeeded")

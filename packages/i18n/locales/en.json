@@ -5320,6 +5320,7 @@
     "updateExtension": "Update extension",
     "installExtension": "Install extension",
     "jobRunning": "{action, select, update {Updating} other {Installing}} {name}. You can close this dialog and follow it in Activity.",
+    "jobRunningHealthWait": "Once its services are started, it waits until they are healthy: a service without a health check is watched for 30 seconds before it counts as up.",
     "jobSucceeded": "{action, select, update {{name} was updated.} other {{name} was installed.}}",
     "jobFailedTitle": "{action, select, update {The update failed} other {The install failed}}",
     "jobFailedStep": "It stopped while {step, select, preflight {checking the extension} review {reviewing the extension} backup {backing up} settings {storing the settings} names {reserving the names} repository {publishing the service repositories} database {creating the database logins} selection {selecting the services} render {writing the configuration} pull {pulling the images} start {starting the services} health {waiting for the services to become healthy} integration {installing the integrations} reload {reloading the integrations} bookkeeping {recording the installation} other {running another step}}.",

@@ -577,6 +577,9 @@ describe("following the job", () => {
       />,
     );
     expect(screen.getByText(/Installing Demo extension/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/a service without a health check is watched for 30 seconds/),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Install extension" })).toBeNull();
   });
 

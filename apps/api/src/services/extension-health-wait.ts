@@ -6,9 +6,19 @@
  * one is ready only after it has been seen running for a settle time with the
  * same start and restart count: Docker restarts a crashing container within
  * fractions of a second at first, so one read that finds it running says
- * nothing. A service that is restarting, absent, stopped or started again on
- * three reads in a row ends the wait at once, since a crash loop from a wrong
- * setting is the common failure and must not wait out the deadline.
+ * nothing. A crash loop from a wrong setting is the common failure and must
+ * not wait out the deadline, so the wait ends early when:
+ * - a service is restarting, absent or stopped on three reads in a row;
+ * - a service without a health check comes back with another start time or
+ *   restart count than on an earlier read that found it running. Once is
+ *   enough: Docker restarted it, and without a health check nothing else
+ *   tells a run that will last from one that will crash again;
+ * - a service with a health check has come back with another start three
+ *   times. Docker's own health governs it otherwise, and a start that becomes
+ *   healthy restarts at most once or twice on the way (a process that exits
+ *   while a dependency is not yet up), so this cannot fail a healthy start
+ *   however long it takes; a container that keeps crashing before its health
+ *   check calls it unhealthy reaches three restarts within a minute or two.
  */
 import { setTimeout as delay } from "node:timers/promises";
 import { inspectServiceStates, type ServiceObservation } from "../utils/stack-status";
@@ -24,6 +34,8 @@ export const HEALTH_WAIT_DEADLINE_MS = 15 * 60_000;
 export const STABLE_RUNNING_MS = 30_000;
 const HEALTH_WAIT_INTERVAL_MS = 5_000;
 const FAILED_READS = 3;
+/** Restarts that fail a service with a health check; one without fails at the first. */
+const HEALTHCHECKED_RESTARTS = 3;
 
 export type ServiceReadiness = "ready" | "waiting" | "failed";
 
@@ -100,9 +112,15 @@ function startIdentity(entries: readonly ServiceObservation[]): string {
 
 interface Tracked {
   failedReads: number;
-  /** When it was first seen running with `identity`; null when it was not on the last read. */
+  /** When it was first seen ready; null when it was not ready on the last read. */
   runningSince: number | null;
+  /**
+   * The start identity of the last read that found every container running.
+   * It is kept through reads that find it restarting or that fail, so a start
+   * hidden between them is still noticed.
+   */
   identity: string | null;
+  restarts: number;
 }
 
 /** Resolves when every service is ready; throws ExtensionServicesUnhealthyError naming the ones that are not. */
@@ -117,7 +135,10 @@ export async function waitForExtensionServicesHealthy(
   const sleep = options.sleep ?? ((ms: number) => delay(ms, undefined, { signal: options.signal }));
   const read = options.read ?? (() => inspectServiceStates({ signal: options.signal }));
   const tracked = new Map<string, Tracked>(
-    services.map((service) => [service.id, { failedReads: 0, runningSince: null, identity: null }]),
+    services.map((service) => [
+      service.id,
+      { failedReads: 0, runningSince: null, identity: null, restarts: 0 },
+    ]),
   );
   let lastReadFailure: string | undefined;
   const started = now();
@@ -136,13 +157,13 @@ export async function waitForExtensionServicesHealthy(
     options.signal?.throwIfAborted();
     const time = now();
     const pending: Array<{ id: string; observed: string }> = [];
+    const restarted: Array<{ id: string; message: string }> = [];
     for (const service of services) {
       const state = tracked.get(service.id) as Tracked;
       if (!entries) {
         // Not seen running on this read, so its settle time starts again.
         state.failedReads = 0;
         state.runningSince = null;
-        state.identity = null;
         pending.push({ id: service.id, observed: `not read: ${failure}` });
         continue;
       }
@@ -152,26 +173,43 @@ export async function waitForExtensionServicesHealthy(
         own.length === 0
           ? "absent"
           : own.map((entry) => `${entry.state}, ${entry.health}`).join("; ");
-      if (readiness === "ready" && !service.hasHealthcheck) {
+      if (own.length > 0 && own.every((entry) => entry.state === "running")) {
         const identity = startIdentity(own);
-        const restarted = state.identity !== null && state.identity !== identity;
-        if (restarted || state.runningSince === null) state.runningSince = time;
+        if (state.identity !== null && state.identity !== identity) {
+          state.restarts += 1;
+          state.runningSince = null;
+          if (!service.hasHealthcheck)
+            restarted.push({
+              id: service.id,
+              message: `Service ${service.id} restarted while starting (${observed})`,
+            });
+          else if (state.restarts >= HEALTHCHECKED_RESTARTS)
+            restarted.push({
+              id: service.id,
+              message: `Service ${service.id} restarted ${state.restarts} times while starting (${observed})`,
+            });
+        }
         state.identity = identity;
-        if (restarted) {
-          readiness = "failed";
-          observed = `${observed}, restarted since the last read`;
-        } else if (time - state.runningSince < stableRunningMs) {
+      }
+      if (readiness === "ready" && !service.hasHealthcheck) {
+        if (state.runningSince === null) state.runningSince = time;
+        if (time - state.runningSince < stableRunningMs) {
           readiness = "waiting";
           observed = `${observed}, running for less than ${Math.round(stableRunningMs / 1000)} s`;
         }
       } else {
         state.runningSince = null;
-        state.identity = null;
       }
       state.failedReads = readiness === "failed" ? state.failedReads + 1 : 0;
       if (readiness === "ready") continue;
       pending.push({ id: service.id, observed });
     }
+    if (restarted.length > 0)
+      // The agent reports no exit code; the service's logs name the cause.
+      throw new ExtensionServicesUnhealthyError(
+        restarted.map(({ message }) => message).join("; "),
+        restarted.map(({ id }) => id),
+      );
     if (pending.length === 0) return;
     const stopped = pending.filter(({ id }) => (tracked.get(id)?.failedReads ?? 0) >= FAILED_READS);
     if (stopped.length > 0)

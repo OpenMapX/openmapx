@@ -139,7 +139,7 @@ describe("waiting until an extension's services are healthy", () => {
       expect(STABLE_RUNNING_MS).toBe(30_000);
     });
 
-    it("never counts a crash loop that Docker restarts between reads as healthy", async () => {
+    it("fails at once when Docker restarted it between two reads", async () => {
       const clockAt = ticking(5_000);
       // Up on every read, but started again each time: Docker restarted it in between.
       const read = clockAt.read((time) => [run(new Date(time).toISOString(), time / 5_000)]);
@@ -149,30 +149,55 @@ describe("waiting until an extension's services are healthy", () => {
         now: clockAt.now,
       }).catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(ExtensionServicesUnhealthyError);
-      expect((error as Error).message).toBe(
-        "Service a stopped while starting (running, none, restarted since the last read)",
-      );
-      // The first read sees it up; each of the next three sees a new start.
-      expect(read).toHaveBeenCalledTimes(4);
+      expect((error as Error).message).toBe("Service a restarted while starting (running, none)");
+      expect((error as InstanceType<typeof ExtensionServicesUnhealthyError>).serviceIds).toEqual([
+        "a",
+      ]);
+      expect(read).toHaveBeenCalledTimes(2);
     });
 
-    it("starts its settle time again when the restart count changes or it is seen restarting", async () => {
+    it.each([
+      [2, 3],
+      [4, 5],
+    ])("fails a crash loop of %i-read runs at its first restart", async (runReads, failingRead) => {
+      const clockAt = ticking(5_000);
+      // Each run lasts `runReads` reads of 5 s, then Docker starts it again.
+      const read = clockAt.read((time) => {
+        const index = Math.floor(time / 5_000 / runReads);
+        return [run(new Date(index * runReads * 5_000).toISOString(), index)];
+      });
+      await expect(
+        waitForExtensionServicesHealthy(unchecked, { read, sleep: noSleep, now: clockAt.now }),
+      ).rejects.toThrow("Service a restarted while starting");
+      expect(read).toHaveBeenCalledTimes(failingRead);
+    });
+
+    it("fails when it comes back with a new start after it was seen restarting", async () => {
       const clockAt = ticking(1_000);
       const read = clockAt.read((time) =>
         time === 3_000
           ? [restarting("a")]
-          : [run("2026-11-30T08:00:00.000Z", time >= 6_000 ? 1 : 0)],
+          : [run("2026-11-30T08:00:00.000Z", time >= 4_000 ? 1 : 0)],
       );
       await expect(
-        waitForExtensionServicesHealthy(unchecked, {
-          read,
-          sleep: noSleep,
-          now: clockAt.now,
-          stableRunningMs: 4_000,
-        }),
+        waitForExtensionServicesHealthy(unchecked, { read, sleep: noSleep, now: clockAt.now }),
+      ).rejects.toThrow("Service a restarted while starting (running, none)");
+      expect(read).toHaveBeenCalledTimes(5);
+    });
+
+    it("passes a slow start that runs unchanged once it is up", async () => {
+      const clockAt = ticking(5_000);
+      // Created, not yet running, for a minute; then up for good.
+      const read = clockAt.read((time) =>
+        time < 60_000
+          ? [{ ...entry("a", "created", "unknown") }]
+          : [run("2026-11-30T08:01:00.000Z", 0)],
+      );
+      await expect(
+        waitForExtensionServicesHealthy(unchecked, { read, sleep: noSleep, now: clockAt.now }),
       ).resolves.toBeUndefined();
-      // Unchanged from 6 s on: ready at 10 s.
-      expect(read).toHaveBeenCalledTimes(11);
+      // Up from 60 s; ready once it has run for 30 s.
+      expect(read).toHaveBeenCalledTimes(19);
     });
 
     it("leaves a service with a health check as it was", async () => {
@@ -182,6 +207,63 @@ describe("waiting until an extension's services are healthy", () => {
           sleep: noSleep,
         }),
       ).resolves.toBeUndefined();
+    });
+  });
+
+  describe("a service with a health check", () => {
+    const checked = [{ id: "a", hasHealthcheck: true }];
+    let time = 0;
+    const now = () => time;
+    const observed = (
+      health: PsEntry["health"],
+      startedAt: string,
+      restartCount: number,
+    ): ServiceObservation => ({ ...entry("a", "running", health), startedAt, restartCount });
+    const reads = (observe: (time: number) => ServiceObservation[]) => {
+      time = -5_000;
+      return vi.fn(async () => {
+        time += 5_000;
+        return observe(time);
+      });
+    };
+
+    it("passes a slow start that stays starting for minutes and is never restarted", async () => {
+      const read = reads((at) => [
+        observed(at < 10 * 60_000 ? "starting" : "healthy", "2026-11-30T08:00:00.000Z", 0),
+      ]);
+      await expect(
+        waitForExtensionServicesHealthy(checked, { read, sleep: noSleep, now }),
+      ).resolves.toBeUndefined();
+      expect(read).toHaveBeenCalledTimes(121);
+    });
+
+    it("tolerates one restart while Docker's health check still governs", async () => {
+      const read = reads((at) =>
+        at < 10_000
+          ? [observed("starting", "2026-11-30T08:00:00.000Z", 0)]
+          : [observed(at < 30_000 ? "starting" : "healthy", "2026-11-30T08:00:09.000Z", 1)],
+      );
+      await expect(
+        waitForExtensionServicesHealthy(checked, { read, sleep: noSleep, now }),
+      ).resolves.toBeUndefined();
+    });
+
+    it("fails a crash loop at its third restart even while it reports starting", async () => {
+      // A run lasts two reads; the health check never gets to call it unhealthy.
+      const read = reads((at) => {
+        const run = Math.floor(at / 10_000);
+        return [observed("starting", new Date(run * 10_000).toISOString(), run)];
+      });
+      const error = await waitForExtensionServicesHealthy(checked, {
+        read,
+        sleep: noSleep,
+        now,
+      }).catch((caught: unknown) => caught);
+      expect((error as Error).message).toBe(
+        "Service a restarted 3 times while starting (running, starting)",
+      );
+      // New starts at 10 s, 20 s and 30 s.
+      expect(read).toHaveBeenCalledTimes(7);
     });
   });
 
