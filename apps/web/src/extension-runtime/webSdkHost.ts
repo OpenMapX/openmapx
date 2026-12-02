@@ -4,7 +4,6 @@ import {
   apiClient,
   bearingBetween,
   CALLER_SHOWS_ERRORS,
-  createOverlayStore,
   escapeHtml,
   formatArea,
   formatDuration,
@@ -97,6 +96,7 @@ import {
 } from "@/integration-api/runtime/useIntegrationStorage";
 import { useIntegrationTranslations } from "@/integration-api/runtime/useIntegrationTranslations";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
+import { createInstalledOverlayStore } from "./installedOverlayStores";
 import { usePanel } from "./integrationPanels";
 import { registerInstalledMapClickMode } from "./mapClickModeScope";
 import { PanelHeader } from "./PanelHeader";
@@ -197,7 +197,7 @@ export const webSdkHost = Object.freeze({
   escapeHtml,
   sanitizeUrl,
 
-  createOverlayStore,
+  createOverlayStore: createInstalledOverlayStore,
   useOverlayExclusion,
   useOverlayVisibilitySetter,
   setOverlayLayerVisible,

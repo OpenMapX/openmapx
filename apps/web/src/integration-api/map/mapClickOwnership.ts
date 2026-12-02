@@ -38,9 +38,10 @@ function reportModeFailure(id: string, error: unknown): void {
  * Lets an integration take the next map clicks while `isActive()` is true, for
  * example to pick a location. Register inside an effect and return the
  * remover, so an unmounted, crashed or disabled integration releases the map.
- * Modes are asked in the order their ids were first registered. Registering an
- * id again replaces its mode in place, so an effect that re-runs keeps its
- * priority, and the earlier remover then does nothing.
+ * Modes are asked by the rank `configureMapClickModeOrder` gives their ids,
+ * then in the order their ids were first registered. Registering an id again
+ * replaces its mode in place, so an effect that re-runs keeps its priority,
+ * and the earlier remover then does nothing.
  */
 export function registerMapClickMode(id: string, mode: MapClickMode): () => void {
   modes.set(id, mode);
@@ -50,8 +51,20 @@ export function registerMapClickMode(id: string, mode: MapClickMode): () => void
   };
 }
 
+let modeRank: (id: string) => number = () => 0;
+
+/**
+ * The extension runtime ranks installed integrations' modes by registry
+ * position, so which mode wins does not depend on which bundle loaded first.
+ */
+export function configureMapClickModeOrder(rank: (id: string) => number): void {
+  modeRank = rank;
+}
+
 function activeModeOwner(): MapClickOwner | null {
-  for (const [id, mode] of modes) {
+  // The sort is stable, so modes of equal rank keep their registration order.
+  const ordered = [...modes].sort(([a], [b]) => modeRank(a) - modeRank(b));
+  for (const [id, mode] of ordered) {
     try {
       if (mode.isActive()) return `${MODE_OWNER_PREFIX}${id}`;
     } catch (error) {

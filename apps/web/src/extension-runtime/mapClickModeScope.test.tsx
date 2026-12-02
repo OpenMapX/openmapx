@@ -165,12 +165,139 @@ describe("click modes of installed integrations", () => {
   });
 
   it("removes a mode through its own remover", () => {
+    const release = scope.holdIntegrationMapClickModes("acme");
     const remove = scope.registerInstalledMapClickMode("ext:acme:pick", {
       isActive: () => true,
       onPick: () => {},
     });
+    expect(owner()).toBe("mode:ext:acme:pick");
     remove();
     expect(owner()).toBeNull();
+    release();
+  });
+
+  it("refuses a mode while no slot of its integration is mounted", async () => {
+    const mode = { isActive: () => true, onPick: () => {} };
+    expect(() => scope.registerInstalledMapClickMode("ext:acme:pick", mode)).toThrow(
+      'click mode "ext:acme:pick" registered while no slot of acme is mounted',
+    );
+    importMock.mockResolvedValue({ default: { mapLayer: () => <span>mounted</span> } });
+    const view = render(slots(acme));
+    await screen.findByText("mounted");
+    view.unmount();
+    // A callback that settles after the slot went has no owner left to remove it.
+    expect(() => scope.registerInstalledMapClickMode("ext:acme:late", mode)).toThrow(
+      "no slot of acme is mounted",
+    );
+    expect(owner()).toBeNull();
+  });
+
+  it("refuses a mode under the prefix of another integration that has no mounted slot", async () => {
+    let caught: unknown;
+    importMock.mockResolvedValue({
+      default: {
+        mapLayer: () => {
+          useEffect(() => {
+            try {
+              scope.registerInstalledMapClickMode("ext:rival:pick", {
+                isActive: () => true,
+                onPick: () => {},
+              });
+            } catch (error) {
+              caught = error;
+            }
+          }, []);
+          return <span>borrower</span>;
+        },
+      },
+    });
+    render(slots(acme));
+    await screen.findByText("borrower");
+    expect(String(caught)).toContain("no slot of rival is mounted");
+    expect(owner()).toBeNull();
+  });
+
+  it("accepts a mode from a slot whose code was already loaded and mounts at once", async () => {
+    importMock.mockResolvedValue({ default: { mapLayer: forgetfulPicker("pick") } });
+    const first = render(slots(acme));
+    await screen.findByText("pick");
+    first.unmount();
+    expect(owner()).toBeNull();
+    // The module is cached now, so the component and its effect run in the
+    // same commit as the slot that holds the integration's modes.
+    render(slots(acme));
+    expect(screen.getByText("pick")).toBeInTheDocument();
+    expect(owner()).toBe("mode:ext:acme:pick");
+  });
+
+  describe("order between integrations", () => {
+    const beta: IntegrationMetadata = { ...acme, id: "beta", name: "Beta" };
+
+    function picker(id: string) {
+      return () => {
+        useEffect(
+          () =>
+            scope.registerInstalledMapClickMode(`ext:${id}:pick`, {
+              isActive: () => true,
+              onPick: () => {},
+            }),
+          [],
+        );
+        return <span>{`${id} ready`}</span>;
+      };
+    }
+
+    async function loadInOrder(registry: IntegrationMetadata[], loadOrder: string[]) {
+      const pending = new Map<string, (module: unknown) => void>();
+      importMock.mockImplementation(
+        (url: string) =>
+          new Promise((resolve) => {
+            const id = url.includes("/beta/") ? "beta" : "acme";
+            pending.set(id, resolve);
+          }),
+      );
+      render(
+        <IntegrationRegistryContext.Provider value={new IntegrationRegistry(registry)}>
+          {registry.map((integration) => (
+            <IntegrationSlot
+              key={integration.id}
+              integration={integration}
+              slot="mapLayer"
+              loadBuiltIn={() => new Promise(() => {})}
+            />
+          ))}
+        </IntegrationRegistryContext.Provider>,
+      );
+      await waitFor(() => expect(pending.size).toBe(2));
+      for (const id of loadOrder) {
+        act(() => pending.get(id)?.({ default: { mapLayer: picker(id) } }));
+        await screen.findByText(`${id} ready`);
+      }
+    }
+
+    it("follows the registry when the later integration's code loads first", async () => {
+      await loadInOrder([acme, beta], ["beta", "acme"]);
+      expect(owner()).toBe("mode:ext:acme:pick");
+    });
+
+    it("follows the registry when the earlier integration's code loads first", async () => {
+      await loadInOrder([beta, acme], ["acme", "beta"]);
+      expect(owner()).toBe("mode:ext:beta:pick");
+    });
+
+    it("asks one integration's modes in the order it registered them", () => {
+      const release = scope.holdIntegrationMapClickModes("acme");
+      scope.registerInstalledMapClickMode("ext:acme:second", {
+        isActive: () => true,
+        onPick: () => {},
+      });
+      scope.registerInstalledMapClickMode("ext:acme:first", {
+        isActive: () => true,
+        onPick: () => {},
+      });
+      expect(owner()).toBe("mode:ext:acme:second");
+      release();
+    });
   });
 
   it("refuses an id without the integration's map id prefix", () => {

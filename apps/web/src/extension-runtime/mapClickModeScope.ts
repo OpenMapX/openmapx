@@ -1,4 +1,7 @@
-import { registerMapClickMode } from "@/integration-api/map/mapClickOwnership";
+import {
+  configureMapClickModeOrder,
+  registerMapClickMode,
+} from "@/integration-api/map/mapClickOwnership";
 
 type MapClickMode = Parameters<typeof registerMapClickMode>[1];
 
@@ -9,17 +12,33 @@ const INSTALLED_MODE_ID = /^ext:([^:]+):./;
 const removersByIntegration = new Map<string, Set<() => void>>();
 /** Mounted slots per integration; the last one to go takes its modes along. */
 const mountedSlots = new Map<string, number>();
+/** Each integration's position in the registry, which orders its modes. */
+const registryPositions = new Map<string, number>();
+
+// Host modes come first, in the order they were registered; installed
+// integrations' modes follow in registry order, whichever bundle loaded first.
+configureMapClickModeOrder((id) => {
+  const integrationId = INSTALLED_MODE_ID.exec(id)?.[1];
+  if (!integrationId) return -1;
+  return registryPositions.get(integrationId) ?? Number.MAX_SAFE_INTEGER;
+});
 
 /**
  * The SDK's `registerMapClickMode`. The id carries the integration's map id
  * prefix, so the host can remove the integration's modes when its slots
  * unmount, crash, or its code is disabled or replaced, even when the author
- * never calls the remover.
+ * never calls the remover. A mode is accepted only while a slot of the named
+ * integration is mounted, so that removal always has a slot to follow: one
+ * registered at module scope, after the last slot went, or under the prefix
+ * of an integration with nothing mounted is refused.
  */
 export function registerInstalledMapClickMode(id: string, mode: MapClickMode): () => void {
   const integrationId = INSTALLED_MODE_ID.exec(id)?.[1];
   if (!integrationId) {
     throw new Error(`click mode "${id}" must start with "ext:<integration id>:"`);
+  }
+  if (!mountedSlots.has(integrationId)) {
+    throw new Error(`click mode "${id}" registered while no slot of ${integrationId} is mounted`);
   }
   const remove = registerMapClickMode(id, mode);
   let removers = removersByIntegration.get(integrationId);
@@ -42,6 +61,11 @@ export function removeIntegrationMapClickModes(integrationId: string): void {
   if (!removers) return;
   removersByIntegration.delete(integrationId);
   for (const release of removers) release();
+}
+
+/** Records the integration's position in the registry for the order of its modes. */
+export function rankIntegrationMapClickModes(integrationId: string, position: number): void {
+  registryPositions.set(integrationId, position);
 }
 
 /**

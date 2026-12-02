@@ -19,7 +19,7 @@ import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
 import { useIntegrationMessagesSettled } from "./IntegrationMessagesProvider";
 import { loadInstalledModule, slotComponent } from "./installedModules";
 import { integrationFilesBase } from "./integrationFiles";
-import { holdIntegrationMapClickModes } from "./mapClickModeScope";
+import { holdIntegrationMapClickModes, rankIntegrationMapClickModes } from "./mapClickModeScope";
 import { SlotErrorBoundary } from "./SlotErrorBoundary";
 import { IntegrationSlotContext, type SlotName } from "./slotContext";
 import { hasSlotFailed, slotKey } from "./slotFailures";
@@ -142,7 +142,12 @@ export function IntegrationSlot({
   const apiBase = useOptionalEnv()?.apiUrl ?? "";
   const filesBase = digest === undefined ? null : integrationFilesBase(apiBase, id, digest);
 
-  const registryDigest = useIntegrationRegistry().get(id)?.files?.digest;
+  const registry = useIntegrationRegistry();
+  const registryDigest = registry.get(id)?.files?.digest;
+  const registryPosition = registry.getAll().findIndex((known) => known.id === id);
+  useLayoutEffect(() => {
+    rankIntegrationMapClickModes(id, registryPosition);
+  }, [id, registryPosition]);
   const currentDigest = useRef(registryDigest);
   useLayoutEffect(() => {
     currentDigest.current = registryDigest;
@@ -174,7 +179,9 @@ export function IntegrationSlot({
 
   // Click modes the code registered go with its last mounted slot, also when
   // a new digest replaces it: this releases before the new code's effects run.
-  useEffect(() => {
+  // A layout effect, so the hold is in place before the effects of a component
+  // whose code was already loaded and renders in this same commit.
+  useLayoutEffect(() => {
     void key;
     return canMount ? holdIntegrationMapClickModes(id) : undefined;
   }, [canMount, id, key]);

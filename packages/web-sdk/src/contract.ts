@@ -827,6 +827,8 @@ export interface WebSdk {
    * Draws the group and redraws it after every style change; `null` draws
    * nothing. Every source key, layer id and image key must start with
    * `useMapIds().prefix`; a group that breaks this draws nothing and is reported.
+   * When the component unmounts, the group's layers, sources and images go
+   * with it, so an updated bundle's image loaders run again for the same ids.
    */
   useMapLayerGroup: (group: MapLayerGroup | null) => void;
   /** The empty GeoJSON payload, with one identity. Never mutate it. */
@@ -893,12 +895,16 @@ export interface WebSdk {
    * Takes the map's clicks while `isActive()` is true and hands each point to
    * `onPick`; the click's owner is `mode:<id>`. The id must start with
    * `ext:<integration id>:`, which is `useMapIds().prefix`. Register inside an
-   * effect and return the result, which removes the mode. Registering an id
-   * again replaces its mode and keeps its place in the order. When any slot of
-   * the integration crashes, or its last slot unmounts, the host removes all
-   * of the integration's modes; a slot that stays mounted does not get its
-   * mode back until it registers again. A parking spot being picked and the
-   * host's own tools still take the click first.
+   * effect of a slot component and return the result, which removes the mode.
+   * It throws while no slot of the integration the id names is mounted (at
+   * module scope, or from a callback that settles after the last slot went).
+   * Registering an id again replaces its mode and keeps its place in the
+   * order. When any slot of the integration crashes, or its last slot
+   * unmounts, the host removes all of the integration's modes; a slot that
+   * stays mounted does not get its mode back until it registers again. A
+   * parking spot being picked and the host's own tools still take the click
+   * first. Among active modes, those of integrations listed earlier in the
+   * instance's registry win, then those registered earlier.
    */
   registerMapClickMode: (
     id: string,
@@ -926,6 +932,12 @@ export interface WebSdk {
   escapeHtml: (str: string) => string;
   sanitizeUrl: (url: string) => string;
 
+  /**
+   * Creates the overlay's store, usually at module scope. When an update
+   * loads the new code and it creates the store again under the same
+   * `overlayId`, the new store keeps whether the overlay was open and its
+   * layer visible; its other state starts from the new code's values.
+   */
   createOverlayStore: <
     TExtra extends Record<string, unknown>,
     TActions extends Record<string, (...args: never[]) => void> = Record<never, never>,

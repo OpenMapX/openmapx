@@ -14,9 +14,10 @@ import type {
   VoiceInput,
   WebIntegrationModule,
 } from "@openmapx/web-sdk";
-import { useCallback, useContext, useMemo } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
+import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup as useHostMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
@@ -45,14 +46,38 @@ export function useMapIds(): MapIds {
  * The host's layer-group hook with the integration's id prefix enforced: a
  * group with an unprefixed source, layer or image id draws nothing and is
  * reported, and every other layer keeps drawing.
+ *
+ * The host hook leaves images on the map when a group goes, because built-in
+ * groups share image ids. An installed integration's images carry its own
+ * prefix, so they are removed with the group: otherwise an updated bundle,
+ * finding the id taken, would never run its own loader.
  */
 export function useMapLayerGroup(group: MapLayerGroup | null): void {
   const { prefix } = useMapIds();
+  const { mapRef } = useMap();
   const validate = useCallback(
     (desired: MapLayerGroup) => assertGroupUsesPrefix(desired, prefix),
     [prefix],
   );
   useHostMapLayerGroup(group, validate);
+
+  const imageIds = useRef(new Set<string>());
+  useEffect(() => {
+    for (const id of Object.keys(group?.images ?? {})) {
+      if (id.startsWith(prefix)) imageIds.current.add(id);
+    }
+  });
+  // Declared after the host hook, so its layers are gone before their images.
+  useEffect(() => {
+    const ids = imageIds.current;
+    return () => {
+      const map = mapRef.current;
+      if (map) {
+        for (const id of ids) if (map.hasImage(id)) map.removeImage(id);
+      }
+      ids.clear();
+    };
+  }, [mapRef]);
 }
 
 export function useApiBase(): string {

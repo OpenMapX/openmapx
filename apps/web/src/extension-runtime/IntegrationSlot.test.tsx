@@ -2,7 +2,9 @@ import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import { render, screen, waitFor } from "@testing-library/react";
 import { type ComponentType, forwardRef, lazy, memo, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { CHANNEL_GLOBAL } from "@/lib/mobile/mobileShellEnvironment";
+import { createFakeMap } from "@/test/fakeMap";
 import type * as SlotModule from "./IntegrationSlot";
 import type { SlotName } from "./slotContext";
 
@@ -10,6 +12,13 @@ vi.mock("./importInstalledModule");
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useOptionalEnv: () => ({ apiUrl: "https://api.example.test" }),
   useEnv: () => ({ apiUrl: "https://api.example.test" }),
+}));
+
+const fake = createFakeMap({ styleLoaded: true });
+const mapRef = { current: fake.map };
+vi.mock("@/integration-api/map/MapContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/integration-api/map/MapContext")>()),
+  useMap: () => ({ mapRef, mapReady: true, styleVersion: 0 }),
 }));
 
 const D1 = "1".repeat(64);
@@ -295,5 +304,60 @@ describe("IntegrationSlot", () => {
     await waitFor(() => expect(onFailed).toHaveBeenCalledTimes(1));
     await settle();
     expect(onFailed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("map layer groups of installed slots", () => {
+  const ICON = "ext:acme:icon";
+
+  afterEach(() => {
+    fake.state.images.clear();
+  });
+
+  /** A bundle's map layer that draws one icon through the SDK's layer group. */
+  async function iconLayer(load: (map: { addImage(id: string, image: unknown): void }) => void) {
+    const { useMapLayerGroup } = await import("./webSdkHooks");
+    return () => {
+      const group: MapLayerGroup = {
+        sources: {},
+        layers: [],
+        images: { [ICON]: load as NonNullable<MapLayerGroup["images"]>[string] },
+      };
+      useMapLayerGroup(group);
+      return <span>icon layer</span>;
+    };
+  }
+
+  it("removes the group's images when the slot unmounts", async () => {
+    const load = vi.fn((map: { addImage(id: string, image: unknown): void }) =>
+      map.addImage(ICON, {}),
+    );
+    importMock.mockResolvedValue({ default: { mapLayer: await iconLayer(load) } });
+    const view = renderSlot(installed, "mapLayer");
+    await screen.findByText("icon layer");
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(fake.state.images.has(ICON)).toBe(true);
+    view.unmount();
+    expect(fake.state.images.has(ICON)).toBe(false);
+  });
+
+  it("runs the updated bundle's loader for the same image id", async () => {
+    const loadV1 = vi.fn((map: { addImage(id: string, image: unknown): void }) =>
+      map.addImage(ICON, {}),
+    );
+    const loadV2 = vi.fn((map: { addImage(id: string, image: unknown): void }) =>
+      map.addImage(ICON, {}),
+    );
+    const v1 = await iconLayer(loadV1);
+    const v2 = await iconLayer(loadV2);
+    importMock.mockImplementation(async (url: string) => ({
+      default: { mapLayer: url.includes(D2) ? v2 : v1 },
+    }));
+    const { rerender } = renderSlot(installed, "mapLayer");
+    await screen.findByText("icon layer");
+    expect(loadV1).toHaveBeenCalledTimes(1);
+    rerender(slot({ ...installed, files: { ...installed.files, digest: D2, messageLocales: [] } }));
+    await waitFor(() => expect(loadV2).toHaveBeenCalledTimes(1));
+    expect(fake.state.images.has(ICON)).toBe(true);
   });
 });

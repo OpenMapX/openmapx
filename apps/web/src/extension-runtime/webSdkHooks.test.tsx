@@ -20,6 +20,9 @@ const hostMapLayerGroup = vi.hoisted(() =>
   vi.fn((_group: unknown, _validate?: (group: never) => void) => {}),
 );
 vi.mock("@/integration-api/map/useMapLayerGroup", () => ({ useMapLayerGroup: hostMapLayerGroup }));
+vi.mock("@/integration-api/map/MapContext", () => ({
+  useMap: () => ({ mapRef: { current: null }, mapReady: false, styleVersion: 0 }),
+}));
 
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: "https://api.example/" }),
