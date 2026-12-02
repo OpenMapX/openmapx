@@ -84107,6 +84107,12 @@
                         "community"
                       ]
                     },
+                    "sourceUrl": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "changelog": {
                       "type": [
                         "string",
@@ -84308,6 +84314,48 @@
                         "additionalProperties": false
                       }
                     },
+                    "databaseRoles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "serviceIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "createSchemas": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "searchPath": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "serviceIds",
+                          "createSchemas",
+                          "searchPath"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "missingHostPaths": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "settings": {
                       "type": "array",
                       "items": {
@@ -84421,6 +84469,61 @@
                                 "type": "string"
                               }
                             },
+                            "addedIntegrations": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "addedCode": {
+                              "type": "object",
+                              "properties": {
+                                "backend": {
+                                  "type": "boolean"
+                                },
+                                "web": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "backend",
+                                "web"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "trustChange": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "from": {
+                                      "type": "string",
+                                      "enum": [
+                                        "built-in",
+                                        "verified",
+                                        "community"
+                                      ]
+                                    },
+                                    "to": {
+                                      "type": "string",
+                                      "enum": [
+                                        "built-in",
+                                        "verified",
+                                        "community"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "from",
+                                    "to"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "reviewRequired": {
                               "type": "boolean"
                             }
@@ -84429,6 +84532,9 @@
                             "grants",
                             "addedHostPorts",
                             "addedRequiredSettings",
+                            "addedIntegrations",
+                            "addedCode",
+                            "trustChange",
                             "reviewRequired"
                           ],
                           "additionalProperties": false
@@ -84465,10 +84571,13 @@
                   "required": [
                     "extension",
                     "sourceTrust",
+                    "sourceUrl",
                     "changelog",
                     "code",
                     "integrations",
                     "services",
+                    "databaseRoles",
+                    "missingHostPaths",
                     "settings",
                     "changes",
                     "warnings",
@@ -91965,6 +92074,113 @@
             }
           },
           "403": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "jobId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REQUIRED_SETTINGS_MISSING"
+                          ]
+                        },
+                        "missingSettings": {
+                          "minItems": 1,
+                          "maxItems": 256,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "serviceId": {
+                                "type": "string",
+                                "pattern": "^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$"
+                              },
+                              "keys": {
+                                "minItems": 1,
+                                "maxItems": 512,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                }
+                              }
+                            },
+                            "required": [
+                              "serviceId",
+                              "keys"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "code",
+                        "missingSettings"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "statusCode": {
+                          "type": "integer",
+                          "minimum": 400,
+                          "maximum": 599
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "statusCode",
+                        "error",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
             "description": "Response",
             "content": {
               "application/json": {

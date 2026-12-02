@@ -136,6 +136,14 @@ export function printExtensionPreview(preview: AdminExtensionInstallPreview): vo
           ...(preview.changes.addedRequiredSettings.length > 0
             ? [`required settings: ${preview.changes.addedRequiredSettings.join(", ")}`]
             : []),
+          ...(preview.changes.addedIntegrations.length > 0
+            ? [`integrations: ${preview.changes.addedIntegrations.join(", ")}`]
+            : []),
+          ...(preview.changes.addedCode.backend ? ["code that runs in the API"] : []),
+          ...(preview.changes.addedCode.web ? ["code that runs in the browser"] : []),
+          ...(preview.changes.trustChange
+            ? [`trust: ${preview.changes.trustChange.from} to ${preview.changes.trustChange.to}`]
+            : []),
         ].join("; ") || "nothing new to approve"
       }`,
     );

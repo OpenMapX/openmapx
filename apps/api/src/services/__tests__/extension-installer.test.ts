@@ -41,6 +41,11 @@ vi.mock("../extension-store", () => ({
 }));
 
 vi.mock("../../integration-host", () => ({
+  // What the installed integrations run, as the archives the inspection mock reports.
+  getIntegration: vi.fn((id: string) => ({
+    id,
+    manifest: { id, backend: { entry: "dist/index.js" } },
+  })),
   reloadIntegrations: vi.fn().mockResolvedValue({ message: "ok", reloaded: 1, enabled: 1 }),
   failedIntegrationLoads: vi.fn().mockReturnValue([]),
   heldBackIntegrationLoads: vi.fn().mockReturnValue([]),
@@ -86,6 +91,7 @@ const installedState = vi.hoisted(() => ({
 vi.mock("../extension-settings", async (actual) => ({
   ...(await actual<typeof import("../extension-settings")>()),
   installedExtensionManifest: vi.fn(async () => installedState.manifest),
+  installedExtensionTrust: vi.fn(async () => null),
   readExtensionSettingRows: vi.fn(async () => installedState.storedKeys.map((key) => ({ key }))),
   stageExtensionSettings: vi.fn(async () => []),
   deleteExtensionSettings: vi.fn(async () => undefined),
@@ -185,7 +191,11 @@ import { ExtensionPreflightError } from "../extension-errors";
 import { waitForExtensionServicesHealthy } from "../extension-health-wait";
 import { claimNames, releaseNameClaims, tagOwnedConfigurationRows } from "../extension-name-claims";
 import { recoverInterruptedExtensionChanges, withExtensionChangeLock } from "../extension-recovery";
-import { deleteExtensionSettings, stageExtensionSettings } from "../extension-settings";
+import {
+  deleteExtensionSettings,
+  installedExtensionTrust,
+  stageExtensionSettings,
+} from "../extension-settings";
 import type { JobContext } from "../job-runner.js";
 import {
   communityServiceRepository,
@@ -715,6 +725,105 @@ describe("installExtension", () => {
     expect(publishMock).not.toHaveBeenCalled();
     expect(stageExtensionSettings).not.toHaveBeenCalled();
     expect(executeAdminJobOperation).not.toHaveBeenCalled();
+  });
+
+  it("stops an update that adds an integration with backend code without a review, before any mutation", async () => {
+    installedState.manifest = { ...MANIFEST, integrations: [] };
+    const error = await installExtension(makeCtx(), {
+      manifest: MANIFEST,
+      sourceTrust: "community",
+      confirmation: undefined,
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ExtensionReviewRequiredError);
+    expect((error as InstanceType<typeof ExtensionReviewRequiredError>).changes).toMatchObject({
+      addedIntegrations: ["intg-one"],
+      addedCode: { backend: true, web: false },
+      reviewRequired: true,
+    });
+    expect((error as Error).message).toContain("integrations: intg-one");
+    expect((error as Error).message).toContain("code that runs in the API");
+    expect(publishMock).not.toHaveBeenCalled();
+    expect(publishIntegrationMock).not.toHaveBeenCalled();
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
+    expect(executeAdminJobOperation).not.toHaveBeenCalled();
+  });
+
+  it("stops an update whose source's trust changed without a review, before any mutation", async () => {
+    installedState.manifest = MANIFEST;
+    vi.mocked(installedExtensionTrust)
+      .mockResolvedValueOnce("verified")
+      .mockResolvedValueOnce("verified");
+    const error = await installExtension(makeCtx(), {
+      manifest: MANIFEST,
+      sourceTrust: "community",
+      confirmation: undefined,
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ExtensionReviewRequiredError);
+    expect((error as Error).message).toContain("trust: verified to community");
+    expect(publishMock).not.toHaveBeenCalled();
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["commit", { commit: "e".repeat(40) }],
+    ["image digest", { digest: `sha256:${"9".repeat(64)}` }],
+  ])(
+    "refuses the confirmation of a repository whose %s moved after the review, before any mutation",
+    async (_what, moved) => {
+      const opts = { manifest: MANIFEST, sourceTrust: "community" as const };
+      const reviewed = await confirmationFor(opts);
+      inspectMock.mockImplementation(
+        async ({ url }) =>
+          inspection(url, {
+            ...("commit" in moved ? { commit: moved.commit } : {}),
+            services: [
+              {
+                manifest: communityManifest("svc-one", {
+                  container: {
+                    image: "registry.example.test/svc-one",
+                    tag: "1.0.0",
+                    digest: "digest" in moved ? moved.digest : `sha256:${"b".repeat(64)}`,
+                  },
+                }),
+                path: "svc-one",
+              },
+            ],
+          }) as never,
+      );
+      await expect(
+        installExtension(makeCtx(), { ...opts, confirmation: reviewed }),
+      ).rejects.toThrow("This extension needs a fresh review and explicit confirmation");
+      expect(publishMock).not.toHaveBeenCalled();
+      expect(stageExtensionSettings).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses an empty value supplied for a setting, before any mutation", async () => {
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                configSchema: { properties: { SVC_REGION: { type: "string" } } },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    const manifest = {
+      ...MANIFEST,
+      config: [{ key: "region", targets: [{ component: "service:svc-one", key: "SVC_REGION" }] }],
+    } as ExtensionManifest;
+    await expect(
+      installExtension(makeCtx(), {
+        manifest,
+        sourceTrust: "community",
+        settings: [{ key: "region", value: "" }],
+      }),
+    ).rejects.toThrow('Setting "region" has no value');
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
   });
 
   it("stops an update that adds a host port or a required setting without a review", async () => {

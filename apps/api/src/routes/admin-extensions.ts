@@ -145,6 +145,40 @@ function settingsInputProblem(
   return null;
 }
 
+/** The values entered, without empty ones: an empty value means "not set", as in the settings route. */
+function enteredSettings(values: Record<string, string> | undefined): Record<string, string> {
+  return Object.fromEntries(Object.entries(values ?? {}).filter(([, value]) => value !== ""));
+}
+
+/**
+ * Why a reviewed install or update cannot be queued: problems of the review,
+ * a confirmation of another snapshot, a value that cannot be accepted, or a
+ * required value that is missing.
+ */
+function reviewRefusal(
+  preview: Awaited<ReturnType<typeof previewExtensionInstall>>,
+  confirmation: string,
+  manifest: coreServices.ExtensionManifest,
+  values: Record<string, string>,
+): string | null {
+  if (preview.problems.length > 0) return preview.problems.join("; ");
+  if (confirmation !== preview.confirmation)
+    return "This extension needs a fresh review and explicit confirmation";
+  const inputProblem = settingsInputProblem(manifest, values);
+  if (inputProblem) return inputProblem;
+  const missing = preview.settings
+    .filter((setting) => setting.required && !setting.hasValue && !values[setting.key])
+    .map((setting) => setting.key);
+  return missing.length > 0 ? `Required settings are missing: ${missing.join(", ")}` : null;
+}
+
+/** The grants a review approves, per service, for the audit row. */
+function approvedGrantIds(preview: Awaited<ReturnType<typeof previewExtensionInstall>>) {
+  return Object.fromEntries(
+    preview.services.map((service) => [service.id, service.grants.map((grant) => grant.id)]),
+  );
+}
+
 async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promise<{
   manifest: coreServices.ExtensionManifest;
   sourceUrl?: string;
@@ -403,22 +437,9 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       }
 
       const { manifest, sourceUrl, sourceTrust } = resolved;
-      if (preview.problems.length > 0)
-        return reply.status(400).send({ error: preview.problems.join("; ") });
-      if (body.confirmation !== preview.confirmation)
-        return reply
-          .status(400)
-          .send({ error: "This extension needs a fresh review and explicit confirmation" });
-      const values = body.settings ?? {};
-      const inputProblem = settingsInputProblem(manifest, values);
-      if (inputProblem) return reply.status(400).send({ error: inputProblem });
-      const missing = preview.settings
-        .filter((setting) => setting.required && !setting.hasValue && !values[setting.key])
-        .map((setting) => setting.key);
-      if (missing.length > 0)
-        return reply
-          .status(400)
-          .send({ error: `Required settings are missing: ${missing.join(", ")}` });
+      const values = enteredSettings(body.settings);
+      const refusal = reviewRefusal(preview, body.confirmation, manifest, values);
+      if (refusal) return reply.status(400).send({ error: refusal });
 
       const jobId = await jobRunner.enqueue(
         "extension.install",
@@ -443,12 +464,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           sourceTrust,
           sourceUrl: sourceUrl ? summarizeExternalUrl(sourceUrl) : undefined,
           jobId,
-          grants: Object.fromEntries(
-            preview.services.map((service) => [
-              service.id,
-              service.grants.map((grant) => grant.id),
-            ]),
-          ),
+          grants: approvedGrantIds(preview),
           settingKeys: Object.keys(values).sort(),
         },
         request,
@@ -461,14 +477,18 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
   );
 
   // POST /admin/extensions/:id/update — re-pin to the catalog's current version.
-  // No review here: the job inspects the repositories anyway, and refuses an
-  // update that asks for anything new without the confirmation of a review.
+  // Without a confirmation there is no review here: the job inspects the
+  // repositories anyway, and refuses an update that asks for anything new.
+  // With one, the update is checked against the review it confirms, as an
+  // install is, and the audit row names the grants it approves.
   registerExtensionAdminRoute(
     app,
     "updateAdminExtension",
     async (request, reply) => {
       const { id } = request.params;
       const adminSession = getAdminSession(request);
+      if (!(await installedExtensionManifest(id)))
+        return reply.status(404).send({ error: "Extension is not installed" });
       let resolved: Awaited<ReturnType<typeof resolveInstallRequest>>;
       try {
         const entry = await getExtensionCatalogEntry(id);
@@ -487,9 +507,23 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       }
       const { manifest, sourceUrl, sourceTrust } = resolved;
       const body = request.body ?? {};
-      const values = body.settings ?? {};
-      const inputProblem = settingsInputProblem(manifest, values);
-      if (inputProblem) return reply.status(400).send({ error: inputProblem });
+      const values = enteredSettings(body.settings);
+      let grants: Record<string, string[]> | undefined;
+      if (body.confirmation === undefined) {
+        const inputProblem = settingsInputProblem(manifest, values);
+        if (inputProblem) return reply.status(400).send({ error: inputProblem });
+      } else {
+        let preview: Awaited<ReturnType<typeof previewExtensionInstall>>;
+        try {
+          preview = await previewExtensionInstall(resolved);
+        } catch (error) {
+          const failure = installFailure(request, error, "Unable to review extension update");
+          return reply.status(failure.statusCode).send(failure.body);
+        }
+        const refusal = reviewRefusal(preview, body.confirmation, manifest, values);
+        if (refusal) return reply.status(400).send({ error: refusal });
+        grants = approvedGrantIds(preview);
+      }
 
       const jobId = await jobRunner.enqueue(
         "extension.install",
@@ -512,6 +546,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         details: {
           version: manifest.version,
           jobId,
+          ...(grants ? { grants } : {}),
           settingKeys: Object.keys(values).sort(),
           ...(body.backup === undefined ? {} : { backup: body.backup }),
         },

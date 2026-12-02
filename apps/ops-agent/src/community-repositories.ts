@@ -55,7 +55,6 @@ const MAX_PROBLEM_LENGTH = 1_024;
 const MAX_LISTED_MANIFEST_BYTES = 768 * 1024;
 // Bounds of the inspect and installed-services results.
 const MAX_REPOSITORY_SERVICES = 64;
-const MAX_COMMUNITY_SERVICES = 256;
 
 const OWNERSHIP_REJECTED = "The repository belongs to another extension";
 const PUBLISH_REJECTED = "The repository could not be installed";
@@ -64,6 +63,7 @@ const {
   communityRecordFileName,
   communityRecordRepository,
   COMMUNITY_RECORD_VERSION,
+  MAX_COMMUNITY_SERVICES,
   manifestSha256,
   readCommunityRepositoryRecord,
   TrustedAuthorityFilesystem,

@@ -528,6 +528,19 @@ export async function installedExtensionManifest(
   return parsed.success && parsed.data.id === extensionId ? parsed.data : null;
 }
 
+/** The trust of the source an installed extension came from, or null when it is not installed. */
+export async function installedExtensionTrust(
+  extensionId: string,
+): Promise<"built-in" | "verified" | "community" | null> {
+  const [row] = await db
+    .select({ sourceTrust: installedExtension.sourceTrust })
+    .from(installedExtension)
+    .where(eq(installedExtension.id, extensionId))
+    .limit(1);
+  const trust = row?.sourceTrust;
+  return trust === "built-in" || trust === "verified" || trust === "community" ? trust : null;
+}
+
 /** "service:<id>:<key>" or "integration:<id>:<key>" to the extension setting that manages it. */
 export function managedSettingTargets(
   rows: readonly ExtensionSettingRow[],

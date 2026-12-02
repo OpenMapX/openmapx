@@ -48,6 +48,11 @@ vi.mock("../../services/job-runner", () => ({
 }));
 vi.mock("../../utils/audit-log", () => ({ writeAuditLog: (...a: unknown[]) => ports.audit(...a) }));
 vi.mock("../../services/service-registry", () => ({ getServiceRegistry: () => null }));
+// Updates are admitted for an installed extension only; every one here is installed.
+vi.mock("../../services/extension-settings", async (original) => ({
+  ...(await original<typeof import("../../services/extension-settings")>()),
+  installedExtensionManifest: async (id: string) => ({ id }),
+}));
 
 const manifest = {
   id: "safe-extension",

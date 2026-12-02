@@ -104,6 +104,7 @@ import type {
   UpdateAdminExtension400,
   UpdateAdminExtension401,
   UpdateAdminExtension403,
+  UpdateAdminExtension404,
   UpdateAdminExtension413,
   UpdateAdminExtension415,
   UpdateAdminExtension429,
@@ -1267,6 +1268,11 @@ export type updateAdminExtensionResponse403 = {
   status: 403;
 };
 
+export type updateAdminExtensionResponse404 = {
+  data: UpdateAdminExtension404;
+  status: 404;
+};
+
 export type updateAdminExtensionResponse413 = {
   data: UpdateAdminExtension413;
   status: 413;
@@ -1294,6 +1300,7 @@ export type updateAdminExtensionResponseError = (
   | updateAdminExtensionResponse400
   | updateAdminExtensionResponse401
   | updateAdminExtensionResponse403
+  | updateAdminExtensionResponse404
   | updateAdminExtensionResponse413
   | updateAdminExtensionResponse415
   | updateAdminExtensionResponse429

@@ -10,7 +10,7 @@ const inventory = [
   ["listAdminInstalledExtensions", "GET", "/installed", 200, false],
   ["previewAdminExtensionInstall", "POST", "/install-preview", 200, true],
   ["installAdminExtension", "POST", "/install", 202, true],
-  ["updateAdminExtension", "POST", "/:id/update", 202, false],
+  ["updateAdminExtension", "POST", "/:id/update", 202, true],
   ["removeAdminExtension", "DELETE", "/:id", 202, false],
   ["listAdminExtensionSources", "GET", "/sources", 200, false],
   ["addAdminExtensionSource", "POST", "/sources", 200, false],
@@ -96,10 +96,20 @@ const previewService = {
 const preview = {
   extension: { id: "example", name: "Synthetic", version: "opaque version" },
   sourceTrust: "community",
+  sourceUrl: "https://example.test/extension.json",
   changelog: null,
   code: { backend: true, web: false },
   integrations: [{ id: "example-ui", sha256: "b".repeat(64), backend: true, web: false }],
   services: [previewService],
+  databaseRoles: [
+    {
+      name: "example_writer",
+      serviceIds: ["example"],
+      createSchemas: ["example"],
+      searchPath: ["example", "extensions"],
+    },
+  ],
+  missingHostPaths: [],
   settings: [
     {
       key: "instanceId",
@@ -122,6 +132,9 @@ const preview = {
     grants: [{ serviceId: "example", added: ["privileged"], removed: [] }],
     addedHostPorts: ["8080/tcp/127.0.0.1"],
     addedRequiredSettings: ["instanceId"],
+    addedIntegrations: ["example-ui"],
+    addedCode: { backend: true, web: false },
+    trustChange: { from: "verified", to: "community" },
     reviewRequired: true,
   },
   warnings: ['Service "example" asks to reach "overpass", which is not enabled on this instance'],

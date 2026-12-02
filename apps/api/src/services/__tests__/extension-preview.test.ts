@@ -10,6 +10,9 @@ const state = vi.hoisted(() => ({
     extension?: { id: string; approvedGrants: string[] };
   }>,
   installed: null as Record<string, unknown> | null,
+  installedTrust: null as "verified" | "community" | null,
+  installedIntegrations: new Map<string, Record<string, unknown>>(),
+  archives: new Map<string, Record<string, unknown>>(),
   storedKeys: [] as string[],
   sealedKeys: [] as string[],
   claimRefusal: null as string | null,
@@ -43,7 +46,18 @@ vi.mock("../community-repositories", () => ({
     },
   ),
 }));
-vi.mock("../agent-integrations", () => ({ inspectIntegration: vi.fn() }));
+vi.mock("../agent-integrations", () => ({
+  inspectIntegration: vi.fn(async (source: { url: string }) => {
+    const id = /([a-z0-9-]+)\.tar\.gz$/.exec(source.url)?.[1] ?? "unknown";
+    return { integrationId: id, valid: true, problems: [], manifest: state.archives.get(id) };
+  }),
+}));
+vi.mock("../../integration-host", () => ({
+  getIntegration: (id: string) => {
+    const manifest = state.installedIntegrations.get(id);
+    return manifest ? { id, manifest } : undefined;
+  },
+}));
 vi.mock("../service-registry", () => ({
   getServiceRegistry: () => ({
     list: () => state.registered,
@@ -53,6 +67,7 @@ vi.mock("../service-registry", () => ({
 vi.mock("../extension-settings", async (actual) => ({
   ...(await actual<typeof import("../extension-settings")>()),
   installedExtensionManifest: async () => state.installed,
+  installedExtensionTrust: async () => state.installedTrust,
   readExtensionSettingRows: async () =>
     state.storedKeys.map((key) => ({
       key,
@@ -139,6 +154,9 @@ afterEach(() => {
   state.services = new Map([["demo", demoService()]]);
   state.registered = [];
   state.installed = null;
+  state.installedTrust = null;
+  state.installedIntegrations = new Map();
+  state.archives = new Map();
   state.storedKeys = [];
   state.sealedKeys = [];
   state.claimRefusal = null;
@@ -213,7 +231,144 @@ describe("previewExtensionInstall", () => {
       grants: [{ serviceId: "demo", added: ["database-role:demo_writer"], removed: [] }],
       addedHostPorts: [],
       addedRequiredSettings: [],
+      addedIntegrations: [],
+      addedCode: { backend: false, web: false },
+      trustChange: null,
       reviewRequired: true,
+    });
+  });
+
+  describe("an update that adds code or changes trust", () => {
+    const allGrants = {
+      approvedGrants: [
+        "database-role:demo_writer",
+        "platform-service:postgis",
+        "reachable-by-platform",
+      ],
+    };
+    const integration = {
+      artifact: "https://example.test/demo-int.tar.gz",
+      id: "demo-int",
+      sha256: "a".repeat(64),
+    };
+
+    it("needs a review when it adds an integration with code", async () => {
+      registered("demo", allGrants);
+      state.archives.set("demo-int", { id: "demo-int", backend: { entry: "dist/index.js" } });
+      const changes = (
+        await previewExtensionInstall({
+          manifest: manifest({ integrations: [integration] }),
+          sourceTrust: "community",
+        })
+      ).changes;
+      expect(changes).toMatchObject({
+        addedIntegrations: ["demo-int"],
+        addedCode: { backend: true, web: false },
+        reviewRequired: true,
+      });
+    });
+
+    it("needs a review when an integration that had no browser code gets some", async () => {
+      registered("demo", allGrants);
+      state.installed = manifest({ integrations: [integration] });
+      state.installedIntegrations.set("demo-int", { id: "demo-int" });
+      state.archives.set("demo-int", { id: "demo-int", frontend: { entry: "dist/web.js" } });
+      const changes = (
+        await previewExtensionInstall({
+          manifest: manifest({ integrations: [integration] }),
+          sourceTrust: "community",
+        })
+      ).changes;
+      expect(changes).toMatchObject({
+        addedIntegrations: [],
+        addedCode: { backend: false, web: true },
+        reviewRequired: true,
+      });
+      state.installedIntegrations.set("demo-int", {
+        id: "demo-int",
+        frontend: { entry: "dist/web.js" },
+      });
+      expect(
+        (
+          await previewExtensionInstall({
+            manifest: manifest({ integrations: [integration] }),
+            sourceTrust: "community",
+          })
+        ).changes?.reviewRequired,
+      ).toBe(false);
+    });
+
+    it("needs a review when the source's trust changes", async () => {
+      registered("demo", allGrants);
+      state.installedTrust = "verified";
+      expect((await previewExtensionInstall(options())).changes).toMatchObject({
+        trustChange: { from: "verified", to: "community" },
+        reviewRequired: true,
+      });
+    });
+  });
+
+  describe("the confirmation", () => {
+    it("covers the database roles, the source and the missing host directories", async () => {
+      const preview = await previewExtensionInstall(options());
+      expect(preview.databaseRoles).toEqual([
+        {
+          name: "demo_writer",
+          serviceIds: ["demo"],
+          createSchemas: ["demo"],
+          searchPath: ["demo", "extensions"],
+        },
+      ]);
+      expect(preview.missingHostPaths).toEqual([]);
+      expect(preview.sourceUrl).toBeNull();
+      const withSource = await previewExtensionInstall({
+        ...options(),
+        sourceUrl: "https://example.test/demo/extension.json",
+      });
+      expect(withSource.sourceUrl).toBe("https://example.test/demo/extension.json");
+      expect(withSource.confirmation).not.toBe(preview.confirmation);
+      state.services.set(
+        "demo",
+        demoService({
+          requests: {
+            platformServices: ["postgis"],
+            reachableByPlatform: true,
+            database: {
+              roles: [
+                {
+                  name: "demo_writer",
+                  privileges: ["create-schema:demo", "create-schema:demo_two"],
+                },
+              ],
+            },
+          },
+        }),
+      );
+      const moreSchemas = await previewExtensionInstall(options());
+      expect(moreSchemas.databaseRoles[0]?.createSchemas).toEqual(["demo", "demo_two"]);
+      expect(moreSchemas.confirmation).not.toBe(preview.confirmation);
+    });
+
+    it("names each missing host directory in its own field", async () => {
+      state.missingHostPaths = ["/srv/b", "/srv/a"];
+      const preview = await previewExtensionInstall(options());
+      expect(preview.missingHostPaths).toEqual(["/srv/a", "/srv/b"]);
+      expect(preview.confirmation).toBeNull();
+    });
+
+    it("does not depend on the collation of the runtime's locale", async () => {
+      const first = (await previewExtensionInstall(options())).confirmation;
+      const reversed = vi.spyOn(String.prototype, "localeCompare").mockImplementation(function (
+        this: string,
+        other: string,
+      ) {
+        return this < other ? 1 : this > other ? -1 : 0;
+      });
+      try {
+        expect((await previewExtensionInstall(options())).confirmation).toBe(first);
+      } finally {
+        reversed.mockRestore();
+      }
     });
   });
 

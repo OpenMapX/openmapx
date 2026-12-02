@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance } from "fastify";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { mockAdminSession } from "../../test/auth.js";
 import { callArg } from "../../test/mock-calls";
 
@@ -32,6 +32,7 @@ vi.mock("../../services/job-runner.js", () => ({
 const INSTALL_PREVIEW = {
   extension: { id: "openconditions", name: "OpenConditions", version: "1.0.0" },
   sourceTrust: "verified",
+  sourceUrl: "https://extensions.example.test/private/extension.json",
   changelog: null,
   code: { backend: false, web: false },
   integrations: [],
@@ -69,6 +70,8 @@ const INSTALL_PREVIEW = {
       },
     },
   ],
+  databaseRoles: [],
+  missingHostPaths: [],
   settings: [
     {
       key: "instanceId",
@@ -452,7 +455,75 @@ describe("POST /admin/extensions/install", () => {
     expect(mockEnqueue).not.toHaveBeenCalled();
   });
 
+  it("treats an empty optional value as not set, never storing an empty secret", async () => {
+    vi.stubEnv("OPENMAPX_SECRETS_KEY_FILE", "");
+    vi.stubEnv("OPENMAPX_SECRETS_KEY", "A".repeat(43));
+    const res = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/install",
+      payload: {
+        id: "openconditions",
+        confirmation: "b".repeat(64),
+        settings: { instanceId: "maps.example.org", relayToken: "" },
+      },
+    });
+    expect(res.statusCode).toBe(202);
+    expect(callArg(mockEnqueue, 0, 1)).toMatchObject({
+      settings: [{ key: "instanceId", value: "maps.example.org" }],
+    });
+    const required = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/install",
+      payload: { id: "openconditions", confirmation: "b".repeat(64), settings: { instanceId: "" } },
+    });
+    expect(required.statusCode).toBe(400);
+    expect(required.json()).toEqual({ error: "Required settings are missing: instanceId" });
+  });
+
+  it("refuses to update an extension that is not installed", async () => {
+    mockInstalledManifest.mockResolvedValueOnce(null);
+    const res = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/openconditions/update",
+    });
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: "Extension is not installed" });
+    expect(mockEnqueue).not.toHaveBeenCalled();
+  });
+
+  it("checks a confirmed update against its review and audits the grants it approves", async () => {
+    mockInstalledManifest.mockResolvedValue(MANIFEST);
+    try {
+      const stale = await app.inject({
+        method: "POST",
+        url: "/admin/extensions/openconditions/update",
+        payload: { confirmation: "f".repeat(64), settings: { instanceId: "x" } },
+      });
+      expect(stale.statusCode).toBe(400);
+      expect(stale.json()).toEqual({
+        error: "This extension needs a fresh review and explicit confirmation",
+      });
+      const res = await app.inject({
+        method: "POST",
+        url: "/admin/extensions/openconditions/update",
+        payload: { confirmation: "b".repeat(64), settings: { instanceId: "x" } },
+      });
+      expect(res.statusCode).toBe(202);
+      expect(mockEnqueue).toHaveBeenCalledTimes(1);
+      expect(callArg(mockWriteAuditLog, 0, 0)).toMatchObject({
+        action: "extension.update",
+        details: { grants: { "oc-ingest": ["platform-service:postgis"] } },
+      });
+    } finally {
+      mockInstalledManifest.mockResolvedValue(null);
+    }
+  });
+
   it("enqueues an update without a review, and backup only when the body sets it", async () => {
+    mockInstalledManifest.mockResolvedValue(MANIFEST);
+    onTestFinished(() => {
+      mockInstalledManifest.mockResolvedValue(null);
+    });
     const first = await app.inject({
       method: "POST",
       url: "/admin/extensions/openconditions/update",

@@ -125,6 +125,7 @@ export const extensionSourcesFixture = [
 export const extensionPreviewFixture: AdminExtensionInstallPreview = {
   extension: { id: extensionCatalogFixture.id, name: extensionCatalogFixture.name, version: "2.0" },
   sourceTrust: "community",
+  sourceUrl: null,
   changelog: null,
   code: { backend: true, web: false },
   integrations: [
@@ -171,6 +172,8 @@ export const extensionPreviewFixture: AdminExtensionInstallPreview = {
       },
     },
   ],
+  databaseRoles: [],
+  missingHostPaths: [],
   settings: [
     {
       key: "instanceId",

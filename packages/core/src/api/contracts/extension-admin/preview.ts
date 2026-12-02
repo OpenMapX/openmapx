@@ -43,6 +43,8 @@ const settingTarget = z.union([
 export const adminExtensionInstallPreviewSchema = z.strictObject({
   extension: z.strictObject({ id: z.string(), name: z.string(), version: z.string() }),
   sourceTrust: adminExtensionTrustSchema,
+  /** Where the manifest was read from; null for a manifest without one. */
+  sourceUrl: z.string().nullable(),
   changelog: z.string().nullable(),
   code: z.strictObject({ backend: z.boolean(), web: z.boolean() }),
   integrations: z.array(
@@ -80,6 +82,17 @@ export const adminExtensionInstallPreviewSchema = z.strictObject({
       securityRating: adminExtensionSecurityRatingSchema,
     }),
   ),
+  /** The database roles the services get: the schemas each creates and its search path. */
+  databaseRoles: z.array(
+    z.strictObject({
+      name: z.string(),
+      serviceIds: z.array(z.string()),
+      createSchemas: z.array(z.string()),
+      searchPath: z.array(z.string()),
+    }),
+  ),
+  /** Requested host directories that do not exist on this host; each is also a problem. */
+  missingHostPaths: z.array(z.string()),
   settings: z.array(
     z.strictObject({
       key: z.string(),
@@ -102,6 +115,14 @@ export const adminExtensionInstallPreviewSchema = z.strictObject({
       ),
       addedHostPorts: z.array(z.string()),
       addedRequiredSettings: z.array(z.string()),
+      /** Integrations the installed version does not have. */
+      addedIntegrations: z.array(z.string()),
+      /** Code that runs in the API or in the browser, in an integration that had none before. */
+      addedCode: z.strictObject({ backend: z.boolean(), web: z.boolean() }),
+      /** The source's trust level, when it differs from the one the installed version came with. */
+      trustChange: z
+        .strictObject({ from: adminExtensionTrustSchema, to: adminExtensionTrustSchema })
+        .nullable(),
       reviewRequired: z.boolean(),
     })
     .nullable(),

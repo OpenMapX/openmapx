@@ -111,6 +111,9 @@ function previewWithChanges(changes: Partial<NonNullable<Preview["changes"]>>): 
       grants: [],
       addedHostPorts: [],
       addedRequiredSettings: [],
+      addedIntegrations: [],
+      addedCode: { backend: false, web: false },
+      trustChange: null,
       reviewRequired: false,
       ...changes,
     },
@@ -341,6 +344,59 @@ describe("the install review", () => {
     expect(screen.queryByRole("button", { name: "Install extension" })).toBeNull();
   });
 
+  it("marks a missing host directory on its grant line", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({
+          services: [
+            service({
+              grants: [grant("host-path:/srv/media:rw"), grant("host-path:/srv/present:ro")],
+            }),
+          ],
+          missingHostPaths: ["/srv/media"],
+          problems: [
+            "Host path /srv/media does not exist on the host; create it before installing",
+          ],
+          confirmation: null,
+        })}
+        {...props}
+      />,
+    );
+    const missing = screen.getByText("Read and write the host directory /srv/media").closest("li");
+    const present = screen.getByText("Read the host directory /srv/present").closest("li");
+    if (!missing || !present) throw new Error("no grant lines");
+    expect(
+      within(missing).getByText("This directory does not exist on the host."),
+    ).toBeInTheDocument();
+    expect(within(present).queryByText("This directory does not exist on the host.")).toBeNull();
+  });
+
+  it("shows the schemas a database role creates and its search path", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({
+          services: [service({ grants: [grant("database-role:demo_writer")] })],
+          databaseRoles: [
+            {
+              name: "demo_writer",
+              serviceIds: ["demo"],
+              createSchemas: ["demo", "demo_archive"],
+              searchPath: ["demo", "demo_archive", "extensions"],
+            },
+          ],
+        })}
+        {...props}
+      />,
+    );
+    const line = screen.getByText(/Get a database login named demo_writer/).closest("li");
+    if (!line) throw new Error("no grant line");
+    expect(
+      within(line).getByText(
+        "It creates the schemas demo, demo_archive. Search path: demo, demo_archive, extensions.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("blocks confirmation until required settings are entered and sends them with the fingerprint", async () => {
     const onConfirm = vi.fn();
     const preview = previewWithRequiredSetting("instanceId");
@@ -448,6 +504,30 @@ describe("the install review", () => {
       <ExtensionInstallReviewDialog {...props} action="update" preview={previewWithChanges({})} />,
     );
     expect(screen.getByText("This update asks for nothing new.")).toBeInTheDocument();
+  });
+
+  it("shows the integrations and code an update adds and a change of the source's trust", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        {...props}
+        action="update"
+        preview={previewWithChanges({
+          addedIntegrations: ["demo-int"],
+          addedCode: { backend: true, web: true },
+          trustChange: { from: "verified", to: "community" },
+          reviewRequired: true,
+        })}
+      />,
+    );
+    const changes = within(screen.getByRole("region", { name: "What this update changes" }));
+    expect(changes.getByText("New integrations")).toBeInTheDocument();
+    expect(changes.getByText("demo-int")).toBeInTheDocument();
+    expect(changes.getByText(/The OpenMapX API loads it into its own process/)).toBeInTheDocument();
+    expect(changes.getByText(/load it into the page for every visitor/)).toBeInTheDocument();
+    expect(
+      changes.getByText("The source's trust changes from verified to community."),
+    ).toBeInTheDocument();
+    expect(changes.queryByText("This update asks for nothing new.")).toBeNull();
   });
 
   it("offers a backup before an update, ticked by default, and sends the choice", async () => {

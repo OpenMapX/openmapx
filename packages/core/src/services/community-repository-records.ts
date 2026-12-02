@@ -32,6 +32,13 @@ import type { LoadedService, ServiceManifest } from "./types";
 
 export const COMMUNITY_RECORD_VERSION = 1;
 
+/**
+ * The most community services one instance holds: the agent reports every
+ * installed manifest in one bounded result, and the install review refuses
+ * an extension that would pass this.
+ */
+export const MAX_COMMUNITY_SERVICES = 256;
+
 const REPOSITORY = /^[a-f0-9]{16}$/;
 const TRANSACTION = /^txn1_[a-f0-9]{24}$/;
 const COMMIT = /^[a-f0-9]{40}$/;

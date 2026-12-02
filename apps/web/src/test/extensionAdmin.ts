@@ -37,6 +37,7 @@ export function preview(
   return {
     extension: { id: "demo", name: "Demo extension", version: "2" },
     sourceTrust: "community",
+    sourceUrl: null,
     changelog: null,
     code: { backend: false, web: false },
     integrations: [],
@@ -56,6 +57,8 @@ export function preview(
         securityRating: rating,
       },
     ],
+    databaseRoles: [],
+    missingHostPaths: [],
     settings: [],
     changes: null,
     warnings: [],

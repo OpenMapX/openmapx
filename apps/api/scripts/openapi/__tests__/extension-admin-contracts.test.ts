@@ -49,6 +49,7 @@ it("collects all thirteen actual extension producers in the current path invento
           "getAdminExtensionCatalogEntry",
           "previewAdminExtensionInstall",
           "installAdminExtension",
+          "updateAdminExtension",
           "getAdminExtensionSettings",
           "updateAdminExtensionSettings",
         ].includes(id)

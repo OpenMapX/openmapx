@@ -125,7 +125,32 @@ function safeLink(value: string | null): string | null {
   }
 }
 
-function GrantLine({ grant }: { grant: Grant }) {
+/** What the review adds to a grant's line: a missing host directory, a role's schemas. */
+interface GrantNote {
+  text: string;
+  problem?: boolean;
+}
+
+function grantNote(
+  t: Translate,
+  grant: Grant,
+  missingHostPaths: ReadonlySet<string>,
+  roles: ReadonlyMap<string, Preview["databaseRoles"][number]>,
+): GrantNote | null {
+  if (grant.kind === "host-path" && grant.subject && missingHostPaths.has(grant.subject))
+    return { text: t("hostPathMissing"), problem: true };
+  const role = grant.kind === "database-role" && grant.subject ? roles.get(grant.subject) : null;
+  if (!role) return null;
+  const searchPath = role.searchPath.join(", ");
+  return {
+    text:
+      role.createSchemas.length > 0
+        ? t("databaseRoleSchemas", { schemas: role.createSchemas.join(", "), searchPath })
+        : t("databaseRoleNoSchemas", { searchPath }),
+  };
+}
+
+function GrantLine({ grant, note }: { grant: Grant; note: GrantNote | null }) {
   const t = useTranslations("adminExtensions");
   const host = grant.risk === "host";
   const Icon = host ? ReportProblemIcon : TuneIcon;
@@ -139,11 +164,26 @@ function GrantLine({ grant }: { grant: Grant }) {
         color={host ? "error" : "action"}
         sx={{ mt: 0.25 }}
       />
-      <Tooltip title={grant.id} describeChild>
-        <Typography component="span" variant="body2" sx={{ overflowWrap: "anywhere" }}>
-          {grantText(t, grant)}
-        </Typography>
-      </Tooltip>
+      <Box>
+        <Tooltip title={grant.id} describeChild>
+          <Typography component="span" variant="body2" sx={{ overflowWrap: "anywhere" }}>
+            {grantText(t, grant)}
+          </Typography>
+        </Tooltip>
+        {note && (
+          <Typography
+            variant="caption"
+            component="p"
+            sx={{
+              color: note.problem ? "error.main" : "text.secondary",
+              fontWeight: note.problem ? 600 : undefined,
+              overflowWrap: "anywhere",
+            }}
+          >
+            {note.text}
+          </Typography>
+        )}
+      </Box>
     </Box>
   );
 }
@@ -172,7 +212,11 @@ function UpdateChanges({ preview }: { preview: Preview }) {
     added.length === 0 &&
     removed.length === 0 &&
     changes.addedHostPorts.length === 0 &&
-    changes.addedRequiredSettings.length === 0;
+    changes.addedRequiredSettings.length === 0 &&
+    changes.addedIntegrations.length === 0 &&
+    !changes.addedCode.backend &&
+    !changes.addedCode.web &&
+    changes.trustChange === null;
   const grantList = (ids: readonly string[]) =>
     plainList(ids.map((id) => grantText(t, grantFromId(id))));
   return (
@@ -218,13 +262,43 @@ function UpdateChanges({ preview }: { preview: Preview }) {
               {plainList(changes.addedRequiredSettings)}
             </Box>
           )}
+          {changes.addedIntegrations.length > 0 && (
+            <Box>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {t("changesAddedIntegrations")}
+              </Typography>
+              {plainList(changes.addedIntegrations)}
+            </Box>
+          )}
+          {changes.addedCode.backend && (
+            <Alert severity="warning">{t("communityIntegrationCodeRunsInApi")}</Alert>
+          )}
+          {changes.addedCode.web && (
+            <Alert severity="warning">{t("communityIntegrationCodeRunsInBrowser")}</Alert>
+          )}
+          {changes.trustChange && (
+            <Alert severity="warning">
+              {t("changesTrust", {
+                from: changes.trustChange.from,
+                to: changes.trustChange.to,
+              })}
+            </Alert>
+          )}
         </Stack>
       )}
     </Box>
   );
 }
 
-function ServiceCard({ service }: { service: Preview["services"][number] }) {
+function ServiceCard({
+  service,
+  missingHostPaths,
+  roles,
+}: {
+  service: Preview["services"][number];
+  missingHostPaths: ReadonlySet<string>;
+  roles: ReadonlyMap<string, Preview["databaseRoles"][number]>;
+}) {
   const t = useTranslations("adminExtensions");
   // Host-level grants first; the platform's order within each risk.
   const grants = [
@@ -269,7 +343,11 @@ function ServiceCard({ service }: { service: Preview["services"][number] }) {
       ) : (
         <Box component="ul" sx={{ listStyle: "none", m: 0, mt: 0.5, p: 0 }}>
           {grants.map((grant) => (
-            <GrantLine key={grant.id} grant={grant} />
+            <GrantLine
+              key={grant.id}
+              grant={grant}
+              note={grantNote(t, grant, missingHostPaths, roles)}
+            />
           ))}
         </Box>
       )}
@@ -392,6 +470,8 @@ function ReviewContent({
   const shared = preview.services.some((service) =>
     service.grants.some((grant) => SHARED_NETWORK_GRANTS.has(grant.kind)),
   );
+  const missingHostPaths = new Set(preview.missingHostPaths);
+  const roles = new Map(preview.databaseRoles.map((role) => [role.name, role]));
   const code = preview.code.backend
     ? preview.code.web
       ? t("codeBackendAndWeb")
@@ -486,7 +566,14 @@ function ReviewContent({
           {preview.services.length === 0 ? (
             <Typography variant="body2">{t("thisExtensionContainsNoService")}</Typography>
           ) : (
-            preview.services.map((service) => <ServiceCard key={service.id} service={service} />)
+            preview.services.map((service) => (
+              <ServiceCard
+                key={service.id}
+                service={service}
+                missingHostPaths={missingHostPaths}
+                roles={roles}
+              />
+            ))
           )}
 
           {hostPorts.length > 0 ? (

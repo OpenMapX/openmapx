@@ -56,6 +56,7 @@ export {
   communityRecordRepository,
   type LoadRecordedCommunityServicesOptions,
   loadRecordedCommunityServices,
+  MAX_COMMUNITY_SERVICES,
   manifestSha256,
   parseCommunityRepositoryRecord,
   type RecordedManifest,

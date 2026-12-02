@@ -88,7 +88,11 @@ export const extensionAdminOperations = {
     path: "/api/admin/extensions/:id/update",
     auth: "admin",
     request: { params: adminExtensionParamsSchema, body: adminExtensionUpdateRequestSchema },
-    responses: { ...adminCommonResponses, 202: adminJson(adminExtensionAcceptedSchema) },
+    responses: {
+      ...adminCommonResponses,
+      202: adminJson(adminExtensionAcceptedSchema),
+      404: adminJson(httpErrorSchema),
+    },
   },
   removeAdminExtension: {
     method: "DELETE",

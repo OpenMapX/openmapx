@@ -104,6 +104,7 @@ beforeEach(async () => {
   catalog.mockResolvedValue([entry]);
   detail.mockResolvedValue(entry);
   resolve.mockResolvedValue(manifest);
+  installedManifest.mockResolvedValue(manifest);
   kill.mockResolvedValue({ removed: new Map(), critical: new Map(), stale: false });
   listInstalled.mockResolvedValue([installed]);
   listSources.mockResolvedValue(sources);

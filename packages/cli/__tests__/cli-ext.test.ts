@@ -40,10 +40,13 @@ const previewService: AdminExtensionInstallPreview["services"][number] = {
 const preview: AdminExtensionInstallPreview = {
   extension: { id: "synthetic", name: "Synthetic bundle", version: "2" },
   sourceTrust: "community",
+  sourceUrl: null,
   changelog: null,
   code: { backend: false, web: false },
   integrations: [],
   services: [previewService],
+  databaseRoles: [],
+  missingHostPaths: [],
   settings: [
     {
       key: "instanceId",
@@ -295,6 +298,26 @@ describe("extension CLI through the final generated SDK", () => {
     expect(stdout()).toContain("Required settings: instanceId");
     expect(stdout()).toContain(`Confirmation: ${fingerprint}`);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it("names the integrations, code and trust change an update brings", async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond({
+        ...preview,
+        changes: {
+          grants: [],
+          addedHostPorts: [],
+          addedRequiredSettings: [],
+          addedIntegrations: ["synthetic-ui"],
+          addedCode: { backend: true, web: false },
+          trustChange: { from: "verified", to: "community" },
+          reviewRequired: true,
+        },
+      }),
+    );
+    await run("preview", "synthetic");
+    expect(stdout()).toContain(
+      "Changes against the installed version: integrations: synthetic-ui; code that runs in the API; trust: verified to community",
+    );
   });
   it("prints the problems instead of a confirmation when the install cannot work here", async () => {
     fetchMock.mockResolvedValueOnce(

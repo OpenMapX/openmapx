@@ -12,7 +12,6 @@ import {
   type ApprovedGrants,
   approvedGrantsSchema,
 } from "@openmapx/core/api-contracts";
-import { canonicalJson } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import {
   databaseRequestProblems,
@@ -37,6 +36,7 @@ import {
   type ExtensionSettingValue,
   extensionSettingProblems,
   installedExtensionManifest,
+  installedExtensionTrust,
   readExtensionSettingRows,
 } from "./extension-settings";
 import { getKillSwitch } from "./extension-store";
@@ -67,10 +67,13 @@ export interface InstallExtensionOptions {
 export type ExtensionInstallPreview = AdminExtensionInstallPreview;
 export type ExtensionInstallChanges = NonNullable<ExtensionInstallPreview["changes"]>;
 
-/** The most community services the operations agent reports at once. */
-const MAX_COMMUNITY_SERVICES = 256;
+const { MAX_COMMUNITY_SERVICES } = coreServices;
 
 function changesSummary(changes: ExtensionInstallChanges): string {
+  const code = [
+    ...(changes.addedCode.backend ? ["code that runs in the API"] : []),
+    ...(changes.addedCode.web ? ["code that runs in the browser"] : []),
+  ];
   const parts = [
     ...changes.grants
       .filter((entry) => entry.added.length > 0)
@@ -81,8 +84,30 @@ function changesSummary(changes: ExtensionInstallChanges): string {
     ...(changes.addedRequiredSettings.length > 0
       ? [`required settings: ${changes.addedRequiredSettings.join(", ")}`]
       : []),
+    ...(changes.addedIntegrations.length > 0
+      ? [`integrations: ${changes.addedIntegrations.join(", ")}`]
+      : []),
+    ...(code.length > 0 ? [code.join(" and ")] : []),
+    ...(changes.trustChange
+      ? [`trust: ${changes.trustChange.from} to ${changes.trustChange.to}`]
+      : []),
   ];
   return parts.join("; ");
+}
+
+/**
+ * Canonical JSON with object keys in code-unit order, so the fingerprint is
+ * the same whatever collation the runtime's locale gives `localeCompare`.
+ */
+function fingerprintJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(fingerprintJson).join(",")}]`;
+  if (value && typeof value === "object")
+    return `{${Object.entries(value as Record<string, unknown>)
+      .filter(([, child]) => child !== undefined)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([key, child]) => `${JSON.stringify(key)}:${fingerprintJson(child)}`)
+      .join(",")}}`;
+  return JSON.stringify(value);
 }
 
 /** An update that asks for more than was approved, submitted without a fresh review. */
@@ -108,6 +133,10 @@ export interface ReviewState {
   installed: boolean;
   /** The manifest of the installed version; null for a first install. */
   installedManifest: ExtensionManifest | null;
+  /** The trust of the source the installed version came from. */
+  installedTrust: ExtensionTrust | null;
+  /** Whether each integration of the installed version runs code in the API or the browser. */
+  installedIntegrationCode: ReadonlyMap<string, { backend: boolean; web: boolean }>;
   registered: readonly LoadedService[];
   /** Keys with a stored value in the form the version being reviewed declares. */
   storedSettingKeys: ReadonlySet<string>;
@@ -348,9 +377,24 @@ export async function readReviewState(manifest: ExtensionManifest): Promise<Revi
   const secret = new Map(
     (manifest.config ?? []).map((entry) => [entry.key, entry.secret === true]),
   );
+  // What runs now is the baseline: an integration the host does not hold
+  // counts as having no code, so its code needs a review again.
+  const installedIntegrationCode = new Map<string, { backend: boolean; web: boolean }>();
+  if ((installedManifest?.integrations ?? []).length > 0) {
+    const { getIntegration } = await import("../integration-host");
+    for (const { id } of installedManifest?.integrations ?? []) {
+      const loaded = getIntegration(id)?.manifest as Record<string, unknown> | undefined;
+      installedIntegrationCode.set(id, {
+        backend: hasEntry(loaded?.backend),
+        web: hasEntry(loaded?.frontend),
+      });
+    }
+  }
   return {
     installed: installedManifest !== null,
     installedManifest,
+    installedTrust: installedManifest ? await installedExtensionTrust(manifest.id) : null,
+    installedIntegrationCode,
     registered: (manifest.services ?? []).length > 0 ? getServiceRegistry().list() : [],
     // A value stored sealed for an entry that is now plain, or the other way
     // round, reaches nothing under this version, so it is asked for again.
@@ -365,6 +409,7 @@ export async function readReviewState(manifest: ExtensionManifest): Promise<Revi
 function reviewChanges(
   opts: InstallExtensionOptions,
   services: ReadonlyMap<string, { manifest: ServiceManifest }>,
+  integrations: ReadonlyMap<string, IntegrationInspection>,
   settings: ExtensionInstallPreview["settings"],
   state: ReviewState,
 ): ExtensionInstallChanges {
@@ -399,14 +444,41 @@ function reviewChanges(
   const addedRequiredSettings = settings
     .filter((setting) => setting.required && !setting.hasValue)
     .map((setting) => setting.key);
+  const installedIntegrations = new Set(
+    (state.installedManifest?.integrations ?? []).map(({ id }) => id),
+  );
+  const addedIntegrations = [...integrations.keys()]
+    .filter((id) => !installedIntegrations.has(id))
+    .sort();
+  // Code an integration did not run before, a new integration's included.
+  const before = (id: string) => state.installedIntegrationCode.get(id);
+  const addedCode = {
+    backend: [...integrations.values()].some(
+      (integration) => integration.backend && before(integration.id)?.backend !== true,
+    ),
+    web: [...integrations.values()].some(
+      (integration) => integration.web && before(integration.id)?.web !== true,
+    ),
+  };
+  const trustChange =
+    state.installedTrust && state.installedTrust !== opts.sourceTrust
+      ? { from: state.installedTrust, to: opts.sourceTrust }
+      : null;
   return {
     grants,
     addedHostPorts,
     addedRequiredSettings,
+    addedIntegrations,
+    addedCode,
+    trustChange,
     reviewRequired:
       grants.some((entry) => entry.added.length > 0) ||
       addedHostPorts.length > 0 ||
-      addedRequiredSettings.length > 0,
+      addedRequiredSettings.length > 0 ||
+      addedIntegrations.length > 0 ||
+      addedCode.backend ||
+      addedCode.web ||
+      trustChange !== null,
   };
 }
 
@@ -554,14 +626,27 @@ export async function reviewExtensionInstall(
     state.storedSettingKeys,
   );
   const problems = await reviewProblems(opts, inspected, integrations, inspections, state);
+  const databaseRoles = planDatabaseRoles([...manifests.values()]).roles.map((role) => ({
+    name: role.name,
+    serviceIds: [...role.serviceIds],
+    createSchemas: [...role.createSchemas],
+    searchPath: [...role.searchPath],
+  }));
+  const missingHostPaths = [
+    ...new Set([...inspections.values()].flatMap((inspection) => inspection.missingHostPaths)),
+  ].sort();
+  const sourceUrl = opts.sourceUrl ?? null;
   const fingerprint = createHash("sha256")
     .update(
-      canonicalJson({
+      fingerprintJson({
         manifest: opts.manifest,
         sourceTrust: opts.sourceTrust,
+        sourceUrl,
         code,
         integrations: integrationList,
         services,
+        databaseRoles,
+        missingHostPaths,
         settings: settings.map(({ key, secret, generated, required, targets }) => ({
           key,
           secret,
@@ -579,12 +664,15 @@ export async function reviewExtensionInstall(
       version: opts.manifest.version,
     },
     sourceTrust: opts.sourceTrust,
+    sourceUrl,
     changelog: opts.manifest.changelog ?? null,
     code,
     integrations: integrationList,
     services,
+    databaseRoles,
+    missingHostPaths,
     settings,
-    changes: state.installed ? reviewChanges(opts, inspected, settings, state) : null,
+    changes: state.installed ? reviewChanges(opts, inspected, integrations, settings, state) : null,
     warnings: reviewWarnings(inspected, state),
     problems,
     confirmation: problems.length > 0 ? null : fingerprint,
