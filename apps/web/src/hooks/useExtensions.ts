@@ -118,7 +118,16 @@ export function usePreviewExtensionInstall(binding?: ExtensionAdministrationClie
 }
 export function useUpdateExtension(binding?: ExtensionAdministrationClient) {
   return useExtensionWrite(
-    (client, request: { id: string; confirmation?: string; settings?: Record<string, string> }) => {
+    (
+      client,
+      request: {
+        id: string;
+        confirmation?: string;
+        settings?: Record<string, string>;
+        /** Absent means the server's default: back up before the update changes anything. */
+        backup?: boolean;
+      },
+    ) => {
       const { id, ...body } = request;
       return extensionOrThrow(
         sdk.updateAdminExtension(
@@ -130,6 +139,49 @@ export function useUpdateExtension(binding?: ExtensionAdministrationClient) {
     },
     binding,
   );
+}
+/** The `config[]` entries of an installed extension, with each non-secret value. */
+export function useExtensionSettings(id: string, { enabled = true }: { enabled?: boolean } = {}) {
+  const { client, apiUrl } = useActivityClient();
+  return useQuery({ ...extensionAdminQueries(client, apiUrl).settings(id), enabled });
+}
+/**
+ * Stores the values entered for an installed extension. `idempotencyKey`
+ * names one submission: a retry of the same values sends the same key, and a
+ * changed value needs a new one, or the server refuses the reuse.
+ */
+export function useUpdateExtensionSettings(binding?: ExtensionAdministrationClient) {
+  const local = useActivityClient();
+  const { client, apiUrl } = binding ?? local;
+  const qc = useQueryClient();
+  const register = useAdminJobRegistration();
+  return useMutation({
+    mutationKey: ["extension-write", apiUrl, "settings"],
+    retry: false,
+    mutationFn: async (request: {
+      id: string;
+      values: Record<string, string>;
+      idempotencyKey: string;
+    }) => {
+      const result = await extensionOrThrow(
+        sdk.updateAdminExtensionSettings(
+          request.id,
+          { values: request.values },
+          { "idempotency-key": request.idempotencyKey },
+          options(client),
+        ),
+      );
+      for (const jobId of result.jobIds)
+        register({
+          client,
+          apiUrl,
+          jobId,
+          onSettled: () => invalidateExtensionAdministration(qc, apiUrl, "components"),
+        });
+      await invalidateExtensionAdministration(qc, apiUrl, "snapshot");
+      return result;
+    },
+  });
 }
 /** The MutationCache outlives tab observers. Select all removal scopes so raw
  * identity changes are reflected immediately, independently of cache notifications.

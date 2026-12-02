@@ -1,0 +1,186 @@
+import type { AdminExtensionSetting } from "@openmapx/core/api-contracts";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AdminJobEffectsProvider } from "@/lib/admin/adminJobEffects";
+import { cleanup, createTestQueryClient, render, screen, userEvent, waitFor } from "@/test";
+import { job } from "../activity/__tests__/fixtures";
+import { ExtensionSettingsDialog } from "./ExtensionSettingsDialog";
+
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
+vi.mock("@/integration-api/runtime/EnvProvider", () => ({
+  useEnv: () => ({ apiUrl: "http://admin.test" }),
+}));
+
+const SETTINGS: AdminExtensionSetting[] = [
+  {
+    key: "secretsKey",
+    secret: true,
+    generated: true,
+    required: false,
+    hasValue: true,
+    targets: [{ component: "service:ingest", key: "SECRETS_KEY" }],
+  },
+  {
+    key: "instanceId",
+    secret: false,
+    generated: false,
+    required: true,
+    hasValue: true,
+    value: "maps.example.org",
+    targets: [{ component: "service:ingest", key: "INSTANCE_ID" }],
+  },
+  {
+    key: "relayToken",
+    secret: true,
+    generated: false,
+    required: false,
+    hasValue: true,
+    targets: [{ component: "service:ingest", key: "RELAY_TOKEN" }],
+  },
+  {
+    key: "logLevel",
+    secret: false,
+    generated: false,
+    required: false,
+    hasValue: true,
+    value: "trace",
+    attention: {
+      code: "value-refused",
+      message: "The stored value no longer reaches its targets; enter a new one.",
+    },
+    targets: [{ component: "service:ingest", key: "LOG_LEVEL" }],
+  },
+];
+
+let calls: { url: URL; init: RequestInit }[] = [];
+let respond: (url: URL, init: RequestInit) => Response | undefined;
+const puts = () => calls.filter((call) => call.init.method === "PUT");
+
+beforeEach(() => {
+  calls = [];
+  respond = () => undefined;
+  vi.stubGlobal("fetch", (raw: string, init: RequestInit = {}) => {
+    const url = new URL(raw, window.location.origin);
+    calls.push({ url, init });
+    const answer = respond(url, init);
+    if (answer) return answer;
+    if (url.pathname.includes("/jobs/")) return Response.json(job({ id: "job-apply-1" }));
+    if (init.method === "PUT") return Response.json({ jobIds: ["job-apply-1"] }, { status: 202 });
+    return Response.json({ settings: SETTINGS });
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function mount(onClose = vi.fn()) {
+  const qc = createTestQueryClient();
+  qc.setDefaultOptions({ queries: { retry: false } });
+  render(
+    <QueryClientProvider client={qc}>
+      <AdminJobEffectsProvider>
+        <ExtensionSettingsDialog
+          extensionId="demo-ext"
+          extensionName="Demo"
+          open
+          onClose={onClose}
+        />
+      </AdminJobEffectsProvider>
+    </QueryClientProvider>,
+  );
+  return onClose;
+}
+
+describe("the settings of an installed extension", () => {
+  it("loads the settings, saves only the changed value and closes", async () => {
+    const onClose = mount();
+    expect(await screen.findByRole("dialog", { name: "Settings of Demo" })).toBeInTheDocument();
+    const instance = await screen.findByLabelText(/instanceId/);
+    expect(calls[0]?.url.pathname).toBe("/api/admin/extensions/demo-ext/settings");
+    expect(instance).toHaveValue("maps.example.org");
+    await userEvent.clear(instance);
+    await userEvent.type(instance, "new.example.org");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(JSON.parse(String(puts()[0]?.init.body))).toEqual({
+      values: { instanceId: "new.example.org" },
+    });
+    expect(new Headers(puts()[0]?.init.headers).get("idempotency-key")).toMatch(
+      /^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/,
+    );
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("never fills in a secret, shows a generated one without a field, and the stored value's problem", async () => {
+    mount();
+    const token = await screen.findByLabelText(/relayToken/);
+    expect(token).toHaveAttribute("type", "password");
+    expect(token).toHaveValue("");
+    expect(screen.queryByLabelText(/secretsKey/)).toBeNull();
+    expect(screen.getByText("Created automatically.")).toBeInTheDocument();
+    expect(screen.getByText(/no longer reaches its targets/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("keeps a required value from being cleared", async () => {
+    mount();
+    await userEvent.clear(await screen.findByLabelText(/instanceId/));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByText("Required")).toBeInTheDocument();
+  });
+
+  it("puts a value the server refuses on its field and keeps the dialog open", async () => {
+    respond = (_url, init) =>
+      init.method === "PUT"
+        ? Response.json(
+            {
+              code: "INVALID_EXTENSION_SETTING",
+              error:
+                'Setting "logLevel": service "ingest" refuses it: "LOG_LEVEL" must be one of: info, debug',
+            },
+            { status: 400 },
+          )
+        : undefined;
+    const onClose = mount();
+    const level = await screen.findByLabelText(/logLevel/);
+    await userEvent.clear(level);
+    await userEvent.type(level, "loud");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText(
+        'service "ingest" refuses it: "LOG_LEVEL" must be one of: info, debug',
+      ),
+    ).toHaveAttribute("role", "alert");
+    expect(level).toHaveAttribute("aria-invalid", "true");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("sends a new request key after an edit that follows a refused key", async () => {
+    let attempt = 0;
+    respond = (_url, init) => {
+      if (init.method !== "PUT") return undefined;
+      attempt += 1;
+      return attempt === 1
+        ? Response.json(
+            {
+              code: "IDEMPOTENCY_KEY_REUSED",
+              error: "Idempotency-Key belongs to a settings request with other values",
+            },
+            { status: 409 },
+          )
+        : undefined;
+    };
+    const onClose = mount();
+    const instance = await screen.findByLabelText(/instanceId/);
+    await userEvent.type(instance, ".eu");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/were sent before with other values/)).toBeInTheDocument();
+    await userEvent.type(instance, "x");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    const key = (index: number) => new Headers(puts()[index]?.init.headers).get("idempotency-key");
+    expect(key(1)).not.toBe(key(0));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+});

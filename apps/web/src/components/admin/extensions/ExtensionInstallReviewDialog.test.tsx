@@ -1,0 +1,539 @@
+import type { AdminExtensionInstallPreview } from "@openmapx/core/api-contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, userEvent, within } from "@/test";
+import { preview as basePreview, rating } from "@/test/extensionAdmin";
+import { ExtensionInstallReviewDialog } from "./ExtensionInstallReviewDialog";
+
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
+
+afterEach(cleanup);
+
+type Preview = AdminExtensionInstallPreview;
+type Service = Preview["services"][number];
+type Setting = Preview["settings"][number];
+
+const props = {
+  busy: false,
+  action: "install" as const,
+  onClose: () => {},
+  onConfirm: () => {},
+};
+
+function service(overrides: Partial<Service> = {}): Service {
+  return {
+    id: "demo",
+    name: "Demo service",
+    version: "2.1.0",
+    optional: false,
+    repositoryCommit: "a".repeat(40),
+    imageDigest: `sha256:${"0123456789ab".repeat(5)}abcd`,
+    hostPorts: [],
+    grants: [],
+    securityRating: { ...rating, score: 7, hostPorts: 0, factors: [] },
+    ...overrides,
+  };
+}
+
+function previewWith(overrides: Partial<Preview> = {}): Preview {
+  return basePreview({
+    sourceTrust: "verified",
+    services: [service()],
+    ...overrides,
+  });
+}
+
+/** The kinds in the order the platform describes them. */
+const KIND_ORDER = [
+  "host-path",
+  "host-network",
+  "device",
+  "gpu",
+  "capability",
+  "privileged",
+  "logging",
+  "platform-service",
+  "reachable-by-platform",
+  "peer-services",
+  "database-role",
+];
+const HOST_KINDS = new Set(["host-network", "device", "privileged"]);
+
+function grant(id: string): Service["grants"][number] {
+  const [kind = id, ...rest] = id.split(":");
+  if (kind === "host-path") {
+    const mode = rest.pop();
+    return { id, kind, subject: rest.join(":"), risk: mode === "rw" ? "host" : "elevated" };
+  }
+  const subject = rest.join(":") || undefined;
+  return {
+    id,
+    kind,
+    ...(subject ? { subject } : {}),
+    risk: HOST_KINDS.has(kind) ? "host" : "elevated",
+  };
+}
+
+function previewWithGrants(ids: string[]): Preview {
+  const grants = ids
+    .map(grant)
+    .sort((left, right) => KIND_ORDER.indexOf(left.kind) - KIND_ORDER.indexOf(right.kind));
+  return previewWith({ services: [service({ grants })] });
+}
+
+function previewWithServices(services: Partial<Service>[]): Preview {
+  return previewWith({
+    services: services.map((overrides, index) =>
+      service({ id: `svc-${index}`, name: `Service ${index}`, ...overrides }),
+    ),
+  });
+}
+
+function setting(key: string, overrides: Partial<Setting> = {}): Setting {
+  return {
+    key,
+    secret: false,
+    generated: false,
+    required: false,
+    hasValue: false,
+    targets: [{ component: "service:demo", key: key.toUpperCase() }],
+    ...overrides,
+  };
+}
+
+const previewWithRequiredSetting = (key: string) =>
+  previewWith({ settings: [setting(key, { required: true })] });
+const previewWithGeneratedSetting = (key: string) =>
+  previewWith({ settings: [setting(key, { secret: true, generated: true })] });
+
+function previewWithChanges(changes: Partial<NonNullable<Preview["changes"]>>): Preview {
+  return previewWith({
+    changes: {
+      grants: [],
+      addedHostPorts: [],
+      addedRequiredSettings: [],
+      reviewRequired: false,
+      ...changes,
+    },
+  });
+}
+
+describe("the install review", () => {
+  it("always states full access and what code is included", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({ code: { backend: true, web: false } })}
+        {...props}
+      />,
+    );
+    expect(
+      screen.getByText(/full access to this instance and its users' data/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("It includes server code.")).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("alert").filter((alert) => /full access/i.test(alert.textContent ?? "")),
+    ).toHaveLength(1);
+  });
+
+  it("asks a community install for an explicit acknowledgement", async () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({ sourceTrust: "community" })}
+        {...props}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Install extension" })).toBeDisabled();
+    expect(screen.getByText(/^Nobody at OpenMapX has reviewed /)).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("checkbox", {
+        name: "I trust the author of this extension and want to install it.",
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Install extension" })).toBeEnabled();
+  });
+
+  it("shows no acknowledgement for a verified extension", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({ sourceTrust: "verified" })}
+        {...props}
+      />,
+    );
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("links the changelog when the preview has one", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({ changelog: "https://example.org/changes" })}
+        {...props}
+      />,
+    );
+    const link = screen.getByRole("link", { name: "What changed in this version" });
+    expect(link).toHaveAttribute("href", "https://example.org/changes");
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("links no changelog that is not a web address", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({ changelog: "javascript:alert(1)" })}
+        {...props}
+      />,
+    );
+    expect(screen.queryByRole("link", { name: "What changed in this version" })).toBeNull();
+  });
+
+  it("lists each grant in words, host-level grants first", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWithGrants(["gpu", "privileged", "host-path:/srv/media:ro"])}
+        {...props}
+      />,
+    );
+    const items = screen.getAllByRole("listitem").map((item) => item.textContent);
+    expect(items.slice(0, 3)).toEqual([
+      "Run privileged, with full control of the host",
+      "Read the host directory /srv/media",
+      "Use the host's graphics processors",
+    ]);
+  });
+
+  it("marks host-level grants by more than colour and says what an approval of gpu and logging covers", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWithGrants(["gpu", "logging", "privileged", "host-network"])}
+        {...props}
+      />,
+    );
+    expect(screen.getAllByRole("img", { name: "Host-level access" })).toHaveLength(2);
+    expect(screen.getAllByRole("img", { name: "Additional access" })).toHaveLength(2);
+    expect(screen.getByText(/approval covers any driver and options/i)).toBeInTheDocument();
+    expect(screen.getByText(/approval covers any logging driver/i)).toBeInTheDocument();
+    expect(screen.getByText(/as a trusted proxy would/)).toBeInTheDocument();
+  });
+
+  it("names the database login and the platform service a service gets", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWithGrants([
+          "database-role:demo_writer",
+          "platform-service:postgis",
+          "reachable-by-platform",
+        ])}
+        {...props}
+      />,
+    );
+    expect(screen.getByText(/Get a database login named demo_writer/)).toBeInTheDocument();
+    expect(screen.getByText("Connect to the platform service postgis")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Services of different extensions on a shared network can reach each other.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows each service's version, commit, image and rating", () => {
+    render(<ExtensionInstallReviewDialog preview={previewWith()} {...props} />);
+    expect(screen.getByText("Demo service v2.1.0")).toBeInTheDocument();
+    expect(screen.getByText(`Commit ${"a".repeat(40)}`)).toBeInTheDocument();
+    expect(screen.getByText("Image 0123456789ab")).toBeInTheDocument();
+    expect(screen.getByText("Security 7/8")).toBeInTheDocument();
+  });
+
+  it("says so when a service needs nothing beyond the default, and when it is optional", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWithServices([{ grants: [], optional: true }])}
+        {...props}
+      />,
+    );
+    expect(
+      screen.getByText("Runs in a default container with no additional access."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Not started by the install. You can enable it later under Services."),
+    ).toBeInTheDocument();
+  });
+
+  it("lists the effective host ports", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWithServices([
+          { hostPorts: [{ host: 8080, container: 80, protocol: "tcp", bindAddress: "127.0.0.1" }] },
+        ])}
+        {...props}
+      />,
+    );
+    expect(screen.getByText("127.0.0.1:8080 → container 80/tcp")).toBeInTheDocument();
+  });
+
+  it("warns when the extension ships server code or interface code", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({ code: { backend: true, web: true } })}
+        {...props}
+      />,
+    );
+    expect(screen.getByText("It includes server code and interface code.")).toBeInTheDocument();
+    expect(screen.getByText(/The OpenMapX API loads it into its own process/)).toBeInTheDocument();
+    expect(screen.getByText(/load it into the page for every visitor/)).toBeInTheDocument();
+  });
+
+  it("says when the extension runs no code inside OpenMapX", () => {
+    render(<ExtensionInstallReviewDialog preview={previewWith()} {...props} />);
+    expect(
+      screen.getByText(
+        "It includes no code that runs inside OpenMapX; its services run in their own containers.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/The OpenMapX API loads it into its own process/)).toBeNull();
+  });
+
+  it("shows the problems and offers no confirmation when the extension cannot be installed", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({
+          problems: ['Service "demo": a role may create at most 8 schemas'],
+          confirmation: null,
+        })}
+        {...props}
+      />,
+    );
+    expect(screen.getByText("This extension cannot be installed here")).toBeInTheDocument();
+    expect(
+      screen.getByText('Service "demo": a role may create at most 8 schemas'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Install extension" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
+  });
+
+  it("shows a host directory that must exist and one that is missing", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({
+          services: [service({ grants: [grant("host-path:/srv/media:rw")] })],
+          warnings: [
+            'Service "demo" mounts the host directory /srv/media (writable), which must exist on the host before the install',
+          ],
+          problems: [
+            "Host path /srv/media does not exist on the host; create it before installing",
+          ],
+          confirmation: null,
+        })}
+        {...props}
+      />,
+    );
+    expect(screen.getByText("Read and write the host directory /srv/media")).toBeInTheDocument();
+    expect(screen.getByText(/which must exist on the host before the install/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Host path /srv/media does not exist on the host; create it before installing",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Install extension" })).toBeNull();
+  });
+
+  it("blocks confirmation until required settings are entered and sends them with the fingerprint", async () => {
+    const onConfirm = vi.fn();
+    const preview = previewWithRequiredSetting("instanceId");
+    render(<ExtensionInstallReviewDialog preview={preview} {...props} onConfirm={onConfirm} />);
+    expect(screen.getByRole("button", { name: "Install extension" })).toBeDisabled();
+    expect(screen.getByText("Required")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/instanceId/), "maps.example.org");
+    await userEvent.click(screen.getByRole("button", { name: "Install extension" }));
+    expect(onConfirm).toHaveBeenCalledWith({
+      confirmation: preview.confirmation,
+      settings: { instanceId: "maps.example.org" },
+    });
+  });
+
+  it("asks for a secret in a password field that is never filled in", async () => {
+    const onConfirm = vi.fn();
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({
+          settings: [
+            setting("relayToken", { secret: true, required: true }),
+            setting("storedToken", { secret: true, hasValue: true }),
+          ],
+        })}
+        {...props}
+        onConfirm={onConfirm}
+      />,
+    );
+    const secret = screen.getByLabelText(/relayToken/);
+    expect(secret).toHaveAttribute("type", "password");
+    expect(secret).toHaveValue("");
+    expect(screen.getByLabelText(/storedToken/)).toHaveValue("");
+    expect(screen.getByText("Leave empty to keep the stored value.")).toBeInTheDocument();
+    await userEvent.type(secret, "s3cr$t");
+    await userEvent.click(screen.getByRole("button", { name: "Install extension" }));
+    expect(onConfirm).toHaveBeenCalledWith({
+      confirmation: "b".repeat(64),
+      settings: { relayToken: "s3cr$t" },
+    });
+  });
+
+  it("shows no field for a generated setting", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWithGeneratedSetting("secretsKey")}
+        {...props}
+      />,
+    );
+    expect(screen.queryByLabelText(/secretsKey/)).toBeNull();
+    expect(screen.getByText("Created automatically.")).toBeInTheDocument();
+  });
+
+  it("puts a refusal of a setting on its field and announces it", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWithRequiredSetting("instanceId")}
+        {...props}
+        fieldErrors={{ instanceId: "may hold at most 8192 characters" }}
+      />,
+    );
+    const field = screen.getByLabelText(/instanceId/);
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    const message = screen.getByText("may hold at most 8192 characters");
+    expect(message).toHaveAttribute("role", "alert");
+    expect(field).toHaveAccessibleDescription("may hold at most 8192 characters");
+  });
+
+  it("shows what an update adds", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        {...props}
+        action="update"
+        preview={previewWithChanges({
+          grants: [{ serviceId: "demo", added: ["privileged"], removed: [] }],
+        })}
+      />,
+    );
+    expect(
+      within(screen.getByRole("region", { name: "What this update changes" })).getByText(
+        /Run privileged/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("lists every kind of change an update brings, and says when it asks for nothing new", () => {
+    const { unmount } = render(
+      <ExtensionInstallReviewDialog
+        {...props}
+        action="update"
+        preview={previewWithChanges({
+          grants: [{ serviceId: "demo", added: ["gpu"], removed: ["logging"] }],
+          addedHostPorts: ["127.0.0.1:9090/tcp"],
+          addedRequiredSettings: ["instanceId"],
+          reviewRequired: true,
+        })}
+      />,
+    );
+    const changes = within(screen.getByRole("region", { name: "What this update changes" }));
+    expect(changes.getByText("Use the host's graphics processors")).toBeInTheDocument();
+    expect(changes.getByText("Send its logs to a destination it chooses")).toBeInTheDocument();
+    expect(changes.getByText("127.0.0.1:9090/tcp")).toBeInTheDocument();
+    expect(changes.getByText("instanceId")).toBeInTheDocument();
+    unmount();
+    render(
+      <ExtensionInstallReviewDialog {...props} action="update" preview={previewWithChanges({})} />,
+    );
+    expect(screen.getByText("This update asks for nothing new.")).toBeInTheDocument();
+  });
+
+  it("offers a backup before an update, ticked by default, and sends the choice", async () => {
+    const onConfirm = vi.fn();
+    render(
+      <ExtensionInstallReviewDialog
+        {...props}
+        action="update"
+        preview={previewWithChanges({})}
+        onConfirm={onConfirm}
+      />,
+    );
+    const backup = screen.getByRole("checkbox", {
+      name: "Back up the database and this extension's volumes first",
+    });
+    expect(backup).toBeChecked();
+    await userEvent.click(backup);
+    await userEvent.click(screen.getByRole("button", { name: "Update extension" }));
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ backup: false }));
+  });
+
+  it("offers no backup for a first install", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({ sourceTrust: "verified" })}
+        {...props}
+      />,
+    );
+    expect(screen.queryByRole("checkbox", { name: /Back up/ })).toBeNull();
+  });
+
+  it("puts the focus into the dialog when it opens", () => {
+    render(<ExtensionInstallReviewDialog preview={previewWith()} {...props} />);
+    expect(screen.getByRole("dialog", { name: "Review Demo extension v2" })).toContainElement(
+      document.activeElement as HTMLElement,
+    );
+  });
+});
+
+describe("following the job", () => {
+  it("says the install runs and can be followed in Activity", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith()}
+        {...props}
+        job={{ status: "running" }}
+      />,
+    );
+    expect(screen.getByText(/Installing Demo extension/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Install extension" })).toBeNull();
+  });
+
+  it("says when the install finished", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith()}
+        {...props}
+        job={{ status: "succeeded" }}
+      />,
+    );
+    expect(screen.getByText("Demo extension was installed.")).toBeInTheDocument();
+  });
+
+  it("explains a failed install: the step, the message and what was left behind", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith()}
+        {...props}
+        job={{
+          status: "failed",
+          failedStep: "health.wait",
+          message: 'Install failed at step "health.wait": Service demo stopped while starting',
+          leftBehind: ["container of demo", "database role demo_writer"],
+        }}
+      />,
+    );
+    expect(screen.getByText("The install failed")).toBeInTheDocument();
+    expect(
+      screen.getByText("It stopped while waiting for the services to become healthy."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Service demo stopped while starting/)).toBeInTheDocument();
+    expect(screen.getByText(/Undoing the changes did not finish/)).toBeInTheDocument();
+    expect(screen.getByText("database role demo_writer")).toBeInTheDocument();
+  });
+
+  it("says a failed install undid what it changed", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith()}
+        {...props}
+        job={{ status: "failed", failedStep: "start:demo", message: "boom", leftBehind: [] }}
+      />,
+    );
+    expect(screen.getByText("It stopped while starting the services.")).toBeInTheDocument();
+    expect(screen.getByText("Everything it had changed was undone.")).toBeInTheDocument();
+  });
+});

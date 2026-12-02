@@ -1,0 +1,629 @@
+"use client";
+
+import ReportProblemIcon from "@mui/icons-material/ReportProblem";
+import SecurityIcon from "@mui/icons-material/Security";
+import TuneIcon from "@mui/icons-material/Tune";
+import Alert from "@mui/material/Alert";
+import AlertTitle from "@mui/material/AlertTitle";
+import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import Checkbox from "@mui/material/Checkbox";
+import Chip from "@mui/material/Chip";
+import CircularProgress from "@mui/material/CircularProgress";
+import DialogActions from "@mui/material/DialogActions";
+import DialogContent from "@mui/material/DialogContent";
+import DialogTitle from "@mui/material/DialogTitle";
+import FormControlLabel from "@mui/material/FormControlLabel";
+import Link from "@mui/material/Link";
+import Paper from "@mui/material/Paper";
+import Stack from "@mui/material/Stack";
+import Tooltip from "@mui/material/Tooltip";
+import Typography from "@mui/material/Typography";
+import type {
+  AdminExtensionInstallPreview,
+  AdminExtensionSecurityRating,
+} from "@openmapx/core/api-contracts";
+import { useTranslations } from "next-intl";
+import { useId, useRef, useState } from "react";
+import Dialog from "@/components/ui/Dialog";
+import { ExtensionSettingsForm, missingRequiredSettings } from "./ExtensionSettingsForm";
+
+type Preview = AdminExtensionInstallPreview;
+type Grant = Preview["services"][number]["grants"][number];
+type HostPort = Preview["services"][number]["hostPorts"][number];
+type Translate = ReturnType<typeof useTranslations<"adminExtensions">>;
+
+function ratingColor(score: number): "success" | "warning" | "error" {
+  if (score >= 6) return "success";
+  if (score >= 4) return "warning";
+  return "error";
+}
+
+export function SecurityChip({ rating }: { rating: AdminExtensionSecurityRating }) {
+  const t = useTranslations("adminExtensions");
+  return (
+    <Tooltip title={rating.factors.join(" · ") || t("noSpecialPrivileges")}>
+      <Chip
+        size="small"
+        icon={<SecurityIcon />}
+        label={t("securityScore", { score: rating.score })}
+        color={ratingColor(rating.score)}
+        variant="outlined"
+      />
+    </Tooltip>
+  );
+}
+
+function effectivePortLabel(port: HostPort) {
+  const host = port.bindAddress.includes(":") ? `[${port.bindAddress}]` : port.bindAddress;
+  return `${host}:${port.host} → container ${port.container}/${port.protocol}`;
+}
+
+/** A grant from its identifier alone, as an update's changes list them. */
+function grantFromId(id: string): Pick<Grant, "id" | "kind" | "subject"> {
+  const separator = id.indexOf(":");
+  if (separator < 0) return { id, kind: id };
+  const kind = id.slice(0, separator);
+  const rest = id.slice(separator + 1);
+  if (kind === "host-path") return { id, kind, subject: rest.replace(/:(ro|rw)$/, "") };
+  return { id, kind, subject: rest };
+}
+
+function grantText(t: Translate, grant: Pick<Grant, "id" | "kind" | "subject">): string {
+  const subject = grant.subject ?? "";
+  switch (grant.kind) {
+    case "host-path":
+      return grant.id.endsWith(":rw")
+        ? t("grantHostPathRw", { subject })
+        : t("grantHostPathRo", { subject });
+    case "host-network":
+      return t("grantHostNetwork");
+    case "device":
+      return t("grantDevice", { subject });
+    case "gpu":
+      return t("grantGpu");
+    case "capability":
+      return t("grantCapability", { subject });
+    case "privileged":
+      return t("grantPrivileged");
+    case "logging":
+      return t("grantLogging");
+    case "platform-service":
+      return t("grantPlatformService", { subject });
+    case "reachable-by-platform":
+      return t("grantReachableByPlatform");
+    case "peer-services":
+      return t("grantPeerServices");
+    case "database-role":
+      return t("grantDatabaseRole", { subject });
+    default:
+      return t("grantUnknown", { subject: grant.id });
+  }
+}
+
+/** What an approval of a grant also covers, where the grant's line cannot say it. */
+const GRANT_SCOPES = {
+  "host-network": "grantHostNetworkScope",
+  gpu: "grantGpuScope",
+  logging: "grantLoggingScope",
+} as const;
+
+const NETWORK_GRANTS = new Set(["platform-service", "reachable-by-platform", "peer-services"]);
+
+/** Only a web address becomes a link: a manifest's changelog is not trusted markup. */
+function safeLink(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function GrantLine({ grant }: { grant: Grant }) {
+  const t = useTranslations("adminExtensions");
+  const host = grant.risk === "host";
+  const Icon = host ? ReportProblemIcon : TuneIcon;
+  return (
+    <Box component="li" sx={{ display: "flex", gap: 1, alignItems: "flex-start", py: 0.25 }}>
+      <Icon
+        role="img"
+        aria-hidden={false}
+        aria-label={host ? t("grantRiskHost") : t("grantRiskElevated")}
+        fontSize="small"
+        color={host ? "error" : "action"}
+        sx={{ mt: 0.25 }}
+      />
+      <Tooltip title={grant.id} describeChild>
+        <Typography component="span" variant="body2" sx={{ overflowWrap: "anywhere" }}>
+          {grantText(t, grant)}
+        </Typography>
+      </Tooltip>
+    </Box>
+  );
+}
+
+function plainList(items: readonly string[]) {
+  return (
+    <Box component="ul" sx={{ my: 0.5, pl: 2.5 }}>
+      {items.map((item) => (
+        <Typography component="li" variant="body2" key={item} sx={{ overflowWrap: "anywhere" }}>
+          {item}
+        </Typography>
+      ))}
+    </Box>
+  );
+}
+
+function UpdateChanges({ preview }: { preview: Preview }) {
+  const t = useTranslations("adminExtensions");
+  const headingId = useId();
+  const changes = preview.changes;
+  if (!changes) return null;
+  const names = new Map(preview.services.map((service) => [service.id, service.name]));
+  const added = changes.grants.filter((change) => change.added.length > 0);
+  const removed = changes.grants.filter((change) => change.removed.length > 0);
+  const nothing =
+    added.length === 0 &&
+    removed.length === 0 &&
+    changes.addedHostPorts.length === 0 &&
+    changes.addedRequiredSettings.length === 0;
+  const grantList = (ids: readonly string[]) =>
+    plainList(ids.map((id) => grantText(t, grantFromId(id))));
+  return (
+    <Box component="section" aria-labelledby={headingId}>
+      <Typography id={headingId} variant="subtitle2" component="h3">
+        {t("whatChanges")}
+      </Typography>
+      {nothing ? (
+        <Typography variant="body2">{t("noNewAccess")}</Typography>
+      ) : (
+        <Stack sx={{ gap: 0.5 }}>
+          {added.map((change) => (
+            <Box key={`added:${change.serviceId}`}>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {t("changesAddedGrants", { name: names.get(change.serviceId) ?? change.serviceId })}
+              </Typography>
+              {grantList(change.added)}
+            </Box>
+          ))}
+          {removed.map((change) => (
+            <Box key={`removed:${change.serviceId}`}>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {t("changesRemovedGrants", {
+                  name: names.get(change.serviceId) ?? change.serviceId,
+                })}
+              </Typography>
+              {grantList(change.removed)}
+            </Box>
+          ))}
+          {changes.addedHostPorts.length > 0 && (
+            <Box>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {t("changesHostPorts")}
+              </Typography>
+              {plainList(changes.addedHostPorts)}
+            </Box>
+          )}
+          {changes.addedRequiredSettings.length > 0 && (
+            <Box>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {t("changesRequiredSettings")}
+              </Typography>
+              {plainList(changes.addedRequiredSettings)}
+            </Box>
+          )}
+        </Stack>
+      )}
+    </Box>
+  );
+}
+
+function ServiceCard({ service }: { service: Preview["services"][number] }) {
+  const t = useTranslations("adminExtensions");
+  // Host-level grants first; the platform's order within each risk.
+  const grants = [
+    ...service.grants.filter((grant) => grant.risk === "host"),
+    ...service.grants.filter((grant) => grant.risk !== "host"),
+  ];
+  const scopes = [...new Set(grants.map((grant) => grant.kind))].flatMap((kind) =>
+    kind in GRANT_SCOPES ? [GRANT_SCOPES[kind as keyof typeof GRANT_SCOPES]] : [],
+  );
+  const digest = service.imageDigest.replace(/^sha256:/, "").slice(0, 12);
+  return (
+    <Paper variant="outlined" sx={{ p: 1.5 }}>
+      <Stack direction="row" sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}>
+        <Typography variant="subtitle2" component="h3" sx={{ flexGrow: 1 }}>
+          {service.name} v{service.version}
+        </Typography>
+        <SecurityChip rating={service.securityRating} />
+      </Stack>
+      <Typography
+        variant="caption"
+        component="div"
+        sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
+      >
+        {t("repositoryCommit", { commit: service.repositoryCommit })}
+      </Typography>
+      <Typography
+        variant="caption"
+        component="div"
+        sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
+      >
+        {t("imageDigest", { digest })}
+      </Typography>
+      {service.optional && (
+        <Typography variant="body2" sx={{ mt: 0.5 }}>
+          {t("optionalService")}
+        </Typography>
+      )}
+      {grants.length === 0 ? (
+        <Typography variant="body2" sx={{ mt: 0.5 }}>
+          {t("noGrants")}
+        </Typography>
+      ) : (
+        <Box component="ul" sx={{ listStyle: "none", m: 0, mt: 0.5, p: 0 }}>
+          {grants.map((grant) => (
+            <GrantLine key={grant.id} grant={grant} />
+          ))}
+        </Box>
+      )}
+      {scopes.map((scope) => (
+        <Typography key={scope} variant="caption" component="p" sx={{ color: "text.secondary" }}>
+          {t(scope)}
+        </Typography>
+      ))}
+    </Paper>
+  );
+}
+
+/** What the dialog shows of the job a confirmed install or update started. */
+export interface ExtensionInstallJobView {
+  status: "running" | "succeeded" | "failed" | "unobservable";
+  failedStep?: string | null;
+  message?: string | null;
+  /** What a failed job's rollback did not undo; empty when it undid everything. */
+  leftBehind?: readonly string[] | null;
+}
+
+const STEP_GROUPS: Record<string, string> = {
+  preflight: "preflight",
+  review: "review",
+  backup: "backup",
+  "settings.stage": "settings",
+  "names.claim": "names",
+  "repository.publish": "repository",
+  "database.provision": "database",
+  "selection.enable": "selection",
+  render: "render",
+  pull: "pull",
+  start: "start",
+  "health.wait": "health",
+  "integration.publish": "integration",
+  reload: "reload",
+  bookkeeping: "bookkeeping",
+};
+
+function JobOutcome({
+  job,
+  action,
+  name,
+}: {
+  job: ExtensionInstallJobView;
+  action: "install" | "update";
+  name: string;
+}) {
+  const t = useTranslations("adminExtensions");
+  if (job.status === "running")
+    return (
+      <Stack direction="row" role="status" sx={{ gap: 1.5, alignItems: "center" }}>
+        <CircularProgress size={20} aria-hidden />
+        <Typography variant="body2">{t("jobRunning", { action, name })}</Typography>
+      </Stack>
+    );
+  if (job.status === "succeeded")
+    return <Alert severity="success">{t("jobSucceeded", { action, name })}</Alert>;
+  if (job.status === "unobservable")
+    return <Alert severity="warning">{t("unableToObserveTheOperation")}</Alert>;
+  const step = job.failedStep ? (STEP_GROUPS[job.failedStep.split(":")[0] ?? ""] ?? "other") : null;
+  const leftBehind = job.leftBehind ?? [];
+  return (
+    <Alert severity="error">
+      <AlertTitle>{t("jobFailedTitle", { action })}</AlertTitle>
+      {step && <Typography variant="body2">{t("jobFailedStep", { step })}</Typography>}
+      {job.message && (
+        <Typography variant="body2" sx={{ overflowWrap: "anywhere", mt: 0.5 }}>
+          {job.message}
+        </Typography>
+      )}
+      {job.failedStep &&
+        (leftBehind.length > 0 ? (
+          <Box sx={{ mt: 0.5 }}>
+            <Typography variant="body2">{t("jobLeftBehind")}</Typography>
+            {plainList(leftBehind)}
+          </Box>
+        ) : (
+          <Typography variant="body2" sx={{ mt: 0.5 }}>
+            {t("jobRolledBack")}
+          </Typography>
+        ))}
+    </Alert>
+  );
+}
+
+function ReviewContent({
+  preview,
+  busy,
+  action,
+  onClose,
+  onConfirm,
+  job,
+  error,
+  fieldErrors,
+}: {
+  preview: Preview;
+  busy: boolean;
+  action: "install" | "update";
+  onClose: () => void;
+  onConfirm: (input: {
+    confirmation: string;
+    settings: Record<string, string>;
+    backup?: boolean;
+  }) => void;
+  job?: ExtensionInstallJobView | null;
+  error?: string | null;
+  fieldErrors?: Readonly<Record<string, string>>;
+}) {
+  const t = useTranslations("adminExtensions");
+  const tCommon = useTranslations("common");
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [trusted, setTrusted] = useState(false);
+  const [backup, setBackup] = useState(true);
+  const community = preview.sourceTrust === "community";
+  const changelog = safeLink(preview.changelog);
+  const hostPorts = preview.services.flatMap((service) =>
+    service.hostPorts.map((port) => ({ service: service.name, port })),
+  );
+  const shared = preview.services.some((service) =>
+    service.grants.some((grant) => NETWORK_GRANTS.has(grant.kind)),
+  );
+  const code = preview.code.backend
+    ? preview.code.web
+      ? t("codeBackendAndWeb")
+      : t("codeBackendOnly")
+    : preview.code.web
+      ? t("codeWebOnly")
+      : t("codeNone");
+  const missing = missingRequiredSettings(preview.settings, values);
+  const confirmation = preview.problems.length === 0 ? preview.confirmation : null;
+  const ready = Boolean(confirmation) && missing.length === 0 && (!community || trusted);
+  const confirm = () => {
+    if (!confirmation || !ready) return;
+    const settings = Object.fromEntries(
+      Object.entries(values).filter(([, value]) => value.trim() !== ""),
+    );
+    onConfirm(
+      action === "update" ? { confirmation, settings, backup } : { confirmation, settings },
+    );
+  };
+
+  if (job)
+    return (
+      <>
+        <DialogContent>
+          <Stack sx={{ gap: 2, mt: 0.5 }}>
+            <JobOutcome job={job} action={action} name={preview.extension.name} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose} autoFocus>
+            {job.status === "succeeded" ? tCommon("done") : tCommon("close")}
+          </Button>
+        </DialogActions>
+      </>
+    );
+
+  return (
+    <>
+      <DialogContent>
+        <Stack sx={{ gap: 2, mt: 0.5 }}>
+          {preview.problems.length > 0 && (
+            <Alert severity="error">
+              <AlertTitle>{t("cannotInstallTitle")}</AlertTitle>
+              {plainList(preview.problems)}
+            </Alert>
+          )}
+
+          <Alert severity="warning">
+            {community ? (
+              <>
+                <AlertTitle>{t("fullAccessTitle", { name: preview.extension.name })}</AlertTitle>
+                {t("fullAccessBody")}
+              </>
+            ) : (
+              t("fullAccessNotice")
+            )}
+          </Alert>
+          {community && (
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={trusted}
+                  disabled={busy}
+                  required
+                  onChange={(event) => setTrusted(event.target.checked)}
+                />
+              }
+              label={t("fullAccessConfirm")}
+            />
+          )}
+          <Typography variant="body2">{code}</Typography>
+          {preview.code.backend && (
+            <Alert severity="warning">{t("communityIntegrationCodeRunsInApi")}</Alert>
+          )}
+          {preview.code.web && (
+            <Alert severity="warning">{t("communityIntegrationCodeRunsInBrowser")}</Alert>
+          )}
+
+          <Box>
+            <Typography variant="body2" sx={{ color: "text.secondary" }}>
+              {community ? t("trustCommunity") : t("trustVerified")}
+            </Typography>
+            {changelog && (
+              <Link href={changelog} target="_blank" rel="noopener noreferrer" variant="body2">
+                {t("viewChangelog")}
+              </Link>
+            )}
+          </Box>
+
+          <UpdateChanges preview={preview} />
+
+          {preview.services.length === 0 ? (
+            <Typography variant="body2">{t("thisExtensionContainsNoService")}</Typography>
+          ) : (
+            preview.services.map((service) => <ServiceCard key={service.id} service={service} />)
+          )}
+
+          {hostPorts.length > 0 ? (
+            <Alert severity="warning">
+              {t("thisExtensionPublishesHostPorts")}
+              <Box component="ul" sx={{ mb: 0, pl: 2.5 }}>
+                {hostPorts.map(({ service, port }) => (
+                  <li
+                    key={`${service}:${port.bindAddress}:${port.host}:${port.container}:${port.protocol}`}
+                  >
+                    {service}: <code>{effectivePortLabel(port)}</code>
+                  </li>
+                ))}
+              </Box>
+            </Alert>
+          ) : (
+            preview.services.length > 0 && (
+              <Alert severity="success">{t("noHostPortsWillBe")}</Alert>
+            )
+          )}
+
+          {preview.warnings.map((warning) => (
+            <Alert key={warning} severity="info">
+              {warning}
+            </Alert>
+          ))}
+          {shared && <Alert severity="info">{t("sharedNetworkNotice")}</Alert>}
+
+          {preview.settings.length > 0 && (
+            <Box>
+              <Typography variant="subtitle2" component="h3" sx={{ mb: 1 }}>
+                {t("settingsHeading")}
+              </Typography>
+              <ExtensionSettingsForm
+                settings={preview.settings}
+                values={values}
+                onChange={setValues}
+                disabled={busy}
+                errors={fieldErrors}
+              />
+            </Box>
+          )}
+
+          {action === "update" && (
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={backup}
+                  disabled={busy}
+                  onChange={(event) => setBackup(event.target.checked)}
+                />
+              }
+              label={t("backupBeforeUpdate")}
+            />
+          )}
+
+          {error && <Alert severity="error">{error}</Alert>}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={busy}>
+          {confirmation ? tCommon("cancel") : tCommon("close")}
+        </Button>
+        {confirmation && (
+          <Button variant="contained" color="warning" onClick={confirm} disabled={busy || !ready}>
+            {action === "update" ? t("updateExtension") : t("installExtension")}
+          </Button>
+        )}
+      </DialogActions>
+    </>
+  );
+}
+
+/**
+ * The one review an administrator approves before an extension is installed
+ * or updated: the access its code and services get, its host ports, what an
+ * update changes, and the settings it needs. After the confirmation the
+ * dialog follows the job it started.
+ */
+export function ExtensionInstallReviewDialog({
+  preview,
+  busy,
+  action,
+  onClose,
+  onConfirm,
+  job = null,
+  error = null,
+  fieldErrors,
+}: {
+  preview: AdminExtensionInstallPreview | null;
+  busy: boolean;
+  action: "install" | "update";
+  onClose: () => void;
+  /** `backup` is set only for `action: "update"`. */
+  onConfirm: (input: {
+    confirmation: string;
+    settings: Record<string, string>;
+    backup?: boolean;
+  }) => void;
+  /** The job the confirmation started, once it was accepted. */
+  job?: ExtensionInstallJobView | null;
+  /** Why the last confirmation was refused. */
+  error?: string | null;
+  /** Refusals of entered settings, by key. */
+  fieldErrors?: Readonly<Record<string, string>>;
+}) {
+  const t = useTranslations("adminExtensions");
+  // The last review stays rendered while the dialog fades out after it closes.
+  const last = useRef(preview);
+  if (preview) last.current = preview;
+  const shown = preview ?? last.current;
+  return (
+    <Dialog
+      open={preview !== null}
+      onClose={busy ? undefined : onClose}
+      fullWidth
+      maxWidth="sm"
+      scroll="paper"
+    >
+      {shown && (
+        <>
+          <DialogTitle>
+            {t("reviewExtension", {
+              name: shown.extension.name,
+              version: shown.extension.version,
+            })}
+          </DialogTitle>
+          <ReviewContent
+            // A new review starts with nothing entered and nothing acknowledged.
+            key={`${shown.extension.id}:${shown.confirmation ?? "none"}`}
+            preview={shown}
+            busy={busy}
+            action={action}
+            onClose={onClose}
+            onConfirm={onConfirm}
+            job={job}
+            error={error}
+            fieldErrors={fieldErrors}
+          />
+        </>
+      )}
+    </Dialog>
+  );
+}

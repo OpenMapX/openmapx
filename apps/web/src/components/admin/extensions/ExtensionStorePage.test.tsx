@@ -83,6 +83,17 @@ async function reviewUrl(value = "https://manifest.test/a.json") {
 }
 const previewCalls = () => calls.filter((c) => c.url.pathname.endsWith("/install-preview"));
 const installCalls = () => calls.filter((c) => c.url.pathname.endsWith("/install"));
+const updateCalls = () => calls.filter((c) => c.url.pathname.endsWith("/update"));
+/** The review dialog's title for the default preview. */
+const REVIEW = "Review Demo extension v2";
+/** The default preview is a community extension: its review needs the acknowledgement. */
+async function acknowledge() {
+  fireEvent.click(
+    await screen.findByRole("checkbox", {
+      name: "I trust the author of this extension and want to install it.",
+    }),
+  );
+}
 describe("actual extension forms and SDK ownership", () => {
   it("flags an installed version an advisory covers while the update stays reachable", async () => {
     const advisory = { reason: "Fixed in 2", maxVersion: "1.5.0" };
@@ -136,7 +147,7 @@ describe("actual extension forms and SDK ownership", () => {
         intercept = (u) => (u.pathname.endsWith("/install-preview") ? pending.promise : undefined);
       fireEvent.click(update);
       await waitFor(() => expect(previewCalls()).toHaveLength(1));
-      if (state === "displayed") await screen.findByText("Review extension security");
+      if (state === "displayed") await screen.findByText(REVIEW);
       intercept = (u) => (u.pathname.endsWith("/installed") ? refresh.promise : undefined);
       let refetch!: Promise<void>;
       act(() => {
@@ -151,7 +162,7 @@ describe("actual extension forms and SDK ownership", () => {
       });
       await screen.findByText(/Showing last loaded installed extensions/);
       if (state === "pending") await act(async () => pending.resolve(Response.json(preview())));
-      await waitFor(() => expect(screen.queryByText("Review extension security")).toBeNull());
+      await waitFor(() => expect(screen.queryByText(REVIEW)).toBeNull());
       expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
       expect(screen.queryByText(/→ 2/)).toBeNull();
       expect(screen.getByText("Update status unavailable")).toBeInTheDocument();
@@ -239,16 +250,135 @@ describe("actual extension forms and SDK ownership", () => {
     await screen.findByText("127.0.0.1:8080 → container 80/tcp");
     expect(screen.getByText(`Commit ${"a".repeat(40)}`)).toHaveStyle({ overflowWrap: "anywhere" });
     expect(screen.getByText("[::]:5353 → container 53/udp")).toBeInTheDocument();
-    expect(screen.getByText(/APP_MODE/)).toBeInTheDocument();
-    const confirm = screen.getByRole("button", { name: "Confirm ports and install" });
+    expect(screen.getByText("Security 4/8")).toBeInTheDocument();
+    await acknowledge();
+    const confirm = screen.getByRole("button", { name: "Install extension" });
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     await waitFor(() => expect(installCalls()).toHaveLength(1));
     expect(JSON.parse(String(nth(installCalls(), 0).init.body))).toEqual({
       manifestUrl: "https://manifest.test/a.json",
       confirmation: "b".repeat(64),
+      settings: {},
     });
     expect(nth(installCalls(), 0).url.origin).toBe(nth(previewCalls(), 0).url.origin);
+  });
+  it("installs a catalog entry with its id, fingerprint and settings, then follows the job", async () => {
+    let status = "running";
+    intercept = (u) => {
+      if (u.pathname.endsWith("/install-preview"))
+        return Response.json(
+          preview({
+            settings: [
+              {
+                key: "instanceId",
+                secret: false,
+                generated: false,
+                required: true,
+                hasValue: false,
+                targets: [{ component: "service:service-demo", key: "INSTANCE_ID" }],
+              },
+            ],
+          }),
+        );
+      if (u.pathname.endsWith("/install"))
+        return Response.json({ jobId: "job-install" }, { status: 202 });
+      if (u.pathname.includes("/jobs/"))
+        return Response.json(
+          job({ id: "job-install", type: "extension.install", status } as never),
+        );
+      return undefined;
+    };
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await acknowledge();
+    const confirm = screen.getByRole("button", { name: "Install extension" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/instanceId/), {
+      target: { value: "maps.example.org" },
+    });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(installCalls()).toHaveLength(1));
+    expect(JSON.parse(String(nth(installCalls(), 0).init.body))).toEqual({
+      id: "demo",
+      confirmation: "b".repeat(64),
+      settings: { instanceId: "maps.example.org" },
+    });
+    expect(await screen.findByText(/Installing Demo extension/)).toBeInTheDocument();
+    status = "succeeded";
+    expect(
+      await screen.findByText("Demo extension was installed.", {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+  });
+  it("explains a failed install job in the dialog", async () => {
+    intercept = (u) => {
+      if (u.pathname.endsWith("/install"))
+        return Response.json({ jobId: "job-install" }, { status: 202 });
+      if (u.pathname.includes("/jobs/"))
+        return Response.json(
+          job({
+            id: "job-install",
+            type: "extension.install",
+            status: "failed",
+            error:
+              'Install failed at step "pull": Failed to pull community service image service-demo',
+            result: {
+              failedStep: "pull",
+              rollback: {
+                outcome: "incomplete",
+                leftBehind: ["service repository https://example.test/demo"],
+              },
+              configuration: null,
+            },
+            finishedAt: "2026-10-21T10:05:00.000Z",
+          } as never),
+        );
+      return undefined;
+    };
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await acknowledge();
+    fireEvent.click(screen.getByRole("button", { name: "Install extension" }));
+    expect(await screen.findByText("The install failed")).toBeInTheDocument();
+    expect(screen.getByText("It stopped while pulling the images.")).toBeInTheDocument();
+    expect(screen.getByText(/Failed to pull community service image/)).toBeInTheDocument();
+    expect(screen.getByText("service repository https://example.test/demo")).toBeInTheDocument();
+  });
+  it("puts a setting the install refuses on its field and lets the review be confirmed again", async () => {
+    intercept = (u) => {
+      if (u.pathname.endsWith("/install-preview"))
+        return Response.json(
+          preview({
+            settings: [
+              {
+                key: "instanceId",
+                secret: false,
+                generated: false,
+                required: false,
+                hasValue: false,
+                targets: [{ component: "service:service-demo", key: "INSTANCE_ID" }],
+              },
+            ],
+          }),
+        );
+      if (u.pathname.endsWith("/install"))
+        return Response.json(
+          { error: 'Setting "instanceId" may hold at most 8192 characters' },
+          { status: 400 },
+        );
+      return undefined;
+    };
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await acknowledge();
+    fireEvent.change(screen.getByLabelText(/instanceId/), { target: { value: "x".repeat(9000) } });
+    fireEvent.click(screen.getByRole("button", { name: "Install extension" }));
+    expect(await screen.findByText("may hold at most 8192 characters")).toHaveAttribute(
+      "role",
+      "alert",
+    );
+    expect(screen.getByLabelText(/instanceId/)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: "Install extension" })).toBeEnabled();
   });
   it.each(["input-aba", "close-reopen", "tab", "origin-aba"])(
     "retires a delayed preview across %s",
@@ -283,19 +413,19 @@ describe("actual extension forms and SDK ownership", () => {
         rerender(view());
       }
       await act(async () => pending.resolve(Response.json(preview())));
-      expect(screen.queryByText("Review extension security")).toBeNull();
+      expect(screen.queryByText(REVIEW)).toBeNull();
       expect(installCalls()).toHaveLength(0);
     },
   );
   it("retires an already displayed confirmation on origin replacement and return", async () => {
     const { view, rerender } = mount();
     await reviewUrl();
-    await screen.findByText("Review extension security");
+    await screen.findByText(REVIEW);
     apiUrl = "http://second.test";
     rerender(view());
     apiUrl = "http://admin.test";
     rerender(view());
-    expect(screen.queryByText("Review extension security")).toBeNull();
+    expect(screen.queryByText(REVIEW)).toBeNull();
   });
   it.each(["success", "error"])(
     "suppresses late source %s effects after input ABA but retains old-origin cache effects",
@@ -341,16 +471,36 @@ describe("actual extension forms and SDK ownership", () => {
     mount();
     fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
     fireEvent.click(await screen.findByRole("button", { name: "Update" }));
-    await screen.findByText("Review extension security");
-    fireEvent.click(screen.getByRole("button", { name: "Confirm ports and update" }));
+    await screen.findByText(REVIEW);
+    await acknowledge();
+    fireEvent.click(screen.getByRole("button", { name: "Update extension" }));
     await screen.findByText("Host port confirmation does not match");
-    expect(calls.filter((c) => c.url.pathname.endsWith("/update"))).toHaveLength(1);
+    expect(updateCalls()).toHaveLength(1);
     expect(previewCalls()).toHaveLength(1);
+  });
+  it("sends an update's fingerprint, settings and the backup choice", async () => {
+    mount();
+    fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+    await acknowledge();
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Back up the database and this extension's volumes first",
+      }),
+    ).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Update extension" }));
+    await waitFor(() => expect(updateCalls()).toHaveLength(1));
+    expect(nth(updateCalls(), 0).url.pathname).toBe("/api/admin/extensions/demo/update");
+    expect(JSON.parse(String(nth(updateCalls(), 0).init.body))).toEqual({
+      confirmation: "b".repeat(64),
+      settings: {},
+      backup: true,
+    });
   });
   it("retires a displayed preview when its catalog snapshot changes", async () => {
     const { qc } = mount();
     fireEvent.click(await screen.findByRole("button", { name: "Install" }));
-    await screen.findByText("Review extension security");
+    await screen.findByText(REVIEW);
     act(() =>
       qc.setQueryData(["admin", "extensions", apiUrl, "catalog", { q: "", trust: "", type: "" }], {
         entries: [catalogEntry({ critical: { reason: "New advisory" }, status: "revoked" })],
@@ -358,7 +508,7 @@ describe("actual extension forms and SDK ownership", () => {
         revocationDataStale: false,
       }),
     );
-    await waitFor(() => expect(screen.queryByText("Review extension security")).toBeNull());
+    await waitFor(() => expect(screen.queryByText(REVIEW)).toBeNull());
     expect(installCalls()).toHaveLength(0);
   });
   it.each(["success", "error"])(
@@ -391,7 +541,7 @@ describe("actual extension forms and SDK ownership", () => {
           ),
         ),
       );
-      await screen.findByText("Fresh extension v3");
+      await screen.findByText("Review Fresh extension v3");
       await act(async () =>
         old.resolve(
           Response.json(outcome === "success" ? preview() : { error: "Old preview rejected" }, {
@@ -399,13 +549,15 @@ describe("actual extension forms and SDK ownership", () => {
           }),
         ),
       );
-      expect(screen.getByText("Fresh extension v3")).toBeInTheDocument();
+      expect(screen.getByText("Review Fresh extension v3")).toBeInTheDocument();
       expect(screen.queryByText("Old preview rejected")).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Confirm ports and install" }));
+      await acknowledge();
+      fireEvent.click(screen.getByRole("button", { name: "Install extension" }));
       await waitFor(() => expect(installCalls()).toHaveLength(1));
       expect(JSON.parse(String(nth(installCalls(), 0).init.body))).toEqual({
         manifestUrl: "https://manifest.test/new.json",
         confirmation: "c".repeat(64),
+        settings: {},
       });
     },
   );
@@ -416,7 +568,8 @@ describe("actual extension forms and SDK ownership", () => {
       intercept = (u) => (u.pathname.endsWith("/install") ? pending.promise : undefined);
       const { view, rerender } = mount();
       await reviewUrl();
-      fireEvent.click(await screen.findByRole("button", { name: "Confirm ports and install" }));
+      await acknowledge();
+      fireEvent.click(await screen.findByRole("button", { name: "Install extension" }));
       await waitFor(() => expect(installCalls()).toHaveLength(1));
       rerender(view(false));
       rerender(view());
@@ -445,8 +598,8 @@ describe("actual extension forms and SDK ownership", () => {
         : undefined;
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Install" }));
-    await screen.findByText("The preview does not match the selected extension");
-    expect(screen.queryByText("Review extension security")).toBeNull();
+    await screen.findByText("Extension preview failed");
+    expect(screen.queryByText(REVIEW)).toBeNull();
     expect(installCalls()).toHaveLength(0);
   });
 });

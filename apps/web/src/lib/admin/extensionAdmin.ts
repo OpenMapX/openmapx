@@ -4,6 +4,7 @@ import {
   type AdminExtensionCatalogQuery,
   adminExtensionCatalogDetailSchema,
   adminExtensionCatalogSchema,
+  adminExtensionSettingsSchema,
 } from "@openmapx/core/api-contracts";
 import {
   matchQuery,
@@ -67,6 +68,14 @@ export function extensionAdminQueries(client: ApiClient, apiUrl: string) {
       queryOptions({
         queryKey: [...key, "sources"],
         queryFn: ({ signal }) => extensionOrThrow(sdk.listAdminExtensionSources(options(signal))),
+      }),
+    settings: (id: string) =>
+      queryOptions({
+        queryKey: [...key, "settings", id],
+        queryFn: async ({ signal }) =>
+          adminExtensionSettingsSchema.parse(
+            await extensionOrThrow(sdk.getAdminExtensionSettings(id, options(signal))),
+          ),
       }),
   };
 }
