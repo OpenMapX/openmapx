@@ -79,6 +79,15 @@ vi.mock("../../services/retained-maintenance-job", async (original) => ({
   ...(await original<typeof import("../../services/retained-maintenance-job")>()),
   lookupMaintenanceJob: async () => null,
 }));
+vi.mock("../../services/extension-settings-request", async (original) => ({
+  ...(await original<typeof import("../../services/extension-settings-request")>()),
+  withExtensionSettingsRequestLock: (
+    _actorId: string,
+    _key: string,
+    work: () => Promise<unknown>,
+  ) => work(),
+  findRecordedExtensionSettingsRequest: async () => false,
+}));
 const registry = vi.fn();
 vi.mock("../../services/service-registry", () => ({ getServiceRegistry: () => registry() }));
 let app: FastifyInstance;

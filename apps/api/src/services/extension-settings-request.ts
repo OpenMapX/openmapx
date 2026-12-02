@@ -7,7 +7,8 @@
  */
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db";
-import { adminJob } from "../db/schema";
+import { adminAuditLog, adminJob } from "../db/schema";
+import { actorUserIdOrNull } from "../utils/actor";
 import { apiKeyedDigest } from "./admin-job-digest";
 
 export class ExtensionSettingsRequestConflict extends Error {
@@ -22,6 +23,61 @@ export function extensionSettingsRequestDigest(
   values: Record<string, string>,
 ): string {
   return apiKeyedDigest("extension-settings-request", { extensionId, values });
+}
+
+/**
+ * Runs one settings request with its key held: two requests with the same key
+ * run one after the other, so the second sees what the first stored, audited
+ * and queued instead of storing again. The lock is transaction-scoped and is
+ * released when `work` ends, however it ends. `work` uses its own connections;
+ * the job queue's own lock has another key, so the two cannot deadlock.
+ */
+export async function withExtensionSettingsRequestLock<T>(
+  actorId: string,
+  key: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`extension-settings:${actorId}:${key}`},0))`,
+    );
+    return work();
+  });
+}
+
+/** What a settings request's audit row records about its key. */
+export function extensionSettingsRequestRecord(key: string, digest: string) {
+  return { idempotency: { key, digest } };
+}
+
+/**
+ * Whether an earlier attempt of this request stored its values, from the audit
+ * row it wrote: a request that queues no job leaves no other trace. Throws when
+ * the key was used for a request with other values.
+ */
+export async function findRecordedExtensionSettingsRequest(
+  actorId: string,
+  key: string,
+  digest: string,
+): Promise<boolean> {
+  const actor = actorUserIdOrNull(actorId);
+  if (!actor) return false;
+  const rows = await db
+    .select({ details: adminAuditLog.details })
+    .from(adminAuditLog)
+    .where(
+      and(
+        eq(adminAuditLog.action, "extension.settings.update"),
+        eq(adminAuditLog.actorUserId, actor),
+        sql`${adminAuditLog.details}->'idempotency'->>'key' = ${key}`,
+      ),
+    )
+    .limit(2);
+  if (rows.length === 0) return false;
+  const recorded = (rows[0]?.details as { idempotency?: { digest?: unknown } } | null)?.idempotency
+    ?.digest;
+  if (rows.length !== 1 || recorded !== digest) throw new ExtensionSettingsRequestConflict();
+  return true;
 }
 
 /** The payload that binds an integration reload to the request that asked for it. */

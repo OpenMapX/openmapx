@@ -11,14 +11,11 @@ import {
   getProvidedCapabilityNames,
 } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../db";
 import { type ExtensionSettingRow, extensionSetting, installedExtension } from "../db/schema";
 import { validateConfigBody } from "../utils/validate-config-body";
-import {
-  currentExtensionSettingRows,
-  readCurrentExtensionSettingRows,
-} from "./extension-setting-rows";
+import { readCurrentExtensionSettingRows } from "./extension-setting-rows";
 import { decrypt, encrypt, type SealedSecret, secretAad } from "./secrets";
 
 /** Read through `getSecret`, which reaches an integration as `ctx.secrets.get`. */
@@ -640,11 +637,9 @@ export async function managedSettingsFor(
 ): Promise<Map<string, { extensionId: string; key: string }>> {
   const managed = new Map<string, { extensionId: string; key: string }>();
   if (keys.length === 0) return managed;
-  const candidates = await database
-    .select()
-    .from(extensionSetting)
-    .where(sql`${extensionSetting.targets} @> ${JSON.stringify([{ component }])}::jsonb`);
-  const targets = managedSettingTargets(await currentExtensionSettingRows(candidates, database));
+  // Matched on the installed manifest's targets, as the projection is: the
+  // stored targets lag behind an update until its rows are staged again.
+  const targets = managedSettingTargets(await readCurrentExtensionSettingRows(database));
   for (const key of keys) {
     const setting = targets.get(`${component}:${key}`);
     if (setting) managed.set(key, setting);
@@ -659,13 +654,8 @@ export async function managedCapabilityTokenFor(
   database: typeof db = db,
 ): Promise<{ extensionId: string; key: string } | null> {
   const consumed = PLATFORM_CAPABILITY_CONSUMERS[consumerId] ?? [];
-  const rows = await currentExtensionSettingRows(
-    await database
-      .select()
-      .from(extensionSetting)
-      .where(sql`jsonb_path_exists(${extensionSetting.targets}, '$[*].capability')`),
-    database,
-  );
+  // On the installed manifest's targets, like the projection.
+  const rows = await readCurrentExtensionSettingRows(database);
   for (const row of rows) {
     for (const target of row.targets) {
       if (

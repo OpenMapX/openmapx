@@ -26,7 +26,10 @@ import {
   ExtensionSettingsRequestConflict,
   extensionSettingsReloadPayload,
   extensionSettingsRequestDigest,
+  extensionSettingsRequestRecord,
   findExtensionSettingsReload,
+  findRecordedExtensionSettingsRequest,
+  withExtensionSettingsRequestLock,
 } from "../services/extension-settings-request";
 import {
   addExtensionSource,
@@ -636,61 +639,66 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       }
     }
     const applied = [...affected].sort().filter((id) => registry.get(id)?.enabled === true);
-    // The key is bound to the values: every job of the request carries their
-    // keyed digest, so a retry finds the first attempt's jobs and a reuse with
-    // other values is refused before anything is stored.
+    // The key is bound to the values: the audit row and every job of the
+    // request carry their keyed digest, so a retry finds the first attempt and
+    // a reuse with other values is refused before anything is stored. The
+    // request's lock makes a concurrent attempt with the same key wait for
+    // this one and then find it.
     const digest = extensionSettingsRequestDigest(manifest.id, values);
     const intent = (serviceId: string) => ({ service: serviceId, request: digest });
     try {
-      let earlier = false;
-      for (const serviceId of applied)
-        if (
-          await lookupMaintenanceJob(
-            "service.apply",
-            intent(serviceId),
-            actorId,
-            serviceApplyKey(idempotencyKey, serviceId),
-          )
-        )
-          earlier = true;
-      const earlierReload = reloadIntegrations
-        ? await findExtensionSettingsReload(actorId, idempotencyKey, digest)
-        : null;
-      if (!earlier && !earlierReload) {
-        // An empty value clears an optional entry; a required one was refused above.
-        const entered = Object.fromEntries(
-          Object.entries(values).filter(([, value]) => value !== ""),
-        );
-        const cleared = Object.keys(values).filter((key) => values[key] === "");
-        await saveExtensionSettings(manifest, sealExtensionSettings(manifest, entered), cleared);
-        await writeAuditLog({
-          actorId,
-          action: "extension.settings.update",
-          targetId: manifest.id,
-          details: { keys },
-          request,
-        });
-      }
-      const jobIds: string[] = [];
-      for (const serviceId of applied)
-        jobIds.push(
-          await jobRunner.enqueueMaintenance(
-            "service.apply",
-            { service: serviceId },
-            actorId,
-            serviceApplyKey(idempotencyKey, serviceId),
-            intent(serviceId),
-          ),
-        );
-      if (reloadIntegrations)
-        jobIds.push(
-          earlierReload ??
-            (await jobRunner.enqueue(
-              "integration.reload",
-              extensionSettingsReloadPayload(actorId, idempotencyKey, digest),
+      const jobIds = await withExtensionSettingsRequestLock(actorId, idempotencyKey, async () => {
+        let earlier = await findRecordedExtensionSettingsRequest(actorId, idempotencyKey, digest);
+        for (const serviceId of applied)
+          if (
+            await lookupMaintenanceJob(
+              "service.apply",
+              intent(serviceId),
               actorId,
-            )),
-        );
+              serviceApplyKey(idempotencyKey, serviceId),
+            )
+          )
+            earlier = true;
+        const earlierReload = reloadIntegrations
+          ? await findExtensionSettingsReload(actorId, idempotencyKey, digest)
+          : null;
+        if (!earlier && !earlierReload) {
+          // An empty value clears an optional entry; a required one was refused above.
+          const entered = Object.fromEntries(
+            Object.entries(values).filter(([, value]) => value !== ""),
+          );
+          const cleared = Object.keys(values).filter((key) => values[key] === "");
+          await saveExtensionSettings(manifest, sealExtensionSettings(manifest, entered), cleared);
+          await writeAuditLog({
+            actorId,
+            action: "extension.settings.update",
+            targetId: manifest.id,
+            details: { keys, ...extensionSettingsRequestRecord(idempotencyKey, digest) },
+            request,
+          });
+        }
+        const queued: string[] = [];
+        for (const serviceId of applied)
+          queued.push(
+            await jobRunner.enqueueMaintenance(
+              "service.apply",
+              { service: serviceId },
+              actorId,
+              serviceApplyKey(idempotencyKey, serviceId),
+              intent(serviceId),
+            ),
+          );
+        if (reloadIntegrations)
+          queued.push(
+            earlierReload ??
+              (await jobRunner.enqueue(
+                "integration.reload",
+                extensionSettingsReloadPayload(actorId, idempotencyKey, digest),
+                actorId,
+              )),
+          );
+        return queued;
+      });
       reply.status(202);
       return { jobIds };
     } catch (error) {

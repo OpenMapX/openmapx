@@ -128,9 +128,24 @@ vi.mock("../../services/retained-maintenance-job.js", async (original) => ({
   lookupMaintenanceJob: (...a: unknown[]) => mockLookupMaintenance(...a),
 }));
 const mockFindReload = vi.fn().mockResolvedValue(null);
+const mockFindRecordedRequest = vi.fn().mockResolvedValue(false);
+const settingsRequestEvents: string[] = [];
+const mockRequestLock = vi.fn(
+  async (_actorId: string, _key: string, work: () => Promise<unknown>) => {
+    settingsRequestEvents.push("lock");
+    try {
+      return await work();
+    } finally {
+      settingsRequestEvents.push("unlock");
+    }
+  },
+);
 vi.mock("../../services/extension-settings-request.js", async (original) => ({
   ...(await original<typeof import("../../services/extension-settings-request.js")>()),
   findExtensionSettingsReload: (...a: unknown[]) => mockFindReload(...a),
+  findRecordedExtensionSettingsRequest: (...a: unknown[]) => mockFindRecordedRequest(...a),
+  withExtensionSettingsRequestLock: (actorId: string, key: string, work: () => Promise<unknown>) =>
+    mockRequestLock(actorId, key, work),
 }));
 
 const mockInstalledManifest = vi.fn().mockResolvedValue(null);
@@ -750,6 +765,103 @@ describe("extension settings", () => {
     expect(JSON.stringify(audit.details)).not.toContain("maps.example.org");
   });
 
+  it("holds the request's lock from its first lookup until its jobs are queued", async () => {
+    installed();
+    settingsRequestEvents.length = 0;
+    const record =
+      (event: string, result: unknown) =>
+      async (..._args: unknown[]) => {
+        settingsRequestEvents.push(event);
+        return result;
+      };
+    mockFindRecordedRequest.mockImplementationOnce(record("recorded", false));
+    mockLookupMaintenance.mockImplementationOnce(record("lookup", null));
+    mockSaveSettings.mockImplementationOnce(record("save", []));
+    mockWriteAuditLog.mockImplementationOnce(record("audit", undefined));
+    mockEnqueueMaintenance.mockImplementationOnce(record("enqueue", "job-apply-1"));
+    const res = await app.inject({
+      method: "PUT",
+      url: "/admin/extensions/demo-ext/settings",
+      headers,
+      payload: { values: { instanceId: "maps.example.org" } },
+    });
+    expect(res.statusCode).toBe(202);
+    expect(settingsRequestEvents).toEqual([
+      "lock",
+      "recorded",
+      "lookup",
+      "save",
+      "audit",
+      "enqueue",
+      "unlock",
+    ]);
+    expect(mockRequestLock).toHaveBeenCalledWith(
+      fakeSession.user.id,
+      headers["idempotency-key"],
+      expect.any(Function),
+    );
+  });
+
+  describe("a request that reaches no job", () => {
+    const put = (values: Record<string, string>) =>
+      app.inject({
+        method: "PUT",
+        url: "/admin/extensions/demo-ext/settings",
+        headers,
+        payload: { values },
+      });
+    function installedButDisabled() {
+      installed();
+      mockRegistryGet.mockImplementation((id: string) =>
+        id === "ingest" ? { ...INGEST, enabled: false } : null,
+      );
+    }
+
+    it("records its key and the keyed digest of its values in the audit row", async () => {
+      installedButDisabled();
+      const res = await put({ instanceId: "maps.example.org" });
+      expect(res.statusCode).toBe(202);
+      expect(res.json()).toEqual({ jobIds: [] });
+      expect(mockEnqueueMaintenance).not.toHaveBeenCalled();
+      const audit = callArg(mockWriteAuditLog, 0, 0) as { details: unknown };
+      expect(audit.details).toEqual({
+        keys: ["instanceId"],
+        idempotency: {
+          key: headers["idempotency-key"],
+          digest: expect.stringMatching(/^[a-f0-9]{64}$/),
+        },
+      });
+      expect(mockFindRecordedRequest).toHaveBeenCalledWith(
+        fakeSession.user.id,
+        headers["idempotency-key"],
+        (audit.details as { idempotency: { digest: string } }).idempotency.digest,
+      );
+    });
+
+    it("stores and audits nothing again when the same values are replayed", async () => {
+      installedButDisabled();
+      mockFindRecordedRequest.mockResolvedValueOnce(true);
+      const res = await put({ instanceId: "maps.example.org" });
+      expect(res.statusCode).toBe(202);
+      expect(res.json()).toEqual({ jobIds: [] });
+      expect(mockSaveSettings).not.toHaveBeenCalled();
+      expect(mockWriteAuditLog).not.toHaveBeenCalled();
+    });
+
+    it("refuses a replay with other values with 409", async () => {
+      installedButDisabled();
+      const { ExtensionSettingsRequestConflict } = await import(
+        "../../services/extension-settings-request.js"
+      );
+      mockFindRecordedRequest.mockRejectedValueOnce(new ExtensionSettingsRequestConflict());
+      const res = await put({ instanceId: "other.example.org" });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().code).toBe("IDEMPOTENCY_KEY_REUSED");
+      expect(mockSaveSettings).not.toHaveBeenCalled();
+      expect(mockWriteAuditLog).not.toHaveBeenCalled();
+    });
+  });
+
   describe("a reused Idempotency-Key", () => {
     const put = (values: Record<string, string>) =>
       app.inject({
@@ -854,6 +966,10 @@ describe("extension settings", () => {
     expect(res.statusCode).toBe(202);
     expect(JSON.stringify(mockSaveSettings.mock.calls)).not.toContain("s3cr$t-relay");
     const audit = callArg(mockWriteAuditLog, 0, 0) as { details: unknown };
-    expect(audit.details).toEqual({ keys: ["relayToken"] });
+    expect(audit.details).toEqual({
+      keys: ["relayToken"],
+      idempotency: { key: headers["idempotency-key"], digest: expect.any(String) },
+    });
+    expect(JSON.stringify(audit.details)).not.toContain("s3cr$t-relay");
   });
 });

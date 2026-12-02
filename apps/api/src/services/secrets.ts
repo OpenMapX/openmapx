@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { db } from "../db";
 import { extensionSetting, integrationSecret } from "../db/schema";
 import { processLogger } from "../process-logger";
@@ -225,18 +225,13 @@ export async function managedIntegrationSecret(
   integrationId: string,
   key: string,
 ): Promise<string | null> {
+  // Every sealed row is a candidate: the stored targets lag behind an update
+  // until its rows are staged again, and only what the installed manifest
+  // declares now, as a secret, reaches the integration, as in the projection.
   const candidates = await db
     .select()
     .from(extensionSetting)
-    .where(
-      and(
-        isNotNull(extensionSetting.ciphertext),
-        sql`${extensionSetting.targets} @> ${JSON.stringify([
-          { component: `integration:${integrationId}`, key },
-        ])}::jsonb`,
-      ),
-    );
-  // Only what the installed manifest still declares, as a secret, reaches the integration.
+    .where(isNotNull(extensionSetting.ciphertext));
   const row = (await currentExtensionSettingRows(candidates)).find((current) =>
     current.targets.some(
       (target) =>

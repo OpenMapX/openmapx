@@ -321,4 +321,224 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
     await fixture.db.transaction((tx) => settings.deleteExtensionSettings(tx, "demo-ext"));
     expect(await fixture.sql`SELECT key FROM extension_setting`).toHaveLength(0);
   });
+
+  it("refuses and returns a key on the installed manifest's targets before the rows are staged again", async () => {
+    const serviceOnly = {
+      ...manifest,
+      config: (manifest.config ?? []).map((entry) =>
+        entry.key === "relayToken"
+          ? {
+              ...entry,
+              targets: [{ component: "service:ingest", key: "OPENCONDITIONS_RELAY_TOKEN" }],
+            }
+          : entry,
+      ),
+    } as ExtensionManifest;
+    const install = (installed: ExtensionManifest) => fixture.sql`
+      INSERT INTO installed_extension (id, name, installed_version, manifest)
+      VALUES (${installed.id}, ${installed.name}, ${installed.version}, ${JSON.stringify(installed)}::jsonb)
+      ON CONFLICT (id) DO UPDATE SET manifest = EXCLUDED.manifest`;
+    await fixture.sql`DELETE FROM installed_extension`;
+    await install(serviceOnly);
+    await fixture.db.transaction((tx) =>
+      settings.stageExtensionSettings(
+        tx,
+        serviceOnly,
+        settings.sealExtensionSettings(serviceOnly, { relayToken: RELAY_TOKEN }),
+      ),
+    );
+    expect(
+      await settings.managedSettingFor("integration:oc", "relayToken", fixture.db as never),
+    ).toBeNull();
+    expect(await secrets.getSecret("oc", "relayToken")).toBeNull();
+
+    // An update adds the integration target; its rows still carry the old targets.
+    await install(manifest);
+    expect((await rawRow("demo-ext", "relayToken")).targets).toEqual(
+      serviceOnly.config?.find((entry) => entry.key === "relayToken")?.targets,
+    );
+    expect(
+      await settings.managedSettingFor("integration:oc", "relayToken", fixture.db as never),
+    ).toEqual({ extensionId: "demo-ext", key: "relayToken" });
+    expect(await secrets.getSecret("oc", "relayToken")).toBe(RELAY_TOKEN);
+    await fixture.sql`DELETE FROM installed_extension`;
+  });
+
+  describe("two settings requests with one Idempotency-Key at the same time", () => {
+    const ACTOR = "settings-request-admin";
+    const session = {
+      user: { id: ACTOR, role: "admin", name: "Admin", email: "admin@settings.test" },
+      session: { id: "settings-request-session", userId: ACTOR },
+    };
+    const enqueueMaintenance = vi.fn().mockResolvedValue("job-apply-1");
+    const lookupMaintenanceJob = vi.fn();
+    let app: import("fastify").FastifyInstance;
+
+    beforeAll(async () => {
+      vi.doMock("../utils/require-admin", () => ({
+        requireAdmin: vi.fn().mockResolvedValue(session),
+        getAdminSession: vi.fn().mockReturnValue(session),
+        tryAdminSession: vi.fn().mockResolvedValue(session),
+      }));
+      vi.doMock("../utils/rate-limit", () => ({
+        extensionPreviewLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
+        storeInstallLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
+      }));
+      vi.doMock("./job-runner", () => ({
+        jobRunner: { enqueue: vi.fn(), enqueueMaintenance },
+      }));
+      vi.doMock("./retained-maintenance-job", async (importOriginal) => {
+        const actual = await importOriginal<typeof import("./retained-maintenance-job")>();
+        lookupMaintenanceJob.mockImplementation(actual.lookupMaintenanceJob);
+        return { ...actual, lookupMaintenanceJob };
+      });
+      vi.doMock("./extension-installer", () => ({ previewExtensionInstall: vi.fn() }));
+      vi.doMock("../integration-host", () => ({ getAllIntegrations: () => [] }));
+      vi.doMock("./service-registry", () => ({
+        getServiceRegistry: () => ({
+          get: (id: string) =>
+            id === "ingest"
+              ? {
+                  enabled: true,
+                  isBuiltIn: false,
+                  manifest: {
+                    id: "ingest",
+                    configSchema: {
+                      type: "object",
+                      properties: {
+                        OPENCONDITIONS_SECRETS_KEY: { type: "string", "x-openmapx-secret": true },
+                        OPENCONDITIONS_INSTANCE_ID: { type: "string" },
+                        OPENCONDITIONS_RELAY_TOKEN: { type: "string", "x-openmapx-secret": true },
+                        OPENCONDITIONS_LOG_LEVEL: { type: "string" },
+                      },
+                    },
+                  },
+                }
+              : null,
+        }),
+      }));
+      const Fastify = (await import("fastify")).default;
+      const { adminExtensionsRoute } = await import("../routes/admin-extensions");
+      app = Fastify({ logger: false });
+      await app.register(adminExtensionsRoute);
+      await app.ready();
+    }, 90_000);
+
+    afterAll(async () => {
+      await app?.close();
+      for (const path of [
+        "../utils/require-admin",
+        "../utils/rate-limit",
+        "./job-runner",
+        "./retained-maintenance-job",
+        "./extension-installer",
+        "../integration-host",
+        "./service-registry",
+      ])
+        vi.doUnmock(path);
+    });
+
+    beforeEach(async () => {
+      enqueueMaintenance.mockClear();
+      lookupMaintenanceJob.mockClear();
+      await fixture.sql`DELETE FROM admin_audit_log`;
+      await fixture.sql`DELETE FROM installed_extension`;
+      await fixture.sql`DELETE FROM "user" WHERE id = ${ACTOR}`;
+      await fixture.sql`INSERT INTO "user" (id, name, email) VALUES (${ACTOR}, 'Admin', 'admin@settings.test')`;
+      await fixture.sql`
+        INSERT INTO installed_extension (id, name, installed_version, manifest)
+        VALUES (${manifest.id}, ${manifest.name}, ${manifest.version}, ${JSON.stringify(manifest)}::jsonb)`;
+    });
+
+    const put = (instanceId: string) =>
+      app.inject({
+        method: "PUT",
+        url: `/admin/extensions/${manifest.id}/settings`,
+        headers: { "idempotency-key": "settings-request-race-0001" },
+        payload: { values: { instanceId } },
+      });
+
+    /**
+     * Holds the first request after its first lookup, before it stores
+     * anything, until `release` is called: the window two requests race in.
+     */
+    function holdFirstLookup() {
+      let release = () => {};
+      let reached = () => {};
+      const entered = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const actual = lookupMaintenanceJob.getMockImplementation();
+      lookupMaintenanceJob.mockImplementationOnce(async (...args: unknown[]) => {
+        const found = await actual?.(...args);
+        reached();
+        await gate;
+        return found;
+      });
+      return { entered, release };
+    }
+    const auditRows = () =>
+      fixture.sql`SELECT details FROM admin_audit_log WHERE action = 'extension.settings.update'`;
+    const storedRows = () =>
+      fixture.sql`SELECT key FROM extension_setting WHERE key = 'instanceId'`;
+
+    it("lets the second wait, then refuses it with 409 when its values differ", async () => {
+      const { entered, release } = holdFirstLookup();
+      const first = put("first.example.org");
+      await entered;
+      const second = put("second.example.org");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      // Neither has stored or audited: the second waits for the first's key.
+      expect(await storedRows()).toHaveLength(0);
+      expect(await auditRows()).toHaveLength(0);
+      release();
+      const [a, b] = await Promise.all([first, second]);
+      expect(a.statusCode).toBe(202);
+      expect(b.statusCode).toBe(409);
+      expect(b.json().code).toBe("IDEMPOTENCY_KEY_REUSED");
+      expect(await readSetting(manifest.id, "instanceId")).toBe("first.example.org");
+      expect(await auditRows()).toHaveLength(1);
+      expect(enqueueMaintenance).toHaveBeenCalledTimes(1);
+    });
+
+    it("stores and audits a double submission with the same values once", async () => {
+      const { entered, release } = holdFirstLookup();
+      const first = put("same.example.org");
+      await entered;
+      const second = put("same.example.org");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      release();
+      const [a, b] = await Promise.all([first, second]);
+      expect([a.statusCode, b.statusCode]).toEqual([202, 202]);
+      expect(b.json()).toEqual(a.json());
+      expect(await auditRows()).toHaveLength(1);
+    });
+
+    it("records a request that queues no job, so its replay with other values is refused", async () => {
+      await fixture.sql`DELETE FROM installed_extension`;
+      // Its only target is a service that is not enabled on this instance.
+      const noJob = {
+        ...manifest,
+        services: [{ repo: "https://github.com/example/demo", service: "dormant" }],
+        integrations: [],
+        config: [
+          { key: "instanceId", targets: [{ component: "service:dormant", key: "INSTANCE_ID" }] },
+        ],
+      };
+      await fixture.sql`
+        INSERT INTO installed_extension (id, name, installed_version, manifest)
+        VALUES (${noJob.id}, ${noJob.name}, ${noJob.version}, ${JSON.stringify(noJob)}::jsonb)`;
+      const first = await put("first.example.org");
+      expect(first.statusCode).toBe(202);
+      expect(first.json()).toEqual({ jobIds: [] });
+      const replay = await put("first.example.org");
+      expect(replay.statusCode).toBe(202);
+      expect(await auditRows()).toHaveLength(1);
+      expect((await put("second.example.org")).statusCode).toBe(409);
+      expect(await auditRows()).toHaveLength(1);
+    });
+  });
 });
