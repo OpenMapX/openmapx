@@ -5,7 +5,7 @@ import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { Suspense, useEffect, useRef } from "react";
 import { HideDuringNavigation } from "@/components/navigation/HideDuringNavigation";
 import { IntegrationPanelHost } from "@/extension-runtime/IntegrationPanelHost";
-import { hasSlotCode } from "@/extension-runtime/IntegrationSlot";
+import { hasSlotCode, useIgnoredOverlayOwners } from "@/extension-runtime/IntegrationSlot";
 import { integrationIdOfPanel } from "@/extension-runtime/integrationPanels";
 import { hasSlotFailed, slotKey } from "@/extension-runtime/slotFailures";
 import { closePlaceSelection } from "@/lib/closeSurfaces";
@@ -17,6 +17,7 @@ export function PanelHost() {
   const activeSidebarId = useSidebarStore((s) => s.activeSidebarId);
   const activeDetailId = useSidebarStore((s) => s.activeDetailId);
   const registry = useIntegrationRegistry();
+  const ignored = useIgnoredOverlayOwners();
 
   const navigating = useNavigationStore((s) => s.status !== "idle");
   // A card left open while planning must not pop up over the guidance. One
@@ -42,6 +43,7 @@ export function PanelHost() {
           (integration) =>
             integration.id === panelIntegrationId &&
             hasSlotCode(integration) &&
+            !ignored.has(integration.id) &&
             !hasSlotFailed(slotKey(integration.id, integration.files?.digest, "panel")),
         )
     : undefined;

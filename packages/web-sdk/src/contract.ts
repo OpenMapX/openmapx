@@ -299,6 +299,35 @@ export interface SlottedLayersToRemove {
   sourceIds?: readonly string[];
 }
 
+/** A layer spec plus the slot that decides its depth. */
+export type SlottedLayer = maplibregl.AddLayerObject & {
+  slot: MapLayerSlot;
+  order?: number;
+};
+
+/**
+ * Everything one component draws, as data. A GeoJSON source carries its
+ * `data`, so a style swap rebuilds it with the last published features. An
+ * image loader runs once per style while the image is absent.
+ */
+export interface MapLayerGroup {
+  sources: Record<string, maplibregl.SourceSpecification>;
+  layers: SlottedLayer[];
+  images?: Record<string, (map: maplibregl.Map) => void>;
+}
+
+/**
+ * The integration's MapLibre ids. Source, layer and image ids are shared by
+ * everything on the map, so an installed integration's ids start with
+ * `ext:<integration id>:`; each method returns the prefix followed by `name`.
+ */
+export interface MapIds {
+  prefix: string;
+  source: (name: string) => string;
+  layer: (name: string) => string;
+  image: (name: string) => string;
+}
+
 export interface MapOverlayInteractionEvent {
   event: maplibregl.MapMouseEvent;
   features: maplibregl.MapGeoJSONFeature[];
@@ -725,6 +754,14 @@ export interface WebSdk {
   mobileFullScreenDialogPaperSx: SxStyleObject;
 
   useMap: () => MapContextValue;
+  /** The prefixed ids for this integration's sources, layers and images. */
+  useMapIds: () => MapIds;
+  /**
+   * Draws the group and redraws it after every style change; `null` draws
+   * nothing. Every source key, layer id and image key must start with
+   * `useMapIds().prefix`; a group that breaks this draws nothing and is reported.
+   */
+  useMapLayerGroup: (group: MapLayerGroup | null) => void;
   /** The empty GeoJSON payload, with one identity. Never mutate it. */
   EMPTY_FEATURE_COLLECTION: FeatureCollection;
   MAP_LAYER_SLOTS: readonly MapLayerSlot[];

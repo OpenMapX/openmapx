@@ -56,7 +56,7 @@ const registry = new IntegrationRegistry([
     enabled: true,
     domains: ["map-overlay"],
     isBuiltIn: true,
-    frontend: { overlay: { minZoom: MIN_ZOOM } },
+    frontend: { overlay: { id: "environment", minZoom: MIN_ZOOM } },
   },
 ]);
 

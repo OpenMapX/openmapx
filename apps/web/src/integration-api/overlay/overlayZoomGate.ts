@@ -1,6 +1,6 @@
 "use client";
 
-import { integrationIdToOverlayId, useMapStore } from "@openmapx/core";
+import { overlayIdOf, resolveOverlayOwners, useMapStore } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useMemo } from "react";
 import { useOptionalEnv } from "../runtime/EnvProvider";
@@ -26,9 +26,12 @@ export function useOverlayMinZoom(overlayId: string): number {
   const env = useOptionalEnv();
   return useMemo(() => {
     if (overlayId === "traffic" && env?.trafficMinZoom !== undefined) return env.trafficMinZoom;
-    const match = registry
-      .getAll()
-      .find((integration) => integrationIdToOverlayId(integration.id) === overlayId);
+    const all = registry.getAll();
+    // An integration that lost the id to another owner does not gate it.
+    const { ignored } = resolveOverlayOwners(all);
+    const match = all.find(
+      (integration) => !ignored.has(integration.id) && overlayIdOf(integration) === overlayId,
+    );
     return match?.frontend?.overlay?.minZoom ?? 0;
   }, [registry, overlayId, env?.trafficMinZoom]);
 }

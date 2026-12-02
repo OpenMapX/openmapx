@@ -9,7 +9,7 @@ function meta(id: string) {
     enabled: true,
     isBuiltIn: true,
     domains: ["map-overlay"],
-    frontend: { overlay: {} },
+    frontend: { overlay: { id: "lazy-loaded" } },
   };
 }
 

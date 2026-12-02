@@ -103,6 +103,8 @@ import {
   useDeviceCapabilities,
   useIntegrationFetch,
   useIntegrationId,
+  useMapIds,
+  useMapLayerGroup,
   useMapView,
   useNavIncidents,
   useNavigationActive,
@@ -154,6 +156,8 @@ export const webSdkHost = Object.freeze({
   mobileFullScreenDialogPaperSx,
 
   useMap,
+  useMapIds,
+  useMapLayerGroup,
   EMPTY_FEATURE_COLLECTION,
   MAP_LAYER_SLOTS,
   useGeoJsonSourceDataBridge,

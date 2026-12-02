@@ -11,11 +11,13 @@
     "legend": true,
     "layerSelector": {
       "group": "map-details",
+      "section": "outdoors",
       "labelKey": "streetLevelImagery",
       "icon": "panorama",
       "preview": "preview.svg"
     },
     "overlay": {
+      "id": "street-level-imagery",
       "excludes": ["air-quality", "earthquakes", "wildfires", "winter-sports", "hiking"],
       "minZoom": 6
     }

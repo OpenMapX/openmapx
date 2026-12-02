@@ -10,11 +10,13 @@
     "legend": true,
     "layerSelector": {
       "group": "map-details",
+      "section": "transport",
       "labelKey": "cycling",
       "icon": "pedal_bike",
       "preview": "preview.svg"
     },
     "overlay": {
+      "id": "cycling",
       "excludes": []
     }
   },

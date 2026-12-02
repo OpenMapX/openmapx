@@ -57,7 +57,7 @@ const TEST_INTEGRATION = {
       labelKey: "trafficFlow",
       quickSelector: true,
     },
-    overlay: { excludes: [] as string[], minZoom: 0 },
+    overlay: { id: "traffic-flow", excludes: [] as string[], minZoom: 0 },
   },
 };
 

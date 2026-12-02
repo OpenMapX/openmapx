@@ -10,11 +10,13 @@
     "legend": true,
     "layerSelector": {
       "group": "map-details",
+      "section": "transport",
       "labelKey": "liveTransit",
       "icon": "train",
       "preview": "preview.svg"
     },
     "overlay": {
+      "id": "live-transit",
       "excludes": [],
       "minZoom": 12
     }

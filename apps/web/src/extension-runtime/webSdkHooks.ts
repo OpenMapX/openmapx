@@ -17,12 +17,15 @@ import type {
 import { useCallback, useContext, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
+import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
+import { useMapLayerGroup as useHostMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { useForegroundLocation } from "@/lib/mobile/useForegroundLocation";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { useNativeVoiceInput } from "@/lib/mobile/useNativeVoiceInput";
 import { hasCapability } from "@/lib/platformCapabilities";
 import { useWakeLock as useBrowserWakeLock } from "@/lib/useWakeLock";
+import { assertGroupUsesPrefix, createMapIds, type MapIds } from "./mapIds";
 import { useIntegrationSlot } from "./slotContext";
 
 export function defineWebIntegration<T extends WebIntegrationModule>(module: T): T {
@@ -31,6 +34,25 @@ export function defineWebIntegration<T extends WebIntegrationModule>(module: T):
 
 export function useIntegrationId(): string {
   return useIntegrationSlot().integrationId;
+}
+
+export function useMapIds(): MapIds {
+  const integrationId = useIntegrationId();
+  return useMemo(() => createMapIds(integrationId), [integrationId]);
+}
+
+/**
+ * The host's layer-group hook with the integration's id prefix enforced: a
+ * group with an unprefixed source, layer or image id draws nothing and is
+ * reported, and every other layer keeps drawing.
+ */
+export function useMapLayerGroup(group: MapLayerGroup | null): void {
+  const { prefix } = useMapIds();
+  const validate = useCallback(
+    (desired: MapLayerGroup) => assertGroupUsesPrefix(desired, prefix),
+    [prefix],
+  );
+  useHostMapLayerGroup(group, validate);
 }
 
 export function useApiBase(): string {

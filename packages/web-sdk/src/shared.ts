@@ -202,6 +202,8 @@ export const WEB_SDK_EXPORTS: readonly (keyof WebSdk)[] = [
   "useFullScreenOnMobile",
   "mobileFullScreenDialogPaperSx",
   "useMap",
+  "useMapIds",
+  "useMapLayerGroup",
   "EMPTY_FEATURE_COLLECTION",
   "MAP_LAYER_SLOTS",
   "useGeoJsonSourceDataBridge",

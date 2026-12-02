@@ -44,7 +44,7 @@ const registry = new IntegrationRegistry([
     enabled: true,
     isBuiltIn: true,
     domains: ["map-overlay"],
-    frontend: { overlay: { minZoom: 6 } },
+    frontend: { overlay: { id: "traffic-flow", minZoom: 6 } },
   },
 ]);
 describe("raster layer and selector share the managed zoom gate", () => {

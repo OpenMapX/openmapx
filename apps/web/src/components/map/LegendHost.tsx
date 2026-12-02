@@ -9,12 +9,16 @@ import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
-import { integrationIdToOverlayId, useNavigationStore, useSidebarStore } from "@openmapx/core";
+import { overlayIdOf, useNavigationStore, useSidebarStore } from "@openmapx/core";
 import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { hasSlotCode, IntegrationSlot } from "@/extension-runtime/IntegrationSlot";
+import {
+  hasSlotCode,
+  IntegrationSlot,
+  useIgnoredOverlayOwners,
+} from "@/extension-runtime/IntegrationSlot";
 import { type IntegrationLabel, useIntegrationLabel } from "@/extension-runtime/integrationLabels";
 import { EmbeddedLegendContext } from "@/integration-api/overlay/OverlayLegend";
 import { useOpenOverlayIds } from "@/integration-api/overlay/useOverlayStoreState";
@@ -105,26 +109,39 @@ export function LegendHost() {
 
   // Declarative legends (manifest `frontend.overlay.legend` data) are rendered by
   // the host; they take precedence over the code legend path.
-  const declarative = registry.getAll().filter((i) => i.enabled && i.frontend?.overlay?.legend);
+  const ignored = useIgnoredOverlayOwners();
+  const declarative = registry
+    .getAll()
+    .filter((i) => i.enabled && i.frontend?.overlay?.legend && !ignored.has(i.id));
   const declarativeIds = new Set(declarative.map((i) => i.id));
   const codeLegends = dedupeSharedMapLayers(
-    registry.getWithLegend().filter((i) => hasSlotCode(i) && !declarativeIds.has(i.id)),
+    registry
+      .getWithLegend()
+      .filter((i) => hasSlotCode(i) && !declarativeIds.has(i.id) && !ignored.has(i.id)),
   );
 
-  // The measurement and travel-time tools are toolbars with their own close
-  // button, driven by their own `isActive` stores; they stack above the card.
-  const tools = codeLegends.filter((i) => TOOL_IDS.has(i.id));
-  // Every other legend renders only while its overlay's panel is open (see
+  // Toolbar legends stack above the card. The built-in measurement and
+  // travel-time tools have their own close button and are driven by their own
+  // `isActive` stores; any other toolbar shows while its overlay is open.
+  const toolbars = codeLegends.filter((i) => i.frontend?.legendKind === "toolbar");
+  const tools = toolbars.filter((i) => i.isBuiltIn !== false);
+  const overlayToolbars = toolbars
+    .filter((i) => i.isBuiltIn === false)
+    .map((integration) => ({ integration, overlayId: overlayIdOf(integration) }));
+  // Every card legend renders only while its overlay's panel is open (see
   // OverlayLegend). They share one card, one legend at a time, chosen by tab.
   const legends = [
     ...declarative.map((integration) => ({ integration, declarative: true })),
     ...codeLegends
-      .filter((i) => !TOOL_IDS.has(i.id))
+      .filter((i) => i.frontend?.legendKind !== "toolbar")
       .map((integration) => ({ integration, declarative: false })),
-  ].map((entry) => ({ ...entry, overlayId: integrationIdToOverlayId(entry.integration.id) }));
+  ].map((entry) => ({ ...entry, overlayId: overlayIdOf(entry.integration) }));
   const openIds = useOpenOverlayIds(legends.map((l) => l.overlayId));
   const open = legends.filter((l) => openIds.includes(l.overlayId));
+  const openToolbarIds = useOpenOverlayIds(overlayToolbars.map((l) => l.overlayId));
+  const openToolbars = overlayToolbars.filter((l) => openToolbarIds.includes(l.overlayId));
   const anyStandaloneToolbarActive = measurementActive || travelTimeActive;
+  const anyToolbarShown = anyStandaloneToolbarActive || openToolbars.length > 0;
 
   // The tab shown: the overlay turned on last, until the rider picks another.
   // Tracked with React's store-the-previous-render pattern, without an effect.
@@ -140,7 +157,7 @@ export function LegendHost() {
   }
   const current = open.find((l) => l.overlayId === selected) ?? open[open.length - 1];
 
-  if (open.length === 0 && !anyStandaloneToolbarActive) return null;
+  if (open.length === 0 && !anyToolbarShown) return null;
 
   // The tab normally sits flush on the map's bottom edge (on phones the top of
   // the sheet), over the gap between the footer's legal links and credits.
@@ -214,7 +231,7 @@ export function LegendHost() {
           </IconButton>
         </Box>
       )}
-      {(expanded || anyStandaloneToolbarActive) && (
+      {(expanded || anyToolbarShown) && (
         <Box
           data-legend-anchor
           sx={{
@@ -317,6 +334,9 @@ export function LegendHost() {
               </Box>
             </Paper>
           )}
+          {openToolbars.map(({ integration }) => (
+            <CodeLegend key={integration.id} integration={integration} />
+          ))}
           {tools.map((integration) => (
             <CodeLegend key={integration.id} integration={integration} />
           ))}
@@ -326,8 +346,6 @@ export function LegendHost() {
   );
 }
 
-/** The standalone overlay tools, which are toolbars rather than legends. */
-const TOOL_IDS = new Set(["overlay-tool-measurement", "overlay-tool-travel-time"]);
 /** Room a phone leaves on the right for the map controls' column. */
 const CONTROLS_CLEARANCE = 72;
 

@@ -16,7 +16,7 @@ const BUILDINGS = {
   enabled: true,
   isBuiltIn: true,
   domains: ["map-overlay"],
-  frontend: { overlay: { excludes: [] } },
+  frontend: { overlay: { id: "3d-buildings", excludes: [] } },
 };
 const VIEW = "/?map=50.778,6.0805,17.5,23,45";
 

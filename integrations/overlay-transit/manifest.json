@@ -10,12 +10,14 @@
     "legend": false,
     "layerSelector": {
       "group": "map-details",
+      "section": "transport",
       "labelKey": "transit",
       "icon": "directions_transit",
       "quickSelector": true,
       "preview": "preview.svg"
     },
     "overlay": {
+      "id": "transit",
       "excludes": ["schematic-transit"]
     }
   },

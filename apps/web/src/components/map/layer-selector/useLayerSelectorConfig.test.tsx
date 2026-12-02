@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import { IntegrationRegistry } from "@openmapx/integration-framework";
 import { IntegrationRegistryContext } from "@openmapx/integration-framework/react";
 import { render, renderHook } from "@testing-library/react";
@@ -84,24 +88,146 @@ describe("useLayerSelectorConfig previews", () => {
   });
 });
 
+// jsdom replaces the global URL, which fileURLToPath refuses; resolve the path instead.
+const INTEGRATIONS = resolve(fileURLToPath(import.meta.url), "../../../../../../../integrations");
+
+function readBuiltIns(): IntegrationMetadata[] {
+  const manifestOf = (dir: string) => join(INTEGRATIONS, dir, "manifest.json");
+  return readdirSync(INTEGRATIONS)
+    .filter((dir) => !dir.startsWith("_") && existsSync(manifestOf(dir)))
+    .map((dir) => JSON.parse(readFileSync(manifestOf(dir), "utf8")) as IntegrationMetadata)
+    .filter((manifest) => manifest.frontend?.layerSelector)
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((manifest) => ({ ...manifest, name: manifest.id, enabled: true, isBuiltIn: true }));
+}
+
 describe("purpose-based layer groups", () => {
+  it("groups a layer by its manifest section", () => {
+    const detail = (id: string, overlayId: string, section?: "transport" | "outdoors") => ({
+      id,
+      name: id,
+      enabled: true,
+      domains: ["map-overlay"],
+      isBuiltIn: false,
+      frontend: {
+        layerSelector: {
+          group: "map-details" as const,
+          labelKey: id,
+          ...(section ? { section } : {}),
+        },
+        overlay: { id: overlayId },
+      },
+    });
+    const registry = new IntegrationRegistry([
+      detail("acme-traffic", "acme-traffic", "transport"),
+      detail("acme-trails", "trails", "outdoors"),
+      detail("acme-misc", "acme-misc"),
+    ]);
+    const { result } = renderHook(() => useLayerSelectorConfig(), {
+      wrapper: withRegistry(registry),
+    });
+    expect(
+      result.current.detailGroups.map(({ id, entries }) => [
+        id,
+        entries.map((entry) => entry.overlayId),
+      ]),
+    ).toEqual([
+      ["transport", ["acme-traffic"]],
+      ["outdoors", ["trails"]],
+      ["otherDetails", ["acme-misc"]],
+    ]);
+  });
+
+  it("keeps every built-in layer in the group and section it had before", () => {
+    const registry = new IntegrationRegistry(readBuiltIns());
+    const { result } = renderHook(() => useLayerSelectorConfig(), {
+      wrapper: withRegistry(registry),
+    });
+    expect(
+      result.current.detailGroups.map(({ id, entries }) => [
+        id,
+        entries.map((entry) => entry.overlayId),
+      ]),
+    ).toEqual([
+      [
+        "transport",
+        [
+          "cycling",
+          "live-transit",
+          "nautical",
+          "ourairports",
+          "schematic-transit",
+          "traffic-flow",
+          "traffic",
+          "transit",
+          "road-conditions",
+        ],
+      ],
+      [
+        "outdoors",
+        ["3d-buildings", "hiking", "satellite", "winter-sports", "street-level-imagery"],
+      ],
+      [
+        "weatherEnvironment",
+        [
+          "air-quality",
+          "earthquakes",
+          "environment",
+          "natural-events",
+          "sun-time",
+          "weather",
+          "weather-alerts",
+          "wildfires",
+        ],
+      ],
+    ]);
+    expect(result.current.mapTools.map((entry) => entry.overlayId)).toEqual([
+      "measurement",
+      "travel-time",
+    ]);
+  });
+
+  it("gives no entry to an integration that lost its overlay id", () => {
+    const entry = (id: string, isBuiltIn: boolean) => ({
+      id,
+      name: id,
+      enabled: true,
+      domains: ["map-overlay"],
+      isBuiltIn,
+      frontend: {
+        layerSelector: { group: "map-details" as const, labelKey: id },
+        overlay: { id: "quakes" },
+      },
+    });
+    const registry = new IntegrationRegistry([entry("acme-quakes", false), entry("quakes", true)]);
+    const { result } = renderHook(() => useLayerSelectorConfig(), {
+      wrapper: withRegistry(registry),
+    });
+    expect(result.current.mapDetails.map((detail) => detail.serviceId)).toEqual(["quakes"]);
+  });
+
   it("keeps each selectable detail once and exposes unknown integrations", () => {
-    const ids = [
-      "overlay-traffic-flow",
-      "overlay-hiking",
-      "overlay-weather",
-      "street-level-imagery-mapillary",
-      "street-level-imagery-panoramax",
-      "overlay-new-detail",
+    type Section = "transport" | "outdoors" | "weatherEnvironment";
+    const details: Array<[string, string, Section?]> = [
+      ["overlay-traffic-flow", "traffic-flow", "transport"],
+      ["overlay-hiking", "hiking", "outdoors"],
+      ["overlay-weather", "weather", "weatherEnvironment"],
+      ["street-level-imagery-mapillary", "street-level-imagery", "outdoors"],
+      ["street-level-imagery-panoramax", "street-level-imagery", "outdoors"],
+      ["overlay-new-detail", "new-detail"],
     ];
     const registry = new IntegrationRegistry(
-      ids.map((id) => ({
+      details.map(([id, overlayId, section]) => ({
         id,
         name: id,
         enabled: true,
         domains: ["map-overlay"],
         isBuiltIn: false,
-        frontend: { layerSelector: { group: "map-details" as const, labelKey: id } },
+        frontend: {
+          sharedMapLayer: overlayId === "street-level-imagery" ? overlayId : undefined,
+          layerSelector: { group: "map-details" as const, labelKey: id, section },
+          overlay: { id: overlayId },
+        },
       })),
     );
     const { result } = renderHook(() => useLayerSelectorConfig(), {

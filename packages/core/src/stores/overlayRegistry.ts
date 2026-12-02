@@ -22,13 +22,86 @@ type StoreHook = {
   <T>(selector: (s: OverlayStoreBase) => T): T;
 };
 
-/** Convert integration ID to overlay ID */
-export function integrationIdToOverlayId(integrationId: string): string {
-  if (integrationId === "overlay-traffic-tomtom") return "traffic";
-  // Every street-level-imagery provider shares a single overlay toggle and exclusion group.
-  if (integrationId.startsWith("street-level-imagery-")) return "street-level-imagery";
-  return integrationId.replace(/^overlay-/, "").replace(/^tool-/, "");
+/**
+ * The overlay an integration's layer, legend, selector entry and store belong
+ * to: the manifest's `frontend.overlay.id`, otherwise the integration id.
+ * Providers that back one overlay (every street-level imagery source) declare
+ * the same id.
+ */
+export function overlayIdOf(integration: {
+  id: string;
+  frontend?: { overlay?: { id?: string } };
+}): string {
+  return integration.frontend?.overlay?.id ?? integration.id;
 }
+
+/** True for an enabled integration that renders anything for its overlay. */
+function claimsOverlay(integration: LoadedIntegrationMeta): boolean {
+  const frontend = integration.frontend;
+  return Boolean(
+    integration.enabled &&
+      frontend &&
+      (frontend.mapLayer || frontend.legend || frontend.layerSelector || frontend.overlay),
+  );
+}
+
+/** Built-ins first, each group in registry order. */
+function builtInsFirst(integrations: LoadedIntegrationMeta[]): LoadedIntegrationMeta[] {
+  return [
+    ...integrations.filter((integration) => integration.isBuiltIn !== false),
+    ...integrations.filter((integration) => integration.isBuiltIn === false),
+  ];
+}
+
+export interface OverlayOwners {
+  /** Overlay id → the integration that owns it. */
+  owners: ReadonlyMap<string, LoadedIntegrationMeta>;
+  /** Integration ids that lost their overlay id to an earlier claimant. */
+  ignored: ReadonlySet<string>;
+}
+
+interface OverlayConflict {
+  overlayId: string;
+  owner: string;
+  ignored: string;
+}
+
+function resolveOwners(integrations: LoadedIntegrationMeta[]): OverlayOwners & {
+  conflicts: OverlayConflict[];
+} {
+  const owners = new Map<string, LoadedIntegrationMeta>();
+  const ignored = new Set<string>();
+  const conflicts: OverlayConflict[] = [];
+  for (const integration of builtInsFirst(integrations)) {
+    if (!claimsOverlay(integration)) continue;
+    const overlayId = overlayIdOf(integration);
+    const owner = owners.get(overlayId);
+    if (!owner) {
+      owners.set(overlayId, integration);
+      continue;
+    }
+    // Sibling providers can intentionally mount one shared layer and legend.
+    const shared = integration.frontend?.sharedMapLayer;
+    if (shared && shared === owner.frontend?.sharedMapLayer) continue;
+    ignored.add(integration.id);
+    conflicts.push({ overlayId, owner: owner.id, ignored: integration.id });
+  }
+  return { owners, ignored, conflicts };
+}
+
+/**
+ * Which integration owns each overlay id. A built-in keeps its id against any
+ * installed claimant, otherwise the first claimant in registry order does; a
+ * later claimant that shares the owner's `sharedMapLayer` is a sibling, any
+ * other is ignored and mounts nothing.
+ */
+export function resolveOverlayOwners(integrations: LoadedIntegrationMeta[]): OverlayOwners {
+  const { owners, ignored } = resolveOwners(integrations);
+  return { owners, ignored };
+}
+
+/** The conflicts logged by the last initialisation, so a refresh does not repeat them. */
+let loggedConflicts = new Set<string>();
 
 const overlayEntries: OverlayEntry[] = [];
 
@@ -63,37 +136,26 @@ export function registerOverlayEntry(entry: OverlayEntry): void {
  * that have been dynamically registered via createOverlayStore({ overlayId }).
  */
 export function initOverlayRegistry(integrations: LoadedIntegrationMeta[]): void {
-  const frontendOwners = new Map<string, LoadedIntegrationMeta>();
-  for (const integration of integrations) {
-    const frontend = integration.frontend;
-    if (
-      !integration.enabled ||
-      !frontend ||
-      (!frontend.mapLayer && !frontend.legend && !frontend.layerSelector && !frontend.overlay)
-    )
-      continue;
-    const overlayId = integrationIdToOverlayId(integration.id);
-    const existing = frontendOwners.get(overlayId);
-    if (existing) {
-      // Sibling providers can intentionally mount one shared layer and legend.
-      if (frontend.sharedMapLayer && frontend.sharedMapLayer === existing.frontend?.sharedMapLayer)
-        continue;
-      throw new Error(
-        `Multiple enabled frontend owners resolve to overlay "${overlayId}": ${existing.id}, ${integration.id}`,
-      );
-    }
-    frontendOwners.set(overlayId, integration);
+  // A conflict is reported, never thrown: this runs inside an effect, where a
+  // throw would take the whole app down for one misdeclared extension.
+  const { ignored, conflicts } = resolveOwners(integrations);
+  const logged = new Set<string>();
+  for (const conflict of conflicts) {
+    const message = `[overlay] ${conflict.overlayId} is already owned by ${conflict.owner}; ${conflict.ignored} is ignored`;
+    logged.add(message);
+    if (!loggedConflicts.has(message)) console.error(message);
   }
+  loggedConflicts = logged;
 
   // Clear any existing entries to avoid duplicates on re-init
   overlayEntries.length = 0;
   const registeredOverlayIds = new Set<string>();
 
-  for (const integration of integrations) {
-    if (!integration.enabled) continue;
+  for (const integration of builtInsFirst(integrations)) {
+    if (!integration.enabled || ignored.has(integration.id)) continue;
     if (!integration.frontend?.overlay) continue;
 
-    const overlayId = integrationIdToOverlayId(integration.id);
+    const overlayId = overlayIdOf(integration);
     // Keep the first enabled overlay's metadata, as the rendering hosts do.
     if (registeredOverlayIds.has(overlayId)) continue;
     registeredOverlayIds.add(overlayId);

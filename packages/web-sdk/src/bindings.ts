@@ -35,6 +35,8 @@ export let LocationMinimap: WebSdk["LocationMinimap"];
 export let useFullScreenOnMobile: WebSdk["useFullScreenOnMobile"];
 export let mobileFullScreenDialogPaperSx: WebSdk["mobileFullScreenDialogPaperSx"];
 export let useMap: WebSdk["useMap"];
+export let useMapIds: WebSdk["useMapIds"];
+export let useMapLayerGroup: WebSdk["useMapLayerGroup"];
 export let EMPTY_FEATURE_COLLECTION: WebSdk["EMPTY_FEATURE_COLLECTION"];
 export let MAP_LAYER_SLOTS: WebSdk["MAP_LAYER_SLOTS"];
 export let useGeoJsonSourceDataBridge: WebSdk["useGeoJsonSourceDataBridge"];
@@ -129,6 +131,8 @@ registerBindings((host) => {
   useFullScreenOnMobile = host.useFullScreenOnMobile;
   mobileFullScreenDialogPaperSx = host.mobileFullScreenDialogPaperSx;
   useMap = host.useMap;
+  useMapIds = host.useMapIds;
+  useMapLayerGroup = host.useMapLayerGroup;
   EMPTY_FEATURE_COLLECTION = host.EMPTY_FEATURE_COLLECTION;
   MAP_LAYER_SLOTS = host.MAP_LAYER_SLOTS;
   useGeoJsonSourceDataBridge = host.useGeoJsonSourceDataBridge;

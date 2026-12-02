@@ -42,7 +42,7 @@ const registry = new IntegrationRegistry([
     domains: ["map-overlay"],
     dataSources,
     isBuiltIn: true,
-    frontend: { overlay: { minZoom: MIN_ZOOM } },
+    frontend: { overlay: { id: "ourairports", minZoom: MIN_ZOOM } },
   },
 ]);
 
@@ -109,7 +109,7 @@ describe("AirportsOverlay zoom gate", () => {
         domains: ["map-overlay"],
         dataSources,
         isBuiltIn: true,
-        frontend: { overlay: { minZoom: MIN_ZOOM + 2 } },
+        frontend: { overlay: { id: "ourairports", minZoom: MIN_ZOOM + 2 } },
       },
     ]);
     const view = render(

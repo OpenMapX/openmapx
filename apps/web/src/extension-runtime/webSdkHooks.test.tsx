@@ -10,9 +10,16 @@ import {
   registerInteractiveLayers,
   useAssetUrl,
   useIntegrationFetch,
+  useMapIds,
+  useMapLayerGroup,
   useNavIncidents,
   useNavigationProgress,
 } from "./webSdkHooks";
+
+const hostMapLayerGroup = vi.hoisted(() =>
+  vi.fn((_group: unknown, _validate?: (group: never) => void) => {}),
+);
+vi.mock("@/integration-api/map/useMapLayerGroup", () => ({ useMapLayerGroup: hostMapLayerGroup }));
 
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: "https://api.example/" }),
@@ -82,5 +89,24 @@ describe("web SDK hooks", () => {
     const remove = registerInteractiveLayers(["category-results-layer"]);
     remove();
     expect(INTERACTIVE_LAYER_IDS.has("category-results-layer")).toBe(true);
+  });
+
+  it("useMapIds prefixes ids with the slot's integration", () => {
+    const { result } = renderHook(() => useMapIds(), { wrapper: slot() });
+    expect(result.current.layer("dots")).toBe("ext:acme:dots");
+  });
+
+  it("useMapLayerGroup hands the host hook a check of the integration's prefix", () => {
+    renderHook(() => useMapLayerGroup(null), { wrapper: slot() });
+    const validate = hostMapLayerGroup.mock.calls.at(-1)?.[1];
+    if (!validate) throw new Error("no check passed");
+    const group = (layerId: string) => ({
+      sources: {},
+      layers: [{ id: layerId, slot: "overlay-points", type: "background" }],
+    });
+    expect(() => validate(group("ext:acme:dots") as never)).not.toThrow();
+    expect(() => validate(group("dots") as never)).toThrow(
+      /layer "dots" must start with "ext:acme:"/,
+    );
   });
 });

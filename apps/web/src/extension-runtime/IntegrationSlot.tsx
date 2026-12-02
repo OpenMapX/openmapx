@@ -1,5 +1,6 @@
 "use client";
 
+import { resolveOverlayOwners } from "@openmapx/core";
 import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import {
@@ -33,6 +34,16 @@ const Nothing: AnyComponent = () => null;
  */
 export function hasSlotCode(integration: IntegrationMetadata): boolean {
   return Boolean(integration.files?.webEntry) || integration.isBuiltIn !== false;
+}
+
+/**
+ * Integrations that lost their overlay id to another owner. They mount no
+ * layer, legend or panel and get no selector entry or command, so they can
+ * neither draw over the owner nor replace its overlay store.
+ */
+export function useIgnoredOverlayOwners(): ReadonlySet<string> {
+  const registry = useIntegrationRegistry();
+  return useMemo(() => resolveOverlayOwners(registry.getAll()).ignored, [registry]);
 }
 
 /**
