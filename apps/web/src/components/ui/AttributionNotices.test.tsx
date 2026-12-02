@@ -73,6 +73,26 @@ describe("installed source logos", () => {
     expect(container.querySelector("img")).toBeNull();
   });
 
+  it("takes a source's logo only from the first integration that declares the source", () => {
+    const first: IntegrationMetadata = {
+      ...acme("assets/logo.svg"),
+      id: "first",
+      isBuiltIn: true,
+      dataSources: acme("assets/logo.svg").dataSources?.map(
+        ({ logoAsset: _logo, ...source }) => source,
+      ),
+    };
+    const later = { ...acme("assets/logo.svg"), id: "later" };
+    expect(
+      renderLogos([first, later], ["source:acme-src"]).container.querySelector("img"),
+    ).toBeNull();
+    expect(
+      renderLogos([later, first], ["source:acme-src"])
+        .container.querySelector("img")
+        ?.getAttribute("src"),
+    ).toBe(`/api/integration-files/later/${D1}/assets/logo.svg`);
+  });
+
   it("still renders the host's own logos", () => {
     const { container } = renderLogos([], ["maptiler"]);
     expect(container.querySelector("img")?.getAttribute("src")).toBe("/attribution/maptiler.svg");

@@ -2719,10 +2719,41 @@ function assertInstallableMessages(directory: string): void {
 }
 
 /**
- * Refuses a tree whose browser code or messages the web app could not load:
- * a web bundle the manifest does not declare (or the reverse), a slot that
- * needs code without the bundle, an oversized bundle, the retired bundle path,
- * and message files outside the archive layout. Unbundled UI source at the
+ * Every `dataSources[].logoAsset` names a regular file the tree ships,
+ * reached through real directories. The manifest rule checks only the
+ * path's shape; without this a credit would show a broken image, and the
+ * file route never serves through a link.
+ */
+function assertShippedSourceLogos(directory: string, manifest: Record<string, unknown>): void {
+  const sources = Array.isArray(manifest.dataSources) ? manifest.dataSources : [];
+  for (const source of sources) {
+    if (typeof source !== "object" || source === null) continue;
+    const { sourceId, logoAsset } = source as Record<string, unknown>;
+    if (typeof logoAsset !== "string") continue;
+    const segments = logoAsset.split("/");
+    for (let depth = 1; depth <= segments.length; depth++) {
+      const entry = lstatOrNull(join(directory, ...segments.slice(0, depth)));
+      if (!entry) {
+        throw new Error(
+          `Data source ${String(sourceId)} declares logoAsset ${logoAsset} but the file is missing`,
+        );
+      }
+      const regular = depth === segments.length ? entry.isFile() : entry.isDirectory();
+      if (!regular) {
+        throw new Error(
+          `Data source ${String(sourceId)} logoAsset ${logoAsset} is not a regular file`,
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Refuses a tree whose browser code, messages or source logos the web app
+ * could not load: a web bundle the manifest does not declare (or the
+ * reverse), a slot that needs code without the bundle, an oversized bundle,
+ * the retired bundle path, message files outside the archive layout, and a
+ * declared source logo the tree does not ship. Unbundled UI source at the
  * root (`map-layer.tsx` and the like) is neither refused nor served.
  */
 export function assertInstallableFrontend(
@@ -2754,6 +2785,7 @@ export function assertInstallableFrontend(
     throw new Error(`${RETIRED_FRONTEND_BUNDLE_PATH} is not supported; build ${WEB_ENTRY_PATH}`);
   }
   assertInstallableMessages(directory);
+  assertShippedSourceLogos(directory, manifest);
 }
 
 export function integrationBackendBundlePath(directory: string): string {

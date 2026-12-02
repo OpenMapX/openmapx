@@ -55,6 +55,28 @@ const baseManifest = {
   platform: "1.0",
 };
 
+/** Manifest fields declaring one data source whose logo is `logoAsset`. */
+function logoSources(logoAsset: string): Record<string, unknown> {
+  return {
+    dataSources: [
+      {
+        sourceId: "acme-feed",
+        name: "Acme publisher",
+        url: "https://acme.example/",
+        providerCountry: "DE",
+        providerPrivacyUrl: "https://acme.example/privacy",
+        logoAsset,
+        licensing: {
+          version: 1,
+          bindings: [
+            { scope: "data", subject: "Data", license: { kind: "spdx", expression: "CC-BY-4.0" } },
+          ],
+        },
+      },
+    ],
+  };
+}
+
 function writeTarGz(sourceDir: string, artifactPath: string): void {
   const result = spawnSync("tar", ["-czf", artifactPath, "-C", sourceDir, "."], {
     stdio: "pipe",
@@ -389,6 +411,21 @@ describe("installIntegration (local source)", () => {
       /dist\/web\/index\.mjs is not a regular file/,
     );
     expect(existsSync(join(tmp, "custom_integrations", "linked-web"))).toBe(false);
+  });
+
+  it("refuses a source logo the local directory does not hold", async () => {
+    const src = join(tmp, "missing-logo-int");
+    mkdirSync(join(src, "assets"), { recursive: true });
+    writeFileSync(
+      join(src, "manifest.json"),
+      JSON.stringify({ ...baseManifest, id: "local-logo", ...logoSources("assets/logo.svg") }),
+      "utf-8",
+    );
+
+    await expect(installIntegration({ source: src, rootDir: tmp })).rejects.toThrow(
+      /Data source acme-feed declares logoAsset assets\/logo\.svg but the file is missing/,
+    );
+    expect(existsSync(join(tmp, "custom_integrations", "local-logo"))).toBe(false);
   });
 
   it("rejects unbundled backend source in a local directory", async () => {
@@ -982,6 +1019,27 @@ describe("installIntegration (artifact source)", () => {
     frontend: { entry: "dist/web/index.mjs", mapControl: true },
   };
 
+  it("installs an artifact that ships its source logo", async () => {
+    const artifact = backendArtifact("shipped-logo", logoSources("assets/brand/logo.svg"), {
+      "assets/brand/logo.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    });
+    await installIntegration({ source: artifact, sourceKind: "artifact", rootDir: tmp });
+    expect(
+      existsSync(join(tmp, "custom_integrations", "shipped-logo", "assets", "brand", "logo.svg")),
+    ).toBe(true);
+  });
+
+  it("rejects a source logo the artifact does not ship", async () => {
+    const artifact = backendArtifact("missing-logo", logoSources("assets/brand/logo.svg"), {
+      "assets/other.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    });
+    await expectArtifactRejection(
+      artifact,
+      "missing-logo",
+      /Data source acme-feed declares logoAsset assets\/brand\/logo\.svg but the file is missing/,
+    );
+  });
+
   it("installs an artifact with a declared web bundle and its messages", async () => {
     const artifact = backendArtifact("web-artifact", declaredWeb, {
       "dist/web/index.mjs": "export default { mapControl() { return null; } };",
@@ -1192,6 +1250,54 @@ describe("packageIntegration", () => {
     expect(readFileSync(join(installed, "dist", "web", "index.mjs"), "utf-8")).toBe(
       "export default {};",
     );
+  });
+
+  /** A source tree whose one data source declares the logo `logoAsset`. */
+  function logoSource(id: string, logoAsset: string): string {
+    const src = join(tmp, `${id}-src`);
+    mkdirSync(join(src, "assets"), { recursive: true });
+    writeFileSync(
+      join(src, "manifest.json"),
+      JSON.stringify({ ...baseManifest, id, ...logoSources(logoAsset) }),
+      "utf-8",
+    );
+    return src;
+  }
+
+  it("refuses to package a source logo the tree does not hold", async () => {
+    const src = logoSource("package-missing-logo", "assets/logo.svg");
+    await expect(
+      packageIntegration({ rootDir: tmp, source: src, outFile: join(tmp, "missing-logo.tar.gz") }),
+    ).rejects.toThrow(
+      /Data source acme-feed declares logoAsset assets\/logo\.svg but the file is missing/,
+    );
+  });
+
+  it.each([
+    { label: "the file", link: "assets/logo.svg", target: "../real.svg", logo: "assets/logo.svg" },
+    { label: "a parent", link: "assets/brand", target: "../real", logo: "assets/brand/logo.svg" },
+  ])("refuses to package a source logo reached through a link at $label", async (linked) => {
+    const src = logoSource("package-linked-logo", linked.logo);
+    mkdirSync(join(src, "real"), { recursive: true });
+    writeFileSync(join(src, "real.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>', "utf-8");
+    writeFileSync(join(src, "real", "logo.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    symlinkSync(linked.target, join(src, linked.link));
+    await expect(
+      packageIntegration({ rootDir: tmp, source: src, outFile: join(tmp, "linked-logo.tar.gz") }),
+    ).rejects.toThrow(
+      new RegExp(
+        `Data source acme-feed logoAsset ${linked.logo.replaceAll(".", "\\.")} is not a regular file`,
+      ),
+    );
+  });
+
+  it("packages a source logo the tree holds", async () => {
+    const src = logoSource("package-logo", "assets/logo.svg");
+    writeFileSync(join(src, "assets", "logo.svg"), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const artifact = join(tmp, "package-logo.tar.gz");
+    await packageIntegration({ rootDir: tmp, source: src, outFile: artifact });
+    const listing = spawnSync("tar", ["-tzf", artifact], { encoding: "utf-8" }).stdout;
+    expect(listing).toContain("assets/logo.svg");
   });
 
   it("refuses to package a web entry that is a symbolic link", async () => {
