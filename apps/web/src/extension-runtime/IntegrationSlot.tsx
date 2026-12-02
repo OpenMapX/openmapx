@@ -14,6 +14,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
 import { useIntegrationMessagesSettled } from "./IntegrationMessagesProvider";
@@ -177,39 +178,58 @@ export function IntegrationSlot({
     loadRef.current = load;
   });
 
-  // Click modes the code registered go with its last mounted slot, also when
-  // a new digest replaces it: this releases before the new code's effects run.
-  // A layout effect, so the hold is in place before the effects of a component
-  // whose code was already loaded and renders in this same commit.
-  useLayoutEffect(() => {
-    void key;
-    return canMount ? holdIntegrationMapClickModes(id) : undefined;
-  }, [canMount, id, key]);
-
   // The code loads while the messages do, rather than after them. A failure
   // is reported once the slot renders and the lazy component reads it.
   useEffect(() => {
     if (canMount && !messagesSettled) loadSlot(key, loadRef.current).catch(() => {});
   }, [canMount, messagesSettled, key]);
 
-  if (!canMount || !messagesSettled) return null;
+  if (!canMount) return null;
 
-  const Slot = lazySlot(key, load, isCurrent);
+  const Slot = messagesSettled ? lazySlot(key, load, isCurrent) : null;
 
   return (
-    <IntegrationSlotContext.Provider value={context}>
-      <SlotErrorBoundary
-        key={key}
-        integrationId={id}
-        slot={slot}
-        failureKey={key}
-        isCurrent={isCurrent}
-        onFailed={onFailed}
-      >
-        <Suspense fallback={null}>
-          <Slot {...componentProps} />
-        </Suspense>
-      </SlotErrorBoundary>
-    </IntegrationSlotContext.Provider>
+    <ClickModeHold key={key} integrationId={id}>
+      {Slot && (
+        <IntegrationSlotContext.Provider value={context}>
+          <SlotErrorBoundary
+            key={key}
+            integrationId={id}
+            slot={slot}
+            failureKey={key}
+            isCurrent={isCurrent}
+            onFailed={onFailed}
+          >
+            <Suspense fallback={null}>
+              <Slot {...componentProps} />
+            </Suspense>
+          </SlotErrorBoundary>
+        </IntegrationSlotContext.Provider>
+      )}
+    </ClickModeHold>
   );
+}
+
+/**
+ * Click modes the code registered go with its integration's last mounted
+ * slot, also when a new digest replaces it: keyed by the slot key, the old
+ * hold releases before the new code mounts. The content renders only once the
+ * hold is in place, so a component whose code was already loaded may register
+ * during render or in a layout effect, not only in a passive effect. The state
+ * update in the layout effect is applied before the browser paints.
+ */
+function ClickModeHold({
+  integrationId,
+  children,
+}: {
+  integrationId: string;
+  children: ReactNode;
+}): ReactNode {
+  const [held, setHeld] = useState(false);
+  useLayoutEffect(() => {
+    const release = holdIntegrationMapClickModes(integrationId);
+    setHeld(true);
+    return release;
+  }, [integrationId]);
+  return held ? children : null;
 }

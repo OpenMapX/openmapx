@@ -895,8 +895,8 @@ export interface WebSdk {
    * Takes the map's clicks while `isActive()` is true and hands each point to
    * `onPick`; the click's owner is `mode:<id>`. The id must start with
    * `ext:<integration id>:`, which is `useMapIds().prefix`. Register inside an
-   * effect of a slot component and return the result, which removes the mode.
-   * It throws while no slot of the integration the id names is mounted (at
+   * effect of a slot component (`useEffect` or `useLayoutEffect`) and return
+   * the result, which removes the mode. It throws while no slot of the integration the id names is mounted (at
    * module scope, or from a callback that settles after the last slot went).
    * Registering an id again replaces its mode and keeps its place in the
    * order. When any slot of the integration crashes, or its last slot

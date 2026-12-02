@@ -1,7 +1,7 @@
 import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type ReactElement, useEffect, useState } from "react";
+import { type ReactElement, StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { SlotName } from "./slotContext";
 
@@ -228,6 +228,65 @@ describe("click modes of installed integrations", () => {
     render(slots(acme));
     expect(screen.getByText("pick")).toBeInTheDocument();
     expect(owner()).toBe("mode:ext:acme:pick");
+  });
+
+  describe("a component whose code was already loaded", () => {
+    function LayoutPicker() {
+      useLayoutEffect(
+        () =>
+          scope.registerInstalledMapClickMode("ext:acme:pick", {
+            isActive: () => true,
+            onPick: () => {},
+          }),
+        [],
+      );
+      return <span>pick</span>;
+    }
+
+    function RenderPicker() {
+      const registered = useRef(false);
+      if (!registered.current) {
+        registered.current = true;
+        scope.registerInstalledMapClickMode("ext:acme:pick", {
+          isActive: () => true,
+          onPick: () => {},
+        });
+      }
+      return <span>pick</span>;
+    }
+
+    const wrappers: [string, (element: ReactElement) => ReactElement][] = [
+      ["", (element) => element],
+      [" in StrictMode", (element) => <StrictMode>{element}</StrictMode>],
+    ];
+
+    for (const [label, wrap] of wrappers) {
+      for (const [kind, component] of [
+        ["a layout effect", LayoutPicker],
+        ["render", RenderPicker],
+      ] as const) {
+        it(`keeps a mode registered from ${kind} when the slot mounts again${label}`, async () => {
+          importMock.mockResolvedValue({ default: { mapLayer: component } });
+          const first = render(wrap(slots(acme)));
+          await screen.findByText("pick");
+          expect(owner()).toBe("mode:ext:acme:pick");
+          first.unmount();
+          expect(owner()).toBeNull();
+
+          const second = render(wrap(slots(acme)));
+          expect(screen.getByText("pick")).toBeInTheDocument();
+          expect(owner()).toBe("mode:ext:acme:pick");
+          expect(console.error).not.toHaveBeenCalled();
+          second.unmount();
+          expect(owner()).toBeNull();
+
+          render(wrap(slots(acme)));
+          expect(screen.getByText("pick")).toBeInTheDocument();
+          expect(owner()).toBe("mode:ext:acme:pick");
+          expect(console.error).not.toHaveBeenCalled();
+        });
+      }
+    }
   });
 
   describe("order between integrations", () => {
