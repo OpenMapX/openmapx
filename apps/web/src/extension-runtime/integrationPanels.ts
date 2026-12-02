@@ -66,18 +66,31 @@ export function useIntegrationPanelParams(integrationId: string): unknown {
 
 /** Integrations already told that their failed panel stays closed. */
 const refusedOpens = new Set<string>();
+/** Integrations already told that they declare no panel to open. */
+const undeclaredOpens = new Set<string>();
 
 /**
  * The open and close controls of the panel of the integration whose slot
  * component calls it. A panel that crashed earlier in the session stays
- * closed: opening it would show an empty rail with no way to close it.
+ * closed: opening it would show an empty rail with no way to close it. An
+ * integration that declares no panel opens nothing, so the user's current
+ * sidebar is not replaced by one that closes at once.
  */
 export function usePanel(): PanelControls {
   const { integrationId } = useIntegrationSlot();
-  const digest = useIntegrationRegistry().get(integrationId)?.files?.digest;
+  const integration = useIntegrationRegistry().get(integrationId);
+  const digest = integration?.files?.digest;
+  const declared = integration?.frontend?.panel !== undefined;
   const isOpen = useSidebarStore((s) => s.activeSidebarId === integrationPanelId(integrationId));
   const open = useCallback(
     (params?: unknown) => {
+      if (!declared) {
+        if (!undeclaredOpens.has(integrationId)) {
+          undeclaredOpens.add(integrationId);
+          console.warn(`[integration] ${integrationId} declares no panel, so none is opened`);
+        }
+        return;
+      }
       const key = slotKey(integrationId, digest, "panel");
       if (hasSlotFailed(key)) {
         if (!refusedOpens.has(key)) {
@@ -88,7 +101,7 @@ export function usePanel(): PanelControls {
       }
       openIntegrationPanel(integrationId, params);
     },
-    [integrationId, digest],
+    [integrationId, digest, declared],
   );
   const close = useCallback(() => closeIntegrationPanel(integrationId), [integrationId]);
   return useMemo(() => ({ isOpen, open, close }), [isOpen, open, close]);

@@ -4,6 +4,7 @@ import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import { type ReactNode, useCallback, useMemo } from "react";
 import { SidebarShell } from "@/components/panels/SidebarShell";
 import { LIST_DETENTS, PLACE_DETENTS } from "@/components/panels/sheet/detents";
+import { useBackDismiss } from "@/lib/useBackDismiss";
 import { IntegrationSlot } from "./IntegrationSlot";
 import { closeIntegrationPanel, useIntegrationPanelParams } from "./integrationPanels";
 
@@ -23,6 +24,9 @@ export function IntegrationPanelHost({
   const { id } = integration;
   const params = useIntegrationPanelParams(id);
   const close = useCallback(() => closeIntegrationPanel(id), [id]);
+  // The panel is left out of the URL, so it needs its own entry for the
+  // system Back gesture to close it rather than leave the page or the app.
+  useBackDismiss(true, close);
   const componentProps = useMemo(() => ({ params, close }), [params, close]);
   const detents = integration.frontend?.panel?.detents === "place" ? PLACE_DETENTS : LIST_DETENTS;
   return (

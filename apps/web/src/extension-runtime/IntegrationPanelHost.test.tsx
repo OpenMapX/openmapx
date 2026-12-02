@@ -63,6 +63,8 @@ let PanelHost: typeof import("@/components/panels/PanelHost").PanelHost;
 let IntegrationSlot: typeof import("./IntegrationSlot").IntegrationSlot;
 let IntegrationRegistry: typeof import("@openmapx/integration-framework").IntegrationRegistry;
 let IntegrationRegistryContext: typeof import("@openmapx/integration-framework/react").IntegrationRegistryContext;
+let backNavigation: typeof import("@/lib/backNavigation");
+let settleHistory: typeof import("@/test/history").settleHistory;
 let importMock: Mock<(url: string) => Promise<unknown>>;
 
 function mockModule(slots: Record<string, ComponentType<never>>): void {
@@ -88,6 +90,11 @@ beforeEach(async () => {
   core = await import("@openmapx/core");
   panels = await import("./integrationPanels");
   failures = await import("./slotFailures");
+  // Imported after the reset, so both watch the history module the host uses.
+  backNavigation = await import("@/lib/backNavigation");
+  ({ settleHistory } = await import("@/test/history"));
+  window.history.replaceState(null, "", "/");
+  backNavigation.resetBackNavigationForTests();
   ({ PanelHost } = await import("@/components/panels/PanelHost"));
   ({ IntegrationSlot } = await import("./IntegrationSlot"));
   ({ IntegrationRegistry } = await import("@openmapx/integration-framework"));
@@ -97,7 +104,13 @@ beforeEach(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // Each test's history module keeps listening after the module reset. Leave
+  // it on a plain entry, so a later test's Back does not look to it like the
+  // step over a leftover entry of its own.
+  if (!backNavigation.isBackNavigationIdle()) await settleHistory();
+  window.history.replaceState(null, "", "/");
+  backNavigation.resetBackNavigationForTests();
   vi.restoreAllMocks();
   isMobileRef.current = false;
   sheetProps.current = null;
@@ -254,6 +267,84 @@ describe("integration panels", () => {
     await userEvent.click(await screen.findByText("closed"));
     expect(await screen.findByText("From the map")).toBeInTheDocument();
     expect(screen.getByText("open")).toBeInTheDocument();
+  });
+
+  it("does nothing and warns once when an integration that declares no panel opens one", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const opened = vi.fn();
+    mockModule({
+      mapLayer: () => {
+        const panel = panels.usePanel();
+        useEffect(() => {
+          panel.open({ name: "x" });
+          panel.open({ name: "y" });
+          opened();
+        }, [panel]);
+        return null;
+      },
+    });
+    const acme = { ...withPanel("acme"), frontend: { mapLayer: true } };
+    act(() => sidebar().openSidebar(core.PANEL.PLACE));
+    const slot = () => (
+      <IntegrationSlot
+        integration={acme}
+        slot="mapLayer"
+        loadBuiltIn={() => new Promise(() => {})}
+      />
+    );
+    const view = render(withRegistry([acme], slot()));
+    await waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
+    view.unmount();
+    render(withRegistry([acme], slot()));
+    await waitFor(() => expect(opened).toHaveBeenCalledTimes(2));
+    expect(sidebar().activeSidebarId).toBe(core.PANEL.PLACE);
+    expect(panels.readIntegrationPanelParams("acme")).toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain("acme");
+  });
+
+  it("closes the panel on Back with one history entry of its own", async () => {
+    window.history.pushState(null, "", "/start");
+    window.history.pushState(null, "", "/elsewhere");
+    window.history.pushState(null, "", "/");
+    backNavigation.resetBackNavigationForTests();
+    mockModule({ panel: () => <span>panel body</span> });
+    renderPanelHost([withPanel("acme")]);
+    const before = window.history.length;
+    act(() => panels.openIntegrationPanel("acme", { name: "x" }));
+    expect(await screen.findByText("panel body")).toBeInTheDocument();
+    await act(settleHistory);
+    expect(window.history.length).toBe(before + 1);
+
+    window.history.back();
+    await act(settleHistory);
+    expect(window.location.pathname).toBe("/");
+    expect(sidebar().activeSidebarId).toBeNull();
+    expect(panels.readIntegrationPanelParams("acme")).toBeUndefined();
+  });
+
+  it("leaves history alone when closed by its own button, and the next Back steps past it", async () => {
+    window.history.pushState(null, "", "/elsewhere");
+    window.history.pushState(null, "", "/");
+    backNavigation.resetBackNavigationForTests();
+    const { PanelHeader } = await import("./PanelHeader");
+    mockModule({ panel: () => <PanelHeader title="Station 4" /> });
+    renderPanelHost([withPanel("acme")]);
+    act(() => panels.openIntegrationPanel("acme"));
+    expect(await screen.findByRole("heading", { name: "Station 4" })).toBeInTheDocument();
+    await act(settleHistory);
+    const opened = window.history.length;
+
+    await userEvent.click(screen.getByRole("button", { name: "common.close" }));
+    await act(settleHistory);
+    expect(sidebar().activeSidebarId).toBeNull();
+    // No traversal of its own: one could cancel a page navigation in flight.
+    expect(window.history.length).toBe(opened);
+    expect(window.location.pathname).toBe("/");
+
+    window.history.back();
+    await act(settleHistory);
+    expect(window.location.pathname).toBe("/elsewhere");
   });
 
   it("closes the panel from the header's close button", async () => {

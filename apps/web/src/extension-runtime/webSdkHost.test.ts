@@ -49,6 +49,13 @@ describe("webSdkHost", () => {
     expect(Object.keys(webSdkHost).sort()).toEqual([...WEB_SDK_EXPORTS].sort());
   });
 
+  it("gives built-in integrations the panel API installed bundles get", async () => {
+    expect((await import("@/integration-api/runtime/usePanel")).usePanel).toBe(webSdkHost.usePanel);
+    expect((await import("@/integration-api/components/PanelHeader")).PanelHeader).toBe(
+      webSdkHost.PanelHeader,
+    );
+  });
+
   it("fills the registry with exactly the shared keys", async () => {
     await import("./sharedModules");
     const shared = globalThis.__openmapxShared as Record<string, unknown>;
