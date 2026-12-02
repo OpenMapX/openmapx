@@ -296,15 +296,19 @@ SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', p.oid::regprocedure)
   WHERE p.pronamespace = 'pg_catalog'::regnamespace
     AND p.proname IN ('lo_create', 'lo_creat', 'lo_from_bytea', 'lo_import')
 \gexec
--- Every role but the superuser works in this database only. In the
--- maintenance databases neither the guard nor the revocation above applies,
--- and an extension's role could leave objects there that no removal in this
--- one can drop, which would keep it from ever being removed. The platform's
--- roles connect here only, and the superuser, who runs the backups, restores
--- and health checks, needs no grant.
+-- Every role but the superuser works in this database only. In every other
+-- database (the maintenance ones, and the copy a restore keeps when it cannot
+-- drop the database it replaced) neither the guard nor the revocation above
+-- applies, and an extension's role could leave objects there that no removal
+-- in this one can drop, which would keep it from ever being removed. A new
+-- database gets no ACL from its template, so PUBLIC may connect to each until
+-- revoked here, at every start. Only PUBLIC's rights go: an explicit grant to
+-- a platform role stays. The platform's roles connect here only, and the
+-- superuser, who runs the backups, restores and health checks, needs no
+-- grant. A template that refuses connections needs no revocation.
 SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', datname)
   FROM pg_database
-  WHERE datname IN ('postgres', 'template1') AND datname <> current_database()
+  WHERE datallowconn AND datname <> current_database()
 \gexec
 -- Code data-manager writes must never run with another role's rights. The
 -- API reads its schemas, and a function, rule, trigger, policy, domain check,

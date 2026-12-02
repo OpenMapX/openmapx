@@ -130,6 +130,17 @@ describe("extension data removal", () => {
     );
   });
 
+  it("tells the admin to retry when a role was busy", async () => {
+    agent.result("extensionDatabase.remove", {
+      removedRoles: [],
+      removedSchemas: [],
+      refused: [{ role: "demo_writer", reason: "busy" }],
+    });
+    await expect(removeExtensionDatabase({ extensionId: "demo-ext" }, options)).rejects.toThrow(
+      'Database role "demo_writer" is in use: another session, such as a running backup, held a lock on its data for two minutes. Nothing was removed from it; remove the data again once that has finished',
+    );
+  });
+
   it("removes nothing, and asks the agent nothing, for an empty list of roles", async () => {
     await expect(
       removeExtensionDatabase({ extensionId: "demo-ext", roles: [] }, options),

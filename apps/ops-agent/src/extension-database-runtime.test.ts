@@ -37,6 +37,7 @@ const manifest = {
     memory: "256m",
   },
   requests: {
+    platformServices: ["postgis"],
     database: { roles: [{ name: "demo_writer", privileges: ["create-schema:demo"] }] },
   },
 };
@@ -280,6 +281,7 @@ describe("extension database runtime", () => {
           manifest: {
             ...manifest,
             requests: {
+              platformServices: ["postgis"],
               database: {
                 roles: [
                   {
@@ -355,6 +357,17 @@ describe("extension database runtime", () => {
       refused: [{ role: "zz_bad", reason: "invalid" }],
     });
     expect(existsSync(join(stateDir, "extension-database", "zz_bad.json"))).toBe(true);
+  });
+
+  it("reports a role whose removal ran out of lock wait as busy, and keeps its state", async () => {
+    await provisioned();
+    answers.remove = "busy\n";
+    await expect(remove({ extensionId: "demo-ext" })).resolves.toEqual({
+      removedRoles: [],
+      removedSchemas: [],
+      refused: [{ role: "demo_writer", reason: "busy" }],
+    });
+    expect(existsSync(join(stateDir, "extension-database", "demo_writer.json"))).toBe(true);
   });
 
   it("forgets a role the database no longer has", async () => {

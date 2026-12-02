@@ -269,6 +269,9 @@ for the provisioned role; the service reads it from `/run/secrets/<connectionKey
 The value never appears in the Compose file or the environment, and an
 administrator cannot set or remove it as a credential (`409 MANAGED_BY_PLATFORM`).
 A configuration apply refuses to start a service whose role is not provisioned.
+A manifest that requests a database role must also list `postgis` in
+`requests.platformServices`: the host in the connection string resolves only on
+that network, so admission refuses the role without it.
 
 A requested host path is refused when it is, lies inside or contains the
 OpenMapX checkout, as well as the host-authority paths listed under

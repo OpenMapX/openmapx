@@ -657,13 +657,17 @@ describe("provisioned database credentials", () => {
         memory: "256m",
       },
       requests: {
+        platformServices: ["postgis"],
         database: { roles: [{ name: "demo_writer", privileges: ["create-schema:demo"] }] },
       },
     } as LoadedService["manifest"],
     directory: "/community/demo",
     isBuiltIn: false,
     enabled: false,
-    extension: { id: "demo-ext", approvedGrants: ["database-role:demo_writer"] },
+    extension: {
+      id: "demo-ext",
+      approvedGrants: ["database-role:demo_writer", "platform-service:postgis"],
+    },
   };
   const password = "ab".repeat(32);
   function writeRoleState(infraDir: string): void {

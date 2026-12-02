@@ -255,7 +255,15 @@ function roleSchemas(privileges: readonly string[]) {
  */
 export function databaseRequestProblems(manifest: ServiceManifest): string[] {
   const problems = new Set<string>();
-  for (const role of databaseRoles(manifest)) {
+  const roles = databaseRoles(manifest);
+  // The connection string names the database by its alias on the postgis
+  // network, which only the platform-service grant joins.
+  if (roles.length > 0 && !manifest.requests?.platformServices?.includes("postgis")) {
+    problems.add(
+      'requests.database: a service with a database role must also request the platform service "postgis" in requests.platformServices; without that network its connection string cannot reach the database',
+    );
+  }
+  for (const role of roles) {
     if (QUOTED_POSTGRESQL_KEYWORDS.has(role.name)) {
       problems.add(
         `requests.database: role "${role.name}" is a PostgreSQL keyword, which needs quoting`,

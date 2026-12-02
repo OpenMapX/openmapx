@@ -950,20 +950,95 @@ integration("code planted for another role", () => {
       await Promise.allSettled(sessions.map((session) => session.end()));
     }
 
-    // A removal blocked by a lock fails on its own, and leaves the role as it was.
+    // A removal whose lock wait runs out (shortened here from two minutes)
+    // answers busy and leaves the role as it was.
     let blocked: Awaited<ReturnType<typeof runRoleHelper>> | undefined;
-    const started = Date.now();
     await superuser.begin(async (tx) => {
       await tx.unsafe("LOCK TABLE crowd_data.t IN ACCESS SHARE MODE");
-      blocked = await runRoleHelper(["remove", "crowd_owner", "crowd-ext"]);
+      blocked = await db.exec([EXTENSION_ROLES_HELPER, "remove", "crowd_owner", "crowd-ext"], {
+        env: { OPENMAPX_EXTENSION_ROLE_LOCK_WAIT: "3s" },
+      });
     });
-    expect(blocked?.exitCode).not.toBe(0);
-    expect(Date.now() - started).toBeLessThan(30_000);
-    expect(await superuser`SELECT rolcanlogin FROM pg_roles WHERE rolname = 'crowd_owner'`).toEqual(
-      [{ rolcanlogin: true }],
-    );
+    expect({ exitCode: blocked?.exitCode, stdout: blocked?.stdout }).toEqual({
+      exitCode: 0,
+      stdout: "busy\n",
+    });
+    expect(
+      await superuser`
+        SELECT r.rolcanlogin,
+          (SELECT count(*)::int FROM pg_namespace WHERE nspname = 'crowd_data') AS schemas
+        FROM pg_roles r WHERE r.rolname = 'crowd_owner'`,
+    ).toEqual([{ rolcanlogin: true, schemas: 1 }]);
+    // It waits past the ten seconds the other verbs allow: a lock a backup
+    // releases after twelve seconds lets it finish.
+    let locked: () => void = () => {};
+    const lockTaken = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holder = superuser.begin(async (tx) => {
+      await tx.unsafe("LOCK TABLE crowd_data.t IN ACCESS SHARE MODE");
+      locked();
+      await new Promise((resolve) => setTimeout(resolve, 12_000));
+    });
+    await lockTaken;
+    const started = Date.now();
     expect(await helper(["remove", "crowd_owner", "crowd-ext"])).toBe("removed\ncrowd_data\n");
+    expect(Date.now() - started).toBeGreaterThan(10_000);
+    await holder;
   }, 120_000);
+
+  it("closes every other database to an extension's role, at each start and when a restore keeps the replaced one", async () => {
+    const password = randomBytes(32).toString("hex");
+    expect(
+      await helper(["provision", "spare_owner", "spare-ext", "-", "extensions"], password),
+    ).toBe("created\n");
+    await roles.superuser.unsafe("CREATE DATABASE openmapx__previous");
+    await roles.superuser.unsafe("CREATE DATABASE spare_db");
+    await roles.superuser.unsafe("GRANT CONNECT ON DATABASE spare_db TO openmapx_api");
+    const connectable = async () =>
+      Object.fromEntries(
+        (
+          await roles.superuser<{ datname: string; owner: boolean; api: boolean }[]>`
+            SELECT datname, has_database_privilege('spare_owner', datname, 'CONNECT') AS owner,
+              has_database_privilege('openmapx_api', datname, 'CONNECT') AS api
+            FROM pg_database WHERE datname IN ('openmapx__previous', 'spare_db')`
+        ).map((row) => [row.datname, { owner: row.owner, api: row.api }]),
+      );
+    try {
+      // A new database takes no ACL from its template: PUBLIC may connect.
+      expect(await connectable()).toEqual({
+        openmapx__previous: { owner: true, api: true },
+        spare_db: { owner: true, api: true },
+      });
+      // What the restore runs when it keeps the database it replaced.
+      const revoked = await container.run(
+        ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres"],
+        { input: services.previousDatabaseRevocationSql("openmapx") },
+        true,
+      );
+      expect(revoked.exitCode, revoked.stderr).toBe(0);
+      expect(await connectable()).toEqual({
+        openmapx__previous: { owner: false, api: false },
+        spare_db: { owner: true, api: true },
+      });
+      // Every start closes every other database, keeping explicit grants.
+      await restart();
+      expect(await connectable()).toEqual({
+        openmapx__previous: { owner: false, api: false },
+        spare_db: { owner: false, api: true },
+      });
+      const elsewhere = login("spare_owner", password, "spare_db");
+      try {
+        await expect(elsewhere`SELECT 1`).rejects.toMatchObject({ code: "42501" });
+      } finally {
+        await elsewhere.end().catch(() => undefined);
+      }
+    } finally {
+      await roles.superuser.unsafe("DROP DATABASE IF EXISTS openmapx__previous");
+      await roles.superuser.unsafe("DROP DATABASE IF EXISTS spare_db");
+      expect(await helper(["remove", "spare_owner", "spare-ext"])).toBe("removed\n");
+    }
+  }, 180_000);
 
   it("keeps the password and its verifier out of the server log and pg_stat_statements", async () => {
     // Every statement logged, and tracked where pg_stat_statements is loaded.

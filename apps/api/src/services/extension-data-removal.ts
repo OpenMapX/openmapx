@@ -13,15 +13,20 @@ import type { JobContext } from "./job-runner";
 
 export type OpsStepOptions = { ctx: JobContext; operationKey: string; signal?: AbortSignal };
 
-type RefusedRoles = OpsResultFor<"extensionDatabase.provision">["refused"];
+type RefusedRoles = OpsResultFor<"extensionDatabase.remove">["refused"];
 type ProvisionedRoles = OpsResultFor<"extensionDatabase.provision">["roles"];
 
 function refusalMessage(refused: RefusedRoles): string | null {
   const first = refused[0];
   if (!first) return null;
-  return first.reason === "foreign-owner"
-    ? `Database role "${first.role}" belongs to another extension`
-    : `Database role "${first.role}" was refused`;
+  switch (first.reason) {
+    case "foreign-owner":
+      return `Database role "${first.role}" belongs to another extension`;
+    case "busy":
+      return `Database role "${first.role}" is in use: another session, such as a running backup, held a lock on its data for two minutes. Nothing was removed from it; remove the data again once that has finished`;
+    default:
+      return `Database role "${first.role}" was refused`;
+  }
 }
 
 function assertNoRefusedRoles(refused: RefusedRoles): void {

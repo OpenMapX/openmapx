@@ -1135,6 +1135,17 @@ const refusedDatabaseRolesSchema = z
     }),
   )
   .max(64);
+// `busy`: another session held a lock on the role's objects for the helper's
+// whole wait (a backup's dump, say); nothing was changed, and a later
+// removal can succeed.
+const refusedDatabaseRoleRemovalsSchema = z
+  .array(
+    z.strictObject({
+      role: databaseRoleNameSchema,
+      reason: z.enum(["foreign-owner", "invalid", "busy"]),
+    }),
+  )
+  .max(64);
 
 export const OPS_RESULT_SCHEMAS = {
   ...standaloneIntegrationResultSchemas,
@@ -1422,7 +1433,7 @@ export const OPS_RESULT_SCHEMAS = {
   "extensionDatabase.remove": z.strictObject({
     removedRoles: z.array(databaseRoleNameSchema).max(64),
     removedSchemas: z.array(z.string().regex(DATABASE_SCHEMA_NAME_PATTERN)).max(64),
-    refused: refusedDatabaseRolesSchema,
+    refused: refusedDatabaseRoleRemovalsSchema,
   }),
   "extensionVolumes.remove": z.strictObject({
     removed: z.array(z.string().max(255)).max(256),

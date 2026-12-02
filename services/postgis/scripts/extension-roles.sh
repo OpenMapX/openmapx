@@ -7,8 +7,10 @@
 #       stdin: the password's SCRAM-SHA-256 verifier, one line
 #       stdout line 1: created | updated | foreign | invalid
 #   openmapx-extension-roles remove <role> <extensionId>
-#       stdout line 1: removed | absent | foreign | invalid
-#       after "removed", one dropped schema name per line
+#       stdout line 1: removed | absent | foreign | invalid | busy
+#       after "removed", one dropped schema name per line; "busy" means
+#       another session held a lock on the role's objects for the whole wait,
+#       and nothing was changed
 #   openmapx-extension-roles inspect <role>
 #       stdout line 1: absent | untagged | tagged | invalid
 #       after "tagged", line 2 is the tag
@@ -115,20 +117,21 @@ valid_schema_list() {
 # pg_stat_statements where it is loaded (a placeholder setting where not).
 # The search path holds only the catalogs, so no object another role created
 # can stand in for a function this SQL calls. psql's own messages could quote
-# such a statement, so they are discarded; the exit status says whether the
-# script ran.
+# such a statement, so the callers discard them; the exit status says whether
+# the script ran.
 #
 # The caller's timeout ends only `docker exec`, not this script, so the
 # transaction ends on its own first: `transaction_timeout` (the first argument)
 # stays below the caller's timeout, and a lock held elsewhere fails the
-# transaction after `lock_timeout` instead of queueing every retry behind it.
+# transaction after `lock_timeout` (the second) instead of queueing every retry
+# behind it.
 run_psql() {
-  local user="${POSTGRES_USER:-postgres}" transaction_timeout="$1"
-  shift
-  PGOPTIONS="-c log_statement=none -c log_min_error_statement=panic -c log_min_duration_statement=-1 -c log_min_duration_sample=-1 -c log_transaction_sample_rate=0 -c pg_stat_statements.track=none -c lock_timeout=10s -c transaction_timeout=$transaction_timeout -c search_path=pg_catalog,pg_temp" \
+  local user="${POSTGRES_USER:-postgres}" transaction_timeout="$1" lock_timeout="$2"
+  shift 2
+  PGOPTIONS="-c log_statement=none -c log_min_error_statement=panic -c log_min_duration_statement=-1 -c log_min_duration_sample=-1 -c log_transaction_sample_rate=0 -c pg_stat_statements.track=none -c lock_timeout=$lock_timeout -c transaction_timeout=$transaction_timeout -c search_path=pg_catalog,pg_temp" \
     psql -U "$user" -d "${POSTGRES_DB:-$user}" -h /var/run/postgresql \
     -v ON_ERROR_STOP=1 --no-psqlrc -q --single-transaction --tuples-only --no-align \
-    "$@" -f - 2>/dev/null
+    "$@" -f -
 }
 
 provision() {
@@ -183,8 +186,8 @@ SELECT format('COMMENT ON ROLE %I IS %L', :'ext_role',
 \gexec
 \endif
 SQL
-  } | run_psql 20s -v ext_role="$role" -v ext_id="$extension" -v ext_schemas="$schemas" \
-    -v ext_search_path="$search_path" -v ext_connection_limit="$CONNECTION_LIMIT"
+  } | run_psql 20s 10s -v ext_role="$role" -v ext_id="$extension" -v ext_schemas="$schemas" \
+    -v ext_search_path="$search_path" -v ext_connection_limit="$CONNECTION_LIMIT" 2>/dev/null
 }
 
 remove() {
@@ -198,7 +201,22 @@ remove() {
   # removes everything else the role owns in this database, and its grants.
   # The role can connect to no other database, so it owns nothing elsewhere
   # that would keep DROP ROLE from succeeding.
-  run_psql 8min -v ext_role="$role" -v ext_id="$extension" <<'SQL'
+  #
+  # Dropping a schema waits for every lock on its tables, and a backup's
+  # pg_dump holds one for as long as it dumps, so this waits two minutes per
+  # lock rather than ten seconds. A wait that still runs out answers "busy":
+  # the transaction rolled back, and the caller tells the operator to retry.
+  # Its output is held back until it committed, so a rolled-back run never
+  # reports what it would have removed. Errors print only their SQLSTATE.
+  # The database test shortens the wait; nothing in the product sets it.
+  local lock_wait="${OPENMAPX_EXTENSION_ROLE_LOCK_WAIT:-120s}"
+  [[ $lock_wait =~ ^[1-9][0-9]{0,3}s$ ]] || answer invalid
+  local output status=0 errors
+  errors="$(mktemp)"
+  # shellcheck disable=SC2064 # the path is fixed now, on purpose
+  trap "rm -f '$errors'" EXIT
+  output="$(run_psql 8min "$lock_wait" -v ext_role="$role" -v ext_id="$extension" 2>"$errors" <<'SQL'
+\set VERBOSITY sqlstate
 SELECT CASE
     WHEN r.oid IS NULL THEN 'absent'
     WHEN starts_with(coalesce(pg_catalog.shobj_description(r.oid, 'pg_authid'), ''),
@@ -231,6 +249,14 @@ SELECT format('DROP ROLE %I', :'ext_role')
 \gexec
 \endif
 SQL
+)" || status=$?
+  if [ "$status" -eq 0 ]; then
+    printf '%s\n' "$output"
+    return 0
+  fi
+  # 55P03 is lock_not_available, what an expired lock_timeout raises.
+  if grep -q '55P03' "$errors"; then answer busy; fi
+  exit "$status"
 }
 
 inspect() {
@@ -238,7 +264,7 @@ inspect() {
   local role="$1"
   valid_role "$role" || answer invalid
 
-  run_psql 20s -v ext_role="$role" <<'SQL'
+  run_psql 20s 10s -v ext_role="$role" 2>/dev/null <<'SQL'
 SELECT CASE
     WHEN r.oid IS NULL THEN 'absent'
     WHEN starts_with(coalesce(pg_catalog.shobj_description(r.oid, 'pg_authid'), ''),

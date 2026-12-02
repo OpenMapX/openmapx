@@ -37,6 +37,7 @@ beforeEach(() => {
             memory: "256m",
           },
           requests: {
+            platformServices: ["postgis"],
             database: { roles: [{ name: "demo_writer", privileges: ["create-schema:demo"] }] },
           },
         },

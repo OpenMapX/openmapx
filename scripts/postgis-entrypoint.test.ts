@@ -298,7 +298,7 @@ describe("PostGIS entrypoint child ownership", () => {
       expect(roles).toContain("ALTER ROLE openmapx_api RESET ALL;");
       expect(roles).toContain("ALTER ROLE openmapx_data_manager RESET ALL;");
       expect(roles).toContain("REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC");
-      expect(roles).toContain("WHERE datname IN ('postgres', 'template1')");
+      expect(roles).toContain("WHERE datallowconn AND datname <> current_database()");
       expect(f.read("tile-sync-sql")).toContain("ALTER ROLE openmapx_tiles_owner RESET ALL;");
       expect(roles).toContain("ALTER ROLE openmapx_api SET search_path = public, extensions;");
       expect(roles).toContain("ALTER ROLE openmapx_data_manager SET search_path = extensions;");
@@ -473,10 +473,15 @@ const PASSWORD = "0123456789abcdef".repeat(4);
 /** What the agent sends the helper in place of the password. */
 const VERIFIER = scramSha256Verifier(PASSWORD, Buffer.alloc(16, 7));
 
-/** Runs the helper with a psql that records how it was called. */
+/**
+ * Runs the helper with a psql that records how it was called. With `failure`,
+ * that psql prints a verdict, then `failure` on stderr, and exits 3, as psql
+ * does when a statement of its single transaction failed.
+ */
 async function runHelper(
   args: string[],
   stdin = "",
+  failure?: string,
 ): Promise<{
   code: number | null;
   stdout: string;
@@ -494,6 +499,7 @@ async function runHelper(
         'printf "%s" "$PGOPTIONS" > "$FIXTURE_ROOT/pgoptions"',
         'cat > "$FIXTURE_ROOT/stdin"',
         'printf "verdict-from-psql\\n"',
+        'if [ -n "$FIXTURE_FAILURE" ]; then printf "%s\\n" "$FIXTURE_FAILURE" >&2; exit 3; fi',
       ].join("\n"),
       { mode: 0o755 },
     );
@@ -504,6 +510,7 @@ async function runHelper(
         FIXTURE_ROOT: root,
         POSTGRES_USER: "postgres",
         POSTGRES_DB: "openmapx",
+        ...(failure ? { FIXTURE_FAILURE: failure } : {}),
       },
     });
     let stdout = "";
@@ -765,5 +772,41 @@ describe("the extension role helper", () => {
         args[0] === "remove" ? "transaction_timeout=8min" : "transaction_timeout=20s",
       );
     }
+  });
+
+  it("waits two minutes for locks when removing and ten seconds otherwise", async () => {
+    const remove = await runHelper(["remove", "demo_role", "demo-ext"]);
+    expect(` ${remove.psql?.pgoptions}`.split(" -c ")).toContain("lock_timeout=120s");
+    expect(remove.psql?.stdin.startsWith("\\set VERBOSITY sqlstate\n")).toBe(true);
+    const inspect = await runHelper(["inspect", "demo_role"]);
+    expect(` ${inspect.psql?.pgoptions}`.split(" -c ")).toContain("lock_timeout=10s");
+  });
+
+  it("answers busy when a removal ran out of lock wait, and reports nothing it rolled back", async () => {
+    expect(
+      await runHelper(["remove", "demo_role", "demo-ext"], "", "psql:<stdin>:24: ERROR:  55P03"),
+    ).toMatchObject({ code: 0, stdout: "busy\n" });
+  });
+
+  it("fails a removal that broke for any other reason, printing no verdict", async () => {
+    expect(
+      await runHelper(["remove", "demo_role", "demo-ext"], "", "psql:<stdin>:24: ERROR:  2BP01"),
+    ).toMatchObject({ code: 3, stdout: "" });
+  });
+
+  it("refuses exactly the keywords the contracts refuse, in both directions", () => {
+    const helper = readFileSync(HELPER, "utf8");
+    const body = /is_keyword\(\) \{\n\s*case "\$1" in\n([\s\S]*?)\) return 0 ;;/.exec(helper)?.[1];
+    expect(body).toBeDefined();
+    const listed = (body ?? "")
+      .replace(/\\\n/g, " ")
+      .split("|")
+      .map((word) => word.trim())
+      .filter((word) => word !== "");
+    const roleShaped = [...QUOTED_POSTGRESQL_KEYWORDS].filter((name) =>
+      DATABASE_ROLE_NAME_PATTERN.test(name),
+    );
+    expect(new Set(listed).size).toBe(listed.length);
+    expect([...listed].sort()).toEqual([...roleShaped].sort());
   });
 });

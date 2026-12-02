@@ -24,7 +24,7 @@ function manifest(
       digest: `sha256:${"a".repeat(64)}`,
       memory: "256m",
     },
-    requests: { database: { roles } },
+    requests: { platformServices: ["postgis"], database: { roles } },
   };
 }
 
@@ -209,6 +209,28 @@ describe("database requests", () => {
     const raw = manifest("demo", [{ name: "abort", privileges: ["create-schema:demo"] }]);
     expect(databaseRequestProblems(raw)).toEqual([]);
     expect(planDatabaseRoles([raw]).problems).toEqual([]);
+  });
+
+  it("refuses a database role without the network that reaches the database", () => {
+    const raw = manifest("demo", [{ name: "demo_w", privileges: ["create-schema:demo"] }]);
+    const message =
+      'requests.database: a service with a database role must also request the platform service "postgis" in requests.platformServices; without that network its connection string cannot reach the database';
+    expect(
+      databaseRequestProblems({ ...raw, requests: { database: raw.requests?.database } }),
+    ).toEqual([message]);
+    expect(
+      databaseRequestProblems({
+        ...raw,
+        requests: { platformServices: ["overpass"], database: raw.requests?.database },
+      }),
+    ).toEqual([message]);
+    expect(databaseRequestProblems(raw)).toEqual([]);
+    expect(
+      checkManifestSandbox(
+        { ...raw, requests: { database: raw.requests?.database } },
+        { firstParty: false },
+      ),
+    ).toContain(message);
   });
 
   it("is part of the community sandbox check and not of the first-party one", () => {

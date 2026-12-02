@@ -23,7 +23,12 @@ schemas or have more than `MAX_DATABASE_ROLE_SEARCH_PATH` (16) schemas on its
 search path, `extensions` included
 (`requests.database: database role "<name>" may create at most 8 schemas; it requests <n>`).
 Both constants are exported from `@openmapx/extension-contracts/service`.
+A manifest that requests a database role must also request the platform
+service `postgis` in `requests.platformServices`, the network on which its
+connection string resolves
+(`requests.database: a service with a database role must also request the platform service "postgis" in requests.platformServices; …`).
 
 To update: rename such a schema or role, for example `create-schema:public` to
-a name of the extension's own, and split a role that creates more than 8
-schemas into several.
+a name of the extension's own, split a role that creates more than 8 schemas
+into several, and add `"postgis"` to `requests.platformServices` of a service
+that requests a database role.

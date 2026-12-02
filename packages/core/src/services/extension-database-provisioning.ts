@@ -37,6 +37,15 @@ export interface ExtensionRoleHelper {
 }
 
 export type RefusedDatabaseRole = { role: string; reason: "foreign-owner" | "invalid" };
+/**
+ * A role a removal left in place. `busy`: another session (a backup's dump,
+ * say) held a lock on its objects for the helper's whole wait, and nothing
+ * was changed.
+ */
+export type RefusedDatabaseRoleRemoval = {
+  role: string;
+  reason: RefusedDatabaseRole["reason"] | "busy";
+};
 
 const MAX_STATE_FILE_BYTES = 4096;
 const roleName = z.string().regex(DATABASE_ROLE_NAME_PATTERN);
@@ -342,11 +351,15 @@ export async function removeExtensionDatabaseRoles(
   request: { extensionId: string; roles?: readonly string[] },
   helper: ExtensionRoleHelper,
   uid: number = effectiveUid(),
-): Promise<{ removedRoles: string[]; removedSchemas: string[]; refused: RefusedDatabaseRole[] }> {
+): Promise<{
+  removedRoles: string[];
+  removedSchemas: string[];
+  refused: RefusedDatabaseRoleRemoval[];
+}> {
   const result = {
     removedRoles: [] as string[],
     removedSchemas: [] as string[],
-    refused: [] as RefusedDatabaseRole[],
+    refused: [] as RefusedDatabaseRoleRemoval[],
   };
   let roles: string[];
   if (request.roles) {
@@ -379,6 +392,8 @@ export async function removeExtensionDatabaseRoles(
       forget(role);
     } else if (answer === "foreign" || answer === "invalid") {
       result.refused.push({ role, reason: answer === "foreign" ? "foreign-owner" : "invalid" });
+    } else if (answer === "busy") {
+      result.refused.push({ role, reason: "busy" });
     } else {
       throw new Error("The database role helper gave an unknown answer");
     }

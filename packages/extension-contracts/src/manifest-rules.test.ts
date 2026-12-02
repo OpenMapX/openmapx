@@ -553,7 +553,10 @@ describe("service requests", () => {
         {
           ...svc,
           ...secretField("API_TOKEN"),
-          requests: { database: { roles: [{ name: "demo", privileges: [] }] } },
+          requests: {
+            platformServices: ["postgis"],
+            database: { roles: [{ name: "demo", privileges: [] }] },
+          },
         },
         community,
       ).valid,

@@ -1588,7 +1588,7 @@ async function pgRestoreFromFile(
   });
   if (kept)
     log.warn(
-      `The replaced database is kept as ${coreServices.restoreDatabaseNames(db).previous}; drop it once you no longer need it.`,
+      `The replaced database is kept as ${coreServices.restoreDatabaseNames(db).previous}; drop it once you no longer need it. Until then, removing the data of an extension whose database role owns objects in it fails.`,
     );
 }
 
