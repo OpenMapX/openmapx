@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { load as parseYaml } from "js-yaml";
 import { describe, expect, it } from "vitest";
+import { capabilitySecretKey } from "../services/capability-endpoints";
 import {
   hostPortVariable,
   renderCompose,
@@ -1497,6 +1498,8 @@ describe("extension networks and grants", () => {
     networks?: Record<string, { aliases?: string[] }>;
     network_mode?: string;
     volumes?: unknown[];
+    environment?: Record<string, string>;
+    secrets?: Array<{ source: string; target: string }>;
   }
 
   interface RenderedDocument {
@@ -1515,6 +1518,7 @@ describe("extension networks and grants", () => {
       infraDir?: string;
       composeOutDir?: string;
       checkoutInfraDir?: string;
+      serviceSecretKeys?: Map<string, string[]>;
     } = {},
   ): RenderedDocument {
     const { composeYaml } = renderCompose(
@@ -1950,5 +1954,47 @@ describe("extension networks and grants", () => {
       const manifest = JSON.parse(readFileSync(join(servicesDir, id, "service.json"), "utf8"));
       expect(manifest.container.networkMode, id).not.toBe("host");
     }
+  });
+
+  const feedProvider = community(
+    "openconditions-ingest",
+    {
+      container: { expose: [4100] },
+      provides: ["road-conditions-feed"],
+      requests: { reachableByPlatform: true },
+    },
+    { extension: { id: "openconditions", approvedGrants: ["reachable-by-platform"] } },
+  );
+
+  it("renders the endpoints and the token file into data-manager", () => {
+    const key = capabilitySecretKey("road-conditions-feed", "openconditions");
+    const doc = render([builtIn("data-manager"), feedProvider], {
+      serviceSecretKeys: new Map([["data-manager", [key]]]),
+    });
+    const dataManager = doc.services["data-manager"];
+    expect(JSON.parse(dataManager.environment?.OPENMAPX_CAPABILITY_ENDPOINTS ?? "")).toEqual({
+      "road-conditions-feed": [
+        {
+          serviceId: "openconditions-ingest",
+          url: "http://openmapx-openconditions-ingest:4100",
+          tokenFile: `/run/secrets/${key}`,
+        },
+      ],
+    });
+    expect(dataManager.secrets).toContainEqual(expect.objectContaining({ target: key }));
+    expect(dataManager.environment).not.toHaveProperty(`${key}_FILE`);
+  });
+
+  it("renders an empty map into data-manager when nothing provides the capability", () => {
+    expect(
+      render([builtIn("data-manager")]).services["data-manager"].environment
+        ?.OPENMAPX_CAPABILITY_ENDPOINTS,
+    ).toBe("{}");
+  });
+
+  it("renders no endpoint map into a service that consumes nothing", () => {
+    expect(render([builtIn("api"), feedProvider]).services.api.environment).not.toHaveProperty(
+      "OPENMAPX_CAPABILITY_ENDPOINTS",
+    );
   });
 });

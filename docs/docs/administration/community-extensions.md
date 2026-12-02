@@ -721,8 +721,10 @@ installation does not prove that their database and feed credentials are valid.
    values take precedence. Community manifest `container.environment` values
    are literal; `${VAR}` there does not grant access to deployment secrets.
 6. Apply changes, follow every returned job and check health and startup logs.
-7. Set the OpenMapX consumers' endpoints and the API's relay token in
-   `infra/docker/.env`:
+7. Set the API's endpoints and relay token in `infra/docker/.env`. Data
+   Manager reads none of these: it reads live traffic from whichever installed
+   service provides the `road-conditions-feed` capability, at the address the
+   platform renders into its `OPENMAPX_CAPABILITY_ENDPOINTS`:
 
    ```bash
    OPENCONDITIONS_URL=http://openmapx-openconditions-ingest:4100
@@ -749,8 +751,10 @@ ID. Community services receive no platform public proxy route. See
 #### The operator token
 
 Set the same `OPENCONDITIONS_OPERATOR_TOKEN` in the ingest service's
-**Credentials** and in OpenMapX's `.env`. The API and Data Manager send it as a
-bearer token. The ingest service requires at least 32 characters when configured;
+**Credentials** and in OpenMapX's `.env`. The API sends it as a bearer token.
+Data Manager does not read `.env` for it: it sends the token an extension's
+settings give it for the feed, and reads in public scope without one. The
+ingest service requires at least 32 characters when configured;
 its credential is separate from the consumers' environment value.
 
 Operator scope includes feeds withheld from public redistribution. The reviewed
@@ -781,11 +785,11 @@ service. Credential changes queue their own apply. Check Activity for completion
 These actions do not recreate every consumer of that service.
 
 After editing `OPENCONDITIONS_URL`, `OPENCONDITIONS_CONTRIBUTIONS_URL` or the
-consumer token in the host `.env`, recreate the API and Data Manager from the
-repository checkout:
+consumer token in the host `.env`, recreate the API from the repository
+checkout:
 
 ```bash
-pnpm openmapx services start api data-manager
+pnpm openmapx services start api
 ```
 
 Host renders preserve settings and service secrets from the last published

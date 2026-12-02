@@ -31,6 +31,14 @@ export {
   WELL_KNOWN_DATA_TYPES,
 } from "./capabilities";
 export {
+  CAPABILITY_ENDPOINTS_ENV,
+  CAPABILITY_SECRET_PREFIX,
+  type CapabilityEndpoint,
+  capabilityEndpoints,
+  capabilitySecretKey,
+  PLATFORM_CAPABILITY_CONSUMERS,
+} from "./capability-endpoints";
+export {
   type CheckoutDifference,
   checkoutDifferencesFromRelease,
   describeCheckoutDifferences,

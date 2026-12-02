@@ -101,7 +101,7 @@ interface TrafficLogger {
 export interface BakePredictedDeps {
   /** Base URL of the OpenConditions ingest extension (`GET {url}/segments/profiles.json`). */
   openConditionsUrl: string;
-  /** `OPENCONDITIONS_OPERATOR_TOKEN`, sent as a bearer token with every OpenConditions read when set. */
+  /** The feed's token, sent as a bearer token with every OpenConditions read when set. */
   openConditionsToken?: string;
   /** Host-visible directory the per-tile CSVs are written to. Defaults under `DATA_DIR`. */
   csvDir?: string;

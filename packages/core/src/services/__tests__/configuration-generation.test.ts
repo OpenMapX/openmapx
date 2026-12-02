@@ -16,6 +16,7 @@ import { parse as parseYaml } from "yaml";
 import { composePathHost, installedCompose } from "../__fixtures__/compose-path-host";
 import { releaseProvenance } from "../__fixtures__/release-provenance";
 import { agentStatePaths } from "../agent-state";
+import { capabilitySecretKey } from "../capability-endpoints";
 import { GENERATED_SECRETS_DIRNAME } from "../compose-renderer";
 import {
   type ConfigurationInput,
@@ -538,6 +539,31 @@ it("applied selector and retention follow the current generation and explicit re
   ).toBe(45);
 });
 
+describe("capability tokens", () => {
+  const key = capabilitySecretKey("road-conditions-feed", "openconditions");
+  const renderWithToken = (serviceId: string) => {
+    const { infraDir } = checkout();
+    return renderConfiguration({
+      infraDir,
+      services: [...services, service(serviceId)],
+      input: input({
+        selectedRoots: [serviceId],
+        serviceSecrets: [{ serviceId, values: { [key]: "token" } }],
+      }),
+    });
+  };
+
+  it("accepts a capability token as a secret of a platform consumer", () => {
+    expect(renderWithToken("data-manager").context.serviceSecretKeys?.get("data-manager")).toEqual([
+      key,
+    ]);
+  });
+
+  it("refuses it for any other service", () => {
+    expect(() => renderWithToken("tileserver")).toThrow("is not a secret field");
+  });
+});
+
 describe("provisioned database credentials", () => {
   const demo: LoadedService = {
     manifest: {
@@ -744,7 +770,9 @@ describe("release pins in the generation", () => {
     await commit(infraDir, null);
     expect(readAppliedRelease(infraDir)).toBeNull();
     expect(compose(infraDir).services.api?.image).toBe("example/api:1");
-    expect(compose(infraDir).services["data-manager"]?.environment).toBeUndefined();
+    expect(compose(infraDir).services["data-manager"]?.environment).toEqual({
+      OPENMAPX_CAPABILITY_ENDPOINTS: "{}",
+    });
   });
 
   it("targets the newest generation applied with another release, and what it was rendered from", async () => {

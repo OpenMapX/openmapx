@@ -720,9 +720,33 @@ describe("setupCron", () => {
       };
     }
 
-    it("is not scheduled when OPENCONDITIONS_URL isn't configured, even with a valid cron expression", () => {
-      const handles = setupCron(baseOptions({ trafficLiveCronExpression: "0 0 1 1 *" }));
+    const roadConditionsFeed = JSON.stringify({
+      "road-conditions-feed": [
+        {
+          serviceId: "openconditions-ingest",
+          url: "http://openmapx-openconditions-ingest:4100",
+        },
+      ],
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("is not scheduled when OPENMAPX_CAPABILITY_ENDPOINTS names no road-conditions feed, even with a valid cron expression", () => {
+      vi.stubEnv("OPENMAPX_CAPABILITY_ENDPOINTS", "{}");
+      const info = vi.fn();
+      const handles = setupCron(
+        baseOptions({
+          trafficLiveCronExpression: "0 0 1 1 *",
+          trafficPredictedCronExpression: "0 0 1 1 *",
+          logger: { info, warn: () => {}, error: () => {} },
+        }),
+      );
       expect(handles.trafficLiveCron).toBeNull();
+      expect(info).toHaveBeenCalledWith(
+        "traffic-live: disabled (no road-conditions feed service installed)",
+      );
+      expect(info).toHaveBeenCalledWith(
+        "traffic-predicted: disabled (no road-conditions feed service installed)",
+      );
       handles.stop();
     });
 
@@ -737,13 +761,9 @@ describe("setupCron", () => {
       handles.stop();
     });
 
-    it("schedules the cron once both a schedule and OPENCONDITIONS_URL are configured", () => {
-      const handles = setupCron(
-        baseOptions({
-          trafficLiveCronExpression: "0 0 1 1 *",
-          openConditionsUrl: "http://openconditions-ingest:4100",
-        }),
-      );
+    it("schedules the cron once both a schedule and OPENMAPX_CAPABILITY_ENDPOINTS are configured", () => {
+      vi.stubEnv("OPENMAPX_CAPABILITY_ENDPOINTS", roadConditionsFeed);
+      const handles = setupCron(baseOptions({ trafficLiveCronExpression: "0 0 1 1 *" }));
       expect(handles.trafficLiveCron).not.toBeNull();
       handles.stop();
     });
@@ -839,7 +859,8 @@ describe("setupCron", () => {
       handles.stop();
     });
 
-    it("skips the cycle without fetching when OPENCONDITIONS_URL is unset (direct trafficLive.run call)", async () => {
+    it("skips the cycle without fetching when OPENMAPX_CAPABILITY_ENDPOINTS names no feed (direct trafficLive.run call)", async () => {
+      vi.stubEnv("OPENMAPX_CAPABILITY_ENDPOINTS", "{}");
       const fetchLiveTrafficCsv = vi.fn();
       const handles = setupCron(baseOptions({ fetchLiveTrafficCsv }));
 

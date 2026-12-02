@@ -80,6 +80,9 @@ const INTENTIONALLY_UNDECLARED = new Set([
   "OVERTURE_DUCKDB_EXTENSION_DIR",
   // Compatibility-only path fallback; new deployments expose API_KEYS_PATH.
   "TRANSITOUS_API_KEYS_FILE",
+  // Rendered by the platform from the installed providers of what
+  // data-manager consumes; no operator value may stand in for it.
+  "OPENMAPX_CAPABILITY_ENDPOINTS",
 ]);
 
 /**

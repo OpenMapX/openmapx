@@ -28,6 +28,7 @@ import {
 } from "../ops/trusted-config";
 import { ensureTraefikDynamicDirectory } from "./agent-state";
 import { withBackupRetentionPolicyChange } from "./backup-retention-store";
+import { CAPABILITY_SECRET_PREFIX, PLATFORM_CAPABILITY_CONSUMERS } from "./capability-endpoints";
 import {
   GENERATED_SECRETS_DIRNAME,
   type RenderContext,
@@ -530,7 +531,12 @@ function resolveInput(
     const values = Object.fromEntries(
       Object.entries(entry.values).filter(([key]) => !provisioned.has(key)),
     );
+    // A platform consumer holds each provider's token under a derived key,
+    // which no schema of its own can declare.
+    const consumer =
+      service.isBuiltIn && Object.hasOwn(PLATFORM_CAPABILITY_CONSUMERS, entry.serviceId);
     for (const key of Object.keys(values)) {
+      if (consumer && key.startsWith(CAPABILITY_SECRET_PREFIX)) continue;
       if (properties[key]?.["x-openmapx-secret"] !== true) {
         throw new Error(`Secret ${key} of ${entry.serviceId} is not a secret field`);
       }

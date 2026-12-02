@@ -31,6 +31,9 @@ export const WELL_KNOWN_CAPABILITIES: ReadonlySet<string> = new Set([
   "proxy",
   // Location history
   "timeline",
+  // Road conditions: live speeds and closures, which data-manager folds into
+  // the routing graph's traffic.
+  "road-conditions-feed",
   // Local model inference
   "llm-inference",
   // Source-data delivery — service-role capabilities a service may declare

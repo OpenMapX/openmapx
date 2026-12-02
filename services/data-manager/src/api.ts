@@ -97,9 +97,9 @@ export interface ApiOptions {
   dataDir?: string;
   operationsPolicy?: MotisOperationsPolicy;
   /**
-   * Runs the predicted-traffic bake. Wired in `service.ts` only when
-   * `OPENCONDITIONS_URL` is configured, so the route can answer 501 rather than
-   * pretending to work on a deployment without OpenConditions.
+   * Runs the predicted-traffic bake. Wired in `service.ts` only when a service
+   * provides the road-conditions feed, so the route can answer 501 rather than
+   * pretending to work on a deployment without one.
    */
   bakePredicted?: () => Promise<BakePredictedResult>;
   /** Latest committed actuation evidence, matched to the actual serving route response. */

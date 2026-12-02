@@ -327,7 +327,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
 
   const runTrafficLiveCycle = async (): Promise<void> => {
     if (!openConditionsUrl) {
-      log.info("traffic-live: skipped (OPENCONDITIONS_URL not configured)");
+      log.info("traffic-live: skipped (no road-conditions feed service installed)");
       return;
     }
     try {

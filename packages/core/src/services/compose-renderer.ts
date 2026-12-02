@@ -2,6 +2,12 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { dump as yamlDump } from "js-yaml";
+import {
+  CAPABILITY_ENDPOINTS_ENV,
+  CAPABILITY_SECRET_PREFIX,
+  capabilityEndpoints,
+  PLATFORM_CAPABILITY_CONSUMERS,
+} from "./capability-endpoints";
 import { serviceConfigEnvName } from "./config-env-names";
 import { configSchemaKeys } from "./config-resolver";
 import { resolveConsumesDependencies } from "./consumes-dependencies";
@@ -879,8 +885,36 @@ export function renderServiceSnippet(
       target: key,
     }));
     const env = snippet.environment ?? {};
-    for (const key of secretKeys) env[`${key}_FILE`] = `/run/secrets/${key}`;
+    // A provider's token is named by its endpoint below, not by a variable.
+    for (const key of secretKeys)
+      if (!key.startsWith(CAPABILITY_SECRET_PREFIX)) env[`${key}_FILE`] = `/run/secrets/${key}`;
     snippet.environment = env;
+  }
+  // A platform consumer finds each provider of what it consumes here, always
+  // set so the variable is stable; an empty map when nothing provides it.
+  if (service.isBuiltIn && Object.hasOwn(PLATFORM_CAPABILITY_CONSUMERS, m.id)) {
+    const endpoints: Record<
+      string,
+      Array<{ serviceId: string; url: string; tokenFile?: string }>
+    > = {};
+    for (const endpoint of capabilityEndpoints(
+      m.id,
+      ctx.allServices ?? [service],
+      ctx.serviceSecretKeys ?? new Map(),
+    )) {
+      endpoints[endpoint.capability] = [
+        ...(endpoints[endpoint.capability] ?? []),
+        {
+          serviceId: endpoint.serviceId,
+          url: endpoint.url,
+          ...(endpoint.tokenKey ? { tokenFile: `/run/secrets/${endpoint.tokenKey}` } : {}),
+        },
+      ];
+    }
+    snippet.environment = {
+      ...snippet.environment,
+      [CAPABILITY_ENDPOINTS_ENV]: escapeComposeInterpolation(JSON.stringify(endpoints)),
+    };
   }
   if (c.workingDir) snippet.working_dir = c.workingDir;
   if (c.user) snippet.user = c.user;

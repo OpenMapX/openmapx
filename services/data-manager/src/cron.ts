@@ -16,6 +16,7 @@ import {
 import { Cron } from "croner";
 import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod/v4";
+import { consumedEndpoint } from "./capability-endpoints.js";
 import { db } from "./db/index.js";
 import type { DataExecutionReceiver } from "./jobs/execution/api.js";
 import { runLocalDataExecution } from "./jobs/execution/local.js";
@@ -183,17 +184,16 @@ export interface CronSetupOptions extends TrafficLiveOptions {
   /** Override the live-traffic writer cron schedule (e.g. for tests). */
   trafficLiveCronExpression?: string;
   /**
-   * Base URL of the OpenConditions ingest extension's speed feed (`GET
-   * {url}/segments/speed.csv`). Defaults to `OPENCONDITIONS_URL`; when
-   * neither is configured the live-traffic cron isn't scheduled at all —
-   * OpenConditions is an optional community extension, not every deployment
-   * has it installed.
+   * Base URL of the road-conditions feed (`GET {url}/segments/speed.csv`).
+   * Defaults to the endpoint of the installed service that provides
+   * `road-conditions-feed`; without one the live-traffic cron isn't scheduled
+   * at all — such a service is an optional community extension.
    */
   openConditionsUrl?: string;
   /**
-   * Operator token sent as `Authorization: Bearer` with every OpenConditions
-   * read, so restricted sources reach the traffic graph too. Defaults to
-   * `OPENCONDITIONS_OPERATOR_TOKEN`; unset reads in public scope.
+   * Token sent as `Authorization: Bearer` with every feed read, so restricted
+   * sources reach the traffic graph too. Defaults to the token the provider's
+   * extension gave data-manager; without one, reads are in public scope.
    */
   openConditionsToken?: string;
   /** Override the predicted-traffic bake cron schedule (e.g. for tests). */
@@ -565,9 +565,12 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     await runOvertureConflationRetry();
   };
 
-  const openConditionsUrl = options.openConditionsUrl ?? envString("OPENCONDITIONS_URL", "");
-  const openConditionsToken =
-    options.openConditionsToken ?? envString("OPENCONDITIONS_OPERATOR_TOKEN", "");
+  const roadConditionsFeed =
+    options.openConditionsUrl === undefined
+      ? consumedEndpoint("road-conditions-feed", { warn: (message) => log.warn(message) })
+      : null;
+  const openConditionsUrl = options.openConditionsUrl ?? roadConditionsFeed?.url ?? "";
+  const openConditionsToken = options.openConditionsToken ?? roadConditionsFeed?.token ?? "";
 
   const ensureExtract = options.ensureTrafficExtract ?? ensureTrafficExtract;
   const checkExtractStale = options.isTrafficExtractStale ?? isTrafficExtractStale;
@@ -617,7 +620,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   // rebuild fails part way and keeps the Valhalla target held.
   const trafficExtractUnused = (phase: string): boolean => {
     if (openConditionsUrl) return false;
-    log.info(`traffic-extract: ${phase} skipped (OPENCONDITIONS_URL not configured)`);
+    log.info(`traffic-extract: ${phase} skipped (no road-conditions feed service installed)`);
     return true;
   };
 
@@ -717,7 +720,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   // the result, mirroring the live-traffic cron's shape.
   const runTrafficPredicted = async (): Promise<void> => {
     if (!openConditionsUrl) {
-      log.info("traffic-predicted: skipped (OPENCONDITIONS_URL not configured)");
+      log.info("traffic-predicted: skipped (no road-conditions feed service installed)");
       return;
     }
     try {
@@ -839,7 +842,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
       scheduled: "traffic-live: scheduled",
       disabled: !trafficLiveExpr
         ? "traffic-live: disabled by env"
-        : "traffic-live: disabled (OPENCONDITIONS_URL not configured)",
+        : "traffic-live: disabled (no road-conditions feed service installed)",
     },
     trafficPredictedCron: {
       name: "traffic-predicted",
@@ -849,7 +852,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
       scheduled: "traffic-predicted: scheduled",
       disabled: !trafficPredictedExpr
         ? "traffic-predicted: disabled by env"
-        : "traffic-predicted: disabled (OPENCONDITIONS_URL not configured)",
+        : "traffic-predicted: disabled (no road-conditions feed service installed)",
     },
   };
   // Started, and their schedules logged, in this order.

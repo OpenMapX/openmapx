@@ -413,9 +413,10 @@ maintenance. The operations agent stops Valhalla, writes
 Valhalla tools and starts Valhalla again. While that fence file exists, Data
 Manager keeps its service stopped (its health check fails) and logs
 `Traffic worker paused for Valhalla maintenance`. A rebuild takes a few
-minutes. Data Manager checks and rebuilds the traffic extract only when
-`OPENCONDITIONS_URL` is set, because only the traffic writers use it; without
-it, Data Manager logs `traffic-extract: startup check skipped`. When no Valhalla
+minutes. Data Manager checks and rebuilds the traffic extract only when an
+installed service provides the road-conditions feed, because only the traffic
+writers use it; without one, Data Manager logs `traffic-extract: startup check
+skipped (no road-conditions feed service installed)`. When no Valhalla
 container exists, the operations agent completes a requested rebuild without
 changing anything and reports it as skipped.
 
@@ -576,9 +577,9 @@ polling.
   log attributes actions to.
 - **[Backup and restore](./backup-and-restore.md)** — protecting the database the
   audit log and persisted logs live in.
-- **[Configuration](../install/configuration.md)** — `OPENCONDITIONS_URL`,
-  `TRAFFIC_LIVE_CRON`, `TRAFFIC_CONDITIONS_STALE_MS` and `TRAFFIC_VALHALLA_URL`,
-  the knobs behind the live road-conditions cycle.
+- **[Configuration](../install/configuration.md)** — `TRAFFIC_LIVE_CRON`,
+  `TRAFFIC_CONDITIONS_STALE_MS` and `TRAFFIC_VALHALLA_URL`, the knobs behind the
+  live road-conditions cycle.
 
 ### Configuration-only jobs
 
