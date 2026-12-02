@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { describeGrants } from "../sandbox-policy";
 import { computeServiceSecurityRating } from "../security-rating";
 import type { ServiceManifest } from "../types";
 
@@ -13,41 +14,64 @@ function svc(overrides: Partial<ServiceManifest>): ServiceManifest {
   } as ServiceManifest;
 }
 
+const plain = svc({});
+
+const withGpuAndPrivilegedAndTwoCaps = svc({
+  container: {
+    image: "ghcr.io/x/y",
+    tag: "1",
+    privileged: true,
+    capAdd: ["NET_ADMIN", "CHOWN"],
+    gpu: { driver: "nvidia", count: 1, capabilities: ["gpu"] },
+  },
+});
+
 describe("computeServiceSecurityRating", () => {
-  it("rewards a contained service (no host ports, owns schema)", () => {
+  it("rates a default container 6", () => {
+    expect(computeServiceSecurityRating(plain, []).score).toBe(6);
+  });
+
+  it("subtracts for elevated and for host-level grants once each", () => {
+    const grants = describeGrants(withGpuAndPrivilegedAndTwoCaps);
+    const rating = computeServiceSecurityRating(withGpuAndPrivilegedAndTwoCaps, grants);
+    expect(rating.score).toBe(3);
+    expect(rating.grants).toEqual(grants.map((grant) => grant.id));
+    expect(rating.factors).toContain("-2 host-level grants: capability:NET_ADMIN, privileged");
+    expect(rating.factors).toContain("-1 additional grants: capability:CHOWN, gpu");
+  });
+
+  it("gives no credit for ownsSchema", () => {
+    expect(computeServiceSecurityRating({ ...plain, ownsSchema: "demo" }, []).score).toBe(6);
+  });
+
+  it("rates from the grants passed in, not from the manifest", () => {
+    expect(computeServiceSecurityRating(withGpuAndPrivilegedAndTwoCaps, []).score).toBe(6);
+  });
+
+  it("rewards a contained service that publishes no host port", () => {
     const r = computeServiceSecurityRating(
       svc({
         container: { image: "ghcr.io/x/y", tag: "1", expose: [8080] },
         ownsSchema: "conditions",
         exposure: { proxy: { enabled: true } },
       }),
+      [],
     );
-    // base 5 +1 no-host-ports +1 owns-schema = 7
-    expect(r.score).toBe(7);
-    expect(r.requiresBuiltIn).toBe(false);
+    // base 5 +1 no-host-ports = 6
+    expect(r.score).toBe(6);
+    expect(r.grants).toEqual([]);
     expect(r.hostPorts).toBe(0);
+    expect(r.factors).toEqual(["+1 no host ports published (inter-container only)"]);
   });
 
   it("penalizes published host ports", () => {
     const r = computeServiceSecurityRating(
       svc({ exposure: { hostPorts: [{ container: 80, host: 8080 }] } }),
+      [],
     );
     // base 5 - 1 hostport = 4
     expect(r.score).toBe(4);
     expect(r.hostPorts).toBe(1);
-  });
-
-  it("flags built-in-only privileges and floors the score", () => {
-    const r = computeServiceSecurityRating(
-      svc({
-        quality: "built-in",
-        container: { image: "ghcr.io/x/y", tag: "1", privileged: true, networkMode: "host" },
-      }),
-    );
-    expect(r.requiresBuiltIn).toBe(true);
-    // base 5 +1 no-host-ports -2 elevated = 4
-    expect(r.score).toBe(4);
-    expect(r.factors.some((f) => f.includes("elevated"))).toBe(true);
   });
 
   it("counts secret config fields", () => {
@@ -60,6 +84,7 @@ describe("computeServiceSecurityRating", () => {
           },
         },
       }),
+      [],
     );
     expect(r.secretCount).toBe(1);
   });
@@ -80,6 +105,7 @@ describe("computeServiceSecurityRating", () => {
           memory: "${MEMORY:-4g}",
         },
       }),
+      [],
     );
     expect(r.deploymentVariables).toEqual([
       "DESCRIPTION",
@@ -91,21 +117,6 @@ describe("computeServiceSecurityRating", () => {
     expect(r.factors).toContain(
       "-2 reads 5 deployment environment variable(s): DESCRIPTION, IMAGE_TAG, MEMORY, POSTGRES_PASSWORD, REGION",
     );
-  });
-
-  it("marks env files and Compose-variable bind paths as first-party-only", () => {
-    expect(
-      computeServiceSecurityRating(
-        svc({ container: { image: "ghcr.io/x/y", tag: "1", envFile: [".env"] } }),
-      ).requiresBuiltIn,
-    ).toBe(true);
-    expect(
-      computeServiceSecurityRating(
-        svc({
-          bindMounts: [{ source: "$HOST_PATH", target: "${CONTAINER_PATH}" }],
-        }),
-      ).requiresBuiltIn,
-    ).toBe(true);
   });
   // biome-ignore-end lint/suspicious/noTemplateCurlyInString: these are literal Docker Compose references under test
 
@@ -125,6 +136,7 @@ describe("computeServiceSecurityRating", () => {
           ],
         },
       }),
+      [],
     );
     expect(r.score).toBe(1);
   });

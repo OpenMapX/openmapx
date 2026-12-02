@@ -208,13 +208,6 @@ function ExtensionSecurityPreviewDialog({
                     {t("repositoryCommit", { commit: service.repositoryCommit })}
                   </Typography>
                   <Typography variant="body2">
-                    {t("securityFacts", {
-                      builtIn: String(service.securityRating.requiresBuiltIn),
-                      hostPorts: service.securityRating.hostPorts,
-                      secretCount: service.securityRating.secretCount,
-                    })}
-                  </Typography>
-                  <Typography variant="body2">
                     {service.securityRating.deploymentVariables.length
                       ? t("deploymentVariables", {
                           variables: service.securityRating.deploymentVariables.join(", "),

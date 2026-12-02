@@ -5268,7 +5268,6 @@
     "noHostPortsWillBe": "Es werden keine Host-Ports veröffentlicht.",
     "thisExtensionContainsNoService": "Diese Erweiterung enthält keine Dienst-Container.",
     "repositoryCommit": "Commit {commit}",
-    "securityFacts": "Integriert erforderlich: {builtIn, select, true {ja} other {nein}}; Host-Ports: {hostPorts}; Geheimnisse: {secretCount, number}",
     "deploymentVariables": "Bereitstellungsvariablen: {variables}",
     "noDeploymentVariables": "Bereitstellungsvariablen: keine",
     "confirmPortsAndAction": "{action, select, update {Ports bestätigen und aktualisieren} other {Ports bestätigen und installieren}}",

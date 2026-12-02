@@ -9,7 +9,7 @@ import { registerExtCommands } from "../src/commands/ext";
 const fingerprint = "b".repeat(64);
 const rating = {
   score: 4,
-  requiresBuiltIn: false,
+  grants: [],
   hostPorts: 2,
   secretCount: 1,
   deploymentVariables: ["PUBLIC_URL", "CALLBACK_URL"],

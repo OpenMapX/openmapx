@@ -7,7 +7,7 @@ export type ListAdminInstalledExtensions200ExtensionsItemComponentsItemSecurityR
    * @maximum 8
    */
   score: number;
-  requiresBuiltIn: boolean;
+  grants: string[];
   /**
    * @minimum 0
    * @maximum 9007199254740991

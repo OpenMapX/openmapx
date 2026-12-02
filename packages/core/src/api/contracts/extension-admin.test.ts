@@ -19,7 +19,7 @@ const inventory = [
 ] as const;
 const rating = {
   score: 3,
-  requiresBuiltIn: false,
+  grants: [],
   hostPorts: 2,
   secretCount: 1,
   deploymentVariables: ["PUBLIC_URL"],
@@ -304,6 +304,8 @@ describe("complete extension administration contracts", () => {
       { hostPorts: -1 },
       { secretCount: Number.MAX_SAFE_INTEGER + 1 },
       { deploymentVariables: [1] },
+      { grants: [1] },
+      { requiresBuiltIn: false },
       { extra: true },
     ])
       expect(

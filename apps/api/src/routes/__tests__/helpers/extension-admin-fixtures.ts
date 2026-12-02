@@ -87,7 +87,7 @@ export const extensionServiceFixture = {
 // Hand-derived from the service fixture: base 5 - one host port - deployment variables.
 export const extensionRatingFixture: AdminExtensionSecurityRating = {
   score: 2,
-  requiresBuiltIn: false,
+  grants: [],
   hostPorts: 1,
   secretCount: 1,
   deploymentVariables: ["SYNTHETIC_LABEL"],
@@ -129,7 +129,7 @@ export const extensionPreviewFixture: AdminExtensionInstallPreview = {
       ],
       securityRating: {
         score: 3,
-        requiresBuiltIn: false,
+        grants: [],
         hostPorts: 2,
         secretCount: 1,
         deploymentVariables: ["SYNTHETIC_LABEL"],
@@ -144,7 +144,7 @@ export const extensionPreviewFixture: AdminExtensionInstallPreview = {
       hostPorts: [],
       securityRating: {
         score: 7,
-        requiresBuiltIn: false,
+        grants: [],
         hostPorts: 0,
         secretCount: 0,
         deploymentVariables: [],

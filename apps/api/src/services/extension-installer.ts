@@ -164,7 +164,10 @@ function buildExtensionInstallPreview(
           // Must match the community default in renderServiceSnippet.
           bindAddress: port.bindAddress ?? "127.0.0.1",
         })),
-        securityRating: coreServices.computeServiceSecurityRating(manifest),
+        securityRating: coreServices.computeServiceSecurityRating(
+          manifest,
+          coreServices.describeGrants(manifest),
+        ),
       };
     })
     .sort((left, right) => left.id.localeCompare(right.id));

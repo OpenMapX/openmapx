@@ -331,9 +331,12 @@ allowlist of public hosts (`github.com`, `gitlab.com`, `codeberg.org`,
 ### Service security rating
 
 Each service component shows a deterministic **security rating** (1 to 8) computed
-from what its manifest declares: published host ports lower it, auth-in-front
-and an owned (scoped) database schema raise it, while privileged/deployment-variable declarations lower it. The score is clamped
-to the 1 to 8 range. Prohibited community declarations still fail installation
+from its manifest and its grants. It starts at 5. A service that publishes no
+host port gains 1; otherwise each published host port costs 1. At least one
+host-level grant costs 2, at least one other grant costs 1, and referencing
+deployment variables costs 2. The score is clamped to the 1 to 8 range. The
+install review rates the grants a service requests; the list of installed
+extensions rates the grants its installation approved. Prohibited community declarations still fail installation
 regardless of score; the rating does not assess executable code. Integrations get
 no numeric rating: an integration's backend code runs in the API process with
 full access, which no declaration score can express. Their companion services use

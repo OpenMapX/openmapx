@@ -364,6 +364,7 @@ export {
   COMMUNITY_SAFE_CAPS,
   checkManifestSandbox,
   deriveGrants,
+  describeGrants,
   isComposeVarReference,
 } from "./sandbox-policy";
 export { assertValidSecretKey, isValidSecretKey, SECRET_KEY_RE } from "./secret-key";

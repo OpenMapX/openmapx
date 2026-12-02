@@ -30,7 +30,7 @@ export const adminExtensionCriticalAdvisorySchema = z.strictObject({
 });
 export const adminExtensionSecurityRatingSchema = z.strictObject({
   score: z.number().int().min(1).max(8),
-  requiresBuiltIn: z.boolean(),
+  grants: z.array(z.string()),
   hostPorts: adminCountSchema,
   secretCount: adminCountSchema,
   deploymentVariables: z.array(z.string()),

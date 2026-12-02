@@ -84097,8 +84097,11 @@
                                 "minimum": 1,
                                 "maximum": 8
                               },
-                              "requiresBuiltIn": {
-                                "type": "boolean"
+                              "grants": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
                               },
                               "hostPorts": {
                                 "type": "integer",
@@ -84125,7 +84128,7 @@
                             },
                             "required": [
                               "score",
-                              "requiresBuiltIn",
+                              "grants",
                               "hostPorts",
                               "secretCount",
                               "deploymentVariables",
@@ -85033,8 +85036,11 @@
                                       "minimum": 1,
                                       "maximum": 8
                                     },
-                                    "requiresBuiltIn": {
-                                      "type": "boolean"
+                                    "grants": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string"
+                                      }
                                     },
                                     "hostPorts": {
                                       "type": "integer",
@@ -85061,7 +85067,7 @@
                                   },
                                   "required": [
                                     "score",
-                                    "requiresBuiltIn",
+                                    "grants",
                                     "hostPorts",
                                     "secretCount",
                                     "deploymentVariables",

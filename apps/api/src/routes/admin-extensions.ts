@@ -30,7 +30,7 @@ import { declareRouteAuth } from "../utils/route-auth";
 import { safeErrorClass, summarizeExternalUrl } from "../utils/safe-log-fields";
 import { registerExtensionAdminRoute } from "./admin-extension-contract";
 
-const { computeServiceSecurityRating } = coreServices;
+const { computeServiceSecurityRating, describeGrants } = coreServices;
 
 class ExtensionInstallRequestError extends Error {
   constructor(
@@ -253,7 +253,12 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
               return {
                 ...c,
                 enabled: svc.enabled,
-                securityRating: computeServiceSecurityRating(svc.manifest),
+                securityRating: computeServiceSecurityRating(
+                  svc.manifest,
+                  describeGrants(svc.manifest).filter((grant) =>
+                    svc.extension?.approvedGrants.includes(grant.id),
+                  ),
+                ),
               };
             }
           }

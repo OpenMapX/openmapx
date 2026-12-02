@@ -44,7 +44,7 @@ const INSTALL_PREVIEW = {
       ],
       securityRating: {
         score: 4,
-        requiresBuiltIn: false,
+        grants: [],
         hostPorts: 1,
         secretCount: 0,
         deploymentVariables: [],
@@ -68,7 +68,7 @@ vi.mock("@openmapx/core/server", async (original) => {
       ...actual.services,
       computeServiceSecurityRating: vi.fn().mockReturnValue({
         score: 7,
-        requiresBuiltIn: false,
+        grants: [],
         hostPorts: 0,
         secretCount: 0,
         deploymentVariables: [],

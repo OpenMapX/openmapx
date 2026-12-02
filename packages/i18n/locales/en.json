@@ -5268,7 +5268,6 @@
     "noHostPortsWillBe": "No host ports will be published.",
     "thisExtensionContainsNoService": "This extension contains no service containers.",
     "repositoryCommit": "Commit {commit}",
-    "securityFacts": "Built-in required: {builtIn, select, true {yes} other {no}}; host ports: {hostPorts}; secrets: {secretCount, number}",
     "deploymentVariables": "Deployment variables: {variables}",
     "noDeploymentVariables": "Deployment variables: none",
     "confirmPortsAndAction": "{action, select, update {Confirm ports and update} other {Confirm ports and install}}",

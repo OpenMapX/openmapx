@@ -5,7 +5,7 @@ import type {
 } from "@openmapx/core/api-contracts";
 export const rating = {
   score: 4,
-  requiresBuiltIn: false,
+  grants: [],
   hostPorts: 1,
   secretCount: 2,
   deploymentVariables: ["APP_MODE"],

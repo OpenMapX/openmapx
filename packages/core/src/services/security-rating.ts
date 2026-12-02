@@ -1,20 +1,18 @@
-import { COMMUNITY_SAFE_CAPS, isComposeVarReference } from "./sandbox-policy";
+import type { Grant } from "@openmapx/extension-contracts/service";
 import type { ServiceManifest } from "./types";
 
 // A deterministic, informational security rating for a *service* manifest,
-// modeled on Home Assistant's add-on rating but adapted to OpenMapX: community
-// services already pass a hard capability *sandbox* at validation (docker-socket,
-// host networking, privileged, devices, unsafe capabilities, `@`-special binds,
-// env_file, Compose-variable bind paths, and unnamespaced volumes are rejected
-// outright), so this score grades within the allowed envelope and flags anything
-// that can only run as a built-in service. Integrations get no rating — they run
+// modeled on Home Assistant's add-on rating but adapted to OpenMapX. Everything
+// a community service may have beyond the sandbox is a grant, so the score is
+// computed from the grants passed in: the requested ones for a review, the
+// approved ones for an installed service. Integrations get no rating — they run
 // in-process with full access and instead carry an explicit disclosure.
 
 export interface ServiceSecurityRating {
-  /** 1 (least contained) … 8 (most contained). */
+  /** 1 (least contained) to 8 (most contained). */
   score: number;
-  /** Uses capabilities/privileges only a built-in (first-party) service may have. */
-  requiresBuiltIn: boolean;
+  /** Identifiers of the grants the score was computed from. */
+  grants: string[];
   /** Number of host ports the service publishes (0 = inter-container only). */
   hostPorts: number;
   /** Number of credential fields the operator must supply. */
@@ -66,8 +64,10 @@ function collectDeploymentVariables(value: unknown, names: Set<string>): void {
   }
 }
 
-export function computeServiceSecurityRating(manifest: ServiceManifest): ServiceSecurityRating {
-  const c = manifest.container;
+export function computeServiceSecurityRating(
+  manifest: ServiceManifest,
+  grants: readonly Grant[],
+): ServiceSecurityRating {
   const factors: string[] = [];
   let score = BASE_SCORE;
 
@@ -76,21 +76,8 @@ export function computeServiceSecurityRating(manifest: ServiceManifest): Service
   const deploymentVariableNames = new Set<string>();
   collectDeploymentVariables(manifest, deploymentVariableNames);
   const deploymentVariables = [...deploymentVariableNames].sort();
-
-  const elevatedCaps = (c.capAdd ?? []).filter((cap) => !COMMUNITY_SAFE_CAPS.has(cap));
-  const usesSpecialBind = (manifest.bindMounts ?? []).some((b) => b.source.startsWith("@"));
-  const usesComposeVarBind = (manifest.bindMounts ?? []).some(
-    (b) => isComposeVarReference(b.source) || isComposeVarReference(b.target),
-  );
-  const usesEnvFile = (c.envFile?.length ?? 0) > 0;
-  const requiresBuiltIn =
-    Boolean(c.privileged) ||
-    c.networkMode === "host" ||
-    (c.devices?.length ?? 0) > 0 ||
-    elevatedCaps.length > 0 ||
-    usesSpecialBind ||
-    usesEnvFile ||
-    usesComposeVarBind;
+  const hostLevel = grants.filter((grant) => grant.risk === "host").map((grant) => grant.id);
+  const elevated = grants.filter((grant) => grant.risk === "elevated").map((grant) => grant.id);
 
   if (hostPorts === 0) {
     score += 1;
@@ -100,24 +87,14 @@ export function computeServiceSecurityRating(manifest: ServiceManifest): Service
     factors.push(`-${hostPorts} publishes ${hostPorts} host port(s)`);
   }
 
-  if (manifest.ownsSchema) {
-    score += 1;
-    factors.push("+1 writes only its own scoped database schema");
+  if (hostLevel.length > 0) {
+    score -= 2;
+    factors.push(`-2 host-level grants: ${hostLevel.join(", ")}`);
   }
 
-  if (requiresBuiltIn) {
-    score -= 2;
-    const reasons: string[] = [];
-    if (c.privileged) reasons.push("privileged");
-    if (c.networkMode === "host") reasons.push("host networking");
-    if ((c.devices?.length ?? 0) > 0) reasons.push("device passthrough");
-    if (elevatedCaps.length > 0) reasons.push(`elevated caps (${elevatedCaps.join(", ")})`);
-    if (usesSpecialBind) reasons.push("host bind mounts");
-    if (usesEnvFile) reasons.push("deployment env_file");
-    if (usesComposeVarBind) reasons.push("Compose-variable bind paths");
-    factors.push(
-      `-2 uses elevated or first-party-only resources (built-in only): ${reasons.join(", ")}`,
-    );
+  if (elevated.length > 0) {
+    score -= 1;
+    factors.push(`-1 additional grants: ${elevated.join(", ")}`);
   }
 
   if (deploymentVariables.length > 0) {
@@ -129,5 +106,12 @@ export function computeServiceSecurityRating(manifest: ServiceManifest): Service
 
   score = Math.max(MIN_SCORE, Math.min(MAX_SCORE, score));
 
-  return { score, requiresBuiltIn, hostPorts, secretCount, deploymentVariables, factors };
+  return {
+    score,
+    grants: grants.map((grant) => grant.id),
+    hostPorts,
+    secretCount,
+    deploymentVariables,
+    factors,
+  };
 }
