@@ -14,15 +14,33 @@ import type { JobContext } from "./job-runner";
 export type OpsStepOptions = { ctx: JobContext; operationKey: string; signal?: AbortSignal };
 
 type RefusedRoles = OpsResultFor<"extensionDatabase.provision">["refused"];
+type ProvisionedRoles = OpsResultFor<"extensionDatabase.provision">["roles"];
+
+function refusalMessage(refused: RefusedRoles): string | null {
+  const first = refused[0];
+  if (!first) return null;
+  return first.reason === "foreign-owner"
+    ? `Database role "${first.role}" belongs to another extension`
+    : `Database role "${first.role}" was refused`;
+}
 
 function assertNoRefusedRoles(refused: RefusedRoles): void {
-  const first = refused[0];
-  if (!first) return;
-  throw new ExtensionPreflightError(
-    first.reason === "foreign-owner"
-      ? `Database role "${first.role}" belongs to another extension`
-      : `Database role "${first.role}" was refused`,
-  );
+  const message = refusalMessage(refused);
+  if (message) throw new ExtensionPreflightError(message);
+}
+
+/**
+ * A provisioning run the agent refused part-way: a role was taken after it
+ * was inspected. `provisioned` holds the roles the run finished before that,
+ * so the caller's rollback can remove the ones it created.
+ */
+export class ExtensionDatabaseRefusedError extends ExtensionPreflightError {
+  constructor(
+    message: string,
+    readonly provisioned: ProvisionedRoles,
+  ) {
+    super(message);
+  }
 }
 
 /** Creates or updates the database roles the extension's installation approved. */
@@ -41,21 +59,26 @@ export async function provisionExtensionDatabase(
     "extension.database.provision",
     { operationKey: options.operationKey },
   );
-  assertNoRefusedRoles(result.refused);
+  const message = refusalMessage(result.refused);
+  if (message) throw new ExtensionDatabaseRefusedError(message, result.roles);
   return result.roles;
 }
 
-/** Drops the extension's database roles with their schemas: the named ones, or those the agent recorded. */
+/**
+ * Drops the extension's database roles with their schemas: the named ones, or,
+ * when `roles` is omitted, those the agent recorded. An empty list names none.
+ */
 export async function removeExtensionDatabase(
   request: { extensionId: string; roles?: string[] },
   options: OpsStepOptions,
 ): Promise<{ removedRoles: string[]; removedSchemas: string[] }> {
+  if (request.roles?.length === 0) return { removedRoles: [], removedSchemas: [] };
   const result = await executeAdminJobOperation(
     options.ctx,
     {
       kind: "extensionDatabase.remove",
       extensionId: request.extensionId,
-      ...(request.roles?.length ? { roles: request.roles } : {}),
+      ...(request.roles ? { roles: request.roles } : {}),
     },
     "extension.database.remove",
     { operationKey: options.operationKey },

@@ -12,7 +12,11 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { DATABASE_ROLE_NAME_PATTERN } from "@openmapx/extension-contracts/grants";
-import { planDatabaseRoles } from "@openmapx/extension-contracts/service";
+import {
+  MAX_DATABASE_ROLE_SCHEMAS,
+  MAX_DATABASE_ROLE_SEARCH_PATH,
+  planDatabaseRoles,
+} from "@openmapx/extension-contracts/service";
 import { z } from "zod";
 import { COMPONENT_ID_PATTERN } from "../component-id";
 import { atomicWrite } from "../release-files";
@@ -42,8 +46,8 @@ const roleStateSchema = z.strictObject({
   role: roleName,
   extensionId: z.string().max(48).regex(COMPONENT_ID_PATTERN),
   password: z.string().regex(/^[a-f0-9]{64}$/),
-  schemas: z.array(schemaName).max(8),
-  searchPath: z.array(schemaName).max(16),
+  schemas: z.array(schemaName).max(MAX_DATABASE_ROLE_SCHEMAS),
+  searchPath: z.array(schemaName).max(MAX_DATABASE_ROLE_SEARCH_PATH),
   provisionedAt: z.iso.datetime(),
   // Present only between writing the password and the helper's answer.
   pending: z.literal(true).optional(),
@@ -274,28 +278,64 @@ export async function provisionExtensionDatabaseRoles(
   return { roles: provisioned, refused: [] };
 }
 
-/** The roles the agent's state records for an extension, sorted by name. */
-function recordedRoles(infraDir: string, extensionId: string, uid: number): string[] {
+/** A role's state file, or `"unreadable"` for one the agent cannot trust. */
+function tryReadRoleState(path: string, uid: number): RoleState | null | "unreadable" {
+  try {
+    return readRoleState(path, uid);
+  } catch {
+    return "unreadable";
+  }
+}
+
+/**
+ * The roles the agent's state records for an extension, sorted by name. A
+ * state file that cannot be read names no extension, so the database's tag
+ * decides: one tagged for this extension is reported as unreadable, any
+ * other is left to its own extension's removal.
+ */
+async function recordedRoles(
+  infraDir: string,
+  extensionId: string,
+  uid: number,
+  helper: ExtensionRoleHelper,
+): Promise<{ roles: string[]; unreadable: string[] }> {
   let names: string[];
   try {
     names = readdirSync(stateDirectory(infraDir));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { roles: [], unreadable: [] };
     throw error;
   }
-  return names
+  const roles: string[] = [];
+  const unreadable: string[] = [];
+  const candidates = names
     .filter((name) => name.endsWith(".json"))
     .map((name) => name.slice(0, -".json".length))
     .filter((role) => roleName.safeParse(role).success)
-    .filter((role) => readRoleState(statePath(infraDir, role), uid)?.extensionId === extensionId)
     .sort();
+  for (const role of candidates) {
+    const state = tryReadRoleState(statePath(infraDir, role), uid);
+    if (state === "unreadable") {
+      const inspection = parseInspection(
+        await helper.run(["inspect", role], { timeoutMs: EXTENSION_ROLE_PROVISION_TIMEOUT_MS }),
+      );
+      if (inspection.state === "tagged" && inspection.extensionId === extensionId)
+        unreadable.push(role);
+    } else if (state?.extensionId === extensionId) {
+      roles.push(role);
+    }
+  }
+  return { roles, unreadable };
 }
 
 /**
  * Drops an extension's database roles and the schemas they own. Without
  * `roles` it drops the roles the agent's state records for the extension; with
  * them, exactly those, whatever the state holds. The helper's tag check is the
- * authority: a role another extension owns, or none, is refused.
+ * authority: a role another extension owns, or none, is refused. A role of
+ * this extension whose state file cannot be read is refused as `invalid` and
+ * kept, with its file, while the others are removed; another extension's
+ * unreadable file never stops this removal.
  */
 export async function removeExtensionDatabaseRoles(
   infraDir: string,
@@ -308,13 +348,20 @@ export async function removeExtensionDatabaseRoles(
     removedSchemas: [] as string[],
     refused: [] as RefusedDatabaseRole[],
   };
-  const roles = request.roles
-    ? [...new Set(request.roles.map((role) => roleName.parse(role)))]
-    : recordedRoles(infraDir, request.extensionId, uid);
-  // A state file is forgotten only when it is this extension's.
+  let roles: string[];
+  if (request.roles) {
+    roles = [...new Set(request.roles.map((role) => roleName.parse(role)))];
+  } else {
+    const recorded = await recordedRoles(infraDir, request.extensionId, uid, helper);
+    roles = recorded.roles;
+    for (const role of recorded.unreadable) result.refused.push({ role, reason: "invalid" });
+  }
+  // A state file is forgotten only when it is this extension's; one that
+  // cannot be read is kept for the operator.
   const forget = (role: string) => {
-    const state = readRoleState(statePath(infraDir, role), uid);
-    if (state?.extensionId === request.extensionId) deleteRoleState(infraDir, role);
+    const state = tryReadRoleState(statePath(infraDir, role), uid);
+    if (state !== "unreadable" && state?.extensionId === request.extensionId)
+      deleteRoleState(infraDir, role);
   };
   for (const role of roles) {
     const [answer, ...schemas] = (

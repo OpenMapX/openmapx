@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { databaseRequestProblems, planDatabaseRoles } from "./database-requests";
+import {
+  databaseRequestProblems,
+  MAX_DATABASE_ROLE_SCHEMAS,
+  MAX_DATABASE_ROLE_SEARCH_PATH,
+  planDatabaseRoles,
+} from "./database-requests";
 import { checkManifestSandbox } from "./service-policy";
 import type { ServiceManifest } from "./service-types";
 
@@ -111,6 +116,38 @@ describe("database requests", () => {
     expect(
       planDatabaseRoles([manifest("a", roles.slice(0, 5)), manifest("b", roles.slice(5))]).problems,
     ).toEqual(["an extension may request at most 8 database roles; this one requests 9"]);
+  });
+
+  it("refuses a role that would create more schemas than it can be provisioned with", () => {
+    const eight = Array.from({ length: 8 }, (_, index) => `create-schema:demo_${index}`);
+    expect(
+      databaseRequestProblems(manifest("demo", [{ name: "demo_w", privileges: eight }])),
+    ).toEqual([]);
+    const nine = [...eight, "create-schema:demo_8"];
+    expect(
+      databaseRequestProblems(manifest("demo", [{ name: "demo_w", privileges: nine }])),
+    ).toEqual([
+      `requests.database: database role "demo_w" may create at most ${MAX_DATABASE_ROLE_SCHEMAS} schemas; it requests 9`,
+    ]);
+    expect(MAX_DATABASE_ROLE_SCHEMAS).toBe(8);
+  });
+
+  it("refuses a role whose search path would be longer than it can be provisioned with", () => {
+    const creators = [0, 1].map((group) => ({
+      name: `demo_c${group}`,
+      privileges: Array.from({ length: 8 }, (_, index) => `create-schema:demo_${group}_${index}`),
+    }));
+    const user = {
+      name: "demo_u",
+      privileges: [
+        ...Array.from({ length: 8 }, (_, index) => `create-schema:demo_u_${index}`),
+        ...Array.from({ length: 8 }, (_, index) => `use-schema:demo_0_${index}`),
+      ],
+    };
+    expect(databaseRequestProblems(manifest("demo", [...creators, user]))).toEqual([
+      `requests.database: database role "demo_u" may have at most ${MAX_DATABASE_ROLE_SEARCH_PATH} schemas on its search path; it would have 17`,
+    ]);
+    expect(MAX_DATABASE_ROLE_SEARCH_PATH).toBe(16);
   });
 
   it("orders the search path by created schemas, used schemas, then extensions, without repeats", () => {

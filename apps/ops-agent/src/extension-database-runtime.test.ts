@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type OpsOperation, opsOperationFingerprint } from "@openmapx/core/ops";
@@ -20,6 +20,8 @@ let infraDir: string;
 let stateDir: string;
 let calls: Call[];
 let answers: Record<"inspect" | "provision" | "remove", string>;
+/** Answers for the next calls of a verb, before `answers` applies again. */
+let queued: Partial<Record<"inspect" | "provision" | "remove", string[]>>;
 let failing: string | null;
 
 const manifest = {
@@ -67,7 +69,7 @@ function runtime() {
         failing = null;
         throw new Error("Contained process failed");
       }
-      return { stdout: answers[verb], stderr: "" };
+      return { stdout: queued[verb]?.shift() ?? answers[verb], stderr: "" };
     },
   });
   return instance;
@@ -119,6 +121,7 @@ beforeEach(() => {
   stateDir = services.agentStatePaths(infraDir).directory;
   calls = [];
   answers = { inspect: "absent\n", provision: "created\n", remove: "removed\n" };
+  queued = {};
   failing = null;
   rewriteRecord({ approvedGrants: { demo: ["database-role:demo_writer"] } });
 });
@@ -266,6 +269,92 @@ describe("extension database runtime", () => {
       removedSchemas: [],
       refused: [{ role: "stray_role", reason: "foreign-owner" }],
     });
+  });
+
+  it("reports the roles it provisioned before a role was taken after inspection, and forgets only a password it made up", async () => {
+    writeRecordedRepository(root, {
+      extensionId: "demo-ext",
+      services: [
+        {
+          id: "demo",
+          manifest: {
+            ...manifest,
+            requests: {
+              database: {
+                roles: [
+                  {
+                    name: "demo_reader",
+                    privileges: ["create-schema:demo_read"],
+                    connectionKey: "READER_DATABASE_URL",
+                  },
+                  { name: "demo_writer", privileges: ["create-schema:demo"] },
+                ],
+              },
+            },
+          },
+        },
+      ],
+      approvedGrants: { demo: ["database-role:demo_reader", "database-role:demo_writer"] },
+    });
+    queued.provision = ["created\n", "foreign\n"];
+    expect(await provision()).toEqual({
+      roles: [{ name: "demo_reader", created: true, schemas: ["demo_read"] }],
+      refused: [{ role: "demo_writer", reason: "foreign-owner" }],
+    });
+    expect(existsSync(join(stateDir, "extension-database", "demo_reader.json"))).toBe(true);
+    expect(existsSync(join(stateDir, "extension-database", "demo_writer.json"))).toBe(false);
+  });
+
+  it("keeps the password of an earlier attempt when a role is taken after inspection", async () => {
+    failNext("provision");
+    await expect(provision()).rejects.toThrow();
+    const first = passwordBehindLastStdin();
+    answers.provision = "foreign\n";
+    expect(await provision()).toEqual({
+      roles: [],
+      refused: [{ role: "demo_writer", reason: "foreign-owner" }],
+    });
+    expect(passwordBehindLastStdin()).toBe(first);
+  });
+
+  it("never deletes another extension's state file when a role is named explicitly", async () => {
+    await provisioned();
+    answers.remove = "absent\n";
+    await expect(remove({ extensionId: "other-ext", roles: ["demo_writer"] })).resolves.toEqual({
+      removedRoles: [],
+      removedSchemas: [],
+      refused: [],
+    });
+    expect(existsSync(join(stateDir, "extension-database", "demo_writer.json"))).toBe(true);
+  });
+
+  it("removes an extension's roles past another role's unreadable state file", async () => {
+    await provisioned();
+    writeFileSync(join(stateDir, "extension-database", "zz_bad.json"), "{", { mode: 0o600 });
+    answers.inspect = "tagged\nopenmapx:extension=other-ext;schemas=\n";
+    answers.remove = "removed\ndemo\n";
+    await expect(remove({ extensionId: "demo-ext" })).resolves.toEqual({
+      removedRoles: ["demo_writer"],
+      removedSchemas: ["demo"],
+      refused: [],
+    });
+    expect(existsSync(join(stateDir, "extension-database", "zz_bad.json"))).toBe(true);
+    expect(
+      calls.filter((call) => call.args.includes("remove")).map((call) => call.args.at(-2)),
+    ).toEqual(["demo_writer"]);
+  });
+
+  it("refuses only the role whose unreadable state the database tags for this extension", async () => {
+    await provisioned();
+    writeFileSync(join(stateDir, "extension-database", "zz_bad.json"), "{", { mode: 0o600 });
+    answers.inspect = "tagged\nopenmapx:extension=demo-ext;schemas=zz\n";
+    answers.remove = "removed\ndemo\n";
+    await expect(remove({ extensionId: "demo-ext" })).resolves.toEqual({
+      removedRoles: ["demo_writer"],
+      removedSchemas: ["demo"],
+      refused: [{ role: "zz_bad", reason: "invalid" }],
+    });
+    expect(existsSync(join(stateDir, "extension-database", "zz_bad.json"))).toBe(true);
   });
 
   it("forgets a role the database no longer has", async () => {

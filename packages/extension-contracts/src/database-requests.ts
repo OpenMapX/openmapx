@@ -8,6 +8,16 @@ export const USABLE_PLATFORM_SCHEMAS = ["extensions"] as const;
 const MAX_ROLES_PER_EXTENSION = 8;
 
 /**
+ * The most schemas one role may create. The agent's state file and the
+ * provisioning result hold at most this many, so a larger request would pass
+ * the review and fail at install.
+ */
+export const MAX_DATABASE_ROLE_SCHEMAS = 8;
+
+/** The most schemas on one role's search path, `extensions` included. */
+export const MAX_DATABASE_ROLE_SEARCH_PATH = 16;
+
+/**
  * Every keyword PostgreSQL 18 (the platform's PostGIS image) does not list as
  * unreserved: the categories R, T and C of `pg_get_keywords()`, which are also
  * the words `quote_ident` quotes. Such a schema name only works quoted, and the
@@ -212,10 +222,36 @@ function databaseRoles(manifest: ServiceManifest) {
   return manifest.requests?.database?.roles ?? [];
 }
 
+/** A role's created and used schemas, and the search path they give it. */
+function roleSchemas(privileges: readonly string[]) {
+  const parsed = parsePrivileges(privileges);
+  const createSchemas = parsed
+    .filter((privilege) => privilege.kind === "create-schema")
+    .map((privilege) => privilege.schema);
+  const usedSchemas = parsed
+    .filter((privilege) => privilege.kind === "use-schema")
+    .map((privilege) => privilege.schema);
+  return {
+    createSchemas: [...new Set(createSchemas)],
+    usedSchemas,
+    // Every search path ends in the platform's schemas, wherever a role names them.
+    searchPath: [
+      ...new Set([
+        ...createSchemas,
+        ...usedSchemas.filter(
+          (schema) => !(USABLE_PLATFORM_SCHEMAS as readonly string[]).includes(schema),
+        ),
+        ...USABLE_PLATFORM_SCHEMAS,
+      ]),
+    ],
+  };
+}
+
 /**
  * What one manifest's database request may not name, beyond its schema: a
- * role or a schema to create that only works quoted, or a schema to create
- * that belongs to PostgreSQL or OpenMapX.
+ * role or a schema to create that only works quoted, a schema to create that
+ * belongs to PostgreSQL or OpenMapX, or more schemas than a role can be
+ * provisioned with.
  */
 export function databaseRequestProblems(manifest: ServiceManifest): string[] {
   const problems = new Set<string>();
@@ -223,6 +259,16 @@ export function databaseRequestProblems(manifest: ServiceManifest): string[] {
     if (QUOTED_POSTGRESQL_KEYWORDS.has(role.name)) {
       problems.add(
         `requests.database: role "${role.name}" is a PostgreSQL keyword, which needs quoting`,
+      );
+    }
+    const { createSchemas, searchPath } = roleSchemas(role.privileges);
+    if (createSchemas.length > MAX_DATABASE_ROLE_SCHEMAS) {
+      problems.add(
+        `requests.database: database role "${role.name}" may create at most ${MAX_DATABASE_ROLE_SCHEMAS} schemas; it requests ${createSchemas.length}`,
+      );
+    } else if (searchPath.length > MAX_DATABASE_ROLE_SEARCH_PATH) {
+      problems.add(
+        `requests.database: database role "${role.name}" may have at most ${MAX_DATABASE_ROLE_SEARCH_PATH} schemas on its search path; it would have ${searchPath.length}`,
       );
     }
     for (const { kind, schema } of parsePrivileges(role.privileges)) {
@@ -280,29 +326,8 @@ export function planDatabaseRoles(manifests: readonly ServiceManifest[]): {
   const roles = [...declared.entries()]
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([name, { privileges, serviceIds }]) => {
-      const parsed = parsePrivileges(privileges);
-      const createSchemas = parsed
-        .filter((privilege) => privilege.kind === "create-schema")
-        .map((privilege) => privilege.schema);
-      const usedSchemas = parsed
-        .filter((privilege) => privilege.kind === "use-schema")
-        .map((privilege) => privilege.schema);
-      return {
-        name,
-        createSchemas: [...new Set(createSchemas)],
-        // Every search path ends in the platform's schemas, wherever a role names them.
-        searchPath: [
-          ...new Set([
-            ...createSchemas,
-            ...usedSchemas.filter(
-              (schema) => !(USABLE_PLATFORM_SCHEMAS as readonly string[]).includes(schema),
-            ),
-            ...USABLE_PLATFORM_SCHEMAS,
-          ]),
-        ],
-        serviceIds,
-        usedSchemas,
-      };
+      const { createSchemas, usedSchemas, searchPath } = roleSchemas(privileges);
+      return { name, createSchemas, searchPath, serviceIds, usedSchemas };
     });
 
   const creators = new Map<string, string>();

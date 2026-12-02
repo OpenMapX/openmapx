@@ -9,7 +9,10 @@ import {
   grantIdSchema,
   MAX_GRANTS_PER_SERVICE,
 } from "@openmapx/extension-contracts/grants";
-import { serviceImageReferenceSchema } from "@openmapx/extension-contracts/service";
+import {
+  MAX_DATABASE_ROLE_SCHEMAS,
+  serviceImageReferenceSchema,
+} from "@openmapx/extension-contracts/service";
 import {
   catalogProposalInputSchema,
   catalogProposalSchema,
@@ -1408,7 +1411,9 @@ export const OPS_RESULT_SCHEMAS = {
         z.strictObject({
           name: databaseRoleNameSchema,
           created: z.boolean(),
-          schemas: z.array(z.string().regex(DATABASE_SCHEMA_NAME_PATTERN)).max(8),
+          schemas: z
+            .array(z.string().regex(DATABASE_SCHEMA_NAME_PATTERN))
+            .max(MAX_DATABASE_ROLE_SCHEMAS),
         }),
       )
       .max(8),

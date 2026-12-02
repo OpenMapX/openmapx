@@ -787,6 +787,8 @@ export function validateServiceManifest(
 
 export {
   databaseRequestProblems,
+  MAX_DATABASE_ROLE_SCHEMAS,
+  MAX_DATABASE_ROLE_SEARCH_PATH,
   type PlannedDatabaseRole,
   planDatabaseRoles,
   USABLE_PLATFORM_SCHEMAS,

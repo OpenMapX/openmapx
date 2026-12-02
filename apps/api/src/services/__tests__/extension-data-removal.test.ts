@@ -27,6 +27,7 @@ vi.mock("../../utils/docker-compose", () => ({
 }));
 
 const {
+  ExtensionDatabaseRefusedError,
   provisionExtensionDatabase,
   removeExtensionDatabase,
   removeExtensionNetworks,
@@ -127,6 +128,31 @@ describe("extension data removal", () => {
     await expect(removeExtensionDatabase({ extensionId: "demo-ext" }, options)).rejects.toThrow(
       'Database role "stray_role" belongs to another extension',
     );
+  });
+
+  it("removes nothing, and asks the agent nothing, for an empty list of roles", async () => {
+    await expect(
+      removeExtensionDatabase({ extensionId: "demo-ext", roles: [] }, options),
+    ).resolves.toEqual({ removedRoles: [], removedSchemas: [] });
+    expect(agent.calls("extensionDatabase.remove")).toHaveLength(0);
+  });
+
+  it("hands the roles a refused run created before the refusal to the caller's rollback", async () => {
+    agent.result("extensionDatabase.provision", {
+      roles: [{ name: "demo_reader", created: true, schemas: ["demo_read"] }],
+      refused: [{ role: "demo_writer", reason: "foreign-owner" }],
+    });
+    const error = await provisionExtensionDatabase("demo-ext", options).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(ExtensionDatabaseRefusedError);
+    expect(error).toBeInstanceOf(ExtensionPreflightError);
+    expect((error as Error).message).toBe(
+      'Database role "demo_writer" belongs to another extension',
+    );
+    expect((error as InstanceType<typeof ExtensionDatabaseRefusedError>).provisioned).toEqual([
+      { name: "demo_reader", created: true, schemas: ["demo_read"] },
+    ]);
   });
 
   it("names a volume that is still in use or belongs to the platform", async () => {
