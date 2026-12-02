@@ -1,9 +1,11 @@
+import { ApiClientError } from "@openmapx/core";
 import {
   installAdminExtension,
   listAdminExtensionCatalog,
   listAdminInstalledExtensions,
   previewAdminExtensionInstall,
   removeAdminExtension,
+  retryAdminActivityJobRecovery,
   unwrapAdminResponse,
   updateAdminExtension,
 } from "@openmapx/core/api-admin-sdk";
@@ -238,4 +240,46 @@ export function registerExtCommands(program: Command): void {
         log.ok(`Remove queued (job ${jobId}).`);
       }),
     );
+
+  withAdminSessionOptions(ext.command("recover <jobId>"))
+    .description(
+      "Retry the rollback of an extension job that is pending recovery, once what blocked it is resolved",
+    )
+    .action((jobId: string, opts: AdminSessionOptions) =>
+      runExtensionAction(async () => {
+        if (!JOB_ID.test(jobId)) {
+          log.err("A job id is a UUID, as Admin → Activity shows it.");
+          process.exitCode = 1;
+          return;
+        }
+        const client = createExtensionAdminClient(opts);
+        try {
+          unwrapAdminResponse(
+            await retryAdminActivityJobRecovery(jobId, {
+              client,
+              timeoutMs: EXTENSION_READ_TIMEOUT_MS,
+            }),
+          );
+        } catch (error) {
+          const refusal =
+            error instanceof ApiClientError ? RECOVERY_REFUSALS[error.status] : undefined;
+          if (!refusal) throw error;
+          log.err(refusal(jobId));
+          process.exitCode = 1;
+          return;
+        }
+        log.ok(
+          `The rollback of job ${jobId} is tried again within a minute. Follow it in Admin → Activity.`,
+        );
+      }),
+    );
 }
+
+const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Fixed words for the refusals the retry route answers; no server text reaches the terminal. */
+const RECOVERY_REFUSALS: Record<number, (jobId: string) => string> = {
+  404: (jobId) => `There is no job ${jobId}.`,
+  409: (jobId) =>
+    `Job ${jobId} is not waiting to finish its rollback, or a run of it is in progress right now. Check Admin → Activity.`,
+};

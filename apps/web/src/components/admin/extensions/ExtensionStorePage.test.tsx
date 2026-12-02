@@ -386,6 +386,44 @@ describe("actual extension forms and SDK ownership", () => {
     expect(screen.queryByText("may hold at most 8192 characters")).toBeNull();
     expect(screen.getByLabelText(/instanceId/)).toHaveAttribute("aria-invalid", "false");
   });
+  it("follows a job pending recovery as that, not as running", async () => {
+    intercept = (u) => {
+      if (u.pathname.endsWith("/install"))
+        return Response.json({ jobId: "job-install" }, { status: 202 });
+      if (u.pathname.includes("/jobs/"))
+        return Response.json(
+          job({
+            id: "job-install",
+            type: "extension.install",
+            status: "running",
+            result: {
+              failedStep: "health.wait",
+              rollback: {
+                outcome: "incomplete",
+                leftBehind: ["database role demo_writer"],
+                nextAttemptAt: "2026-12-01T10:02:00.000Z",
+              },
+              configuration: null,
+              observation: {
+                state: "unknown",
+                reason: "recovery_required",
+                nextCheckAt: "2026-12-01T10:01:00.000Z",
+              },
+            },
+          } as never),
+        );
+      return undefined;
+    };
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await acknowledge();
+    fireEvent.click(screen.getByRole("button", { name: "Install extension" }));
+    expect(await screen.findByText("The change failed and is not undone yet")).toBeInTheDocument();
+    expect(screen.queryByText(/You can close this dialog/)).toBeNull();
+    expect(screen.getByText("database role demo_writer")).toBeInTheDocument();
+    expect(screen.getByText(/It is tried again on its own at/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry recovery" })).toBeInTheDocument();
+  });
   it("never calls a rollback undone that did not finish, even when it names nothing left", async () => {
     intercept = (u) => {
       if (u.pathname.endsWith("/install"))

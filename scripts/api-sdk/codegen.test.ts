@@ -637,7 +637,7 @@ describe("SDK artifact gate", () => {
 });
 
 describe("activity generation", () => {
-  it("generates all five operations and an honest EventSource target using the generated URL", async () => {
+  it("generates all six operations and an honest EventSource target using the generated URL", async () => {
     const input = JSON.parse(
       await readFile(new URL("../../apps/api/openapi.json", import.meta.url), "utf8"),
     );
@@ -645,6 +645,7 @@ describe("activity generation", () => {
       ["listAdminActivityJobs", "get", "/api/admin/jobs"],
       ["getAdminActivityJob", "get", "/api/admin/jobs/{id}"],
       ["cancelAdminActivityJob", "post", "/api/admin/jobs/{id}/cancel"],
+      ["retryAdminActivityJobRecovery", "post", "/api/admin/jobs/{id}/retry-recovery"],
       ["getAdminActivityJobStreamMetrics", "get", "/api/admin/jobs/stream-metrics"],
       ["streamAdminActivityJobEvents", "get", "/api/admin/jobs/{id}/events"],
     ];

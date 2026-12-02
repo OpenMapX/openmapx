@@ -1,10 +1,14 @@
 import type { AdminExtensionInstallPreview } from "@openmapx/core/api-contracts";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, userEvent, within } from "@/test";
+import { cleanup, createTestQueryClient, render, screen, userEvent, within } from "@/test";
 import { preview as basePreview, rating } from "@/test/extensionAdmin";
 import { ExtensionInstallReviewDialog } from "./ExtensionInstallReviewDialog";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
+vi.mock("@/integration-api/runtime/EnvProvider", () => ({
+  useEnv: () => ({ apiUrl: "http://admin.test" }),
+}));
 
 afterEach(cleanup);
 
@@ -618,6 +622,30 @@ describe("following the job", () => {
     expect(screen.getByText(/Undoing the changes did not finish/)).toBeInTheDocument();
     expect(screen.getByText("database role demo_writer")).toBeInTheDocument();
     expect(screen.queryByText("Everything it had changed was undone.")).toBeNull();
+  });
+
+  it("shows a job pending recovery as that, with what it left and the retry action", () => {
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <ExtensionInstallReviewDialog
+          preview={previewWith()}
+          {...props}
+          job={{
+            status: "recovering",
+            jobId: "0193e4a0-0000-7000-8001-000000000001",
+            failedStep: "health.wait",
+            recovery: { leftBehind: ["database role demo_writer"], nextAttemptAt: null },
+          }}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByText(/Installing Demo extension/)).toBeNull();
+    expect(screen.getByText("The change failed and is not undone yet")).toBeInTheDocument();
+    expect(
+      screen.getByText("It stopped while waiting for the services to become healthy."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("database role demo_writer")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry recovery" })).toBeInTheDocument();
   });
 
   it("says a failed install undid what it changed only when its rollback completed", () => {

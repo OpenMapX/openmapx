@@ -556,6 +556,26 @@ describe("extension CLI through the final generated SDK", () => {
     expect(new Headers(request().init.headers).has("content-type")).toBe(false);
     expect(stdout()).toContain("Remove queued (job job-synthetic-1).");
   });
+  it("retries the recovery of a stuck extension job", async () => {
+    const jobId = "0193e4a0-0000-7000-8001-000000000001";
+    fetchMock.mockResolvedValueOnce(respond({ ok: true }));
+    await run("recover", jobId);
+    expect(process.exitCode).toBe(0);
+    expect(request().url).toBe(`https://maps.example.test/api/admin/jobs/${jobId}/retry-recovery`);
+    expect(request().init.method).toBe("POST");
+    expect(stdout()).toContain(`The rollback of job ${jobId} is tried again`);
+  });
+  it("says why a recovery cannot be retried, and refuses an id that is not a job's", async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond({ error: "Job is not an extension change waiting to finish its rollback" }, 409),
+    );
+    await expectFailure(["recover", "0193e4a0-0000-7000-8001-000000000001"]);
+    expect(stderr()).toContain("not waiting to finish its rollback");
+    fetchMock.mockClear();
+    await run("recover", "not-a-job");
+    expect(process.exitCode).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
   it("refuses stale supplied confirmation even if the new snapshot has no ports", async () => {
     fetchMock.mockResolvedValueOnce(respond(noPorts));
     await expectFailure(["update", "synthetic", "--confirmation", "c".repeat(64)]);

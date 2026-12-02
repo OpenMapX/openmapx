@@ -241,7 +241,19 @@ automatically.
 Install is a queued orchestration with ownership records and recovery journals.
 It attempts rollback on failure; a rollback or cleanup failure still requires
 operator investigation. Do not assume a failed job left every component
-unchanged. The normal sequence is:
+unchanged.
+
+When an undo step of a failed install or update cannot finish, the job does not
+fail: it stays pending recovery, keeps what only it can settle, names what it
+left behind in its result and on the attention list, and tries the failed undo
+steps again 2, 10 and 30 minutes later. Every other extension change is refused
+meanwhile, with a message that names the job. Once the automatic retries have
+ended, resolve what blocks it (the job's log names each undo that failed), then
+choose **Retry recovery** on the job in **Admin → Activity** or run
+`openmapx extensions recover <jobId>`. Its next run tries at once, with a fresh
+deadline for the operations it sends, and the retry schedule starts again.
+
+The normal sequence is:
 
 1. **Inspect + pin each service repository**: the operations agent
    shallow-clones the bundle's pinned tag or commit and validates the

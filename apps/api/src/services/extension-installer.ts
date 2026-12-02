@@ -75,6 +75,10 @@ import {
 } from "./extension-preview";
 import { recoverInterruptedExtensionChanges, withExtensionChangeLock } from "./extension-recovery";
 import {
+  findExtensionJobPendingRecovery,
+  type RollbackRetryRequest,
+} from "./extension-rollback-retry";
+import {
   type ExtensionBeingInstalled,
   withExtensionBeingInstalled,
 } from "./extension-setting-rows";
@@ -316,11 +320,16 @@ async function recoverBeforeStarting(ctx: JobContext): Promise<void> {
   try {
     await recoverInterruptedExtensionChanges(ctx.signal, { ctx });
   } catch (error) {
-    if (error instanceof JobObservationPending && error.reason === "recovery_required")
+    if (!(error instanceof JobObservationPending) || error.reason !== "recovery_required")
+      throw error;
+    const stuck = await findExtensionJobPendingRecovery().catch(() => null);
+    if (stuck)
       throw new ExtensionPreflightError(
-        "Another extension change has not finished yet; try again once it has (see Activity)",
+        `Job ${stuck.id} has not finished undoing a change of extension "${stuck.extensionId ?? "unknown"}"; resolve what blocks it and retry its recovery in Activity or with "openmapx extensions recover ${stuck.id}", then try again`,
       );
-    throw error;
+    throw new ExtensionPreflightError(
+      "Another extension change has not finished yet; try again once it has (see Activity)",
+    );
   }
 }
 
@@ -1034,14 +1043,35 @@ function stoppedRollbackAttempts(
 }
 
 /**
+ * The stopped attempts that count for the retry schedule: every one, or only
+ * those since an administrator last asked for the rollback to be retried.
+ */
+function scheduledRollbackAttempts(
+  ctx: JobContext,
+  stopped: ReadonlyArray<{ at: string }>,
+): number {
+  const request = ctx.checkpointResult?.rollbackRetry as Partial<RollbackRetryRequest> | undefined;
+  const requestedAt = Date.parse(String(request?.requestedAt ?? ""));
+  if (!Number.isFinite(requestedAt)) return stopped.length;
+  return stopped.filter((attempt) => Date.parse(attempt.at) >= requestedAt).length;
+}
+
+/** When the next attempt runs on its own, or null when automatic retries have ended. */
+function nextRollbackAttemptAt(lastAt: string, scheduled: number): string | null {
+  const delay = ROLLBACK_RETRY_DELAYS_MS[scheduled - 1];
+  return delay === undefined ? null : new Date(Date.parse(lastAt) + delay).toISOString();
+}
+
+/**
  * Undo this run and fail the job. A rollback whose undo cannot finish does not
  * fail the job: the job keeps the operations agent's repository changes, which
  * only it can settle, says what it left behind in its result and on the
  * attention list, and stays pending. Each later run of the job tries the
  * undo steps that failed again, as new operations, after a growing delay,
  * until they succeed; once the delays are used up it stays pending until
- * an administrator has resolved what blocks it, and other extension changes
- * are refused until then.
+ * an administrator has resolved what blocks it and retries it
+ * (`retryExtensionJobRecovery`), which tries at once and starts the schedule
+ * again. Other extension changes are refused until then.
  */
 async function finishRollback(
   ctx: JobContext,
@@ -1051,9 +1081,10 @@ async function finishRollback(
 ): Promise<never> {
   const stopped = stoppedRollbackAttempts(workflow);
   const last = stopped.at(-1);
-  if (last && completedExtensionStep(workflow, "rollback") === undefined) {
-    const delay = ROLLBACK_RETRY_DELAYS_MS[stopped.length - 1];
-    if (delay === undefined || Date.now() < Date.parse(last.at) + delay)
+  const scheduled = scheduledRollbackAttempts(ctx, stopped);
+  if (last && scheduled > 0 && completedExtensionStep(workflow, "rollback") === undefined) {
+    const next = nextRollbackAttemptAt(last.at, scheduled);
+    if (next === null || Date.now() < Date.parse(next))
       throw new JobObservationPending("recovery_required");
   }
   try {
@@ -1068,7 +1099,13 @@ async function finishRollback(
       {},
       async () => ({ at: new Date().toISOString(), leftBehind: error.leftBehind }),
     );
-    await reportUnfinishedRollback(ctx, ledger, failure, attempt.leftBehind, stopped.length + 1);
+    await reportUnfinishedRollback(
+      ctx,
+      ledger,
+      failure,
+      attempt.leftBehind,
+      nextRollbackAttemptAt(attempt.at, scheduled + 1),
+    );
     throw new JobObservationPending("recovery_required");
   }
   if (last)
@@ -1087,17 +1124,18 @@ async function reportUnfinishedRollback(
   ledger: InstallLedger,
   failure: InstallFailure,
   leftBehind: string[],
-  attempts: number,
+  nextAttemptAt: string | null,
 ): Promise<void> {
-  const retrying = attempts <= ROLLBACK_RETRY_DELAYS_MS.length;
-  const next = retrying
-    ? `It is tried again in ${(ROLLBACK_RETRY_DELAYS_MS[attempts - 1] ?? 0) / 60_000} minutes.`
-    : "Automatic retries have ended; once what blocks it is resolved, the job finishes the rollback the next time it runs.";
+  const retry = `once what blocks it is resolved, retry its recovery from the job in Activity or with "openmapx extensions recover ${ctx.jobId}".`;
+  const next =
+    nextAttemptAt === null
+      ? `Automatic retries have ended; ${retry}`
+      : `It is tried again at ${nextAttemptAt}; to try sooner, ${retry}`;
   await ctx
     .checkpoint({
       ...ctx.checkpointResult,
       failedStep: failure.step,
-      rollback: { outcome: "incomplete", leftBehind },
+      rollback: { outcome: "incomplete", leftBehind, nextAttemptAt },
       configuration: null,
     })
     .catch(() => {});
@@ -1110,7 +1148,10 @@ async function reportUnfinishedRollback(
     source: "extensions",
     title: `The failed install of extension "${ledger.extensionId}" is not undone yet`,
     detail: `Install failed at step "${failure.step}": ${failure.message}. Left behind: ${leftBehind.join("; ")}. ${next} Other extension changes are refused until it has finished.`,
-    action: { label: "Open Activity", href: "/admin/activity" },
+    action: {
+      label: "Open the job",
+      href: `/admin/activity?tab=jobs&job=${ctx.jobId}&source=application`,
+    },
   }).catch((error) => {
     processLogger.warn(
       { component: "extension-installer", err: error },

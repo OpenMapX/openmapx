@@ -73,6 +73,7 @@ export const AUDIT_ACTIONS = {
   "integration.reload": target("integration"),
   "integration.reload_all": target("integration"),
   "job.cancel": target("job"),
+  "job.recovery.retry": target("job"),
   "platform.configuration.save": target("platform"),
   "provider.reset": target("provider"),
   "release.clear": target("release"),

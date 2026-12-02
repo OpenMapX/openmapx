@@ -51,6 +51,7 @@ import {
   hasUnresolvedJobObservation,
   useActivityClient,
 } from "@/components/admin/activity/activityQueries";
+import { pendingRecovery } from "@/components/admin/activity/JobRecoveryRetry";
 import Dialog from "@/components/ui/Dialog";
 import {
   useAddExtensionSource,
@@ -283,6 +284,17 @@ function jobView(
   unreadable: boolean,
 ): ExtensionInstallJobView {
   if (!job) return { status: unreadable ? "unobservable" : "running" };
+  const recovery = pendingRecovery(job);
+  if (recovery)
+    return {
+      status: "recovering",
+      jobId: job.id,
+      recovery,
+      failedStep:
+        typeof (job.result as { failedStep?: unknown } | null)?.failedStep === "string"
+          ? (job.result as { failedStep: string }).failedStep
+          : null,
+    };
   if (!TERMINAL_JOB.has(job.status) || hasUnresolvedJobObservation(job.result))
     return { status: "running" };
   if (job.status === "succeeded") return { status: "succeeded" };

@@ -155,6 +155,10 @@ vi.mock("../attention", () => ({
   resolveAttention: vi.fn(async () => undefined),
 }));
 
+vi.mock("../extension-rollback-retry", () => ({
+  findExtensionJobPendingRecovery: vi.fn(async () => null),
+}));
+
 import {
   failedIntegrationLoads,
   heldBackIntegrationLoads,
@@ -191,6 +195,7 @@ import { ExtensionPreflightError } from "../extension-errors";
 import { waitForExtensionServicesHealthy } from "../extension-health-wait";
 import { claimNames, releaseNameClaims, tagOwnedConfigurationRows } from "../extension-name-claims";
 import { recoverInterruptedExtensionChanges, withExtensionChangeLock } from "../extension-recovery";
+import { findExtensionJobPendingRecovery } from "../extension-rollback-retry";
 import {
   deleteExtensionSettings,
   installedExtensionTrust,
@@ -1194,7 +1199,10 @@ describe("installExtension", () => {
           key: `extension-rollback:${JOB_ID}`,
           severity: "critical",
           source: "extensions",
-          action: { label: "Open Activity", href: "/admin/activity" },
+          action: {
+            label: "Open the job",
+            href: `/admin/activity?tab=jobs&job=${JOB_ID}&source=application`,
+          },
         }),
       );
       const firstKey = vi.mocked(removeExtensionDatabase).mock.calls[0]?.[1].operationKey;
@@ -1296,6 +1304,80 @@ describe("installExtension", () => {
       expect(vi.mocked(raiseAttention).mock.calls.at(-1)?.[0].detail).toContain(
         "Automatic retries have ended",
       );
+      expect(ctx.checkpointResult).toMatchObject({
+        rollback: { outcome: "incomplete", nextAttemptAt: null },
+      });
+    });
+
+    it("says when it tries again and links the attention item to the job", async () => {
+      composeMock.mockImplementation(async (_service, action) => ({
+        exitCode: action === "remove" ? 1 : 0,
+        stdout: "",
+        stderr: "",
+      }));
+      const ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(ctx.checkpointResult).toMatchObject({
+        rollback: {
+          outcome: "incomplete",
+          nextAttemptAt: new Date(Date.now() + 2 * 60_000).toISOString(),
+        },
+      });
+      expect(vi.mocked(raiseAttention).mock.calls.at(-1)?.[0]).toMatchObject({
+        action: {
+          label: "Open the job",
+          href: `/admin/activity?tab=jobs&job=${JOB_ID}&source=application`,
+        },
+        detail: expect.stringContaining(`openmapx extensions recover ${JOB_ID}`),
+      });
+    });
+
+    it("tries again at once when an administrator retries it after the automatic retries ended", async () => {
+      composeMock.mockImplementation(async (_service, action) => ({
+        exitCode: action === "remove" ? 1 : 0,
+        stdout: "",
+        stderr: "",
+      }));
+      const removals = () =>
+        composeMock.mock.calls.filter(([, action]) => action === "remove").length;
+      let ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        vi.setSystemTime(Date.now() + 60 * 60_000);
+        ctx = resumedFrom(ctx);
+        await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+          reason: "recovery_required",
+        });
+      }
+      const ended = removals();
+
+      // What the retry action writes into the job's result.
+      ctx = resumedFrom(ctx);
+      ctx.checkpointResult = {
+        ...ctx.checkpointResult,
+        rollbackRetry: { requestedAt: new Date().toISOString() },
+      };
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(removals()).toBe(ended + 1);
+      // The schedule starts again: the next attempt waits its first delay.
+      vi.setSystemTime(Date.now() + 60_000);
+      ctx = resumedFrom(ctx);
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(removals()).toBe(ended + 1);
+      vi.setSystemTime(Date.now() + 2 * 60_000);
+      ctx = resumedFrom(ctx);
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(removals()).toBe(ended + 2);
     });
   });
 
@@ -1387,6 +1469,19 @@ describe("installExtension", () => {
     recoverMock.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
     await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).rejects.toThrow(
       "Another extension change has not finished yet; try again once it has",
+    );
+  });
+
+  it("names the job whose rollback has not finished when it refuses to start", async () => {
+    vi.mocked(findExtensionJobPendingRecovery).mockResolvedValueOnce({
+      id: "11111111-2222-4333-8444-555555555555",
+      extensionId: "stuck-ext",
+    });
+    recoverMock.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow(
+      'Job 11111111-2222-4333-8444-555555555555 has not finished undoing a change of extension "stuck-ext"',
     );
   });
 

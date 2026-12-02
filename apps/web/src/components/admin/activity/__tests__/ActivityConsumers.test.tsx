@@ -221,6 +221,47 @@ describe("Activity generated SDK consumers", () => {
     expect(screen.getByText("Failed to load job details.")).toBeInTheDocument();
   });
 
+  it("shows an extension job pending recovery with what it left and retries it", async () => {
+    const posts: string[] = [];
+    const jobId = "0193e4a0-0000-7000-8001-000000000001";
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (init.method === "POST") {
+        posts.push(new URL(input).pathname);
+        return Response.json({ ok: true });
+      }
+      return Response.json(
+        job({
+          id: jobId,
+          type: "extension.install",
+          status: "running",
+          result: {
+            failedStep: "health.wait",
+            rollback: {
+              outcome: "incomplete",
+              leftBehind: ["database role demo_writer"],
+              nextAttemptAt: null,
+            },
+            configuration: null,
+            observation: {
+              state: "unknown",
+              reason: "recovery_required",
+              nextCheckAt: "2026-12-01T10:00:00.000Z",
+            },
+          },
+        }),
+      );
+    });
+    mount(<JobDetail jobId={jobId} source="application" />);
+    expect(await screen.findByText("database role demo_writer")).toBeInTheDocument();
+    expect(screen.getByText("Automatic retries have ended.")).toBeInTheDocument();
+    expect(
+      screen.getByText(new RegExp(`openmapx extensions recover ${jobId}`)),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry recovery" }));
+    expect(await screen.findByText("It is tried again within a minute.")).toBeInTheDocument();
+    expect(posts).toEqual([`/api/admin/jobs/${jobId}/retry-recovery`]);
+  });
+
   it("cancels the encoded source-specific job once and invalidates jobs only on success", async () => {
     const requests: string[] = [];
     let cancelSucceeds = false;

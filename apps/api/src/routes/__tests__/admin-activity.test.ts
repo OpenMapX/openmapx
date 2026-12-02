@@ -20,6 +20,10 @@ vi.mock("../../services/activity-jobs", () => ({
 vi.mock("../../services/job-runner", () => ({
   jobRunner: { cancel: (...args: unknown[]) => cancel(...args) },
 }));
+const retryRecovery = vi.fn();
+vi.mock("../../services/extension-rollback-retry", () => ({
+  retryExtensionJobRecovery: (...args: unknown[]) => retryRecovery(...args),
+}));
 const { adminActivityRoute } = await import("../admin-activity");
 
 function activityDetail(source = "application") {
@@ -76,6 +80,7 @@ beforeEach(() => {
   detail.mockReset().mockResolvedValue(null);
   cancel.mockReset().mockResolvedValue(true);
   cancelData.mockReset().mockResolvedValue(false);
+  retryRecovery.mockReset().mockResolvedValue("retried");
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -181,6 +186,39 @@ describe("Activity canonical producer", () => {
         ).statusCode,
       ).toBe(400);
       expect(cancel).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+  it("retries the recovery of a job pending recovery, audits it and answers why it cannot", async () => {
+    const app = await createAdminTestApp(adminActivityRoute);
+    const url = "/admin/jobs/0193e4a0-0000-7000-8001-000000000001/retry-recovery";
+    try {
+      const retried = await app.inject({ method: "POST", url });
+      expect(retried.statusCode).toBe(200);
+      expect(retried.json()).toEqual({ ok: true });
+      expect(retryRecovery).toHaveBeenCalledWith("0193e4a0-0000-7000-8001-000000000001");
+      expect(mocks.writeAuditLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "job.recovery.retry",
+          targetId: "0193e4a0-0000-7000-8001-000000000001",
+          actorId: mocks.session.user.id,
+        }),
+      );
+      mocks.writeAuditLog.mockClear();
+      for (const [outcome, statusCode] of [
+        ["not-found", 404],
+        ["not-pending", 409],
+        ["running", 409],
+      ] as const) {
+        retryRecovery.mockResolvedValueOnce(outcome);
+        const res = await app.inject({ method: "POST", url });
+        expect(res.statusCode, outcome).toBe(statusCode);
+      }
+      expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+      expect(
+        (await app.inject({ method: "POST", url: "/admin/jobs/x/retry-recovery" })).statusCode,
+      ).toBe(400);
     } finally {
       await app.close();
     }

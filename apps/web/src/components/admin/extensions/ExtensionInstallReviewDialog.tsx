@@ -26,6 +26,7 @@ import type {
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { JobRecoveryRetry, type PendingRecovery } from "../activity/JobRecoveryRetry";
 import { ExtensionSettingsForm, missingRequiredSettings } from "./ExtensionSettingsForm";
 
 type Preview = AdminExtensionInstallPreview;
@@ -420,7 +421,11 @@ function ServiceCard({
 
 /** What the dialog shows of the job a confirmed install or update started. */
 export interface ExtensionInstallJobView {
-  status: "running" | "succeeded" | "failed" | "unobservable";
+  /** `recovering`: it failed, its rollback did not finish, and it waits to be recovered. */
+  status: "running" | "succeeded" | "failed" | "unobservable" | "recovering";
+  jobId?: string;
+  /** What a job pending recovery left in place and when it is tried again. */
+  recovery?: PendingRecovery | null;
   failedStep?: string | null;
   message?: string | null;
   /**
@@ -479,6 +484,13 @@ function JobOutcome({
   if (job.status === "unobservable")
     return <Alert severity="warning">{t("unableToObserveTheOperation")}</Alert>;
   const step = job.failedStep ? (STEP_GROUPS[job.failedStep.split(":")[0] ?? ""] ?? "other") : null;
+  if (job.status === "recovering" && job.jobId && job.recovery)
+    return (
+      <Stack sx={{ gap: 1 }}>
+        {step && <Typography variant="body2">{t("jobFailedStep", { step })}</Typography>}
+        <JobRecoveryRetry jobId={job.jobId} recovery={job.recovery} />
+      </Stack>
+    );
   return (
     <Alert severity="error">
       <AlertTitle>{t("jobFailedTitle", { action })}</AlertTitle>

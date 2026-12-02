@@ -26,6 +26,7 @@ import {
   hasUnresolvedJobObservation,
   useActivityClient,
 } from "./activityQueries";
+import { JobRecoveryRetry, pendingRecovery } from "./JobRecoveryRetry";
 import { type JobStreamConnection, useJobEventStream } from "./useJobEventStream";
 
 /** Poll cadence used only when the event stream is unavailable. */
@@ -144,6 +145,7 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
       : {};
   const batch = serviceBatchResultSchema.safeParse(result.serviceBatch);
   const observation = adminJobObservationSchema.safeParse(result.observation);
+  const recovery = data.source === "application" ? pendingRecovery(data) : null;
   const diagnostics =
     result.diagnostics &&
     typeof result.diagnostics === "object" &&
@@ -244,10 +246,14 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           </Typography>
         </Box>
       )}
-      {observation.success && (
-        <Typography role="status" variant="body2" sx={{ color: "warning.main" }}>
-          {t("outcomeUnknownCheckingRetainedOperation")}
-        </Typography>
+      {recovery ? (
+        <JobRecoveryRetry jobId={data.id} recovery={recovery} />
+      ) : (
+        observation.success && (
+          <Typography role="status" variant="body2" sx={{ color: "warning.main" }}>
+            {t("outcomeUnknownCheckingRetainedOperation")}
+          </Typography>
+        )
       )}
       {tail.length > 0 && (
         <Box>
