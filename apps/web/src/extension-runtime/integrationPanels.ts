@@ -1,6 +1,6 @@
 "use client";
 
-import { useSidebarStore } from "@openmapx/core";
+import { useNavigationStore, useSidebarStore } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import type { PanelControls } from "@openmapx/web-sdk";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
@@ -68,20 +68,26 @@ export function useIntegrationPanelParams(integrationId: string): unknown {
 const refusedOpens = new Set<string>();
 /** Integrations already told that they declare no panel to open. */
 const undeclaredOpens = new Set<string>();
+/** Integrations already told that panels do not open while navigating. */
+const navigatingOpens = new Set<string>();
 
 /**
  * The open and close controls of the panel of the integration whose slot
  * component calls it. A panel that crashed earlier in the session stays
  * closed: opening it would show an empty rail with no way to close it. An
  * integration that declares no panel opens nothing, so the user's current
- * sidebar is not replaced by one that closes at once.
+ * sidebar is not replaced by one that closes at once. While the user
+ * navigates the panel host is hidden, so a panel opened then would pop up
+ * unasked after arrival: it is not opened, and `isOpen` stays false.
  */
 export function usePanel(): PanelControls {
   const { integrationId } = useIntegrationSlot();
   const integration = useIntegrationRegistry().get(integrationId);
   const digest = integration?.files?.digest;
   const declared = integration?.frontend?.panel !== undefined;
-  const isOpen = useSidebarStore((s) => s.activeSidebarId === integrationPanelId(integrationId));
+  const navigating = useNavigationStore((s) => s.status !== "idle");
+  const active = useSidebarStore((s) => s.activeSidebarId === integrationPanelId(integrationId));
+  const isOpen = active && !navigating;
   const open = useCallback(
     (params?: unknown) => {
       if (!declared) {
@@ -96,6 +102,13 @@ export function usePanel(): PanelControls {
         if (!refusedOpens.has(key)) {
           refusedOpens.add(key);
           console.warn(`[integration] ${integrationId} panel failed earlier and stays closed`);
+        }
+        return;
+      }
+      if (useNavigationStore.getState().status !== "idle") {
+        if (!navigatingOpens.has(integrationId)) {
+          navigatingOpens.add(integrationId);
+          console.warn(`[integration] ${integrationId} panel does not open while navigating`);
         }
         return;
       }

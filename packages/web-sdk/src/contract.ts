@@ -44,7 +44,7 @@ export interface WebIntegrationModule {
    * (it checks `useNavigationActive()` itself). The host adds no wrapper, so
    * anything else it renders becomes an item of the stack and upsets the
    * stack's measurements; a dialog it opens must be portalled, as MUI's
-   * `Dialog` is.
+   * `Dialog` is. Panels do not open while the user navigates (`usePanel`).
    */
   mapControl?: ComponentType;
 }
@@ -70,11 +70,13 @@ export interface PanelProps {
 
 /** Opens and closes the panel of the integration whose slot component asks. */
 export interface PanelControls {
+  /** False while the user navigates, whatever was opened before. */
   isOpen: boolean;
   /**
    * Opens the panel in the sidebar, or the bottom sheet on a phone, replacing
    * whatever sidebar was open; called again while open, it hands the panel new
-   * params. Does nothing when the panel crashed earlier in the session.
+   * params. Does nothing when the panel crashed earlier in the session, or
+   * while the user navigates.
    */
   open: (params?: unknown) => void;
   close: () => void;
@@ -984,6 +986,13 @@ export interface WebSdk {
   serializeContributors: typeof serializeContributors;
   contributorKey: typeof contributorKey;
 
+  /**
+   * The controls of this integration's panel. Panels do not open while the
+   * user navigates: `open()` then does nothing (the console says so once per
+   * integration and session) and `isOpen` stays false, and a panel open when
+   * navigation starts is closed and stays closed after arrival. A map control
+   * shown during navigation opens a portalled dialog instead, or hides itself.
+   */
   usePanel: () => PanelControls;
   /** The panel's title row with a button that closes it. The shell draws no title itself. */
   PanelHeader: (props: { title: string; subtitle?: string }) => ReactNode;
