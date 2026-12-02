@@ -501,18 +501,20 @@ export async function readExtensionSettingRows(extensionId: string, database: ty
 
 /**
  * Stores the values an administrator entered for an installed extension and
- * removes the ones they cleared, in one transaction. A cleared entry with a
- * default gets its default again.
+ * removes the ones they cleared, in one transaction: the caller's when it
+ * gives one. A cleared entry with a default gets its default again.
  */
 export async function saveExtensionSettings(
   manifest: ExtensionManifest,
   supplied: readonly ExtensionSettingValue[],
   cleared: readonly string[] = [],
+  transaction?: Transaction,
 ): Promise<string[]> {
-  return db.transaction(async (tx) => {
+  const save = async (tx: Transaction) => {
     await deleteExtensionSettings(tx, manifest.id, cleared);
     return stageExtensionSettings(tx, manifest, supplied);
-  });
+  };
+  return transaction ? save(transaction) : db.transaction(save);
 }
 
 /** The manifest an installed extension was installed with, or null when it is not installed. */

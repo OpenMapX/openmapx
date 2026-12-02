@@ -26,6 +26,7 @@ vi.mock("../../services/job-runner.js", () => ({
   jobRunner: {
     enqueue: (...a: unknown[]) => mockEnqueue(...a),
     enqueueMaintenance: (...a: unknown[]) => mockEnqueueMaintenance(...a),
+    wake: () => {},
   },
 }));
 
@@ -133,11 +134,13 @@ vi.mock("../../services/retained-maintenance-job.js", async (original) => ({
 const mockFindReload = vi.fn().mockResolvedValue(null);
 const mockFindRecordedRequest = vi.fn().mockResolvedValue(false);
 const settingsRequestEvents: string[] = [];
+/** Stands for the lock's transaction, which every step of the request must use. */
+const SETTINGS_TX = { transaction: "settings-request" };
 const mockRequestLock = vi.fn(
-  async (_actorId: string, _key: string, work: () => Promise<unknown>) => {
+  async (_actorId: string, _key: string, work: (tx: unknown) => Promise<unknown>) => {
     settingsRequestEvents.push("lock");
     try {
-      return await work();
+      return await work(SETTINGS_TX);
     } finally {
       settingsRequestEvents.push("unlock");
     }
@@ -147,8 +150,11 @@ vi.mock("../../services/extension-settings-request.js", async (original) => ({
   ...(await original<typeof import("../../services/extension-settings-request.js")>()),
   findExtensionSettingsReload: (...a: unknown[]) => mockFindReload(...a),
   findRecordedExtensionSettingsRequest: (...a: unknown[]) => mockFindRecordedRequest(...a),
-  withExtensionSettingsRequestLock: (actorId: string, key: string, work: () => Promise<unknown>) =>
-    mockRequestLock(actorId, key, work),
+  withExtensionSettingsRequestLock: (
+    actorId: string,
+    key: string,
+    work: (tx: unknown) => Promise<unknown>,
+  ) => mockRequestLock(actorId, key, work),
 }));
 
 const mockInstalledManifest = vi.fn().mockResolvedValue(null);
@@ -775,7 +781,7 @@ describe("extension settings", () => {
     expect(refused.json().error).toBe('Setting "instanceId": a value is required');
     expect(mockSaveSettings).not.toHaveBeenCalled();
     expect((await put({ logLevel: "" })).statusCode).toBe(202);
-    expect(mockSaveSettings).toHaveBeenCalledWith(SETTINGS_MANIFEST, [], ["logLevel"]);
+    expect(mockSaveSettings).toHaveBeenCalledWith(SETTINGS_MANIFEST, [], ["logLevel"], SETTINGS_TX);
   });
 
   it("refuses a value too long for the configuration payload, an unknown key and a generated entry", async () => {
@@ -809,6 +815,7 @@ describe("extension settings", () => {
       SETTINGS_MANIFEST,
       [{ key: "instanceId", value: "maps.example.org" }],
       [],
+      SETTINGS_TX,
     );
     expect(mockEnqueueMaintenance).toHaveBeenCalledTimes(1);
     expect(mockEnqueueMaintenance).toHaveBeenCalledWith(
@@ -817,7 +824,10 @@ describe("extension settings", () => {
       fakeSession.user.id,
       expect.stringMatching(/^extension-settings-[a-f0-9]{40}$/),
       { service: "ingest", request: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      SETTINGS_TX,
     );
+    expect(callArg(mockWriteAuditLog, 0, 1)).toBe(SETTINGS_TX);
+    expect(callArg(mockLookupMaintenance, 0, 4)).toBe(SETTINGS_TX);
     expect(mockEnqueue).not.toHaveBeenCalledWith(
       "integration.reload",
       expect.anything(),
@@ -906,6 +916,7 @@ describe("extension settings", () => {
         fakeSession.user.id,
         headers["idempotency-key"],
         (audit.details as { idempotency: { digest: string } }).idempotency.digest,
+        SETTINGS_TX,
       );
     });
 
@@ -1010,6 +1021,7 @@ describe("extension settings", () => {
           },
         },
         fakeSession.user.id,
+        SETTINGS_TX,
       );
       expect(mockSaveSettings).toHaveBeenCalledTimes(1);
       mockFindReload.mockResolvedValueOnce("job-reload-1");

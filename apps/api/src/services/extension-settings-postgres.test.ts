@@ -385,7 +385,7 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
         storeInstallLimit: { preHandler: () => vi.fn().mockResolvedValue(undefined) },
       }));
       vi.doMock("./job-runner", () => ({
-        jobRunner: { enqueue: vi.fn(), enqueueMaintenance },
+        jobRunner: { enqueue: vi.fn(), enqueueMaintenance, wake: vi.fn() },
       }));
       vi.doMock("./retained-maintenance-job", async (importOriginal) => {
         const actual = await importOriginal<typeof import("./retained-maintenance-job")>();
@@ -516,6 +516,33 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
       expect(b.json()).toEqual(a.json());
       expect(await auditRows()).toHaveLength(1);
     });
+
+    it("completes more simultaneous requests than the pool has connections", async () => {
+      // The fixture's pool has four connections. Each request holds one for
+      // its lock and must need no second one while it waits or works.
+      const { entered, release } = holdFirstLookup();
+      const first = put("pool.example.org");
+      await entered;
+      const waiting = Array.from({ length: 4 }, () => put("pool.example.org"));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      release();
+      const answers = await Promise.all([first, ...waiting]);
+      expect(answers.map((answer) => answer.statusCode)).toEqual([202, 202, 202, 202, 202]);
+      expect(await auditRows()).toHaveLength(1);
+      expect(await fixture.sql`SELECT 1 AS ok`).toEqual([{ ok: 1 }]);
+    }, 30_000);
+
+    it("refuses a request that waits too long for an earlier one with its key", async () => {
+      const { entered, release } = holdFirstLookup();
+      const first = put("slow.example.org");
+      await entered;
+      const second = await put("slow.example.org");
+      release();
+      expect(second.statusCode).toBe(409);
+      expect(second.json().code).toBeUndefined();
+      expect(second.json().error).toMatch(/still being stored/);
+      expect((await first).statusCode).toBe(202);
+    }, 30_000);
 
     it("records a request that queues no job, so its replay with other values is refused", async () => {
       await fixture.sql`DELETE FROM installed_extension`;

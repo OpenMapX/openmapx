@@ -23,6 +23,7 @@ import {
   storedSettingAttention,
 } from "../services/extension-settings";
 import {
+  ExtensionSettingsRequestBusy,
   ExtensionSettingsRequestConflict,
   extensionSettingsReloadPayload,
   extensionSettingsRequestDigest,
@@ -678,12 +679,17 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     // request carry their keyed digest, so a retry finds the first attempt and
     // a reuse with other values is refused before anything is stored. The
     // request's lock makes a concurrent attempt with the same key wait for
-    // this one and then find it.
+    // this one and then find it. Every step runs on the lock's transaction.
     const digest = extensionSettingsRequestDigest(manifest.id, values);
     const intent = (serviceId: string) => ({ service: serviceId, request: digest });
     try {
-      const jobIds = await withExtensionSettingsRequestLock(actorId, idempotencyKey, async () => {
-        let earlier = await findRecordedExtensionSettingsRequest(actorId, idempotencyKey, digest);
+      const jobIds = await withExtensionSettingsRequestLock(actorId, idempotencyKey, async (tx) => {
+        let earlier = await findRecordedExtensionSettingsRequest(
+          actorId,
+          idempotencyKey,
+          digest,
+          tx,
+        );
         for (const serviceId of applied)
           if (
             await lookupMaintenanceJob(
@@ -691,11 +697,12 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
               intent(serviceId),
               actorId,
               serviceApplyKey(idempotencyKey, serviceId),
+              tx,
             )
           )
             earlier = true;
         const earlierReload = reloadIntegrations
-          ? await findExtensionSettingsReload(actorId, idempotencyKey, digest)
+          ? await findExtensionSettingsReload(actorId, idempotencyKey, digest, tx)
           : null;
         if (!earlier && !earlierReload) {
           // An empty value clears an optional entry; a required one was refused above.
@@ -703,14 +710,22 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
             Object.entries(values).filter(([, value]) => value !== ""),
           );
           const cleared = Object.keys(values).filter((key) => values[key] === "");
-          await saveExtensionSettings(manifest, sealExtensionSettings(manifest, entered), cleared);
-          await writeAuditLog({
-            actorId,
-            action: "extension.settings.update",
-            targetId: manifest.id,
-            details: { keys, ...extensionSettingsRequestRecord(idempotencyKey, digest) },
-            request,
-          });
+          await saveExtensionSettings(
+            manifest,
+            sealExtensionSettings(manifest, entered),
+            cleared,
+            tx,
+          );
+          await writeAuditLog(
+            {
+              actorId,
+              action: "extension.settings.update",
+              targetId: manifest.id,
+              details: { keys, ...extensionSettingsRequestRecord(idempotencyKey, digest) },
+              request,
+            },
+            tx,
+          );
         }
         const queued: string[] = [];
         for (const serviceId of applied)
@@ -721,6 +736,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
               actorId,
               serviceApplyKey(idempotencyKey, serviceId),
               intent(serviceId),
+              tx,
             ),
           );
         if (reloadIntegrations)
@@ -730,13 +746,17 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
                 "integration.reload",
                 extensionSettingsReloadPayload(actorId, idempotencyKey, digest),
                 actorId,
+                tx,
               )),
           );
         return queued;
       });
+      jobRunner.wake();
       reply.status(202);
       return { jobIds };
     } catch (error) {
+      if (error instanceof ExtensionSettingsRequestBusy)
+        return reply.status(409).send({ error: error.message });
       if (
         error instanceof MaintenanceRequestConflict ||
         error instanceof ExtensionSettingsRequestConflict

@@ -63,6 +63,7 @@ vi.mock("../../services/job-runner", () => ({
   jobRunner: {
     enqueue: (...a: unknown[]) => enqueue(...a),
     enqueueMaintenance: (...a: unknown[]) => enqueue(...a),
+    wake: () => {},
   },
 }));
 vi.mock("../../integration-host", () => ({ getAllIntegrations: () => [] }));
@@ -363,6 +364,7 @@ describe("actual extension producers", () => {
       settingsManifest,
       [{ key: "label", value: "Synthetic" }],
       [],
+      undefined,
     );
     expect(
       recorded.map((r) => `${r.method} ${new URL(r.url, "https://app.test").pathname}`).sort(),

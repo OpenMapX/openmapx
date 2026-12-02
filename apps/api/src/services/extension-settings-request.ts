@@ -25,24 +25,57 @@ export function extensionSettingsRequestDigest(
   return apiKeyedDigest("extension-settings-request", { extensionId, values });
 }
 
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** How long a request waits for an earlier one with its key before it is refused. */
+export const EXTENSION_SETTINGS_REQUEST_LOCK_TIMEOUT = "10s";
+
+/** PostgreSQL's `lock_not_available`: a lock wait passed `lock_timeout`. */
+const LOCK_NOT_AVAILABLE = "55P03";
+
+export class ExtensionSettingsRequestBusy extends Error {
+  constructor() {
+    super("Another settings request with this Idempotency-Key is still being stored; try again");
+  }
+}
+
+function isLockTimeout(error: unknown): boolean {
+  const source = error as { code?: unknown; cause?: { code?: unknown } } | null;
+  return (source?.code ?? source?.cause?.code) === LOCK_NOT_AVAILABLE;
+}
+
 /**
  * Runs one settings request with its key held: two requests with the same key
  * run one after the other, so the second sees what the first stored, audited
  * and queued instead of storing again. The lock is transaction-scoped and is
- * released when `work` ends, however it ends. `work` uses its own connections;
- * the job queue's own lock has another key, so the two cannot deadlock.
+ * released when `work` ends, however it ends.
+ *
+ * Every step of `work` runs on the transaction it is given. A request that
+ * took a second pooled connection while holding the lock's would freeze the
+ * pool once as many requests wait for the lock as the pool has connections,
+ * the holder included. The store, the audit row and the queued jobs therefore
+ * also commit or roll back together. A waiter gives up after the lock timeout
+ * with `ExtensionSettingsRequestBusy` instead of queueing without bound.
  */
 export async function withExtensionSettingsRequestLock<T>(
   actorId: string,
   key: string,
-  work: () => Promise<T>,
+  work: (tx: Transaction) => Promise<T>,
 ): Promise<T> {
-  return db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`extension-settings:${actorId}:${key}`},0))`,
-    );
-    return work();
-  });
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select set_config('lock_timeout', ${EXTENSION_SETTINGS_REQUEST_LOCK_TIMEOUT}, true)`,
+      );
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`extension-settings:${actorId}:${key}`},0))`,
+      );
+      return work(tx);
+    });
+  } catch (error) {
+    if (isLockTimeout(error)) throw new ExtensionSettingsRequestBusy();
+    throw error;
+  }
 }
 
 /** What a settings request's audit row records about its key. */
@@ -59,10 +92,11 @@ export async function findRecordedExtensionSettingsRequest(
   actorId: string,
   key: string,
   digest: string,
+  database: Pick<typeof db, "select"> = db,
 ): Promise<boolean> {
   const actor = actorUserIdOrNull(actorId);
   if (!actor) return false;
-  const rows = await db
+  const rows = await database
     .select({ details: adminAuditLog.details })
     .from(adminAuditLog)
     .where(
@@ -93,8 +127,9 @@ export async function findExtensionSettingsReload(
   actorId: string,
   key: string,
   digest: string,
+  database: Pick<typeof db, "select"> = db,
 ): Promise<string | null> {
-  const rows = await db
+  const rows = await database
     .select({ id: adminJob.id, payload: adminJob.payload })
     .from(adminJob)
     .where(

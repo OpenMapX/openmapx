@@ -261,16 +261,22 @@ class AdminJobRunner {
     this.handlers.set(type, handler);
   }
 
+  /**
+   * Queues a job. Given a caller's transaction, the row is written in it and
+   * no pump is scheduled: a pump before the commit would not see the row, so
+   * the caller calls `wake()` once its transaction has committed.
+   */
   async enqueue(
     type: AdminJobType,
     payload: Record<string, unknown>,
     createdBy?: string | null,
+    transaction?: Pick<typeof db, "insert">,
   ): Promise<string> {
     const durablePayload =
       type === "extension.install" ? normalizeExtensionInstallPayload(payload) : payload;
     let created: { id: string } | undefined;
     try {
-      [created] = await db
+      [created] = await (transaction ?? db)
         .insert(adminJob)
         .values({
           type,
@@ -284,20 +290,27 @@ class AdminJobRunner {
       throw error;
     }
     if (!created) throw new JobPersistenceUnavailable("Administrative job unavailable");
-    this.schedulePump();
+    if (!transaction) this.schedulePump();
     return created.id;
   }
 
+  /** As `enqueue`: given a caller's transaction, the caller calls `wake()` after its commit. */
   async enqueueMaintenance(
     type: RetainedMaintenanceJobType,
     payload: Record<string, unknown>,
     actorId: string,
     key: string,
     intent?: Record<string, unknown>,
+    transaction?: Parameters<typeof retainMaintenanceJob>[5],
   ): Promise<string> {
-    const id = await retainMaintenanceJob(type, payload, actorId, key, intent);
-    this.schedulePump();
+    const id = await retainMaintenanceJob(type, payload, actorId, key, intent, transaction);
+    if (!transaction) this.schedulePump();
     return id;
+  }
+
+  /** Looks for queued work now, for jobs a caller's transaction has just committed. */
+  wake(): void {
+    this.schedulePump();
   }
 
   /** Two fixed standalone producers share actor/key serialization and immutable request identity. */
