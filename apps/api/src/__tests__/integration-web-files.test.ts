@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setVerifiedIntegrationFiles } from "../integration-files";
 import {
   contentTypeFor,
-  describedFileSha256,
+  describedFile,
   describeIntegrationFiles,
   isServablePath,
   retainDescribedFileSets,
@@ -108,9 +108,12 @@ describe("describeIntegrationFiles", () => {
     write("index.ts", "secret");
     const files = describeIntegrationFiles(dir, {});
     if (!files) throw new Error("expected a description");
-    expect(describedFileSha256(dir, files.digest, "assets/a.svg")).toBe(sha256("<svg/>"));
-    expect(describedFileSha256(dir, files.digest, "index.ts")).toBeUndefined();
-    expect(describedFileSha256(dir, files.digest, "assets/b.svg")).toBeUndefined();
+    expect(describedFile(dir, files.digest, "assets/a.svg")).toEqual({
+      path: "assets/a.svg",
+      sha256: sha256("<svg/>"),
+    });
+    expect(describedFile(dir, files.digest, "index.ts")).toBeUndefined();
+    expect(describedFile(dir, files.digest, "assets/b.svg")).toBeUndefined();
   });
 
   it("finds the recorded set for a copy of the description", () => {
@@ -118,8 +121,8 @@ describe("describeIntegrationFiles", () => {
     const files = describeIntegrationFiles(dir, {});
     if (!files) throw new Error("expected a description");
     const copy = structuredClone(files);
-    expect(describedFileSha256(dir, copy.digest, "assets/a.svg")).toBe(sha256("<svg/>"));
-    expect(describedFileSha256(dir, "0".repeat(64), "assets/a.svg")).toBeUndefined();
+    expect(describedFile(dir, copy.digest, "assets/a.svg")?.sha256).toBe(sha256("<svg/>"));
+    expect(describedFile(dir, "0".repeat(64), "assets/a.svg")).toBeUndefined();
   });
 
   it("never follows a symbolic link, wherever its target lies", () => {
@@ -149,10 +152,10 @@ describe("describeIntegrationFiles", () => {
         "assets/backend/index.mjs",
         "messages/en.json",
       ]) {
-        expect.soft(describedFileSha256(dir, files.digest, path), path).toBeUndefined();
+        expect.soft(describedFile(dir, files.digest, path), path).toBeUndefined();
         expect.soft(servedPathHasNoLink(dir, path), path).toBe(false);
       }
-      expect(describedFileSha256(dir, files.digest, "assets/a.svg")).toBe(sha256("<svg/>"));
+      expect(describedFile(dir, files.digest, "assets/a.svg")?.sha256).toBe(sha256("<svg/>"));
       expect(servedPathHasNoLink(dir, "assets/a.svg")).toBe(true);
     } finally {
       rmSync(outside, { recursive: true, force: true });
@@ -172,9 +175,9 @@ describe("describeIntegrationFiles", () => {
       if (!files) throw new Error("expected a description");
       expect(files).not.toHaveProperty("webEntry");
       expect(files.messageLocales).toEqual(["en"]);
-      expect(describedFileSha256(dir, files.digest, "dist/web/index.mjs")).toBeUndefined();
-      expect(describedFileSha256(dir, files.digest, "assets/a.svg")).toBeUndefined();
-      expect(describedFileSha256(dir, files.digest, "messages/en.json")).toBe(sha256("{}"));
+      expect(describedFile(dir, files.digest, "dist/web/index.mjs")).toBeUndefined();
+      expect(describedFile(dir, files.digest, "assets/a.svg")).toBeUndefined();
+      expect(describedFile(dir, files.digest, "messages/en.json")?.sha256).toBe(sha256("{}"));
     } finally {
       rmSync(elsewhere, { recursive: true, force: true });
     }
@@ -187,10 +190,10 @@ describe("describeIntegrationFiles", () => {
     const current = describeIntegrationFiles(dir, {});
     if (!old || !current) throw new Error("expected descriptions");
     retainDescribedFileSets([{ directory: dir, files: current }]);
-    expect(describedFileSha256(dir, old.digest, "assets/a.svg")).toBeUndefined();
-    expect(describedFileSha256(dir, current.digest, "assets/a.svg")).toBe(sha256("<svg></svg>"));
+    expect(describedFile(dir, old.digest, "assets/a.svg")).toBeUndefined();
+    expect(describedFile(dir, current.digest, "assets/a.svg")?.sha256).toBe(sha256("<svg></svg>"));
     retainDescribedFileSets([{ directory: dir }]);
-    expect(describedFileSha256(dir, current.digest, "assets/a.svg")).toBeUndefined();
+    expect(describedFile(dir, current.digest, "assets/a.svg")).toBeUndefined();
   });
 
   it("refuses a directory or a missing path as a served file", () => {

@@ -5,7 +5,7 @@ import { integrationFileCache, type VerifiedFileCache } from "../integration-fil
 import { readIntegrationFile } from "../integration-files";
 import {
   contentTypeFor,
-  describedFileSha256,
+  describedFile,
   isServablePath,
   OPAQUE_CONTENT_TYPE,
   servedPathHasNoLink,
@@ -84,18 +84,21 @@ export const integrationFilesRoute: FastifyPluginAsync<IntegrationFilesRouteOpti
       const notFound = () =>
         reply.header("Cache-Control", "no-store").status(404).send({ error: "Not found" });
       if (request.validationError) return notFound();
-      const { id, digest, "*": path } = request.params;
+      const { id, digest, "*": requestedPath } = request.params;
       const getIntegrations =
         options.getIntegrations ?? (await import("../integration-host")).getAllIntegrations;
       const integration = getIntegrations().find((candidate) => candidate.id === id);
       const files = integration?.files;
       if (!integration?.enabled || !files || files.digest !== digest) return notFound();
-      if (!isServablePath(path)) return notFound();
+      if (!isServablePath(requestedPath)) return notFound();
       const { directory } = integration;
       // Only what the digest covers is served: a file added or changed after
-      // load is not, and nothing is ever read through a symbolic link.
-      const sha256 = describedFileSha256(directory, digest, path);
-      if (!sha256) return notFound();
+      // load is not, and nothing is ever read through a symbolic link. The
+      // request's path only looks the file up; everything after uses the path
+      // the description recorded.
+      const described = describedFile(directory, digest, requestedPath);
+      if (!described) return notFound();
+      const { path, sha256 } = described;
       // The digest commits to every file's hash, so a held file under the
       // same directory, digest and path is these bytes; none is read again.
       let held = fileCache.get(directory, digest, path);

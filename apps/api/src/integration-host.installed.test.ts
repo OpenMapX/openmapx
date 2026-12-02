@@ -20,7 +20,7 @@ import {
   setInstalledIntegrationResolver,
   shutdownIntegrations,
 } from "./integration-host.js";
-import { describedFileSha256 } from "./integration-web-files";
+import { describedFile } from "./integration-web-files";
 import { processLogger } from "./process-logger";
 
 const MANIFEST = {
@@ -123,7 +123,7 @@ describe("installed integrations without an operations agent", () => {
     write("assets/a.svg", "<svg/>");
     await start();
     const superseded = getIntegration("delta")?.files?.digest ?? "";
-    expect(describedFileSha256(directory, superseded, "assets/a.svg")).toBeDefined();
+    expect(describedFile(directory, superseded, "assets/a.svg")).toBeDefined();
     integrationFileCache.add(directory, superseded, "assets/a.svg", Buffer.from("<svg/>"), "x");
 
     write("assets/a.svg", "<svg>v2</svg>");
@@ -131,8 +131,8 @@ describe("installed integrations without an operations agent", () => {
 
     const current = getIntegration("delta")?.files?.digest ?? "";
     expect(current).not.toBe(superseded);
-    expect(describedFileSha256(directory, superseded, "assets/a.svg")).toBeUndefined();
-    expect(describedFileSha256(directory, current, "assets/a.svg")).toBeDefined();
+    expect(describedFile(directory, superseded, "assets/a.svg")).toBeUndefined();
+    expect(describedFile(directory, current, "assets/a.svg")).toBeDefined();
     expect(integrationFileCache.get(directory, superseded, "assets/a.svg")).toBeUndefined();
   });
 
@@ -172,8 +172,8 @@ describe("installed integrations without an operations agent", () => {
       await expect(reloadIntegrations()).rejects.toThrow("fragile setup");
 
       expect(getIntegration("delta")?.files?.digest).toBe(committed);
-      expect(describedFileSha256(directory, committed, "assets/a.svg")).toBeDefined();
-      expect(describedFileSha256(directory, staged, "assets/a.svg")).toBeUndefined();
+      expect(describedFile(directory, committed, "assets/a.svg")).toBeDefined();
+      expect(describedFile(directory, staged, "assets/a.svg")).toBeUndefined();
       expect(integrationFileCache.get(directory, committed, "assets/a.svg")).toBeDefined();
     } finally {
       delete g.__omxRollbackFragile;

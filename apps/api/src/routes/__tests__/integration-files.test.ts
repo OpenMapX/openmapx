@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
@@ -14,7 +22,7 @@ import {
 } from "../../integration-file-cache";
 import { readIntegrationFile } from "../../integration-files";
 import {
-  describedFileSha256,
+  describedFile,
   describeIntegrationFiles,
   retainDescribedFileSets,
 } from "../../integration-web-files";
@@ -24,6 +32,15 @@ import { integrationFilesRoute } from "../integration-files";
 vi.mock("node:crypto", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:crypto")>();
   return { ...actual, createHash: vi.fn(actual.createHash) };
+});
+
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    lstatSync: vi.fn(actual.lstatSync),
+    readFileSync: vi.fn(actual.readFileSync),
+  };
 });
 
 const ENTRY_SOURCE = "export default { mapLayer: null };";
@@ -124,6 +141,28 @@ describe("integration file delivery route", () => {
       expect.soft(res.json(), url).toEqual({ error: "Not found" });
       expect.soft(res.headers["cache-control"], url).toBe("no-store");
     }
+  });
+
+  it("never touches the file system for a request path outside the recorded set", async () => {
+    await app.close();
+    const readFile = vi.fn<typeof readIntegrationFile>(readIntegrationFile);
+    app = await makeApp(readFile);
+    write(dir, "assets/late.svg", SVG_SOURCE);
+    vi.mocked(lstatSync).mockClear();
+    vi.mocked(readFileSync).mockClear();
+    for (const path of ["assets/late.svg", "assets/missing.png", "messages/../index.ts"]) {
+      const res = await app.inject({ url: `/api/integration-files/demo/${digest}/${path}` });
+      expect.soft(res.statusCode, path).toBe(404);
+    }
+    expect(lstatSync).not.toHaveBeenCalled();
+    expect(readFileSync).not.toHaveBeenCalled();
+    expect(readFile).not.toHaveBeenCalled();
+    const recorded = await app.inject({
+      url: `/api/integration-files/demo/${digest}/assets/a.svg`,
+    });
+    expect(recorded.statusCode).toBe(200);
+    expect(lstatSync).toHaveBeenCalledWith(join(dir, "assets/a.svg"));
+    expect(readFile).toHaveBeenCalledWith(dir, "assets/a.svg");
   });
 
   it("answers 404 when the verified read refuses the bytes", async () => {
@@ -287,7 +326,7 @@ describe("integration file delivery route", () => {
     retainDescribedFileSets([record]);
     app = Fastify({ logger: false });
     await app.register(integrationFilesRoute, { getIntegrations: () => [record] });
-    expect(describedFileSha256(dir, digest, "assets/a.svg")).toBeUndefined();
+    expect(describedFile(dir, digest, "assets/a.svg")).toBeUndefined();
     const stale = await app.inject({ url: `/api/integration-files/demo/${digest}/assets/a.svg` });
     expect(stale.statusCode).toBe(404);
     expect(stale.json()).toEqual({ error: "Not found" });
@@ -534,7 +573,7 @@ describe("verified file cache", () => {
     const staged = loaded("demo", dir);
     retainDescribedFileSets([committed]);
 
-    expect(describedFileSha256(dir, staged.files?.digest ?? "", path)).toBeUndefined();
+    expect(describedFile(dir, staged.files?.digest ?? "", path)).toBeUndefined();
     expect(integrationFileCache.get(dir, digest, path)).toBeDefined();
     const res = await app.inject({ url });
     expect(res.statusCode).toBe(200);

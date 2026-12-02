@@ -104,12 +104,18 @@ function isUnlinkedDirectory(directory: string, path: string): boolean {
   return true;
 }
 
+/** One file of a recorded set: its path as the description recorded it, and its SHA-256. */
+export interface DescribedFile {
+  readonly path: string;
+  readonly sha256: string;
+}
+
 /**
- * The path -> SHA-256 map each description was built from, keyed by the
- * directory and the digest rather than by the description object, so a copy
- * of a loaded record's `files` still finds its recorded set.
+ * The files each description was built from, by path, keyed by the directory
+ * and the digest rather than by the description object, so a copy of a loaded
+ * record's `files` still finds its recorded set.
  */
-const describedDigests = new Map<string, ReadonlyMap<string, string>>();
+const describedDigests = new Map<string, ReadonlyMap<string, DescribedFile>>();
 
 const describedKey = (directory: string, digest: string) => `${directory}\0${digest}`;
 
@@ -131,16 +137,18 @@ export function retainDescribedFileSets(
 }
 
 /**
- * The SHA-256 recorded for `path` when `directory` was described under
+ * The file recorded under `requestedPath` when `directory` was described under
  * `digest`, or undefined when the path is not part of that set. Only these
- * paths are served under the digest, and only while their bytes still match.
+ * files are served under the digest, and only while their bytes still match.
+ * The requested path is only a lookup key: callers touch the file system with
+ * the recorded entry's own path.
  */
-export function describedFileSha256(
+export function describedFile(
   directory: string,
   digest: string,
-  path: string,
-): string | undefined {
-  return describedDigests.get(describedKey(directory, digest))?.get(path);
+  requestedPath: string,
+): DescribedFile | undefined {
+  return describedDigests.get(describedKey(directory, digest))?.get(requestedPath);
 }
 
 /**
@@ -193,6 +201,9 @@ export function describeIntegrationFiles(
     ...(entry === WEB_ENTRY_PATH && paths.has(entry) ? { webEntry: entry } : {}),
     messageLocales,
   };
-  describedDigests.set(describedKey(directory, files.digest), new Map(digests));
+  describedDigests.set(
+    describedKey(directory, files.digest),
+    new Map(digests.map(([path, sha256]) => [path, { path, sha256 }])),
+  );
   return files;
 }
