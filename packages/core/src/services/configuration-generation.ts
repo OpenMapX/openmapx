@@ -60,8 +60,10 @@ import {
   GENERATED_COMPOSE_FILE,
   GENERATED_HARDLINK_PLAN_FILE,
   readConfigurationGenerationBase,
+  readDeploymentSetting,
   SERVICE_SELECTION_FILE,
 } from "./deployment";
+import { EXTENSIONS_SUBNET_ENV } from "./extension-networks";
 import {
   type PlatformConfiguration,
   platformConfigurationSchema,
@@ -1515,6 +1517,12 @@ export type RenderConfigurationOptions = Pick<
 > & {
   /** The host's path of `infraDir`, when the caller sees it elsewhere (`RenderContext.checkoutInfraDir`). */
   checkoutInfraDir?: string;
+  /**
+   * The extensions network's subnet, for a caller that cannot read `.env`
+   * (the API's preview passes the subnet it was itself rendered with). Read
+   * from `infraDir/.env` otherwise.
+   */
+  extensionsSubnet?: string;
 };
 
 /**
@@ -1586,6 +1594,11 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
     options.release === undefined
       ? (readAppliedRelease(infraDir)?.manifest ?? null)
       : options.release;
+  // Read from `.env` on every render, not from this process's environment:
+  // the agent's environment is fixed when its container is created, and the
+  // network and the API's proxy exclusion must come from this one render.
+  const extensionsSubnet =
+    options.extensionsSubnet ?? readDeploymentSetting(infraDir, EXTENSIONS_SUBNET_ENV);
   const context: RenderContext = {
     ...(release
       ? {
@@ -1610,6 +1623,7 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
     composeOutDir: join(infraDir, CURRENT_CONFIGURATION),
     infraDir,
     ...(options.checkoutInfraDir ? { checkoutInfraDir: options.checkoutInfraDir } : {}),
+    ...(extensionsSubnet === undefined ? {} : { extensionsSubnet }),
     allServices: resolved.allServices,
     resolvedServiceConfigs: resolved.serviceConfigs,
     serviceConfigEnvKeys: resolved.serviceConfigEnvKeys,

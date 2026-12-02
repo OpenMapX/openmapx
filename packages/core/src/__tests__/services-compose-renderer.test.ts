@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { load as parseYaml } from "js-yaml";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { capabilitySecretKey } from "../services/capability-endpoints";
 import {
   hostPortVariable,
@@ -1636,6 +1636,33 @@ describe("extension networks and grants", () => {
       ipam: { config: [{ subnet: "10.99.0.0/24" }] },
     });
   });
+
+  it.each([
+    [undefined, DEFAULT_EXTENSIONS_SUBNET],
+    ["10.99.0.0/24", "10.99.0.0/24"],
+  ])(
+    "writes the network's subnet into the API's environment (setting %s)",
+    (extensionsSubnet, expected) => {
+      vi.stubEnv(EXTENSIONS_SUBNET_ENV, "10.77.0.0/24");
+      try {
+        const { composeYaml } = renderCompose([builtIn("api"), builtIn("data-manager")], {
+          domain: "example.com",
+          externalProxyNetwork: null,
+          existsSync: () => true,
+          ...(extensionsSubnet ? { extensionsSubnet } : {}),
+        });
+        const doc = parseYaml(composeYaml) as RenderedDocument;
+        const network = doc.networks["openmapx-extensions"] as {
+          ipam: { config: Array<{ subnet: string }> };
+        };
+        expect(network.ipam.config[0]?.subnet).toBe(expected);
+        expect(doc.services.api.environment?.[EXTENSIONS_SUBNET_ENV]).toBe(expected);
+        expect(doc.services["data-manager"].environment?.[EXTENSIONS_SUBNET_ENV]).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it.each([
     ["10.99.0.0", /must be an IPv4 subnet/],

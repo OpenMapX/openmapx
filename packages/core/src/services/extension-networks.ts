@@ -74,9 +74,10 @@ export function ipv4CidrsOverlap(a: Ipv4Cidr, b: Ipv4Cidr): boolean {
 
 /**
  * The subnet of `EXTENSIONS_NETWORK`: the setting when present, else the
- * default. The renderer writes it and the API excludes it from its trusted
- * proxies, both through this function. Throws on a value Docker would reject
- * or that would collide with a network every host has.
+ * default. The renderer reads it from `.env` and writes it into the network
+ * and into the API's environment; the API reads that rendered value back
+ * through this function. Throws on a value Docker would reject or that would
+ * collide with a network every host has.
  */
 export function readExtensionsSubnet(
   env: Record<string, string | undefined> = typeof process !== "undefined" ? process.env : {},
@@ -113,6 +114,13 @@ export function readExtensionsSubnet(
   }
   return value;
 }
+
+/**
+ * Built-ins that refuse forwarding headers from `EXTENSIONS_NETWORK`. The
+ * renderer writes the subnet it gives the network into their environment as
+ * `EXTENSIONS_SUBNET_ENV`, so they exclude exactly the network's subnet.
+ */
+export const EXTENSIONS_SUBNET_READER_IDS = ["api"] as const;
 
 /** Built-ins that always join `EXTENSIONS_NETWORK`, whatever is installed. */
 export const EXTENSION_PLATFORM_MEMBER_IDS = ["api", "data-manager"] as const;

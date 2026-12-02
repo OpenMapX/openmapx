@@ -10,6 +10,7 @@ import {
   MOBILE_PROTOCOL_MIN,
 } from "@openmapx/core/api-contracts";
 import { exportSavedList, unwrapSavedResponse } from "@openmapx/core/saved-places-sdk";
+import { services as coreServices } from "@openmapx/core/server";
 import { httpError } from "@openmapx/integration-framework";
 import Fastify, { type FastifyInstance } from "fastify";
 import pino from "pino";
@@ -112,6 +113,36 @@ describe("trustProxyConfig", () => {
       });
       expect((response.json() as { ip: string }).ip).toBe("10.231.0.5");
       await app.close();
+    });
+
+    it("excludes the subnet the render gave the network, as the render wrote it into its environment", async () => {
+      vi.stubEnv("OPENMAPX_EXTENSIONS_SUBNET", "10.77.0.0/24");
+      const api: coreServices.LoadedService = {
+        manifest: {
+          id: "api",
+          name: "api",
+          version: "1.0.0",
+          quality: "built-in",
+          container: { image: "example/api", tag: "1" },
+        },
+        directory: "/trusted/services/api",
+        isBuiltIn: true,
+        enabled: true,
+      };
+      const { composeYaml } = coreServices.renderCompose([api], {
+        domain: "example.com",
+        externalProxyNetwork: null,
+        existsSync: () => true,
+        extensionsSubnet: "10.99.0.0/24",
+      });
+      // The extensions network is the IPv4-only one.
+      const network = /enable_ipv6: false[\s\S]*?\bsubnet: (\S+)/.exec(composeYaml)?.[1];
+      const rendered = /\bOPENMAPX_EXTENSIONS_SUBNET: (\S+)/.exec(composeYaml)?.[1];
+      expect(network).toBe("10.99.0.0/24");
+      expect(rendered).toBe(network);
+      const env = { OPENMAPX_EXTENSIONS_SUBNET: rendered as string };
+      expect(await clientAddress("10.99.0.5", env)).toBe("10.99.0.5");
+      expect(await clientAddress("10.77.0.5", env)).toBe("198.51.100.23");
     });
 
     it("follows the operator's subnet", async () => {

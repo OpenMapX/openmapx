@@ -157,6 +157,25 @@ export function readDeploymentUserAssignments(infraDir: string): {
 }
 
 /**
+ * One setting as `.env` assigns it, the last assignment winning as in
+ * Compose; commented lines don't count and matching outer quotes are dropped.
+ * Undefined when `.env` is absent or does not set it. Read at render time, so
+ * a setting the renderer writes literally into more than one service follows
+ * the file, never an environment some process inherited earlier.
+ */
+export function readDeploymentSetting(infraDir: string, name: string): string | undefined {
+  const bytes = readOwnedStateFile(join(infraDir, ".env"), 1024 * 1024);
+  if (bytes === null) return undefined;
+  let found: string | undefined;
+  for (const line of bytes.toString("utf8").split(/\r?\n/)) {
+    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (match?.[1] !== name) continue;
+    found = (match[2] ?? "").replace(/^(["'])(.*)\1$/, "$2");
+  }
+  return found;
+}
+
+/**
  * Compose takes a variable from its own environment over `--env-file`, so a
  * UID or GID this process inherited would replace `.env`'s for every stack
  * container. `.env` is the deployment's: an inherited value that differs is

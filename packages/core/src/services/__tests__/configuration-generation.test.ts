@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { composePathHost, installedCompose } from "../__fixtures__/compose-path-host";
 import { releaseProvenance } from "../__fixtures__/release-provenance";
@@ -537,6 +537,61 @@ it("applied selector and retention follow the current generation and explicit re
     readAppliedPlatformValues(infraDir, { ...env, RETENTION_BACKUP_DAYS: "45" })
       .backupRetentionDays,
   ).toBe(45);
+});
+
+describe("extensions subnet", () => {
+  const renderApi = (infraDir: string, extensionsSubnet?: string) =>
+    renderConfiguration({
+      infraDir,
+      services: [...services, service("api")],
+      input: input({ selectedRoots: ["api"] }),
+      ...(extensionsSubnet ? { extensionsSubnet } : {}),
+    });
+  const rendered = (result: ReturnType<typeof renderApi>) => {
+    const doc = parseYaml(result.rendered.composeYaml) as {
+      services: Record<string, { environment?: Record<string, string> }>;
+      networks: Record<string, { ipam?: { config: Array<{ subnet: string }> } }>;
+    };
+    return {
+      network: doc.networks["openmapx-extensions"]?.ipam?.config[0]?.subnet,
+      api: doc.services.api?.environment?.OPENMAPX_EXTENSIONS_SUBNET,
+    };
+  };
+
+  it("takes the subnet from .env on every render, never from this process's environment", () => {
+    const { infraDir } = checkout();
+    vi.stubEnv("OPENMAPX_EXTENSIONS_SUBNET", "10.77.0.0/24");
+    try {
+      expect(rendered(renderApi(infraDir))).toEqual({
+        network: "10.231.0.0/24",
+        api: "10.231.0.0/24",
+      });
+      writeFileSync(join(infraDir, ".env"), 'OPENMAPX_EXTENSIONS_SUBNET="10.99.0.0/24"\n', {
+        mode: 0o600,
+      });
+      expect(rendered(renderApi(infraDir))).toEqual({
+        network: "10.99.0.0/24",
+        api: "10.99.0.0/24",
+      });
+      writeFileSync(join(infraDir, ".env"), "OPENMAPX_EXTENSIONS_SUBNET=10.98.0.0/24\n", {
+        mode: 0o600,
+      });
+      expect(rendered(renderApi(infraDir))).toEqual({
+        network: "10.98.0.0/24",
+        api: "10.98.0.0/24",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("uses a subnet the caller passes for both", () => {
+    const { infraDir } = checkout();
+    expect(rendered(renderApi(infraDir, "192.168.4.0/24"))).toEqual({
+      network: "192.168.4.0/24",
+      api: "192.168.4.0/24",
+    });
+  });
 });
 
 describe("capability tokens", () => {

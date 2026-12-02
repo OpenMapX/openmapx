@@ -374,8 +374,9 @@ function addRange(list: BlockList, range: string): void {
 //
 // The extensions network is never trusted, whatever the ranges say: community
 // containers reach the API there, and one that could set `X-Forwarded-For`
-// would choose the address that rate limits and the audit log see. Its subnet
-// comes from the same setting the renderer writes into Compose.
+// would choose the address that rate limits and the audit log see. The render
+// that gives the network its subnet writes the same value into this service's
+// environment, over the operator's `.env`, so the two never differ.
 export function trustProxyConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): false | ((address: string, hop: number) => boolean) {

@@ -248,21 +248,21 @@ not approve.
 
 An approved grant renders as follows:
 
-| Grant                   | Compose output                                                                                 |
-| :---------------------- | :--------------------------------------------------------------------------------------------- |
-| none                    | the community network, a process limit of 512, `no-new-privileges` and `NET_RAW` in `cap_drop` |
-| `host-path:<source>:ro` | a bind mount in the long syntax with `read_only: true`                                         |
-| `host-path:<source>:rw` | a bind mount in the long syntax with `read_only: false`                                        |
-| `host-network`          | `network_mode: host`, and no network                                                           |
-| `device:<path>`         | `devices`                                                                                      |
-| `gpu`                   | a device reservation under `deploy.resources.reservations`                                     |
-| `capability:<NAME>`     | `cap_add`; `capability:NET_RAW` also keeps `NET_RAW` out of `cap_drop`                         |
-| `privileged`            | `privileged: true`                                                                             |
-| `logging`               | `logging`                                                                                      |
-| `platform-service:<id>` | the network `openmapx-ext-<id>`, while that built-in is enabled                                |
-| `reachable-by-platform` | the network `openmapx-extensions`                                                              |
-| `peer-services`         | the network `openmapx-peers-<extensionId>`                                                     |
-| `database-role:<name>`  | the Docker secret `<connectionKey>` (default `DATABASE_URL`) and `<connectionKey>_FILE`        |
+| Grant                   | Compose output                                                                                                                                                                                                                     |
+| :---------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| none                    | the community network, a process limit of 512, `no-new-privileges` and `NET_RAW` in `cap_drop`                                                                                                                                     |
+| `host-path:<source>:ro` | a bind mount in the long syntax with `read_only: true`                                                                                                                                                                             |
+| `host-path:<source>:rw` | a bind mount in the long syntax with `read_only: false`                                                                                                                                                                            |
+| `host-network`          | `network_mode: host`, and no network; the container reaches the API from the `openmapx` bridge gateway, which `TRUST_PROXY_RANGES=uniquelocal` trusts, so it counts as a trusted proxy and can set the client address the API sees |
+| `device:<path>`         | `devices`                                                                                                                                                                                                                          |
+| `gpu`                   | a device reservation under `deploy.resources.reservations`                                                                                                                                                                         |
+| `capability:<NAME>`     | `cap_add`; `capability:NET_RAW` also keeps `NET_RAW` out of `cap_drop`                                                                                                                                                             |
+| `privileged`            | `privileged: true`                                                                                                                                                                                                                 |
+| `logging`               | `logging`                                                                                                                                                                                                                          |
+| `platform-service:<id>` | the network `openmapx-ext-<id>`, while that built-in is enabled                                                                                                                                                                    |
+| `reachable-by-platform` | the network `openmapx-extensions`                                                                                                                                                                                                  |
+| `peer-services`         | the network `openmapx-peers-<extensionId>`                                                                                                                                                                                         |
+| `database-role:<name>`  | the Docker secret `<connectionKey>` (default `DATABASE_URL`) and `<connectionKey>_FILE`                                                                                                                                            |
 
 The secret holds `postgresql://<role>:<password>@openmapx-postgis:5432/openmapx`
 for the provisioned role; the service reads it from `/run/secrets/<connectionKey>`.
@@ -299,6 +299,8 @@ so outbound traffic keeps its route.
 Services of different extensions that are on a shared network can reach each other.
 A service reachable by the platform can call the internal endpoints of the API and of data-manager.
 `openmapx-extensions` is IPv4-only with a fixed subnet, `OPENMAPX_EXTENSIONS_SUBNET` (default `10.231.0.0/24`), and the API never trusts forwarding headers from it: a request from there counts as coming from the container's own address for rate limits and the audit log.
+The renderer reads the subnet from `infra/docker/.env` on every render and writes it both into the network and into the API's environment, so the API always excludes the subnet the network was rendered with.
+Changing it recreates the network and every container attached to it at the next apply.
 A requested platform service that is not enabled gives a warning and no network. After enabling it, apply the extension's service again.
 
 ### Private bundle networks

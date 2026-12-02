@@ -60,6 +60,9 @@ export async function registerAdminComposeRoutes(
     const { rendered } = services.renderConfiguration({
       infraDir: repoPaths().infraDir,
       ...previewCheckoutInfraDir(),
+      // The API cannot read `.env`; the subnet it was rendered with is the
+      // network's current one.
+      extensionsSubnet: services.readExtensionsSubnet(process.env),
       services: registry.list(),
       integrationSchemas: integrationSchemas(),
       input: {

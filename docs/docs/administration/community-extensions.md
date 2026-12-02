@@ -315,7 +315,11 @@ request a host path that is, lies inside or contains the Docker socket, `/run`,
 (`host_authority_path`). Host networking, `privileged: true`,
 host devices, a GPU, added Linux capabilities, a logging driver and everything
 under `requests` are grants: a community service with any of them is not
-rendered into the stack until its installation has approved each grant. Network aliases may not collide with another
+rendered into the stack until its installation has approved each grant. A
+container granted host networking reaches the API from the `openmapx` bridge
+gateway, which the default `TRUST_PROXY_RANGES` (`uniquelocal`) trusts, so it
+counts as a trusted proxy and can choose the client address that rate limits
+and the audit log see; approve it only for software you trust with the host. Network aliases may not collide with another
 service id or alias. Every community service must declare a literal memory limit
 in `container.memory` (for example `"512m"`); installation and updates reject a
 service without one with `community_memory_limit_required`. The platform also

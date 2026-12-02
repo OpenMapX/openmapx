@@ -19,6 +19,7 @@ import {
   EXTENSION_REACHABLE_SERVICE_IDS,
   EXTENSIONS_NETWORK,
   EXTENSIONS_SUBNET_ENV,
+  EXTENSIONS_SUBNET_READER_IDS,
   hostPathTouchesCheckout,
   peerNetworkName,
   platformServiceNetworkName,
@@ -137,6 +138,11 @@ function assertUniquePeerNetworkNames(services: LoadedService[]): void {
     }
     owners.set(network, service.extension.id);
   }
+}
+
+/** The one subnet a render gives the extensions network and its readers. */
+function renderedExtensionsSubnet(ctx: Pick<RenderContext, "extensionsSubnet">): string {
+  return readExtensionsSubnet({ [EXTENSIONS_SUBNET_ENV]: ctx.extensionsSubnet });
 }
 
 /**
@@ -375,9 +381,10 @@ export interface RenderContext {
    */
   externalProxyNetwork?: string | null;
   /**
-   * IPv4 subnet of the extensions network. `undefined` reads
-   * `OPENMAPX_EXTENSIONS_SUBNET` (or its default), the same value the API
-   * excludes from its trusted proxies.
+   * IPv4 subnet of the extensions network, as `.env` sets it; `undefined`
+   * means the default. Rendered into the network and into the environment of
+   * the built-ins that exclude it from their trusted proxies, never read from
+   * this process's environment.
    */
   extensionsSubnet?: string;
   /**
@@ -916,6 +923,18 @@ export function renderServiceSnippet(
       [CAPABILITY_ENDPOINTS_ENV]: escapeComposeInterpolation(JSON.stringify(endpoints)),
     };
   }
+  // Written over whatever `.env` (an `envFile` of the API) holds, so the API
+  // never excludes a subnet other than the one this render gives the network.
+  if (
+    service.isBuiltIn &&
+    (EXTENSIONS_SUBNET_READER_IDS as readonly string[]).includes(m.id) &&
+    c.networkMode !== "host"
+  ) {
+    snippet.environment = {
+      ...snippet.environment,
+      [EXTENSIONS_SUBNET_ENV]: renderedExtensionsSubnet(ctx),
+    };
+  }
   if (c.workingDir) snippet.working_dir = c.workingDir;
   if (c.user) snippet.user = c.user;
   if (c.shmSize) snippet.shm_size = c.shmSize;
@@ -1397,11 +1416,7 @@ export function renderCompose(services: LoadedService[], ctx: RenderContext): Re
           ipam: {
             config: [
               {
-                subnet: readExtensionsSubnet(
-                  ctx.extensionsSubnet === undefined
-                    ? undefined
-                    : { [EXTENSIONS_SUBNET_ENV]: ctx.extensionsSubnet },
-                ),
+                subnet: renderedExtensionsSubnet(ctx),
               },
             ],
           },
