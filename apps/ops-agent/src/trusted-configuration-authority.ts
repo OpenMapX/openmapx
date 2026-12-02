@@ -213,6 +213,8 @@ export function createTrustedConfigurationAuthorityLoader(options: {
       )) {
         digest.update("service\0").update(service.manifest.id).update("\0");
         digest.update(canonicalJson(service.manifest)).update("\0");
+        // An approval change is a new authority revision.
+        digest.update(canonicalJson(service.extension ?? null)).update("\0");
       }
       for (const [id, schema] of [...integrationSchemas].sort(([left], [right]) =>
         left.localeCompare(right),

@@ -593,6 +593,8 @@ export class CommunityRepositoryStore {
         repository: relative(this.community, service.directory).split(sep)[0] ?? "",
         directory: service.directory,
         manifest: service.manifest as unknown as Record<string, unknown>,
+        extensionId: service.extension?.id ?? null,
+        approvedGrants: [...(service.extension?.approvedGrants ?? [])],
       }));
     const repositories = new Set<string>();
     if (existsSync(this.community)) {

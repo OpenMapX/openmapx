@@ -1,9 +1,12 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { agentStatePaths } from "./agent-state";
-import { loadRecordedCommunityServices } from "./community-repository-records";
+import {
+  CommunityServiceRecordsError,
+  communityRecordFileName,
+  loadRecordedCommunityServices,
+} from "./community-repository-records";
 import { embeddedBuiltInServiceManifests } from "./embedded-built-in-services";
-import { findServiceManifestDirs } from "./manifest-discovery";
 import { validateServiceManifest } from "./manifest-schema";
 import { readBuiltInServices } from "./release-authority-inventory";
 import type { LoadedService, ServiceManifest } from "./types";
@@ -11,7 +14,6 @@ import type { LoadedService, ServiceManifest } from "./types";
 export interface ServiceRegistryOptions {
   rootDir: string;
   servicesDir?: string;
-  communityDir?: string;
   /**
    * Built-in services supplied by the caller instead of scanning
    * `servicesDir`. Code running from the ops-agent's runtime bundle (the agent
@@ -21,9 +23,8 @@ export interface ServiceRegistryOptions {
    */
   builtInServices?: readonly LoadedService[];
   /**
-   * Community services supplied by the caller instead of scanning
-   * `communityDir` (or, from the ops-agent bundle, reading the agent's
-   * repository records). The API container has no host checkout, so it reads
+   * Community services supplied by the caller instead of reading the agent's
+   * repository records. The API container has no host checkout, so it reads
    * them from the operations agent, which owns the community store. Each
    * must already have passed the community manifest rules.
    */
@@ -43,9 +44,6 @@ export class ServiceRegistry {
   async load(): Promise<void> {
     this.services = [];
     const servicesDir = this.opts.servicesDir ?? join(this.opts.rootDir, "services");
-    const communityDir =
-      this.opts.communityDir ??
-      agentStatePaths(join(this.opts.rootDir, "infra", "docker")).community;
     const warnings = this.opts.warnings ?? [];
 
     const builtInServices = this.opts.builtInServices ?? this.embeddedBuiltInServices();
@@ -57,16 +55,45 @@ export class ServiceRegistry {
     if (this.opts.communityServices) {
       for (const service of this.opts.communityServices)
         this.addCommunityService(service, warnings);
-    } else if (embeddedBuiltInServiceManifests()) {
-      // The ops-agent bundle (the agent and its fixed CLI) loads only the
-      // community manifests the agent recorded when it installed them, by
-      // digest, never whatever else sits in the checkout.
-      for (const { service } of loadRecordedCommunityServices(this.opts.rootDir)) {
-        this.addCommunityService(service, warnings);
-      }
-    } else if (existsSync(communityDir)) {
-      this.scanCommunityDir(communityDir, warnings);
+    } else {
+      this.loadRecordedCommunityServices(warnings);
     }
+  }
+
+  /**
+   * Only the community manifests the agent recorded when it installed them,
+   * by digest, with the grants the administrator approved; never whatever
+   * else sits in its store. The ops-agent bundle (the agent and its fixed
+   * CLI) refuses to run on records it cannot trust; a run from a checkout
+   * reports them and carries on without community services.
+   */
+  private loadRecordedCommunityServices(warnings: string[]): void {
+    const community = agentStatePaths(join(this.opts.rootDir, "infra", "docker")).community;
+    let entries: Dirent[] = [];
+    try {
+      entries = readdirSync(community, { withFileTypes: true });
+    } catch {
+      // A missing or unreadable store is reported by the record reader.
+    }
+    const names = new Set(entries.map((entry) => entry.name));
+    for (const entry of entries) {
+      // Dot-prefixed entries are the agent's staging, backups and records.
+      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      if (names.has(communityRecordFileName(entry.name))) continue;
+      warnings.push(
+        `Community repository ${entry.name} has no record of the operations agent and is not loaded`,
+      );
+    }
+    let recorded: ReturnType<typeof loadRecordedCommunityServices>;
+    try {
+      recorded = loadRecordedCommunityServices(this.opts.rootDir);
+    } catch (error) {
+      if (embeddedBuiltInServiceManifests() || !(error instanceof CommunityServiceRecordsError))
+        throw error;
+      warnings.push(error.message);
+      return;
+    }
+    for (const { service } of recorded) this.addCommunityService(service, warnings);
   }
 
   private embeddedBuiltInServices(): readonly LoadedService[] | null {
@@ -109,6 +136,14 @@ export class ServiceRegistry {
       directory: service.directory,
       isBuiltIn: false,
       enabled: this.opts.enabledIds ? this.opts.enabledIds.has(service.manifest.id) : true,
+      ...(service.extension
+        ? {
+            extension: {
+              id: service.extension.id,
+              approvedGrants: [...service.extension.approvedGrants],
+            },
+          }
+        : {}),
     });
   }
 
@@ -116,27 +151,11 @@ export class ServiceRegistry {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
       if (entry.name.startsWith(".") || entry.name.startsWith("_")) continue;
-      this.tryLoadManifest(join(dir, entry.name), true, warnings);
+      this.tryLoadManifest(join(dir, entry.name), warnings);
     }
   }
 
-  private scanCommunityDir(dir: string, warnings: string[]): void {
-    for (const repoEntry of readdirSync(dir, { withFileTypes: true })) {
-      if (!repoEntry.isDirectory()) continue;
-      // Registered clones are named by URL hash; a dot-prefixed entry is an
-      // in-flight `.tmp-clone-*` that has not been validated or moved into
-      // place yet.
-      if (repoEntry.name.startsWith(".")) continue;
-      // A community repo may place its service.json next to the service (e.g.
-      // services/ingest/service.json), not only at the repo root, so walk the
-      // clone with the shared bounded finder rather than a fixed one level.
-      for (const svcDir of findServiceManifestDirs(join(dir, repoEntry.name))) {
-        this.tryLoadManifest(svcDir, false, warnings);
-      }
-    }
-  }
-
-  private tryLoadManifest(directory: string, isBuiltIn: boolean, warnings: string[]): void {
+  private tryLoadManifest(directory: string, warnings: string[]): void {
     const manifestPath = join(directory, "service.json");
     if (!existsSync(manifestPath) || !statSync(manifestPath).isFile()) return;
 
@@ -148,14 +167,14 @@ export class ServiceRegistry {
       return;
     }
 
-    const validation = validateServiceManifest(raw, { firstParty: isBuiltIn });
+    const validation = validateServiceManifest(raw, { firstParty: true });
     if (!validation.valid) {
       warnings.push(`Invalid manifest ${manifestPath}: ${validation.errors.join("; ")}`);
       return;
     }
 
     const manifest = raw as ServiceManifest;
-    const duplicate = this.duplicateWarning(manifest.id, directory, isBuiltIn);
+    const duplicate = this.duplicateWarning(manifest.id, directory, true);
     if (duplicate) {
       warnings.push(duplicate);
       return;
@@ -165,7 +184,7 @@ export class ServiceRegistry {
     this.services.push({
       manifest,
       directory: resolve(directory),
-      isBuiltIn,
+      isBuiltIn: true,
       enabled,
     });
   }

@@ -1122,6 +1122,34 @@ describe("ops contract", () => {
     ).toThrow();
   });
 
+  it("reports each installed community service with its extension and approved grants", () => {
+    const service = {
+      repository: "0123456789abcdef",
+      directory: "/srv/openmapx/infra/docker/state/ops-agent/community/0123456789abcdef/tiles",
+      manifest: { id: "maps-tiles" },
+      extensionId: "maps-bundle",
+      approvedGrants: ["gpu", "privileged"],
+    };
+    const result = {
+      revisionId: `authority1_${"a".repeat(43)}`,
+      repositories: [],
+      services: [service, { ...service, extensionId: null, approvedGrants: [] }],
+    };
+    expect(parseOpsResult("communityServices.inspect", result)).toEqual(result);
+    for (const entry of [
+      { ...service, extensionId: undefined },
+      { ...service, approvedGrants: undefined },
+      { ...service, extensionId: "Bad_Id" },
+      { ...service, approvedGrants: ["root"] },
+      { ...service, approvedGrants: Array.from({ length: 65 }, (_, i) => `device:/dev/d${i}`) },
+    ]) {
+      expect(
+        () => parseOpsResult("communityServices.inspect", { ...result, services: [entry] }),
+        JSON.stringify(entry),
+      ).toThrow();
+    }
+  });
+
   it("reports the largest set of installed integrations the agent admits in one inspection", () => {
     // 256 integrations with the longest ids, reason and artifact URL, each with
     // one file of quotes so that the inventory budget is used to the byte.

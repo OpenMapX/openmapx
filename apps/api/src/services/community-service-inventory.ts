@@ -10,6 +10,14 @@ export interface CommunityServicesSnapshot {
     repository: string;
     directory: string;
     manifest: coreServices.ServiceManifest;
+    /** The extension that installed the repository; `null` when none is recorded. */
+    extensionId: string | null;
+    /**
+     * Grants the administrator approved for this service, as the agent
+     * recorded them. Normalize them again before writing them anywhere that
+     * requires the stored form.
+     */
+    approvedGrants: OpsResultFor<"communityServices.inspect">["services"][number]["approvedGrants"];
   }>;
   /** Reported services the API's own manifest rules reject. */
   problems: string[];
@@ -41,6 +49,8 @@ export async function readCommunityServices(
       repository: entry.repository,
       directory: entry.directory,
       manifest: entry.manifest as unknown as coreServices.ServiceManifest,
+      extensionId: entry.extensionId,
+      approvedGrants: [...entry.approvedGrants],
     });
   }
   return {

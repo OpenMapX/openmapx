@@ -255,12 +255,15 @@ changes on startup. Recovery failures remain operator work.
 
 The agent trusts an installed repository by content, not by file permissions.
 When it installs a commit, its record (`community/.repository-<hash>.json` in that store)
-lists each `service.json` it validated with that file's SHA-256. The agent, and
-the CLI it runs for updates, builds and backups, load exactly those manifests
-and only while their bytes match: a manifest the record does not list, or a
-repository directory without a record, is never loaded. Changed bytes, or a
-record the agent did not write, stop the agent from starting or authorizing
-anything, as an invalid manifest always has. Recover by deleting that
+lists each `service.json` it validated with that file's SHA-256, and the grants
+the administrator approved for each service. The agent, the CLI it runs for
+updates, builds and backups, and `pnpm openmapx` run from the checkout load
+exactly those manifests, with those grants, and only while their bytes match:
+a manifest the record does not list, or a repository directory without a
+record, is never loaded. Changed bytes, or a record the agent did not write,
+stop the agent from starting or authorizing anything, as an invalid manifest
+always has; `pnpm openmapx` run from the checkout reports them and leaves the
+community services out. Recover by deleting that
 repository's directory and record in the community store and installing
 the extension again. Records are the agent's own files: they must be owned by
 its user and writable only by it. Repositories installed before records carried

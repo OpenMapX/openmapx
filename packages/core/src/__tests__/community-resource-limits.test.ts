@@ -170,6 +170,7 @@ describe.skipIf(!composeAvailable)(
               ).manifest,
               id: "community-gpu",
             },
+            extension: { id: "community-gpu-ext", approvedGrants: ["gpu"] },
           },
         ],
         {},

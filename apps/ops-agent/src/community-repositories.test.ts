@@ -258,6 +258,15 @@ describe("community repository store", () => {
     expect(readdirSync(community)).toEqual([REPOSITORY]);
   });
 
+  it("lists each installed service with its extension and approved grants", async () => {
+    const { store } = fixture({ [FIRST]: firstSnapshot });
+    await publish(store, FIRST, "demo-ext");
+    expect((await store.list()).services[0]).toMatchObject({
+      extensionId: "demo-ext",
+      approvedGrants: [],
+    });
+  });
+
   it("installs a commit, keeps the previous checkout until commit, then drops it", async () => {
     const { store, community, loadAuthority } = fixture({
       [FIRST]: firstSnapshot,

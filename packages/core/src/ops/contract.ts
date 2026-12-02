@@ -2,6 +2,7 @@ import {
   canonicalExtensionLocator,
   extensionLocatorSchema,
 } from "@openmapx/extension-contracts/extension";
+import { grantIdSchema, MAX_GRANTS_PER_SERVICE } from "@openmapx/extension-contracts/grants";
 import { serviceImageReferenceSchema } from "@openmapx/extension-contracts/service";
 import {
   catalogProposalInputSchema,
@@ -1339,6 +1340,10 @@ export const OPS_RESULT_SCHEMAS = {
           repository: repositoryIdSchema,
           directory: z.string().min(1).max(4_096),
           manifest: serviceManifestObjectSchema,
+          // Reported per service, so a transaction in progress never pairs one
+          // side's services with the other side's approvals.
+          extensionId: serviceIdSchema.nullable(),
+          approvedGrants: z.array(grantIdSchema).max(MAX_GRANTS_PER_SERVICE),
         }),
       )
       .max(256),

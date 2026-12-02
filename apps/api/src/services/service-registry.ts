@@ -68,8 +68,8 @@ function scheduleCommunityRetry(): void {
  * store; the API container has no host checkout. While the
  * agent is unreachable the last reported list stays in use and a retry is
  * scheduled, unless `strict` asks for the failure instead. An API run on the
- * host without an agent configured (development) returns null and scans the
- * checkout instead.
+ * host without an agent configured (development) returns null and reads the
+ * agent's repository records from the checkout instead.
  */
 async function readAgentCommunityServices(strict: boolean): Promise<CommunityServices | null> {
   if (!process.env.OPS_AGENT_URL?.trim()) return null;
@@ -89,6 +89,11 @@ async function readAgentCommunityServices(strict: boolean): Promise<CommunitySer
         directory: service.directory,
         isBuiltIn: false,
         enabled: false,
+        ...(service.extensionId === null
+          ? {}
+          : {
+              extension: { id: service.extensionId, approvedGrants: [...service.approvedGrants] },
+            }),
       })),
       repositoryByService: new Map(
         snapshot.services.map((service) => [service.manifest.id, service.repository]),

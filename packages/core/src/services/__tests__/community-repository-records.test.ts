@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeGrants } from "@openmapx/extension-contracts/grants";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   COMMUNITY_RECORD_VERSION,
   type CommunityRepositoryRecord,
@@ -13,6 +13,7 @@ import {
   readCommunityRepositoryRecord,
   verifyRecordedRepository,
 } from "../community-repository-records";
+import { writeRecordedRepository } from "./__fixtures__/recorded-repository";
 
 const REPOSITORY = "0123456789abcdef";
 const roots: string[] = [];
@@ -256,6 +257,88 @@ describe("community repository records", () => {
     expect(
       readCommunityRepositoryRecord(f.community, REPOSITORY)?.pending?.next.approvedGrants,
     ).toEqual(approvedGrants);
+  });
+
+  describe("approved grants", () => {
+    const plainManifest = JSON.parse(manifest("demo")) as Record<string, unknown>;
+    const privilegedManifest = {
+      ...plainManifest,
+      container: { ...(plainManifest.container as object), privileged: true },
+    };
+    let rootDir: string;
+    beforeEach(() => {
+      rootDir = mkdtempSync(join(tmpdir(), "openmapx-community-grants-"));
+      roots.push(rootDir);
+    });
+
+    it("loads each service with its extension and approved grants", () => {
+      writeRecordedRepository(rootDir, {
+        extensionId: "demo-ext",
+        services: [{ id: "demo", manifest: privilegedManifest }],
+        approvedGrants: { demo: ["privileged"] },
+      });
+      const [loaded] = loadRecordedCommunityServices(rootDir);
+      expect(loaded?.service.extension).toEqual({
+        id: "demo-ext",
+        approvedGrants: ["privileged"],
+      });
+    });
+
+    it("loads a service whose record approves nothing with an empty list", () => {
+      writeRecordedRepository(rootDir, {
+        extensionId: "demo-ext",
+        services: [{ id: "demo", manifest: plainManifest }],
+      });
+      expect(loadRecordedCommunityServices(rootDir)[0]?.service.extension).toEqual({
+        id: "demo-ext",
+        approvedGrants: [],
+      });
+    });
+
+    it("takes the grants of the pending side when the checkout holds the pending commit", () => {
+      const { repository, checkout } = writeRecordedRepository(rootDir, {
+        extensionId: "demo-ext",
+        services: [{ id: "demo", manifest: plainManifest }],
+      });
+      const community = join(rootDir, "infra", "docker", "state", "ops-agent", "community");
+      const recordPath = join(community, communityRecordFileName(repository));
+      const record = JSON.parse(readFileSync(recordPath, "utf8")) as CommunityRepositoryRecord;
+      const nextBytes = Buffer.from(JSON.stringify(privilegedManifest));
+      writeFileSync(join(checkout, "demo", "service.json"), nextBytes);
+      const next = {
+        url: record.url as string,
+        commit: "2".repeat(40),
+        extensionId: "demo-ext",
+        manifests: [{ path: "demo", sha256: manifestSha256(nextBytes) }],
+        approvedGrants: { demo: ["privileged" as const] },
+      };
+      writeFileSync(
+        recordPath,
+        JSON.stringify({
+          ...record,
+          pending: {
+            transactionId: `txn1_${"a".repeat(24)}`,
+            phase: "published",
+            previous: {
+              url: record.url,
+              commit: record.commit,
+              extensionId: record.extensionId,
+              manifests: record.manifests,
+              approvedGrants: record.approvedGrants,
+            },
+            next,
+            recovery: {
+              selectionBefore: null,
+              touchedServiceIds: [],
+              previouslyEnabledServiceIds: [],
+            },
+          },
+        }),
+      );
+      expect(loadRecordedCommunityServices(rootDir)[0]?.service.extension?.approvedGrants).toEqual([
+        "privileged",
+      ]);
+    });
   });
 
   it("loads nothing without a community directory", () => {

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { writeRecordedRepository } from "../../../../../packages/core/src/services/__tests__/__fixtures__/recorded-repository";
 
 vi.mock("../community-service-inventory", () => ({ readCommunityServices: vi.fn() }));
 
@@ -30,6 +31,8 @@ function communityService(id: string, repository: string) {
         memory: "256m",
       },
     },
+    extensionId: "bundle-x",
+    approvedGrants: ["gpu"],
   };
 }
 
@@ -80,7 +83,11 @@ describe("community services in the API registry", () => {
     await registry.initServiceRegistry();
 
     const service = registry.getServiceRegistry().get("svc-one");
-    expect(service).toMatchObject({ isBuiltIn: false, manifest: { quality: "community" } });
+    expect(service).toMatchObject({
+      isBuiltIn: false,
+      manifest: { quality: "community" },
+      extension: { id: "bundle-x", approvedGrants: ["gpu"] },
+    });
     expect(registry.communityServiceRepository("svc-one")).toBe("1".repeat(16));
     expect(registry.getServiceRegistryWarnings()).toContain("svc-two was rejected");
   });
@@ -136,28 +143,22 @@ describe("community services in the API registry", () => {
     );
   });
 
-  it("scans the agent's community store itself when no operations agent is configured", async () => {
+  it("reads the agent's community records itself when no operations agent is configured", async () => {
     delete process.env.OPS_AGENT_URL;
-    const directory = join(
-      tmp,
-      "infra",
-      "docker",
-      "state",
-      "ops-agent",
-      "community",
-      "1".repeat(16),
-      "svc-local",
-    );
-    mkdirSync(directory, { recursive: true });
-    writeFileSync(
-      join(directory, "service.json"),
-      JSON.stringify(communityService("svc-local", "1".repeat(16)).manifest),
-    );
+    writeRecordedRepository(tmp, {
+      extensionId: "local-ext",
+      services: [
+        { id: "svc-local", manifest: communityService("svc-local", "1".repeat(16)).manifest },
+      ],
+    });
     const registry = await loadRegistry();
 
     await registry.initServiceRegistry();
 
     expect(readMock).not.toHaveBeenCalled();
-    expect(registry.getServiceRegistry().get("svc-local")).toMatchObject({ isBuiltIn: false });
+    expect(registry.getServiceRegistry().get("svc-local")).toMatchObject({
+      isBuiltIn: false,
+      extension: { id: "local-ext", approvedGrants: [] },
+    });
   });
 });

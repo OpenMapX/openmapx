@@ -343,6 +343,7 @@ function isRealDirectory(path: string): boolean {
 function verifyCheckout(
   checkout: string,
   manifests: readonly RecordedManifest[],
+  source: { extensionId: string | null; approvedGrants: ApprovedGrants },
 ): VerifiedCommunityService[] | null {
   if (!isRealDirectory(checkout)) return null;
   const verified: VerifiedCommunityService[] = [];
@@ -369,12 +370,21 @@ function verifyCheckout(
     if (typeof id === "string" && (RELEASE_BUILT_IN_SERVICE_IDS as readonly string[]).includes(id))
       throw new BuiltInServiceIdTaken(id);
     if (communityServiceManifestProblems(raw).length > 0) return null;
+    const manifest = raw as ServiceManifest;
     verified.push({
       service: {
-        manifest: raw as ServiceManifest,
+        manifest,
         directory: resolve(directory),
         isBuiltIn: false,
         enabled: true,
+        ...(source.extensionId === null
+          ? {}
+          : {
+              extension: {
+                id: source.extensionId,
+                approvedGrants: [...(source.approvedGrants[manifest.id] ?? [])],
+              },
+            }),
       },
       bytes,
     });
@@ -392,18 +402,23 @@ export function verifyRecordedRepository(
   checkout: string,
   record: CommunityRepositoryRecord,
 ): VerifiedCommunityService[] {
-  const candidates: Array<readonly RecordedManifest[] | null> = [record.manifests];
-  if (record.pending) candidates.push(record.pending.next.manifests, null);
+  // Each candidate carries the grants of its own side, so a checkout at the
+  // pending commit never runs with the grants approved for the previous one.
+  const candidates: Array<Pick<
+    CommunityRepositorySource,
+    "manifests" | "extensionId" | "approvedGrants"
+  > | null> = [record];
+  if (record.pending) candidates.push(record.pending.next, null);
   const present = isRealDirectory(checkout);
   let taken: BuiltInServiceIdTaken | undefined;
   for (const candidate of candidates) {
-    if (candidate === null) {
+    if (candidate === null || candidate.manifests === null) {
       if (!present) return [];
       continue;
     }
     if (!present) continue;
     try {
-      const verified = verifyCheckout(checkout, candidate);
+      const verified = verifyCheckout(checkout, candidate.manifests, candidate);
       if (verified) return verified;
     } catch (error) {
       if (!(error instanceof BuiltInServiceIdTaken)) throw error;

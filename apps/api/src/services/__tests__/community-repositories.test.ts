@@ -229,11 +229,19 @@ describe("readCommunityServices", () => {
     executeMock.mockResolvedValueOnce({
       ...snapshot([]),
       services: [
-        { repository: "1".repeat(16), directory: "/x/a", manifest: manifest("svc-one") },
+        {
+          repository: "1".repeat(16),
+          directory: "/x/a",
+          manifest: manifest("svc-one"),
+          extensionId: "bundle-x",
+          approvedGrants: ["gpu"],
+        },
         {
           repository: "1".repeat(16),
           directory: "/x/b",
           manifest: manifest("svc-two", { container: { image: "x", tag: "latest" } }),
+          extensionId: "bundle-x",
+          approvedGrants: [],
         },
       ],
     } as never);
@@ -241,6 +249,7 @@ describe("readCommunityServices", () => {
     const result = await repositories.readCommunityServices();
 
     expect(result.services.map((service) => service.manifest.id)).toEqual(["svc-one"]);
+    expect(result.services[0]).toMatchObject({ extensionId: "bundle-x", approvedGrants: ["gpu"] });
     expect(result.problems).toEqual([
       expect.stringContaining(`Community service in repository ${"1".repeat(16)} was rejected`),
     ]);
