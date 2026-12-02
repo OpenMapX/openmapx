@@ -156,6 +156,25 @@ describe("the settings of an installed extension", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("drops an entered secret once the request has been answered", async () => {
+    respond = (_url, init) =>
+      init.method === "PUT"
+        ? Response.json(
+            { code: "INVALID_EXTENSION_SETTING", error: 'Setting "logLevel": not a level' },
+            { status: 400 },
+          )
+        : undefined;
+    mount();
+    const level = await screen.findByLabelText(/logLevel/);
+    await userEvent.clear(level);
+    await userEvent.type(level, "loud");
+    await userEvent.type(screen.getByLabelText(/relayToken/), "typed-secret");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("not a level")).toBeInTheDocument();
+    expect(screen.getByLabelText(/relayToken/)).toHaveValue("");
+    expect(level).toHaveValue("loud");
+  });
+
   it("sends a new request key after an edit that follows a refused key", async () => {
     let attempt = 0;
     respond = (_url, init) => {

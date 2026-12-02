@@ -51,6 +51,29 @@ describe("personal timeline cache policy", () => {
     expect(dehydrated.mutations[0]?.mutationKey).toEqual(["unrelated", "write"]);
   });
 
+  it("never dehydrates an extension install, update or settings request", () => {
+    const client = new QueryClient();
+    onlineManager.setOnline(false);
+    for (const mutationKey of [
+      ["extension-write", "https://admin.test"],
+      ["extension-write", "https://admin.test", "settings"],
+    ]) {
+      const mutation = client.getMutationCache().build(client, {
+        mutationKey,
+        mutationFn: async () => ({ jobId: "job-1" }),
+      });
+      void mutation.execute({ id: "demo", settings: { relayToken: "extension-secret" } });
+      expect(mutation.state.isPaused).toBe(true);
+    }
+
+    const dehydrated = dehydrate(client, {
+      shouldDehydrateMutation: shouldDehydrateOpenMapXMutation,
+    });
+
+    expect(JSON.stringify(dehydrated)).not.toContain("extension-secret");
+    expect(dehydrated.mutations).toHaveLength(0);
+  });
+
   it("excludes secrets from a real paused local-key setup hook", () => {
     const client = new QueryClient();
     onlineManager.setOnline(false);

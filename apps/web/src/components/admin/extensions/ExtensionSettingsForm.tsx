@@ -76,6 +76,18 @@ export function ExtensionSettingsForm({
   prefilled?: boolean;
 }) {
   const t = useTranslations("adminExtensions");
+  const targets = (setting: Setting) =>
+    setting.targets.length > 0 && (
+      <Typography
+        variant="caption"
+        component="p"
+        sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
+      >
+        {t("settingTargets", {
+          targets: setting.targets.map((target) => targetText(t, target)).join(", "),
+        })}
+      </Typography>
+    );
   return (
     <Stack sx={{ gap: 2 }}>
       {settings.map((setting) => {
@@ -88,6 +100,7 @@ export function ExtensionSettingsForm({
               <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 {t("settingGenerated")}
               </Typography>
+              {targets(setting)}
             </Stack>
           );
         const value = values[setting.key] ?? "";
@@ -101,25 +114,42 @@ export function ExtensionSettingsForm({
           setting.attention?.message ??
           (missing ? t("settingRequired") : keeps ? t("settingKeep") : undefined);
         return (
-          <TextField
-            key={setting.key}
-            label={setting.key}
-            value={value}
-            type={setting.secret ? "password" : "text"}
-            autoComplete={setting.secret ? "new-password" : "off"}
-            required={setting.required}
-            disabled={disabled}
-            error={Boolean(error)}
-            helperText={helper}
-            onChange={(event) => onChange({ ...values, [setting.key]: event.target.value })}
-            slotProps={{
-              htmlInput: { spellCheck: false },
-              formHelperText: error ? { role: "alert" } : undefined,
-            }}
-            fullWidth
-          />
+          <Stack key={setting.key} sx={{ gap: 0.25 }}>
+            <TextField
+              label={setting.key}
+              value={value}
+              type={setting.secret ? "password" : "text"}
+              autoComplete={setting.secret ? "new-password" : "off"}
+              required={setting.required}
+              disabled={disabled}
+              error={Boolean(error)}
+              helperText={helper}
+              onChange={(event) => onChange({ ...values, [setting.key]: event.target.value })}
+              slotProps={{
+                htmlInput: { spellCheck: false },
+                formHelperText: error ? { role: "alert" } : undefined,
+              }}
+              fullWidth
+            />
+            {targets(setting)}
+          </Stack>
         );
       })}
     </Stack>
   );
+}
+
+/** Where a value goes, in words: a component's key or a capability's consumers. */
+function targetText(
+  t: ReturnType<typeof useTranslations<"adminExtensions">>,
+  target: Setting["targets"][number],
+): string {
+  if ("capability" in target)
+    return t("settingTargetCapability", { capability: target.capability });
+  const separator = target.component.indexOf(":");
+  const kind = target.component.slice(0, separator);
+  const id = target.component.slice(separator + 1);
+  return kind === "integration"
+    ? t("settingTargetIntegration", { id, key: target.key })
+    : t("settingTargetService", { id, key: target.key });
 }

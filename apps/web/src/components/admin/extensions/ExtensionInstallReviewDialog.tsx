@@ -24,7 +24,7 @@ import type {
   AdminExtensionSecurityRating,
 } from "@openmapx/core/api-contracts";
 import { useTranslations } from "next-intl";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { ExtensionSettingsForm, missingRequiredSettings } from "./ExtensionSettingsForm";
 
@@ -39,18 +39,57 @@ function ratingColor(score: number): "success" | "warning" | "error" {
   return "error";
 }
 
+/** The rating; its factors also open from the keyboard and by a long press. */
 export function SecurityChip({ rating }: { rating: AdminExtensionSecurityRating }) {
   const t = useTranslations("adminExtensions");
   return (
-    <Tooltip title={rating.factors.join(" · ") || t("noSpecialPrivileges")}>
+    <Tooltip title={rating.factors.join(" · ") || t("noSpecialPrivileges")} describeChild>
       <Chip
         size="small"
         icon={<SecurityIcon />}
         label={t("securityScore", { score: rating.score })}
         color={ratingColor(rating.score)}
         variant="outlined"
+        tabIndex={0}
       />
     </Tooltip>
+  );
+}
+
+function integrationCode(t: Translate, integration: { backend: boolean; web: boolean }) {
+  if (integration.backend)
+    return integration.web ? t("integrationCodeBoth") : t("integrationCodeServer");
+  return integration.web ? t("integrationCodeBrowser") : null;
+}
+
+/** Each integration with the first characters of its archive's digest, as a service shows its image. */
+function IntegrationList({ integrations }: { integrations: Preview["integrations"] }) {
+  const t = useTranslations("adminExtensions");
+  const headingId = useId();
+  if (integrations.length === 0) return null;
+  return (
+    <Box>
+      <Typography id={headingId} variant="subtitle2" component="h3">
+        {t("integrationsHeading")}
+      </Typography>
+      <Box component="ul" aria-labelledby={headingId} sx={{ my: 0.5, pl: 2.5 }}>
+        {integrations.map((integration) => {
+          const code = integrationCode(t, integration);
+          return (
+            <Typography
+              component="li"
+              variant="body2"
+              key={integration.id}
+              sx={{ overflowWrap: "anywhere" }}
+            >
+              {[integration.id, integration.sha256.slice(0, 12), ...(code ? [code] : [])].join(
+                " · ",
+              )}
+            </Typography>
+          );
+        })}
+      </Box>
+    </Box>
   );
 }
 
@@ -165,8 +204,14 @@ function GrantLine({ grant, note }: { grant: Grant; note: GrantNote | null }) {
         sx={{ mt: 0.25 }}
       />
       <Box>
+        {/* Focusable, so the identifier opens from the keyboard too; a long press opens it on touch. */}
         <Tooltip title={grant.id} describeChild>
-          <Typography component="span" variant="body2" sx={{ overflowWrap: "anywhere" }}>
+          <Typography
+            component="span"
+            variant="body2"
+            tabIndex={0}
+            sx={{ overflowWrap: "anywhere" }}
+          >
             {grantText(t, grant)}
           </Typography>
         </Tooltip>
@@ -331,6 +376,19 @@ function ServiceCard({
       >
         {t("imageDigest", { digest })}
       </Typography>
+      {service.securityRating.factors.length > 0 && (
+        <Box
+          component="ul"
+          aria-label={t("ratingFactors")}
+          sx={{ my: 0.25, pl: 2.5, color: "text.secondary" }}
+        >
+          {service.securityRating.factors.map((factor) => (
+            <Typography component="li" variant="caption" key={factor}>
+              {factor}
+            </Typography>
+          ))}
+        </Box>
+      )}
       {service.optional && (
         <Typography variant="body2" sx={{ mt: 0.5 }}>
           {t("optionalService")}
@@ -365,8 +423,15 @@ export interface ExtensionInstallJobView {
   status: "running" | "succeeded" | "failed" | "unobservable";
   failedStep?: string | null;
   message?: string | null;
-  /** What a failed job's rollback did not undo; empty when it undid everything. */
-  leftBehind?: readonly string[] | null;
+  /**
+   * What the failed job's rollback reported: it undid everything, or it did
+   * not finish and names what is still in place (an empty list when it cannot
+   * say). Null when the job reports no rollback.
+   */
+  rollback?:
+    | { outcome: "completed" }
+    | { outcome: "incomplete"; leftBehind: readonly string[] }
+    | null;
 }
 
 const STEP_GROUPS: Record<string, string> = {
@@ -414,7 +479,6 @@ function JobOutcome({
   if (job.status === "unobservable")
     return <Alert severity="warning">{t("unableToObserveTheOperation")}</Alert>;
   const step = job.failedStep ? (STEP_GROUPS[job.failedStep.split(":")[0] ?? ""] ?? "other") : null;
-  const leftBehind = job.leftBehind ?? [];
   return (
     <Alert severity="error">
       <AlertTitle>{t("jobFailedTitle", { action })}</AlertTitle>
@@ -424,18 +488,32 @@ function JobOutcome({
           {job.message}
         </Typography>
       )}
-      {job.failedStep &&
-        (leftBehind.length > 0 ? (
-          <Box sx={{ mt: 0.5 }}>
-            <Typography variant="body2">{t("jobLeftBehind")}</Typography>
-            {plainList(leftBehind)}
-          </Box>
-        ) : (
-          <Typography variant="body2" sx={{ mt: 0.5 }}>
-            {t("jobRolledBack")}
-          </Typography>
-        ))}
+      <RollbackOutcome rollback={job.rollback ?? null} />
     </Alert>
+  );
+}
+
+/** Says it was undone only when the rollback says so. */
+function RollbackOutcome({ rollback }: { rollback: ExtensionInstallJobView["rollback"] }) {
+  const t = useTranslations("adminExtensions");
+  if (!rollback) return null;
+  if (rollback.outcome === "completed")
+    return (
+      <Typography variant="body2" sx={{ mt: 0.5 }}>
+        {t("jobRolledBack")}
+      </Typography>
+    );
+  if (rollback.leftBehind.length === 0)
+    return (
+      <Typography variant="body2" sx={{ mt: 0.5 }}>
+        {t("jobRollbackUnknown")}
+      </Typography>
+    );
+  return (
+    <Box sx={{ mt: 0.5 }}>
+      <Typography variant="body2">{t("jobLeftBehind")}</Typography>
+      {plainList(rollback.leftBehind)}
+    </Box>
   );
 }
 
@@ -448,6 +526,7 @@ function ReviewContent({
   job,
   error,
   fieldErrors,
+  onEdit,
 }: {
   preview: Preview;
   busy: boolean;
@@ -461,12 +540,31 @@ function ReviewContent({
   job?: ExtensionInstallJobView | null;
   error?: string | null;
   fieldErrors?: Readonly<Record<string, string>>;
+  onEdit?: () => void;
 }) {
   const t = useTranslations("adminExtensions");
   const tCommon = useTranslations("common");
   const [values, setValues] = useState<Record<string, string>>({});
   const [trusted, setTrusted] = useState(false);
   const [backup, setBackup] = useState(true);
+  // Entered secrets are held no longer than one request: once it is answered,
+  // accepted or refused, they are entered again for the next one.
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    if (wasBusy.current && !busy) {
+      const secret = new Set(
+        preview.settings.filter((setting) => setting.secret).map(({ key }) => key),
+      );
+      setValues((current) =>
+        Object.fromEntries(Object.entries(current).filter(([key]) => !secret.has(key))),
+      );
+    }
+    wasBusy.current = busy;
+  }, [busy, preview.settings]);
+  const edit = (next: Record<string, string>) => {
+    setValues(next);
+    onEdit?.();
+  };
   const community = preview.sourceTrust === "community";
   const changelog = safeLink(preview.changelog);
   const hostPorts = preview.services.flatMap((service) =>
@@ -568,6 +666,8 @@ function ReviewContent({
 
           <UpdateChanges preview={preview} />
 
+          <IntegrationList integrations={preview.integrations} />
+
           {preview.services.length === 0 ? (
             <Typography variant="body2">{t("thisExtensionContainsNoService")}</Typography>
           ) : (
@@ -615,7 +715,7 @@ function ReviewContent({
               <ExtensionSettingsForm
                 settings={preview.settings}
                 values={values}
-                onChange={setValues}
+                onChange={edit}
                 disabled={busy}
                 errors={fieldErrors}
               />
@@ -667,6 +767,7 @@ export function ExtensionInstallReviewDialog({
   job = null,
   error = null,
   fieldErrors,
+  onEdit,
 }: {
   preview: AdminExtensionInstallPreview | null;
   busy: boolean;
@@ -684,6 +785,8 @@ export function ExtensionInstallReviewDialog({
   error?: string | null;
   /** Refusals of entered settings, by key. */
   fieldErrors?: Readonly<Record<string, string>>;
+  /** Called when a setting is edited: the last refusal no longer describes what is entered. */
+  onEdit?: () => void;
 }) {
   const t = useTranslations("adminExtensions");
   // The last review stays rendered while the dialog fades out after it closes.
@@ -717,6 +820,7 @@ export function ExtensionInstallReviewDialog({
             job={job}
             error={error}
             fieldErrors={fieldErrors}
+            onEdit={onEdit}
           />
         </>
       )}

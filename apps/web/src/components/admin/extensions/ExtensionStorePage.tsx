@@ -252,13 +252,19 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
         setRefusal({ error: ui.errorText(error), fields: settingRefusals(error) });
     } finally {
       executing.current = false;
+      // The settled mutation would keep the entered settings, secrets included,
+      // as its variables; reset lets the cache drop it.
+      install.reset();
+      update.reset();
       if (captured.current()) setBusy(false);
     }
   };
+  const clearRefusal = useCallback(() => setRefusal(null), []);
   return {
     start,
     confirm,
     retire,
+    clearRefusal,
     preparing,
     busy,
     preview: bundle?.owner === ui.owner ? bundle.preview : null,
@@ -280,19 +286,25 @@ function jobView(
   if (!TERMINAL_JOB.has(job.status) || hasUnresolvedJobObservation(job.result))
     return { status: "running" };
   if (job.status === "succeeded") return { status: "succeeded" };
-  const result = (job.result ?? {}) as {
-    failedStep?: unknown;
-    rollback?: { outcome?: unknown; leftBehind?: unknown };
-  };
-  const leftBehind =
-    result.rollback?.outcome === "incomplete" && Array.isArray(result.rollback.leftBehind)
-      ? result.rollback.leftBehind.filter((item): item is string => typeof item === "string")
-      : [];
+  const result = (job.result ?? {}) as { failedStep?: unknown; rollback?: unknown };
   return {
     status: "failed",
     failedStep: typeof result.failedStep === "string" ? result.failedStep : null,
     message: job.error,
-    leftBehind,
+    rollback: rollbackView(result.rollback),
+  };
+}
+
+/** The rollback a job reports; anything but a completed one is not called undone. */
+function rollbackView(value: unknown): ExtensionInstallJobView["rollback"] {
+  const rollback = value as { outcome?: unknown; leftBehind?: unknown } | null | undefined;
+  if (rollback?.outcome === "completed") return { outcome: "completed" };
+  if (rollback?.outcome !== "incomplete") return null;
+  return {
+    outcome: "incomplete",
+    leftBehind: Array.isArray(rollback.leftBehind)
+      ? rollback.leftBehind.filter((item): item is string => typeof item === "string")
+      : [],
   };
 }
 
@@ -542,6 +554,7 @@ function BrowseTab() {
         job={flow.job}
         error={flow.refusal?.error}
         fieldErrors={flow.refusal?.fields}
+        onEdit={flow.clearRefusal}
         onClose={flow.retire}
         onConfirm={(input) => {
           void flow.confirm(input, () => {
@@ -713,6 +726,7 @@ function InstalledTab() {
         job={flow.job}
         error={flow.refusal?.error}
         fieldErrors={flow.refusal?.fields}
+        onEdit={flow.clearRefusal}
         onClose={flow.retire}
         onConfirm={(input) => {
           void flow.confirm(input);

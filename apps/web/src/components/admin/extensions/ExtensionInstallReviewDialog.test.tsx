@@ -603,7 +603,10 @@ describe("following the job", () => {
           status: "failed",
           failedStep: "health.wait",
           message: 'Install failed at step "health.wait": Service demo stopped while starting',
-          leftBehind: ["container of demo", "database role demo_writer"],
+          rollback: {
+            outcome: "incomplete",
+            leftBehind: ["container of demo", "database role demo_writer"],
+          },
         }}
       />,
     );
@@ -614,17 +617,170 @@ describe("following the job", () => {
     expect(screen.getByText(/Service demo stopped while starting/)).toBeInTheDocument();
     expect(screen.getByText(/Undoing the changes did not finish/)).toBeInTheDocument();
     expect(screen.getByText("database role demo_writer")).toBeInTheDocument();
+    expect(screen.queryByText("Everything it had changed was undone.")).toBeNull();
   });
 
-  it("says a failed install undid what it changed", () => {
+  it("says a failed install undid what it changed only when its rollback completed", () => {
     render(
       <ExtensionInstallReviewDialog
         preview={previewWith()}
         {...props}
-        job={{ status: "failed", failedStep: "start:demo", message: "boom", leftBehind: [] }}
+        job={{
+          status: "failed",
+          failedStep: "start:demo",
+          message: "boom",
+          rollback: { outcome: "completed" },
+        }}
       />,
     );
     expect(screen.getByText("It stopped while starting the services.")).toBeInTheDocument();
     expect(screen.getByText("Everything it had changed was undone.")).toBeInTheDocument();
+  });
+
+  it("never says it was undone when the rollback did not finish and names nothing left", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith()}
+        {...props}
+        job={{
+          status: "failed",
+          failedStep: "start:demo",
+          message: "boom",
+          rollback: { outcome: "incomplete", leftBehind: [] },
+        }}
+      />,
+    );
+    expect(screen.queryByText("Everything it had changed was undone.")).toBeNull();
+    expect(screen.getByText(/what remains is not known/)).toBeInTheDocument();
+  });
+
+  it("says nothing about undoing when the job reports no rollback", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith()}
+        {...props}
+        job={{ status: "failed", failedStep: "start:demo", message: "boom", rollback: null }}
+      />,
+    );
+    expect(screen.queryByText("Everything it had changed was undone.")).toBeNull();
+    expect(screen.queryByText(/Undoing the changes did not finish/)).toBeNull();
+  });
+});
+
+describe("what the review shows beside the grants", () => {
+  it("lists each integration with its id, its archive digest and its code", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({
+          code: { backend: true, web: true },
+          integrations: [
+            { id: "conditions", sha256: "f".repeat(64), backend: true, web: true },
+            { id: "labels", sha256: "1".repeat(64), backend: false, web: false },
+          ],
+        })}
+        {...props}
+      />,
+    );
+    const list = screen.getByRole("list", { name: "Integrations" });
+    expect(within(list).getByText(/conditions/)).toHaveTextContent(
+      `conditions · ${"f".repeat(12)} · server and browser code`,
+    );
+    expect(within(list).getByText(/labels/)).toHaveTextContent(`labels · ${"1".repeat(12)}`);
+  });
+
+  it("names where each setting goes", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({
+          settings: [
+            setting("relayToken", {
+              secret: true,
+              targets: [
+                { component: "service:demo", key: "RELAY_TOKEN" },
+                { component: "integration:conditions", key: "relayToken" },
+                { capability: "road-conditions-feed" },
+              ],
+            }),
+          ],
+        })}
+        {...props}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Goes to: service demo (RELAY_TOKEN), integration conditions (relayToken), the platform services that consume road-conditions-feed",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the rating's factors as text and each grant's identifier from the keyboard", async () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({
+          services: [
+            service({
+              grants: [grant("capability:NET_ADMIN")],
+              securityRating: { ...rating, score: 4, factors: ["Adds NET_ADMIN"] },
+            }),
+          ],
+        })}
+        {...props}
+      />,
+    );
+    expect(screen.getByRole("list", { name: "Rating factors" })).toHaveTextContent(
+      "Adds NET_ADMIN",
+    );
+    const line = screen.getByText("Hold the Linux capability NET_ADMIN");
+    expect(line).toHaveAttribute("tabindex", "0");
+    line.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("capability:NET_ADMIN");
+  });
+
+  it("starts a new review unacknowledged and empty", async () => {
+    const community = (confirmation: string) =>
+      previewWith({
+        sourceTrust: "community",
+        confirmation,
+        settings: [setting("instanceId", { required: true })],
+      });
+    const { rerender } = render(
+      <ExtensionInstallReviewDialog preview={community("a".repeat(64))} {...props} />,
+    );
+    await userEvent.click(screen.getByRole("checkbox", { name: /trust/i }));
+    await userEvent.type(screen.getByRole("textbox", { name: /instanceId/ }), "maps.example.org");
+    rerender(<ExtensionInstallReviewDialog preview={community("b".repeat(64))} {...props} />);
+    expect(screen.getByRole("checkbox", { name: /trust/i })).not.toBeChecked();
+    expect(screen.getByRole("textbox", { name: /instanceId/ })).toHaveValue("");
+  });
+
+  it("tells the store when a field is edited, so it can drop the last refusal", async () => {
+    const onEdit = vi.fn();
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWithRequiredSetting("instanceId")}
+        {...props}
+        error="Setting instanceId was refused"
+        fieldErrors={{ instanceId: "must be a host name" }}
+        onEdit={onEdit}
+      />,
+    );
+    await userEvent.type(screen.getByRole("textbox", { name: /instanceId/ }), "x");
+    expect(onEdit).toHaveBeenCalled();
+  });
+
+  it("drops entered secrets once the request has been answered", async () => {
+    const secretPreview = previewWith({
+      settings: [setting("relayToken", { secret: true }), setting("instanceId")],
+    });
+    const { rerender } = render(
+      <ExtensionInstallReviewDialog preview={secretPreview} {...props} />,
+    );
+    const secretField = () => screen.getByLabelText(/relayToken/);
+    await userEvent.type(secretField(), "s3cr3t");
+    await userEvent.type(screen.getByRole("textbox", { name: /instanceId/ }), "maps");
+    rerender(<ExtensionInstallReviewDialog preview={secretPreview} {...props} busy />);
+    rerender(<ExtensionInstallReviewDialog preview={secretPreview} {...props} busy={false} />);
+    expect(secretField()).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: /instanceId/ })).toHaveValue("maps");
   });
 });

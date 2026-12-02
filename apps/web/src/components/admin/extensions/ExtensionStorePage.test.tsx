@@ -379,6 +379,41 @@ describe("actual extension forms and SDK ownership", () => {
     );
     expect(screen.getByLabelText(/instanceId/)).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByRole("button", { name: "Install extension" })).toBeEnabled();
+    // Correcting the field drops the refusal of the old value.
+    fireEvent.change(screen.getByLabelText(/instanceId/), {
+      target: { value: "maps.example.org" },
+    });
+    expect(screen.queryByText("may hold at most 8192 characters")).toBeNull();
+    expect(screen.getByLabelText(/instanceId/)).toHaveAttribute("aria-invalid", "false");
+  });
+  it("never calls a rollback undone that did not finish, even when it names nothing left", async () => {
+    intercept = (u) => {
+      if (u.pathname.endsWith("/install"))
+        return Response.json({ jobId: "job-install" }, { status: 202 });
+      if (u.pathname.includes("/jobs/"))
+        return Response.json(
+          job({
+            id: "job-install",
+            type: "extension.install",
+            status: "failed",
+            error: 'Install failed at step "pull": Failed to pull community service image',
+            result: {
+              failedStep: "pull",
+              rollback: { outcome: "incomplete", leftBehind: [] },
+              configuration: null,
+            },
+            finishedAt: "2026-10-21T10:05:00.000Z",
+          } as never),
+        );
+      return undefined;
+    };
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await acknowledge();
+    fireEvent.click(screen.getByRole("button", { name: "Install extension" }));
+    expect(await screen.findByText("The install failed")).toBeInTheDocument();
+    expect(screen.queryByText("Everything it had changed was undone.")).toBeNull();
+    expect(screen.getByText(/what remains is not known/)).toBeInTheDocument();
   });
   it.each(["input-aba", "close-reopen", "tab", "origin-aba"])(
     "retires a delayed preview across %s",

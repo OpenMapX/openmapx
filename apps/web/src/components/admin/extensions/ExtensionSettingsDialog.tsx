@@ -68,6 +68,7 @@ function SettingsEditor({
         return value === (initial[setting.key] ?? "") ? [] : [[setting.key, value]];
       }),
   );
+  const secretKeys = new Set(settings.filter((setting) => setting.secret).map(({ key }) => key));
   const missing = missingRequiredSettings(settings, values, { prefilled: true }).length > 0;
   const nothing = Object.keys(changed).length === 0;
   const edit = (next: Record<string, string>) => {
@@ -96,6 +97,13 @@ function SettingsEditor({
         return;
       }
       setError(adminErrorText(caught, t("settingsSaveFailed")));
+    } finally {
+      // Entered secrets are held for one request only, here and as the
+      // settled mutation's variables.
+      save.reset();
+      setValues((current) =>
+        Object.fromEntries(Object.entries(current).filter(([key]) => !secretKeys.has(key))),
+      );
     }
   };
   return (

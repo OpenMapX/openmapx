@@ -60,6 +60,15 @@ function acquireRemoval(
   };
 }
 
+/**
+ * For a request whose variables hold the settings an administrator entered,
+ * secrets included: sent at once or failed while offline, never paused (a
+ * paused mutation is what the offline cache would store), and dropped from
+ * the cache as soon as nothing observes it. Its key keeps it out of the
+ * offline cache in any state.
+ */
+const CARRIES_ENTERED_SETTINGS = { networkMode: "always", gcTime: 0 } as const;
+
 function useExtensionWrite<T extends object, V = void>(
   run: (client: ApiClient, values: V) => Promise<T>,
   binding?: ExtensionAdministrationClient,
@@ -74,6 +83,7 @@ function useExtensionWrite<T extends object, V = void>(
       ? ["extension-removal", apiUrl, removal.operation]
       : ["extension-write", apiUrl],
     retry: false,
+    ...(removal ? {} : CARRIES_ENTERED_SETTINGS),
     mutationFn: async (values: V) => {
       // Essential effects capture execution ownership here and survive view disposal.
       // Acquire synchronously, before request construction/acquisition. A stale UI
@@ -158,6 +168,7 @@ export function useUpdateExtensionSettings(binding?: ExtensionAdministrationClie
   return useMutation({
     mutationKey: ["extension-write", apiUrl, "settings"],
     retry: false,
+    ...CARRIES_ENTERED_SETTINGS,
     mutationFn: async (request: {
       id: string;
       values: Record<string, string>;
