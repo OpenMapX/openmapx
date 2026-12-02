@@ -10,7 +10,7 @@ import {
   DIRECT_OPS_IDEMPOTENCY_HEADER,
   parseDirectOpsIdempotency,
 } from "../services/direct-ops-idempotency";
-import { EXTENSION_SETTING_MANAGED_CODE, managedSettingFor } from "../services/extension-settings";
+import { EXTENSION_SETTING_MANAGED_CODE, managedSettingsFor } from "../services/extension-settings";
 import { getTimeline } from "../services/health-history";
 import {
   computeCredentialStatus,
@@ -276,8 +276,10 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
 
     const adminSession = getAdminSession(request);
 
-    for (const key of Object.keys(request.body ?? {})) {
-      const managed = await managedSettingFor(`integration:${integration.id}`, key);
+    const keys = Object.keys(request.body ?? {});
+    const managedKeys = await managedSettingsFor(`integration:${integration.id}`, keys);
+    for (const key of keys) {
+      const managed = managedKeys.get(key);
       if (managed)
         return reply.status(409).send({ code: EXTENSION_SETTING_MANAGED_CODE, ...managed });
     }

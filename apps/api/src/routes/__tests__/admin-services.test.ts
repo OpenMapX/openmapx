@@ -48,9 +48,19 @@ vi.mock("../../services/job-runner.js", () => ({
 // Extension settings: which component key a setting manages.
 const mockManagedSettingFor = vi.fn().mockResolvedValue(null);
 const mockManagedCapabilityTokenFor = vi.fn().mockResolvedValue(null);
+const mockManagedSettingsFor = vi.fn(async (component: string, keys: string[]) => {
+  const managed = new Map<string, unknown>();
+  for (const key of keys) {
+    const setting = await mockManagedSettingFor(component, key);
+    if (setting) managed.set(key, setting);
+  }
+  return managed;
+});
 vi.mock("../../services/extension-settings.js", () => ({
   EXTENSION_SETTING_MANAGED_CODE: "MANAGED_BY_EXTENSION_SETTING",
   managedSettingFor: (...args: unknown[]) => mockManagedSettingFor(...args),
+  managedSettingsFor: (component: string, keys: string[]) =>
+    mockManagedSettingsFor(component, keys),
   managedCapabilityTokenFor: (...args: unknown[]) => mockManagedCapabilityTokenFor(...args),
 }));
 
@@ -1067,11 +1077,22 @@ describe("service credentials", () => {
         method: "POST",
         url: "/admin/services/ingest/config",
         headers: { "idempotency-key": "route-retained-mutation-fixture-0005" },
-        payload: { config: { OPENCONDITIONS_INSTANCE_ID: "other.example.org" } },
+        payload: {
+          config: {
+            OPENCONDITIONS_LOG_LEVEL: "info",
+            OPENCONDITIONS_INSTANCE_ID: "other.example.org",
+          },
+        },
       });
       expect(response.statusCode).toBe(409);
       expect(response.json()).toEqual(refusal);
       expect(applyTrustedConfiguration).not.toHaveBeenCalled();
+      // Every key of the body is looked up with one read.
+      expect(mockManagedSettingsFor).toHaveBeenCalledTimes(1);
+      expect(mockManagedSettingsFor).toHaveBeenCalledWith("service:ingest", [
+        "OPENCONDITIONS_LOG_LEVEL",
+        "OPENCONDITIONS_INSTANCE_ID",
+      ]);
     });
 
     it("refuses a provider token a platform consumer holds", async () => {

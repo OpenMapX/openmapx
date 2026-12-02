@@ -616,15 +616,27 @@ export async function managedSettingFor(
   key: string,
   database: typeof db = db,
 ): Promise<{ extensionId: string; key: string } | null> {
+  return (await managedSettingsFor(component, [key], database)).get(key) ?? null;
+}
+
+/** The extension settings that manage any of a component's `keys`, by key, with one read. */
+export async function managedSettingsFor(
+  component: `service:${string}` | `integration:${string}`,
+  keys: readonly string[],
+  database: typeof db = db,
+): Promise<Map<string, { extensionId: string; key: string }>> {
+  const managed = new Map<string, { extensionId: string; key: string }>();
+  if (keys.length === 0) return managed;
   const candidates = await database
     .select()
     .from(extensionSetting)
-    .where(sql`${extensionSetting.targets} @> ${JSON.stringify([{ component, key }])}::jsonb`);
-  return (
-    managedSettingTargets(await currentExtensionSettingRows(candidates, database)).get(
-      `${component}:${key}`,
-    ) ?? null
-  );
+    .where(sql`${extensionSetting.targets} @> ${JSON.stringify([{ component }])}::jsonb`);
+  const targets = managedSettingTargets(await currentExtensionSettingRows(candidates, database));
+  for (const key of keys) {
+    const setting = targets.get(`${component}:${key}`);
+    if (setting) managed.set(key, setting);
+  }
+  return managed;
 }
 
 /** The extension whose capability token a consumer holds under `key`, or null. */

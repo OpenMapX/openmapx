@@ -224,10 +224,19 @@ const mockListSecrets = vi.fn().mockResolvedValue([]);
 const mockSetSecret = vi.fn().mockResolvedValue(undefined);
 const mockDeleteSecret = vi.fn().mockResolvedValue(undefined);
 
-// No integration key is managed by an extension setting here.
+// Which integration keys an extension setting manages; none unless a test says so.
+const managedKeys = new Map<string, { extensionId: string; key: string }>();
 vi.mock("../../services/extension-settings.js", async (original) => ({
   ...(await original<typeof import("../../services/extension-settings.js")>()),
-  managedSettingFor: async () => null,
+  managedSettingFor: async (component: string, key: string) =>
+    managedKeys.get(`${component}:${key}`) ?? null,
+  managedSettingsFor: async (component: string, keys: string[]) =>
+    new Map(
+      keys.flatMap((key) => {
+        const setting = managedKeys.get(`${component}:${key}`);
+        return setting ? [[key, setting] as const] : [];
+      }),
+    ),
 }));
 vi.mock("../../services/secrets.js", () => ({
   isSecretsConfigured: (...args: unknown[]) => mockIsSecretsConfigured(...args),
@@ -698,6 +707,51 @@ describe("actual integration producers through generated SDK", () => {
         ).status,
       ).toBe(503);
     } finally {
+      await app.close();
+    }
+  });
+  it("refuses to write a key an extension setting manages, before anything is applied", async () => {
+    const sdk = await import("@openmapx/core/api-admin-sdk");
+    const { app, client } = await wire();
+    const id = MOCK_INTEGRATION.id;
+    const refusal = {
+      code: "MANAGED_BY_EXTENSION_SETTING",
+      extensionId: "demo-ext",
+      key: "relayToken",
+    };
+    managedKeys.set(`integration:${id}:label`, { extensionId: "demo-ext", key: "relayToken" });
+    managedKeys.set(`integration:${id}:apiKey`, { extensionId: "demo-ext", key: "relayToken" });
+    try {
+      const responses = [
+        await sdk.patchAdminIntegrationConfig(
+          id,
+          { label: "new" },
+          { "idempotency-key": crypto.randomUUID() },
+          { client },
+        ),
+        await sdk.setAdminIntegrationCredential(
+          id,
+          "apiKey",
+          { value: "must-not-be-written", expectedRevision: "a".repeat(64) },
+          { "idempotency-key": crypto.randomUUID() },
+          { client },
+        ),
+        await sdk.deleteAdminIntegrationCredential(
+          id,
+          "apiKey",
+          { expectedRevision: "a".repeat(64) },
+          { "idempotency-key": crypto.randomUUID() },
+          { client },
+        ),
+      ];
+      for (const response of responses) {
+        expect(response.status).toBe(409);
+        expect(response.data).toEqual(refusal);
+      }
+      expect(mockImmediateCredential).not.toHaveBeenCalled();
+      expect(JSON.stringify(responses)).not.toContain("must-not-be-written");
+    } finally {
+      managedKeys.clear();
       await app.close();
     }
   });

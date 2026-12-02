@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { services as coreServices } from "@openmapx/core/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { missingRequiredConfiguration } from "../../../../../packages/core/src/services/configuration-schema";
 import type { ExtensionSettingRow } from "../../db/schema";
 
 vi.mock("../../db", () => ({ db: {} }));
@@ -632,6 +633,18 @@ describe("projecting extension settings", () => {
       source: "extension",
     });
     expect(resolved.OPENCONDITIONS_RELAY_TOKEN).toBeUndefined();
+    const secrets = await withRead({ extensionSettingRows: rows }, (read) =>
+      resolveServiceVaultSecretsStrict("ingest", read),
+    );
+    const missing = missingRequiredConfiguration(ingest.configSchema, {
+      values: Object.fromEntries(
+        Object.entries(resolved).map(([key, entry]) => [key, entry.value]),
+      ),
+      secretKeys: Object.keys(secrets),
+    });
+    expect(missing).not.toContain("OPENCONDITIONS_INSTANCE_ID");
+    expect(missing).not.toContain("OPENCONDITIONS_RELAY_TOKEN");
+    expect(missing).toEqual(["OPENCONDITIONS_SECRETS_KEY"]);
   });
 
   it("overlays managed secrets and capability tokens on a service's vault", async () => {

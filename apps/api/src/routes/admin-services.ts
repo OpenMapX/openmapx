@@ -27,6 +27,7 @@ import {
   EXTENSION_SETTING_MANAGED_CODE,
   managedCapabilityTokenFor,
   managedSettingFor,
+  managedSettingsFor,
 } from "../services/extension-settings";
 import { jobRunner } from "../services/job-runner";
 import {
@@ -450,9 +451,11 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         return { error: "Service not found" };
       }
       const body = { ...req.body.config };
+      const managedKeys = await managedSettingsFor(`service:${svc.manifest.id}`, Object.keys(body));
       for (const key of Object.keys(body)) {
-        const managed = await extensionManagedServiceKey(svc.manifest.id, key, false);
-        if (managed) return reply.code(409).send(managed);
+        const managed = managedKeys.get(key);
+        if (managed)
+          return reply.code(409).send({ code: EXTENSION_SETTING_MANAGED_CODE, ...managed });
       }
       const unset: string[] = [];
       const properties = svc.manifest.configSchema?.properties as

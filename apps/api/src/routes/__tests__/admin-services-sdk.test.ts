@@ -165,6 +165,7 @@ vi.mock("../../services/secrets", () => ({
 vi.mock("../../services/extension-settings", async (original) => ({
   ...(await original<typeof import("../../services/extension-settings")>()),
   managedSettingFor: async () => null,
+  managedSettingsFor: async () => new Map(),
   managedCapabilityTokenFor: async () => null,
 }));
 const dockerAvailable = vi.fn().mockResolvedValue(true);

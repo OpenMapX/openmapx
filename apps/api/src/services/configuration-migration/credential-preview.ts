@@ -11,6 +11,7 @@ import {
   integrationOwnershipSnapshot,
   serviceOwnershipSnapshot,
 } from "../configuration-ownership-view";
+import { EXTENSION_SETTING_MANAGED_CODE, managedSettingTargets } from "../extension-settings";
 import type { ProspectiveConfigurationOverlay } from "../prospective-configuration";
 import { decrypt, secretAad } from "../secrets";
 import type { FeedCredentialChangePreview } from "../transit-credential-preview";
@@ -105,11 +106,21 @@ export async function prepareCredentialPlan(
   return withAdministrativeConfigurationRead({}, async (read) => {
     const changes: ProspectiveConfigurationOverlay["changes"] = [],
       entries: CredentialImportPreview["entries"] = [],
-      observations: unknown[] = [];
+      observations: unknown[] = [],
+      bySetting = managedSettingTargets(read.extensionSettingRows ?? []);
     let managed: CredentialTransferPayload["entries"][number] | undefined;
     for (const field of payload.entries) {
       const { value: _value, ...publicField } = field,
         action = selected.get(identity(field));
+      // An extension setting owns this key; a stored copy would never be read.
+      if (bySetting.has(identity(field))) {
+        entries.push({
+          ...publicField,
+          status: action === "skip" ? "skipped" : "denied",
+          reason: EXTENSION_SETTING_MANAGED_CODE,
+        });
+        continue;
+      }
       let denied = false;
       try {
         const snapshot =

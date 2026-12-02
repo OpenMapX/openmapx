@@ -69,6 +69,7 @@ vi.mock("../../integration-host.js", () => ({
 vi.mock("../../services/extension-settings.js", async (original) => ({
   ...(await original<typeof import("../../services/extension-settings.js")>()),
   managedSettingFor: async () => null,
+  managedSettingsFor: async () => new Map(),
 }));
 
 const mockApply = vi.fn();
