@@ -12,6 +12,8 @@
  * a string literal (enforced by `storageKeys.test.ts`).
  */
 
+import { isComponentId } from "../component-id";
+
 export type BrowserStorageKind = "localStorage" | "sessionStorage" | "indexedDb";
 
 export interface BrowserStorageKey {
@@ -153,6 +155,35 @@ export const ALL_BROWSER_STORAGE_KEYS: readonly BrowserStorageKey[] = [
 export const PREFERENCE_KEYS: readonly string[] = Object.values(STORAGE_KEYS)
   .filter((entry: BrowserStorageKey) => entry.deviceExport)
   .map((entry) => entry.key);
+
+/**
+ * Reserved for integrations: every Web Storage key and IndexedDB database an
+ * integration keeps starts here, and no host name may. It has one segment, so
+ * it stands apart from {@link STORAGE_KEY_PREFIXES}.
+ */
+export const EXTENSION_STORAGE_PREFIX = "openmapx:ext:";
+
+const STORAGE_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+function assertIntegrationId(integrationId: string): void {
+  if (!isComponentId(integrationId)) throw new Error("Invalid integration id");
+}
+
+/**
+ * `openmapx:ext:<id>:<name>`. Both parts are slugs, so no name reaches another
+ * integration's keys or the host's.
+ */
+export function extensionStorageKey(integrationId: string, name: string): string {
+  assertIntegrationId(integrationId);
+  if (!STORAGE_NAME_PATTERN.test(name)) throw new Error("Invalid storage name");
+  return `${EXTENSION_STORAGE_PREFIX}${integrationId}:${name}`;
+}
+
+/** `openmapx:ext:<id>`: the one IndexedDB database of an integration. */
+export function integrationDatabaseName(integrationId: string): string {
+  assertIntegrationId(integrationId);
+  return `${EXTENSION_STORAGE_PREFIX}${integrationId}`;
+}
 
 /** The member of `history.state` that holds OpenMapX's back-navigation entry. */
 export const HISTORY_STATE_KEY = "openmapx:history:entry";

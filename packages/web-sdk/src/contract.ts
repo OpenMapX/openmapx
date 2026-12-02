@@ -49,6 +49,13 @@ export interface WebIntegrationModule {
   mapControl?: ComponentType;
 }
 
+/** Small values an integration keeps in this browser, under its own key prefix. */
+export interface IntegrationStorage {
+  get: (name: string) => string | null;
+  set: (name: string, value: string) => void;
+  remove: (name: string) => void;
+}
+
 /** What the host passes to a `panel` component. */
 export interface PanelProps {
   /** The value last passed to `usePanel().open`; the host does not interpret it. */
@@ -747,6 +754,19 @@ export interface WebSdk {
   useIntegrationFetch: () => (path: string, init?: RequestInit) => Promise<Response>;
   apiClient: ApiClient;
   isApiClientError: (value: unknown) => value is ApiClientError;
+  /**
+   * The integration's `localStorage` values, under keys
+   * `openmapx:ext:<id>:<name>`. `name` is a kebab-case slug; anything else
+   * throws "Invalid storage name". When the browser refuses storage, `get`
+   * returns `null` and `set` and `remove` do nothing. The values are deleted
+   * with the user's account.
+   */
+  useIntegrationStorage: () => IntegrationStorage;
+  /**
+   * `openmapx:ext:<id>`: the name of the integration's one IndexedDB database,
+   * whose object stores are its own. It is deleted with the user's account.
+   */
+  integrationDatabaseName: (integrationId: string) => string;
   /** Pass to a mutation when the caller shows the failure itself, so the app does not show it again. */
   CALLER_SHOWS_ERRORS: { readonly meta: { readonly errorShownByCaller: true } };
   isErrorShownByCaller: (meta: MutationMeta | undefined) => boolean;

@@ -91,6 +91,10 @@ import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
+import {
+  integrationDatabaseName,
+  useIntegrationStorage,
+} from "@/integration-api/runtime/useIntegrationStorage";
 import { useIntegrationTranslations } from "@/integration-api/runtime/useIntegrationTranslations";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { usePanel } from "./integrationPanels";
@@ -132,6 +136,8 @@ export const webSdkHost = Object.freeze({
   useIntegrationFetch,
   apiClient,
   isApiClientError,
+  useIntegrationStorage,
+  integrationDatabaseName,
   CALLER_SHOWS_ERRORS,
   isErrorShownByCaller,
 

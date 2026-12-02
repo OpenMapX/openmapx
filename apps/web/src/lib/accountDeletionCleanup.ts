@@ -1,6 +1,10 @@
 "use client";
 
-import { INDEXED_DB_DATABASES } from "@openmapx/core";
+import {
+  EXTENSION_STORAGE_PREFIX,
+  INDEXED_DB_DATABASES,
+  integrationDatabaseName,
+} from "@openmapx/core";
 import type { QueryClient } from "@tanstack/react-query";
 import { idbClear } from "./idbStore";
 import { createOfflinePackageStorage } from "./offlineAreas";
@@ -17,10 +21,17 @@ interface AccountDeletionCleanupOptions {
   clearIdb?: () => Promise<void>;
   clearOfflinePackages?: () => Promise<void>;
   clearCrowdIdentity?: () => Promise<void>;
+  /** The registered integrations, whose databases are deleted by name. */
+  integrationIds?: readonly string[];
+  clearExtensionDatabases?: () => Promise<void>;
 }
 
 /** How long a delete may stay blocked by another open connection before it counts as failed. */
 const BLOCKED_DELETE_TIMEOUT_MS = 5_000;
+
+function browserIndexedDb(): IDBFactory | undefined {
+  return typeof indexedDB === "undefined" ? undefined : indexedDB;
+}
 
 /**
  * Delete the crowd-report signing identity together with its database. Every
@@ -30,13 +41,60 @@ const BLOCKED_DELETE_TIMEOUT_MS = 5_000;
  * but the identity is not gone yet.
  */
 export function deleteCrowdIdentity(
-  factory: IDBFactory | undefined = typeof indexedDB === "undefined" ? undefined : indexedDB,
+  factory: IDBFactory | undefined = browserIndexedDb(),
   blockedTimeoutMs = BLOCKED_DELETE_TIMEOUT_MS,
 ): Promise<void> {
   if (!factory) return Promise.resolve();
+  return deleteDatabase(factory, INDEXED_DB_DATABASES.crowd, blockedTimeoutMs);
+}
+
+/**
+ * Delete every integration's own database: the one named for each id given,
+ * whether or not it exists, and every other database under the extension
+ * prefix that the browser can list, which covers integrations removed since.
+ * `databases()` is missing in some browsers and may refuse; the named ones
+ * are deleted either way.
+ */
+export async function deleteExtensionDatabases(
+  integrationIds: readonly string[],
+  factory: IDBFactory | undefined = browserIndexedDb(),
+  blockedTimeoutMs = BLOCKED_DELETE_TIMEOUT_MS,
+): Promise<void> {
+  if (!factory) return;
+  // An id that is not a component id cannot own a database; it must not stop the others.
+  const names = new Set(
+    integrationIds.flatMap((id) => {
+      try {
+        return [integrationDatabaseName(id)];
+      } catch {
+        return [];
+      }
+    }),
+  );
+  if (typeof factory.databases === "function") {
+    try {
+      for (const { name } of await factory.databases()) {
+        if (name?.startsWith(EXTENSION_STORAGE_PREFIX)) names.add(name);
+      }
+    } catch {
+      // Listing is a convenience; the named databases below still go.
+    }
+  }
+  const results = await Promise.allSettled(
+    [...names].map((name) => deleteDatabase(factory, name, blockedTimeoutMs)),
+  );
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
+function deleteDatabase(
+  factory: IDBFactory,
+  name: string,
+  blockedTimeoutMs: number,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const request = factory.deleteDatabase(INDEXED_DB_DATABASES.crowd);
+    const request = factory.deleteDatabase(name);
     request.onsuccess = () => {
       clearTimeout(timer);
       resolve();
@@ -88,6 +146,10 @@ export async function clearPrivateDeviceData(options: AccountDeletionCleanupOpti
     (options.clearIdb ?? idbClear)(),
     (options.clearOfflinePackages ?? removeOfflinePackages)(),
     (options.clearCrowdIdentity ?? deleteCrowdIdentity)(),
+    (
+      options.clearExtensionDatabases ??
+      (() => deleteExtensionDatabases(options.integrationIds ?? []))
+    )(),
   ];
   if (cacheStorage) {
     // Keep only the worker's public app-shell precache: it holds no personal

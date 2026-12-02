@@ -3,7 +3,11 @@
 import { INDEXED_DB_DATABASES } from "@openmapx/core";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
-import { clearPrivateDeviceData, deleteCrowdIdentity } from "./accountDeletionCleanup";
+import {
+  clearPrivateDeviceData,
+  deleteCrowdIdentity,
+  deleteExtensionDatabases,
+} from "./accountDeletionCleanup";
 
 describe("clearPrivateDeviceData", () => {
   it("clears query state, browser stores, private caches, IndexedDB data, and offline packages", async () => {
@@ -110,6 +114,94 @@ describe("clearPrivateDeviceData", () => {
     });
 
     expect(result.failures).toBe(4);
+  });
+});
+
+/** Records each delete and lists the given databases, when it can list at all. */
+function fakeFactory({ databases }: { databases: { name: string }[] | undefined }) {
+  const deleted: string[] = [];
+  const factory = {
+    deleted,
+    deleteDatabase(name: string) {
+      deleted.push(name);
+      const request = {} as IDBOpenDBRequest;
+      queueMicrotask(() => request.onsuccess?.call(request, new Event("success")));
+      return request;
+    },
+    ...(databases ? { databases: async () => databases } : {}),
+  };
+  return factory as unknown as IDBFactory & { deleted: string[] };
+}
+
+describe("deleteExtensionDatabases", () => {
+  it("deletes the database of every integration and every listed extension database", async () => {
+    const factory = fakeFactory({
+      databases: [{ name: "openmapx:ext:gone" }, { name: "openmapx:key-value" }],
+    });
+    await deleteExtensionDatabases(["acme"], factory, 50);
+    expect(factory.deleted).toEqual(
+      expect.arrayContaining(["openmapx:ext:acme", "openmapx:ext:gone"]),
+    );
+    expect(factory.deleted).not.toContain("openmapx:key-value");
+  });
+
+  it("still deletes the databases named by convention without databases()", async () => {
+    const factory = fakeFactory({ databases: undefined });
+    await deleteExtensionDatabases(["acme"], factory, 50);
+    expect(factory.deleted).toEqual(["openmapx:ext:acme"]);
+  });
+
+  it("deletes a database once when it is both registered and listed", async () => {
+    const factory = fakeFactory({ databases: [{ name: "openmapx:ext:acme" }] });
+    await deleteExtensionDatabases(["acme"], factory, 50);
+    expect(factory.deleted).toEqual(["openmapx:ext:acme"]);
+  });
+
+  it("still deletes the registered databases when listing fails", async () => {
+    const factory = Object.assign(fakeFactory({ databases: undefined }), {
+      databases: async () => {
+        throw new Error("listing refused");
+      },
+    });
+    await deleteExtensionDatabases(["acme"], factory, 50);
+    expect(factory.deleted).toEqual(["openmapx:ext:acme"]);
+  });
+
+  it("counts a blocked extension database as a failure", async () => {
+    const factory = new IDBFactory();
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = factory.open("openmapx:ext:acme", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const result = await clearPrivateDeviceData({
+      queryClient: { clear: vi.fn() },
+      cacheStorage: { keys: async () => [], delete: async () => true },
+      clearIdb: async () => {},
+      clearOfflinePackages: async () => {},
+      clearCrowdIdentity: async () => {},
+      clearExtensionDatabases: () => deleteExtensionDatabases(["acme"], factory, 20),
+    });
+    expect(result.failures).toBe(1);
+    db.close();
+  });
+
+  it("passes the registered integration ids to the default cleanup", async () => {
+    const factory = fakeFactory({ databases: undefined });
+    vi.stubGlobal("indexedDB", factory);
+    try {
+      await clearPrivateDeviceData({
+        queryClient: { clear: vi.fn() },
+        cacheStorage: { keys: async () => [], delete: async () => true },
+        clearIdb: async () => {},
+        clearOfflinePackages: async () => {},
+        clearCrowdIdentity: async () => {},
+        integrationIds: ["acme", "other"],
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(factory.deleted).toEqual(["openmapx:ext:acme", "openmapx:ext:other"]);
   });
 });
 
