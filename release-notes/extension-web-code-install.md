@@ -79,8 +79,11 @@ beginning with `ext:<id>:`.
 Operators deciding which community extensions to install, and every visitor
 and mobile app user of an instance with such an extension installed and
 enabled. Authors of integration artifacts: an archive with a message file the
-web app could not read, or with a `logoAsset` naming a missing file, installed
-or packaged before and is refused now. Authors of scripts that match the
+web app could not read, a `logoAsset` naming a missing or hard-linked file, or
+a file below `assets/` whose path is longer than 512 characters installed or
+packaged before and is refused now. Operators of an instance with such an
+extension installed: it keeps running, but is refused when it is updated or
+restored from a backup. Authors of scripts that match the
 installer's old refusal "Executable community integration code cannot be
 installed without an isolation boundary", which no longer exists.
 
@@ -90,5 +93,8 @@ None to update. Before installing or updating a community extension, check
 whether its manifest declares `frontend.entry` and review its browser code as
 you would its backend code. Extensions installed before this release keep
 running: an artifact with browser code could not be installed until now. One
-whose message files or source logos break the rules above is refused at its
-next install or update until its author fixes them.
+whose message files, source logos (missing or hard-linked) or asset paths
+longer than 512 characters break the rules above is refused at its next
+install or update until its author fixes them; a backup restore of such an
+extension is refused too. Ask its author for a fixed version before you update
+it or restore a backup that contains it.

@@ -27,6 +27,9 @@ below `assets/` whose path is longer than 512 characters, which the web app
 would never serve. A source tree that packaged before can therefore be refused
 now, because of a message file (which packaging used to leave out), a missing
 or hard-linked logo or an over-long asset path; fix the file or the manifest.
+Instances apply the same checks when they install an artifact, so an extension
+installed earlier with such a file is refused when it is updated or restored
+from a backup until a fixed version is published.
 `INTEGRATION_ARCHIVE_LIMITS.pathLength` in `@openmapx/extension-contracts`
 holds the 512-character limit, and `integrationArchiveEntryKind` classifies no
 longer path. The message "Executable community integration
