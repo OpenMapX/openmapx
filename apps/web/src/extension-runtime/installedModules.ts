@@ -52,21 +52,3 @@ export function slotComponent(module: WebIntegrationModule, slot: SlotName): Slo
   }
   return null;
 }
-
-export function slotKey(id: string, digest: string | undefined, slot: SlotName): string {
-  return `${id}@${digest ?? "built-in"}:${slot}`;
-}
-
-/**
- * Slots that crashed or failed to load, kept for the session so neither the
- * slot nor the panel store mounts them again. A new digest is a new key.
- */
-const failedSlots = new Set<string>();
-
-export function recordSlotFailure(key: string): void {
-  failedSlots.add(key);
-}
-
-export function hasSlotFailed(key: string): boolean {
-  return failedSlots.has(key);
-}

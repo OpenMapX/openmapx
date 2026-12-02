@@ -71,7 +71,7 @@ async function settle(): Promise<void> {
 beforeEach(async () => {
   vi.resetModules();
   ({ IntegrationSlot, hasSlotCode } = await import("./IntegrationSlot"));
-  ({ hasSlotFailed } = await import("./installedModules"));
+  ({ hasSlotFailed } = await import("./slotFailures"));
   ({ useIntegrationSlot } = await import("./slotContext"));
   ({ IntegrationRegistry } = await import("@openmapx/integration-framework"));
   ({ IntegrationRegistryContext } = await import("@openmapx/integration-framework/react"));

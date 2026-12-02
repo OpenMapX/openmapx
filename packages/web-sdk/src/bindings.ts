@@ -84,6 +84,8 @@ export let readCapturedContributors: WebSdk["readCapturedContributors"];
 export let parseContributors: WebSdk["parseContributors"];
 export let serializeContributors: WebSdk["serializeContributors"];
 export let contributorKey: WebSdk["contributorKey"];
+export let usePanel: WebSdk["usePanel"];
+export let PanelHeader: WebSdk["PanelHeader"];
 export let useNavigationActive: WebSdk["useNavigationActive"];
 export let useNavigationProgress: WebSdk["useNavigationProgress"];
 export let useNavIncidents: WebSdk["useNavIncidents"];
@@ -175,6 +177,8 @@ registerBindings((host) => {
   parseContributors = host.parseContributors;
   serializeContributors = host.serializeContributors;
   contributorKey = host.contributorKey;
+  usePanel = host.usePanel;
+  PanelHeader = host.PanelHeader;
   useNavigationActive = host.useNavigationActive;
   useNavigationProgress = host.useNavigationProgress;
   useNavIncidents = host.useNavIncidents;

@@ -1,8 +1,8 @@
 "use client";
 
 import { Component, type ReactNode } from "react";
-import { recordSlotFailure } from "./installedModules";
 import type { SlotName } from "./slotContext";
+import { recordSlotFailure } from "./slotFailures";
 
 interface SlotErrorBoundaryProps {
   integrationId: string;

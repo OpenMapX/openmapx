@@ -4,7 +4,10 @@ import { PANEL, useNavigationStore, useSidebarStore } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { Suspense, useEffect, useRef } from "react";
 import { HideDuringNavigation } from "@/components/navigation/HideDuringNavigation";
-import { hasSlotCode, IntegrationSlot } from "@/extension-runtime/IntegrationSlot";
+import { IntegrationPanelHost } from "@/extension-runtime/IntegrationPanelHost";
+import { hasSlotCode } from "@/extension-runtime/IntegrationSlot";
+import { integrationIdOfPanel } from "@/extension-runtime/integrationPanels";
+import { hasSlotFailed, slotKey } from "@/extension-runtime/slotFailures";
 import { closePlaceSelection } from "@/lib/closeSurfaces";
 import { DetailShell } from "./DetailShell";
 import { DETAIL_PANELS, SIDEBAR_PANELS } from "./panel-map";
@@ -14,7 +17,6 @@ export function PanelHost() {
   const activeSidebarId = useSidebarStore((s) => s.activeSidebarId);
   const activeDetailId = useSidebarStore((s) => s.activeDetailId);
   const registry = useIntegrationRegistry();
-  const withPanel = registry.getWithPanel().filter(hasSlotCode);
 
   const navigating = useNavigationStore((s) => s.status !== "idle");
   // A card left open while planning must not pop up over the guidance. One
@@ -31,7 +33,26 @@ export function PanelHost() {
   }, [navigating]);
 
   const sidebarEntry = activeSidebarId ? SIDEBAR_PANELS[activeSidebarId] : null;
+  const panelIntegrationId =
+    activeSidebarId && !sidebarEntry ? integrationIdOfPanel(activeSidebarId) : null;
+  const panelIntegration = panelIntegrationId
+    ? registry
+        .getWithPanel()
+        .find(
+          (integration) =>
+            integration.id === panelIntegrationId &&
+            hasSlotCode(integration) &&
+            !hasSlotFailed(slotKey(integration.id, integration.files?.digest, "panel")),
+        )
+    : undefined;
   const DetailContent = activeDetailId ? DETAIL_PANELS[activeDetailId] : null;
+
+  // A panel id left over after its integration was disabled, uninstalled or
+  // failed must not strand an empty rail, which on desktop has no close control.
+  const unresolved = activeSidebarId !== null && !sidebarEntry && !panelIntegration;
+  useEffect(() => {
+    if (unresolved) useSidebarStore.getState().closeSidebar();
+  }, [unresolved]);
 
   return (
     <>
@@ -56,6 +77,13 @@ export function PanelHost() {
             </Suspense>
           </SidebarShell>
         )}
+        {panelIntegration && (
+          <IntegrationPanelHost
+            key={panelIntegration.id}
+            integration={panelIntegration}
+            obscured={Boolean(DetailContent)}
+          />
+        )}
       </HideDuringNavigation>
       {/* A place tapped mid-route still opens its card over the nav overlay. */}
       {DetailContent && (
@@ -65,19 +93,6 @@ export function PanelHost() {
           </Suspense>
         </DetailShell>
       )}
-      {withPanel.map((integration) => (
-        <IntegrationSlot
-          key={integration.id}
-          integration={integration}
-          slot="panel"
-          loadBuiltIn={() =>
-            import(
-              /* webpackChunkName: "integration-panel-[request]" */
-              `@integrations/${integration.id}/panel`
-            )
-          }
-        />
-      ))}
     </>
   );
 }

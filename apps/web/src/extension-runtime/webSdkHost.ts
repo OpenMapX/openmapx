@@ -91,6 +91,8 @@ import {
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
+import { usePanel } from "./integrationPanels";
+import { PanelHeader } from "./PanelHeader";
 import {
   defineWebIntegration,
   registerInteractiveLayers,
@@ -203,6 +205,9 @@ export const webSdkHost = Object.freeze({
   parseContributors,
   serializeContributors,
   contributorKey,
+
+  usePanel,
+  PanelHeader,
 
   useNavigationActive,
   useNavigationProgress,

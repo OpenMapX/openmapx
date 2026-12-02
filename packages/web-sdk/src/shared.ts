@@ -251,6 +251,8 @@ export const WEB_SDK_EXPORTS: readonly (keyof WebSdk)[] = [
   "parseContributors",
   "serializeContributors",
   "contributorKey",
+  "usePanel",
+  "PanelHeader",
   "useNavigationActive",
   "useNavigationProgress",
   "useNavIncidents",

@@ -40,8 +40,23 @@ export interface WebIntegrationModule {
   mapControl?: ComponentType;
 }
 
+/** What the host passes to a `panel` component. */
 export interface PanelProps {
+  /** The value last passed to `usePanel().open`; the host does not interpret it. */
   params: unknown;
+  /** Closes this panel. */
+  close: () => void;
+}
+
+/** Opens and closes the panel of the integration whose slot component asks. */
+export interface PanelControls {
+  isOpen: boolean;
+  /**
+   * Opens the panel in the sidebar, or the bottom sheet on a phone, replacing
+   * whatever sidebar was open; called again while open, it hands the panel new
+   * params. Does nothing when the panel crashed earlier in the session.
+   */
+  open: (params?: unknown) => void;
   close: () => void;
 }
 
@@ -829,6 +844,10 @@ export interface WebSdk {
   parseContributors: typeof parseContributors;
   serializeContributors: typeof serializeContributors;
   contributorKey: typeof contributorKey;
+
+  usePanel: () => PanelControls;
+  /** The panel's title row with a button that closes it. The shell draws no title itself. */
+  PanelHeader: (props: { title: string; subtitle?: string }) => ReactNode;
 
   /** True while navigation is anything but idle. */
   useNavigationActive: () => boolean;

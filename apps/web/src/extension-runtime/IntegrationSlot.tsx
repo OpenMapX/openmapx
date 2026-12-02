@@ -14,15 +14,10 @@ import {
   useRef,
 } from "react";
 import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
-import {
-  hasSlotFailed,
-  integrationFilesBase,
-  loadInstalledModule,
-  slotComponent,
-  slotKey,
-} from "./installedModules";
+import { integrationFilesBase, loadInstalledModule, slotComponent } from "./installedModules";
 import { SlotErrorBoundary } from "./SlotErrorBoundary";
 import { IntegrationSlotContext, type SlotName } from "./slotContext";
+import { hasSlotFailed, slotKey } from "./slotFailures";
 
 // biome-ignore lint/suspicious/noExplicitAny: a slot's props differ by slot; the host knows which it renders.
 type AnyComponent = ComponentType<any>;
