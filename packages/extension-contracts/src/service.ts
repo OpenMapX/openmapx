@@ -503,7 +503,14 @@ const hostPathRequestSchema = z.strictObject({
     .string()
     .max(HOST_PATH_MAX_LENGTH)
     .regex(HOST_PATH_PATTERN, "must be an absolute host path"),
-  target: z.string().regex(ABSOLUTE_PATH_REGEX, "must be absolute"),
+  // A `:` would read as a mount option in Compose's short volume syntax.
+  target: z
+    .string()
+    .regex(ABSOLUTE_PATH_REGEX, "must be absolute")
+    .refine(
+      (path) => !path.includes(":") && !path.endsWith("/") && !path.includes("//"),
+      "must be a normalized path without ':', '//' or a trailing '/'",
+    ),
   readOnly: z.boolean(),
 });
 
@@ -544,10 +551,6 @@ const serviceManifestShape = {
   consumes: z.array(consumesSchema).optional(),
   produces: z.array(producesSchema).optional(),
   selectionDependencies: z
-    .array(componentIdSchema)
-    .refine((ids) => new Set(ids).size === ids.length, "must not contain duplicates")
-    .optional(),
-  communityNetworkAccess: z
     .array(componentIdSchema)
     .refine((ids) => new Set(ids).size === ids.length, "must not contain duplicates")
     .optional(),

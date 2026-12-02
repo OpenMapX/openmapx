@@ -503,6 +503,32 @@ describe("service requests", () => {
     expect(result.errors.join("\n")).toMatch(/^host_authority_path: \/etc\/docker: /m);
   });
 
+  it.each(["/data:z", "/data:/etc", "/data//x", "/data/", "/", "data", "/data/../etc"])(
+    "refuses the host path target %s, which is not one normalized absolute path",
+    (target) => {
+      const result = validateServiceManifest(
+        { ...svc, requests: { hostPaths: [{ source: "/srv/media", target, readOnly: true }] } },
+        community,
+      );
+      expect(result.valid).toBe(false);
+      expect(result.errors.join("\n")).toContain("requests.hostPaths");
+    },
+  );
+
+  it("accepts a normalized host path target", () => {
+    expect(
+      validateServiceManifest(
+        {
+          ...svc,
+          requests: {
+            hostPaths: [{ source: "/srv/media", target: "/data/media-1", readOnly: true }],
+          },
+        },
+        community,
+      ),
+    ).toEqual({ valid: true, errors: [] });
+  });
+
   it.each(["/dev//sda", "/dev/sda/", "/dev/", "/dev/./sda", "/dev/../sda"])(
     "refuses the device path %s that is not normalized",
     (device) => {

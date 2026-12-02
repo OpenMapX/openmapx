@@ -39,7 +39,6 @@ function isCommunityMemoryLimit(value: string | undefined): boolean {
  */
 export function checkManifestSandbox(m: ServiceManifest, provenance: ManifestProvenance): string[] {
   const errors: string[] = [];
-  const communityNetworkAccess = m.communityNetworkAccess;
 
   // Every service answers to `openmapx-<service-id>` on the stack's networks,
   // and services reach each other only by those names; its container has the
@@ -82,11 +81,6 @@ export function checkManifestSandbox(m: ServiceManifest, provenance: ManifestPro
   ) {
     errors.push(
       "container.networkMode: 'host' cannot be combined with requests.platformServices, requests.reachableByPlatform or requests.peerServices",
-    );
-  }
-  if (!hostPrivilegesAllowed && communityNetworkAccess !== undefined) {
-    errors.push(
-      "community_network_access_forbidden: communityNetworkAccess is reserved for audited first-party services",
     );
   }
   if (

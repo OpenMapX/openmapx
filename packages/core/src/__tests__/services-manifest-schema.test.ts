@@ -320,12 +320,13 @@ describe("validateServiceManifest", () => {
     expect(result.valid).toBe(true);
   });
 
-  it("accepts explicit community network access only for first-party provenance", () => {
+  it("refuses communityNetworkAccess as an unknown key for every provenance", () => {
     const firstParty = validateFirstParty({
       ...validMinimal,
       communityNetworkAccess: ["weather-feed"],
     });
-    expect(firstParty.valid).toBe(true);
+    expect(firstParty.valid).toBe(false);
+    expect(firstParty.errors.join("\n")).toMatch(/Unrecognized key.*communityNetworkAccess/);
 
     const external = validateExternal({
       ...validMinimal,
@@ -333,24 +334,7 @@ describe("validateServiceManifest", () => {
       communityNetworkAccess: ["weather-feed"],
     });
     expect(external.valid).toBe(false);
-    expect(external.errors).toContain(
-      "community_network_access_forbidden: communityNetworkAccess is reserved for audited first-party services",
-    );
-    expect(
-      validateExternal({ ...validMinimal, communityNetworkAccess: ["weather-feed"] }).valid,
-    ).toBe(false);
-  });
-
-  it("rejects even an empty communityNetworkAccess declaration from community provenance", () => {
-    const result = validateExternal({
-      ...validMinimal,
-      quality: "community",
-      communityNetworkAccess: [],
-    });
-    expect(result.valid).toBe(false);
-    expect(result.errors).toContain(
-      "community_network_access_forbidden: communityNetworkAccess is reserved for audited first-party services",
-    );
+    expect(external.errors.join("\n")).toMatch(/Unrecognized key.*communityNetworkAccess/);
   });
 
   it("rejects exposure.proxy.pathPrefix without leading slash", () => {

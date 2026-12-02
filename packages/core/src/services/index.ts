@@ -57,6 +57,7 @@ export {
 } from "./community-repository-records";
 export { type ComposePsEntry, ComposePsFormatError, parseComposePsJson } from "./compose-ps";
 export {
+  type ComposeBindMount,
   type ComposeServiceSnippet,
   GENERATED_SECRETS_DIRNAME,
   type RenderContext,
@@ -206,6 +207,15 @@ export {
   embeddedBuiltInIntegrationManifests,
   embeddedBuiltInServiceManifests,
 } from "./embedded-built-in-services";
+export {
+  EXTENSION_LABEL,
+  EXTENSION_PLATFORM_MEMBER_IDS,
+  EXTENSION_REACHABLE_SERVICE_IDS,
+  EXTENSIONS_NETWORK,
+  hostPathTouchesCheckout,
+  peerNetworkName,
+  platformServiceNetworkName,
+} from "./extension-networks";
 export {
   canonicalExtensionLocator,
   compareSemver,

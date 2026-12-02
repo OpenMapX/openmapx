@@ -43,11 +43,6 @@ export type GetAdminService200Manifest = {
    */
   selectionDependencies?: string[];
   /**
-   * @items.maxLength 48
-   * @items.pattern ^[a-z0-9]+(-[a-z0-9]+)*$
-   */
-  communityNetworkAccess?: string[];
-  /**
    * @minItems 1
    * @items.pattern ^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$
    */

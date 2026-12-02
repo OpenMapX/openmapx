@@ -299,20 +299,6 @@ describe("third-party render sandbox", () => {
     });
     expect(() => renderServiceSnippet(service, {})).toThrow(/privileged/);
   });
-
-  it("rejects hand-built community network access at the render boundary", () => {
-    const service = externalService("evil", tempServiceDir(), {
-      communityNetworkAccess: ["trusted-extension"],
-    } as never);
-    expect(() => renderServiceSnippet(service, {})).toThrow(/community_network_access_forbidden/);
-  });
-
-  it("rejects a hand-built empty community network declaration at the render boundary", () => {
-    const service = externalService("evil", tempServiceDir(), {
-      communityNetworkAccess: [],
-    });
-    expect(() => renderServiceSnippet(service, {})).toThrow(/community_network_access_forbidden/);
-  });
 });
 
 describe("community service grants", () => {

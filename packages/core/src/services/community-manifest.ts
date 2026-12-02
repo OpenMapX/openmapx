@@ -1,6 +1,7 @@
 import { PLATFORM_VERSION, satisfiesPlatformVersion } from "@openmapx/extension-contracts/platform";
 import { assertTrustedConfigurationSchema } from "./configuration-schema";
 import { serviceNetworkAlias } from "./core-service-ids";
+import { EXTENSION_REACHABLE_SERVICE_IDS } from "./extension-networks";
 import { validateServiceManifest } from "./manifest-schema";
 import { RELEASE_BUILT_IN_SERVICE_IDS } from "./release-authority-inventory";
 import type { ServiceManifest } from "./types";
@@ -71,9 +72,9 @@ function bareBuiltInHosts(manifest: ServiceManifest): string[] {
 /**
  * Why a community service manifest would be rejected, beyond the third-party
  * manifest schema: an extension protocol this host supports, a service id that
- * no built-in service uses, no built-in service reached by its bare ID, an
- * image pinned by digest, and a configuration schema the trusted renderer
- * accepts.
+ * no built-in service uses, no built-in service reached by its bare ID, only
+ * platform services an extension may reach, an image pinned by digest, and a
+ * configuration schema the trusted renderer accepts.
  * The operations agent applies these rules before it installs a repository and
  * whenever it reads its community store; the API applies them again to the
  * manifests the agent reports.
@@ -98,6 +99,13 @@ export function communityServiceManifestProblems(raw: unknown): string[] {
     problems.push(
       `Service "${manifest.id}" reaches built-in service "${host}" by its bare ID; use "${serviceNetworkAlias(host)}"`,
     );
+  }
+  for (const id of manifest.requests?.platformServices ?? []) {
+    if (!(EXTENSION_REACHABLE_SERVICE_IDS as readonly string[]).includes(id)) {
+      problems.push(
+        `Service "${manifest.id}" requests platform service "${id}"; extensions may request: ${EXTENSION_REACHABLE_SERVICE_IDS.join(", ")}`,
+      );
+    }
   }
   if (!/^sha256:[a-f0-9]{64}$/.test(manifest.container.digest ?? "")) {
     problems.push(`Service "${manifest.id}" must pin its container image by sha256 digest`);

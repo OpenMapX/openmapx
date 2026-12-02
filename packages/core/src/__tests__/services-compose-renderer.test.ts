@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { load as parseYaml } from "js-yaml";
 import { describe, expect, it } from "vitest";
@@ -10,6 +10,11 @@ import {
 } from "../services/compose-renderer";
 import { serviceContainerName, serviceNetworkAlias } from "../services/core-service-ids";
 import { CURRENT_CONFIGURATION } from "../services/deployment";
+import {
+  EXTENSION_PLATFORM_MEMBER_IDS,
+  EXTENSION_REACHABLE_SERVICE_IDS,
+  hostPathTouchesCheckout,
+} from "../services/extension-networks";
 import type { LoadedService } from "../services/types";
 
 function svc(id: string, opts: Partial<LoadedService["manifest"]> = {}): LoadedService {
@@ -466,70 +471,6 @@ describe("renderServiceSnippet", () => {
     expect(doc.networks).toHaveProperty("openmapx-community-bike-share");
     expect(doc.services["weather-feed"]?.networks).not.toHaveProperty("openmapx");
     expect(doc.services["bike-share"]?.networks).not.toHaveProperty("openmapx");
-  });
-
-  it("lets only an audited built-in explicitly join a named community network", () => {
-    const extension = communitySvc("weather-feed");
-    const bridge = svc("audited-bridge", {
-      communityNetworkAccess: ["weather-feed"],
-    } as never);
-    const { composeYaml } = renderCompose([bridge, extension], {});
-    const doc = parseYaml(composeYaml) as {
-      services: Record<string, { networks: unknown }>;
-    };
-
-    expect(doc.services["audited-bridge"]?.networks).toEqual(
-      onNetworks("audited-bridge", ["openmapx", "openmapx-community-weather-feed"]),
-    );
-    expect(doc.services["weather-feed"]?.networks).toEqual(
-      onNetworks("weather-feed", ["openmapx-community-weather-feed"]),
-    );
-  });
-
-  it("skips an audited bridge target that is disabled or not installed, silently", () => {
-    const extension = { ...communitySvc("weather-feed"), enabled: false };
-    const bridge = svc("audited-bridge", {
-      communityNetworkAccess: ["weather-feed", "bike-share"],
-    });
-    const result = renderCompose([bridge, extension], {});
-    const doc = parseYaml(result.composeYaml) as {
-      services: Record<string, { networks: unknown }>;
-      networks: Record<string, unknown>;
-    };
-
-    expect(doc.services["audited-bridge"]?.networks).toEqual(
-      onNetworks("audited-bridge", ["openmapx"]),
-    );
-    expect(doc.networks).not.toHaveProperty("openmapx-community-weather-feed");
-    expect(result.warnings).toBeUndefined();
-  });
-
-  it("still rejects a bridge on host networking", () => {
-    const bridge = svc("audited-bridge", {
-      container: { image: "t/audited-bridge", tag: "latest", networkMode: "host" },
-      communityNetworkAccess: ["weather-feed"],
-    });
-    expect(() => renderCompose([bridge, communitySvc("weather-feed")], {})).toThrow(
-      /networkMode "host"/,
-    );
-  });
-
-  it("joins only the enabled targets when some are absent", () => {
-    const bridge = svc("audited-bridge", {
-      communityNetworkAccess: ["weather-feed", "bike-share"],
-    });
-    const result = renderCompose([bridge, communitySvc("weather-feed")], {});
-    const doc = parseYaml(result.composeYaml) as {
-      services: Record<string, { networks: unknown }>;
-    };
-    expect(doc.services["audited-bridge"]?.networks).toEqual(
-      onNetworks("audited-bridge", ["openmapx", "openmapx-community-weather-feed"]),
-    );
-  });
-
-  it("still rejects a built-in bridge target", () => {
-    const bridge = svc("audited-bridge", { communityNetworkAccess: ["redis"] });
-    expect(() => renderCompose([bridge, svc("redis")], {})).toThrow(/redis.*built-in/);
   });
 
   it("keeps a private bundle off openmapx and bridges only its declared peers", () => {
@@ -1541,5 +1482,401 @@ describe("service secret (file-based) delivery", () => {
     const doc = parseYaml(composeYaml) as Record<string, unknown>;
     expect(doc.secrets).toBeUndefined();
     expect(renderServiceSnippet(svc("ingest"), {}).secrets).toBeUndefined();
+  });
+});
+
+describe("extension networks and grants", () => {
+  const repoRoot = join(__dirname, "..", "..", "..", "..");
+  const servicesDir = join(repoRoot, "services");
+
+  interface RenderedService {
+    networks?: Record<string, { aliases?: string[] }>;
+    network_mode?: string;
+    volumes?: unknown[];
+  }
+
+  interface RenderedDocument {
+    // The services every case here renders, so they are read without a guard.
+    services: Record<string, RenderedService> &
+      Record<"api" | "data-manager" | "postgis" | "overpass" | "demo", RenderedService>;
+    networks: Record<string, unknown>;
+    volumes?: Record<string, unknown>;
+  }
+
+  /** Renders the enabled services among `services`, the way a configuration apply does. */
+  function render(
+    services: LoadedService[],
+    options: { warnings?: string[]; infraDir?: string } = {},
+  ): RenderedDocument {
+    const { composeYaml } = renderCompose(
+      services.filter((service) => service.enabled),
+      {
+        allServices: services,
+        domain: "example.com",
+        externalProxyNetwork: null,
+        existsSync: () => true,
+        ...options,
+      },
+    );
+    return parseYaml(composeYaml) as RenderedDocument;
+  }
+
+  function builtIn(id: string, overrides: Partial<LoadedService> = {}): LoadedService {
+    const directory = join(servicesDir, id);
+    return {
+      manifest: JSON.parse(readFileSync(join(directory, "service.json"), "utf8")),
+      directory,
+      isBuiltIn: true,
+      enabled: true,
+      ...overrides,
+    };
+  }
+
+  function allBuiltInServices(): LoadedService[] {
+    return readdirSync(servicesDir, { withFileTypes: true })
+      .filter(
+        (entry) => entry.isDirectory() && existsSync(join(servicesDir, entry.name, "service.json")),
+      )
+      .map((entry) => builtIn(entry.name));
+  }
+
+  function community(
+    id: string,
+    overrides: Record<string, unknown> = {},
+    loaded: Partial<LoadedService> = {},
+  ): LoadedService {
+    const { container, ...rest } = overrides as { container?: Record<string, unknown> };
+    return {
+      manifest: {
+        id,
+        name: id,
+        version: "1.0.0",
+        platform: "1.0",
+        quality: "community",
+        container: {
+          image: `ghcr.io/example/${id}`,
+          tag: "1.0.0",
+          digest: `sha256:${"a".repeat(64)}`,
+          memory: "256m",
+          expose: [8080],
+          ...container,
+        },
+        ...rest,
+      } as LoadedService["manifest"],
+      directory: `/community/${id}`,
+      isBuiltIn: false,
+      enabled: true,
+      ...loaded,
+    };
+  }
+
+  const reachableCommunityService = community(
+    "demo",
+    { requests: { reachableByPlatform: true } },
+    { extension: { id: "demo-ext", approvedGrants: ["reachable-by-platform"] } },
+  );
+
+  it("puts api and data-manager on openmapx-extensions and postgis and overpass on their own extension network", () => {
+    const doc = render([
+      builtIn("api"),
+      builtIn("data-manager"),
+      builtIn("postgis"),
+      builtIn("overpass"),
+    ]);
+    expect(Object.keys(doc.services.api.networks ?? {})).toEqual([
+      "openmapx",
+      "openmapx-extensions",
+    ]);
+    expect(Object.keys(doc.services["data-manager"].networks ?? {})).toEqual([
+      "openmapx",
+      "openmapx-extensions",
+    ]);
+    expect(Object.keys(doc.services.postgis.networks ?? {})).toEqual([
+      "openmapx",
+      "openmapx-ext-postgis",
+    ]);
+    expect(Object.keys(doc.services.overpass.networks ?? {})).toEqual([
+      "openmapx",
+      "openmapx-ext-overpass",
+    ]);
+    expect(doc.services.postgis.networks?.["openmapx-ext-postgis"]).toEqual({
+      aliases: ["openmapx-postgis"],
+    });
+    expect(doc.networks["openmapx-extensions"]).toEqual({ driver: "bridge" });
+  });
+
+  it("renders every built-in's networks identically whether or not an extension is installed", () => {
+    const builtIns = allBuiltInServices();
+    const without = render(builtIns);
+    const withExtension = render([
+      ...builtIns,
+      community(
+        "demo",
+        {
+          requests: {
+            platformServices: ["postgis", "overpass"],
+            reachableByPlatform: true,
+            peerServices: true,
+          },
+        },
+        {
+          extension: {
+            id: "demo-ext",
+            approvedGrants: [
+              "peer-services",
+              "platform-service:overpass",
+              "platform-service:postgis",
+              "reachable-by-platform",
+            ],
+          },
+        },
+      ),
+    ]);
+    for (const service of builtIns) {
+      const id = service.manifest.id;
+      expect(withExtension.services[id]?.networks, id).toEqual(without.services[id]?.networks);
+      if (id !== "api" && id !== "data-manager") {
+        expect(withExtension.services[id], id).toEqual(without.services[id]);
+      }
+    }
+  });
+
+  it("keeps each service's home network first in sorted order", () => {
+    const doc = render([...allBuiltInServices(), reachableCommunityService]);
+    expect(Object.keys(doc.services.api.networks ?? {}).sort()[0]).toBe("openmapx");
+    expect(Object.keys(doc.services.demo.networks ?? {}).sort()[0]).toBe("openmapx-community-demo");
+  });
+
+  it("joins a community service to the networks its grants name", () => {
+    const doc = render([
+      builtIn("api"),
+      builtIn("postgis"),
+      community(
+        "demo",
+        {
+          requests: {
+            platformServices: ["postgis"],
+            reachableByPlatform: true,
+            peerServices: true,
+          },
+        },
+        {
+          extension: {
+            id: "demo-ext",
+            approvedGrants: ["peer-services", "platform-service:postgis", "reachable-by-platform"],
+          },
+        },
+      ),
+    ]);
+    expect(doc.services.demo.networks).toEqual({
+      "openmapx-community-demo": { aliases: ["openmapx-demo"] },
+      "openmapx-ext-postgis": { aliases: ["openmapx-demo"] },
+      "openmapx-extensions": { aliases: ["openmapx-demo"] },
+      "openmapx-peers-demo-ext": { aliases: ["openmapx-demo"] },
+    });
+    expect(doc.networks["openmapx-community-demo"]).toEqual({
+      driver: "bridge",
+      labels: { "org.openmapx.extension": "demo-ext" },
+    });
+    expect(doc.networks["openmapx-peers-demo-ext"]).toEqual({
+      driver: "bridge",
+      labels: { "org.openmapx.extension": "demo-ext" },
+    });
+  });
+
+  it("keeps declared aliases on a community service's own network only", () => {
+    const doc = render([
+      builtIn("api"),
+      community(
+        "demo",
+        { container: { networkAliases: ["demo-feed"] }, requests: { reachableByPlatform: true } },
+        { extension: { id: "demo-ext", approvedGrants: ["reachable-by-platform"] } },
+      ),
+    ]);
+    expect(doc.services.demo.networks).toEqual({
+      "openmapx-community-demo": { aliases: ["openmapx-demo", "demo-feed"] },
+      "openmapx-extensions": { aliases: ["openmapx-demo"] },
+    });
+  });
+
+  it("warns and renders when a requested platform service is not enabled", () => {
+    const warnings: string[] = [];
+    const doc = render(
+      [
+        builtIn("api"),
+        builtIn("overpass", { enabled: false }),
+        community(
+          "demo",
+          { requests: { platformServices: ["overpass"] } },
+          { extension: { id: "demo-ext", approvedGrants: ["platform-service:overpass"] } },
+        ),
+      ],
+      { warnings },
+    );
+    expect(Object.keys(doc.services.demo.networks ?? {})).toEqual(["openmapx-community-demo"]);
+    expect(doc.networks["openmapx-ext-overpass"]).toBeUndefined();
+    expect(warnings).toContain(
+      'service "demo": platform service "overpass" is not enabled; the service starts without reach to it. After enabling "overpass", apply "demo" again',
+    );
+  });
+
+  it("starts a service whose requested platform service is not enabled on this host without that network", () => {
+    const warnings: string[] = [];
+    const doc = render(
+      [
+        ...allBuiltInServices().map((service) =>
+          service.manifest.id === "overpass" ? { ...service, enabled: false } : service,
+        ),
+        community(
+          "demo",
+          { requests: { platformServices: ["overpass", "postgis"] } },
+          {
+            extension: {
+              id: "demo-ext",
+              approvedGrants: ["platform-service:overpass", "platform-service:postgis"],
+            },
+          },
+        ),
+      ],
+      { warnings },
+    );
+    expect(doc.services.overpass).toBeUndefined();
+    expect(Object.keys(doc.services.demo.networks ?? {})).toEqual([
+      "openmapx-community-demo",
+      "openmapx-ext-postgis",
+    ]);
+    expect(
+      warnings.filter((warning) => warning.includes('platform service "overpass"')),
+    ).toHaveLength(1);
+  });
+
+  it("refuses a platform service an extension cannot reach", () => {
+    expect(() =>
+      render([
+        builtIn("redis"),
+        community(
+          "demo",
+          { requests: { platformServices: ["redis"] } },
+          { extension: { id: "demo-ext", approvedGrants: ["platform-service:redis"] } },
+        ),
+      ]),
+    ).toThrow(/platform service "redis"/);
+  });
+
+  it("mounts granted host paths and labels community volumes", () => {
+    const doc = render([
+      community(
+        "demo",
+        {
+          volumes: [{ name: "openmapx-demo-data", mountAt: "/data" }],
+          requests: {
+            hostPaths: [
+              { source: "/srv/media", target: "/media", readOnly: true },
+              { source: "/srv/out", target: "/out", readOnly: false },
+            ],
+          },
+        },
+        {
+          extension: {
+            id: "demo-ext",
+            approvedGrants: ["host-path:/srv/media:ro", "host-path:/srv/out:rw"],
+          },
+        },
+      ),
+    ]);
+    expect(doc.services.demo.volumes).toEqual([
+      "openmapx-demo-data:/data",
+      { type: "bind", source: "/srv/media", target: "/media", read_only: true },
+      { type: "bind", source: "/srv/out", target: "/out", read_only: false },
+    ]);
+    expect(doc.volumes?.["openmapx-demo-data"]).toEqual({
+      labels: { "org.openmapx.extension": "demo-ext" },
+    });
+  });
+
+  it("keeps a host path's target a single path that carries no mount options", () => {
+    const doc = render([
+      community(
+        "demo",
+        { requests: { hostPaths: [{ source: "/srv/media", target: "/data:z", readOnly: true }] } },
+        { extension: { id: "demo-ext", approvedGrants: ["host-path:/srv/media:ro"] } },
+      ),
+    ]);
+    expect(doc.services.demo.volumes).toEqual([
+      { type: "bind", source: "/srv/media", target: "/data:z", read_only: true },
+    ]);
+  });
+
+  it("never renders a writable mount from a read-only grant", () => {
+    const writable = {
+      requests: { hostPaths: [{ source: "/srv/out", target: "/out", readOnly: false }] },
+    };
+    expect(() =>
+      render([
+        community("demo", writable, {
+          extension: { id: "demo-ext", approvedGrants: ["host-path:/srv/out:ro"] },
+        }),
+      ]),
+    ).toThrow(/did not approve: host-path:\/srv\/out:rw/);
+  });
+
+  it("refuses a granted host path inside the checkout", () => {
+    const service = community(
+      "demo",
+      {
+        requests: {
+          hostPaths: [
+            { source: "/opt/openmapx/infra/docker/secrets", target: "/s", readOnly: true },
+          ],
+        },
+      },
+      {
+        extension: {
+          id: "demo-ext",
+          approvedGrants: ["host-path:/opt/openmapx/infra/docker/secrets:ro"],
+        },
+      },
+    );
+    expect(() => render([service], { infraDir: "/opt/openmapx/infra/docker" })).toThrow(
+      /reaches the OpenMapX checkout/,
+    );
+    for (const source of ["/opt/openmapx", "/opt", "/opt/openmapx/infra/docker/state/ops-agent"]) {
+      expect(hostPathTouchesCheckout(source, "/opt/openmapx/infra/docker"), source).toBe(true);
+    }
+    expect(hostPathTouchesCheckout("/srv/media", "/opt/openmapx/infra/docker")).toBe(false);
+    expect(hostPathTouchesCheckout("/opt/openmapx-media", "/opt/openmapx/infra/docker")).toBe(
+      false,
+    );
+  });
+
+  it("renders host networking without any network", () => {
+    const doc = render([
+      community(
+        "demo",
+        { container: { networkMode: "host" } },
+        { extension: { id: "demo-ext", approvedGrants: ["host-network"] } },
+      ),
+    ]);
+    expect(doc.services.demo.network_mode).toBe("host");
+    expect(doc.services.demo.networks).toBeUndefined();
+  });
+
+  it("fails closed when different extension ids normalize to the same peer network", () => {
+    const peer = (id: string, extensionId: string) =>
+      community(
+        id,
+        { requests: { peerServices: true } },
+        { extension: { id: extensionId, approvedGrants: ["peer-services"] } },
+      );
+    expect(() => render([peer("demo-a", "demo.ext"), peer("demo-b", "demo-ext")])).toThrow(
+      /peer network.*collision/i,
+    );
+  });
+
+  it("names only built-ins that join the stack's bridge networks", () => {
+    for (const id of [...EXTENSION_PLATFORM_MEMBER_IDS, ...EXTENSION_REACHABLE_SERVICE_IDS]) {
+      const manifest = JSON.parse(readFileSync(join(servicesDir, id, "service.json"), "utf8"));
+      expect(manifest.container.networkMode, id).not.toBe("host");
+    }
   });
 });

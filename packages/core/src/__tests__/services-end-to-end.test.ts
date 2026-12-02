@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { load as parseYaml } from "js-yaml";
 import { assert, describe, expect, it } from "vitest";
 import {
+  EXTENSION_PLATFORM_MEMBER_IDS,
+  EXTENSION_REACHABLE_SERVICE_IDS,
   expandServiceSelection,
   type LoadedService,
   renderCompose,
@@ -36,18 +38,7 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
     );
   });
 
-  describe("OpenConditions bridge", () => {
-    const bridges: Record<string, string[]> = {
-      postgis: [
-        "openconditions-ingest",
-        "openconditions-ingest-heavy",
-        "openconditions-contributions-api",
-      ],
-      api: ["openconditions-ingest", "openconditions-contributions-api"],
-      "data-manager": ["openconditions-ingest"],
-      overpass: ["openconditions-ingest", "openconditions-ingest-heavy"],
-    };
-
+  describe("extension networks", () => {
     function community(id: string): LoadedService {
       return {
         manifest: {
@@ -68,63 +59,48 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
       };
     }
 
-    function networksOf(composeYaml: string): Record<string, unknown> {
+    function networksOf(composeYaml: string): Record<string, string[]> {
       const doc = parseYaml(composeYaml) as {
-        services: Record<string, { networks: unknown }>;
+        services: Record<string, { networks?: Record<string, unknown> }>;
       };
-      return Object.fromEntries(Object.keys(bridges).map((id) => [id, doc.services[id]?.networks]));
+      return Object.fromEntries(
+        Object.entries(doc.services).map(([id, service]) => [
+          id,
+          Object.keys(service.networks ?? {}),
+        ]),
+      );
     }
 
-    it("declares exactly the OpenConditions services each audited bridge talks to", async () => {
+    it("keeps transitous-runner off every extension network", async () => {
       const registry = new ServiceRegistry({ rootDir: repoRoot });
       await registry.load();
-      for (const [id, targets] of Object.entries(bridges)) {
-        expect(registry.get(id)?.manifest.communityNetworkAccess, id).toEqual(targets);
-      }
-    });
-
-    it("renders the real built-ins without OpenConditions installed, silently", async () => {
-      const registry = new ServiceRegistry({ rootDir: repoRoot });
-      await registry.load();
-      const enabled = registry.list().map((s) => ({
-        ...s,
-        enabled: s.enabled || s.manifest.id in bridges,
-      }));
-      const result = renderCompose(
-        enabled.filter((s) => s.enabled),
-        { domain: "example.com", allServices: enabled },
+      expect(EXTENSION_PLATFORM_MEMBER_IDS).not.toContain("transitous-runner");
+      expect(EXTENSION_REACHABLE_SERVICE_IDS).not.toContain("transitous-runner");
+      const networks = networksOf(
+        renderCompose(registry.enabled(), { domain: "example.com" }).composeYaml,
       );
-      for (const network of Object.values(networksOf(result.composeYaml))) {
-        expect(JSON.stringify(network)).not.toContain("openmapx-community-");
-      }
-      expect(JSON.stringify(result.warnings ?? [])).not.toContain("openconditions");
+      expect(networks["transitous-runner"]).toBeDefined();
+      expect(
+        networks["transitous-runner"]?.filter((name) => name.startsWith("openmapx-ext")),
+      ).toEqual([]);
     });
 
-    it("joins each bridge to the OpenConditions networks once they are installed", async () => {
+    it("never joins a real built-in to a community service's own network", async () => {
       const registry = new ServiceRegistry({ rootDir: repoRoot });
       await registry.load();
-      const oc = [
-        community("openconditions-ingest"),
-        community("openconditions-ingest-heavy"),
-        community("openconditions-contributions-api"),
-      ];
-      const all = [
-        ...registry.list().map((s) => ({ ...s, enabled: s.enabled || s.manifest.id in bridges })),
-        ...oc,
-      ];
+      const all = [...registry.list(), community("openconditions-ingest")];
       const result = renderCompose(
         all.filter((s) => s.enabled),
         { domain: "example.com", allServices: all },
       );
-      const networks = networksOf(result.composeYaml);
-      for (const [id, targets] of Object.entries(bridges)) {
-        const names = JSON.stringify(networks[id]);
-        expect(names, id).toContain('"openmapx"');
-        for (const target of targets) expect(names, id).toContain(`openmapx-community-${target}`);
+      for (const [id, networks] of Object.entries(networksOf(result.composeYaml))) {
+        if (id === "openconditions-ingest") continue;
+        expect(
+          networks.filter((name) => name.startsWith("openmapx-community-")),
+          id,
+        ).toEqual([]);
       }
-      expect(JSON.stringify(networks["data-manager"])).not.toContain(
-        "openmapx-community-openconditions-contributions-api",
-      );
+      expect(JSON.stringify(result.warnings ?? [])).not.toContain("openconditions");
     });
   });
 
@@ -558,19 +534,27 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
       for (const id of ["dawarich-sidekiq", "dawarich-postgis", "dawarich-redis"]) {
         expect(doc.services[id]?.networks).toEqual(on(id, ["openmapx-private-dawarich"]));
       }
-      for (const id of ["traefik", "api"]) {
-        expect(doc.services[id]?.networks).toEqual(
-          on(id, ["openmapx", "openmapx-private-dawarich-ingress"]),
-        );
-      }
-      for (const id of ["postgis", "redis"]) {
-        expect(doc.services[id]?.networks).toEqual(on(id, ["openmapx"]));
-      }
+      expect(doc.services.traefik?.networks).toEqual(
+        on("traefik", ["openmapx", "openmapx-private-dawarich-ingress"]),
+      );
+      expect(doc.services.api?.networks).toEqual(
+        on("api", ["openmapx", "openmapx-private-dawarich-ingress", "openmapx-extensions"]),
+      );
+      expect(doc.services.postgis?.networks).toEqual(
+        on("postgis", ["openmapx", "openmapx-ext-postgis"]),
+      );
+      expect(doc.services.redis?.networks).toEqual(on("redis", ["openmapx"]));
 
       const withoutDawarich = render(false);
       expect(withoutDawarich.services.traefik?.networks).toEqual(on("traefik", ["openmapx"]));
-      expect(withoutDawarich.services.api?.networks).toEqual(on("api", ["openmapx"]));
-      expect(Object.keys(withoutDawarich.networks)).toEqual(["openmapx"]);
+      expect(withoutDawarich.services.api?.networks).toEqual(
+        on("api", ["openmapx", "openmapx-extensions"]),
+      );
+      expect(Object.keys(withoutDawarich.networks)).toEqual([
+        "openmapx",
+        "openmapx-extensions",
+        "openmapx-ext-postgis",
+      ]);
     });
 
     it("renders the pinned private data services, shared app data, file-only secrets and host-only TLS route", async () => {

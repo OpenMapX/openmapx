@@ -139,21 +139,20 @@ configuration schema accepted by the trusted renderer.
 
 The top-level descriptive fields.
 
-| Field                    | Type         | Required  | Notes                                                                                                                                                                                                                                                                                                         |
-| :----------------------- | :----------- | :-------: | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`                     | string       |    yes    | Must match `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 48 characters, so `openmapx-<id>` fits one DNS label. Becomes the compose service name and must equal the directory slug.                                                                                                                                      |
-| `name`                   | string       |    yes    | Human-readable label shown in the admin UI.                                                                                                                                                                                                                                                                   |
-| `version`                | string       |    yes    | A [semantic version](https://semver.org/) such as `1.0.0` for a community service; any non-empty string for a built-in one.                                                                                                                                                                                   |
-| `description`            | string       |    no     | Short tagline surfaced in the catalog and admin detail page.                                                                                                                                                                                                                                                  |
-| `author`                 | string       |    no     | Free-form attribution.                                                                                                                                                                                                                                                                                        |
-| `license`                | string       |    no     | SPDX identifier by convention (`MIT`, `Apache-2.0`).                                                                                                                                                                                                                                                          |
-| `homepage`               | URL          |    no     | Project homepage; validated as a URL.                                                                                                                                                                                                                                                                         |
-| `documentation`          | URL          |    no     | API/docs URL; validated as a URL.                                                                                                                                                                                                                                                                             |
-| `quality`                | enum         |    yes    | `built-in` or `community`. Display label only; the sandbox uses where the manifest was loaded from (see [Quality tiers](#quality-tiers)).                                                                                                                                                                     |
-| `platform`               | string       | community | The `major.minor` extension protocol the service is written for, such as `"1.0"`. Required for a community service, which the host refuses when it does not support that protocol; optional for a built-in one.                                                                                               |
-| `communityNetworkAccess` | service id[] |    no     | Audited first-party capability only. Explicitly attaches a built-in bridge service to the named community services' isolated networks while retaining `openmapx`. Rejected from community provenance at validation and render boundaries. Start with no entries; this is not a platform-network escape hatch. |
-| `privateNetworks`        | name[]       |    no     | Audited first-party capability only. Names reviewed private networks (`openmapx-private-<name>`) the service joins, so a multi-container bundle can keep its traffic off `openmapx`. See [Private bundle networks](#private-bundle-networks).                                                                 |
-| `platformNetwork`        | boolean      |    no     | Audited first-party capability only. `false` keeps the service off `openmapx`; it then needs at least one `privateNetworks` entry. Defaults to joining `openmapx`.                                                                                                                                            |
+| Field             | Type    | Required  | Notes                                                                                                                                                                                                                                         |
+| :---------------- | :------ | :-------: | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`              | string  |    yes    | Must match `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 48 characters, so `openmapx-<id>` fits one DNS label. Becomes the compose service name and must equal the directory slug.                                                                      |
+| `name`            | string  |    yes    | Human-readable label shown in the admin UI.                                                                                                                                                                                                   |
+| `version`         | string  |    yes    | A [semantic version](https://semver.org/) such as `1.0.0` for a community service; any non-empty string for a built-in one.                                                                                                                   |
+| `description`     | string  |    no     | Short tagline surfaced in the catalog and admin detail page.                                                                                                                                                                                  |
+| `author`          | string  |    no     | Free-form attribution.                                                                                                                                                                                                                        |
+| `license`         | string  |    no     | SPDX identifier by convention (`MIT`, `Apache-2.0`).                                                                                                                                                                                          |
+| `homepage`        | URL     |    no     | Project homepage; validated as a URL.                                                                                                                                                                                                         |
+| `documentation`   | URL     |    no     | API/docs URL; validated as a URL.                                                                                                                                                                                                             |
+| `quality`         | enum    |    yes    | `built-in` or `community`. Display label only; the sandbox uses where the manifest was loaded from (see [Quality tiers](#quality-tiers)).                                                                                                     |
+| `platform`        | string  | community | The `major.minor` extension protocol the service is written for, such as `"1.0"`. Required for a community service, which the host refuses when it does not support that protocol; optional for a built-in one.                               |
+| `privateNetworks` | name[]  |    no     | Audited first-party capability only. Names reviewed private networks (`openmapx-private-<name>`) the service joins, so a multi-container bundle can keep its traffic off `openmapx`. See [Private bundle networks](#private-bundle-networks). |
+| `platformNetwork` | boolean |    no     | Audited first-party capability only. `false` keeps the service off `openmapx`; it then needs at least one `privateNetworks` entry. Defaults to joining `openmapx`.                                                                            |
 
 ## `container`
 
@@ -217,45 +216,80 @@ in a URL (`http://overpass:80`), a host setting (`DB_HOST=postgis`) or a
 Bridge-mode built-ins join the shared `openmapx` network and reach each other
 there by their `openmapx-<service-id>` names. Each community service instead receives exactly one dedicated
 network named `openmapx-community-<normalized-service-id>` and never joins
-`openmapx`. Different community services therefore cannot connect directly to
-each other or to Redis, Postgres, the API, data-manager, or other platform
-peers. They retain ordinary outbound internet access through their own bridge.
+`openmapx`. Without a grant, community services therefore cannot connect
+directly to each other or to Redis, Postgres, the API, data-manager, or other
+platform peers. They retain ordinary outbound internet access through their own
+bridge.
 
-An audited built-in may declare top-level `communityNetworkAccess` with exact
-community service ids when a reviewed bridge needs to initiate a
-connection to that community container. The renderer rejects built-in targets
-and normalized-name collisions; a target that is not installed or not enabled
-is skipped silently, so a bridge may name a community service before it is
-installed. The capability is authorized from registry provenance
-(`isBuiltIn` / `firstParty`), never from the manifest's self-declared
-`quality`; a hand-built community `LoadedService` is rejected again at the
-render boundary. On the community network the bridge answers to its
-`openmapx-<service-id>` name and the community service to its own, so the
-community service reaches a bridge as, for example, `openmapx-postgis:5432`, and
-the bridge reaches it as `openmapx-<community-service-id>`.
+### Grants and networks
 
-Four shipped built-ins opt in, all for OpenConditions, whose services own the
-shared database's `conditions` schema: `postgis` (both OpenConditions services
-connect to the database), `api` (its `openconditions` integration reads the
-ingest service, and its crowd-reports relay forwards to the contributions API),
-`data-manager` (its traffic cycle reads the ingest service) and `overpass` (the
-ingest service queries a self-hosted Overpass). Two properties of this audited
-exception are accepted, not accidental:
+A third-party service asks for everything beyond that sandbox in its manifest.
+Each such request is a grant, which the administrator approves when installing
+the extension; the renderer refuses a service with a grant its installation did
+not approve.
 
-- The bridge is matched by service id, not by where the extension came from.
-  Installing any extension whose service claims `openconditions-ingest` or
-  `openconditions-contributions-api` gives that service the same network reach
-  to these built-ins. Postgres still needs credentials the operator only gives
-  OpenConditions, so the reach is to the port, not the data.
-- The bridge is bidirectional. A network carries traffic both ways, so the
-  OpenConditions containers can also open connections to `api` and
-  `data-manager`, including their unauthenticated internal endpoints
-  (`/internal/metrics`, the data-manager's `/live` and `/status`), which the
-  proxy denies publicly.
+| Manifest field                                | Grant                   | Risk                                                                                                                                                      |
+| :-------------------------------------------- | :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requests.hostPaths[]` with `readOnly: true`  | `host-path:<source>:ro` | elevated                                                                                                                                                  |
+| `requests.hostPaths[]` with `readOnly: false` | `host-path:<source>:rw` | host                                                                                                                                                      |
+| `container.networkMode: "host"`               | `host-network`          | host                                                                                                                                                      |
+| `container.devices[]`                         | `device:<path>`         | host                                                                                                                                                      |
+| `container.gpu`                               | `gpu`                   | elevated                                                                                                                                                  |
+| `container.capAdd[]`                          | `capability:<NAME>`     | elevated for `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `NET_BIND_SERVICE`, `NET_RAW`, `SETFCAP`, `SETGID`, `SETPCAP`, `SETUID`; host otherwise |
+| `container.privileged: true`                  | `privileged`            | host                                                                                                                                                      |
+| `container.logging`                           | `logging`               | elevated                                                                                                                                                  |
+| `requests.platformServices[]`                 | `platform-service:<id>` | elevated                                                                                                                                                  |
+| `requests.reachableByPlatform: true`          | `reachable-by-platform` | elevated                                                                                                                                                  |
+| `requests.peerServices: true`                 | `peer-services`         | elevated                                                                                                                                                  |
+| `requests.database.roles[]`                   | `database-role:<name>`  | elevated                                                                                                                                                  |
 
-If multiple community containers need to discover each other, define an
-explicit reviewed multi-component service bundle instead of widening
-platform-network access.
+An approved grant renders as follows:
+
+| Grant                   | Compose output                                                        |
+| :---------------------- | :-------------------------------------------------------------------- |
+| none                    | the community network, a process limit of 512 and `no-new-privileges` |
+| `host-path:<source>:ro` | a bind mount in the long syntax with `read_only: true`                |
+| `host-path:<source>:rw` | a bind mount in the long syntax with `read_only: false`               |
+| `host-network`          | `network_mode: host`, and no network                                  |
+| `device:<path>`         | `devices`                                                             |
+| `gpu`                   | a device reservation under `deploy.resources.reservations`            |
+| `capability:<NAME>`     | `cap_add`                                                             |
+| `privileged`            | `privileged: true`                                                    |
+| `logging`               | `logging`                                                             |
+| `platform-service:<id>` | the network `openmapx-ext-<id>`, while that built-in is enabled       |
+| `reachable-by-platform` | the network `openmapx-extensions`                                     |
+| `peer-services`         | the network `openmapx-peers-<extensionId>`                            |
+| `database-role:<name>`  | nothing in the service's Compose entry                                |
+
+A requested host path is refused when it is, lies inside or contains the
+OpenMapX checkout, as well as the host-authority paths listed under
+[Quality tiers](#quality-tiers). Its `target` is a normalized absolute path
+without `:`.
+
+The networks:
+
+| Network                        | Members                                                                                      |
+| :----------------------------- | :------------------------------------------------------------------------------------------- |
+| `openmapx-community-<id>`      | the community service alone; its declared `networkAliases` live here                         |
+| `openmapx-extensions`          | `api` and `data-manager`, always, and each community service granted `reachable-by-platform` |
+| `openmapx-ext-postgis`         | `postgis`, always, and each community service granted `platform-service:postgis`             |
+| `openmapx-ext-overpass`        | `overpass`, always, and each community service granted `platform-service:overpass`           |
+| `openmapx-peers-<extensionId>` | the services of one extension granted `peer-services`                                        |
+
+`postgis` and `overpass` are the only platform services an extension may
+request. The built-ins join their extension network whenever they are rendered,
+whatever is installed, so installing or removing an extension never recreates
+them. On each of these networks a service answers only to
+`openmapx-<service-id>`; declared aliases stay on its home network. The
+community and peer networks, and every named volume of a community service,
+carry the Docker label `org.openmapx.extension=<extensionId>`. Docker takes a
+container's default gateway from the network whose name sorts first, and
+`openmapx` and `openmapx-community-<id>` sort before every extension network,
+so outbound traffic keeps its route.
+
+Services of different extensions that are on a shared network can reach each other.
+A service reachable by the platform can call the internal endpoints of the API and of data-manager.
+A requested platform service that is not enabled gives a warning and no network. After enabling it, apply the extension's service again.
 
 ### Private bundle networks
 
@@ -770,10 +804,10 @@ declare `quality: "community"`. A manifest cannot grant itself first-party
 privileges by changing this field, and there is no self-declared "verified"
 label: verified trust is a store tier the host derives from digest pins.
 
-| Origin                                                        | Sandbox                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| :------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| First-party (`services/`, `quality: "built-in"`)              | May use first-party-only host privileges and special sources such as `@docker-socket`, `@service:`, `@infra:`, host networking, privileged mode, and narrowly reviewed `communityNetworkAccess`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Third-party (agent's community store, `quality: "community"`) | One isolated per-service network; no `communityNetworkAccess`, bind mounts of any kind, deployment `envFile`, Compose-variable bind paths, or Traefik proxy routes. Host networking, privileged mode, devices, a GPU, added capabilities, a logging driver and everything under `requests` are grants: the service renders only once its installation approved each of them, and a requested host path that is, lies inside or contains the Docker socket, `/run`, `/var/run`, `/var/lib/docker`, `/var/lib/containerd`, `/root/.docker`, `/etc/docker`, `/proc`, `/sys`, `/dev` or a `.docker` directory is refused (`host_authority_path`); named volumes must use `openmapx-<serviceId>-<suffix>`, and network aliases may not collide. Every community container also has a required memory limit, a process limit and `no-new-privileges` (see below). |
+| Origin                                                        | Sandbox                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| :------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First-party (`services/`, `quality: "built-in"`)              | May use first-party-only host privileges and special sources such as `@docker-socket`, `@service:`, `@infra:`, host networking, privileged mode, and reviewed private bundle networks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Third-party (agent's community store, `quality: "community"`) | One isolated per-service network, plus the extension networks its approved grants name; no bind mounts of any kind, deployment `envFile`, Compose-variable bind paths, or Traefik proxy routes. Host networking, privileged mode, devices, a GPU, added capabilities, a logging driver and everything under `requests` are grants: the service renders only once its installation approved each of them, and a requested host path that is, lies inside or contains the Docker socket, `/run`, `/var/run`, `/var/lib/docker`, `/var/lib/containerd`, `/root/.docker`, `/etc/docker`, `/proc`, `/sys`, `/dev` or a `.docker` directory is refused (`host_authority_path`); named volumes must use `openmapx-<serviceId>-<suffix>`, and network aliases may not collide. Every community container also has a required memory limit, a process limit and `no-new-privileges` (see below). |
 
 The third-party rules apply at validation and again at render time. Community
 services must migrate persistent state to a namespaced named volume; operator
@@ -831,7 +865,7 @@ The schema enforces, among other rules:
 - `capAdd` entries come from the fixed capability allowlist; `devices` match `/dev/<name>`. For a third-party service each is a grant its installation must approve.
 - First-party `exposure.proxy.enabled: true` requires at least one `container.expose` port; community services cannot enable the platform proxy.
 - Duplicate `(type, instance)` pairs in `produces` are rejected.
-- `communityNetworkAccess` is first-party-only and names community service ids (uninstalled or disabled targets are skipped); community services never join `openmapx`, including when a manifest is handed directly to the renderer.
+- Community services never join `openmapx`, including when a manifest is handed directly to the renderer; they join the extension networks only with the matching approved grant (see [Grants and networks](#grants-and-networks)). `requests.platformServices` may name only `postgis` and `overpass`, and a `requests.hostPaths[].target` is a normalized absolute path without `:`.
 - `privateNetworks` and `platformNetwork` are first-party-only and cannot be combined with host networking. Private network names are DNS-label-shaped; `platformNetwork: false` requires at least one private network.
 - `exposure.hostPorts[].bindAddress` is an IPv4 or IPv6 address (no hostnames, ports or Compose references). Community ports without one bind to `127.0.0.1`.
 - Third-party services must declare `container.memory` as a literal size of at least `6m` (`k`, `m` or `g` unit); a Compose reference is rejected.

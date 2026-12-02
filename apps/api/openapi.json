@@ -140509,14 +140509,6 @@
                             "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
                           }
                         },
-                        "communityNetworkAccess": {
-                          "type": "array",
-                          "items": {
-                            "type": "string",
-                            "maxLength": 48,
-                            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
-                          }
-                        },
                         "privateNetworks": {
                           "minItems": 1,
                           "type": "array",

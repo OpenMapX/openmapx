@@ -39,6 +39,21 @@ describe("communityServiceManifestProblems", () => {
     ).toEqual([]);
   });
 
+  it("refuses a platform service an extension cannot request", () => {
+    expect(
+      communityServiceManifestProblems(
+        manifest({ id: "demo", requests: { platformServices: ["redis"] } }),
+      ),
+    ).toContain(
+      'Service "demo" requests platform service "redis"; extensions may request: postgis, overpass',
+    );
+    expect(
+      communityServiceManifestProblems(
+        manifest({ id: "demo", requests: { platformServices: ["postgis", "overpass"] } }),
+      ),
+    ).toEqual([]);
+  });
+
   it("refuses a protocol this host does not support", () => {
     expect(communityServiceManifestProblems(manifest({ platform: "2.0" }))).toEqual([
       'Service "maps-tiles" requires extension protocol 2.0; this host supports 1.0',
