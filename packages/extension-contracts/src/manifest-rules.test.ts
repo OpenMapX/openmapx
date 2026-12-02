@@ -475,6 +475,34 @@ describe("service requests", () => {
     expect(result.errors.join("\n")).toContain(message);
   });
 
+  it("accepts host privileges as grants and refuses a host path that reaches host authority", () => {
+    expect(
+      validateServiceManifest(
+        {
+          ...svc,
+          container: {
+            ...svc.container,
+            privileged: true,
+            networkMode: "host",
+            capAdd: ["SYS_ADMIN"],
+            devices: ["/dev/ttyUSB0"],
+            logging: { driver: "syslog" },
+          },
+        },
+        community,
+      ),
+    ).toEqual({ valid: true, errors: [] });
+    const result = validateServiceManifest(
+      {
+        ...svc,
+        requests: { hostPaths: [{ source: "/etc/docker", target: "/d", readOnly: true }] },
+      },
+      community,
+    );
+    expect(result.valid).toBe(false);
+    expect(result.errors.join("\n")).toMatch(/^host_authority_path: \/etc\/docker: /m);
+  });
+
   it("lets a setting that is not a connection key stay in configSchema", () => {
     expect(
       validateServiceManifest(

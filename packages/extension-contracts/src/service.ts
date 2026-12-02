@@ -674,7 +674,7 @@ export function validateServiceManifest(
     );
     if (hasCommunityBindMountEntries(raw, provenance)) {
       errors.unshift(
-        "community_bind_mount_forbidden: bindMounts are not allowed for community services",
+        "community_bind_mount_forbidden: bindMounts are not allowed for community services; request host directories with requests.hostPaths",
       );
     }
     return {
@@ -771,8 +771,15 @@ export function validateServiceManifest(
 }
 
 export { assertValidSecretKey, isValidSecretKey, SECRET_KEY_RE } from "./secret-key";
+export type { Grant, GrantKind, GrantRisk } from "./service-grants";
 export {
   COMMUNITY_SAFE_CAPS,
+  deriveGrants,
+  describeGrants,
+  hostPathProblems,
+  missingGrants,
+} from "./service-grants";
+export {
   checkManifestSandbox,
   isComposeVarReference,
   RESERVED_NETWORK_NAME_PREFIX,

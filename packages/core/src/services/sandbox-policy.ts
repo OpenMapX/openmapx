@@ -1,10 +1,14 @@
-import { checkManifestSandbox } from "@openmapx/extension-contracts/service";
+import { checkManifestSandbox, missingGrants } from "@openmapx/extension-contracts/service";
 import type { LoadedService } from "./types";
 
 export {
   COMMUNITY_SAFE_CAPS,
   checkManifestSandbox,
+  deriveGrants,
+  describeGrants,
+  hostPathProblems,
   isComposeVarReference,
+  missingGrants,
 } from "@openmapx/extension-contracts/service";
 
 /**
@@ -23,6 +27,15 @@ export function assertRenderSandbox(service: LoadedService, allServices: LoadedS
   }
 
   if (service.isBuiltIn) return;
+
+  // A service loaded without its extension record has approved nothing, so it
+  // renders only while it needs no grant.
+  const unapproved = missingGrants(service.manifest, service.extension?.approvedGrants ?? []);
+  if (unapproved.length) {
+    throw new Error(
+      `Service "${service.manifest.id}" requests grants its installation did not approve: ${unapproved.join(", ")}`,
+    );
+  }
 
   const taken = new Map<string, string>();
   for (const other of allServices) {

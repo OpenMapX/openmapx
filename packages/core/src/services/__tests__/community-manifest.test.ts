@@ -29,6 +29,16 @@ describe("communityServiceManifestProblems", () => {
     expect(communityServiceManifestProblems(manifest())).toEqual([]);
   });
 
+  it("leaves a grant such as privileged mode to the approval at render", () => {
+    const privileged = manifest();
+    expect(
+      communityServiceManifestProblems({
+        ...privileged,
+        container: { ...privileged.container, privileged: true },
+      }),
+    ).toEqual([]);
+  });
+
   it("refuses a protocol this host does not support", () => {
     expect(communityServiceManifestProblems(manifest({ platform: "2.0" }))).toEqual([
       'Service "maps-tiles" requires extension protocol 2.0; this host supports 1.0',
@@ -128,17 +138,13 @@ describe("communityServiceManifestProblems", () => {
       /community_bind_mount_forbidden/,
     ],
     [
-      "a privileged container",
+      "a host path that reaches host authority",
       {
-        container: {
-          image: "registry.example.test/x",
-          tag: "1",
-          digest: `sha256:${"a".repeat(64)}`,
-          memory: "256m",
-          privileged: true,
+        requests: {
+          hostPaths: [{ source: "/var/run/docker.sock", target: "/sock", readOnly: true }],
         },
       },
-      /privileged/,
+      /^host_authority_path: \/var\/run\/docker\.sock: /,
     ],
     ["an id outside the plain service-id form", { id: "Maps_Tiles" }, /^id: /],
     [

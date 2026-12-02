@@ -1,3 +1,4 @@
+import { hostPathProblems } from "./service-grants";
 import type { ManifestProvenance, ServiceManifest } from "./service-types";
 
 // Compose-variable references are resolved from the deployment environment when
@@ -14,22 +15,6 @@ export function isComposeVarReference(value: string): boolean {
  * bare ID. No service ID or declared network alias may start with it.
  */
 export const RESERVED_NETWORK_NAME_PREFIX = "openmapx-";
-
-// Capabilities that third-party services may request. This excludes capabilities
-// that can trivially escape a container or affect the host kernel/devices.
-export const COMMUNITY_SAFE_CAPS = new Set([
-  "CHOWN",
-  "DAC_OVERRIDE",
-  "FOWNER",
-  "FSETID",
-  "KILL",
-  "NET_BIND_SERVICE",
-  "NET_RAW",
-  "SETFCAP",
-  "SETGID",
-  "SETPCAP",
-  "SETUID",
-]);
 
 // A literal memory size the container runtime reads as a limit: a positive
 // number with a k, m or g unit. A Compose variable reference is not accepted,
@@ -88,8 +73,16 @@ export function checkManifestSandbox(m: ServiceManifest, provenance: ManifestPro
   // it. `quality` is a display label and never participates.
   const hostPrivilegesAllowed = provenance.firstParty;
 
-  if (!hostPrivilegesAllowed && m.container.networkMode === "host") {
-    errors.push("container.networkMode: 'host' is not allowed for community services");
+  // A host-networked container shares the host's network stack, so it cannot
+  // also be attached to the stack's networks that these requests stand for.
+  const requests = m.requests;
+  if (
+    m.container.networkMode === "host" &&
+    (requests?.platformServices?.length || requests?.reachableByPlatform || requests?.peerServices)
+  ) {
+    errors.push(
+      "container.networkMode: 'host' cannot be combined with requests.platformServices, requests.reachableByPlatform or requests.peerServices",
+    );
   }
   if (!hostPrivilegesAllowed && communityNetworkAccess !== undefined) {
     errors.push(
@@ -115,9 +108,6 @@ export function checkManifestSandbox(m: ServiceManifest, provenance: ManifestPro
       "container.networkMode: 'host' cannot be combined with privateNetworks or platformNetwork",
     );
   }
-  if (!hostPrivilegesAllowed && m.container.privileged) {
-    errors.push("container.privileged is not allowed for community services");
-  }
   if (!hostPrivilegesAllowed) {
     const properties = m.configSchema?.properties;
     if (
@@ -135,23 +125,17 @@ export function checkManifestSandbox(m: ServiceManifest, provenance: ManifestPro
         'community_memory_limit_required: container.memory must be a literal limit of at least 6m, such as "512m" or "1g", for community services',
       );
     }
-    for (const cap of m.container.capAdd ?? []) {
-      if (!COMMUNITY_SAFE_CAPS.has(cap)) {
-        errors.push(`container.capAdd: '${cap}' is not allowed for community services`);
-      }
-    }
-    if (m.container.devices?.length) {
-      errors.push("container.devices are not allowed for community services");
-    }
     if (m.exposure?.proxy?.enabled) {
       errors.push(
         "community_proxy_forbidden: exposure.proxy.enabled is not allowed for community services",
       );
     }
-    // A logging driver is chosen by the host operator: a community manifest
-    // could ship container output to a destination of its own.
-    if (m.container.logging) {
-      errors.push("container.logging is not allowed for community services");
+    // No operator approval makes these reachable: they hand the service the
+    // Docker daemon, the host's runtime state or its kernel.
+    for (const path of m.requests?.hostPaths ?? []) {
+      for (const problem of hostPathProblems(path.source)) {
+        errors.push(`host_authority_path: ${path.source}: ${problem}`);
+      }
     }
     // Consumed data is shared with the platform's data pipeline through
     // hardlinks, so a community service may read it but never write to it.
@@ -172,7 +156,7 @@ export function checkManifestSandbox(m: ServiceManifest, provenance: ManifestPro
   if (!hostPrivilegesAllowed) {
     if (m.bindMounts?.length) {
       errors.push(
-        "community_bind_mount_forbidden: bindMounts are not allowed for community services",
+        "community_bind_mount_forbidden: bindMounts are not allowed for community services; request host directories with requests.hostPaths",
       );
     }
 

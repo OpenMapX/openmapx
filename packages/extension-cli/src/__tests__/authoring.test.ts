@@ -1,10 +1,10 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runBundle } from "../commands/bundle.js";
 import { scaffoldService } from "../commands/scaffold.js";
-import { validateAuthoringInput } from "../commands/validate.js";
+import { runValidate, validateAuthoringInput } from "../commands/validate.js";
 
 let dir: string;
 beforeEach(() => {
@@ -58,15 +58,42 @@ describe("complete authoring input", () => {
       /combine/,
     );
   });
-  it("validates the service scaffold as community, and rejects host privileges", async () => {
+  it("validates the service scaffold as community, and lists host privileges as grants", async () => {
     const source = scaffoldService({ id: "demo-service", outDir: dir });
-    expect((await validateAuthoringInput(source, "service")).valid).toBe(true);
+    expect(await validateAuthoringInput(source, "service")).toEqual({
+      valid: true,
+      errors: [],
+      grants: [],
+    });
     const manifest = JSON.parse(readFileSync(source, "utf8"));
     manifest.container.privileged = true;
     writeFileSync(source, JSON.stringify(manifest));
-    const result = await validateAuthoringInput(source, "service");
-    expect(result.valid).toBe(false);
-    expect(result.errors.join(" ")).toMatch(/privileged/);
+    expect(await validateAuthoringInput(source, "service")).toEqual({
+      valid: true,
+      errors: [],
+      grants: ["privileged"],
+    });
+  });
+  it("prints the grants an admin must approve when validating a service", async () => {
+    const source = scaffoldService({ id: "demo-service", outDir: dir });
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line: string) => {
+      lines.push(line);
+    });
+    const exitCode = process.exitCode;
+    try {
+      await runValidate(source, "service");
+      expect(lines).toContain("Grants an admin must approve: none");
+      const manifest = JSON.parse(readFileSync(source, "utf8"));
+      manifest.container.privileged = true;
+      writeFileSync(source, JSON.stringify(manifest));
+      await runValidate(source, "service");
+      expect(process.exitCode).toBe(exitCode);
+      expect(lines).toContain("Grants an admin must approve: privileged");
+    } finally {
+      log.mockRestore();
+      process.exitCode = exitCode;
+    }
   });
   it("requires the service scaffold to keep its memory limit", async () => {
     const source = scaffoldService({ id: "demo-service", outDir: dir });

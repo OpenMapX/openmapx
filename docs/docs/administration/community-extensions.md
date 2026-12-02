@@ -299,10 +299,14 @@ and the admin lists them as community. They may **not** use any `bindMounts`
 entry: community service installation and updates reject every host bind mount,
 including read-only mounts, with `community_bind_mount_forbidden`. Use a
 namespaced named volume (`openmapx-<serviceId>-<suffix>`) for persistent service
-state instead. They may not use `networkMode: "host"`,
-`privileged: true`, host device pass-through, escape-class Linux capabilities
-(`SYS_ADMIN`, `SYS_PTRACE`, `NET_ADMIN`, and similar), deployment `envFile`, or
-Compose-variable bind paths. Network aliases may not collide with another
+state instead, or request a host directory with `requests.hostPaths`. They may
+not use a deployment `envFile` or Compose-variable bind paths, and may not
+request a host path that is, lies inside or contains the Docker socket, `/run`,
+`/var/run`, `/var/lib/docker`, `/etc/docker`, `/proc`, `/sys`, `/dev` or a
+`.docker` directory (`host_authority_path`). Host networking, `privileged: true`,
+host devices, a GPU, added Linux capabilities, a logging driver and everything
+under `requests` are grants: a community service with any of them is not
+rendered into the stack until its installation has approved each grant. Network aliases may not collide with another
 service id or alias. Every community service must declare a literal memory limit
 in `container.memory` (for example `"512m"`); installation and updates reject a
 service without one with `community_memory_limit_required`. The platform also

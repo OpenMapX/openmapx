@@ -131,7 +131,7 @@ describe("renderServiceSnippet", () => {
   /** A community service with the marker in every manifest string that reaches the snippet. */
   function everyStringFieldWith(marker: string): LoadedService {
     const path = `/mnt/${marker}`;
-    return communitySvc("probe", {
+    const service = communitySvc("probe", {
       container: {
         image: "t/probe",
         tag: "latest",
@@ -157,6 +157,7 @@ describe("renderServiceSnippet", () => {
       consumes: [{ type: "osm-pbf", mountAt: path, readOnly: true }],
       exposure: { hostPorts: [{ container: 80, host: 8080, bindAddress: marker }] },
     } as never);
+    return { ...service, extension: { id: "probe", approvedGrants: ["gpu"] } };
   }
 
   it("leaves no single $ in any string or key of a community snippet", () => {
@@ -266,7 +267,7 @@ describe("renderServiceSnippet", () => {
     expect(snippet.volumes).toEqual(["./data/probe:/custom_files:ro"]);
   });
 
-  it("rejects a hand-built community service that asks for a writable consumes mount or logging", () => {
+  it("rejects a hand-built community service that asks for a writable consumes mount or an unapproved logging driver", () => {
     expect(() =>
       renderServiceSnippet(
         communitySvc("probe", {
@@ -282,7 +283,7 @@ describe("renderServiceSnippet", () => {
         }),
         {},
       ),
-    ).toThrow(/failed sandbox validation.*logging/);
+    ).toThrow(/did not approve: logging/);
   });
 
   it("keeps logging and writable consumes mounts for built-in services", () => {

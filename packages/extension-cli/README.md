@@ -61,7 +61,7 @@ openmapx-ext validate ./extension.json --kind extension
 openmapx-ext validate ./contributors.json --kind contributors
 ```
 
-Contributor input is an array of canonical captured receipts, including an explicit `[]` when no external credit is owed. Service validation always uses community provenance and rejects host-only privileges. Service and extension validation also check compatibility with this CLI’s extension protocol version.
+Contributor input is an array of canonical captured receipts, including an explicit `[]` when no external credit is owed. Service validation always uses community provenance. A valid service manifest prints the grants an administrator approves when installing it, such as `Grants an admin must approve: host-path:/srv/media:ro, privileged`, or `Grants an admin must approve: none`; `bindMounts` and host paths that reach the Docker daemon, `/run`, `/proc`, `/sys` or `/dev` are refused. Service and extension validation also check compatibility with this CLI’s extension protocol version.
 
 Invalid input exits non-zero with diagnostics. These checks do not prove download access, host configuration, runtime readiness or trust. The installing host still applies its own checks.
 
