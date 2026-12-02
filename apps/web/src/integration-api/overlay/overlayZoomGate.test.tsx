@@ -54,6 +54,35 @@ describe("overlay zoom gate", () => {
     expect(none.result.current).toBe(0);
   });
 
+  it("takes the threshold from the owner, not from an integration that lost the id", () => {
+    const contested = new IntegrationRegistry([
+      {
+        id: "acme",
+        name: "Acme",
+        enabled: true,
+        domains: ["map-overlay"],
+        isBuiltIn: false,
+        frontend: { overlay: { id: "shared", minZoom: 9 } },
+      },
+      {
+        id: "rival",
+        name: "Rival",
+        enabled: true,
+        domains: ["map-overlay"],
+        isBuiltIn: true,
+        frontend: { overlay: { id: "shared", minZoom: 3 } },
+      },
+    ]);
+    const { result } = renderHook(() => useOverlayMinZoom("shared"), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <IntegrationRegistryContext.Provider value={contested}>
+          {children}
+        </IntegrationRegistryContext.Provider>
+      ),
+    });
+    expect(result.current).toBe(3);
+  });
+
   it("reports 0 for an overlay the registry doesn't know", () => {
     const { result } = renderHook(() => useOverlayMinZoom("does-not-exist"), { wrapper });
     expect(result.current).toBe(0);

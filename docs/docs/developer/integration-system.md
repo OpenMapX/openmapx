@@ -190,8 +190,9 @@ metadata in registry order. Participants should declare the same overlay rules
 and selector metadata and render all contributing providers through the common
 component. Each provider captures its own supplying-source receipts at acquisition;
 the shared renderer projects only the receipts for content it actually displays.
-Two frontend owners resolving to the same overlay without a matching shared-layer
-declaration remain an error.
+When two enabled integrations resolve to the same overlay id without a matching
+shared-layer declaration, a built-in keeps the id, otherwise the first in registry
+order does. The other mounts nothing, and the console names both once.
 
 When `layerSelector.preview` is set, it names an SVG file relative to the
 integration root, such as `preview.svg` or `assets/layer-preview.svg`. The host

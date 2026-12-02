@@ -174,6 +174,24 @@ describe("integration panels", () => {
     await waitFor(() => expect(sidebar().activeSidebarId).toBeNull());
   });
 
+  it("closes the panel of an integration that lost its overlay id", async () => {
+    mockModule({ panel: () => <span>panel body</span> });
+    const owner: IntegrationMetadata = {
+      id: "rival",
+      name: "Rival",
+      domains: ["map-overlay"],
+      isBuiltIn: true,
+      enabled: true,
+      frontend: { overlay: { id: "shared" } },
+    };
+    const loser = { ...withPanel("acme"), frontend: { panel: {}, overlay: { id: "shared" } } };
+    sidebar().openSidebar("integration:acme");
+    renderPanelHost([loser, owner]);
+    await waitFor(() => expect(sidebar().activeSidebarId).toBeNull());
+    expect(screen.queryByText("panel body")).not.toBeInTheDocument();
+    expect(importMock).not.toHaveBeenCalled();
+  });
+
   it("uses the place detents and the integration name on a phone", async () => {
     isMobileRef.current = true;
     mockModule({ panel: () => <span>panel body</span> });

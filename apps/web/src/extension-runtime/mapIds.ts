@@ -3,8 +3,11 @@ import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 /**
  * MapLibre keeps one namespace per kind of id (source, layer, image) for the
  * whole map, shared by the host, every built-in and every installed
- * integration. An installed integration's ids start with this prefix, so two
- * extensions, or an extension and the host, never take each other's ids.
+ * integration. An installed integration's ids start with this prefix. The
+ * SDK's `useMapLayerGroup` refuses a group that breaks it, so groups drawn
+ * through it never take another extension's or the host's ids. Code that uses
+ * the raw map from `useMap()` is trusted to follow the same convention; that
+ * access stays open by design.
  */
 export function mapIdPrefix(integrationId: string): string {
   return `ext:${integrationId}:`;

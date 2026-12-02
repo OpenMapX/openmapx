@@ -550,7 +550,7 @@ describe("verified file cache", () => {
       expect(res.headers["content-encoding"]).toBeUndefined();
       expect(res.headers["content-length"]).toBe(String(Buffer.byteLength(BIG_SOURCE)));
       expect(res.headers.vary).toContain("accept-encoding");
-      expect(res.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+      expect(res.headers["cache-control"]).toBe("no-store");
       expect(res.body).toBe(BIG_SOURCE);
     }
     expect(compress).toHaveBeenCalledTimes(1);

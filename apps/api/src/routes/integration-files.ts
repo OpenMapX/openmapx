@@ -156,7 +156,10 @@ export const integrationFilesRoute: FastifyPluginAsync<IntegrationFilesRouteOpti
             "integration file compression failed; sending it uncompressed",
           );
         }
-        return reply.send(held.bytes);
+        // All forms share one strong ETag, so a cache that kept this body
+        // under the immutable header would renew it on every revalidation
+        // and serve it uncompressed to compressing clients for a year.
+        return reply.header("Cache-Control", "no-store").send(held.bytes);
       }
       return reply.header("Content-Encoding", encoding).send(encoded);
     },
