@@ -591,6 +591,24 @@ describe("ops contract", () => {
     expect(() => parseOpsResult("services.inspect", entry("unknown"))).toThrow();
   });
 
+  it("carries when an inspected container started and how often Docker restarted it", () => {
+    const decision = { available: true, execution: "direct", reason: null, workflow: null };
+    const actions = Object.fromEntries(
+      ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((action) => [
+        action,
+        decision,
+      ]),
+    );
+    const entry = (extra: Record<string, unknown>) => ({
+      services: [{ serviceId: "motis", state: "running", actions, ...extra }],
+    });
+    const started = { startedAt: "2026-11-30T08:00:00.123Z", restartCount: 2 };
+    expect(parseOpsResult("services.inspect", entry(started))).toEqual(entry(started));
+    expect(() => parseOpsResult("services.inspect", entry({ startedAt: "yesterday" }))).toThrow();
+    expect(() => parseOpsResult("services.inspect", entry({ restartCount: -1 }))).toThrow();
+    expect(() => parseOpsResult("services.inspect", entry({ restartCount: 1.5 }))).toThrow();
+  });
+
   it.each([
     "stack.start",
     "service.start",

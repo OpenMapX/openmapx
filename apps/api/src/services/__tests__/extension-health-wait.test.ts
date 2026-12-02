@@ -1,15 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
-import type { PsEntry } from "../../utils/docker-compose";
+import type { ServiceObservation } from "../../utils/stack-status";
 
-vi.mock("../../utils/stack-status", () => ({ dockerComposePs: vi.fn() }));
+vi.mock("../../utils/stack-status", () => ({ inspectServiceStates: vi.fn() }));
 
 const {
   ExtensionServicesUnhealthyError,
   HEALTH_WAIT_DEADLINE_MS,
+  STABLE_RUNNING_MS,
   serviceReadiness,
   waitForExtensionServicesHealthy,
 } = await import("../extension-health-wait");
 
+type PsEntry = ServiceObservation;
 const entry = (service: string, state: PsEntry["state"], health: PsEntry["health"]): PsEntry => ({
   service,
   state,
@@ -102,17 +104,130 @@ describe("waiting until an extension's services are healthy", () => {
     }).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ExtensionServicesUnhealthyError);
     expect((error as Error).message).toBe(
-      "Services did not become healthy within 15 minutes: a (absent)",
+      "Services did not become healthy within 15 minutes: a (absent); the last failed read: read failed",
     );
   });
 
-  it("counts a service without a health check as healthy once it runs", async () => {
+  describe("a service without a health check", () => {
+    const unchecked = [{ id: "a", hasHealthcheck: false }];
+    const run = (startedAt: string, restartCount: number): ServiceObservation => ({
+      ...entry("a", "running", "none"),
+      startedAt,
+      restartCount,
+    });
+    /** A clock that advances by `step` on every read. */
+    const ticking = (step: number) => {
+      let time = -step;
+      return {
+        now: () => time,
+        read: (observe: (time: number) => ServiceObservation[]) =>
+          vi.fn(async () => {
+            time += step;
+            return observe(time);
+          }),
+      };
+    };
+
+    it("counts as healthy only after it has run unchanged for its settle time", async () => {
+      const clockAt = ticking(5_000);
+      const read = clockAt.read(() => [run("2026-11-30T08:00:00.000Z", 0)]);
+      await expect(
+        waitForExtensionServicesHealthy(unchecked, { read, sleep: noSleep, now: clockAt.now }),
+      ).resolves.toBeUndefined();
+      // Seen at 0 s and then every 5 s up to 30 s.
+      expect(read).toHaveBeenCalledTimes(7);
+      expect(STABLE_RUNNING_MS).toBe(30_000);
+    });
+
+    it("never counts a crash loop that Docker restarts between reads as healthy", async () => {
+      const clockAt = ticking(5_000);
+      // Up on every read, but started again each time: Docker restarted it in between.
+      const read = clockAt.read((time) => [run(new Date(time).toISOString(), time / 5_000)]);
+      const error = await waitForExtensionServicesHealthy(unchecked, {
+        read,
+        sleep: noSleep,
+        now: clockAt.now,
+      }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ExtensionServicesUnhealthyError);
+      expect((error as Error).message).toBe(
+        "Service a stopped while starting (running, none, restarted since the last read)",
+      );
+      // The first read sees it up; each of the next three sees a new start.
+      expect(read).toHaveBeenCalledTimes(4);
+    });
+
+    it("starts its settle time again when the restart count changes or it is seen restarting", async () => {
+      const clockAt = ticking(1_000);
+      const read = clockAt.read((time) =>
+        time === 3_000
+          ? [restarting("a")]
+          : [run("2026-11-30T08:00:00.000Z", time >= 6_000 ? 1 : 0)],
+      );
+      await expect(
+        waitForExtensionServicesHealthy(unchecked, {
+          read,
+          sleep: noSleep,
+          now: clockAt.now,
+          stableRunningMs: 4_000,
+        }),
+      ).resolves.toBeUndefined();
+      // Unchanged from 6 s on: ready at 10 s.
+      expect(read).toHaveBeenCalledTimes(11);
+    });
+
+    it("leaves a service with a health check as it was", async () => {
+      await expect(
+        waitForExtensionServicesHealthy([{ id: "a", hasHealthcheck: true }], {
+          read: async () => [healthy("a")],
+          sleep: noSleep,
+        }),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  it("needs every entry of a service to be healthy", async () => {
+    const read = sequence([
+      [healthy("a"), starting("a"), healthy("b")],
+      [healthy("a"), healthy("a"), healthy("b")],
+    ]);
     await expect(
-      waitForExtensionServicesHealthy([{ id: "a", hasHealthcheck: false }], {
-        read: async () => [entry("a", "running", "none")],
+      waitForExtensionServicesHealthy(two, { read, sleep: noSleep }),
+    ).resolves.toBeUndefined();
+    expect(read).toHaveBeenCalledTimes(2);
+    await expect(
+      waitForExtensionServicesHealthy(two, {
+        read: async () => [healthy("a"), restarting("a"), healthy("b")],
         sleep: noSleep,
       }),
-    ).resolves.toBeUndefined();
+    ).rejects.toThrow("Service a stopped while starting");
+  });
+
+  it("names the cause of the reads that failed at the deadline", async () => {
+    const { ApiOpsError } = await import("../ops-client");
+    const unread = await waitForExtensionServicesHealthy(two, {
+      read: async () => {
+        throw new Error("Ops agent configuration is unavailable");
+      },
+      sleep: noSleep,
+      now: clock(0, 16 * 60_000),
+    }).catch((caught: unknown) => caught);
+    expect((unread as Error).message).toBe(
+      "Services did not become healthy within 15 minutes: a (not read: ops agent configuration unavailable), b (not read: ops agent configuration unavailable)",
+    );
+    let calls = 0;
+    const earlier = await waitForExtensionServicesHealthy(two, {
+      read: async () => {
+        calls += 1;
+        if (calls === 1) throw new ApiOpsError("runtime");
+        if (calls === 2) throw new Error("socket hang up with a secret-looking detail");
+        return [starting("a"), healthy("b")];
+      },
+      sleep: noSleep,
+      now: clock(0, 0, 0, 16 * 60_000),
+    }).catch((caught: unknown) => caught);
+    expect((earlier as Error).message).toBe(
+      "Services did not become healthy within 15 minutes: a (running, starting); the last failed read: read failed",
+    );
   });
 
   it("polls at its interval up to its deadline and stops when cancelled", async () => {

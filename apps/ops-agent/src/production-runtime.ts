@@ -360,6 +360,8 @@ export async function createProductionOpsRuntime(
           state: snapshot?.state ?? "stopped",
           actions,
           ...(snapshot?.health ? { health: snapshot.health } : {}),
+          ...(snapshot?.startedAt ? { startedAt: snapshot.startedAt } : {}),
+          ...(snapshot?.restartCount !== undefined ? { restartCount: snapshot.restartCount } : {}),
         };
       }),
     };

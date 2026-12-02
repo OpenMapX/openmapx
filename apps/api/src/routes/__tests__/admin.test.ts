@@ -376,6 +376,24 @@ describe("GET /admin/overview", () => {
     ).toEqual({ status: "pass", unhealthyCount: 0 });
   });
 
+  it("counts restarting and unhealthy services, and no other health, in the service figures", async () => {
+    vi.stubEnv("OPS_AGENT_URL", "http://ops-agent.invalid");
+    mockInventoryServices = [
+      { id: "crashing", status: "restarting", health: "unknown" },
+      { id: "failing", status: "running", health: "unhealthy" },
+      { id: "warming", status: "running", health: "starting" },
+      { id: "fine", status: "running", health: "healthy" },
+      { id: "unchecked", status: "running", health: "none" },
+      { id: "gone", status: "not-running", health: "unknown" },
+    ];
+
+    const body = (await app.inject({ method: "GET", url: "/admin/overview" })).json();
+
+    expect(body.services).toMatchObject({ running: 4, unhealthy: 2 });
+    expect(body.systemHealth).toEqual({ status: "degraded", unhealthyCount: 2 });
+    mockInventoryServices = [];
+  });
+
   it("points an unavailable service inventory at the canonical services page", async () => {
     vi.stubEnv("OPS_AGENT_URL", "http://ops-agent.invalid");
     mockInventoryAcquisition = { state: "unavailable", reason: "ops_unavailable" };

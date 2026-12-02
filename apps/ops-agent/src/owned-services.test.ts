@@ -40,6 +40,32 @@ describe("owned service health", () => {
       '"Health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}"none"{{end}}',
     );
   });
+  it("reports when the container started and how often Docker restarted it", async () => {
+    const host = await fixture();
+    host.row.StartedAt = "2026-11-30T08:00:00.123456789Z";
+    host.row.RestartCount = 3;
+    const [snapshot] = await host.owned.inspectOwnedServices(signal());
+    expect(snapshot).toMatchObject({ startedAt: "2026-11-30T08:00:00.123Z", restartCount: 3 });
+    const inspect = host.calls.find((args) => args[0] === "container" && args[1] === "inspect");
+    expect(inspect?.[3]).toContain(
+      '"StartedAt":{{json .State.StartedAt}},"RestartCount":{{json .RestartCount}}',
+    );
+  });
+  it.each([
+    ["a container that never started", "0001-01-01T00:00:00Z", 0, undefined, 0],
+    ["values Docker does not send", "not a time", -1, undefined, undefined],
+  ])(
+    "leaves out what it cannot read for %s",
+    async (_label, startedAt, restartCount, expectedStart, expectedCount) => {
+      const host = await fixture();
+      host.row.StartedAt = startedAt;
+      host.row.RestartCount = restartCount;
+      const [snapshot] = await host.owned.inspectOwnedServices(signal());
+      expect(snapshot?.startedAt).toBe(expectedStart);
+      expect(snapshot?.restartCount).toBe(expectedCount);
+      expect(snapshot?.state).toBe("running");
+    },
+  );
 });
 
 describe("owned service cleanup", () => {

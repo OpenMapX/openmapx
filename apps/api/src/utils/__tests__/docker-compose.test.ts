@@ -59,6 +59,36 @@ describe("typed Compose facade", () => {
     const execute = vi.fn().mockRejectedValue(new Error("Agent unavailable"));
     await expect(dockerComposePs({ client: clientWithExecute(execute) })).rejects.toThrow();
   });
+  it("reads the registered services' containers with their start and restart count", async () => {
+    const { inspectServiceStates } = await import("../stack-status.js");
+    const execute = vi.fn().mockResolvedValue({
+      execution: "sync",
+      value: {
+        services: [
+          {
+            serviceId: "motis",
+            state: "running",
+            actions: {},
+            health: "none",
+            startedAt: "2026-11-30T08:00:00.000Z",
+            restartCount: 2,
+          },
+          { serviceId: "redis", state: "stopped", actions: {} },
+        ],
+      },
+    });
+    await expect(inspectServiceStates({ client: clientWithExecute(execute) })).resolves.toEqual([
+      {
+        service: "motis",
+        state: "running",
+        health: "none",
+        startedAt: "2026-11-30T08:00:00.000Z",
+        restartCount: 2,
+      },
+      { service: "redis", state: "not-running", health: "unknown" },
+    ]);
+    expect(execute).toHaveBeenCalledWith({ kind: "services.inspect" }, {});
+  });
   it("preserves an unfamiliar observed state as unknown", async () => {
     const execute = vi.fn().mockResolvedValue({
       execution: "sync",

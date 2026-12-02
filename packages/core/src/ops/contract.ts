@@ -1166,6 +1166,10 @@ export const OPS_RESULT_SCHEMAS = {
           state: serviceRuntimeState,
           actions: serviceActionsSchema,
           health: z.enum(["healthy", "unhealthy", "starting", "none"]).optional(),
+          /** When the container last started, so a reader can tell a restart between two reads. */
+          startedAt: z.iso.datetime().optional(),
+          /** How often Docker restarted the container under its restart policy. */
+          restartCount: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
         }),
       )
       .max(256),
