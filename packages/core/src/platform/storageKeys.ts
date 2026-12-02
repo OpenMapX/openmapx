@@ -121,6 +121,13 @@ export const STORAGE_KEYS = {
 
   crowdGrant: local("openmapx:crowd:grant"),
   crowdDeviceKey: record("openmapx:crowd:device-key", "crowd", true),
+
+  /**
+   * A JSON array of the ids of integrations that used their storage in this
+   * browser. Account deletion reads it to delete their databases even when
+   * they are no longer enabled and the browser cannot list databases.
+   */
+  integrationStorageOwners: local("openmapx:extensions:storage-owners"),
 } as const satisfies Record<string, BrowserStorageKey>;
 
 /**

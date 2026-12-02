@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { INDEXED_DB_DATABASES } from "@openmapx/core";
+import { configureStorage, INDEXED_DB_DATABASES, STORAGE_KEYS } from "@openmapx/core";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -8,6 +8,8 @@ import {
   deleteCrowdIdentity,
   deleteExtensionDatabases,
 } from "./accountDeletionCleanup";
+import { recordIntegrationStorageOwner } from "./integrationStorageOwners";
+import { localStorageAdapter } from "./storage";
 
 describe("clearPrivateDeviceData", () => {
   it("clears query state, browser stores, private caches, IndexedDB data, and offline packages", async () => {
@@ -202,6 +204,29 @@ describe("deleteExtensionDatabases", () => {
       vi.unstubAllGlobals();
     }
     expect(factory.deleted).toEqual(["openmapx:ext:acme", "openmapx:ext:other"]);
+  });
+
+  it("deletes the databases of integrations that used storage here but are not registered now", async () => {
+    configureStorage(localStorageAdapter);
+    recordIntegrationStorageOwner("disabled");
+    recordIntegrationStorageOwner("acme");
+    const factory = fakeFactory({ databases: undefined });
+    vi.stubGlobal("indexedDB", factory);
+    try {
+      const result = await clearPrivateDeviceData({
+        queryClient: { clear: vi.fn() },
+        cacheStorage: { keys: async () => [], delete: async () => true },
+        clearIdb: async () => {},
+        clearOfflinePackages: async () => {},
+        clearCrowdIdentity: async () => {},
+        integrationIds: ["acme"],
+      });
+      expect(result.failures).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect([...factory.deleted].sort()).toEqual(["openmapx:ext:acme", "openmapx:ext:disabled"]);
+    expect(localStorage.getItem(STORAGE_KEYS.integrationStorageOwners.key)).toBeNull();
   });
 });
 

@@ -3,6 +3,7 @@ import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IntegrationSlotContext } from "@/extension-runtime/slotContext";
+import { readIntegrationStorageOwners } from "@/lib/integrationStorageOwners";
 import { localStorageAdapter } from "@/lib/storage";
 import { integrationDatabaseName, useIntegrationStorage } from "./useIntegrationStorage";
 
@@ -46,7 +47,7 @@ describe("useIntegrationStorage", () => {
     expect(() => result.current.set("other:grant", "v")).toThrow("Invalid storage name");
     expect(() => result.current.get("../grant")).toThrow("Invalid storage name");
     expect(() => result.current.remove("")).toThrow("Invalid storage name");
-    expect(localStorage.length).toBe(0);
+    expect(Object.keys(localStorage).filter((key) => key.startsWith("openmapx:ext:"))).toEqual([]);
   });
 
   it("reads nothing and writes nothing when the browser refuses storage", () => {
@@ -77,5 +78,26 @@ describe("useIntegrationStorage", () => {
 
   it("re-exports the database name for built-ins", () => {
     expect(integrationDatabaseName("acme")).toBe("openmapx:ext:acme");
+  });
+
+  it("notes on this device which integrations use storage, so account deletion finds them", () => {
+    renderHook(() => useIntegrationStorage(), { wrapper: inSlot("acme") });
+    integrationDatabaseName("quakes");
+    expect(() => integrationDatabaseName("../x")).toThrow("Invalid integration id");
+    expect(readIntegrationStorageOwners()).toEqual(["acme", "quakes"]);
+  });
+
+  it("hands out the database name when the index cannot be written", () => {
+    configureStorage({
+      getString: () => null,
+      setString: () => {
+        throw new DOMException("full", "QuotaExceededError");
+      },
+      remove: () => {},
+    });
+    expect(integrationDatabaseName("acme")).toBe("openmapx:ext:acme");
+    expect(() =>
+      renderHook(() => useIntegrationStorage(), { wrapper: inSlot("acme") }),
+    ).not.toThrow();
   });
 });

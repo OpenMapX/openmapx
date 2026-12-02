@@ -75,6 +75,28 @@ Modules that imported the package before the call see the new members too.
 - Notifications have no message to the installed app: `pageNotifications` is
   `false` there, and the SDK offers no notification function.
 
+## Browser storage
+
+`useIntegrationStorage()` keeps small string values under the integration's
+own `localStorage` keys, and `integrationDatabaseName(id)` names its one
+IndexedDB database. Both are per browser, not per account: every account that
+signs in to that browser shares them, and they are kept across sign-out, so
+do not keep one account's data in them. They are cleared when an account is
+deleted in that browser.
+
+The deletion may run while the integration is still mounted. Close the
+IndexedDB connection when it receives `versionchange`; an open connection
+blocks the deletion:
+
+```ts
+// `integrationId` comes from `useIntegrationId()` in the calling component.
+const request = indexedDB.open(integrationDatabaseName(integrationId), 1);
+request.onsuccess = () => {
+  const db = request.result;
+  db.onversionchange = () => db.close();
+};
+```
+
 ## Assets and fonts
 
 `useAssetUrl()` turns a path under the integration's `assets/` directory into

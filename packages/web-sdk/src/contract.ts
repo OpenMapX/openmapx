@@ -49,7 +49,11 @@ export interface WebIntegrationModule {
   mapControl?: ComponentType;
 }
 
-/** Small values an integration keeps in this browser, under its own key prefix. */
+/**
+ * Small values an integration keeps in this browser, under its own key
+ * prefix: per browser, shared by every account that signs in there, kept
+ * across sign-out and cleared when an account is deleted in this browser.
+ */
 export interface IntegrationStorage {
   get: (name: string) => string | null;
   set: (name: string, value: string) => void;
@@ -758,13 +762,20 @@ export interface WebSdk {
    * The integration's `localStorage` values, under keys
    * `openmapx:ext:<id>:<name>`. `name` is a kebab-case slug; anything else
    * throws "Invalid storage name". When the browser refuses storage, `get`
-   * returns `null` and `set` and `remove` do nothing. The values are deleted
-   * with the user's account.
+   * returns `null` and `set` and `remove` do nothing. Storage is per browser,
+   * not per account: every account that signs in to this browser shares it,
+   * and it is kept across sign-out, so do not keep one account's data in it.
+   * It is cleared when an account is deleted in this browser.
    */
   useIntegrationStorage: () => IntegrationStorage;
   /**
    * `openmapx:ext:<id>`: the name of the integration's one IndexedDB database,
-   * whose object stores are its own. It is deleted with the user's account.
+   * whose object stores are its own. Like the rest of the integration's
+   * storage it is per browser, shared by every account that signs in there
+   * and kept across sign-out; it is deleted when an account is deleted in
+   * this browser. Close the connection when it receives `versionchange`:
+   * the deletion runs while the integration may still be mounted, and an
+   * open connection blocks it.
    */
   integrationDatabaseName: (integrationId: string) => string;
   /** Pass to a mutation when the caller shows the failure itself, so the app does not show it again. */

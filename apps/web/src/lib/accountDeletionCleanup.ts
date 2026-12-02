@@ -7,6 +7,7 @@ import {
 } from "@openmapx/core";
 import type { QueryClient } from "@tanstack/react-query";
 import { idbClear } from "./idbStore";
+import { readIntegrationStorageOwners } from "./integrationStorageOwners";
 import { createOfflinePackageStorage } from "./offlineAreas";
 import { isAppShellCacheName } from "./swCaches";
 
@@ -21,7 +22,10 @@ interface AccountDeletionCleanupOptions {
   clearIdb?: () => Promise<void>;
   clearOfflinePackages?: () => Promise<void>;
   clearCrowdIdentity?: () => Promise<void>;
-  /** The registered integrations, whose databases are deleted by name. */
+  /**
+   * The registered integrations, whose databases are deleted by name together
+   * with those of every integration this browser's storage index names.
+   */
   integrationIds?: readonly string[];
   clearExtensionDatabases?: () => Promise<void>;
 }
@@ -128,6 +132,9 @@ export async function clearPrivateDeviceData(options: AccountDeletionCleanupOpti
   } catch {
     failures += 1;
   }
+  // Read before local storage is cleared below: the index names integrations
+  // that kept storage here but are not registered now.
+  const integrationIds = [...(options.integrationIds ?? []), ...readIntegrationStorageOwners()];
   if (typeof window !== "undefined") {
     try {
       window.localStorage.clear();
@@ -146,10 +153,7 @@ export async function clearPrivateDeviceData(options: AccountDeletionCleanupOpti
     (options.clearIdb ?? idbClear)(),
     (options.clearOfflinePackages ?? removeOfflinePackages)(),
     (options.clearCrowdIdentity ?? deleteCrowdIdentity)(),
-    (
-      options.clearExtensionDatabases ??
-      (() => deleteExtensionDatabases(options.integrationIds ?? []))
-    )(),
+    (options.clearExtensionDatabases ?? (() => deleteExtensionDatabases(integrationIds)))(),
   ];
   if (cacheStorage) {
     // Keep only the worker's public app-shell precache: it holds no personal
