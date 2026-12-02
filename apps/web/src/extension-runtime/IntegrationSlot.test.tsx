@@ -360,4 +360,68 @@ describe("map layer groups of installed slots", () => {
     await waitFor(() => expect(loadV2).toHaveBeenCalledTimes(1));
     expect(fake.state.images.has(ICON)).toBe(true);
   });
+
+  it("replaces the old bundle's layers and sources with the new bundle's on an update", async () => {
+    const { useMapLayerGroup } = await import("./webSdkHooks");
+    const EMPTY = { type: "FeatureCollection" as const, features: [] };
+    const drawing = (version: string, color: string, extra: boolean) => () => {
+      useMapLayerGroup({
+        sources: {
+          "ext:acme:points": { type: "geojson", data: EMPTY },
+          ...(extra ? { "ext:acme:old-only": { type: "geojson", data: EMPTY } } : {}),
+        },
+        layers: [
+          {
+            id: "ext:acme:dots",
+            type: "circle",
+            source: "ext:acme:points",
+            slot: "overlay-points",
+            paint: { "circle-color": color },
+          },
+          ...(extra
+            ? [
+                {
+                  id: "ext:acme:old-only",
+                  type: "circle" as const,
+                  source: "ext:acme:old-only",
+                  slot: "overlay-points" as const,
+                },
+              ]
+            : []),
+        ],
+      });
+      return <span>{version}</span>;
+    };
+    // MapLibre refuses an id that is already on the map.
+    const { addLayer, addSource } = fake.map;
+    vi.spyOn(fake.map, "addLayer").mockImplementation((layer, before) => {
+      if (fake.state.layers.has(layer.id)) throw new Error(`duplicate layer ${layer.id}`);
+      return addLayer.call(fake.map, layer, before);
+    });
+    vi.spyOn(fake.map, "addSource").mockImplementation((id, source) => {
+      if (fake.state.sources.has(id)) throw new Error(`duplicate source ${id}`);
+      return addSource.call(fake.map, id, source);
+    });
+    importMock.mockImplementation(async (url: string) => ({
+      default: {
+        mapLayer: url.includes(D2) ? drawing("v2", "#00f", false) : drawing("v1", "#f00", true),
+      },
+    }));
+
+    const { rerender, unmount } = renderSlot(installed, "mapLayer");
+    await screen.findByText("v1");
+    expect([...fake.state.layers.keys()]).toEqual(["ext:acme:dots", "ext:acme:old-only"]);
+    expect(fake.state.paint.get("ext:acme:dots")).toEqual({ "circle-color": "#f00" });
+
+    rerender(slot({ ...installed, files: { ...installed.files, digest: D2, messageLocales: [] } }));
+    await screen.findByText("v2");
+    expect([...fake.state.layers.keys()]).toEqual(["ext:acme:dots"]);
+    expect([...fake.state.sources.keys()]).toEqual(["ext:acme:points"]);
+    expect(fake.state.paint.get("ext:acme:dots")).toEqual({ "circle-color": "#00f" });
+    expect(integrationErrors()).toEqual([]);
+
+    unmount();
+    expect(fake.state.layers.size).toBe(0);
+    expect(fake.state.sources.size).toBe(0);
+  });
 });

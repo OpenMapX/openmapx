@@ -78,6 +78,21 @@ describe("MapControlHost", () => {
     expect(container.children).toHaveLength(2);
   });
 
+  it("renders no control for an integration that lost its overlay id", async () => {
+    importMock.mockImplementation(async (url: string) => {
+      const id = /integration-files\/([^/]+)\//.exec(url)?.[1] ?? "";
+      return controlModule(id);
+    });
+    const claim = (id: string): IntegrationMetadata => ({
+      ...installed(id),
+      frontend: { mapControl: true, overlay: { id: "shared-overlay" } },
+    });
+    renderHost([claim("claim-first"), claim("claim-second")]);
+    expect(await screen.findByRole("button", { name: "claim-first control" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(importMock.mock.calls.some(([url]) => url.includes("/claim-second/"))).toBe(false);
+  });
+
   it("renders none for an installed integration without a web entry", () => {
     const { container } = renderHost([installed("no-entry", { files: false })]);
     expect(container).toBeEmptyDOMElement();
