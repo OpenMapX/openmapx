@@ -37,6 +37,15 @@ export interface WebIntegrationModule {
   mapLayer?: ComponentType;
   legend?: ComponentType;
   panel?: ComponentType<PanelProps>;
+  /**
+   * A button in the map controls stack, between the voice toggle and "My
+   * location", while browsing and while navigating. It takes no props and
+   * renders exactly one `MapControlButton`, or `null` when it does not apply
+   * (it checks `useNavigationActive()` itself). The host adds no wrapper, so
+   * anything else it renders becomes an item of the stack and upsets the
+   * stack's measurements; a dialog it opens must be portalled, as MUI's
+   * `Dialog` is.
+   */
   mapControl?: ComponentType;
 }
 
@@ -750,7 +759,10 @@ export interface WebSdk {
   LocationMinimap: (props: LocationMinimapProps) => ReactNode;
   /**
    * The one button a `mapControl` component renders, built like the stack's
-   * own buttons. `children` is its icon; a dialog it opens is portalled.
+   * own buttons. `children` is its icon, at `fontSize: 18` like the
+   * neighbouring controls' icons (an MUI icon's default 24 px looks larger
+   * beside them; while navigating the stack sizes every icon itself). A
+   * dialog it opens is portalled.
    */
   MapControlButton: (props: { label: string; onClick(): void; children: ReactNode }) => ReactNode;
   /** True below the `sm` breakpoint. */

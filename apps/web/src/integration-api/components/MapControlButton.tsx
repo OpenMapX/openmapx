@@ -8,7 +8,10 @@ import type { ReactNode } from "react";
 /**
  * An integration's button in the map controls stack, built like the stack's
  * own: the stack's styles then size it with its neighbours on touch screens
- * and turn it round while navigating.
+ * and turn it round while navigating. A `mapControl` component renders
+ * exactly one of these, and portals any dialog it opens. `children` is the
+ * icon, at `fontSize: 18` like the neighbouring controls' icons: an MUI icon
+ * left at its default 24 px looks larger beside them.
  */
 export function MapControlButton({
   label,

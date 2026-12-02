@@ -65,7 +65,7 @@ describe("MapControlHost", () => {
       const id = /integration-files\/([^/]+)\//.exec(url)?.[1] ?? "";
       return controlModule(id);
     });
-    renderHost([
+    const { container } = renderHost([
       installed("order-b"),
       installed("order-off", { enabled: false }),
       installed("order-a"),
@@ -74,6 +74,8 @@ describe("MapControlHost", () => {
     expect(
       screen.getAllByRole("button").map((button) => button.getAttribute("aria-label")),
     ).toEqual(["order-b control", "order-a control"]);
+    // The stack measures its direct children, so the host must add none of its own.
+    expect(container.children).toHaveLength(2);
   });
 
   it("renders none for an installed integration without a web entry", () => {
