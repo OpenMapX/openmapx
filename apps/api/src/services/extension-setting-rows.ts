@@ -35,16 +35,32 @@ export function reconcileExtensionSettingRows<
   });
 }
 
-const manifestBeingInstalled = new AsyncLocalStorage<ExtensionManifest>();
+/** The version an install job installs, as its own reads see it before its commit point. */
+export interface ExtensionBeingInstalled {
+  manifest: ExtensionManifest;
+  /**
+   * The rows the job writes at its commit point, standing in for the stored
+   * ones of the same key: an update's values for entries the installed version
+   * declares, which stay unwritten until then so a rollback leaves that
+   * version's rows as they were.
+   */
+  pendingRows: ExtensionSettingRow[];
+}
+
+const extensionBeingInstalled = new AsyncLocalStorage<ExtensionBeingInstalled>();
 
 /**
- * Runs `work` with `manifest` standing in for the installed manifest of its
- * extension, for the reads of `work` alone: an install job renders and starts
- * the version it installs before its bookkeeping records that version, and an
- * update's new entries must reach the new containers.
+ * Runs `work` with `install` standing in for the installed manifest of its
+ * extension and for its pending rows, for the reads of `work` alone: an install
+ * job renders and starts the version it installs before its bookkeeping
+ * records that version, and an update's new entries and values must reach the
+ * new containers. The job may fill `pendingRows` while `work` runs.
  */
-export function withManifestBeingInstalled<T>(manifest: ExtensionManifest, work: () => Promise<T>) {
-  return manifestBeingInstalled.run(manifest, work);
+export function withExtensionBeingInstalled<T>(
+  install: ExtensionBeingInstalled,
+  work: () => Promise<T>,
+) {
+  return extensionBeingInstalled.run(install, work);
 }
 
 /** The parsed manifests of the installed extensions among `ids` (all when omitted). */
@@ -62,20 +78,35 @@ export async function installedExtensionManifests(
     const parsed = coreServices.extensionManifestSchema.safeParse(row.manifest);
     if (parsed.success && parsed.data.id === row.id) manifests.set(row.id, parsed.data);
   }
-  const pending = manifestBeingInstalled.getStore();
+  const pending = extensionBeingInstalled.getStore()?.manifest;
   if (pending && (!ids || ids.includes(pending.id))) manifests.set(pending.id, pending);
   return manifests;
 }
 
-/** Reconciles rows already read with the installed manifests of their extensions. */
-export async function currentExtensionSettingRows<
-  Row extends Pick<ExtensionSettingRow, "extensionId" | "key" | "ciphertext" | "targets">,
->(rows: readonly Row[], database: Reader = db): Promise<Row[]> {
-  if (rows.length === 0) return [];
+/**
+ * Reconciles rows already read with the installed manifests of their
+ * extensions. Inside an install job, its pending rows replace the stored rows
+ * of the same keys and are added where none is stored.
+ */
+export async function currentExtensionSettingRows(
+  rows: readonly ExtensionSettingRow[],
+  database: Reader = db,
+): Promise<ExtensionSettingRow[]> {
+  const install = extensionBeingInstalled.getStore();
+  const pendingRows = install?.pendingRows ?? [];
+  const held = new Set(pendingRows.map((row) => row.key));
+  const current =
+    install && pendingRows.length > 0
+      ? [
+          ...rows.filter((row) => row.extensionId !== install.manifest.id || !held.has(row.key)),
+          ...pendingRows,
+        ]
+      : rows;
+  if (current.length === 0) return [];
   const manifests = await installedExtensionManifests(database, [
-    ...new Set(rows.map((row) => row.extensionId)),
+    ...new Set(current.map((row) => row.extensionId)),
   ]);
-  return reconcileExtensionSettingRows(rows, manifests);
+  return reconcileExtensionSettingRows(current, manifests);
 }
 
 /** Every stored setting, reconciled with the installed manifests. */

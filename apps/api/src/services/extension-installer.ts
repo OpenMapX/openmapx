@@ -74,10 +74,14 @@ import {
   reviewExtensionInstall,
 } from "./extension-preview";
 import { recoverInterruptedExtensionChanges, withExtensionChangeLock } from "./extension-recovery";
-import { withManifestBeingInstalled } from "./extension-setting-rows";
+import {
+  type ExtensionBeingInstalled,
+  withExtensionBeingInstalled,
+} from "./extension-setting-rows";
 import {
   deleteExtensionSettings,
   extensionSettingValueProblems,
+  pendingExtensionSettingRows,
   stageExtensionSettings,
 } from "./extension-settings";
 import {
@@ -344,10 +348,20 @@ async function installExtensionNow(
 
   // Everything that can be decided without touching the deployment is decided
   // here, before the first mutation.
-  const { installedBefore } = await extensionStep(workflow, "preflight", opts, async () => {
-    await preflightExtensionInstall(opts);
-    return { installedBefore: (await readReviewState(manifest)).installed };
-  });
+  const { installedBefore, installedSettingKeys } = await extensionStep(
+    workflow,
+    "preflight",
+    opts,
+    async () => {
+      await preflightExtensionInstall(opts);
+      const state = await readReviewState(manifest);
+      return {
+        installedBefore: state.installed,
+        installedSettingKeys: (state.installedManifest?.config ?? []).map((entry) => entry.key),
+      };
+    },
+  );
+  const install: ExtensionBeingInstalled = { manifest, pendingRows: [] };
   // Revocation can land between queueing and execution, so it is rechecked
   // immediately before the first mutation as well as at the end.
   let bookkeepingCommitted = completedExtensionStep(workflow, "bookkeeping") !== undefined;
@@ -516,17 +530,23 @@ async function installExtensionNow(
 
     // Settings first: generated values exist once, before any service could
     // start with them, and a resumed job finds the same ones.
+    // An update holds back the values of entries the installed version
+    // declares until its commit point, so a rollback leaves that version's
+    // rows as they were; the job's own reads see them through `install`.
     step = "settings.stage";
     rollbackRequired = true;
+    const supplied = opts.settings ?? [];
+    const heldBack = installedBefore
+      ? supplied.filter((setting) => installedSettingKeys.includes(setting.key))
+      : [];
+    const stagedNow = supplied.filter((setting) => !heldBack.includes(setting));
     ledger.stagedSettingKeys = await extensionDatabaseStep(
       workflow,
       "settings.stage",
-      { keys: (opts.settings ?? []).map((setting) => setting.key) },
-      (tx) =>
-        stageExtensionSettings(tx, manifest, opts.settings ?? [], {
-          reconcile: !installedBefore,
-        }),
+      { keys: stagedNow.map((setting) => setting.key) },
+      (tx) => stageExtensionSettings(tx, manifest, stagedNow, { reconcile: !installedBefore }),
     );
+    install.pendingRows = await pendingExtensionSettingRows(manifest, heldBack);
 
     // Names before anything that carries them: a purge of an interrupted
     // install finds every role and volume through its claims.
@@ -885,9 +905,10 @@ async function installExtensionNow(
           );
         }
         await tagOwnedConfigurationRows(tx, manifest.id, components);
-        // The settings now take this version's form: dropped entries go,
-        // except generated values, which stay until the data is removed.
-        await stageExtensionSettings(tx, manifest, []);
+        // The settings now take this version's form, with the values this
+        // run supplied: dropped entries go, except generated values, which
+        // stay until the data is removed.
+        await stageExtensionSettings(tx, manifest, opts.settings ?? []);
       },
     );
     bookkeepingCommitted = true;
@@ -970,7 +991,7 @@ async function installExtensionNow(
   try {
     // The version being installed is the one its settings are read with,
     // from the first render on; a rollback renders the installed one again.
-    return await withManifestBeingInstalled(manifest, run);
+    return await withExtensionBeingInstalled(install, run);
   } catch (err) {
     if (isPending(err) || ctx.signal.aborted) throw err;
     if (err instanceof TrustedConfigurationApplyError && !isProvenConfigurationNonCommit(err))

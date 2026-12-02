@@ -332,9 +332,11 @@ function valueColumns(
  * administrator enters the value again. Returns the keys it inserted.
  *
  * With `reconcile: false` (an install job staging values before its commit
- * point) it only adds: supplied values and missing generated and default
- * ones. It deletes nothing and leaves the stored form of existing rows alone,
- * so a rolled-back update leaves the installed version's rows as they were.
+ * point) it only adds missing generated and default values, and stores the
+ * supplied ones it is given. It deletes nothing and leaves the targets and
+ * stored form of existing rows alone; an update passes only values for
+ * entries the installed version does not declare, so a rolled-back update
+ * leaves that version's rows as they were.
  */
 export async function stageExtensionSettings(
   tx: Transaction,
@@ -424,6 +426,45 @@ export async function stageExtensionSettings(
     if (created.length > 0) inserted.add(entry.key);
   }
   return (manifest.config ?? []).map((entry) => entry.key).filter((key) => inserted.has(key));
+}
+
+/**
+ * The rows an install job writes at its commit point, for its own reads before
+ * then: the `supplied` values it holds back, and the stored plain value of an
+ * entry that became secret, sealed, as the commit point's reconcile seals it.
+ */
+export async function pendingExtensionSettingRows(
+  manifest: ExtensionManifest,
+  supplied: readonly ExtensionSettingValue[],
+  database: typeof db = db,
+): Promise<ExtensionSettingRow[]> {
+  const stored = new Map(
+    (await readExtensionSettingRows(manifest.id, database)).map((row) => [row.key, row]),
+  );
+  const now = new Date();
+  const rows: ExtensionSettingRow[] = supplied.map((value) => {
+    const entry = configEntry(manifest, value.key);
+    return {
+      extensionId: manifest.id,
+      key: entry.key,
+      targets: entry.targets,
+      generated: false,
+      createdAt: stored.get(entry.key)?.createdAt ?? now,
+      updatedAt: now,
+      ...valueColumns(manifest.id, entry, value),
+    };
+  });
+  const suppliedKeys = new Set(supplied.map((value) => value.key));
+  for (const entry of manifest.config ?? []) {
+    const row = stored.get(entry.key);
+    if (suppliedKeys.has(entry.key) || entry.secret !== true || !row?.value) continue;
+    rows.push({
+      ...row,
+      targets: entry.targets,
+      ...valueColumns(manifest.id, entry, { key: entry.key, value: row.value }),
+    });
+  }
+  return rows;
 }
 
 export async function deleteExtensionSettings(

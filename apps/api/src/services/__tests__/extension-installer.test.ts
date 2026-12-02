@@ -89,6 +89,7 @@ vi.mock("../extension-settings", async (actual) => ({
   readExtensionSettingRows: vi.fn(async () => installedState.storedKeys.map((key) => ({ key }))),
   stageExtensionSettings: vi.fn(async () => []),
   deleteExtensionSettings: vi.fn(async () => undefined),
+  pendingExtensionSettingRows: vi.fn(async () => []),
 }));
 vi.mock("../extension-name-claims", async (actual) => ({
   ...(await actual<typeof import("../extension-name-claims")>()),
@@ -1348,6 +1349,54 @@ describe("installExtension", () => {
     expect(stageExtensionSettings).toHaveBeenCalledWith(expect.anything(), MANIFEST, [], {
       reconcile: false,
     });
+  });
+
+  it("holds an update's values for the installed version's entries back until its commit point", async () => {
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                configSchema: {
+                  properties: { SVC_INSTANCE: { type: "string" }, SVC_REGION: { type: "string" } },
+                },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    const manifest = {
+      ...MANIFEST,
+      config: [
+        { key: "instance", targets: [{ component: "service:svc-one", key: "SVC_INSTANCE" }] },
+        { key: "region", targets: [{ component: "service:svc-one", key: "SVC_REGION" }] },
+      ],
+    } as ExtensionManifest;
+    installedState.manifest = { ...manifest, config: manifest.config?.slice(0, 1) };
+    installedState.storedKeys = ["instance"];
+    const settings = [
+      { key: "instance", value: "next.example.org" },
+      { key: "region", value: "eu" },
+    ];
+    vi.mocked(waitForExtensionServicesHealthy).mockRejectedValueOnce(new Error("unhealthy"));
+    const opts = { manifest, sourceTrust: "community" as const, backup: false, settings };
+    await expect(
+      installExtension(makeCtx(), { ...opts, confirmation: await confirmationFor(opts) }),
+    ).rejects.toThrow('Install failed at step "health.wait"');
+    // Only the entry the installed version does not declare is written early.
+    expect(vi.mocked(stageExtensionSettings).mock.calls).toEqual([
+      [expect.anything(), manifest, [{ key: "region", value: "eu" }], { reconcile: false }],
+    ]);
+
+    vi.mocked(stageExtensionSettings).mockClear();
+    await installExtension(makeCtx(), { ...opts, confirmation: await confirmationFor(opts) });
+    expect(vi.mocked(stageExtensionSettings).mock.calls.at(-1)).toEqual([
+      expect.anything(),
+      manifest,
+      settings,
+    ]);
   });
 
   it("backs up before an update changes anything, unless told not to", async () => {

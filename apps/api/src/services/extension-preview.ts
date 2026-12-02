@@ -106,7 +106,10 @@ export interface IntegrationInspection {
 /** The instance state a review is compared against. */
 export interface ReviewState {
   installed: boolean;
+  /** The manifest of the installed version; null for a first install. */
+  installedManifest: ExtensionManifest | null;
   registered: readonly LoadedService[];
+  /** Keys with a stored value in the form the version being reviewed declares. */
   storedSettingKeys: ReadonlySet<string>;
 }
 
@@ -340,12 +343,22 @@ function hostPorts(manifest: ServiceManifest) {
  * registered services matter only to an extension that brings services.
  */
 export async function readReviewState(manifest: ExtensionManifest): Promise<ReviewState> {
-  const installed = (await installedExtensionManifest(manifest.id)) !== null;
+  const installedManifest = await installedExtensionManifest(manifest.id);
   const stored = await readExtensionSettingRows(manifest.id);
+  const secret = new Map(
+    (manifest.config ?? []).map((entry) => [entry.key, entry.secret === true]),
+  );
   return {
-    installed,
+    installed: installedManifest !== null,
+    installedManifest,
     registered: (manifest.services ?? []).length > 0 ? getServiceRegistry().list() : [],
-    storedSettingKeys: new Set(stored.map((row) => row.key)),
+    // A value stored sealed for an entry that is now plain, or the other way
+    // round, reaches nothing under this version, so it is asked for again.
+    storedSettingKeys: new Set(
+      stored
+        .filter((row) => secret.get(row.key) === (row.ciphertext != null))
+        .map((row) => row.key),
+    ),
   };
 }
 

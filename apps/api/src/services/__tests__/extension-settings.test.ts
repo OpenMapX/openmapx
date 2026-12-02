@@ -590,6 +590,27 @@ describe("projecting extension settings", () => {
     });
   });
 
+  it("projects the values an install job holds back within that job only", async () => {
+    const { currentExtensionSettingRows, withExtensionBeingInstalled } = await import(
+      "../extension-setting-rows"
+    );
+    const noInstalledRows = {
+      select: () => ({ from: () => ({ where: async () => [] }) }),
+    } as never;
+    const [instance] = rows;
+    if (!instance) throw new Error("no rows");
+    const held = row("instanceId", instance.targets, "next.example.org", false);
+    const read = () =>
+      currentExtensionSettingRows(rows, noInstalledRows).then((current) =>
+        current.filter((entry) => entry.key === "instanceId").map((entry) => entry.value),
+      );
+    expect(await read()).toEqual(["maps.example.org"]);
+    expect(
+      await withExtensionBeingInstalled({ manifest, pendingRows: [held] }, async () => read()),
+    ).toEqual(["next.example.org"]);
+    expect(await read()).toEqual(["maps.example.org"]);
+  });
+
   it("leaves a managed secret out of a service that no longer declares it as a secret field", async () => {
     const removed = row(
       "relayToken",

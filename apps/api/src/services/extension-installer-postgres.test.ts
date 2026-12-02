@@ -14,6 +14,7 @@ import type { JobContext } from "./job-runner";
 const state = vi.hoisted(() => ({
   fixture: null as Awaited<ReturnType<typeof createMigratedPostgresFixture>> | null,
   healthFailure: null as Error | null,
+  onRender: null as (() => Promise<void>) | null,
   published: [] as unknown[],
   repository: "https://github.com/example/demo.git",
 }));
@@ -48,7 +49,10 @@ vi.mock("./trusted-config-operations", () => ({
   applyTrustedConfiguration: async () => ({ revisionId: "revision_1", enabledServiceIds: [] }),
 }));
 vi.mock("./admin-ops", () => ({
-  renderAndPersistCompose: async () => ({ revisionId: `cfg1_${"a".repeat(43)}` }),
+  renderAndPersistCompose: async () => {
+    await state.onRender?.();
+    return { revisionId: `cfg1_${"a".repeat(43)}` };
+  },
   serviceStart: async () => undefined,
 }));
 vi.mock("./extension-recovery", () => ({
@@ -82,7 +86,10 @@ const demoManifest = (id: string) => ({
     digest: `sha256:${"b".repeat(64)}`,
   },
   configSchema: {
-    properties: { DEMO_SECRETS_KEY: { type: "string", "x-openmapx-secret": true } },
+    properties: {
+      DEMO_SECRETS_KEY: { type: "string", "x-openmapx-secret": true },
+      DEMO_INSTANCE_ID: { type: "string" },
+    },
     required: ["DEMO_SECRETS_KEY"],
   },
 });
@@ -163,6 +170,7 @@ describe.skipIf(!enabled)("the install job on migrated PostgreSQL", () => {
   });
   beforeEach(() => {
     state.healthFailure = null;
+    state.onRender = null;
     state.published = [];
   });
 
@@ -273,6 +281,52 @@ describe.skipIf(!enabled)("the install job on migrated PostgreSQL", () => {
     expect(await generated()).toEqual(afterFirstAttempt);
     expect(state.published).toHaveLength(1);
     expect((await rows("resume-ext")).installed).toEqual([{ id: "resume-ext" }]);
+  }, 60_000);
+
+  it("leaves the installed version's rows as they were when an update fails, and renders it again", async () => {
+    const fixture = state.fixture;
+    if (!fixture) throw Error("no fixture");
+    await fixture.db.delete(schema.installedExtension);
+    await fixture.db.delete(schema.extensionNameClaim);
+    const withInstance = (version: string): coreServices.ExtensionManifest => ({
+      ...extension("update-ext"),
+      version,
+      config: [
+        ...(extension("update-ext").config ?? []),
+        {
+          key: "instanceId",
+          default: "maps.example.org",
+          targets: [{ component: "service:demo", key: "DEMO_INSTANCE_ID" }],
+        },
+      ],
+    });
+    const installed = await job(await confirmed(withInstance("1.0.0")));
+    await installer.handleExtensionInstallJob(installed);
+    const stored = () =>
+      fixture.db
+        .select()
+        .from(schema.extensionSetting)
+        .where(eq(schema.extensionSetting.extensionId, "update-ext"));
+    const before = await stored();
+
+    const { listExtensionSettingRows } = await import("./extension-settings");
+    const rendered: Array<string | null | undefined> = [];
+    state.onRender = async () => {
+      const rows = await listExtensionSettingRows();
+      rendered.push(rows.find((row) => row.key === "instanceId")?.value);
+    };
+    state.healthFailure = new Error("Services did not become healthy within 15 minutes: demo");
+    const update = await job({
+      ...(await confirmed(withInstance("1.1.0"))),
+      backup: false,
+      settings: [{ key: "instanceId", value: "next.example.org" }],
+    });
+    await expect(installer.handleExtensionInstallJob(update)).rejects.toThrow(
+      'Install failed at step "health.wait"',
+    );
+    // The update's start saw its value; the rollback renders the installed one.
+    expect(rendered).toEqual(["next.example.org", "maps.example.org"]);
+    expect(await stored()).toEqual(before);
   }, 60_000);
 
   it("refuses a second extension that asks for a retained name, before any mutation", async () => {

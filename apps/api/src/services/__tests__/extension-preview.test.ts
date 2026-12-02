@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   }>,
   installed: null as Record<string, unknown> | null,
   storedKeys: [] as string[],
+  sealedKeys: [] as string[],
   claimRefusal: null as string | null,
   missingHostPaths: [] as string[],
   inspectedRepositories: [] as Array<{ url: string; serviceIds?: readonly string[] }>,
@@ -52,7 +53,11 @@ vi.mock("../service-registry", () => ({
 vi.mock("../extension-settings", async (actual) => ({
   ...(await actual<typeof import("../extension-settings")>()),
   installedExtensionManifest: async () => state.installed,
-  readExtensionSettingRows: async () => state.storedKeys.map((key) => ({ key })),
+  readExtensionSettingRows: async () =>
+    state.storedKeys.map((key) => ({
+      key,
+      ciphertext: state.sealedKeys.includes(key) ? "sealed" : null,
+    })),
 }));
 vi.mock("../extension-name-claims", async (actual) => ({
   ...(await actual<typeof import("../extension-name-claims")>()),
@@ -135,6 +140,7 @@ afterEach(() => {
   state.registered = [];
   state.installed = null;
   state.storedKeys = [];
+  state.sealedKeys = [];
   state.claimRefusal = null;
   state.missingHostPaths = [];
   state.inspectedRepositories = [];
@@ -269,6 +275,39 @@ describe("previewExtensionInstall", () => {
       addedRequiredSettings: ["instanceId"],
       reviewRequired: true,
     });
+  });
+
+  it("asks again for a required value whose entry an update turns secret or plain", async () => {
+    registered("demo", {
+      approvedGrants: [
+        "database-role:demo_writer",
+        "platform-service:postgis",
+        "reachable-by-platform",
+      ],
+    });
+    // Stored sealed, while the entry being installed is plain.
+    state.sealedKeys = ["instanceId"];
+    const plain = await previewExtensionInstall(options());
+    expect(plain.settings[0]?.hasValue).toBe(false);
+    expect(plain.changes).toMatchObject({
+      addedRequiredSettings: ["instanceId"],
+      reviewRequired: true,
+    });
+    // Stored plain, while the entry being installed is secret.
+    state.sealedKeys = [];
+    const secret = await previewExtensionInstall({
+      manifest: manifest({
+        config: [
+          {
+            key: "instanceId",
+            secret: true,
+            targets: [{ component: "service:demo", key: "DEMO_INSTANCE_ID" }],
+          },
+        ],
+      }),
+      sourceTrust: "community",
+    });
+    expect(secret.changes?.addedRequiredSettings).toEqual(["instanceId"]);
   });
 
   it("warns when a requested platform service is not enabled", async () => {
