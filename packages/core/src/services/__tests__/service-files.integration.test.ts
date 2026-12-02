@@ -188,9 +188,11 @@ describe.runIf(runTests)("containers reading the release's files from the store"
     expect(workers).toMatch(/nginx\s+nginx: worker process/);
 
     // PostGIS's server runs as 999; its entrypoint wrapper comes from the
-    // store, and so does the no-op that replaces the image's initdb script.
+    // store, and so do the no-op that replaces the image's initdb script and
+    // the extension role helper.
     const entrypoint = "/usr/local/bin/openmapx-postgis-entrypoint.sh";
     const initdb = "/docker-entrypoint-initdb.d/10_postgis.sh";
+    const roles = "/usr/local/bin/openmapx-extension-roles";
     const read = docker(
       "run",
       "--rm",
@@ -202,12 +204,18 @@ describe.runIf(runTests)("containers reading the release's files from the store"
       "999:999",
       "--entrypoint",
       "sh",
-      ...renderedVolumes("postgis", (target) => target === entrypoint || target === initdb),
+      ...renderedVolumes(
+        "postgis",
+        (target) => target === entrypoint || target === initdb || target === roles,
+      ),
       pinned("postgis"),
       "-c",
-      `id -u; test -x ${entrypoint} && sha256sum ${entrypoint} && test -r ${initdb} && sha256sum ${initdb}`,
+      `id -u; test -x ${entrypoint} && sha256sum ${entrypoint} && test -r ${initdb} && sha256sum ${initdb} && test -x ${roles} && sha256sum ${roles}`,
     );
-    const [uid, digest, initdbDigest] = read.split("\n");
+    const [uid, digest, initdbDigest, rolesDigest] = read.split("\n");
+    expect(rolesDigest?.split(" ")[0]).toBe(
+      sha256(readFileSync(join(REPOSITORY, "services/postgis/scripts/extension-roles.sh"))),
+    );
     expect(uid).toBe("999");
     expect(digest?.split(" ")[0]).toBe(
       sha256(readFileSync(join(REPOSITORY, "services/postgis/scripts/sync-password.sh"))),

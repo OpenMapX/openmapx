@@ -12,7 +12,15 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
-import { EXTENSION_SCHEMA_PATTERN } from "../packages/extension-contracts/src/identifiers";
+import {
+  DATABASE_ROLE_NAME_PATTERN,
+  DATABASE_SCHEMA_NAME_PATTERN,
+  isReservedDatabaseName,
+} from "../packages/extension-contracts/src/grants";
+import {
+  COMPONENT_ID_PATTERN,
+  EXTENSION_SCHEMA_PATTERN,
+} from "../packages/extension-contracts/src/identifiers";
 
 const stub = `#!/usr/bin/env python3
 import os, pathlib, signal, sys, time
@@ -432,6 +440,287 @@ describe("PostGIS image initialisation", () => {
       });
       const code = await new Promise<number | null>((done) => child.once("exit", done));
       expect({ command, code, output }).toEqual({ command, code: 0, output: "still-running\n" });
+    }
+  });
+});
+
+const HELPER = "services/postgis/scripts/extension-roles.sh";
+const postgisManifest = JSON.parse(
+  readFileSync(resolve("services/postgis/service.json"), "utf8"),
+) as {
+  bindMounts: { source: string; target: string; readOnly?: boolean }[];
+};
+
+/** The bodies of the script's heredocs, which is where its SQL lives. */
+function sqlHeredocs(script: string): string[] {
+  return [...script.matchAll(/<<'?(\w+)'?\n([\s\S]*?)\n\1\n/g)].map((match) => match[2] ?? "");
+}
+
+/** One guard function's source, as written in the entrypoint. */
+function guardFunction(name: string): string {
+  const script = readFileSync(resolve("services/postgis/scripts/sync-password.sh"), "utf8");
+  const start = script.indexOf(`CREATE OR REPLACE FUNCTION openmapx_guard.${name}()`);
+  expect(start).toBeGreaterThan(-1);
+  const body = script.indexOf("AS \\$\\$", start);
+  return script.slice(start, script.indexOf("\\$\\$;", body + 1));
+}
+
+const PASSWORD = "0123456789abcdef".repeat(4);
+
+/** Runs the helper with a psql that records how it was called. */
+async function runHelper(
+  args: string[],
+  stdin = "",
+): Promise<{
+  code: number | null;
+  stdout: string;
+  psql: { args: string[]; stdin: string; pgoptions: string } | null;
+}> {
+  const root = mkdtempSync(join(tmpdir(), "openmapx-extension-roles-"));
+  try {
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "psql"),
+      [
+        "#!/usr/bin/env bash",
+        'printf "%s\\0" "$@" > "$FIXTURE_ROOT/args"',
+        'printf "%s" "$PGOPTIONS" > "$FIXTURE_ROOT/pgoptions"',
+        'cat > "$FIXTURE_ROOT/stdin"',
+        'printf "verdict-from-psql\\n"',
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const child = spawn("bash", [resolve(HELPER), ...args], {
+      stdio: ["pipe", "pipe", "ignore"],
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        FIXTURE_ROOT: root,
+        POSTGRES_USER: "postgres",
+        POSTGRES_DB: "openmapx",
+      },
+    });
+    let stdout = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stdin.on("error", () => undefined);
+    child.stdin.end(stdin);
+    const code = await new Promise<number | null>((done) => child.once("exit", done));
+    const read = (name: string) => readFileSync(join(root, name), "utf8");
+    return {
+      code,
+      stdout,
+      psql: existsSync(join(root, "args"))
+        ? {
+            args: read("args").split("\0").slice(0, -1),
+            stdin: read("stdin"),
+            pgoptions: read("pgoptions"),
+          }
+        : null,
+    };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+describe("the extension role helper", () => {
+  it("ships the extension role helper with a fixed, parameterised shape", () => {
+    const helper = readFileSync(HELPER, "utf8");
+    for (const fragment of [
+      "ON_ERROR_STOP=1",
+      "--single-transaction",
+      "log_statement=none",
+      "search_path=pg_catalog,pg_temp",
+      "format('%I'",
+      "\\gexec",
+    ])
+      expect(helper).toContain(fragment);
+    expect(helper).not.toMatch(/\beval\b/);
+    expect(sqlHeredocs(helper).join("\n")).not.toMatch(/\$[1-9]|\$\{[1-9]/);
+    expect(helper).toContain(DATABASE_ROLE_NAME_PATTERN.source);
+    expect(helper).toContain(DATABASE_SCHEMA_NAME_PATTERN.source);
+    for (const name of [
+      "public",
+      "tiles",
+      "data_manager",
+      "drizzle",
+      "extensions",
+      "information_schema",
+      "postgres",
+      "pg_",
+      "ext_",
+      "openmapx_",
+      "osm_search",
+      "notable_places",
+      "overture_places",
+      "ambient_places",
+      "overture_embeddings",
+      "__staging",
+      "__previous",
+    ])
+      expect(helper).toContain(name);
+    for (const verdict of [
+      "created",
+      "updated",
+      "foreign",
+      "invalid",
+      "removed",
+      "absent",
+      "untagged",
+      "tagged",
+    ])
+      expect(helper).toContain(verdict);
+  });
+
+  it("checks extension ids as the contracts do, without the lookahead Bash cannot read", () => {
+    const helper = readFileSync(HELPER, "utf8");
+    expect(COMPONENT_ID_PATTERN.source).toBe("^(?=.{1,48}$)[a-z0-9]+(?:-[a-z0-9]+)*$");
+    expect(helper).toContain("EXTENSION_ID_PATTERN='^[a-z0-9]+(-[a-z0-9]+)*$'");
+    expect(helper).toContain("EXTENSION_ID_MAX_LENGTH=48");
+  });
+
+  it("guards schemas and extensions for tagged roles", () => {
+    expect(guardFunction("check_ddl")).toContain("extension_tag LIKE 'openmapx:extension=%'");
+    expect(guardFunction("check_ddl")).toContain("schemas=([a-z0-9_,]*)\\$'");
+    expect(guardFunction("refuse_code")).toMatch(
+      /'CREATE EXTENSION', 'ALTER EXTENSION'\) AND pg_catalog\.shobj_description/,
+    );
+  });
+
+  it("mounts the helper into the database container", () => {
+    expect(postgisManifest.bindMounts).toContainEqual({
+      source: "scripts/extension-roles.sh",
+      target: "/usr/local/bin/openmapx-extension-roles",
+      readOnly: true,
+    });
+    expect(statSync(resolve(HELPER)).mode & 0o111).toBe(0o111);
+  });
+
+  it.each([
+    ["no verb", [], ""],
+    ["an unknown verb", ["grant", "demo_role"], ""],
+    ["a missing argument", ["provision", "demo_role", "demo", "demo"], `${PASSWORD}\n`],
+    ["an extra argument", ["inspect", "demo_role", "more"], ""],
+    ["an upper-case role", ["inspect", "Demo_role"], ""],
+    ["a short role", ["inspect", "ab"], ""],
+    ["a role with a newline", ["inspect", "demo_role\nx"], ""],
+    ["a quoted role", ["inspect", 'demo"role'], ""],
+    ["the superuser", ["inspect", "postgres"], ""],
+    ["a platform role", ["remove", "openmapx_api", "demo"], ""],
+    ["a catalog role", ["remove", "pg_monitor", "demo"], ""],
+    ["an integration's schema as a role", ["remove", "ext_demo", "demo"], ""],
+    ["an upper-case extension id", ["remove", "demo_role", "Demo"], ""],
+    ["an extension id with a double hyphen", ["remove", "demo_role", "a--b"], ""],
+    ["an overlong extension id", ["remove", "demo_role", "a".repeat(49)], ""],
+    [
+      "a reserved schema",
+      ["provision", "demo_role", "demo", "public", "public,extensions"],
+      `${PASSWORD}\n`,
+    ],
+    [
+      "a data-manager schema",
+      ["provision", "demo_role", "demo", "osm_search__staging", "extensions"],
+      `${PASSWORD}\n`,
+    ],
+    [
+      "a schema list with an empty entry",
+      ["provision", "demo_role", "demo", "a,,b", "extensions"],
+      `${PASSWORD}\n`,
+    ],
+    [
+      "a schema list with a newline",
+      ["provision", "demo_role", "demo", "demo\npublic", "extensions"],
+      `${PASSWORD}\n`,
+    ],
+    [
+      "a quoted search path",
+      ["provision", "demo_role", "demo", "demo", 'demo,"$user"'],
+      `${PASSWORD}\n`,
+    ],
+    ["an empty search path", ["provision", "demo_role", "demo", "demo", ""], `${PASSWORD}\n`],
+    ["no password", ["provision", "demo_role", "demo", "demo", "demo,extensions"], ""],
+    [
+      "a short password",
+      ["provision", "demo_role", "demo", "demo", "demo,extensions"],
+      `${PASSWORD.slice(1)}\n`,
+    ],
+    [
+      "a password with a quote",
+      ["provision", "demo_role", "demo", "demo", "demo,extensions"],
+      `${PASSWORD.slice(1)}'\n`,
+    ],
+  ])("answers invalid for %s without reaching the database", async (_name, args, stdin) => {
+    expect(await runHelper(args, stdin)).toEqual({ code: 0, stdout: "invalid\n", psql: null });
+  });
+
+  it("reserves exactly what the contracts reserve", async () => {
+    for (const name of ["tiles", "drizzle", "extensions", "information_schema", "ambient_places"]) {
+      expect(isReservedDatabaseName(name)).toBe(true);
+      expect((await runHelper(["inspect", `${name}`])).stdout).toBe("invalid\n");
+    }
+    for (const name of ["conditions", "ambient_placesx", "osm_searching"]) {
+      expect(isReservedDatabaseName(name)).toBe(false);
+      expect((await runHelper(["inspect", name])).stdout).toBe("verdict-from-psql\n");
+    }
+  });
+
+  it("passes names as psql variables and the password only on psql's stdin", async () => {
+    const result = await runHelper(
+      ["provision", "demo_role", "demo-ext", "demo_data,demo_cache", "demo_data,extensions"],
+      `${PASSWORD}\nignored-second-line\n`,
+    );
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe("verdict-from-psql\n");
+    const psql = result.psql;
+    expect(psql).not.toBeNull();
+    if (!psql) return;
+    expect(psql.args).toEqual(
+      expect.arrayContaining([
+        "-U",
+        "postgres",
+        "-d",
+        "openmapx",
+        "-h",
+        "/var/run/postgresql",
+        "ON_ERROR_STOP=1",
+        "--no-psqlrc",
+        "--single-transaction",
+        "ext_role=demo_role",
+        "ext_id=demo-ext",
+        "ext_schemas=demo_data,demo_cache",
+        "ext_search_path=demo_data,extensions",
+      ]),
+    );
+    expect(psql.args.slice(-2)).toEqual(["-f", "-"]);
+    expect(psql.args.join(" ")).not.toContain(PASSWORD);
+    expect(psql.pgoptions).toContain("-c log_statement=none");
+    expect(psql.pgoptions).toContain("-c search_path=pg_catalog,pg_temp");
+    expect(psql.stdin.startsWith(`\\set ext_password ${PASSWORD}\n`)).toBe(true);
+    expect(psql.stdin.split(PASSWORD)).toHaveLength(2);
+    expect(psql.stdin).not.toContain("ignored-second-line");
+    for (const name of ["demo_role", "demo-ext", "demo_data", "demo_cache"])
+      expect(psql.stdin).not.toContain(name);
+  });
+
+  it("revokes CREATE on the database for a role that asks for no schema", async () => {
+    const result = await runHelper(
+      ["provision", "demo_role", "demo-ext", "-", "extensions"],
+      `${PASSWORD}\n`,
+    );
+    expect(result.psql?.args).toContain("ext_schemas=");
+    expect(result.psql?.stdin).toContain("REVOKE CREATE ON DATABASE %I FROM %I");
+  });
+
+  it("reads no stdin when removing or inspecting", async () => {
+    for (const args of [
+      ["remove", "demo_role", "demo-ext"],
+      ["inspect", "demo_role"],
+    ]) {
+      const result = await runHelper(args, `${PASSWORD}\n`);
+      expect(result.stdout).toBe("verdict-from-psql\n");
+      expect(result.psql?.stdin).not.toContain(PASSWORD);
+      expect(result.psql?.args).toContain("ext_role=demo_role");
     }
   });
 });

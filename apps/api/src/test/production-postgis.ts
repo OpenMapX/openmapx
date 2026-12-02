@@ -10,6 +10,8 @@ const { container: manifest } = JSON.parse(
 ) as { container: { image: string; tag: string; digest: string } };
 const IMAGE = `${manifest.image}:${manifest.tag}@${manifest.digest}`;
 const ENTRYPOINT = "/usr/local/bin/openmapx-postgis-entrypoint.sh";
+/** Where service.json mounts the extension role helper. */
+export const EXTENSION_ROLES_HELPER = "/usr/local/bin/openmapx-extension-roles";
 const IMAGE_INITDB = "/docker-entrypoint-initdb.d/10_postgis.sh";
 
 /** The API's migrations, which the API role applies to the production layout. */
@@ -62,6 +64,11 @@ export function startProductionPostgis(
       {
         content: readFileSync(join(repoRoot, "services/postgis/scripts/initdb-extensions.sh")),
         target: IMAGE_INITDB,
+        mode: 0o755,
+      },
+      {
+        content: readFileSync(join(repoRoot, "services/postgis/scripts/extension-roles.sh")),
+        target: EXTENSION_ROLES_HELPER,
         mode: 0o755,
       },
       { content: passwords.api, target: "/run/secrets/postgres-api-password", mode: 0o600 },

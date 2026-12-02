@@ -121,6 +121,12 @@ export interface ContainedProcessOptions {
   killGraceMs?: number;
   /** The child's environment; the agent's own when omitted. */
   env?: NodeJS.ProcessEnv;
+  /**
+   * Written to the child's stdin, which is then closed. A secret travels this
+   * way so that it never appears in an argument list; without it the child
+   * gets no stdin.
+   */
+  stdin?: string;
 }
 
 export interface StreamingProcessOptions {
@@ -268,12 +274,18 @@ export function runContainedProcess(
   return new Promise((resolve, reject) => {
     const child = spawn(file, [...args], {
       detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [options.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
       env: { ...childEnvironment(), ...options.env },
     });
     const group = monitorPosixProcessGroup(child, {
       killGraceMs: options.killGraceMs ?? KILL_GRACE_MS,
     });
+    if (options.stdin !== undefined && child.stdin) {
+      // A child that exits without reading closes the pipe; its exit status
+      // decides the result, so a write error must not escape as unhandled.
+      child.stdin.on("error", () => undefined);
+      child.stdin.end(options.stdin);
+    }
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     let bytes = 0;

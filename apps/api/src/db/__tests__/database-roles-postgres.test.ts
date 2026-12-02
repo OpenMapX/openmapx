@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { services } from "@openmapx/core/server";
@@ -25,6 +26,7 @@ import { buildPublicationFenceDDL } from "../../../../../services/data-manager/s
 import { publishSchemaSwap } from "../../../../../services/data-manager/src/jobs/publish-schema-swap.js";
 import {
   connectProductionPostgis,
+  EXTENSION_ROLES_HELPER,
   API_MIGRATIONS as MIGRATIONS,
   productionPostgisPasswords,
   PRODUCTION_POSTGIS_SYNCED as SYNCED,
@@ -626,6 +628,168 @@ integration("code planted for another role", () => {
         FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger();
     `);
   });
+
+  it("provisions an extension's role that creates only its own schemas, and removes it", async () => {
+    const superuser = roles.superuser;
+    const login = (role: string, password: string) => connect(role, password, db);
+    // As the agent runs it: `docker exec`, the password on stdin.
+    const helper = async (args: string[], password?: string) => {
+      const result = await db.exec(
+        password === undefined
+          ? [EXTENSION_ROLES_HELPER, ...args]
+          : [
+              "sh",
+              "-c",
+              `printf '%s\\n' "$EXT_PASSWORD" | ${EXTENSION_ROLES_HELPER} "$@"`,
+              "sh",
+              ...args,
+            ],
+        password === undefined ? {} : { env: { EXT_PASSWORD: password } },
+      );
+      expect(result.exitCode, result.stderr).toBe(0);
+      return result.stdout;
+    };
+    const ownerPassword = randomBytes(32).toString("hex");
+    const otherPassword = randomBytes(32).toString("hex");
+    const owner = [
+      "provision",
+      "demo_owner",
+      "demo-ext",
+      "demo_data,demo_cache",
+      "demo_data,extensions",
+    ];
+    expect(await helper(owner, ownerPassword)).toBe("created\n");
+    expect(await helper(owner, ownerPassword)).toBe("updated\n");
+    expect(await helper(["inspect", "demo_owner"])).toBe(
+      "tagged\nopenmapx:extension=demo-ext;schemas=demo_data,demo_cache\n",
+    );
+    expect(
+      await helper(
+        ["provision", "demo_reader", "demo-ext", "-", "demo_data,extensions"],
+        otherPassword,
+      ),
+    ).toBe("created\n");
+    expect(await helper(["inspect", "demo_absent"])).toBe("absent\n");
+    expect(await helper(["inspect", "openmapx_api"])).toBe("invalid\n");
+    expect(await helper(["provision", "demo_owner", "demo-ext", "-", "extensions"], "x")).toBe(
+      "invalid\n",
+    );
+    const roleState = await superuser<
+      {
+        rolsuper: boolean;
+        rolcreaterole: boolean;
+        rolcreatedb: boolean;
+        rolcanlogin: boolean;
+        rolconfig: string[];
+        create: boolean;
+      }[]
+    >`SELECT rolsuper, rolcreaterole, rolcreatedb, rolcanlogin, rolconfig,
+        has_database_privilege(rolname, current_database(), 'CREATE') AS create
+      FROM pg_roles WHERE rolname IN ('demo_owner', 'demo_reader') ORDER BY rolname`;
+    expect(roleState).toEqual([
+      {
+        rolsuper: false,
+        rolcreaterole: false,
+        rolcreatedb: false,
+        rolcanlogin: true,
+        rolconfig: ["search_path=demo_data, extensions"],
+        create: true,
+      },
+      {
+        rolsuper: false,
+        rolcreaterole: false,
+        rolcreatedb: false,
+        rolcanlogin: true,
+        rolconfig: ["search_path=demo_data, extensions"],
+        create: false,
+      },
+    ]);
+
+    const extension = login("demo_owner", ownerPassword);
+    const reader = login("demo_reader", otherPassword);
+    try {
+      await extension.unsafe(`
+        CREATE SCHEMA demo_data CREATE TABLE report (id int) CREATE VIEW recent AS SELECT id FROM report;
+        CREATE SCHEMA demo_cache;
+        CREATE TABLE demo_cache.entry (id int);
+        SELECT extensions.postgis_version();
+      `);
+      for (const statement of [
+        // A schema its tag does not name, also with sub-statements.
+        "CREATE SCHEMA conditions",
+        "CREATE SCHEMA conditions CREATE TABLE report (id int)",
+        "CREATE SCHEMA AUTHORIZATION demo_owner",
+        "CREATE SCHEMA demo_other AUTHORIZATION demo_owner CREATE VIEW v AS SELECT 1 AS one",
+        "ALTER SCHEMA demo_cache RENAME TO conditions",
+        // A trusted extension's script would run as the superuser.
+        "CREATE EXTENSION hstore",
+        "CREATE EXTENSION hstore SCHEMA demo_data",
+        // Neither the platform's schemas nor its own tag.
+        "CREATE TABLE public.extension_probe (id int)",
+        "CREATE TABLE extensions.extension_probe (id int)",
+        "COMMENT ON ROLE demo_owner IS 'openmapx:extension=demo-ext;schemas=demo_data,conditions'",
+        "ALTER ROLE demo_owner CREATEROLE",
+      ])
+        await permissionDenied(extension.unsafe(statement));
+      // A sub-statement may only name the schema it is created in.
+      await expect(
+        extension.unsafe("CREATE SCHEMA conditions CREATE TABLE demo_data.planted (id int)"),
+      ).rejects.toMatchObject({ code: expect.stringMatching(/^42/) });
+      expect(
+        await superuser`SELECT nspname FROM pg_namespace WHERE nspname IN ('conditions', 'demo_other', 'demo_owner')`,
+      ).toEqual([]);
+      // A role that asked for no schema creates none.
+      await permissionDenied(reader.unsafe("CREATE SCHEMA demo_reader_data"));
+      await permissionDenied(reader.unsafe("CREATE EXTENSION hstore"));
+    } finally {
+      await Promise.allSettled([extension.end(), reader.end()]);
+    }
+
+    // A tag whose schema list cannot be read admits no schema.
+    await superuser.unsafe(
+      "COMMENT ON ROLE demo_reader IS 'openmapx:extension=demo-ext;schemas=Demo'",
+    );
+    await superuser.unsafe("GRANT CREATE ON DATABASE openmapx TO demo_reader");
+    const malformed = login("demo_reader", otherPassword);
+    try {
+      await permissionDenied(malformed.unsafe("CREATE SCHEMA demo_data_two"));
+    } finally {
+      await malformed.end();
+    }
+
+    // Another extension, or a role no extension owns, is never changed.
+    await superuser.unsafe("CREATE ROLE demo_plain");
+    expect(
+      await helper(["provision", "demo_owner", "other-ext", "-", "extensions"], otherPassword),
+    ).toBe("foreign\n");
+    expect(
+      await helper(["provision", "demo_plain", "demo-ext", "-", "extensions"], otherPassword),
+    ).toBe("foreign\n");
+    expect(await helper(["inspect", "demo_plain"])).toBe("untagged\n");
+    expect(await helper(["remove", "demo_owner", "other-ext"])).toBe("foreign\n");
+    expect(await helper(["remove", "demo_plain", "demo-ext"])).toBe("foreign\n");
+    expect(
+      await superuser`SELECT rolname, rolcanlogin FROM pg_roles WHERE rolname IN ('demo_owner', 'demo_plain') ORDER BY 1`,
+    ).toEqual([
+      { rolname: "demo_owner", rolcanlogin: true },
+      { rolname: "demo_plain", rolcanlogin: false },
+    ]);
+
+    const session = login("demo_owner", ownerPassword);
+    await session`SELECT 1`;
+    expect(await helper(["remove", "demo_owner", "demo-ext"])).toBe(
+      "removed\ndemo_cache\ndemo_data\n",
+    );
+    await expect(session`SELECT 1`).rejects.toThrow();
+    await session.end().catch(() => undefined);
+    expect(await helper(["remove", "demo_owner", "demo-ext"])).toBe("absent\n");
+    expect(await helper(["inspect", "demo_owner"])).toBe("absent\n");
+    expect(await helper(["remove", "demo_reader", "demo-ext"])).toBe("removed\n");
+    expect(await superuser`SELECT nspname FROM pg_namespace WHERE nspname LIKE 'demo%'`).toEqual(
+      [],
+    );
+    await superuser.unsafe("DROP ROLE demo_plain");
+  }, 120_000);
 
   it("lets check constraints, domains and generated columns run only as the table's owner", async () => {
     // Accepted, with a row each, for the restore below to load: each runs as
