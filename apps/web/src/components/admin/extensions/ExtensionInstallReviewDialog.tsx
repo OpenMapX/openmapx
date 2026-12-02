@@ -108,7 +108,11 @@ const GRANT_SCOPES = {
   logging: "grantLoggingScope",
 } as const;
 
-const NETWORK_GRANTS = new Set(["platform-service", "reachable-by-platform", "peer-services"]);
+/**
+ * Grants that join a network services of other extensions join too; an
+ * extension's peer network holds only its own services.
+ */
+const SHARED_NETWORK_GRANTS = new Set(["platform-service", "reachable-by-platform"]);
 
 /** Only a web address becomes a link: a manifest's changelog is not trusted markup. */
 function safeLink(value: string | null): string | null {
@@ -386,7 +390,7 @@ function ReviewContent({
     service.hostPorts.map((port) => ({ service: service.name, port })),
   );
   const shared = preview.services.some((service) =>
-    service.grants.some((grant) => NETWORK_GRANTS.has(grant.kind)),
+    service.grants.some((grant) => SHARED_NETWORK_GRANTS.has(grant.kind)),
   );
   const code = preview.code.backend
     ? preview.code.web

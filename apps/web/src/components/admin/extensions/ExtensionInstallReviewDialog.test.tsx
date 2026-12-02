@@ -232,6 +232,14 @@ describe("the install review", () => {
     ).toBeInTheDocument();
   });
 
+  it("gives no shared-network notice for the extension's own peer network", () => {
+    render(
+      <ExtensionInstallReviewDialog preview={previewWithGrants(["peer-services"])} {...props} />,
+    );
+    expect(screen.getByText("Connect to the other services of this extension")).toBeInTheDocument();
+    expect(screen.queryByText(/on a shared network can reach each other/)).toBeNull();
+  });
+
   it("shows each service's version, commit, image and rating", () => {
     render(<ExtensionInstallReviewDialog preview={previewWith()} {...props} />);
     expect(screen.getByText("Demo service v2.1.0")).toBeInTheDocument();
