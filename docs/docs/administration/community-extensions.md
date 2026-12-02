@@ -185,30 +185,41 @@ administrator.
 
 An install always acquires a fresh preview first, using the same API client and
 selector as the subsequent write, and proceeds only with the confirmation of the
-review you inspected. Pass each setting the review lists as required:
+review you inspected. Pass each setting the review lists as required. A secret
+setting is refused with `--set`, because the command line ends up in the
+process list and the shell history: give it with `--set-file <key>=<path>`, or
+with `--set-file <key>=-` to read it from standard input. A file may hold at
+most 65,536 bytes, and exactly one trailing newline is removed from it:
 
 ```bash
 pnpm openmapx ext preview <idOrUrl> --session-file "$SESSION"
-pnpm openmapx ext install <idOrUrl> --confirmation <fingerprint> --set <key>=<value> --set-file <key>=<path> --session-file "$SESSION"
+pnpm openmapx ext install <idOrUrl> --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
 # An update that asks for anything new needs a review of the same catalog ID:
 pnpm openmapx ext preview <id> --session-file "$SESSION"
 pnpm openmapx ext update <id> --confirmation <fingerprint> --session-file "$SESSION"
 ```
 
 Without `--confirmation`, an update is queued directly, and its job refuses it,
-before anything changes, when it adds a grant, a host port or a required
-setting; the failure names what was added. By default an update first takes a
+before anything changes, when it adds a grant, a host port, a required
+setting or an integration, adds code that runs in the API or in the browser to
+an integration that had none, or comes from a source of another trust level;
+the failure names what was added. With `--confirmation`, the update is checked
+against that review before it is queued. By default an update first takes a
 full backup named `pre-extension-update-<job id>`.
 
 Use the `confirmation` fingerprint from the inspected output. Preview shows the
-complete extension identity and source trust, each service's full repository
-commit, all effective host/container ports, bind addresses (including IPv6),
-protocols and full security rating, including deployment variables and factors.
+complete extension identity, source and source trust, each service's full
+repository commit and image digest, its grants, all effective host/container
+ports, bind addresses (including IPv6), protocols and full security rating,
+including deployment variables and factors, the database roles with the
+schemas they create and their search path, the settings, for an update what
+changes against the installed version, and the warnings and problems.
 Preview may fetch and stage repositories. Direct manifest URLs follow the same
-review flow and always have community trust. Because install/update obtain
-another preview, respect the one-preview-per-30-seconds limit after an explicit
-`ext preview` before invoking them. A 429 exits without retrying; wait for its
-`Retry-After` before a deliberate new invocation.
+review flow and always have community trust. Because install, and update with
+`--confirmation` or `--set`, obtain another preview, respect the
+one-preview-per-30-seconds limit after an explicit `ext preview` before
+invoking them. A 429 exits without retrying; wait for its `Retry-After` before
+a deliberate new invocation.
 
 Missing or mismatched confirmation fails with a nonzero exit before the write.
 If the snapshot moves between inspection and install/update, run a new explicit
@@ -589,9 +600,11 @@ do not assume that a moving upstream release matches an older deployment.
 SESSION="$HOME/.local/state/openmapx/admin-session"   # your administrator session cookie
 pnpm openmapx ext preview openconditions --session-file "$SESSION"
 # After reviewing the preview, wait for its preview rate-limit window if needed:
-pnpm openmapx ext install openconditions --confirmation <fingerprint> --set instanceId=<your instance> --session-file "$SESSION"
+pnpm openmapx ext install openconditions --confirmation <fingerprint> --session-file "$SESSION"
 ```
 
+Pass each setting the preview lists as required with `--set <key>=<value>`, a
+secret one with `--set-file <key>=<path>`; the published releases declare none.
 Use the exact fingerprint from the reviewed output. Check **Activity**, then configure the installed services. A completed
 installation does not prove that their database and feed credentials are valid.
 

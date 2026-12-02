@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { ApiClientError, createApiClient, isApiRequestAbortedError } from "@openmapx/core";
 import type { AdminExtensionInstallPreview } from "@openmapx/core/api-admin-sdk";
+import { EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH } from "@openmapx/core/api-contracts";
 import { AdminSessionError, type AdminSessionOptions, adminSessionRequest } from "./admin-session";
 import { log } from "./output";
 
@@ -43,10 +44,13 @@ export async function runExtensionAction(action: () => Promise<void>): Promise<v
         "Extension request ended without a confirmed result. Work may still be running; this does not cancel a host job. Check Admin → Activity before deliberately retrying. No automatic retry was made.",
       );
     } else if (error instanceof ApiClientError) {
+      const refusal = error.status === 400 ? settingRefusal(error.payload) : null;
       log.err(
         error.status === 429
           ? `HTTP 429: Extension request rate limited. Respect Retry-After${error.retryAfterSeconds === null ? "" : ` (${error.retryAfterSeconds}s)`}; review before a deliberate retry. No automatic retry was made.`
-          : `HTTP ${error.status}: Extension request rejected. Check administrator access, extension policy and the requested action.`,
+          : refusal
+            ? `HTTP 400: ${refusal}`
+            : `HTTP ${error.status}: Extension request rejected. Check administrator access, extension policy and the requested action.`,
       );
     } else {
       log.err(
@@ -76,34 +80,153 @@ export function requireReviewedConfirmation(
 }
 
 /**
+ * The most a `--set-file` file may hold: the longest value the API accepts,
+ * 16,384 characters, at four bytes each.
+ */
+export const SETTING_FILE_MAX_BYTES = 4 * EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH;
+
+/** The settings given on the command line and in files, by key. */
+export interface CollectedSettings {
+  settings: Record<string, string> | undefined;
+  /** The keys given with `--set`, whose value is in the process list and shell history. */
+  onCommandLine: readonly string[];
+  /** The key `--set-file <key>=-` reads from standard input, still to be read. */
+  fromStandardInput?: string;
+}
+
+const withoutTrailingNewline = (text: string) => text.replace(/\r?\n$/, "");
+
+/** Reads the value `--set-file <key>=-` names from standard input, bounded like a file. */
+export async function readSettingFromStandardInput(collected: CollectedSettings): Promise<void> {
+  const key = collected.fromStandardInput;
+  if (!key) return;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    size += bytes.length;
+    if (size > SETTING_FILE_MAX_BYTES)
+      throw new SettingsInputError(
+        `Standard input for --set-file ${key} is larger than ${SETTING_FILE_MAX_BYTES} bytes`,
+      );
+    chunks.push(bytes);
+  }
+  collected.settings = {
+    ...collected.settings,
+    [key]: withoutTrailingNewline(Buffer.concat(chunks).toString("utf8")),
+  };
+  delete collected.fromStandardInput;
+}
+
+function readSettingFile(key: string, path: string): string {
+  let stats: ReturnType<typeof statSync>;
+  try {
+    stats = statSync(path);
+  } catch {
+    throw new SettingsInputError(`The file for --set-file ${key} cannot be read`);
+  }
+  if (!stats.isFile())
+    throw new SettingsInputError(`The file for --set-file ${key} is not a regular file`);
+  if (stats.size > SETTING_FILE_MAX_BYTES)
+    throw new SettingsInputError(
+      `The file for --set-file ${key} is larger than ${SETTING_FILE_MAX_BYTES} bytes`,
+    );
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    throw new SettingsInputError(`The file for --set-file ${key} cannot be read`);
+  }
+}
+
+/**
  * The settings given as `--set key=value` and `--set-file key=path`, by key.
- * A file's content is read as it is, without one trailing newline.
+ * `--set-file key=-` names standard input, which one setting at most can use
+ * and `readSettingFromStandardInput` reads. A file's content is used as it
+ * is, except that exactly one trailing newline (`\n` or `\r\n`) is removed.
  */
 export function collectSettings(
   set: readonly string[] = [],
   setFile: readonly string[] = [],
-): Record<string, string> | undefined {
+): CollectedSettings {
   const settings: Record<string, string> = {};
-  const add = (pair: string, option: string, read: (value: string) => string) => {
+  let fromStandardInput: string | undefined;
+  const split = (pair: string, option: string) => {
     const separator = pair.indexOf("=");
     const key = pair.slice(0, separator);
     if (separator < 1) throw new SettingsInputError(`${option} takes <key>=<value>`);
-    if (Object.hasOwn(settings, key))
+    if (Object.hasOwn(settings, key) || key === fromStandardInput)
       throw new SettingsInputError(`Setting "${key}" is given more than once`);
-    settings[key] = read(pair.slice(separator + 1));
+    return { key, value: pair.slice(separator + 1) };
   };
-  for (const pair of set) add(pair, "--set", (value) => value);
-  for (const pair of setFile)
-    add(pair, "--set-file", (path) => {
-      try {
-        return readFileSync(path, "utf8").replace(/\r?\n$/, "");
-      } catch {
-        throw new SettingsInputError(
-          `The file for --set-file ${pair.split("=")[0]} cannot be read`,
-        );
-      }
-    });
-  return Object.keys(settings).length > 0 ? settings : undefined;
+  const onCommandLine: string[] = [];
+  for (const pair of set) {
+    const { key, value } = split(pair, "--set");
+    settings[key] = value;
+    onCommandLine.push(key);
+  }
+  for (const pair of setFile) {
+    const { key, value: path } = split(pair, "--set-file");
+    if (path !== "-") {
+      settings[key] = withoutTrailingNewline(readSettingFile(key, path));
+      continue;
+    }
+    if (fromStandardInput !== undefined)
+      throw new SettingsInputError("Only one --set-file can read standard input");
+    fromStandardInput = key;
+  }
+  return {
+    settings: Object.keys(settings).length > 0 ? settings : undefined,
+    onCommandLine,
+    ...(fromStandardInput === undefined ? {} : { fromStandardInput }),
+  };
+}
+
+/**
+ * Refuses a secret setting given with `--set`, before anything is written:
+ * the review says which settings are secret.
+ */
+export function refuseSecretsOnCommandLine(
+  preview: AdminExtensionInstallPreview,
+  collected: CollectedSettings,
+): void {
+  const secret = new Set(
+    preview.settings.filter((setting) => setting.secret).map((setting) => setting.key),
+  );
+  const key = collected.onCommandLine.find((candidate) => secret.has(candidate));
+  if (key)
+    throw new SettingsInputError(
+      `Setting "${key}" is secret; pass it with --set-file ${key}=<path>, or --set-file ${key}=- to read it from standard input, so it stays out of the process list and shell history`,
+    );
+}
+
+const SETTING_KEY = /^[a-z][A-Za-z0-9]{0,63}$/;
+const SAFE_SETTING_REFUSALS = [
+  /^may hold at most \d+ characters$/,
+  /^has no value$/,
+  /^is generated by the platform and cannot be set$/,
+];
+
+/**
+ * What a 400 answer says about the settings, rebuilt from validated keys and
+ * fixed wording, so no other text of the answer reaches the terminal; null
+ * when it is about something else.
+ */
+function settingRefusal(payload: unknown): string | null {
+  const reason = (payload as { error?: unknown } | null)?.error;
+  if (typeof reason !== "string") return null;
+  const missing = /^Required settings are missing: (.+)$/.exec(reason)?.[1]?.split(", ");
+  if (missing?.every((key) => SETTING_KEY.test(key)))
+    return `Required settings are missing: ${missing.join(", ")}`;
+  const unknown = /^Extension "[^"]*" has no setting "([^"]+)"$/.exec(reason)?.[1];
+  if (unknown && SETTING_KEY.test(unknown)) return `The extension has no setting "${unknown}"`;
+  const refused = /^Setting "([^"]+)":? ?(.*)$/.exec(reason);
+  if (refused?.[1] && SETTING_KEY.test(refused[1])) {
+    const detail = refused[2] ?? "";
+    return SAFE_SETTING_REFUSALS.some((pattern) => pattern.test(detail))
+      ? `Setting "${refused[1]}" ${detail}`
+      : `Setting "${refused[1]}" was refused`;
+  }
+  return null;
 }
 
 /** Repeatable option values. */
@@ -122,7 +245,7 @@ export function printExtensionPreview(preview: AdminExtensionInstallPreview): vo
   }
   const required = preview.settings.filter((setting) => setting.required && !setting.hasValue);
   log.info(
-    `Required settings: ${required.map((setting) => setting.key).join(", ") || "none"}${required.length > 0 ? " (pass each with --set <key>=<value> or --set-file <key>=<path>)" : ""}`,
+    `Required settings: ${required.map((setting) => setting.key).join(", ") || "none"}${required.length > 0 ? " (pass each with --set <key>=<value>, a secret one with --set-file <key>=<path>)" : ""}`,
   );
   if (preview.changes) {
     const added = preview.changes.grants.filter((entry) => entry.added.length > 0);

@@ -15,6 +15,8 @@ import {
   EXTENSION_READ_TIMEOUT_MS,
   EXTENSION_RESOLUTION_TIMEOUT_MS,
   printExtensionPreview,
+  readSettingFromStandardInput,
+  refuseSecretsOnCommandLine,
   repeatable,
   requireReviewedConfirmation,
   runExtensionAction,
@@ -23,6 +25,10 @@ import { log, table } from "../lib/output";
 import { disableExtensionOffline } from "./extensions-offline";
 
 type SettingsOptions = { set?: string[]; setFile?: string[] };
+
+const SET_HELP = "A setting of the extension; not for a secret one (repeatable)";
+const SET_FILE_HELP =
+  "A setting read from a file, which a secret one needs; - reads standard input; exactly one trailing newline is removed (repeatable)";
 
 function selector(idOrUrl: string) {
   return /^https?:\/\//.test(idOrUrl) ? { manifestUrl: idOrUrl } : { id: idOrUrl };
@@ -154,21 +160,20 @@ export function registerExtCommands(program: Command): void {
       "--confirmation <fingerprint>",
       "The confirmation of the review you inspected with ext preview",
     )
-    .option("--set <key=value>", "A setting of the extension (repeatable)", repeatable)
-    .option(
-      "--set-file <key=path>",
-      "A setting read from a file, such as a secret (repeatable)",
-      repeatable,
-    )
+    .option("--set <key=value>", SET_HELP, repeatable)
+    .option("--set-file <key=path>", SET_FILE_HELP, repeatable)
     .action(
       (idOrUrl: string, opts: AdminSessionOptions & SettingsOptions & { confirmation: string }) =>
         runExtensionAction(async () => {
-          const settings = collectSettings(opts.set, opts.setFile);
+          const collected = collectSettings(opts.set, opts.setFile);
           const client = createExtensionAdminClient(opts);
           const options = { client, timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS };
+          if (collected.fromStandardInput) await readSettingFromStandardInput(collected);
+          const { settings } = collected;
           const target = selector(idOrUrl);
           const preview = unwrapAdminResponse(await previewAdminExtensionInstall(target, options));
           const confirmation = requireReviewedConfirmation(preview, opts.confirmation);
+          refuseSecretsOnCommandLine(preview, collected);
           const { jobId } = unwrapAdminResponse(
             await installAdminExtension(
               { ...target, confirmation, ...(settings ? { settings } : {}) },
@@ -187,26 +192,27 @@ export function registerExtCommands(program: Command): void {
       "--confirmation <fingerprint>",
       "The confirmation of the review you inspected with ext preview",
     )
-    .option("--set <key=value>", "A setting of the extension (repeatable)", repeatable)
-    .option(
-      "--set-file <key=path>",
-      "A setting read from a file, such as a secret (repeatable)",
-      repeatable,
-    )
+    .option("--set <key=value>", SET_HELP, repeatable)
+    .option("--set-file <key=path>", SET_FILE_HELP, repeatable)
     .action((id: string, opts: AdminSessionOptions & SettingsOptions & { confirmation?: string }) =>
       runExtensionAction(async () => {
-        const settings = collectSettings(opts.set, opts.setFile);
+        const collected = collectSettings(opts.set, opts.setFile);
         const client = createExtensionAdminClient(opts);
         const options = { client, timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS };
+        if (collected.fromStandardInput) await readSettingFromStandardInput(collected);
+        const { settings } = collected;
         // Without a confirmation, the job compares the update with what is
-        // approved and refuses one that asks for anything new.
+        // approved and refuses one that asks for anything new; the review is
+        // still read when --set is given, to know which settings are secret.
+        const preview =
+          opts.confirmation !== undefined || collected.onCommandLine.length > 0
+            ? unwrapAdminResponse(await previewAdminExtensionInstall({ id }, options))
+            : undefined;
         const confirmation =
-          opts.confirmation === undefined
+          opts.confirmation === undefined || !preview
             ? undefined
-            : requireReviewedConfirmation(
-                unwrapAdminResponse(await previewAdminExtensionInstall({ id }, options)),
-                opts.confirmation,
-              );
+            : requireReviewedConfirmation(preview, opts.confirmation);
+        if (preview) refuseSecretsOnCommandLine(preview, collected);
         const body = {
           ...(confirmation ? { confirmation } : {}),
           ...(settings ? { settings } : {}),

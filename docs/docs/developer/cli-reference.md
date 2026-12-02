@@ -203,25 +203,35 @@ stops the API.
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ext browse`                        | List catalog entries. Flags: `-q, --query <text>`, `--trust <verified\|community>`, `--type <service\|integration>`.                                                                                                                                                                                                                                                                                                                                                                                   |
 | `ext list`                          | List installed extensions and update information. Local inventory remains available when optional catalog enrichment fails; update status can be unavailable.                                                                                                                                                                                                                                                                                                                                          |
-| `ext preview <idOrUrl>`             | Resolve and inspect the current component snapshot, effective host ports, and confirmation fingerprint. Preview can fetch and stage repositories.                                                                                                                                                                                                                                                                                                                                                      |
-| `ext install <idOrUrl>`             | Preview and queue installation by catalog ID or `extension.json` URL.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `ext update <id>`                   | Preview and queue an update from the current catalog entry.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `ext preview <idOrUrl>`             | Resolve and inspect the current snapshot: grants and host ports per service, database roles, required settings, for an update the changes against the installed version, warnings, problems and the confirmation fingerprint. Preview can fetch and stage repositories.                                                                                                                                                                                                                                |
+| `ext install <idOrUrl>`             | Check that the review is still current, then queue installation by catalog ID or `extension.json` URL. Flags: `--confirmation <fingerprint>` (required), `--set <key>=<value>` and `--set-file <key>=<path>` (repeatable).                                                                                                                                                                                                                                                                             |
+| `ext update <id>`                   | Queue an update from the current catalog entry. Flags: `--confirmation <fingerprint>` (checked against a fresh review; needed when the update asks for anything new), `--set` and `--set-file` as for `install`.                                                                                                                                                                                                                                                                                       |
 | `ext remove <id>`                   | Queue removal of the installed bundle's services and integrations.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `extensions disable <id> --offline` | Host only, without the API: mark the installed extension disabled in the database through the PostGIS container, so the API leaves its integrations out at its next start; restart the `api` service afterwards. Stops no container. Exits 1 with `No installed extension <id>` for an unknown id and with `The database is not running; use: openmapx control safe-mode on` when PostGIS is down. Without `--offline` it prints `Pass --offline to disable an extension without the API` and exits 1. |
 
 An install needs the exact fingerprint of the review you inspected, given with
 `--confirmation <fingerprint>`, and each required setting with
 `--set <key>=<value>` or `--set-file <key>=<path>`. An update needs it when it
-asks for a new grant, host port or required setting. An updated snapshot
-requires a new review. A preview alone authorizes nothing.
+asks for a new grant, host port, required setting or integration, adds code that
+runs in the API or the browser to an integration that had none, or comes from a
+source of another trust level. An updated snapshot requires a new review. A
+preview alone authorizes nothing.
+
+A secret setting is refused with `--set`, since a command line is visible in the
+process list and the shell history; pass it with `--set-file <key>=<path>`, or
+with `--set-file <key>=-` to read it from standard input (one setting at most).
+A file is used as it is, except that exactly one trailing newline (`\n` or
+`\r\n`) is removed, and may hold at most 65,536 bytes, the most the longest
+value the API accepts can take.
 
 ```bash
-pnpm openmapx ext preview openconditions --session-file "$HOME/.local/state/openmapx/admin-session"
-pnpm openmapx ext install openconditions --confirmation <fingerprint> --set instanceId=maps.example.org --session-file "$HOME/.local/state/openmapx/admin-session"
+pnpm openmapx ext preview <id> --session-file "$HOME/.local/state/openmapx/admin-session"
+pnpm openmapx ext install <id> --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$HOME/.local/state/openmapx/admin-session"
 ```
 
-The install command can require the confirmation flag after preview; it does not
-silently approve ports. A returned job ID means the operation was queued. Check
+Install always checks the fingerprint against a fresh preview before it sends
+anything; it does not silently approve ports. When the server refuses a setting,
+the command names the setting. A returned job ID means the operation was queued. Check
 **Admin → Activity** for completion, failure, and any cleanup work. If a request
 times out, the server job may still be running: inspect Activity before retrying.
 Do not assume that every failed operation has fully rolled back.

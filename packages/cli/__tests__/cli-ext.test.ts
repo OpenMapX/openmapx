@@ -1,10 +1,12 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import type { AdminExtensionInstallPreview } from "@openmapx/core/api-admin-sdk";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerExtCommands } from "../src/commands/ext";
+import { SETTING_FILE_MAX_BYTES } from "../src/lib/extension-admin";
 
 const fingerprint = "b".repeat(64);
 const rating = {
@@ -368,6 +370,89 @@ describe("extension CLI through the final generated SDK", () => {
     });
     expect(`${stdout()}${stderr()}`).not.toContain("SECRET_SENTINEL");
   });
+  describe("secret settings", () => {
+    const withSecret: AdminExtensionInstallPreview = {
+      ...preview,
+      settings: [
+        ...preview.settings,
+        {
+          key: "relayToken",
+          secret: true,
+          generated: false,
+          required: false,
+          hasValue: false,
+          targets: [{ component: "service:synthetic-service", key: "RELAY_TOKEN" }],
+        },
+      ],
+    };
+
+    it.each([
+      ["install", ["install", "synthetic", "--confirmation", fingerprint]],
+      ["update", ["update", "synthetic"]],
+    ])("%s refuses a secret given with --set before any write", async (_action, args) => {
+      fetchMock.mockResolvedValueOnce(respond(withSecret));
+      await runUnreviewed(...args, "--set", "relayToken=SECRET_SENTINEL-value");
+      expect(process.exitCode).toBe(1);
+      expect(stderr()).toContain(
+        'Setting "relayToken" is secret; pass it with --set-file relayToken=<path>, or --set-file relayToken=- to read it from standard input',
+      );
+      expect(`${stdout()}${stderr()}`).not.toContain("SECRET_SENTINEL");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(request().url).toContain("/install-preview");
+    });
+
+    it("reads a secret from standard input with --set-file <key>=-", async () => {
+      const stdin = Object.getOwnPropertyDescriptor(process, "stdin");
+      Object.defineProperty(process, "stdin", {
+        configurable: true,
+        value: Readable.from([Buffer.from("SECRET_SENTINEL-stdin\n")]),
+      });
+      try {
+        acceptedAfter(withSecret);
+        await run("install", "synthetic", "--set-file", "relayToken=-");
+      } finally {
+        if (stdin) Object.defineProperty(process, "stdin", stdin);
+      }
+      expect(JSON.parse(String(request(1).init.body))).toMatchObject({
+        settings: { relayToken: "SECRET_SENTINEL-stdin" },
+      });
+    });
+
+    it("refuses a settings file larger than a value can be, or one that is not a file, before any request", async () => {
+      const large = join(sessionDir, "large");
+      writeFileSync(large, "x".repeat(SETTING_FILE_MAX_BYTES + 1));
+      await run("install", "synthetic", "--set-file", `relayToken=${large}`);
+      expect(process.exitCode).toBe(1);
+      expect(stderr()).toContain(
+        `The file for --set-file relayToken is larger than ${SETTING_FILE_MAX_BYTES} bytes`,
+      );
+      process.exitCode = 0;
+      await run("install", "synthetic", "--set-file", `relayToken=${sessionDir}`);
+      expect(process.exitCode).toBe(1);
+      expect(stderr()).toContain("The file for --set-file relayToken is not a regular file");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    ["Required settings are missing: instanceId", "Required settings are missing: instanceId"],
+    ['Extension "synthetic" has no setting "regoin"', 'The extension has no setting "regoin"'],
+    [
+      'Setting "instanceId" may hold at most 8192 characters',
+      'Setting "instanceId" may hold at most 8192 characters',
+    ],
+    [
+      'Setting "instanceId": service "synthetic-service" refuses it: SECRET_SENTINEL',
+      'Setting "instanceId" was refused',
+    ],
+  ])("names the setting a refusal of the install is about: %s", async (answer, shown) => {
+    fetchMock
+      .mockResolvedValueOnce(respond(preview))
+      .mockResolvedValueOnce(respond({ error: answer }, 400));
+    await expectFailure(["install", "synthetic"], 2);
+    expect(stderr()).toContain(`HTTP 400: ${shown}`);
+  });
+
   it("refuses an install without --confirmation before any request", async () => {
     const program = makeProgram();
     await expect(
