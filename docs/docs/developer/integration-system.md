@@ -2081,12 +2081,9 @@ The host treats the two install locations differently, and the
   honest packaging mistake a clear error and is not a sandbox. A failing
   installed integration is left out while the rest load; a failing built-in
   aborts a reload. Host and Docker operations are separately owned by the
-  operations agent. The installer still rejects archives with web code, although
-  the API serves an enabled integration's web files and the web app can load
-  its bundle (see the community presentation boundary above). A community
-  integration must declare a minimum `platform` version in its manifest; if the
-  running platform's major version differs, or its minor is lower, the host skips
-  the integration with a warning. The platform version uses simple
+  operations agent. A community integration must declare a minimum `platform`
+  version in its manifest; if the running platform's major version differs, or
+  its minor is lower, the host skips the integration with a warning. The platform version uses simple
   `major.minor` semantics: the major is bumped for breaking protocol changes,
   the minor for additive ones. This protocol version is independent of product,
   npm package and extension release versions. The portable

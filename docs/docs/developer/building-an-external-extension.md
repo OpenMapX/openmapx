@@ -9,8 +9,9 @@ sidebar_position: 6
 Use this guide to publish an integration artifact, a containerized service, or
 an extension bundle containing both from your own repository. An installed
 integration can ship a bundled backend that runs in the API process with the
-same access as a built-in integration; presentation JavaScript is rejected. A
-new UI requires an existing host protocol or a reviewed built-in adapter.
+same access as a built-in integration. It can also ship browser code, one
+prebuilt bundle that the web app loads and runs in every visitor's browser (see
+[Presentation code](#presentation-code)).
 
 The examples use a hypothetical `conditions` integration and `conditions-ingest`
 service. OpenConditions illustrates the service/adapter boundary: its service
@@ -273,20 +274,22 @@ archives your source directory. Anything not on this list simply is not
 collected, so a stray `.env`, key, or scratch file next to a declared file
 cannot reach a release:
 
-| Included                                                           | Limit                   |
-| ------------------------------------------------------------------ | ----------------------- |
-| `manifest.json` (after schema validation)                          | 128 KiB                 |
-| `openmapx-artifact.json` (generated)                               | :                       |
-| `dist/licenses.json` (generated when dependency notices are found) | :                       |
-| `strings/<locale>.json` matching `[a-z0-9-]{2,35}`                 | 100 files, 256 KiB each |
-| The exact manifest-referenced SVG preview                          | 64 KiB                  |
-| `LICENSE`, `LICENSE.txt`, `LICENSE.md`, `NOTICE`, `NOTICE.txt`     | 1 MiB each              |
-| `dist/web/index.mjs`, when the manifest declares `frontend.entry`  | 16 MiB                  |
-| `messages/<locale>.json` matching `[a-z0-9-]{2,35}`                | 100 files, 256 KiB each |
+| Included                                                                    | Limit                           |
+| --------------------------------------------------------------------------- | ------------------------------- |
+| `manifest.json` (after schema validation)                                   | 128 KiB                         |
+| `openmapx-artifact.json` (generated)                                        | :                               |
+| `dist/licenses.json` (generated when dependency notices are found)          | :                               |
+| `strings/<locale>.json` matching `[a-z0-9-]{2,35}`                          | 100 files, 256 KiB each         |
+| The exact manifest-referenced SVG preview                                   | 64 KiB                          |
+| `LICENSE`, `LICENSE.txt`, `LICENSE.md`, `NOTICE`, `NOTICE.txt`              | 1 MiB each                      |
+| `dist/web/index.mjs`, when the manifest declares `frontend.entry`           | 16 MiB                          |
+| `messages/<locale>.json` matching `[a-z0-9-]{2,35}`                         | 100 files, 256 KiB each         |
+| Files below `assets/`, each name matching `[A-Za-z0-9][A-Za-z0-9._-]{0,99}` | 512 files, 8 MiB each, 8 levels |
 
 Everything else is excluded: source and tests, source maps, `package.json`,
-lockfiles, dotfiles and `.env*`, VCS data, `node_modules/`, caches, unreferenced
-`assets/`, symlinks, hard links, sockets, and devices.
+lockfiles, dotfiles and `.env*`, VCS data, `node_modules/`, caches, files below
+`assets/` whose names the archive layout does not admit, symlinks, hard links,
+sockets, and devices.
 
 Two directories are refused rather than filtered, so a bundle that needs a file
 packaging would leave behind fails when you package it, not in visitors'

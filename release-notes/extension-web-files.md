@@ -8,7 +8,7 @@ The API and the web app gain what installed extensions' browser code needs;
 installing such code is described in `extension-web-code-install.md`.
 
 **A new public route.** `GET /api/integration-files/{id}/{digest}/{path}` serves
-an enabled integration's files below `dist/web/`, `assets/` and `messages/`,
+an enabled integration's web entry, files below `assets/` and its message files,
 without signing in, because anonymous visitors load the same map. The digest
 in the path is a SHA-256 over all of these files, recorded when the API loads
 the integration. The route answers only a file that was recorded then, whose
