@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { type Dirent, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import type { IntegrationFiles } from "@openmapx/core/api-contracts";
-import { MESSAGE_FILE_PATTERN, WEB_ENTRY_PATH } from "@openmapx/extension-contracts/archive";
+import {
+  type IntegrationArchiveEntryKind,
+  integrationArchiveEntryKind,
+  WEB_ENTRY_PATH,
+} from "@openmapx/extension-contracts/archive";
 import { integrationFileCache } from "./integration-file-cache";
 import { integrationFileDigests } from "./integration-files";
 
@@ -15,18 +19,23 @@ export const SERVABLE_PREFIXES = ["dist/web/", "assets/", "messages/"] as const;
 
 const MAX_PATH_LENGTH = 512;
 const MESSAGE_FILE = /^messages\/([^/]+)\.json$/;
+const SERVABLE_KINDS: ReadonlySet<IntegrationArchiveEntryKind> = new Set([
+  "web-entry",
+  "asset",
+  "message",
+]);
 
 /**
- * True for a path the route may serve: below `dist/web/` only the entry, below
- * `messages/` only message files, and files below `assets/`. The installer admits nothing else there; checking again keeps a
- * directory installed under looser rules, or a built-in, to the same set.
+ * True for a path the route may serve: one the archive layout classifies as
+ * the web entry, an asset or a message file. An installed directory can carry
+ * other files below these prefixes (a dot-file, a file packaging leaves out);
+ * they are neither recorded nor served, and neither is anything a built-in
+ * keeps there.
  */
 export function isServablePath(path: string): boolean {
   if (path.length > MAX_PATH_LENGTH || path.includes("\\")) return false;
-  if (!SERVABLE_PREFIXES.some((prefix) => path.startsWith(prefix))) return false;
-  if (path.startsWith("dist/web/") && path !== WEB_ENTRY_PATH) return false;
-  if (path.startsWith("messages/") && !MESSAGE_FILE_PATTERN.test(path)) return false;
-  return path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
+  const kind = integrationArchiveEntryKind(path);
+  return kind !== null && SERVABLE_KINDS.has(kind);
 }
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {

@@ -159,6 +159,28 @@ describe("integration file delivery route", () => {
     expect(entry.statusCode).toBe(200);
   });
 
+  it("neither digests nor serves a file below assets that the archive layout refuses", async () => {
+    await app.close();
+    const refused = [
+      "assets/.DS_Store",
+      "assets/.gitkeep",
+      "assets/img/.hidden.svg",
+      "assets/My File.svg",
+      `assets/${"d/".repeat(8)}deep.svg`,
+    ];
+    for (const path of refused) write(dir, path, "x");
+    app = await makeApp();
+    expect(describeIntegrationFiles(dir, {})?.digest).toBe(digest);
+    for (const path of refused) {
+      const res = await app.inject({
+        url: `/api/integration-files/demo/${digest}/${encodeURI(path)}`,
+      });
+      expect.soft(res.statusCode, path).toBe(404);
+    }
+    const asset = await app.inject({ url: `/api/integration-files/demo/${digest}/assets/a.svg` });
+    expect(asset.statusCode).toBe(200);
+  });
+
   it("never touches the file system for a request path outside the recorded set", async () => {
     await app.close();
     const readFile = vi.fn<typeof readIntegrationFile>(readIntegrationFile);

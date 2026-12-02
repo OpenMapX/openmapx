@@ -251,17 +251,54 @@ describe("isServablePath", () => {
       "dist/web/other/index.mjs",
       "messages/.DS_Store",
       "messages/en/extra.json",
+      "assets/.DS_Store",
+      "assets/.gitkeep",
+      "assets/img/.hidden.svg",
+      "assets/My File.svg",
+      `assets/${"a".repeat(101)}`,
+      `assets/${"d/".repeat(8)}deep.svg`,
     ])
       expect(isServablePath(p), p).toBe(false);
     expect(isServablePath("assets/img/a.png")).toBe(true);
+    expect(isServablePath("assets/README.md")).toBe(true);
+    expect(isServablePath(`assets/${"d/".repeat(7)}deep.svg`)).toBe(true);
     expect(isServablePath("dist/web/index.mjs")).toBe(true);
     expect(isServablePath("messages/pt-br.json")).toBe(true);
   });
 
   it("refuses dot segments, a bare prefix and paths longer than 512 characters", () => {
-    for (const p of ["assets/./a.svg", "assets/", "messages", `assets/${"a".repeat(506)}`])
+    const segments = (last: number) =>
+      [...Array.from({ length: 4 }, () => "a".repeat(100)), "b".repeat(50), "c".repeat(last)].join(
+        "/",
+      );
+    for (const p of ["assets/./a.svg", "assets/", "messages", `assets/${segments(51)}`])
       expect(isServablePath(p), p).toBe(false);
-    expect(isServablePath(`assets/${"a".repeat(505)}`)).toBe(true);
+    expect(isServablePath(`assets/${segments(50)}`)).toBe(true);
+  });
+
+  it("neither digests nor records a file below assets that the archive layout refuses", () => {
+    write("assets/a.svg", "<svg/>");
+    const plain = describeIntegrationFiles(dir, {});
+    if (!plain) throw new Error("expected a description");
+    const refused = ["assets/.DS_Store", "assets/.gitkeep", "assets/My File.svg"];
+    for (const path of refused) write(path, "x");
+    const files = describeIntegrationFiles(dir, {});
+    expect(files).toEqual(plain);
+    for (const path of refused)
+      expect.soft(describedFile(dir, plain.digest, path), path).toBeUndefined();
+    setVerifiedIntegrationFiles(
+      [dirname(dir)],
+      new Map([
+        [
+          dir,
+          ["assets/a.svg", ...refused].map((path) => ({
+            path,
+            sha256: path === "assets/a.svg" ? sha256("<svg/>") : sha256("x"),
+          })),
+        ],
+      ]),
+    );
+    expect(describeIntegrationFiles(dir, {})?.digest).toBe(plain.digest);
   });
 });
 
