@@ -12,6 +12,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
+import { scramSha256Verifier } from "../packages/core/src/services/extension-database-provisioning";
+import { QUOTED_POSTGRESQL_KEYWORDS } from "../packages/extension-contracts/src/database-requests";
 import {
   DATABASE_ROLE_NAME_PATTERN,
   DATABASE_SCHEMA_NAME_PATTERN,
@@ -295,6 +297,8 @@ describe("PostGIS entrypoint child ownership", () => {
       );
       expect(roles).toContain("ALTER ROLE openmapx_api RESET ALL;");
       expect(roles).toContain("ALTER ROLE openmapx_data_manager RESET ALL;");
+      expect(roles).toContain("REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC");
+      expect(roles).toContain("WHERE datname IN ('postgres', 'template1')");
       expect(f.read("tile-sync-sql")).toContain("ALTER ROLE openmapx_tiles_owner RESET ALL;");
       expect(roles).toContain("ALTER ROLE openmapx_api SET search_path = public, extensions;");
       expect(roles).toContain("ALTER ROLE openmapx_data_manager SET search_path = extensions;");
@@ -466,6 +470,8 @@ function guardFunction(name: string): string {
 }
 
 const PASSWORD = "0123456789abcdef".repeat(4);
+/** What the agent sends the helper in place of the password. */
+const VERIFIER = scramSha256Verifier(PASSWORD, Buffer.alloc(16, 7));
 
 /** Runs the helper with a psql that records how it was called. */
 async function runHelper(
@@ -639,17 +645,29 @@ describe("the extension role helper", () => {
       `${PASSWORD}\n`,
     ],
     ["an empty search path", ["provision", "demo_role", "demo", "demo", ""], `${PASSWORD}\n`],
-    ["no password", ["provision", "demo_role", "demo", "demo", "demo,extensions"], ""],
+    ["no verifier", ["provision", "demo_role", "demo", "demo", "demo,extensions"], ""],
     [
-      "a short password",
+      "the password itself",
       ["provision", "demo_role", "demo", "demo", "demo,extensions"],
-      `${PASSWORD.slice(1)}\n`,
+      `${PASSWORD}\n`,
     ],
     [
-      "a password with a quote",
+      "a short verifier",
       ["provision", "demo_role", "demo", "demo", "demo,extensions"],
-      `${PASSWORD.slice(1)}'\n`,
+      `${VERIFIER.slice(0, -2)}=\n`,
     ],
+    [
+      "a verifier with a quote",
+      ["provision", "demo_role", "demo", "demo", "demo,extensions"],
+      `${VERIFIER.slice(0, -2)}'=\n`,
+    ],
+    [
+      "a verifier with fewer iterations",
+      ["provision", "demo_role", "demo", "demo", "demo,extensions"],
+      `${VERIFIER.replace("$4096:", "$1:")}\n`,
+    ],
+    ["the role name none", ["inspect", "none"], ""],
+    ["a keyword as role name", ["remove", "user", "demo"], ""],
   ])("answers invalid for %s without reaching the database", async (_name, args, stdin) => {
     expect(await runHelper(args, stdin)).toEqual({ code: 0, stdout: "invalid\n", psql: null });
   });
@@ -665,10 +683,21 @@ describe("the extension role helper", () => {
     }
   });
 
-  it("passes names as psql variables and the password only on psql's stdin", async () => {
+  it("refuses every keyword the contracts refuse as a role name", async () => {
+    const roleShaped = [...QUOTED_POSTGRESQL_KEYWORDS].filter((name) =>
+      DATABASE_ROLE_NAME_PATTERN.test(name),
+    );
+    expect(roleShaped).toContain("none");
+    for (const name of roleShaped)
+      expect((await runHelper(["inspect", name])).stdout, name).toBe("invalid\n");
+    for (const name of ["abort", "conditions", "users"])
+      expect((await runHelper(["inspect", name])).stdout).toBe("verdict-from-psql\n");
+  }, 60_000);
+
+  it("passes names as psql variables and the verifier only on psql's stdin", async () => {
     const result = await runHelper(
       ["provision", "demo_role", "demo-ext", "demo_data,demo_cache", "demo_data,extensions"],
-      `${PASSWORD}\nignored-second-line\n`,
+      `${VERIFIER}\nignored-second-line\n`,
     );
     expect(result.code).toBe(0);
     expect(result.stdout).toBe("verdict-from-psql\n");
@@ -693,11 +722,22 @@ describe("the extension role helper", () => {
       ]),
     );
     expect(psql.args.slice(-2)).toEqual(["-f", "-"]);
-    expect(psql.args.join(" ")).not.toContain(PASSWORD);
-    expect(psql.pgoptions).toContain("-c log_statement=none");
-    expect(psql.pgoptions).toContain("-c search_path=pg_catalog,pg_temp");
-    expect(psql.stdin.startsWith(`\\set ext_password ${PASSWORD}\n`)).toBe(true);
-    expect(psql.stdin.split(PASSWORD)).toHaveLength(2);
+    expect(psql.args.join(" ")).not.toContain(VERIFIER);
+    for (const option of [
+      "log_statement=none",
+      "log_min_error_statement=panic",
+      "log_min_duration_statement=-1",
+      "log_min_duration_sample=-1",
+      "log_transaction_sample_rate=0",
+      "pg_stat_statements.track=none",
+      "lock_timeout=10s",
+      "transaction_timeout=20s",
+      "search_path=pg_catalog,pg_temp",
+    ])
+      expect(` ${psql.pgoptions}`.split(" -c ")).toContain(option);
+    expect(psql.args).toContain("ext_connection_limit=20");
+    expect(psql.stdin.startsWith(`\\set ext_verifier '${VERIFIER}'\n`)).toBe(true);
+    expect(psql.stdin.split(VERIFIER)).toHaveLength(2);
     expect(psql.stdin).not.toContain("ignored-second-line");
     for (const name of ["demo_role", "demo-ext", "demo_data", "demo_cache"])
       expect(psql.stdin).not.toContain(name);
@@ -706,7 +746,7 @@ describe("the extension role helper", () => {
   it("revokes CREATE on the database for a role that asks for no schema", async () => {
     const result = await runHelper(
       ["provision", "demo_role", "demo-ext", "-", "extensions"],
-      `${PASSWORD}\n`,
+      `${VERIFIER}\n`,
     );
     expect(result.psql?.args).toContain("ext_schemas=");
     expect(result.psql?.stdin).toContain("REVOKE CREATE ON DATABASE %I FROM %I");
@@ -717,10 +757,13 @@ describe("the extension role helper", () => {
       ["remove", "demo_role", "demo-ext"],
       ["inspect", "demo_role"],
     ]) {
-      const result = await runHelper(args, `${PASSWORD}\n`);
+      const result = await runHelper(args, `${VERIFIER}\n`);
       expect(result.stdout).toBe("verdict-from-psql\n");
-      expect(result.psql?.stdin).not.toContain(PASSWORD);
+      expect(result.psql?.stdin).not.toContain(VERIFIER);
       expect(result.psql?.args).toContain("ext_role=demo_role");
+      expect(` ${result.psql?.pgoptions}`.split(" -c ")).toContain(
+        args[0] === "remove" ? "transaction_timeout=8min" : "transaction_timeout=20s",
+      );
     }
   });
 });

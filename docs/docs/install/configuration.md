@@ -116,6 +116,12 @@ roles need `conditions, extensions`; see
 role but the API's searches `public`, so no function the API creates there can
 stand in for one another service calls without a schema.
 
+PostGIS revokes the right to connect to the `postgres` and `template1`
+databases from every role but the superuser on every start, so the roles
+above, and the roles an extension's installation approves, work in the
+`openmapx` database only. Each extension role may hold at most 20 connections,
+and every provision resets the settings it gave itself.
+
 Data-manager is the least trusted of the two: its code must never run with the
 API's or the superuser's rights. Two structural rules keep it that way:
 

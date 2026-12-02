@@ -6,8 +6,12 @@ import { agentStatePaths } from "../agent-state";
 import {
   type ExtensionRoleHelper,
   provisionExtensionDatabaseRoles,
+  scramSha256Verifier,
 } from "../extension-database-provisioning";
 import { writeRecordedRepository } from "./__fixtures__/recorded-repository";
+
+const SCRAM_VERIFIER =
+  /^SCRAM-SHA-256\$4096:[A-Za-z0-9+/]{22}==\$[A-Za-z0-9+/]{43}=:[A-Za-z0-9+/]{43}=\n$/;
 
 let root: string;
 let infraDir: string;
@@ -60,12 +64,18 @@ describe("provisionExtensionDatabaseRoles", () => {
       ["inspect", "demo_writer"],
       ["provision", "demo_writer", "demo-ext", "demo", "demo,extensions"],
     ]);
-    expect(runs[1]?.stdin).toMatch(/^[a-f0-9]{64}\n$/);
-    expect(
-      JSON.parse(
-        readFileSync(join(agentStatePaths(infraDir).extensionDatabase, "demo_writer.json"), "utf8"),
-      ),
-    ).toEqual(expect.objectContaining({ role: "demo_writer", extensionId: "demo-ext" }));
+    const state = JSON.parse(
+      readFileSync(join(agentStatePaths(infraDir).extensionDatabase, "demo_writer.json"), "utf8"),
+    );
+    expect(state).toEqual(
+      expect.objectContaining({ role: "demo_writer", extensionId: "demo-ext" }),
+    );
+    // The helper receives the password's verifier, never the password.
+    const verifier = runs[1]?.stdin ?? "";
+    expect(verifier).toMatch(SCRAM_VERIFIER);
+    expect(verifier).not.toContain(state.password);
+    const salt = Buffer.from(verifier.split("$")[1]?.split(":")[1] ?? "", "base64");
+    expect(`${scramSha256Verifier(state.password, salt)}\n`).toBe(verifier);
   });
 
   it("provisions nothing for an extension without recorded roles", async () => {

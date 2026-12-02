@@ -151,6 +151,29 @@ describe("database requests", () => {
     expect(databaseRequestProblems(raw)).toEqual([]);
   });
 
+  // PostgreSQL refuses the role name none even quoted; the others work only quoted.
+  it.each(["none", "user", "current_role", "between", "authorization"])(
+    "refuses the PostgreSQL keyword %s as a role name",
+    (name) => {
+      const raw = manifest("demo", [{ name, privileges: ["create-schema:demo"] }]);
+      expect(databaseRequestProblems(raw)).toEqual([
+        `requests.database: role "${name}" is a PostgreSQL keyword, which needs quoting`,
+      ]);
+      expect(
+        planDatabaseRoles([
+          raw,
+          manifest("demo-two", [{ name, privileges: ["create-schema:demo"] }]),
+        ]).problems,
+      ).toEqual([`database role "${name}" is a PostgreSQL keyword, which needs quoting`]);
+    },
+  );
+
+  it("accepts an unreserved keyword such as abort as a role name", () => {
+    const raw = manifest("demo", [{ name: "abort", privileges: ["create-schema:demo"] }]);
+    expect(databaseRequestProblems(raw)).toEqual([]);
+    expect(planDatabaseRoles([raw]).problems).toEqual([]);
+  });
+
   it("is part of the community sandbox check and not of the first-party one", () => {
     const raw = manifest("demo", [{ name: "demo_w", privileges: ["create-schema:public"] }]);
     expect(checkManifestSandbox(raw, { firstParty: false })).toContain(

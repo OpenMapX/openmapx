@@ -492,6 +492,32 @@ describe("installExtension", () => {
     ).resolves.toEqual({ id: "bundle-x", components: 2 });
   });
 
+  it("rates each service in the preview by the grants it asks for", async () => {
+    const container = {
+      image: "registry.example.test/svc-one",
+      tag: "1.0.0",
+      digest: `sha256:${"b".repeat(64)}`,
+    };
+    const ratingOf = async (manifest: Record<string, unknown>) => {
+      inspectMock.mockImplementation(
+        async ({ url }) => inspection(url, { services: [{ manifest, path: "svc-one" }] }) as never,
+      );
+      const preview = await previewExtensionInstall({
+        manifest: MANIFEST,
+        sourceTrust: "community",
+      });
+      return preview.services[0]?.securityRating;
+    };
+
+    const plain = await ratingOf(communityManifest("svc-one"));
+    const privileged = await ratingOf(
+      communityManifest("svc-one", { container: { ...container, privileged: true } }),
+    );
+    expect(plain?.grants).toEqual([]);
+    expect(privileged?.grants).toEqual(["privileged"]);
+    expect(privileged?.score).toBeLessThan(plain?.score ?? 0);
+  });
+
   it("installs the exact inspected commit with this run's recovery note", async () => {
     await installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
 

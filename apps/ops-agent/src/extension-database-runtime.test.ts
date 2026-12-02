@@ -94,6 +94,19 @@ const remove = (request: { extensionId: string; roles?: string[] }) =>
   run({ kind: "extensionDatabase.remove", ...request });
 const lastStdin = () =>
   calls.filter((call) => call.options.stdin !== undefined).at(-1)?.options.stdin;
+const SCRAM_VERIFIER =
+  /^SCRAM-SHA-256\$4096:[A-Za-z0-9+/]{22}==\$[A-Za-z0-9+/]{43}=:[A-Za-z0-9+/]{43}=\n$/;
+/** The password the helper last received a verifier of, as the state file holds it. */
+function passwordBehindLastStdin(): string {
+  const verifier = lastStdin() ?? "";
+  expect(verifier).toMatch(SCRAM_VERIFIER);
+  const { password } = JSON.parse(
+    readFileSync(join(stateDir, "extension-database", "demo_writer.json"), "utf8"),
+  ) as { password: string };
+  const salt = Buffer.from(verifier.split("$")[1]?.split(":")[1] ?? "", "base64");
+  expect(`${services.scramSha256Verifier(password, salt)}\n`).toBe(verifier);
+  return password;
+}
 async function provisioned(): Promise<void> {
   answers.inspect = "absent\n";
   answers.provision = "created\n";
@@ -133,11 +146,10 @@ describe("extension database runtime", () => {
       "demo",
       "demo,extensions",
     ]);
-    expect(call?.options.stdin).toMatch(/^[a-f0-9]{64}\n$/);
+    const password = passwordBehindLastStdin();
+    expect(call?.options.stdin).not.toContain(password);
     expect(call?.options.timeout).toBe(30_000);
-    expect(JSON.stringify([result, calls.map((entry) => entry.args)])).not.toContain(
-      call?.options.stdin?.trim(),
-    );
+    expect(JSON.stringify([result, calls.map((entry) => entry.args)])).not.toContain(password);
     const inspect = calls.find((entry) => entry.args.includes("inspect"));
     expect(inspect?.args).toEqual([
       "exec",
@@ -165,23 +177,22 @@ describe("extension database runtime", () => {
     answers.inspect = "absent\n";
     answers.provision = "created\n";
     await provision();
-    const first = lastStdin();
+    const first = passwordBehindLastStdin();
     answers.inspect = "tagged\nopenmapx:extension=demo-ext;schemas=demo\n";
     answers.provision = "updated\n";
     expect((await provision()).roles[0]?.created).toBe(false);
-    expect(lastStdin()).toBe(first);
+    expect(passwordBehindLastStdin()).toBe(first);
   });
 
   it("reports created again, with the same password, after a crash before completion", async () => {
     answers.inspect = "absent\n";
     failNext("provision");
     await expect(provision()).rejects.toThrow();
-    const first = lastStdin();
-    expect(first).toMatch(/^[a-f0-9]{64}\n$/);
+    const first = passwordBehindLastStdin();
     answers.inspect = "tagged\nopenmapx:extension=demo-ext;schemas=demo\n";
     answers.provision = "updated\n";
     expect((await provision()).roles[0]?.created).toBe(true);
-    expect(lastStdin()).toBe(first);
+    expect(passwordBehindLastStdin()).toBe(first);
   });
 
   it("adopts a role that carries this extension's tag and has no state file", async () => {

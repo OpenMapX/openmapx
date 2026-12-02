@@ -11,9 +11,11 @@ const MAX_ROLES_PER_EXTENSION = 8;
  * Every keyword PostgreSQL 18 (the platform's PostGIS image) does not list as
  * unreserved: the categories R, T and C of `pg_get_keywords()`, which are also
  * the words `quote_ident` quotes. Such a schema name only works quoted, and the
- * guard compares schema names unquoted, so a role could never create it.
+ * guard compares schema names unquoted, so a role could never create it. A
+ * role name only works quoted too, and PostgreSQL refuses some of them, such
+ * as `none`, even quoted. The PostGIS role helper keeps a copy.
  */
-const QUOTED_POSTGRESQL_KEYWORDS: ReadonlySet<string> = new Set([
+export const QUOTED_POSTGRESQL_KEYWORDS: ReadonlySet<string> = new Set([
   // Reserved (R).
   "all",
   "analyse",
@@ -212,12 +214,17 @@ function databaseRoles(manifest: ServiceManifest) {
 
 /**
  * What one manifest's database request may not name, beyond its schema: a
- * schema to create that belongs to PostgreSQL or OpenMapX, or that only works
- * quoted.
+ * role or a schema to create that only works quoted, or a schema to create
+ * that belongs to PostgreSQL or OpenMapX.
  */
 export function databaseRequestProblems(manifest: ServiceManifest): string[] {
   const problems = new Set<string>();
   for (const role of databaseRoles(manifest)) {
+    if (QUOTED_POSTGRESQL_KEYWORDS.has(role.name)) {
+      problems.add(
+        `requests.database: role "${role.name}" is a PostgreSQL keyword, which needs quoting`,
+      );
+    }
     for (const { kind, schema } of parsePrivileges(role.privileges)) {
       if (kind !== "create-schema") continue;
       if (isReservedDatabaseName(schema)) {
@@ -250,6 +257,9 @@ export function planDatabaseRoles(manifests: readonly ServiceManifest[]): {
   for (const manifest of manifests) {
     for (const role of databaseRoles(manifest)) {
       const existing = declared.get(role.name);
+      if (!existing && QUOTED_POSTGRESQL_KEYWORDS.has(role.name)) {
+        problems.push(`database role "${role.name}" is a PostgreSQL keyword, which needs quoting`);
+      }
       if (!existing) {
         declared.set(role.name, { privileges: role.privileges, serviceIds: [manifest.id] });
       } else if (!samePrivileges(existing.privileges, role.privileges)) {

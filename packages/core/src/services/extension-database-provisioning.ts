@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -50,6 +50,23 @@ const roleStateSchema = z.strictObject({
   createdHere: z.boolean().optional(),
 });
 type RoleState = z.infer<typeof roleStateSchema>;
+
+const SCRAM_ITERATIONS = 4096;
+
+/**
+ * The SCRAM-SHA-256 verifier PostgreSQL stores for a password (RFC 7677, in
+ * PostgreSQL's `rolpassword` form). `ALTER ROLE ... PASSWORD` accepts it in
+ * place of the password, so the password itself never reaches the server, its
+ * log or its statistics. A password of hexadecimal digits is its own SASLprep
+ * form.
+ */
+export function scramSha256Verifier(password: string, salt: Buffer = randomBytes(16)): string {
+  const salted = pbkdf2Sync(password, salt, SCRAM_ITERATIONS, 32, "sha256");
+  const clientKey = createHmac("sha256", salted).update("Client Key").digest();
+  const storedKey = createHash("sha256").update(clientKey).digest();
+  const serverKey = createHmac("sha256", salted).update("Server Key").digest();
+  return `SCRAM-SHA-256$${SCRAM_ITERATIONS}:${salt.toString("base64")}$${storedKey.toString("base64")}:${serverKey.toString("base64")}`;
+}
 
 function stateDirectory(infraDir: string): string {
   return agentStatePaths(infraDir).extensionDatabase;
@@ -220,7 +237,10 @@ export async function provisionExtensionDatabaseRoles(
           role.createSchemas.length ? role.createSchemas.join(",") : "-",
           role.searchPath.join(","),
         ],
-        { stdin: `${state.password}\n`, timeoutMs: EXTENSION_ROLE_PROVISION_TIMEOUT_MS },
+        {
+          stdin: `${scramSha256Verifier(state.password)}\n`,
+          timeoutMs: EXTENSION_ROLE_PROVISION_TIMEOUT_MS,
+        },
       )
     ).split("\n");
     if (answer === "foreign" || answer === "invalid") {

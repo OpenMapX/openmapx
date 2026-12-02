@@ -4,7 +4,7 @@
 # PostGIS container:
 #
 #   openmapx-extension-roles provision <role> <extensionId> <schemasCsv|-> <searchPathCsv>
-#       stdin: the password, one line
+#       stdin: the password's SCRAM-SHA-256 verifier, one line
 #       stdout line 1: created | updated | foreign | invalid
 #   openmapx-extension-roles remove <role> <extensionId>
 #       stdout line 1: removed | absent | foreign | invalid
@@ -22,8 +22,10 @@
 # Every argument is checked here again, because the host CLI can call this
 # script directly. Names reach SQL only as psql variables, quoted by psql or
 # by format(); the SQL below is in quoted heredocs, which the shell does not
-# expand. The password arrives on stdin, never as an argument, and is the one
-# value written into the text psql reads, after it matched its pattern.
+# expand. The password never reaches this script: the caller computes the
+# verifier PostgreSQL stores for it, which arrives on stdin, never as an
+# argument, and is the one value written into the text psql reads, after it
+# matched its pattern.
 set -euo pipefail
 export LC_ALL=C
 
@@ -34,7 +36,12 @@ readonly SCHEMA_PATTERN='^[a-z][a-z0-9_]{0,62}$'
 readonly SCHEMA_LIST_PATTERN='^[a-z][a-z0-9_]{0,62}(,[a-z][a-z0-9_]{0,62})*$'
 readonly EXTENSION_ID_PATTERN='^[a-z0-9]+(-[a-z0-9]+)*$'
 readonly EXTENSION_ID_MAX_LENGTH=48
-readonly PASSWORD_PATTERN='^[a-f0-9]{64}$'
+# SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>:<ServerKey>, base64, with the
+# 16-byte salt and 32-byte keys the caller computes.
+# shellcheck disable=SC2016 # the dollar signs are the verifier's own
+readonly VERIFIER_PATTERN='^SCRAM-SHA-256\$4096:[A-Za-z0-9+/]{22}==\$[A-Za-z0-9+/]{43}=:[A-Za-z0-9+/]{43}=$'
+# One extension cannot take every connection the server allows its clients.
+readonly CONNECTION_LIMIT=20
 
 answer() {
   printf '%s\n' "$1"
@@ -50,8 +57,39 @@ is_reserved() {
   [[ $1 =~ ^(osm_search|notable_places|overture_places|ambient_places|overture_embeddings)(__staging|__previous)?$ ]]
 }
 
+# The QUOTED_POSTGRESQL_KEYWORDS of the contracts, as far as the role pattern admits
+# it: keywords a role name can use only quoted, and `none`, which PostgreSQL
+# refuses even quoted.
+is_keyword() {
+  case "$1" in
+    all | analyse | analyze | and | any | array | asc | asymmetric | both | \
+    case | cast | check | collate | column | constraint | create | \
+    current_catalog | current_date | current_role | current_time | \
+    current_timestamp | current_user | default | deferrable | desc | distinct | \
+    else | end | except | false | fetch | for | foreign | from | grant | group | \
+    having | initially | intersect | into | lateral | leading | limit | \
+    localtime | localtimestamp | not | null | offset | only | order | placing | \
+    primary | references | returning | select | session_user | some | \
+    symmetric | system_user | table | then | trailing | true | union | unique | \
+    user | using | variadic | when | where | window | with | authorization | \
+    binary | collation | concurrently | cross | current_schema | freeze | full | \
+    ilike | inner | isnull | join | left | like | natural | notnull | outer | \
+    overlaps | right | similar | tablesample | verbose | between | bigint | \
+    bit | boolean | char | character | coalesce | dec | decimal | exists | \
+    extract | float | greatest | grouping | inout | int | integer | interval | \
+    json | json_array | json_arrayagg | json_exists | json_object | \
+    json_objectagg | json_query | json_scalar | json_serialize | json_table | \
+    json_value | least | merge_action | national | nchar | none | normalize | \
+    nullif | numeric | out | overlay | position | precision | real | row | \
+    setof | smallint | substring | time | timestamp | treat | trim | values | \
+    varchar | xmlattributes | xmlconcat | xmlelement | xmlexists | xmlforest | \
+    xmlnamespaces | xmlparse | xmlpi | xmlroot | xmlserialize | xmltable) return 0 ;;
+  esac
+  return 1
+}
+
 valid_role() {
-  [[ $1 =~ $ROLE_PATTERN ]] && ! is_reserved "$1"
+  [[ $1 =~ $ROLE_PATTERN ]] && ! is_reserved "$1" && ! is_keyword "$1"
 }
 
 valid_extension_id() {
@@ -72,14 +110,22 @@ valid_schema_list() {
 }
 
 # psql as the superuser over the local socket, exactly like the entrypoint.
-# `log_statement=none` keeps the password off the server log, and the search
-# path holds only the catalogs, so no object another role created can stand
-# in for a function this SQL calls. psql's own messages could quote a
-# statement that carries the password, so they are discarded; the exit status
-# says whether the script ran.
+# The logging settings keep the statement that carries the verifier off the
+# server log, whatever the instance logs, failed, sampled or slow, and out of
+# pg_stat_statements where it is loaded (a placeholder setting where not).
+# The search path holds only the catalogs, so no object another role created
+# can stand in for a function this SQL calls. psql's own messages could quote
+# such a statement, so they are discarded; the exit status says whether the
+# script ran.
+#
+# The caller's timeout ends only `docker exec`, not this script, so the
+# transaction ends on its own first: `transaction_timeout` (the first argument)
+# stays below the caller's timeout, and a lock held elsewhere fails the
+# transaction after `lock_timeout` instead of queueing every retry behind it.
 run_psql() {
-  local user="${POSTGRES_USER:-postgres}"
-  PGOPTIONS="-c log_statement=none -c log_min_error_statement=panic -c search_path=pg_catalog,pg_temp" \
+  local user="${POSTGRES_USER:-postgres}" transaction_timeout="$1"
+  shift
+  PGOPTIONS="-c log_statement=none -c log_min_error_statement=panic -c log_min_duration_statement=-1 -c log_min_duration_sample=-1 -c log_transaction_sample_rate=0 -c pg_stat_statements.track=none -c lock_timeout=10s -c transaction_timeout=$transaction_timeout -c search_path=pg_catalog,pg_temp" \
     psql -U "$user" -d "${POSTGRES_DB:-$user}" -h /var/run/postgresql \
     -v ON_ERROR_STOP=1 --no-psqlrc -q --single-transaction --tuples-only --no-align \
     "$@" -f - 2>/dev/null
@@ -87,7 +133,7 @@ run_psql() {
 
 provision() {
   [ "$#" -eq 4 ] || answer invalid
-  local role="$1" extension="$2" schemas="$3" search_path="$4" password=""
+  local role="$1" extension="$2" schemas="$3" search_path="$4" verifier=""
   valid_role "$role" || answer invalid
   valid_extension_id "$extension" || answer invalid
   if [ "$schemas" = "-" ]; then
@@ -96,11 +142,12 @@ provision() {
     valid_schema_list "$schemas" yes || answer invalid
   fi
   valid_schema_list "$search_path" no || answer invalid
-  IFS= read -r password || true
-  [[ $password =~ $PASSWORD_PATTERN ]] || answer invalid
+  IFS= read -r verifier || true
+  [[ $verifier =~ $VERIFIER_PATTERN ]] || answer invalid
 
+  # Quoted, so psql reads its `:` and `$` literally; the pattern admits no quote.
   {
-    printf '\\set ext_password %s\n' "$password"
+    printf "\\\\set ext_verifier '%s'\\n" "$verifier"
     cat <<'SQL'
 SELECT CASE
     WHEN r.oid IS NULL THEN 'created'
@@ -117,10 +164,12 @@ SELECT :'ext_verdict' <> 'foreign' AS ext_proceed
 SELECT format('CREATE ROLE %I', :'ext_role')
   WHERE NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = :'ext_role')
 \gexec
-SELECT format('ALTER ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L',
-    :'ext_role', :'ext_password')
+SELECT format('ALTER ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT %s PASSWORD %L',
+    :'ext_role', :'ext_connection_limit', :'ext_verifier')
 \gexec
 SELECT format('ALTER ROLE %I RESET ALL', :'ext_role')
+\gexec
+SELECT format('ALTER ROLE %I IN DATABASE %I RESET ALL', :'ext_role', current_database())
 \gexec
 SELECT format('ALTER ROLE %I SET search_path = %s', :'ext_role',
     string_agg(format('%I', name), ', ' ORDER BY position))
@@ -134,8 +183,8 @@ SELECT format('COMMENT ON ROLE %I IS %L', :'ext_role',
 \gexec
 \endif
 SQL
-  } | run_psql -v ext_role="$role" -v ext_id="$extension" -v ext_schemas="$schemas" \
-    -v ext_search_path="$search_path"
+  } | run_psql 20s -v ext_role="$role" -v ext_id="$extension" -v ext_schemas="$schemas" \
+    -v ext_search_path="$search_path" -v ext_connection_limit="$CONNECTION_LIMIT"
 }
 
 remove() {
@@ -147,7 +196,9 @@ remove() {
   # Only the schemas the tag names and the role owns are dropped by name, so a
   # schema of another role is never dropped with CASCADE. DROP OWNED then
   # removes everything else the role owns in this database, and its grants.
-  run_psql -v ext_role="$role" -v ext_id="$extension" <<'SQL'
+  # The role can connect to no other database, so it owns nothing elsewhere
+  # that would keep DROP ROLE from succeeding.
+  run_psql 8min -v ext_role="$role" -v ext_id="$extension" <<'SQL'
 SELECT CASE
     WHEN r.oid IS NULL THEN 'absent'
     WHEN starts_with(coalesce(pg_catalog.shobj_description(r.oid, 'pg_authid'), ''),
@@ -187,7 +238,7 @@ inspect() {
   local role="$1"
   valid_role "$role" || answer invalid
 
-  run_psql -v ext_role="$role" <<'SQL'
+  run_psql 20s -v ext_role="$role" <<'SQL'
 SELECT CASE
     WHEN r.oid IS NULL THEN 'absent'
     WHEN starts_with(coalesce(pg_catalog.shobj_description(r.oid, 'pg_authid'), ''),

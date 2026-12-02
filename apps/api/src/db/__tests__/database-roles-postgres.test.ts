@@ -5,7 +5,7 @@ import { services } from "@openmapx/core/server";
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import type { Sql } from "postgres";
+import postgres, { type Sql } from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   appliedApiSchemaVersion,
@@ -629,26 +629,41 @@ integration("code planted for another role", () => {
     `);
   });
 
+  /** The role helper as the agent runs it: `docker exec`, the line on stdin. */
+  const runRoleHelper = (args: string[], stdin?: string) =>
+    db.exec(
+      stdin === undefined
+        ? [EXTENSION_ROLES_HELPER, ...args]
+        : [
+            "sh",
+            "-c",
+            `printf '%s\\n' "$EXT_STDIN" | ${EXTENSION_ROLES_HELPER} "$@"`,
+            "sh",
+            ...args,
+          ],
+      stdin === undefined ? {} : { env: { EXT_STDIN: stdin } },
+    );
+  /** Its stdout; the password goes to it as the agent sends it, as its verifier. */
+  const helper = async (args: string[], password?: string) => {
+    const result = await runRoleHelper(
+      args,
+      password === undefined || !/^[a-f0-9]{64}$/.test(password)
+        ? password
+        : services.scramSha256Verifier(password),
+    );
+    expect(result.exitCode, result.stderr).toBe(0);
+    return result.stdout;
+  };
+  const login = (role: string, password: string, database = "openmapx") => {
+    const url = new URL(db.getConnectionUri());
+    url.username = role;
+    url.password = password;
+    url.pathname = `/${database}`;
+    return postgres(url.toString(), { max: 1, onnotice: () => {} });
+  };
+
   it("provisions an extension's role that creates only its own schemas, and removes it", async () => {
     const superuser = roles.superuser;
-    const login = (role: string, password: string) => connect(role, password, db);
-    // As the agent runs it: `docker exec`, the password on stdin.
-    const helper = async (args: string[], password?: string) => {
-      const result = await db.exec(
-        password === undefined
-          ? [EXTENSION_ROLES_HELPER, ...args]
-          : [
-              "sh",
-              "-c",
-              `printf '%s\\n' "$EXT_PASSWORD" | ${EXTENSION_ROLES_HELPER} "$@"`,
-              "sh",
-              ...args,
-            ],
-        password === undefined ? {} : { env: { EXT_PASSWORD: password } },
-      );
-      expect(result.exitCode, result.stderr).toBe(0);
-      return result.stdout;
-    };
     const ownerPassword = randomBytes(32).toString("hex");
     const otherPassword = randomBytes(32).toString("hex");
     const owner = [
@@ -790,6 +805,219 @@ integration("code planted for another role", () => {
     );
     await superuser.unsafe("DROP ROLE demo_plain");
   }, 120_000);
+
+  it("computes the verifier PostgreSQL itself stores for a password", async () => {
+    const password = randomBytes(32).toString("hex");
+    const [stored] = await roles.superuser.begin(async (tx) => {
+      await tx.unsafe("SET LOCAL password_encryption = 'scram-sha-256'");
+      await tx.unsafe(`CREATE ROLE verifier_probe PASSWORD '${password}'`);
+      const rows = await tx<{ verifier: string }[]>`
+        SELECT rolpassword AS verifier FROM pg_authid WHERE rolname = 'verifier_probe'`;
+      await tx.unsafe("DROP ROLE verifier_probe");
+      return rows;
+    });
+    const salt = Buffer.from(stored?.verifier.split("$")[1]?.split(":")[1] ?? "", "base64");
+    expect(services.scramSha256Verifier(password, salt)).toBe(stored?.verifier);
+  });
+
+  it("keeps an extension's role out of every other database, and removes whatever it owns", async () => {
+    const superuser = roles.superuser;
+    const password = randomBytes(32).toString("hex");
+    expect(
+      await helper(
+        ["provision", "fence_owner", "fence-ext", "fence_data", "fence_data,extensions"],
+        password,
+      ),
+    ).toBe("created\n");
+    // In another database, the guard does not run and the role's objects are
+    // out of reach of DROP OWNED, which works in one database only.
+    for (const database of ["postgres", "template1"]) {
+      const elsewhere = login("fence_owner", password, database);
+      try {
+        await expect(elsewhere`SELECT pg_catalog.lo_create(0)`).rejects.toMatchObject({
+          code: "42501",
+        });
+      } finally {
+        await elsewhere.end().catch(() => undefined);
+      }
+    }
+    expect(
+      await superuser`
+        SELECT datname, has_database_privilege('fence_owner', datname, 'CONNECT') AS connect,
+          has_database_privilege('fence_owner', datname, 'TEMPORARY') AS temporary
+        FROM pg_database WHERE datallowconn ORDER BY datname`,
+    ).toEqual([
+      { datname: "openmapx", connect: true, temporary: true },
+      { datname: "postgres", connect: false, temporary: false },
+      { datname: "template1", connect: false, temporary: false },
+    ]);
+    // The platform's own logins still reach the platform database.
+    for (const role of ["openmapx_api", "openmapx_data_manager", "openmapx_tiles"])
+      expect(
+        (
+          await superuser<{ connect: boolean }[]>`
+            SELECT has_database_privilege(${role}, 'openmapx', 'CONNECT') AS connect`
+        )[0]?.connect,
+      ).toBe(true);
+
+    const extension = login("fence_owner", password);
+    try {
+      await extension.unsafe(`
+        CREATE SCHEMA fence_data;
+        CREATE TABLE fence_data.report (id int);
+        CREATE FUNCTION fence_data.answer() RETURNS int LANGUAGE sql AS 'SELECT 42';
+        GRANT SELECT ON fence_data.report TO openmapx_api;
+        ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO PUBLIC;
+        CREATE PUBLICATION fence_publication;
+      `);
+    } finally {
+      await extension.end();
+    }
+    // Objects the guard keeps it from creating in the platform database,
+    // given to it here: DROP OWNED removes them all.
+    await superuser.unsafe(`
+      CREATE TABLE public.fence_planted (id int);
+      ALTER TABLE public.fence_planted OWNER TO fence_owner;
+      CREATE SCHEMA fence_untagged AUTHORIZATION fence_owner;
+      CREATE TABLE fence_untagged.kept (id int);
+      ALTER TABLE fence_untagged.kept OWNER TO fence_owner;
+    `);
+    const [object] = await superuser<{ oid: number }[]>`SELECT lo_create(0)::int AS oid`;
+    await superuser.unsafe(`ALTER LARGE OBJECT ${object?.oid} OWNER TO fence_owner`);
+
+    expect(await helper(["remove", "fence_owner", "fence-ext"])).toBe("removed\nfence_data\n");
+    expect(
+      await superuser`
+        SELECT
+          (SELECT count(*)::int FROM pg_roles WHERE rolname = 'fence_owner') AS roles,
+          (SELECT count(*)::int FROM pg_namespace WHERE nspname LIKE 'fence%') AS schemas,
+          (SELECT count(*)::int FROM pg_class WHERE relname = 'fence_planted') AS tables,
+          (SELECT count(*)::int FROM pg_largeobject_metadata) AS large_objects,
+          (SELECT count(*)::int FROM pg_publication WHERE pubname = 'fence_publication') AS publications,
+          (SELECT count(*)::int FROM pg_default_acl d
+            WHERE NOT EXISTS (SELECT FROM pg_roles r WHERE r.oid = d.defaclrole)) AS default_privileges`,
+    ).toEqual([
+      { roles: 0, schemas: 0, tables: 0, large_objects: 0, publications: 0, default_privileges: 0 },
+    ]);
+  }, 120_000);
+
+  it("limits an extension's role to 20 connections, its own settings, and a bounded wait", async () => {
+    const superuser = roles.superuser;
+    const password = randomBytes(32).toString("hex");
+    const provision = [
+      "provision",
+      "crowd_owner",
+      "crowd-ext",
+      "crowd_data",
+      "crowd_data,extensions",
+    ];
+    expect(await helper(provision, password)).toBe("created\n");
+    // Settings the role gives itself, and a limit raised by hand, do not
+    // survive a provision.
+    const self = login("crowd_owner", password);
+    try {
+      await self.unsafe(`
+        CREATE SCHEMA crowd_data;
+        CREATE TABLE crowd_data.t (id int);
+        ALTER ROLE crowd_owner IN DATABASE openmapx SET search_path = public, crowd_data;
+      `);
+    } finally {
+      await self.end();
+    }
+    await superuser.unsafe("ALTER ROLE crowd_owner CONNECTION LIMIT -1");
+    expect(await helper(provision, password)).toBe("updated\n");
+    expect(
+      await superuser`
+        SELECT r.rolconnlimit,
+          (SELECT count(*)::int FROM pg_db_role_setting s WHERE s.setrole = r.oid) AS settings
+        FROM pg_roles r WHERE r.rolname = 'crowd_owner'`,
+    ).toEqual([{ rolconnlimit: 20, settings: 1 }]);
+
+    const sessions = Array.from({ length: 21 }, () => login("crowd_owner", password));
+    try {
+      for (const session of sessions.slice(0, 20))
+        expect(await session.unsafe("SHOW search_path")).toEqual([
+          { search_path: "crowd_data, extensions" },
+        ]);
+      await expect(sessions[20]?.unsafe("SELECT 1")).rejects.toMatchObject({ code: "53300" });
+      const api = connect("openmapx_api", passwords.api, db);
+      try {
+        expect(await api`SELECT 1 AS one`).toEqual([{ one: 1 }]);
+      } finally {
+        await api.end();
+      }
+    } finally {
+      await Promise.allSettled(sessions.map((session) => session.end()));
+    }
+
+    // A removal blocked by a lock fails on its own, and leaves the role as it was.
+    let blocked: Awaited<ReturnType<typeof runRoleHelper>> | undefined;
+    const started = Date.now();
+    await superuser.begin(async (tx) => {
+      await tx.unsafe("LOCK TABLE crowd_data.t IN ACCESS SHARE MODE");
+      blocked = await runRoleHelper(["remove", "crowd_owner", "crowd-ext"]);
+    });
+    expect(blocked?.exitCode).not.toBe(0);
+    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(await superuser`SELECT rolcanlogin FROM pg_roles WHERE rolname = 'crowd_owner'`).toEqual(
+      [{ rolcanlogin: true }],
+    );
+    expect(await helper(["remove", "crowd_owner", "crowd-ext"])).toBe("removed\ncrowd_data\n");
+  }, 120_000);
+
+  it("keeps the password and its verifier out of the server log and pg_stat_statements", async () => {
+    // Every statement logged, and tracked where pg_stat_statements is loaded.
+    for (const setting of [
+      "log_statement = 'all'",
+      "log_min_duration_statement = 0",
+      "shared_preload_libraries = 'pg_stat_statements'",
+      "pg_stat_statements.track_utility = on",
+    ])
+      await roles.superuser.unsafe(`ALTER SYSTEM SET ${setting}`);
+    await restart();
+    const logs: string[] = [];
+    const stream = await db.logs();
+    stream.on("data", (chunk) => logs.push(String(chunk)));
+    try {
+      await roles.superuser.unsafe(
+        "CREATE EXTENSION IF NOT EXISTS pg_stat_statements SCHEMA extensions",
+      );
+      await roles.superuser.unsafe("SELECT extensions.pg_stat_statements_reset()");
+      const password = randomBytes(32).toString("hex");
+      const verifier = services.scramSha256Verifier(password);
+      const provision = ["provision", "quiet_owner", "quiet-ext", "-", "extensions"];
+      const result = await runRoleHelper(provision, verifier);
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(result.stdout).toBe("created\n");
+      // The role logs in with the password whose verifier the helper stored.
+      const quiet = login("quiet_owner", password);
+      try {
+        expect(await quiet`SELECT current_user AS role`).toEqual([{ role: "quiet_owner" }]);
+      } finally {
+        await quiet.end();
+      }
+      // An alias, which pg_stat_statements keeps as written, unlike a constant.
+      const marker = `log_marker_${randomBytes(8).toString("hex")}`;
+      await roles.superuser.unsafe(`SELECT 1 AS ${marker}`);
+      for (let attempt = 0; attempt < 100 && !logs.join("").includes(marker); attempt += 1)
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      const log = logs.join("");
+      expect(log).toContain(marker);
+      expect(log).not.toContain(password);
+      expect(log).not.toContain(verifier.split("$")[2] ?? verifier);
+      expect(log).not.toMatch(/ALTER ROLE "?quiet_owner"? .*PASSWORD/);
+      const tracked = await roles.superuser<{ query: string }[]>`
+        SELECT query FROM extensions.pg_stat_statements`;
+      expect(tracked.some(({ query }) => query.includes(marker))).toBe(true);
+      expect(tracked.filter(({ query }) => /quiet_owner|SCRAM-SHA-256/.test(query))).toEqual([]);
+      expect(await helper(["remove", "quiet_owner", "quiet-ext"])).toBe("removed\n");
+    } finally {
+      stream.destroy();
+      await roles.superuser.unsafe("DROP EXTENSION IF EXISTS pg_stat_statements");
+      await roles.superuser.unsafe("ALTER SYSTEM RESET ALL");
+      await restart();
+    }
+  }, 180_000);
 
   it("lets check constraints, domains and generated columns run only as the table's owner", async () => {
     // Accepted, with a row each, for the restore below to load: each runs as

@@ -219,6 +219,7 @@ export {
   provisionExtensionDatabaseRoles,
   type RefusedDatabaseRole,
   removeExtensionDatabaseRoles,
+  scramSha256Verifier,
 } from "./extension-database-provisioning";
 export {
   DEFAULT_EXTENSIONS_SUBNET,

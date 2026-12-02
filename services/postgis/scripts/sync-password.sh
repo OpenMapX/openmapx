@@ -296,6 +296,16 @@ SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', p.oid::regprocedure)
   WHERE p.pronamespace = 'pg_catalog'::regnamespace
     AND p.proname IN ('lo_create', 'lo_creat', 'lo_from_bytea', 'lo_import')
 \gexec
+-- Every role but the superuser works in this database only. In the
+-- maintenance databases neither the guard nor the revocation above applies,
+-- and an extension's role could leave objects there that no removal in this
+-- one can drop, which would keep it from ever being removed. The platform's
+-- roles connect here only, and the superuser, who runs the backups, restores
+-- and health checks, needs no grant.
+SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', datname)
+  FROM pg_database
+  WHERE datname IN ('postgres', 'template1') AND datname <> current_database()
+\gexec
 -- Code data-manager writes must never run with another role's rights. The
 -- API reads its schemas, and a function, rule, trigger, policy, domain check,
 -- coercion, extension or view runs as whoever's query reaches it, so
