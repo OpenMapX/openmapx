@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { crc32, deflateSync } from "node:zlib";
-import { installedUiPayload } from "./installed-ui-payload.mts";
+import { installedUiCapabilities, installedUiPayload } from "./installed-ui-payload.mts";
 
 /**
  * A minimal Mapbox Vector Tile encoder for the browser journeys.
@@ -314,7 +314,12 @@ const routes: Record<string, Route> = {
       streetDetailTilesUrl: "",
     }),
   "/api/auth/get-session": () => json(null),
-  "/api/capabilities": () => json({ services: {}, features: { osmContributions: false } }),
+  "/api/capabilities": () =>
+    json(
+      process.env.FIXTURE_INSTALLED_UI === "1"
+        ? installedUiCapabilities()
+        : { services: {}, features: { osmContributions: false } },
+    ),
   "/api/integrations": () =>
     json(
       process.env.FIXTURE_INSTALLED_UI === "1"
@@ -359,19 +364,24 @@ const adminFixtures: Record<string, Body> = JSON.parse(
 const ADMIN_COOKIE = "openmapx-fixture-admin=1";
 const SESSION_ROUTES = new Set(["/api/me", "/api/auth/get-session"]);
 
-const INSTALLED_UI_ROOT = new URL("./fixtures/installed-ui/", import.meta.url);
+/** The installed integrations the fixtures ship files for, by id. */
+const INSTALLED_UI_ROOTS = new Map<string, URL>([
+  ["proof", new URL("./fixtures/installed-ui/", import.meta.url)],
+  ["proof-broken", new URL("./fixtures/installed-ui-broken/", import.meta.url)],
+]);
 const INSTALLED_UI_TYPES: Record<string, string> = {
   ".mjs": "text/javascript; charset=utf-8",
   ".svg": "image/svg+xml; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
 };
 
-/** A file of the installed integration `proof`, as the delivery route serves it. */
-function installedUiFile(relativePath: string): Answer | undefined {
+/** A file of an installed fixture integration, as the delivery route serves it. */
+function installedUiFile(root: URL, relativePath: string): Answer | undefined {
   const contentType = INSTALLED_UI_TYPES[relativePath.slice(relativePath.lastIndexOf("."))];
   if (!contentType || relativePath.split("/").some((segment) => !segment || segment === ".."))
     return undefined;
   try {
-    const body = readFileSync(new URL(relativePath, INSTALLED_UI_ROOT));
+    const body = readFileSync(new URL(relativePath, root));
     return { body: new Uint8Array(body), contentType, nosniff: true };
   } catch {
     return undefined;
@@ -389,8 +399,11 @@ function resolve(url: URL, request: IncomingMessage): Answer | undefined {
   const route = routes[url.pathname];
   if (route) return route(url);
   if (adminFixture !== undefined && !SESSION_ROUTES.has(url.pathname)) return json(adminFixture);
-  const installedFile = /^\/api\/integration-files\/proof\/[a-f0-9]{64}\/(.+)$/.exec(url.pathname);
-  if (installedFile?.[1]) return installedUiFile(installedFile[1]);
+  const installedFile = /^\/api\/integration-files\/([a-z0-9-]+)\/[a-f0-9]{64}\/(.+)$/.exec(
+    url.pathname,
+  );
+  const installedRoot = installedFile?.[1] ? INSTALLED_UI_ROOTS.get(installedFile[1]) : undefined;
+  if (installedRoot && installedFile?.[2]) return installedUiFile(installedRoot, installedFile[2]);
   if (url.pathname.startsWith("/tiles/data/openmapx/")) {
     return { body: encodeVectorTile(), contentType: "application/x-protobuf" };
   }
