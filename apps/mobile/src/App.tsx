@@ -351,9 +351,10 @@ function ProductShell({ config }: { config: MobileRuntimeConfig }): ReactElement
         allowsInlineMediaPlayback={false}
         // Native voice input owns the microphone; WebView capture remains denied.
         mediaCapturePermissionGrantType="deny"
-        // Geolocation is native's, exclusively. A page that could ask the
-        // WebView for it would be a second location producer racing the one
-        // that actually keeps working with the screen off.
+        // Android only: a page that could ask the WebView for geolocation would
+        // be a second location producer racing native's, which keeps working
+        // with the screen off. iOS has no such switch; there WebKit asks the
+        // user when page code calls navigator.geolocation.
         geolocationEnabled={false}
         setSupportMultipleWindows={false}
         javaScriptCanOpenWindowsAutomatically={false}
