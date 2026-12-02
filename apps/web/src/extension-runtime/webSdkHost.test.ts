@@ -44,6 +44,42 @@ function runtimeRootImports(): string[] {
   );
 }
 
+const STATIC_STATEMENT =
+  /(?:^|[\n;])\s*((?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|import\s*["']([^"']+)["'])/g;
+const DYNAMIC_IMPORT = /\b(?:import|require)\s*\(\s*["']([^"']+)["']\s*\)/g;
+
+/**
+ * Value imports in `text` of a module of `apps/web/src` named `module`,
+ * whatever the relative or `@/` spelling, as `<name>: static` or
+ * `<name>: dynamic`. Type-only statements vanish at compile time.
+ */
+function moduleImportsIn(name: string, text: string, module: string): string[] {
+  const names = (specifier: string | undefined) =>
+    specifier !== undefined &&
+    (specifier.startsWith(".") || specifier.startsWith("@/")) &&
+    specifier
+      .replace(/\.tsx?$/, "")
+      .split("/")
+      .pop() === module;
+  const statics = [...text.matchAll(STATIC_STATEMENT)]
+    .filter((match) => names(match[2] ?? match[3]))
+    .filter((match) => !/^(?:import|export)\s+type\b/.test(match[1] ?? ""))
+    .map(() => `${name}: static`);
+  const dynamics = [...text.matchAll(DYNAMIC_IMPORT)]
+    .filter((match) => names(match[1]))
+    .map(() => `${name}: dynamic`);
+  return [...statics, ...dynamics];
+}
+
+/** Imports of `module` from the app's own, non-test source files. */
+function appImportsOf(module: string): string[] {
+  return sourceFiles(WEB_SRC)
+    .filter((file) => !/\.test\.tsx?$/.test(file))
+    .flatMap((file) =>
+      moduleImportsIn(relative(WEB_SRC, file), readFileSync(file, "utf8"), module),
+    );
+}
+
 describe("webSdkHost", () => {
   it("implements exactly the contract", () => {
     expect(Object.keys(webSdkHost).sort()).toEqual([...WEB_SDK_EXPORTS].sort());
@@ -94,6 +130,33 @@ describe("webSdkHost", () => {
 
   it("is the only place the app touches the SDK root at run time", () => {
     expect(runtimeRootImports()).toEqual([]);
+  });
+
+  it("stays in a chunk only an installed bundle's load pulls in", () => {
+    // A static import anywhere else would put MUI's barrel, every shared
+    // namespace and the SDK host into the main bundle of every page.
+    expect(appImportsOf("sharedModules")).toEqual([
+      "extension-runtime/importInstalledModule.ts: dynamic",
+    ]);
+    expect(appImportsOf("webSdkHost")).toEqual(["extension-runtime/sharedModules.ts: static"]);
+  });
+
+  it("recognises every spelling of an import of an app module", () => {
+    const found = (text: string) => moduleImportsIn("x.ts", text, "sharedModules");
+    for (const text of [
+      'import "./sharedModules";',
+      'import { registry } from "@/extension-runtime/sharedModules";',
+      'export { registry } from "../extension-runtime/sharedModules.ts";',
+      'import {\n  registry,\n} from "./sharedModules";',
+    ])
+      expect(found(text), text).toEqual(["x.ts: static"]);
+    expect(found('await import("./sharedModules");')).toEqual(["x.ts: dynamic"]);
+    for (const text of [
+      'import type { Registry } from "./sharedModules";',
+      'import { x } from "./sharedModulesExtra";',
+      'import { x } from "shared/sharedModules";',
+    ])
+      expect(found(text), text).toEqual([]);
   });
 
   it("recognises every run-time form of a root import", () => {
