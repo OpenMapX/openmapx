@@ -27,7 +27,8 @@ export function mockNextIntl(overrides: Record<string, unknown> = {}) {
     t.rich = (k: string) => key(k);
     t.markup = (k: string) => key(k);
     t.raw = (k: string) => key(k);
-    t.has = () => true;
+    // The mocked catalogue holds every host key and no integration's messages.
+    t.has = (k: string) => !key(k).startsWith("integrations.");
     return t;
   };
   return {

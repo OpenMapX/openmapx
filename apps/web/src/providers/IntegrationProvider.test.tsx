@@ -10,6 +10,7 @@ import { IntegrationProvider, useIntegrationSafeMode } from "./IntegrationProvid
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: "https://api.example.test" }),
 }));
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
 const COMMUNITY_INTEGRATION = {
   id: "community-layer",

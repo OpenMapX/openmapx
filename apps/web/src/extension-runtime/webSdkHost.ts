@@ -90,6 +90,7 @@ import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
+import { useIntegrationTranslations } from "@/integration-api/runtime/useIntegrationTranslations";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { usePanel } from "./integrationPanels";
 import { PanelHeader } from "./PanelHeader";
@@ -130,6 +131,7 @@ export const webSdkHost = Object.freeze({
   CALLER_SHOWS_ERRORS,
   isErrorShownByCaller,
 
+  useTranslations: useIntegrationTranslations,
   useLocale,
 
   useDateTimeFormat,

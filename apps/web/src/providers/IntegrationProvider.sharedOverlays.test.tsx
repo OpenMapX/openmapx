@@ -18,6 +18,7 @@ import { IntegrationProvider } from "./IntegrationProvider";
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: "https://api.example.test" }),
 }));
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
 const integrations = ["mapillary", "panoramax"].map((provider) => {
   const id = `street-level-imagery-${provider}`;

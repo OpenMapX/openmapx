@@ -6,6 +6,7 @@ import { IntegrationRegistry } from "@openmapx/integration-framework";
 import { IntegrationRegistryContext } from "@openmapx/integration-framework/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
+import { IntegrationMessagesProvider } from "@/extension-runtime/IntegrationMessagesProvider";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { FrameworkStringsProvider } from "@/lib/frameworkStringsContext";
 import { IntegrationDisclosuresProvider } from "@/lib/integrationDisclosuresContext";
@@ -68,7 +69,12 @@ export function IntegrationProvider({
       <IntegrationSafeModeProvider value={data?.safeMode ?? false}>
         <IntegrationDisclosuresProvider value={disclosures}>
           <FrameworkStringsProvider value={frameworkStrings ?? {}}>
-            {children}
+            {/* The car surface loads no integration messages; its slots mount at once. */}
+            {publicOnly ? (
+              children
+            ) : (
+              <IntegrationMessagesProvider>{children}</IntegrationMessagesProvider>
+            )}
           </FrameworkStringsProvider>
         </IntegrationDisclosuresProvider>
       </IntegrationSafeModeProvider>

@@ -15,6 +15,7 @@ import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { hasSlotCode, IntegrationSlot } from "@/extension-runtime/IntegrationSlot";
+import { type IntegrationLabel, useIntegrationLabel } from "@/extension-runtime/integrationLabels";
 import { EmbeddedLegendContext } from "@/integration-api/overlay/OverlayLegend";
 import { useOpenOverlayIds } from "@/integration-api/overlay/useOverlayStoreState";
 import { isPanelShiftActive, PANEL_WIDTH } from "@/lib/layout";
@@ -55,7 +56,7 @@ function CodeLegend({ integration }: { integration: IntegrationMetadata }) {
 export function LegendHost() {
   const registry = useIntegrationRegistry();
   const t = useTranslations("map");
-  const tLayers = useTranslations("layers");
+  const label = useIntegrationLabel();
 
   const activeSidebarId = useSidebarStore((s) => s.activeSidebarId);
   const activeDetailId = useSidebarStore((s) => s.activeDetailId);
@@ -282,7 +283,7 @@ export function LegendHost() {
                       <Tab
                         key={legend.overlayId}
                         value={legend.overlayId}
-                        label={legendLabel(legend.integration, tLayers)}
+                        label={legendLabel(legend.integration, label)}
                         id={`legend-tab-${legend.overlayId}`}
                         aria-controls="legend-panel"
                       />
@@ -300,7 +301,7 @@ export function LegendHost() {
                 <EmbeddedLegendContext.Provider
                   value={
                     open.length > 1
-                      ? { label: legendLabel(current.integration, tLayers) }
+                      ? { label: legendLabel(current.integration, label) }
                       : { label: null, action: collapse }
                   }
                 >
@@ -331,7 +332,6 @@ const TOOL_IDS = new Set(["overlay-tool-measurement", "overlay-tool-travel-time"
 const CONTROLS_CLEARANCE = 72;
 
 /** A legend's tab: the overlay's name in the layer picker (`layers` namespace). */
-function legendLabel(integration: IntegrationMetadata, t: (key: string) => string): string {
-  const key = integration.frontend?.layerSelector?.labelKey;
-  return key ? t(key) : integration.name;
+function legendLabel(integration: IntegrationMetadata, label: IntegrationLabel): string {
+  return label(integration, integration.frontend?.layerSelector?.labelKey, "layers");
 }

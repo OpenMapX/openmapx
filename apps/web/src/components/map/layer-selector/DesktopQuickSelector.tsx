@@ -36,7 +36,7 @@ function DetailOptionTile({ entry }: { entry: GeneratedLayerEntry }) {
   // Gate new selections, but keep an active overlay selected and removable.
   const { minZoom, belowMinZoom } = useOverlayZoomGate(entry.overlayId);
   const disabled = belowMinZoom && !overlayActive;
-  const label = t(entry.labelKey);
+  const label = entry.label;
 
   return (
     <Box sx={{ width: 72, minWidth: 72, p: 0.5, display: "flex", justifyContent: "center" }}>

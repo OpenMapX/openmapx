@@ -15,6 +15,7 @@ export let apiClient: WebSdk["apiClient"];
 export let isApiClientError: WebSdk["isApiClientError"];
 export let CALLER_SHOWS_ERRORS: WebSdk["CALLER_SHOWS_ERRORS"];
 export let isErrorShownByCaller: WebSdk["isErrorShownByCaller"];
+export let useTranslations: WebSdk["useTranslations"];
 export let useLocale: WebSdk["useLocale"];
 export let useDateTimeFormat: WebSdk["useDateTimeFormat"];
 export let formatDuration: WebSdk["formatDuration"];
@@ -108,6 +109,7 @@ registerBindings((host) => {
   isApiClientError = host.isApiClientError;
   CALLER_SHOWS_ERRORS = host.CALLER_SHOWS_ERRORS;
   isErrorShownByCaller = host.isErrorShownByCaller;
+  useTranslations = host.useTranslations;
   useLocale = host.useLocale;
   useDateTimeFormat = host.useDateTimeFormat;
   formatDuration = host.formatDuration;

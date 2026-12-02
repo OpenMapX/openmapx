@@ -73,6 +73,26 @@ export interface Units {
 /** Text in several languages; the first entry is the publisher's own. */
 export type LocalizedText = { lang: string; text: string }[];
 
+/** ICU arguments for a message. */
+export type TranslationValues = Record<string, string | number | Date>;
+
+/** Arguments for `rich`: a tag's value renders the tag's content. */
+export type RichTranslationValues = Record<
+  string,
+  string | number | Date | ((chunks: ReactNode) => ReactNode)
+>;
+
+/**
+ * Resolves keys of the integration's `messages/<locale>.json` (the current
+ * locale when shipped, otherwise English), relative to the namespace it was
+ * created for.
+ */
+export interface Translator {
+  (key: string, values?: TranslationValues): string;
+  rich: (key: string, values?: RichTranslationValues) => ReactNode;
+  has: (key: string) => boolean;
+}
+
 export interface RelativeTimeOptions {
   locale?: string;
   /** Reference instant "now" is measured from. Defaults to `Date.now()`. */
@@ -676,6 +696,8 @@ export interface WebSdk {
   CALLER_SHOWS_ERRORS: { readonly meta: { readonly errorShownByCaller: true } };
   isErrorShownByCaller: (meta: MutationMeta | undefined) => boolean;
 
+  /** The integration's own messages, or the `namespace` inside them. */
+  useTranslations: (namespace?: string) => Translator;
   useLocale: () => string;
 
   useDateTimeFormat: () => DateTimeFormatters;

@@ -14,6 +14,7 @@ import {
   useRef,
 } from "react";
 import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
+import { useIntegrationMessagesSettled } from "./IntegrationMessagesProvider";
 import { integrationFilesBase, loadInstalledModule, slotComponent } from "./installedModules";
 import { SlotErrorBoundary } from "./SlotErrorBoundary";
 import { IntegrationSlotContext, type SlotName } from "./slotContext";
@@ -117,8 +118,10 @@ export function IntegrationSlot({
   const isCurrent = useCallback(() => currentDigest.current === digest, [digest]);
 
   const context = useMemo(() => ({ integrationId: id, slot, filesBase }), [id, slot, filesBase]);
+  // A component never renders before its strings, so it never shows raw keys.
+  const messagesSettled = useIntegrationMessagesSettled(id);
 
-  if (!hasSlotCode(integration) || hasSlotFailed(key)) return null;
+  if (!hasSlotCode(integration) || hasSlotFailed(key) || !messagesSettled) return null;
 
   const load =
     webEntry !== undefined && filesBase !== null

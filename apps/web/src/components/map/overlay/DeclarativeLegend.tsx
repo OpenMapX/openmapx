@@ -6,7 +6,7 @@ import { integrationIdToOverlayId } from "@openmapx/core";
 import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import type { IntegrationOverlayLegend } from "@openmapx/integration-framework";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
-import { useTranslations } from "next-intl";
+import { useIntegrationLabel } from "@/extension-runtime/integrationLabels";
 import { OverlayLegend } from "@/integration-api/overlay/OverlayLegend";
 import {
   useOverlayLayerVisible,
@@ -38,7 +38,7 @@ function DeclarativeLegendInner({
   integration: IntegrationMetadata;
   legend: IntegrationOverlayLegend;
 }) {
-  const t = useTranslations();
+  const label = useIntegrationLabel();
   const registry = useIntegrationRegistry();
   const meta = registry.get(integration.id);
   const overlayId = integrationIdToOverlayId(integration.id);
@@ -46,10 +46,13 @@ function DeclarativeLegendInner({
   const layerVisible = useOverlayLayerVisible(overlayId);
   const setLayerVisible = useOverlaySetLayerVisible(overlayId);
 
-  const title = legend.titleKey
-    ? t(legend.titleKey)
-    : (legend.title ?? meta?.name ?? integration.id);
-  const toggleAriaLabel = legend.titleKey ? t(legend.titleKey) : title;
+  // Keys resolve against the integration's messages, then the host catalogue's
+  // root; the literal text the manifest gives is the last resort.
+  const title = label(
+    { id: integration.id, name: legend.title ?? meta?.name ?? integration.id },
+    legend.titleKey,
+    null,
+  );
 
   return (
     <OverlayLegend
@@ -58,25 +61,36 @@ function DeclarativeLegendInner({
       layerVisible={layerVisible}
       loading={false}
       setLayerVisible={setLayerVisible}
-      toggleAriaLabel={toggleAriaLabel}
+      toggleAriaLabel={title}
       paperSx={{ whiteSpace: "nowrap" }}
       headerSx={{ mb: 1 }}
     >
       {legend.kind === "ramp" ? (
         <RampSwatches legend={legend} />
       ) : (
-        <CategoricalSwatches legend={legend} resolveLabel={(key) => t(key)} />
+        <CategoricalSwatches
+          legend={legend}
+          resolveLabel={(item) =>
+            label(
+              { id: integration.id, name: item.label ?? meta?.name ?? integration.id },
+              item.labelKey,
+              null,
+            )
+          }
+        />
       )}
     </OverlayLegend>
   );
 }
+
+type LegendItem = NonNullable<IntegrationOverlayLegend["items"]>[number];
 
 function CategoricalSwatches({
   legend,
   resolveLabel,
 }: {
   legend: IntegrationOverlayLegend;
-  resolveLabel: (key: string) => string;
+  resolveLabel: (item: LegendItem) => string;
 }) {
   return (
     <Box sx={{ display: "flex", flexDirection: "row", gap: 1.5, flexWrap: "wrap" }}>
@@ -87,7 +101,7 @@ function CategoricalSwatches({
         >
           <Box sx={{ width: 32, height: 16, borderRadius: "3px", bgcolor: item.color }} />
           <Typography sx={{ fontSize: 10, textAlign: "center", lineHeight: 1.25 }}>
-            {item.labelKey ? resolveLabel(item.labelKey) : (item.label ?? "")}
+            {item.labelKey ? resolveLabel(item) : (item.label ?? "")}
           </Typography>
         </Box>
       ))}
