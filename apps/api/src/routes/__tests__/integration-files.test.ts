@@ -538,6 +538,54 @@ describe("verified file cache", () => {
     expect(readFile).toHaveBeenCalledTimes(1);
   });
 
+  it("sends the verified bytes uncompressed when compressing them fails, and retries later", async () => {
+    compress.mockRejectedValueOnce(new Error("boom"));
+    const warn = vi.spyOn(app.log, "warn");
+    const request = { url: bigEntryUrl, headers: { "accept-encoding": "br" } };
+
+    const replies = await Promise.all([app.inject(request), app.inject(request)]);
+
+    for (const res of replies) {
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-encoding"]).toBeUndefined();
+      expect(res.headers["content-length"]).toBe(String(Buffer.byteLength(BIG_SOURCE)));
+      expect(res.headers.vary).toContain("accept-encoding");
+      expect(res.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+      expect(res.body).toBe(BIG_SOURCE);
+    }
+    expect(compress).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    const retried = await app.inject(request);
+    expect(retried.headers["content-encoding"]).toBe("br");
+    expect(brotliDecompressSync(retried.rawPayload).toString()).toBe(BIG_SOURCE);
+    expect(compress).toHaveBeenCalledTimes(2);
+    expect(readFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks the recorded set before answering from a held file", async () => {
+    const path = "assets/a.svg";
+    const committed = loaded("demo", dir);
+    await app.close();
+    app = Fastify({ logger: false });
+    await app.register(integrationFilesRoute, {
+      getIntegrations: () => [committed],
+      readFile,
+      fileCache,
+    });
+    const url = `/api/integration-files/demo/${digest}/${path}`;
+    expect((await app.inject({ url })).statusCode).toBe(200);
+
+    write(dir, path, "<svg>v2</svg>");
+    retainDescribedFileSets([loaded("demo", dir)]);
+
+    // The private cache is not pruned, so only the set check refuses the file.
+    expect(fileCache.get(dir, digest, path)).toBeDefined();
+    const res = await app.inject({ url });
+    expect(res.statusCode).toBe(404);
+    expect(res.headers["cache-control"]).toBe("no-store");
+  });
+
   it("drops a superseded digest's files on reload and answers it with the uniform 404", async () => {
     const path = "assets/a.svg";
     const committed = loaded("demo", dir);
