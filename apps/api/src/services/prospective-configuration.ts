@@ -106,6 +106,7 @@ import {
   type CoordinatorLifecycleIntent,
   coordinatorPullStepAddress,
 } from "./coordinator-lifecycle";
+import { ownerExtensionOf } from "./extension-component-ownership";
 import {
   assertIntegrationBindingOverlay,
   assertSavedIntegrationBinding,
@@ -2306,7 +2307,11 @@ async function persistOverlay(
         one(
           await tx
             .insert(schema.serviceConfig)
-            .values({ serviceId: row.serviceId, config: row.config })
+            .values({
+              serviceId: row.serviceId,
+              config: row.config,
+              ownerExtensionId: await ownerExtensionOf("service", row.serviceId, tx),
+            })
             .onConflictDoNothing()
             .returning({ serviceId: schema.serviceConfig.serviceId }),
         );
@@ -2337,7 +2342,11 @@ async function persistOverlay(
         one(
           await tx
             .insert(schema.integrationConfig)
-            .values({ integrationId: row.integrationId, config: row.config })
+            .values({
+              integrationId: row.integrationId,
+              config: row.config,
+              ownerExtensionId: await ownerExtensionOf("integration", row.integrationId, tx),
+            })
             .onConflictDoNothing()
             .returning({ integrationId: schema.integrationConfig.integrationId }),
         );
@@ -2396,7 +2405,10 @@ async function persistOverlay(
           one(
             await tx
               .insert(schema.serviceSecret)
-              .values(row)
+              .values({
+                ...row,
+                ownerExtensionId: await ownerExtensionOf("service", row.serviceId, tx),
+              })
               .onConflictDoNothing()
               .returning(returned),
           );
@@ -2440,7 +2452,10 @@ async function persistOverlay(
           one(
             await tx
               .insert(schema.integrationSecret)
-              .values(row)
+              .values({
+                ...row,
+                ownerExtensionId: await ownerExtensionOf("integration", row.integrationId, tx),
+              })
               .onConflictDoNothing()
               .returning(returned),
           );

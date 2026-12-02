@@ -237,7 +237,9 @@ export async function resolveAllServiceConfigsStrict(
 ): Promise<ResolvedServiceConfigs> {
   assertAdministrativeConfigurationRead(context);
   const ids = new Set(manifests.map((manifest) => manifest.id));
-  if (context.serviceRows.some((row) => !ids.has(row.serviceId)))
+  // A row an extension owns may outlive its service: an uninstall that kept
+  // the extension's data leaves it on purpose. A row nobody owns is refused.
+  if (context.serviceRows.some((row) => !ids.has(row.serviceId) && !row.ownerExtensionId))
     throw new Error("Configuration acquisition unavailable");
   const values = new Map<string, Record<string, unknown>>();
   const envKeys = new Map<string, string[]>();

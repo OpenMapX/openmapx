@@ -5,6 +5,7 @@ import {
   type AdministrativeConfigurationReadContext,
   assertAdministrativeConfigurationRead,
 } from "./administrative-configuration-context";
+import { ownerExtensionOf } from "./extension-component-ownership";
 
 export interface BindingKey {
   integrationId: string;
@@ -44,6 +45,7 @@ export async function setBinding(key: BindingKey, serviceId: string): Promise<vo
       integrationId: key.integrationId,
       capability: key.capability,
       serviceId,
+      ownerExtensionId: await ownerExtensionOf("integration", key.integrationId),
     })
     .onConflictDoUpdate({
       target: [capabilityBinding.integrationId, capabilityBinding.capability],

@@ -414,6 +414,37 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       180000,
     );
 
+    it("tags a secret the writer saves for an installed component with the component's extension", async () => {
+      await fixture.db
+        .insert(schema.installedExtension)
+        .values({ id: "demo-ext", name: "Demo", installedVersion: "1.0.0" });
+      await fixture.db
+        .insert(schema.installedExtensionComponent)
+        .values({ extensionId: "demo-ext", kind: "service", componentId: "data-manager" });
+      const dmRow = await coordinator();
+      const ctx = await job();
+      await owned(ctx, async () => {
+        const candidate = await credentialCandidate(ctx, "synthetic-owned-credential");
+        replaceOnRecreate(dmRow, () => candidate.revisionId);
+        const { saved } = await prospective.persistAndApplyProspectiveConfiguration(candidate, {
+          coordinatorMode: "require-running",
+          signal: ctx.signal,
+        });
+        expect(saved).toBe("committed");
+      });
+      expect(
+        await fixture.db
+          .select({ owner: schema.serviceSecret.ownerExtensionId })
+          .from(schema.serviceSecret)
+          .where(
+            and(
+              eq(schema.serviceSecret.serviceId, "data-manager"),
+              eq(schema.serviceSecret.key, "TOKEN"),
+            ),
+          ),
+      ).toEqual([{ owner: "demo-ext" }]);
+    }, 180000);
+
     it("settles through the agent's own check when data-manager answers the settlement only later", async () => {
       let refuse = true;
       const dmRow = await coordinator({ refuseSettles: () => refuse });

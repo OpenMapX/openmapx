@@ -41,6 +41,7 @@ import { assertComponentOwnership } from "./extension-component-ownership";
 import { criticalAdvisoryFor } from "./extension-critical-advisory";
 import { ExtensionPreflightError } from "./extension-errors";
 import { normalizeExtensionInstallPayload } from "./extension-install-payload";
+import { assertExtensionIdRoutable } from "./extension-name-claims";
 import { recoverInterruptedExtensionChanges, withExtensionChangeLock } from "./extension-recovery";
 import { getKillSwitch } from "./extension-store";
 import {
@@ -296,6 +297,7 @@ export async function preflightExtensionInstall(
   opts: InstallExtensionOptions,
 ): Promise<ExtensionInstallPreflight> {
   const { manifest } = opts;
+  assertExtensionIdRoutable(manifest.id);
   if (!satisfiesPlatformVersion(manifest.platform)) {
     throw new ExtensionPreflightError(
       `Extension "${manifest.id}" requires platform >= ${manifest.platform} (this is ${PLATFORM_VERSION}).`,

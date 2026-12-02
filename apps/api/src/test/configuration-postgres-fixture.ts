@@ -20,6 +20,11 @@ export async function createConfigurationPostgresFixture(
       "admin_job_log",
       "admin_audit_log",
       "capability_binding",
+      // Read when a configuration row is written, for its owning extension.
+      "installed_extension",
+      "installed_extension_component",
+      // Read with the configuration rows: extension settings project into them.
+      "extension_setting",
       "integration_application_receipt",
       "integration_binding_revision",
       "service_config",

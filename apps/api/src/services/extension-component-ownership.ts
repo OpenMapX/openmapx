@@ -1,9 +1,36 @@
 import type { services as coreServices } from "@openmapx/core/server";
+import { and, eq } from "drizzle-orm";
 import { db } from "../db";
 import { installedExtensionComponent } from "../db/schema";
 
 export class ExtensionComponentOwnershipError extends Error {
   override readonly name = "ExtensionComponentOwnershipError";
+}
+
+type Reader = Pick<typeof db, "select">;
+
+/**
+ * The extension an installed component belongs to, from
+ * `installed_extension_component`, or null for a component no extension
+ * installed. Configuration rows written for the component carry it as
+ * `owner_extension_id`, so they stay attributable after a kept-data uninstall.
+ */
+export async function ownerExtensionOf(
+  kind: "service" | "integration",
+  componentId: string,
+  tx: Reader = db,
+): Promise<string | null> {
+  const [row] = await tx
+    .select({ extensionId: installedExtensionComponent.extensionId })
+    .from(installedExtensionComponent)
+    .where(
+      and(
+        eq(installedExtensionComponent.kind, kind),
+        eq(installedExtensionComponent.componentId, componentId),
+      ),
+    )
+    .limit(1);
+  return row?.extensionId ?? null;
 }
 
 /**

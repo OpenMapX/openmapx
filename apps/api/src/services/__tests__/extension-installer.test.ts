@@ -418,6 +418,15 @@ describe("installExtension", () => {
       expect(publishIntegrationMock).not.toHaveBeenCalled();
     },
   );
+  it("refuses an extension id its admin routes could not reach, before anything else", async () => {
+    const opts = { manifest: { ...MANIFEST, id: "catalog" }, sourceTrust: "community" as const };
+    await expect(previewExtensionInstall(opts)).rejects.toThrow(
+      'Extension id "catalog" is reserved: /api/admin/extensions/catalog is a fixed path of the admin API',
+    );
+    await expect(installExtension(makeCtx(), opts)).rejects.toThrow('Extension id "catalog"');
+    expect(inspectMock).not.toHaveBeenCalled();
+    expect(writeSelectionMock).not.toHaveBeenCalled();
+  });
   it("lets a version newer than the advisory's maxVersion through", async () => {
     vi.mocked(getKillSwitch).mockResolvedValue({
       removed: new Map(),
