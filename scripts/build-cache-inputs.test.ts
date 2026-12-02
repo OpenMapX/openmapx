@@ -3,6 +3,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { productionSources } from "../packages/core/src/__tests__/support/sourceScan";
 
 const root = resolve(import.meta.dirname, "..");
 const turbo = resolve(
@@ -23,11 +24,22 @@ function graph(id: string, tasks: string[] = ["build", "build:deploy"]) {
     result.tasks.map((task: { taskId: string; hash: string }) => [task.taskId, task.hash]),
   );
 }
+/**
+ * A source file that lives in `integrations/` only while a test runs. Its name
+ * marks it as test material, so scans of production sources that run at the
+ * same time (they skip such names) never list a file that is gone by the time
+ * they read it, while the cache inputs, which cover every integration source,
+ * still see it.
+ */
+function integrationProbe(extension: "ts" | "tsx"): string {
+  return resolve(root, `integrations/ci-cache-input-test-probe.${extension}`);
+}
 describe("service-worker identity cache isolation", () => {
   it("invalidates Next compilation for integration sources outside the web workspace", () => {
-    const probe = resolve(root, "integrations/ci-cache-input-probe.ts");
+    const probe = integrationProbe("ts");
     try {
       writeFileSync(probe, "export const value = 1;\n");
+      expect(productionSources(resolve(root, "integrations"))).not.toContain(probe);
       const first = graph("same-deployment");
       writeFileSync(probe, "export const value = 2;\n");
       expect(graph("same-deployment").get("@openmapx/web#build:app")).not.toBe(
@@ -56,7 +68,7 @@ describe("service-worker identity cache isolation", () => {
 
 describe("web type-check cache inputs", () => {
   it("invalidates the web type check for integration sources it compiles from outside the workspace", () => {
-    const probe = resolve(root, "integrations/ci-cache-input-probe.tsx");
+    const probe = integrationProbe("tsx");
     const hash = () =>
       graph("same-deployment", ["check-types", "--filter=@openmapx/web"]).get(
         "@openmapx/web#check-types",
