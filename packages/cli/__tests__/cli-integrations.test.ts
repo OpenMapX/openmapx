@@ -426,6 +426,31 @@ describe("installIntegration (local source)", () => {
     expect(existsSync(join(tmp, "custom_integrations", "linked-web"))).toBe(false);
   });
 
+  it.each([
+    { label: "a symbolic link", link: true },
+    { label: "a regular file", link: false },
+  ])("refuses a local source whose dist/web is $label", async ({ link }) => {
+    const src = join(tmp, "odd-web-int");
+    mkdirSync(join(src, "dist"), { recursive: true });
+    writeFileSync(
+      join(src, "manifest.json"),
+      JSON.stringify({ ...baseManifest, id: "odd-web" }),
+      "utf-8",
+    );
+    if (link) {
+      mkdirSync(join(src, "build"));
+      writeFileSync(join(src, "build", "chunk.mjs"), "export {};", "utf-8");
+      symlinkSync("../build", join(src, "dist", "web"), "dir");
+    } else {
+      writeFileSync(join(src, "dist", "web"), "export {};", "utf-8");
+    }
+
+    await expect(installIntegration({ source: src, rootDir: tmp })).rejects.toThrow(
+      link ? /link|dist\/web is not a directory/ : /dist\/web is not a directory/,
+    );
+    expect(existsSync(join(tmp, "custom_integrations", "odd-web"))).toBe(false);
+  });
+
   it.each(EXTRA_WEB_FILES)("refuses $label beside the web entry", async ({ path, named }) => {
     const src = join(tmp, "extra-web-int");
     mkdirSync(join(src, "dist", "web"), { recursive: true });
@@ -1370,6 +1395,32 @@ describe("packageIntegration", () => {
     await expect(
       packageIntegration({ rootDir: tmp, source: src, outFile: join(tmp, "linked.tar.gz") }),
     ).rejects.toThrow(/dist\/web\/index\.mjs is not a regular file/);
+  });
+
+  it("refuses to package a dist/web that is a symbolic link instead of following it", async () => {
+    const src = webSource("package-linked-web");
+    rmSync(join(src, "dist", "web"), { recursive: true });
+    mkdirSync(join(src, "build"), { recursive: true });
+    writeFileSync(join(src, "build", "index.mjs"), "export default {};", "utf-8");
+    writeFileSync(join(src, "build", "chunk.mjs"), "export {};", "utf-8");
+    symlinkSync("../build", join(src, "dist", "web"), "dir");
+    await expect(
+      packageIntegration({ rootDir: tmp, source: src, outFile: join(tmp, "linked-web.tar.gz") }),
+    ).rejects.toThrow(/dist\/web is not a directory/);
+  });
+
+  it("refuses to package a dist/web that is a regular file", async () => {
+    const src = webSource("package-file-web");
+    writeFileSync(
+      join(src, "manifest.json"),
+      JSON.stringify({ ...baseManifest, id: "package-file-web" }),
+      "utf-8",
+    );
+    rmSync(join(src, "dist", "web"), { recursive: true });
+    writeFileSync(join(src, "dist", "web"), "export default {};", "utf-8");
+    await expect(
+      packageIntegration({ rootDir: tmp, source: src, outFile: join(tmp, "file-web.tar.gz") }),
+    ).rejects.toThrow(/dist\/web is not a directory/);
   });
 
   it.each([

@@ -2733,7 +2733,10 @@ function assertInstallableMessages(directory: string): void {
  */
 function assertOnlyWebEntry(directory: string): void {
   const web = join(directory, WEB_DIRECTORY);
-  if (!regularDirectory(web)) return;
+  if (lstatOrNull(web) === null) return;
+  // Packaging would otherwise follow a linked directory and silently leave
+  // anything beside the entry behind.
+  if (!regularDirectory(web)) throw new Error(`${WEB_DIRECTORY} is not a directory`);
   for (const name of readdirSync(web).sort()) {
     const path = `${WEB_DIRECTORY}/${name}`;
     if (integrationArchiveEntryKind(path) === "web-entry") continue;
