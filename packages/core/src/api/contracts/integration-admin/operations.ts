@@ -9,6 +9,7 @@ import {
 import {
   configurationSourceOwnedSchema,
   configurationVersionConflictSchema,
+  managedByExtensionSettingSchema,
 } from "../configuration-ownership";
 import { integrationApplyReceiptSchema } from "./application";
 import { adminAttentionKeyParamsSchema, adminAttentionListSchema } from "./attention";
@@ -124,6 +125,7 @@ export const integrationAdminOperations = {
       200: adminJson(adminIntegrationConfigUpdatedSchema),
       409: adminJson(
         z.union([
+          managedByExtensionSettingSchema,
           httpErrorSchema,
           configurationSourceOwnedSchema,
           configurationVersionConflictSchema,
@@ -257,6 +259,7 @@ export const integrationAdminOperations = {
       200: adminJson(integrationApplyReceiptSchema),
       409: adminJson(
         z.union([
+          managedByExtensionSettingSchema,
           httpErrorSchema,
           configurationSourceOwnedSchema,
           configurationVersionConflictSchema,
@@ -279,6 +282,7 @@ export const integrationAdminOperations = {
       200: adminJson(integrationApplyReceiptSchema),
       409: adminJson(
         z.union([
+          managedByExtensionSettingSchema,
           httpErrorSchema,
           configurationSourceOwnedSchema,
           configurationVersionConflictSchema,

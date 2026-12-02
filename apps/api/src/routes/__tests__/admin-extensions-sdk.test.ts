@@ -50,7 +50,19 @@ vi.mock("../../services/extension-installer", () => ({
 const enqueue = vi.fn();
 const audit = vi.fn();
 vi.mock("../../services/job-runner", () => ({
-  jobRunner: { enqueue: (...a: unknown[]) => enqueue(...a) },
+  jobRunner: {
+    enqueue: (...a: unknown[]) => enqueue(...a),
+    enqueueMaintenance: (...a: unknown[]) => enqueue(...a),
+  },
+}));
+vi.mock("../../integration-host", () => ({ getAllIntegrations: () => [] }));
+const installedManifest = vi.fn();
+const saveSettings = vi.fn();
+vi.mock("../../services/extension-settings", async (original) => ({
+  ...(await original<typeof import("../../services/extension-settings")>()),
+  installedExtensionManifest: (...a: unknown[]) => installedManifest(...a),
+  readExtensionSettingRows: async () => [],
+  saveExtensionSettings: (...a: unknown[]) => saveSettings(...a),
 }));
 vi.mock("../../utils/audit-log", () => ({ writeAuditLog: (...a: unknown[]) => audit(...a) }));
 const registry = vi.fn();
@@ -175,12 +187,12 @@ describe("actual extension producers", () => {
     ).toBe(401);
     expect(enqueue).not.toHaveBeenCalled();
   });
-  it("adopts exactly eleven operation identities on the actual plugin", () => {
+  it("adopts exactly thirteen operation identities on the actual plugin", () => {
     expect(registered.map((r) => [r.method, r.url, r.id]).sort()).toEqual(
       inventory.map(([method, suffix, id]) => [method, path(suffix), id]).sort(),
     );
   });
-  it("round trips all eleven actual producers through final generated SDK and real ApiClient", async () => {
+  it("round trips all thirteen actual producers through final generated SDK and real ApiClient", async () => {
     const sdk = await import("@openmapx/core/api-admin-sdk");
     const options = { client: client() };
     const list = await sdk.listAdminExtensionCatalog(
@@ -284,6 +296,39 @@ describe("actual extension producers", () => {
       data: { entries: 1 },
     });
     expect(catalog).toHaveBeenLastCalledWith(true);
+    const settingsManifest = {
+      ...manifest,
+      id: entry.id,
+      config: [{ key: "label", targets: [{ component: "service:synthetic", key: "LABEL" }] }],
+    };
+    installedManifest.mockResolvedValue(settingsManifest);
+    saveSettings.mockResolvedValue([]);
+    expect(await sdk.getAdminExtensionSettings(entry.id, options)).toMatchObject({
+      status: 200,
+      data: {
+        settings: [
+          {
+            key: "label",
+            secret: false,
+            generated: false,
+            required: false,
+            hasValue: false,
+            targets: [{ component: "service:synthetic", key: "LABEL" }],
+          },
+        ],
+      },
+    });
+    expect(
+      await sdk.updateAdminExtensionSettings(
+        entry.id,
+        { values: { label: "Synthetic" } },
+        { "idempotency-key": "extension-settings-sdk-fixture-01" },
+        options,
+      ),
+    ).toMatchObject({ status: 202, data: { jobIds: ["job-synthetic-202"] } });
+    expect(saveSettings).toHaveBeenCalledWith(settingsManifest, [
+      { key: "label", value: "Synthetic" },
+    ]);
     expect(
       recorded.map((r) => `${r.method} ${new URL(r.url, "https://app.test").pathname}`).sort(),
     ).toEqual(
@@ -305,8 +350,9 @@ describe("actual extension producers", () => {
     }
     for (const r of recorded.filter((r) => r.body != null))
       expect(r.media).toBe("application/json");
-    expect(enqueue).toHaveBeenCalledTimes(3);
-    expect(audit).toHaveBeenCalledTimes(6);
+    // Install, update and remove, and the apply a settings change enqueues.
+    expect(enqueue).toHaveBeenCalledTimes(4);
+    expect(audit).toHaveBeenCalledTimes(7);
   });
 });
 

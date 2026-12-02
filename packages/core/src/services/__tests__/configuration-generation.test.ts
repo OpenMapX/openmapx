@@ -539,6 +539,29 @@ it("applied selector and retention follow the current generation and explicit re
   ).toBe(45);
 });
 
+describe("a secret setting value", () => {
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a value that looks like Compose interpolation
+  const value = 'a$b ${HOME} "q"\nnext line ?x=1&y=#%2F@:';
+
+  it("reaches the container as the exact bytes, in its secret file and never in the Compose file", async () => {
+    const { infraDir } = checkout();
+    const committed = await commitConfigurationGeneration({
+      infraDir,
+      services,
+      input: input({
+        serviceSecrets: [{ serviceId: "alpha", values: { PRIVATE_SETTING: value } }],
+      }),
+    });
+    const generation = join(infraDir, CONFIGURATION_GENERATIONS, committed.revisionId);
+    expect(
+      readFileSync(join(generation, GENERATED_SECRETS_DIRNAME, "alpha", "PRIVATE_SETTING"), "utf8"),
+    ).toBe(value);
+    const compose = readFileSync(join(generation, GENERATED_COMPOSE_FILE), "utf8");
+    expect(compose).not.toContain("next line");
+    expect(compose).toContain("PRIVATE_SETTING_FILE: /run/secrets/PRIVATE_SETTING");
+  });
+});
+
 describe("extensions subnet", () => {
   const renderApi = (infraDir: string, extensionsSubnet?: string) =>
     renderConfiguration({

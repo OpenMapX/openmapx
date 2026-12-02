@@ -59,6 +59,7 @@ export const AUDIT_ACTIONS = {
   "extension.catalog.refresh": target(null),
   "extension.install": target("extension"),
   "extension.remove": target("extension"),
+  "extension.settings.update": target("extension"),
   "extension.source.add": target(null),
   "extension.source.remove": target(null),
   "extension.update": target("extension"),

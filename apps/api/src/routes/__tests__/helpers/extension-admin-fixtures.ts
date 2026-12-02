@@ -168,5 +168,7 @@ export const extensionOperationInventory = [
   ["GET", "/sources", "listAdminExtensionSources", 200],
   ["POST", "/sources", "addAdminExtensionSource", 200],
   ["DELETE", "/sources", "removeAdminExtensionSource", 200],
+  ["GET", "/:id/settings", "getAdminExtensionSettings", 200],
+  ["PUT", "/:id/settings", "updateAdminExtensionSettings", 202],
   ["POST", "/refresh-catalog", "refreshAdminExtensionCatalog", 200],
 ] as const;

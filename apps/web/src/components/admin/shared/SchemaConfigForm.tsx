@@ -36,7 +36,13 @@ import { useConfigSourceLabel } from "./configSourceLabel";
 // they live only on the Credentials tab. Each consumer keeps its own save
 // wrapper (integration: PATCH + reload; service: save vs save-and-apply).
 
-export type ConfigFieldSource = "default" | "database" | "vault" | "config.json" | "env";
+export type ConfigFieldSource =
+  | "default"
+  | "database"
+  | "extension"
+  | "vault"
+  | "config.json"
+  | "env";
 
 const SOURCE_COLOR: Record<
   ConfigFieldSource,
@@ -44,6 +50,7 @@ const SOURCE_COLOR: Record<
 > = {
   default: "default",
   database: "primary",
+  extension: "secondary",
   vault: "info",
   "config.json": "secondary",
   env: "success",

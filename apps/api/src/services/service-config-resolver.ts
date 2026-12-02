@@ -29,6 +29,7 @@ import {
   type AdministrativeConfigurationReadContext,
   assertAdministrativeConfigurationRead,
 } from "./administrative-configuration-context";
+import { managedComponentValues } from "./extension-settings";
 
 const { configSchemaKeys, resolveServiceConfigFromEnv, materializeServiceConfigKey } = coreServices;
 
@@ -219,6 +220,12 @@ export async function resolveServiceConfigWithSourcesStrict(
   for (const [key, entry] of Object.entries(envLayer))
     if (entry.source === "default") result[key] = entry;
   for (const [key, value] of Object.entries(config)) result[key] = { value, source: "database" };
+  // A key an extension setting manages: above what is saved for the service,
+  // below the host environment.
+  for (const [key, value] of Object.entries(
+    managedComponentValues(context.extensionSettingRows ?? [], `service:${manifest.id}`, false),
+  ))
+    if (known.has(key)) result[key] = { value, source: "extension" };
   for (const [key, entry] of Object.entries(envLayer))
     if (entry.source === "env") result[key] = entry;
   return result;

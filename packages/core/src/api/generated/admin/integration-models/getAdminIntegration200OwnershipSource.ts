@@ -7,6 +7,7 @@ export type GetAdminIntegration200OwnershipSource =
 export const GetAdminIntegration200OwnershipSource = {
   default: "default",
   database: "database",
+  extension: "extension",
   vault: "vault",
   configjson: "config.json",
   env: "env",

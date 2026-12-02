@@ -7,6 +7,7 @@ export type GetAdminServiceConfig200OwnershipSource =
 export const GetAdminServiceConfig200OwnershipSource = {
   default: "default",
   database: "database",
+  extension: "extension",
   vault: "vault",
   configjson: "config.json",
   env: "env",

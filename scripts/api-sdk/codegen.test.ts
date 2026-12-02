@@ -71,7 +71,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
         if (response.status === 200) {
           const id: string = response.data.manifest.id;
           const domains: string[] = response.data.manifest.domains;
-          for (const field of Object.values(response.data.resolvedConfig)) { const source: "default" | "database" | "vault" | "config.json" | "env" = field.source; }
+          for (const field of Object.values(response.data.resolvedConfig)) { const source: "default" | "database" | "extension" | "vault" | "config.json" | "env" = field.source; }
         }
       });
       setAdminIntegrationCredential("sample", "apiKey", {value: "synthetic",expectedRevision:"cfg1_synthetic"}, {"idempotency-key":"synthetic-intent-0001"}, finiteOptions);
@@ -90,7 +90,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       });
       getAdminIntegrationCredentials("sample", finiteOptions).then(response => {
         if (response.status === 200) {
-          for (const credential of response.data.credentials) { const source: "default" | "database" | "vault" | "config.json" | "env" | "missing" = credential.source; }
+          for (const credential of response.data.credentials) { const source: "default" | "database" | "extension" | "vault" | "config.json" | "env" | "missing" = credential.source; }
         }
       });
     `,

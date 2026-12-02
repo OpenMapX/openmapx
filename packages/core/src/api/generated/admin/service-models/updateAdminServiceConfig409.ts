@@ -3,6 +3,11 @@
 
 export type UpdateAdminServiceConfig409 =
   | {
+      code: "MANAGED_BY_EXTENSION_SETTING";
+      extensionId: string;
+      key: string;
+    }
+  | {
       error: string;
       /** @pattern ^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$ */
       code?: string;
@@ -42,7 +47,7 @@ export type UpdateAdminServiceConfig409 =
       code: "CONFIGURATION_SOURCE_OWNED";
       error: string;
       ownership: {
-        source: "default" | "database" | "vault" | "config.json" | "env";
+        source: "default" | "database" | "extension" | "vault" | "config.json" | "env";
         writable: boolean;
         secret: boolean;
         adoption: "direct" | "host_action_required";

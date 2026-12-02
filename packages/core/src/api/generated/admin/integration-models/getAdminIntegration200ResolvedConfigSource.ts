@@ -7,6 +7,7 @@ export type GetAdminIntegration200ResolvedConfigSource =
 export const GetAdminIntegration200ResolvedConfigSource = {
   default: "default",
   database: "database",
+  extension: "extension",
   vault: "vault",
   configjson: "config.json",
   env: "env",

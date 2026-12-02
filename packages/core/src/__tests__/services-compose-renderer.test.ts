@@ -107,6 +107,42 @@ describe("renderServiceSnippet", () => {
     ]);
   });
 
+  it("delivers an extension setting's exact bytes to a community container, interpolating nothing", () => {
+    const value = 'a$b ${HOME} "q"';
+    const service = communitySvc("demo", {
+      container: { image: "t/demo", tag: "1" },
+      configSchema: {
+        type: "object",
+        properties: { INSTANCE_LABEL: { type: "string" } },
+      },
+    });
+    const plain = renderServiceSnippet(service, {
+      resolvedServiceConfigs: new Map([["demo", { INSTANCE_LABEL: value }]]),
+    });
+    expect(plain.environment?.INSTANCE_LABEL).toBe('a$$b $${HOME} "q"');
+
+    const reserved = `${value}\nnext line ?x=1&y=#%2F@:`;
+    const { composeYaml } = renderCompose([service], {
+      domain: "example.com",
+      externalProxyNetwork: null,
+      existsSync: () => true,
+      resolvedServiceConfigs: new Map([["demo", { INSTANCE_LABEL: reserved }]]),
+    });
+    const rendered = (
+      parseYaml(composeYaml) as {
+        services: Record<string, { environment?: Record<string, string> }>;
+      }
+    ).services.demo?.environment?.INSTANCE_LABEL;
+    // Compose turns `$$` into `$` and nothing else: the container reads the value as entered.
+    expect(rendered?.replaceAll("$$", "$")).toBe(reserved);
+
+    const secret = renderServiceSnippet(service, {
+      serviceSecretKeys: new Map([["demo", ["INSTANCE_LABEL"]]]),
+    });
+    expect(secret.environment).toEqual({ INSTANCE_LABEL_FILE: "/run/secrets/INSTANCE_LABEL" });
+    expect(JSON.stringify(secret)).not.toContain("HOME");
+  });
+
   it("preserves Compose interpolation for equivalent first-party command and environment scalars", () => {
     const snippet = renderServiceSnippet(
       svc("first-party-env", {

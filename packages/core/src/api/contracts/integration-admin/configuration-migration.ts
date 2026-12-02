@@ -24,7 +24,7 @@ export const migrationPrerequisiteSchema = z.strictObject({
   scope: z.enum(["integration", "service", "platform", "account"]),
   id: z.string().min(1).max(128),
   key: z.string().max(128).optional(),
-  source: z.enum(["default", "database", "vault", "config.json", "env", "missing"]),
+  source: z.enum(["default", "database", "extension", "vault", "config.json", "env", "missing"]),
   reason: z.enum([
     "host_owned",
     "credential_required",

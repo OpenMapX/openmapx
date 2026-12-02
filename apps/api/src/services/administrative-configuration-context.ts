@@ -13,6 +13,11 @@ export interface AdministrativeConfigurationReadContext {
   readonly integrationRows: readonly (typeof schema.integrationConfig.$inferSelect)[];
   readonly serviceSecretRows: readonly (typeof schema.serviceSecret.$inferSelect)[];
   readonly integrationSecretRows: readonly (typeof schema.integrationSecret.$inferSelect)[];
+  /**
+   * Extension settings, projected onto their targets by every resolver. The
+   * writer always loads them; a context built without them projects nothing.
+   */
+  readonly extensionSettingRows?: readonly schema.ExtensionSettingRow[];
   /** Actual transaction rows include PostgreSQL xmin for delete/reinsert CAS. */
   readonly bindingRows?: readonly (typeof schema.capabilityBinding.$inferSelect & {
     _rowVersion?: string;

@@ -65,6 +65,12 @@ vi.mock("../../integration-host.js", () => ({
   resolveConfigWithSources: async () => ({}),
 }));
 
+// No integration key is managed by an extension setting here.
+vi.mock("../../services/extension-settings.js", async (original) => ({
+  ...(await original<typeof import("../../services/extension-settings.js")>()),
+  managedSettingFor: async () => null,
+}));
+
 const mockApply = vi.fn();
 vi.mock("../../services/trusted-config-operations.js", () => ({
   applyTrustedConfiguration: (...args: unknown[]) => mockApply(...args),

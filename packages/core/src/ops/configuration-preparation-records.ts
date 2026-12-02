@@ -137,7 +137,7 @@ export const preparedConfigurationRecordSchema = z.strictObject({
           key,
           z.strictObject({
             value: z.unknown(),
-            source: z.enum(["default", "database", "vault", "config.json", "env"]),
+            source: z.enum(["default", "database", "extension", "vault", "config.json", "env"]),
           }),
         ),
       ),

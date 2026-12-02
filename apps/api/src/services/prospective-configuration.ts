@@ -1374,6 +1374,8 @@ async function mergeOverlay(
     integrationRows: structuredClone([...context.integrationRows]),
     serviceSecretRows: structuredClone([...context.serviceSecretRows]),
     integrationSecretRows: structuredClone([...context.integrationSecretRows]),
+    // An overlay never changes extension settings; the preview projects them as they are.
+    ...(context.extensionSettingRows ? { extensionSettingRows: context.extensionSettingRows } : {}),
   };
   const now = new Date();
   for (const change of overlay.changes) {

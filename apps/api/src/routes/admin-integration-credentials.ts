@@ -5,6 +5,7 @@ import {
   DIRECT_OPS_IDEMPOTENCY_HEADER,
   parseDirectOpsIdempotency,
 } from "../services/direct-ops-idempotency";
+import { EXTENSION_SETTING_MANAGED_CODE, managedSettingFor } from "../services/extension-settings";
 import {
   computeCredentialStatus,
   getIntegrationDisplayName,
@@ -69,6 +70,10 @@ export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Pr
     const integration = getIntegration(integrationId);
     if (!integration) return reply.status(404).send({ error: "Integration not found" });
 
+    const managed = await managedSettingFor(`integration:${integrationId}`, key);
+    if (managed)
+      return reply.status(409).send({ code: EXTENSION_SETTING_MANAGED_CODE, ...managed });
+
     const adminSession = getAdminSession(request);
 
     const { value } = request.body ?? {};
@@ -122,6 +127,10 @@ export async function adminIntegrationCredentialsRoute(app: FastifyInstance): Pr
     const { integrationId, key } = request.params;
     const integration = getIntegration(integrationId);
     if (!integration) return reply.status(404).send({ error: "Integration not found" });
+
+    const managed = await managedSettingFor(`integration:${integrationId}`, key);
+    if (managed)
+      return reply.status(409).send({ code: EXTENSION_SETTING_MANAGED_CODE, ...managed });
 
     const adminSession = getAdminSession(request);
 

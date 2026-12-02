@@ -39,6 +39,14 @@ vi.mock("@openmapx/core/server", async (original) => ({
 }));
 vi.mock("../../auth", () => ({ auth: { api: { getSession: async () => mockAdminSession() } } }));
 vi.mock("../../services/extension-installer", () => ({ previewExtensionInstall: vi.fn() }));
+// The settings routes are not exercised here.
+vi.mock("../../services/extension-settings", () => ({
+  describeExtensionSettings: vi.fn(),
+  installedExtensionManifest: vi.fn(),
+  readExtensionSettingRows: vi.fn(),
+  saveExtensionSettings: vi.fn(),
+  sealExtensionSettings: vi.fn(),
+}));
 vi.mock("../../services/service-registry", () => ({
   getServiceRegistry: () => ({ get: (id: string) => ports.service(id) }),
 }));

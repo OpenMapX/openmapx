@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "../db";
-import { integrationSecret } from "../db/schema";
+import { extensionSetting, integrationSecret } from "../db/schema";
 import { processLogger } from "../process-logger";
 import {
   type AdministrativeConfigurationReadContext,
@@ -137,6 +137,7 @@ export const secretAad = {
   integrationSecret: (integrationId: string, key: string) =>
     `integration_secret:${integrationId}:${key}`,
   serviceSecret: (serviceId: string, key: string) => `service_secret:${serviceId}:${key}`,
+  extensionSetting: (extensionId: string, key: string) => `extension_setting:${extensionId}:${key}`,
   personalTimelineConnection: (userId: string) => `personal_timeline_connection:${userId}`,
   transitCredentialPreview: (id: string) => `transit_credential_preview:${id}`,
   transitCredentialAuthorization: (id: string) => `transit_credential_preview:${id}:authorization`,
@@ -213,8 +214,40 @@ export async function setSecret(
     });
 }
 
+/**
+ * The secret an extension setting holds for `key` of the integration, or null
+ * when none manages it: the `extension_setting` row whose targets contain
+ * `{ component: "integration:<id>", key }`. Re-exported by `extension-settings`;
+ * it lives here so the vault's reader needs nothing from that module.
+ */
+export async function managedIntegrationSecret(
+  integrationId: string,
+  key: string,
+): Promise<string | null> {
+  const [row] = await db
+    .select()
+    .from(extensionSetting)
+    .where(
+      and(
+        isNotNull(extensionSetting.ciphertext),
+        sql`${extensionSetting.targets} @> ${JSON.stringify([
+          { component: `integration:${integrationId}`, key },
+        ])}::jsonb`,
+      ),
+    )
+    .limit(1);
+  if (!row?.ciphertext || !row.iv || !row.tag || row.keyVersion === null) return null;
+  return decrypt(
+    { ciphertext: row.ciphertext, iv: row.iv, tag: row.tag, keyVersion: row.keyVersion },
+    secretAad.extensionSetting(row.extensionId, row.key),
+  );
+}
+
 export async function getSecret(integrationId: string, key: string): Promise<string | null> {
   try {
+    // A key an extension setting manages is read from it, never from the vault.
+    const managed = await managedIntegrationSecret(integrationId, key);
+    if (managed !== null) return managed;
     const [row] = await db
       .select()
       .from(integrationSecret)

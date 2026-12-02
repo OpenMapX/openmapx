@@ -161,6 +161,7 @@ async function capture(
         _rowVersion: query<string>`xmin::text`,
       })
       .from(schema.integrationSecret);
+    const extensionSettingRows = await tx.select().from(schema.extensionSetting);
     const bindingRows = await tx
       .select({
         ...getTableColumns(schema.capabilityBinding),
@@ -183,6 +184,7 @@ async function capture(
       integrationRows,
       serviceSecretRows,
       integrationSecretRows,
+      extensionSettingRows,
     });
     return context;
   } catch {

@@ -23,6 +23,11 @@ import {
   DIRECT_OPS_IDEMPOTENCY_HEADER,
   parseDirectOpsIdempotency,
 } from "../services/direct-ops-idempotency";
+import {
+  EXTENSION_SETTING_MANAGED_CODE,
+  managedCapabilityTokenFor,
+  managedSettingFor,
+} from "../services/extension-settings";
 import { jobRunner } from "../services/job-runner";
 import {
   isManagedTransitCredential,
@@ -69,6 +74,33 @@ function hasOnlyBodyKeys(body: unknown, allowed: ReadonlySet<string>): boolean {
       !Array.isArray(body) &&
       Object.keys(body).every((key) => allowed.has(key)))
   );
+}
+
+const PROVIDER_TOKEN_MANAGED_ERROR =
+  "The platform delivers this provider token from an extension's settings; it cannot be set or removed here.";
+
+/**
+ * The refusal of a service key an extension setting manages, or null. A
+ * provider token a platform consumer holds is always refused: it exists only
+ * as the projection of an extension setting.
+ */
+async function extensionManagedServiceKey(
+  serviceId: string,
+  key: string,
+  credential: boolean,
+): Promise<
+  | { code: typeof EXTENSION_SETTING_MANAGED_CODE; extensionId: string; key: string }
+  | { code: typeof PLATFORM_CREDENTIAL_MANAGED_CODE; error: string }
+  | null
+> {
+  const managed =
+    credential && key.startsWith(coreServices.CAPABILITY_SECRET_PREFIX)
+      ? await managedCapabilityTokenFor(serviceId, key)
+      : await managedSettingFor(`service:${serviceId}`, key);
+  if (managed) return { code: EXTENSION_SETTING_MANAGED_CODE, ...managed };
+  if (credential && key.startsWith(coreServices.CAPABILITY_SECRET_PREFIX))
+    return { code: PLATFORM_CREDENTIAL_MANAGED_CODE, error: PROVIDER_TOKEN_MANAGED_ERROR };
+  return null;
 }
 
 type BackupInventory = OpsResultFor<"backup.list">;
@@ -418,6 +450,10 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         return { error: "Service not found" };
       }
       const body = { ...req.body.config };
+      for (const key of Object.keys(body)) {
+        const managed = await extensionManagedServiceKey(svc.manifest.id, key, false);
+        if (managed) return reply.code(409).send(managed);
+      }
       const unset: string[] = [];
       const properties = svc.manifest.configSchema?.properties as
         | Record<string, { readOnly?: boolean; type?: string }>
@@ -571,6 +607,12 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
           error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
         };
       }
+      const managedBySetting = await extensionManagedServiceKey(
+        svc.manifest.id,
+        req.params.key,
+        true,
+      );
+      if (managedBySetting) return reply.code(409).send(managedBySetting);
       const keyProblem = secretsKeyProblem();
       if (keyProblem) {
         reply.status(400);
@@ -643,6 +685,8 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
             code: PLATFORM_CREDENTIAL_MANAGED_CODE,
             error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
           });
+        const managedBySetting = await extensionManagedServiceKey(svc.manifest.id, key, true);
+        if (managedBySetting) return reply.code(409).send(managedBySetting);
       },
     },
   );
@@ -680,6 +724,12 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
           error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
         };
       }
+      const managedBySetting = await extensionManagedServiceKey(
+        svc.manifest.id,
+        req.params.key,
+        true,
+      );
+      if (managedBySetting) return reply.code(409).send(managedBySetting);
       // Mirror the PUT handler's declared-field check. A stored key can
       // legitimately outlive its declaration (the service's manifest changed
       // after the operator set it) and such rows still render into the secret
@@ -749,6 +799,8 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
             code: PLATFORM_CREDENTIAL_MANAGED_CODE,
             error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
           });
+        const managedBySetting = await extensionManagedServiceKey(svc.manifest.id, key, true);
+        if (managedBySetting) return reply.code(409).send(managedBySetting);
       },
     },
   );

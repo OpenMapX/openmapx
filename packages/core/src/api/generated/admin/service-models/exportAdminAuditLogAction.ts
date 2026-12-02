@@ -29,6 +29,7 @@ export const ExportAdminAuditLogAction = {
   extensioncatalogrefresh: "extension.catalog.refresh",
   extensioninstall: "extension.install",
   extensionremove: "extension.remove",
+  extensionsettingsupdate: "extension.settings.update",
   extensionsourceadd: "extension.source.add",
   extensionsourceremove: "extension.source.remove",
   extensionupdate: "extension.update",

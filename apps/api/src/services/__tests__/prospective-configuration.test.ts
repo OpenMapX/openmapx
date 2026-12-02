@@ -36,6 +36,7 @@ vi.mock("../../db/schema", () => ({
   integrationSecret: { name: "integration_secret", integrationId: "integration_id" },
   capabilityBinding: { name: "capability_binding" },
   integrationBindingRevision: { name: "integration_binding_revision" },
+  extensionSetting: { name: "extension_setting" },
 }));
 vi.mock("../../integration-host", () => ({ getAllIntegrations: () => [] }));
 vi.mock("../service-registry", () => ({

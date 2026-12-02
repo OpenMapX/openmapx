@@ -45,6 +45,15 @@ vi.mock("../../services/job-runner.js", () => ({
   },
 }));
 
+// Extension settings: which component key a setting manages.
+const mockManagedSettingFor = vi.fn().mockResolvedValue(null);
+const mockManagedCapabilityTokenFor = vi.fn().mockResolvedValue(null);
+vi.mock("../../services/extension-settings.js", () => ({
+  EXTENSION_SETTING_MANAGED_CODE: "MANAGED_BY_EXTENSION_SETTING",
+  managedSettingFor: (...args: unknown[]) => mockManagedSettingFor(...args),
+  managedCapabilityTokenFor: (...args: unknown[]) => mockManagedCapabilityTokenFor(...args),
+}));
+
 const mockExecuteAndWait = vi.fn().mockResolvedValue({ backups: [], warningCount: 0 });
 const mockOpsClient = {};
 vi.mock("../../services/ops-client.js", () => ({
@@ -992,6 +1001,106 @@ describe("service credentials", () => {
     }
     expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
     expect(mockWriteAuditLog).not.toHaveBeenCalled();
+  });
+
+  describe("a key an extension setting manages", () => {
+    const ingest = {
+      manifest: {
+        id: "ingest",
+        name: "ingest",
+        version: "1.0.0",
+        quality: "community",
+        container: { image: "ghcr.io/example/ingest", tag: "1.0.0" },
+        configSchema: {
+          type: "object",
+          properties: {
+            OPENCONDITIONS_RELAY_TOKEN: { type: "string", "x-openmapx-secret": true },
+            OPENCONDITIONS_INSTANCE_ID: { type: "string" },
+          },
+        },
+      },
+      directory: "/community/ingest",
+      enabled: true,
+      isBuiltIn: false,
+      extension: { id: "demo-ext", approvedGrants: [] },
+    };
+    const refusal = {
+      code: "MANAGED_BY_EXTENSION_SETTING",
+      extensionId: "demo-ext",
+      key: "relayToken",
+    };
+    beforeEach(() => {
+      mockRegistryGet.mockReturnValue(ingest);
+      mockManagedSettingFor.mockImplementation(async (component: string, key: string) =>
+        component === "service:ingest" &&
+        ["OPENCONDITIONS_RELAY_TOKEN", "OPENCONDITIONS_INSTANCE_ID"].includes(key)
+          ? { extensionId: "demo-ext", key: "relayToken" }
+          : null,
+      );
+    });
+    afterEach(() => mockManagedSettingFor.mockResolvedValue(null));
+
+    it("refuses to set or remove it as a credential", async () => {
+      const [put, remove] = await Promise.all([
+        app.inject({
+          method: "PUT",
+          url: "/admin/services/ingest/credentials/OPENCONDITIONS_RELAY_TOKEN",
+          headers: { "idempotency-key": "route-retained-mutation-fixture-0003" },
+          payload: { value: "must-not-be-written" },
+        }),
+        app.inject({
+          method: "DELETE",
+          url: "/admin/services/ingest/credentials/OPENCONDITIONS_RELAY_TOKEN",
+          headers: { "idempotency-key": "route-retained-mutation-fixture-0004" },
+        }),
+      ]);
+      for (const response of [put, remove]) {
+        expect(response.statusCode).toBe(409);
+        expect(response.json()).toEqual(refusal);
+      }
+      expect(applyTrustedConfiguration).not.toHaveBeenCalled();
+      expect(mockWriteAuditLog).not.toHaveBeenCalled();
+    });
+
+    it("refuses to save it as service configuration", async () => {
+      const response = await app.inject({
+        method: "POST",
+        url: "/admin/services/ingest/config",
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0005" },
+        payload: { config: { OPENCONDITIONS_INSTANCE_ID: "other.example.org" } },
+      });
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual(refusal);
+      expect(applyTrustedConfiguration).not.toHaveBeenCalled();
+    });
+
+    it("refuses a provider token a platform consumer holds", async () => {
+      const key = coreServices.capabilitySecretKey("road-conditions-feed", "demo-ext");
+      mockManagedCapabilityTokenFor.mockResolvedValueOnce({
+        extensionId: "demo-ext",
+        key: "operatorToken",
+      });
+      const managed = await app.inject({
+        method: "PUT",
+        url: `/admin/services/ingest/credentials/${key}`,
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0006" },
+        payload: { value: "must-not-be-written" },
+      });
+      expect(managed.statusCode).toBe(409);
+      expect(managed.json()).toEqual({
+        code: "MANAGED_BY_EXTENSION_SETTING",
+        extensionId: "demo-ext",
+        key: "operatorToken",
+      });
+      const stray = await app.inject({
+        method: "DELETE",
+        url: `/admin/services/ingest/credentials/${"capability-".padEnd(43, "0")}`,
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0007" },
+      });
+      expect(stray.statusCode).toBe(409);
+      expect(stray.json()).toMatchObject({ code: "MANAGED_BY_PLATFORM" });
+      expect(applyTrustedConfiguration).not.toHaveBeenCalled();
+    });
   });
 
   it("rejects concurrent generic writes without bypassing managed ownership", async () => {

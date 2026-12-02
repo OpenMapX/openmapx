@@ -16,6 +16,8 @@ const inventory = [
   ["addAdminExtensionSource", "POST", "/sources", 200, false],
   ["removeAdminExtensionSource", "DELETE", "/sources", 200, false],
   ["refreshAdminExtensionCatalog", "POST", "/refresh-catalog", 200, false],
+  ["getAdminExtensionSettings", "GET", "/:id/settings", 200, true],
+  ["updateAdminExtensionSettings", "PUT", "/:id/settings", 202, true],
 ] as const;
 const rating = {
   score: 3,
@@ -106,7 +108,7 @@ describe("complete extension administration contracts", () => {
       contracts.adminExtensionCatalogEntrySchema.safeParse({ ...entry, hasUpdate: null }).success,
     ).toBe(false);
   });
-  it("exports exactly the eleven literal method/path/auth/status contracts", () => {
+  it("exports exactly the thirteen literal method/path/auth/status contracts", () => {
     const operations = contracts.extensionAdminOperations;
     expect(Object.keys(operations).sort()).toEqual(inventory.map(([id]) => id).sort());
     for (const [id, method, path, success, notFound] of inventory) {
@@ -121,9 +123,18 @@ describe("complete extension administration contracts", () => {
           .map(Number)
           .sort((a, b) => a - b),
       ).toEqual(
-        [success, 400, 401, 403, 413, 415, 429, 500, ...(notFound ? [404] : [])].sort(
-          (a, b) => a - b,
-        ),
+        [
+          success,
+          400,
+          401,
+          403,
+          413,
+          415,
+          429,
+          500,
+          ...(notFound ? [404] : []),
+          ...(id === "updateAdminExtensionSettings" ? [409] : []),
+        ].sort((a, b) => a - b),
       );
       for (const response of Object.values(operation.responses)) expect(response.kind).toBe("json");
       expect(operation.responses[429].headers?.safeParse({ "retry-after": "30" }).success).toBe(

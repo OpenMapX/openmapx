@@ -117,7 +117,13 @@ export const adminServiceDetailSchema = z.strictObject({
   status: adminServiceStatusSchema,
   actions: serviceActionsSchema,
 });
-export const adminServiceConfigSourceSchema = z.enum(["default", "database", "vault", "env"]);
+export const adminServiceConfigSourceSchema = z.enum([
+  "default",
+  "database",
+  "extension",
+  "vault",
+  "env",
+]);
 export const adminServiceResolvedConfigSchema = z.record(
   z.string(),
   z.strictObject({ value: adminJsonValueSchema, source: adminServiceConfigSourceSchema }),
@@ -139,7 +145,7 @@ export const adminServiceCredentialSchema = z.strictObject({
   title: z.string(),
   description: z.string().optional(),
   setup: adminServiceCredentialSetupSchema.optional(),
-  source: z.enum(["default", "database", "vault", "config.json", "env", "missing"]),
+  source: z.enum(["default", "database", "extension", "vault", "config.json", "env", "missing"]),
   ownership: configurationOwnershipSchema.optional(),
   managedBy: z.enum(["dawarich-provisioning", "transit.credentials"]).optional(),
   updatedAt: adminTimestampSchema.optional(),

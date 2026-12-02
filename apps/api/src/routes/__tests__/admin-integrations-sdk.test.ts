@@ -224,6 +224,11 @@ const mockListSecrets = vi.fn().mockResolvedValue([]);
 const mockSetSecret = vi.fn().mockResolvedValue(undefined);
 const mockDeleteSecret = vi.fn().mockResolvedValue(undefined);
 
+// No integration key is managed by an extension setting here.
+vi.mock("../../services/extension-settings.js", async (original) => ({
+  ...(await original<typeof import("../../services/extension-settings.js")>()),
+  managedSettingFor: async () => null,
+}));
 vi.mock("../../services/secrets.js", () => ({
   isSecretsConfigured: (...args: unknown[]) => mockIsSecretsConfigured(...args),
   secretsKeyProblem: () => (mockIsSecretsConfigured() ? null : "Synthetic secrets key reason"),

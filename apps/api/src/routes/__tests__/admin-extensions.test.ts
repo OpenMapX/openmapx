@@ -21,8 +21,12 @@ vi.mock("../../utils/rate-limit.js", () => ({
 }));
 
 const mockEnqueue = vi.fn().mockResolvedValue("job-ext-1");
+const mockEnqueueMaintenance = vi.fn().mockResolvedValue("job-apply-1");
 vi.mock("../../services/job-runner.js", () => ({
-  jobRunner: { enqueue: (...a: unknown[]) => mockEnqueue(...a) },
+  jobRunner: {
+    enqueue: (...a: unknown[]) => mockEnqueue(...a),
+    enqueueMaintenance: (...a: unknown[]) => mockEnqueueMaintenance(...a),
+  },
 }));
 
 const INSTALL_PREVIEW = {
@@ -79,8 +83,20 @@ vi.mock("@openmapx/core/server", async (original) => {
   };
 });
 
+const mockRegistryGet = vi.fn().mockReturnValue(null);
 vi.mock("../../services/service-registry.js", () => ({
-  getServiceRegistry: () => ({ get: () => null }),
+  getServiceRegistry: () => ({ get: (...a: unknown[]) => mockRegistryGet(...a) }),
+}));
+vi.mock("../../integration-host.js", () => ({ getAllIntegrations: () => [] }));
+
+const mockInstalledManifest = vi.fn().mockResolvedValue(null);
+const mockReadSettingRows = vi.fn().mockResolvedValue([]);
+const mockSaveSettings = vi.fn().mockResolvedValue([]);
+vi.mock("../../services/extension-settings.js", async (original) => ({
+  ...(await original<typeof import("../../services/extension-settings.js")>()),
+  installedExtensionManifest: (...a: unknown[]) => mockInstalledManifest(...a),
+  readExtensionSettingRows: (...a: unknown[]) => mockReadSettingRows(...a),
+  saveExtensionSettings: (...a: unknown[]) => mockSaveSettings(...a),
 }));
 
 const ENTRY = {
@@ -361,5 +377,179 @@ describe("DELETE /admin/extensions/:id", () => {
       expect.objectContaining({ id: "openconditions" }),
       fakeSession.user.id,
     );
+  });
+});
+
+describe("extension settings", () => {
+  const SETTINGS_MANIFEST = {
+    id: "demo-ext",
+    name: "Demo",
+    version: "1.0.0",
+    platform: "1.0",
+    services: [{ repo: "https://github.com/example/demo", service: "ingest" }],
+    config: [
+      {
+        key: "secretsKey",
+        secret: true,
+        generated: true,
+        targets: [{ component: "service:ingest", key: "OPENCONDITIONS_SECRETS_KEY" }],
+      },
+      {
+        key: "instanceId",
+        targets: [{ component: "service:ingest", key: "OPENCONDITIONS_INSTANCE_ID" }],
+      },
+      {
+        key: "relayToken",
+        secret: true,
+        targets: [{ component: "service:ingest", key: "OPENCONDITIONS_RELAY_TOKEN" }],
+      },
+    ],
+  };
+  const INGEST = {
+    manifest: {
+      id: "ingest",
+      name: "ingest",
+      version: "1.0.0",
+      quality: "community",
+      container: { image: "ghcr.io/example/ingest", tag: "1.0.0" },
+      configSchema: {
+        type: "object",
+        required: ["OPENCONDITIONS_INSTANCE_ID"],
+        properties: {
+          OPENCONDITIONS_SECRETS_KEY: { type: "string", "x-openmapx-secret": true },
+          OPENCONDITIONS_INSTANCE_ID: { type: "string" },
+          OPENCONDITIONS_RELAY_TOKEN: { type: "string", "x-openmapx-secret": true },
+        },
+      },
+    },
+    enabled: true,
+    isBuiltIn: false,
+  };
+  const headers = { "idempotency-key": "extension-settings-fixture-0001" };
+
+  beforeAll(() => {
+    vi.stubEnv("OPENMAPX_SECRETS_KEY_FILE", "");
+    vi.stubEnv("OPENMAPX_SECRETS_KEY", "A".repeat(43));
+  });
+  afterAll(() => vi.unstubAllEnvs());
+
+  function installed() {
+    mockInstalledManifest.mockResolvedValue(SETTINGS_MANIFEST);
+    mockRegistryGet.mockImplementation((id: string) => (id === "ingest" ? INGEST : null));
+  }
+  afterEach(() => {
+    mockInstalledManifest.mockResolvedValue(null);
+    mockRegistryGet.mockReturnValue(null);
+  });
+
+  it("answers 404 for an extension that is not installed", async () => {
+    const res = await app.inject({ method: "GET", url: "/admin/extensions/demo-ext/settings" });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it("lists every entry with the value of a non-secret one only", async () => {
+    installed();
+    mockReadSettingRows.mockResolvedValueOnce([
+      { key: "instanceId", value: "maps.example.org", ciphertext: null },
+      { key: "secretsKey", value: null, ciphertext: "c2VhbGVk" },
+    ]);
+    const res = await app.inject({ method: "GET", url: "/admin/extensions/demo-ext/settings" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().settings).toEqual([
+      {
+        key: "secretsKey",
+        secret: true,
+        generated: true,
+        required: false,
+        hasValue: true,
+        targets: SETTINGS_MANIFEST.config[0]?.targets,
+      },
+      {
+        key: "instanceId",
+        secret: false,
+        generated: false,
+        required: true,
+        hasValue: true,
+        value: "maps.example.org",
+        targets: SETTINGS_MANIFEST.config[1]?.targets,
+      },
+      {
+        key: "relayToken",
+        secret: true,
+        generated: false,
+        required: false,
+        hasValue: false,
+        targets: SETTINGS_MANIFEST.config[2]?.targets,
+      },
+    ]);
+  });
+
+  it("refuses a value too long for the configuration payload, an unknown key and a generated entry", async () => {
+    installed();
+    const put = (values: Record<string, string>) =>
+      app.inject({
+        method: "PUT",
+        url: "/admin/extensions/demo-ext/settings",
+        headers,
+        payload: { values },
+      });
+    expect((await put({ instanceId: "x".repeat(8193) })).statusCode).toBe(400);
+    expect((await put({ relayToken: "x".repeat(16384) })).statusCode).not.toBe(400);
+    expect((await put({ relayToken: "x".repeat(16385) })).statusCode).toBe(400);
+    expect((await put({ unknownKey: "x" })).statusCode).toBe(400);
+    expect((await put({ secretsKey: "chosen-by-the-admin" })).statusCode).toBe(409);
+    expect(mockSaveSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("stores a value, audits its key without the value and applies the service it reaches", async () => {
+    installed();
+    const res = await app.inject({
+      method: "PUT",
+      url: "/admin/extensions/demo-ext/settings",
+      headers,
+      payload: { values: { instanceId: "maps.example.org" } },
+    });
+    expect(res.statusCode).toBe(202);
+    expect(res.json()).toEqual({ jobIds: ["job-apply-1"] });
+    expect(mockSaveSettings).toHaveBeenCalledWith(SETTINGS_MANIFEST, [
+      { key: "instanceId", value: "maps.example.org" },
+    ]);
+    expect(mockEnqueueMaintenance).toHaveBeenCalledTimes(1);
+    expect(mockEnqueueMaintenance).toHaveBeenCalledWith(
+      "service.apply",
+      { service: "ingest" },
+      fakeSession.user.id,
+      expect.stringMatching(/^extension-settings-[a-f0-9]{40}$/),
+    );
+    expect(mockEnqueue).not.toHaveBeenCalledWith(
+      "integration.reload",
+      expect.anything(),
+      expect.anything(),
+    );
+    const audit = callArg(mockWriteAuditLog, 0, 0) as {
+      action: string;
+      targetId: string;
+      details: unknown;
+    };
+    expect(audit).toMatchObject({
+      action: "extension.settings.update",
+      targetId: "demo-ext",
+      details: { keys: ["instanceId"] },
+    });
+    expect(JSON.stringify(audit.details)).not.toContain("maps.example.org");
+  });
+
+  it("never puts a secret value into the store call in clear text", async () => {
+    installed();
+    const res = await app.inject({
+      method: "PUT",
+      url: "/admin/extensions/demo-ext/settings",
+      headers,
+      payload: { values: { relayToken: "s3cr$t-relay" } },
+    });
+    expect(res.statusCode).toBe(202);
+    expect(JSON.stringify(mockSaveSettings.mock.calls)).not.toContain("s3cr$t-relay");
+    const audit = callArg(mockWriteAuditLog, 0, 0) as { details: unknown };
+    expect(audit.details).toEqual({ keys: ["relayToken"] });
   });
 });
