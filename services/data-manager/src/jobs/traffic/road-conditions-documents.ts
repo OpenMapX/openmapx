@@ -28,8 +28,8 @@ export const ROAD_CONDITIONS_CAPABILITY = "road-conditions-feed";
  * plus the text. The worst document either reader accepts grows the heap by
  * about 180 MiB (a conditions snapshot of a million empty objects and 15
  * million numbers) and 255 MiB (a profiles document of 32 million numbers),
- * measured on Node 24; `FEED_READ_MAX_HEAP_BYTES` is the bound a read stays
- * under, so `FEED_READS_IN_FLIGHT` reads stay under twice that.
+ * measured on Node 24. The bound below is what a read stays under, so the
+ * reads allowed in flight at once stay under twice that.
  */
 export const SPEED_CSV_MAX_BYTES = 32 * 1024 * 1024;
 export const CONDITIONS_JSON_MAX_BYTES = 32 * 1024 * 1024;
