@@ -112,6 +112,7 @@ export {
   readAppliedRelease,
   readAppliedReleaseSelection,
   readAppliedServiceIds,
+  readAppliedServiceSelection,
   readAppliedTransitCredentialsRevision,
   readGenerationConfiguration,
   readGenerationImageIds,

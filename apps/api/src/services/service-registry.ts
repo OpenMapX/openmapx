@@ -6,7 +6,7 @@ const {
   APPLIED_SERVICES_ENV,
   expandServiceSelection,
   parseServiceIdList,
-  readAppliedServiceIds,
+  readAppliedServiceSelection,
   readDesiredSelection,
   resolveRequirement,
   ServiceRegistry,
@@ -28,8 +28,16 @@ function appliedServiceIds(
   const baked = parseServiceIdList(process.env[APPLIED_SERVICES_ENV]);
   if (baked) return new Set(baked);
   const infraDir = join(rootDir, "infra", "docker");
-  const applied = readAppliedServiceIds(infraDir, loaded);
-  if (applied) return applied;
+  // A service the generation selected that is no longer installed is left
+  // out with a warning, as a baked list naming it would be: a failed
+  // extension install's rollback removes the service's repository before it
+  // restores the selection, and that restore needs this registry.
+  const applied = readAppliedServiceSelection(infraDir, loaded);
+  if (applied) {
+    if (applied.missingIds.length > 0)
+      warnings.push(`Applied service(s) are not installed: ${applied.missingIds.join(", ")}`);
+    return applied.enabledIds;
+  }
   const desired = readDesiredSelection(infraDir);
   const selection = expandServiceSelection([...loaded], desired.roots, {
     allowMissingSelected: desired.source === "default",

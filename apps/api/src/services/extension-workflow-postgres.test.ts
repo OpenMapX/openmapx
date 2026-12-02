@@ -511,6 +511,27 @@ it.skipIf(!enabled)(
         .from(schema.installedExtension)
         .where(eq(schema.installedExtension.id, "service-workflow")),
     ).toEqual([]);
+
+    // A service that never comes up: the install fails at the health wait,
+    // and its rollback restores the selection after the service's repository
+    // is gone, through an API that reads the applied generation itself.
+    host.setCreatingProcess(async () => {});
+    const { confirmation: again } = await previewExtensionInstall(reviewed);
+    const failing = await context("extension.install", { ...reviewed, confirmation: again });
+    await openExtensionWorkflow(failing, { ...reviewed, confirmation: again });
+    const failure = await complete(failing, () => handleExtensionInstallJob(failing)).catch(
+      (caught: unknown) => caught,
+    );
+    expect(failure).toMatchObject({
+      message: expect.stringContaining('Install failed at step "health.wait"'),
+      result: { failedStep: "health.wait", rollback: { outcome: "completed" } },
+    });
+    expect(
+      await fixture.db
+        .select()
+        .from(schema.installedExtension)
+        .where(eq(schema.installedExtension.id, "service-workflow")),
+    ).toEqual([]);
   },
   180000,
 );

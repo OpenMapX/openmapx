@@ -816,6 +816,23 @@ export function readAppliedServiceIds(
   infraDir: string,
   services: readonly LoadedService[],
 ): ReadonlySet<string> | null {
+  const applied = readAppliedServiceSelection(infraDir, services);
+  if (applied && applied.missingIds.length > 0) {
+    throw new Error(`Applied service(s) are not installed: ${applied.missingIds.join(", ")}`);
+  }
+  return applied?.enabledIds ?? null;
+}
+
+/**
+ * As `readAppliedServiceIds`, but a selected service that is no longer
+ * installed is returned in `missingIds` instead of failing: for the API's
+ * registry, which treats the list it is baked with the same way, while a
+ * failed extension install is rolled back.
+ */
+export function readAppliedServiceSelection(
+  infraDir: string,
+  services: readonly LoadedService[],
+): { enabledIds: ReadonlySet<string>; missingIds: string[] } | null {
   const active = currentConfigurationGeneration(infraDir);
   if (!active) {
     if (hasGenerations(infraDir)) {
@@ -837,10 +854,7 @@ export function readAppliedServiceIds(
   const expanded = expandServiceSelection([...services], selected, {
     allowMissingSelected: false,
   });
-  if (expanded.missingIds.length > 0) {
-    throw new Error(`Applied service(s) are not installed: ${expanded.missingIds.join(", ")}`);
-  }
-  return new Set(expanded.enabledIds);
+  return { enabledIds: new Set(expanded.enabledIds), missingIds: [...expanded.missingIds] };
 }
 
 /** Exact service closure of the frozen generated base. */
