@@ -10,11 +10,13 @@
     "legend": true,
     "layerSelector": {
       "group": "map-details",
+      "section": "outdoors",
       "labelKey": "winterSports",
       "icon": "ac_unit",
       "preview": "preview.svg"
     },
     "overlay": {
+      "id": "winter-sports",
       "excludes": ["street-level-imagery", "hiking"]
     }
   },

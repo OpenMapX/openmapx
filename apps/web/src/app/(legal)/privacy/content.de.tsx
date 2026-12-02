@@ -54,7 +54,7 @@ export default function PrivacyContentDe({
           mb: 4,
         }}
       >
-        Zuletzt aktualisiert: 26. November 2026
+        Zuletzt aktualisiert: 2. Dezember 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -1071,6 +1071,21 @@ export default function PrivacyContentDe({
           </li>
           <li>
             <Typography>
+              <strong>Speicher installierter Erweiterungen</strong> (localStorage-Schlüssel, die mit{" "}
+              <code>openmapx:ext:&lt;Erweiterungs-ID&gt;:</code> beginnen, IndexedDB-Datenbanken
+              namens <code>openmapx:ext:&lt;Erweiterungs-ID&gt;</code>) &mdash; Erweiterungen, die
+              der Betreiber dieser Instanz installiert hat, können unter diesen Namen Daten in
+              diesem Browser speichern; welche Daten eine Erweiterung speichert, bestimmt die
+              jeweilige Erweiterung. Dieser Speicher gehört zum Browser, nicht zu einem Konto: Er
+              wird von allen Konten geteilt, die sich hier anmelden, und bleibt nach der Abmeldung
+              erhalten. OpenMapX führt ein Verzeichnis der Erweiterungen, die Speicher genutzt haben
+              (localStorage <code>openmapx:extensions:storage-owners</code>), damit es deren Daten
+              wiederfindet. All dies wird gelöscht, wenn Sie Ihr Konto in diesem Browser löschen
+              oder die Websitedaten dieses Browsers löschen.
+            </Typography>
+          </li>
+          <li>
+            <Typography>
               <strong>Service-Worker-Cache</strong> &mdash; Ein Service Worker speichert statische
               Ressourcen (HTML, CSS, JavaScript), Online-Kartenkacheln und versionierte
               Glyphen-Ressourcen für Offline-Pakete über die Cache-Storage-API des Browsers
@@ -1080,7 +1095,9 @@ export default function PrivacyContentDe({
               Ressourcen: 30&nbsp;Tage; Online-Kartenkacheln: 3&ndash;7&nbsp;Tage). Laufzeit-Caches
               für API-Antworten zu Suche, Routen, Orten, Autovervollständigung, Wetter und
               Foto-Lookups werden nur geschrieben, wenn Sie den Cache für kürzliche Kartendaten
-              aktivieren.
+              aktivieren. Die Dateien installierter Erweiterungen (ihr Browsercode, ihre Bilder und
+              Texte; sie sind öffentlich) werden in <code>openmapx:integration-files</code>{" "}
+              zwischengespeichert und nach 30&nbsp;Tagen ohne Nutzung entfernt.
             </Typography>
           </li>
           <li>

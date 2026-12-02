@@ -7,12 +7,14 @@
     "legend": true,
     "layerSelector": {
       "group": "map-details",
+      "section": "transport",
       "labelKey": "trafficFlow",
       "icon": "traffic",
       "quickSelector": true,
       "preview": "preview.svg"
     },
     "overlay": {
+      "id": "traffic-flow",
       "minZoom": 6,
       "excludes": ["traffic"]
     }

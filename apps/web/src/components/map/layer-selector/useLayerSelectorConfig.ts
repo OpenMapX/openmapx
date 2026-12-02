@@ -1,8 +1,10 @@
 "use client";
 
 import Icon from "@mui/material/Icon";
+import { overlayIdOf } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { createElement, type ReactNode, useMemo } from "react";
+import { useIgnoredOverlayOwners } from "@/extension-runtime/IntegrationSlot";
 import { useIntegrationLabel } from "@/extension-runtime/integrationLabels";
 import { genericPreview, IntegrationLayerPreview } from "./IntegrationLayerPreview";
 
@@ -30,47 +32,19 @@ const DETAIL_GROUPS: readonly DetailGroupId[] = [
   "otherDetails",
 ];
 
-const DETAIL_PURPOSE: Record<string, DetailGroupId> = {
-  "traffic-flow": "transport",
-  traffic: "transport",
-  "road-conditions": "transport",
-  transit: "transport",
-  "live-transit": "transport",
-  "schematic-transit": "transport",
-  cycling: "transport",
-  ourairports: "transport",
-  nautical: "transport",
-  hiking: "outdoors",
-  "winter-sports": "outdoors",
-  "street-level-imagery": "outdoors",
-  satellite: "outdoors",
-  "3d-buildings": "outdoors",
-  "air-quality": "weatherEnvironment",
-  environment: "weatherEnvironment",
-  weather: "weatherEnvironment",
-  "weather-alerts": "weatherEnvironment",
-  wildfires: "weatherEnvironment",
-  earthquakes: "weatherEnvironment",
-  "natural-events": "weatherEnvironment",
-  "sun-time": "weatherEnvironment",
-};
-
-/** Overlay ID mapping: integration IDs like "overlay-earthquakes" → overlay IDs like "earthquakes" */
-function integrationIdToOverlayId(integrationId: string): string {
-  if (integrationId === "overlay-traffic-tomtom") return "traffic";
-  // Every street-level imagery provider shares a single overlay toggle and exclusion group.
-  if (integrationId.startsWith("street-level-imagery-")) return "street-level-imagery";
-  return integrationId.replace(/^overlay-/, "").replace(/^tool-/, "");
-}
-
 export function useLayerSelectorConfig() {
   const registry = useIntegrationRegistry();
   const label = useIntegrationLabel();
+  const ignored = useIgnoredOverlayOwners();
 
   return useMemo(() => {
-    const withLayerSelector = registry.getWithLayerSelector();
+    const withLayerSelector = registry
+      .getWithLayerSelector()
+      .filter((integration) => !ignored.has(integration.id));
 
     const mapDetails: GeneratedLayerEntry[] = [];
+    // A manifest without a section lands in the "other" group.
+    const sections = new Map<string, DetailGroupId>();
     const mapTools: GeneratedLayerEntry[] = [];
     const quickDetails: GeneratedLayerEntry[] = [];
 
@@ -83,9 +57,10 @@ export function useLayerSelectorConfig() {
     for (const integration of withLayerSelector) {
       const ls = integration.frontend?.layerSelector;
       if (!ls) continue;
-      const overlayId = integrationIdToOverlayId(integration.id);
+      const overlayId = overlayIdOf(integration);
       if (claimedOverlayIds.has(overlayId)) continue;
       claimedOverlayIds.add(overlayId);
+      sections.set(overlayId, ls.section ?? "otherDetails");
       const iconName = ls.icon;
       const entry: GeneratedLayerEntry = {
         id: overlayId,
@@ -116,11 +91,9 @@ export function useLayerSelectorConfig() {
 
     const detailGroups: DetailGroup[] = DETAIL_GROUPS.map((id) => ({
       id,
-      entries: mapDetails.filter(
-        (entry) => (DETAIL_PURPOSE[entry.overlayId] ?? "otherDetails") === id,
-      ),
+      entries: mapDetails.filter((entry) => sections.get(entry.overlayId) === id),
     })).filter((group) => group.entries.length > 0);
 
     return { mapDetails, mapTools, quickDetails, detailGroups };
-  }, [registry, label]);
+  }, [registry, label, ignored]);
 }

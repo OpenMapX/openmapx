@@ -11,9 +11,13 @@ const sources = (integration: string) =>
     .dataSources;
 
 describe("source-specific placement conformance", () => {
-  it.each(["weather-openweathermap", "photos-mapillary", "street-level-imagery-mapillary"])(
+  it.each([
+    ["weather-openweathermap", "openweather"],
+    ["photos-mapillary", "mapillary"],
+    ["street-level-imagery-mapillary", "mapillary"],
+  ])(
     "retains the provider's branding even beside an eligible CC grant: %s",
-    (integration) => {
+    (integration, logo) => {
       const source = sources(integration)[0];
       expect(parseLicensing(source.licensing)).toBeDefined();
       const result = buildAttributionPresentation(
@@ -21,7 +25,9 @@ describe("source-specific placement conformance", () => {
         integration.startsWith("weather") ? "content" : "image",
       );
       expect(result.visibleHtml).not.toBe("");
-      expect(result.logos.length).toBeGreaterThan(0);
+      // Every visible credit also carries its own `source:` reference, so only
+      // the host's closed logo ids show that the provider's branding survived.
+      expect(result.logos.filter((ref) => !ref.startsWith("source:"))).toEqual([logo]);
       expect(result.fullHtml).not.toBe("");
     },
   );

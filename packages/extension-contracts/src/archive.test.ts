@@ -12,6 +12,9 @@ describe("integration archive layout", () => {
     expect(integrationArchiveEntryKind(`assets/${"d/".repeat(7)}pin.svg`)).toBe("asset");
     for (const path of [
       "dist/backend/chunk.mjs",
+      "dist/web/chunk.mjs",
+      "dist/web/index.mjs.map",
+      "dist/web/other/index.mjs",
       "migrations/1_x.sql",
       "migrations/0001_X.sql",
       "migrations/0001_a__b.sql",
@@ -25,6 +28,13 @@ describe("integration archive layout", () => {
       "strings/en.json",
     ])
       expect(integrationArchiveEntryKind(path), path).toBeNull();
+  });
+  it("admits paths of at most 512 characters, the longest the file route serves", () => {
+    const longest = `assets/${`${"a".repeat(99)}/`.repeat(5)}b.svg`;
+    expect(longest).toHaveLength(512);
+    expect(integrationArchiveEntryKind(longest)).toBe("asset");
+    const tooLong = `assets/${`${"a".repeat(99)}/`.repeat(5)}bb.svg`;
+    expect(integrationArchiveEntryKind(tooLong)).toBeNull();
   });
   it("requires migrations numbered from 0001 without gaps", () => {
     expect(migrationSequenceProblem([])).toBeNull();

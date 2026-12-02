@@ -38,6 +38,14 @@ const IMMUTABLE = "public, max-age=31536000, immutable";
 const SVG_POLICY =
   "default-src 'none'; script-src 'none'; connect-src 'none'; img-src 'none'; style-src 'unsafe-inline'; sandbox";
 
+/**
+ * Requests that asked while one compression was being built share its
+ * rejection; it is logged once, not once per request.
+ */
+const loggedCompressionFailures = new WeakSet<object>();
+
+const safeErrorName = (error: unknown) => (error instanceof Error ? error.name : "Unknown");
+
 /** The weak comparison over a list that `If-None-Match` calls for. */
 function ifNoneMatchHits(header: string | undefined, etag: string): boolean {
   if (!header) return false;
@@ -134,7 +142,25 @@ export const integrationFilesRoute: FastifyPluginAsync<IntegrationFilesRouteOpti
           ? negotiateResponseEncoding(request.headers["accept-encoding"])
           : undefined;
       if (!encoding) return reply.send(held.bytes);
-      const encoded = await fileCache.encode(held, encoding);
+      let encoded: Buffer;
+      try {
+        encoded = await fileCache.encode(held, encoding);
+      } catch (error) {
+        // The identity bytes are valid for every encoding the client accepts.
+        // The cache forgets the failed form, so a later request tries again.
+        const shared = typeof error === "object" && error !== null ? error : undefined;
+        if (!shared || !loggedCompressionFailures.has(shared)) {
+          if (shared) loggedCompressionFailures.add(shared);
+          request.log.warn(
+            { integrationId: id, path, encoding, errorClass: safeErrorName(error) },
+            "integration file compression failed; sending it uncompressed",
+          );
+        }
+        // All forms share one strong ETag, so a cache that kept this body
+        // under the immutable header would renew it on every revalidation
+        // and serve it uncompressed to compressing clients for a year.
+        return reply.header("Cache-Control", "no-store").send(held.bytes);
+      }
       return reply.header("Content-Encoding", encoding).send(encoded);
     },
   );

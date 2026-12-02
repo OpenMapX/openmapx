@@ -4,8 +4,11 @@ import { describe, expect, it } from "vitest";
 import {
   ALL_BROWSER_STORAGE_KEYS,
   CACHE_STORAGE_NAMES,
+  EXTENSION_STORAGE_PREFIX,
+  extensionStorageKey,
   HISTORY_STATE_KEY,
   INDEXED_DB_DATABASES,
+  integrationDatabaseName,
   PREFERENCE_KEYS,
   STORAGE_KEY_PREFIXES,
   STORAGE_KEYS,
@@ -87,6 +90,36 @@ describe("browser storage keys", () => {
     expect(PREFERENCE_KEYS).toContain(STORAGE_KEYS.navigation3d.key);
     expect(PREFERENCE_KEYS).toContain(STORAGE_KEYS.globeLighting.key);
     expect(PREFERENCE_KEYS).toContain(STORAGE_KEYS.searchHistoryEnabled.key);
+  });
+
+  it("names extension storage under the reserved prefix", () => {
+    expect(extensionStorageKey("acme-quakes", "grant")).toBe("openmapx:ext:acme-quakes:grant");
+    expect(integrationDatabaseName("acme-quakes")).toBe("openmapx:ext:acme-quakes");
+    expect(() => extensionStorageKey("acme", "Bad Name")).toThrow("Invalid storage name");
+    expect(() => integrationDatabaseName("../x")).toThrow("Invalid integration id");
+  });
+
+  it.each(["", "a:b", "-a", "a-", "a--b", "A", "a/b", "a.b"])(
+    "refuses the storage name %j",
+    (name) => {
+      expect(() => extensionStorageKey("acme", name)).toThrow("Invalid storage name");
+    },
+  );
+
+  it("refuses an integration id that could reach another key", () => {
+    expect(() => extensionStorageKey("acme:other", "grant")).toThrow("Invalid integration id");
+    expect(() => extensionStorageKey("", "grant")).toThrow("Invalid integration id");
+    expect(() => integrationDatabaseName("a".repeat(49))).toThrow("Invalid integration id");
+  });
+
+  it("keeps the extension prefix free of host names", () => {
+    const names = [
+      ...ALL_BROWSER_STORAGE_KEYS.map((e) => e.key),
+      ...Object.values(INDEXED_DB_DATABASES),
+      ...Object.values(CACHE_STORAGE_NAMES),
+      HISTORY_STATE_KEY,
+    ];
+    expect(names.filter((n) => n.startsWith(EXTENSION_STORAGE_PREFIX))).toEqual([]);
   });
 
   it("gives every IndexedDB record a database", () => {

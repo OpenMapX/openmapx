@@ -49,10 +49,13 @@ import {
 } from "@openmapx/core/services/trusted-integration-schemas";
 import {
   BACKEND_ENTRY_PATH,
+  checkIntegrationMessages,
   INTEGRATION_ARCHIVE_LIMITS,
   integrationArchiveEntryKind,
+  MESSAGE_FILE_PATTERN,
   MIGRATION_FILE_PATTERN,
   migrationSequenceProblem,
+  WEB_ENTRY_PATH,
 } from "@openmapx/extension-contracts/archive";
 import {
   type ArtifactMetadata,
@@ -600,7 +603,7 @@ export function validateStagedIntegration(
   assertSafeId(id);
   assertDoesNotShadowBuiltIn(options.builtInIds, id);
   resolveLayerSelectorPreview(stage, manifest);
-  assertNoExecutableFrontendCode(stage, manifest);
+  assertInstallableFrontend(stage, manifest);
   assertNoShippedNodeModules(stage);
   assertInstallableBackend(stage, manifest);
   assertInstallableAssets(stage);
@@ -830,7 +833,7 @@ function validatePreparedIntegration(directory: string, rootDir: string): Record
   assertSafeId(manifest.id);
   assertDoesNotShadowBuiltIn(rootDir, manifest.id);
   resolveLayerSelectorPreview(directory, manifest);
-  assertNoExecutableFrontendCode(directory, manifest);
+  assertInstallableFrontend(directory, manifest);
   assertNoShippedNodeModules(directory);
   assertInstallableBackend(directory, manifest);
   assertInstallableAssets(directory);
@@ -2302,6 +2305,18 @@ function tooManyAssetFiles(): Error {
 }
 
 /**
+ * An asset path the file route would never serve. Refused rather than left
+ * behind or installed unserved, so an asset URL never answers 404.
+ */
+function assertAssetPathLength(path: string): void {
+  if (path.length > INTEGRATION_ARCHIVE_LIMITS.pathLength) {
+    throw new Error(
+      `Asset path ${path} is longer than ${INTEGRATION_ARCHIVE_LIMITS.pathLength} characters, the longest path the web app serves`,
+    );
+  }
+}
+
+/**
  * Build the exact list of files the artifact may contain. Generated metadata and
  * license output are produced as in-memory contents so packaging never mutates
  * the caller's source directory.
@@ -2393,6 +2408,31 @@ function collectArtifactFiles(
     }
   }
 
+  if (manifestDeclaresWebEntry(manifest)) {
+    const bundle = collectStagedFile(
+      directory,
+      WEB_ENTRY_PATH,
+      INTEGRATION_ARCHIVE_LIMITS.webEntryBytes,
+      true,
+    );
+    if (bundle) files.push(bundle);
+  }
+
+  const messagesDirectory = join(directory, "messages");
+  if (regularDirectory(messagesDirectory)) {
+    for (const name of readdirSync(messagesDirectory).sort()) {
+      const path = `messages/${name}`;
+      if (!MESSAGE_FILE_PATTERN.test(path)) continue;
+      const staged = collectStagedFile(
+        directory,
+        path,
+        INTEGRATION_ARCHIVE_LIMITS.messageBytes,
+        true,
+      );
+      if (staged) files.push(staged);
+    }
+  }
+
   // A layer-selector preview stored under `assets/` is already staged above.
   const staged = new Set(files.map((file) => file.relativePath));
   const assets = collectAssetFiles(directory).filter((file) => !staged.has(file.relativePath));
@@ -2428,7 +2468,8 @@ function regularDirectory(absolute: string): boolean {
 /**
  * Every regular, single-link file below `assets/` whose path the archive
  * layout admits. Anything else there (hidden files, links, names outside the
- * pattern, deeper trees) is left behind like any other source-tree residue.
+ * pattern, deeper trees) is left behind like any other source-tree residue;
+ * a path too long to be served is refused.
  */
 function collectAssetFiles(directory: string): StagedFile[] {
   const files: StagedFile[] = [];
@@ -2437,6 +2478,7 @@ function collectAssetFiles(directory: string): StagedFile[] {
     if (!regularDirectory(absoluteDirectory)) return;
     for (const name of readdirSync(absoluteDirectory).sort()) {
       const path = `${relativeDirectory}/${name}`;
+      assertAssetPathLength(path);
       if (integrationArchiveEntryKind(path) !== "asset") continue;
       if (regularDirectory(join(directory, path))) {
         walk(path);
@@ -2460,7 +2502,7 @@ function collectAssetFiles(directory: string): StagedFile[] {
 /**
  * The archive layout's asset limits, for a tree published as it is. Every
  * entry below `assets/` counts, since all of it is published; links are
- * counted but not followed.
+ * counted but not followed. A path too long to be served is refused.
  */
 function assertInstallableAssets(directory: string): void {
   let count = 0;
@@ -2468,6 +2510,7 @@ function assertInstallableAssets(directory: string): void {
     const entries = readdirSync(join(directory, relativeDirectory), { withFileTypes: true });
     for (const entry of entries) {
       const path = `${relativeDirectory}/${entry.name}`;
+      assertAssetPathLength(path);
       if (entry.isDirectory()) {
         walk(path);
         continue;
@@ -2619,40 +2662,180 @@ export function assertInstallableBackend(
   assertBackendLayout(directory, manifest, "installed");
 }
 
-const EXECUTABLE_COMMUNITY_CODE_PATHS = [
-  "map-layer.tsx",
-  "legend.tsx",
-  "panel.tsx",
-  "dist/frontend/index.js",
-  "dist/web/index.mjs",
-] as const;
-
-function manifestDeclaresFrontendCode(manifest: Record<string, unknown>): boolean {
+function frontendDeclaration(manifest: Record<string, unknown>): Record<string, unknown> {
   const frontend = manifest.frontend;
-  if (!frontend || typeof frontend !== "object") return false;
-  const declaration = frontend as Record<string, unknown>;
+  return typeof frontend === "object" && frontend !== null
+    ? (frontend as Record<string, unknown>)
+    : {};
+}
+
+function manifestDeclaresWebEntry(manifest: Record<string, unknown>): boolean {
+  return typeof frontendDeclaration(manifest).entry === "string";
+}
+
+/** Slots the web app can only fill with the integration's own bundle. */
+const CODE_SLOT_FLAGS = ["mapLayer", "legend", "mapControl"] as const;
+
+function manifestDeclaresCodeSlot(manifest: Record<string, unknown>): boolean {
+  const frontend = frontendDeclaration(manifest);
+  // A panel is declared by its options object, the other slots by a flag.
   return (
-    declaration.mapLayer === true ||
-    declaration.legend === true ||
-    declaration.panel === true ||
-    (typeof declaration.panel === "object" && declaration.panel !== null) ||
-    typeof declaration.entry === "string" ||
-    declaration.mapControl === true
+    CODE_SLOT_FLAGS.some((flag) => frontend[flag] === true) ||
+    (typeof frontend.panel === "object" && frontend.panel !== null)
   );
 }
 
-function assertNoExecutableFrontendCode(
+/** The directory of the web entry, which holds nothing else. */
+const WEB_DIRECTORY = "dist/web";
+
+/** Where builds before the web bundle placed their browser code. */
+const RETIRED_FRONTEND_BUNDLE_PATH = "dist/frontend/index.js";
+
+/**
+ * Every file below `messages/`, each a `messages/<locale>.json` the web app
+ * can load: within the archive limits, UTF-8, JSON, and of the shape it
+ * accepts, so an author learns of a bad file when packaging, not from a
+ * console in a visitor's browser.
+ */
+function assertInstallableMessages(directory: string): void {
+  const messages = join(directory, "messages");
+  if (lstatOrNull(messages) === null) return;
+  if (!regularDirectory(messages)) throw new Error("messages/ is not a directory");
+  // Hidden files such as `.DS_Store` are left alone, as below `assets/` and
+  // `strings/`: packaging never collects them and the file route never serves them.
+  const names = readdirSync(messages)
+    .filter((name) => !name.startsWith("."))
+    .sort();
+  if (names.length > INTEGRATION_ARCHIVE_LIMITS.messageFiles) {
+    throw new Error(
+      `messages/ holds more than ${INTEGRATION_ARCHIVE_LIMITS.messageFiles} message files`,
+    );
+  }
+  for (const name of names) {
+    const path = `messages/${name}`;
+    if (!MESSAGE_FILE_PATTERN.test(path)) {
+      throw new Error(
+        `${path} is not named messages/<locale>.json with a lower-case locale such as en or pt-br`,
+      );
+    }
+    const file = lstatOrNull(join(directory, path));
+    if (!file?.isFile()) throw new Error(`${path} is not a regular file`);
+    if (file.size > INTEGRATION_ARCHIVE_LIMITS.messageBytes) {
+      throw new Error(`${path} exceeds ${INTEGRATION_ARCHIVE_LIMITS.messageBytes} bytes`);
+    }
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(join(directory, path)));
+    } catch {
+      throw new Error(`${path} is not UTF-8`);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new Error(`${path} is not valid JSON`);
+    }
+    const checked = checkIntegrationMessages(parsed);
+    if (!checked.ok) throw new Error(`${path}: ${checked.reason}`);
+  }
+}
+
+/**
+ * Nothing below `dist/web/` but the entry. An installed tree is published as
+ * it is, so a chunk or source map there would reach every visitor outside the
+ * entry's size limit; a source tree is refused too, because packaging would
+ * leave the file behind and the bundle would then fail in visitors' browsers.
+ */
+function assertOnlyWebEntry(directory: string): void {
+  const web = join(directory, WEB_DIRECTORY);
+  if (lstatOrNull(web) === null) return;
+  // Packaging would otherwise follow a linked directory and silently leave
+  // anything beside the entry behind.
+  if (!regularDirectory(web)) throw new Error(`${WEB_DIRECTORY} is not a directory`);
+  for (const name of readdirSync(web).sort()) {
+    const path = `${WEB_DIRECTORY}/${name}`;
+    if (integrationArchiveEntryKind(path) === "web-entry") continue;
+    throw new Error(
+      `${path} is not part of the archive layout; an extension's browser code must be one bundled file, ${WEB_ENTRY_PATH}`,
+    );
+  }
+}
+
+/**
+ * Every `dataSources[].logoAsset` names a regular file the tree ships,
+ * reached through real directories. The manifest rule checks only the
+ * path's shape; without this a credit would show a broken image, and the
+ * file route never serves through a link.
+ */
+function assertShippedSourceLogos(directory: string, manifest: Record<string, unknown>): void {
+  const sources = Array.isArray(manifest.dataSources) ? manifest.dataSources : [];
+  for (const source of sources) {
+    if (typeof source !== "object" || source === null) continue;
+    const { sourceId, logoAsset } = source as Record<string, unknown>;
+    if (typeof logoAsset !== "string") continue;
+    const segments = logoAsset.split("/");
+    for (let depth = 1; depth <= segments.length; depth++) {
+      const entry = lstatOrNull(join(directory, ...segments.slice(0, depth)));
+      if (!entry) {
+        throw new Error(
+          `Data source ${String(sourceId)} declares logoAsset ${logoAsset} but the file is missing`,
+        );
+      }
+      const regular = depth === segments.length ? entry.isFile() : entry.isDirectory();
+      if (!regular) {
+        throw new Error(
+          `Data source ${String(sourceId)} logoAsset ${logoAsset} is not a regular file`,
+        );
+      }
+      // Packaging leaves a hard-linked file behind, as it does every other.
+      if (depth === segments.length && entry.nlink !== 1) {
+        throw new Error(
+          `Data source ${String(sourceId)} logoAsset ${logoAsset} is hard-linked, and packaging takes no hard-linked file`,
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Refuses a tree whose browser code, messages or source logos the web app
+ * could not load: a web bundle the manifest does not declare (or the
+ * reverse), a slot that needs code without the bundle, an oversized bundle,
+ * the retired bundle path, message files outside the archive layout, and a
+ * declared source logo the tree does not ship. Unbundled UI source at the
+ * root (`map-layer.tsx` and the like) is neither refused nor served.
+ */
+export function assertInstallableFrontend(
   directory: string,
   manifest: Record<string, unknown>,
 ): void {
-  const found = EXECUTABLE_COMMUNITY_CODE_PATHS.filter((path) => existsSync(join(directory, path)));
-  if (!manifestDeclaresFrontendCode(manifest) && found.length === 0) return;
-  const details = found.length > 0 ? ` Found: ${found.join(", ")}.` : "";
-  throw new Error(
-    "Executable community integration code cannot be installed without an isolation boundary." +
-      details +
-      " Community integrations cannot ship frontend code yet; keep the artifact free of frontend bundles and declarations.",
-  );
+  const declared = manifestDeclaresWebEntry(manifest);
+  if (!declared && manifestDeclaresCodeSlot(manifest)) {
+    throw new Error(
+      "manifest.frontend.entry: required when the manifest declares mapLayer, legend, panel or mapControl",
+    );
+  }
+  const bundle = lstatOrNull(join(directory, WEB_ENTRY_PATH));
+  if (declared) {
+    if (!bundle)
+      throw new Error(`Manifest declares frontend.entry but ${WEB_ENTRY_PATH} is missing`);
+    // The file route never serves through a link, so a linked bundle would
+    // install and then never load.
+    if (!bundle.isFile()) throw new Error(`${WEB_ENTRY_PATH} is not a regular file`);
+  } else if (bundle) {
+    throw new Error(
+      `${WEB_ENTRY_PATH} is present but the manifest does not declare frontend.entry`,
+    );
+  }
+  if (bundle && bundle.size > INTEGRATION_ARCHIVE_LIMITS.webEntryBytes) {
+    throw new Error(`${WEB_ENTRY_PATH} exceeds ${INTEGRATION_ARCHIVE_LIMITS.webEntryBytes} bytes`);
+  }
+  assertOnlyWebEntry(directory);
+  if (lstatOrNull(join(directory, RETIRED_FRONTEND_BUNDLE_PATH)) !== null) {
+    throw new Error(`${RETIRED_FRONTEND_BUNDLE_PATH} is not supported; build ${WEB_ENTRY_PATH}`);
+  }
+  assertInstallableMessages(directory);
+  assertShippedSourceLogos(directory, manifest);
 }
 
 export function integrationBackendBundlePath(directory: string): string {
@@ -2726,7 +2909,7 @@ export async function packageIntegration(opts: PackageOptions): Promise<PackageR
   }
   assertCompatibleManifestProtocol(manifest);
   resolveLayerSelectorPreview(directory, manifest);
-  assertNoExecutableFrontendCode(directory, manifest);
+  assertInstallableFrontend(directory, manifest);
   assertBackendLayout(directory, manifest, "source");
 
   // Authoring dependencies and sources may exist in the source tree. The

@@ -109,11 +109,6 @@ function PhoneProviders({ children }: { children: React.ReactNode }) {
           <ImpersonationBanner />
           <SavedPlacesMirror />
           <MangroveTransportProvider>
-            {/*
-            Mounted outside `IntegrationProvider` on purpose: the installed shell
-            forbids executing administrator-installed frontend bundles, and that
-            guard has to be answerable before the provider that would append them.
-          */}
             <MobileRuntimeProvider webBuildId={WEB_BUILD_ID}>
               <CarDestinationsPublisher />
               <AuthPromptHost />

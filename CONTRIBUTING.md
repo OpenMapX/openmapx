@@ -105,16 +105,24 @@ afterwards, so it refuses to run beside an existing deployment. CI runs it on
 main, nightly and on pull requests that touch the CLI, service rendering,
 `services/`, `infra/docker`, the operations agent or a Dockerfile.
 
-Changes to map layers, the map style lifecycle, search, directions or the app
-shell should also pass the browser journeys. They run five user journeys in
-headless Google Chrome against the production web build, with every API, tile
-and glyph request answered by a local fixture server, and fail on any page or
-console error, including a map layer missing after a style change:
+Changes to map layers, the map style lifecycle, search, directions, the app
+shell or the loading of installed integrations' browser code should also pass
+the browser journeys. They run ten journeys in headless Google Chrome against
+the production web build, with every API, tile and glyph request answered by a
+local fixture server, and fail on any page or console error, including a map
+layer missing after a style change. Five are user journeys; five load the
+hand-written bundles under `apps/web/e2e/fixtures/` as installed integrations:
+the map layer on a separate and on the same origin, a layer label from the
+integration's own messages, a map control that opens its panel, and a crashing
+layer that leaves the map drawn.
 
 ```bash
 pnpm --filter @openmapx/web build
 pnpm --filter @openmapx/web test:e2e
 ```
+
+Set `OPENMAPX_E2E_ENGINES=all` to run them in Playwright's bundled Firefox and
+WebKit as well as Chrome, after `pnpm --filter @openmapx/web exec playwright install firefox webkit`.
 
 The fixture server listens on `127.0.0.1:3001`, the API address a build without
 `NEXT_PUBLIC_API_URL` uses, so stop a local API first. A request the fixtures do

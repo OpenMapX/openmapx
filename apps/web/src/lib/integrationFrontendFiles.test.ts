@@ -220,7 +220,7 @@ function integrationApiSources(): string[] {
 function isDynamicIntegrationEntry(specifier: string): boolean {
   return (
     specifier.startsWith("@integrations/") ||
-    /(?:^|\/)(?:MapLayerHost|LegendHost|PanelHost|crowdReportsLazy)(?:\.[cm]?[jt]sx?)?$/.test(
+    /(?:^|\/)(?:MapLayerHost|LegendHost|PanelHost|MapControlHost|crowdReportsLazy)(?:\.[cm]?[jt]sx?)?$/.test(
       specifier,
     )
   );
@@ -232,10 +232,14 @@ function isDynamicIntegrationEntry(specifier: string): boolean {
  * it only surfaces as a rejected dynamic import that React `lazy` rethrows at
  * render time, taking the page with it. Assert the files exist.
  */
-const REQUIRED_FILES: Array<{ flag: "mapLayer" | "legend" | "panel"; basename: string }> = [
+const REQUIRED_FILES: Array<{
+  flag: "mapLayer" | "legend" | "panel" | "mapControl";
+  basename: string;
+}> = [
   { flag: "mapLayer", basename: "map-layer" },
   { flag: "legend", basename: "legend" },
   { flag: "panel", basename: "panel" },
+  { flag: "mapControl", basename: "map-control" },
 ];
 
 interface Manifest {
@@ -290,7 +294,7 @@ describe("integration frontend modules", () => {
       if (!frontend) continue;
 
       for (const { flag, basename } of REQUIRED_FILES) {
-        // A panel is declared by its presence; the other two are booleans.
+        // A panel is declared by its presence; the others are booleans.
         const declared = flag === "panel" ? frontend[flag] !== undefined : frontend[flag] === true;
         if (!declared) continue;
 

@@ -3,6 +3,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import { authClient } from "@openmapx/core";
+import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -21,6 +22,7 @@ export function DeletionSection({
   const t = useTranslations("account");
   const tc = useTranslations("common");
   const queryClient = useQueryClient();
+  const registry = useIntegrationRegistry();
   const refusalMessage = useCredentialRefusalMessage();
   const [confirming, setConfirming] = useState(false);
 
@@ -37,7 +39,10 @@ export function DeletionSection({
         setMessage(refusalMessage(error) ?? { type: "error", text: t("failedDeleteAccount") });
         return;
       }
-      const { failures } = await clearPrivateDeviceData({ queryClient });
+      const { failures } = await clearPrivateDeviceData({
+        queryClient,
+        integrationIds: registry.getAll().map((i) => i.id),
+      });
       // The account is gone either way: the settings close, and an incomplete
       // cleanup is told where the signed-out view lands.
       onDeleted(failures > 0);

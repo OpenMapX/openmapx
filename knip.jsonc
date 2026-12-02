@@ -140,7 +140,7 @@
     },
     "integrations/*": {
       "entry": [
-        "{index,map-layer,legend,panel,ReportDialog,ReportFab,CrowdApproachPrompt}.{ts,tsx}"
+        "{index,map-layer,legend,panel,map-control,ReportDialog,ReportFab,CrowdApproachPrompt}.{ts,tsx}"
       ],
       "paths": {
         "@/*": ["../../apps/web/src/*"],
@@ -155,7 +155,7 @@
     "integrations/overlay-traffic-tomtom": {
       // Exact workspace configuration replaces the integrations/* defaults.
       "entry": [
-        "{index,map-layer,legend,panel,ReportDialog,ReportFab,CrowdApproachPrompt}.{ts,tsx}"
+        "{index,map-layer,legend,panel,map-control,ReportDialog,ReportFab,CrowdApproachPrompt}.{ts,tsx}"
       ],
       "paths": {
         "@/*": ["../../apps/web/src/*"],

@@ -20,7 +20,7 @@ import {
 } from "react";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { INTEGRATION_METADATA_REFRESH_MS } from "@/lib/integrationRuntimeQuery";
-import { integrationFilesBase } from "./installedModules";
+import { integrationFilesBase } from "./integrationFiles";
 
 const MAX_MESSAGE_FILE_BYTES = INTEGRATION_ARCHIVE_LIMITS.messageBytes;
 const FALLBACK_LOCALE = "en";

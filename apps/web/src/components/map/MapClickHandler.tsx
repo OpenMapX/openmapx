@@ -16,7 +16,11 @@ import type { MapMouseEvent } from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { useMap } from "@/integration-api/map/MapContext";
-import { claimMapClick, getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
+import {
+  claimMapClick,
+  getMapClickOwner,
+  pickRegisteredMode,
+} from "@/integration-api/map/mapClickOwnership";
 import { bindMapMarkerActivation } from "@/integration-api/map/mapMarkerActivation";
 import { closePlaceSelection } from "@/lib/closeSurfaces";
 import { haptics } from "@/lib/haptics";
@@ -78,6 +82,10 @@ export function MapClickHandler() {
       if (owner === "crowd") {
         if (claimMapClick(e, owner))
           useCrowdReportStore.getState().setLocation([e.lngLat.lng, e.lngLat.lat]);
+        return;
+      }
+      if (owner?.startsWith("mode:")) {
+        pickRegisteredMode(e, [e.lngLat.lng, e.lngLat.lat]);
         return;
       }
       if (owner) return;

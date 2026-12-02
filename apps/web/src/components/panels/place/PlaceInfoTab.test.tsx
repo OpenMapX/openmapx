@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("@openmapx/integration-framework/react", () => ({
-  useIntegrationRegistry: () => ({ get: () => undefined }),
+  useIntegrationRegistry: () => ({ get: () => undefined, getAll: () => [] }),
 }));
 
 const { PlaceInfoTab } = await import("./PlaceInfoTab");

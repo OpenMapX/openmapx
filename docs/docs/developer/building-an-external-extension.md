@@ -9,8 +9,9 @@ sidebar_position: 6
 Use this guide to publish an integration artifact, a containerized service, or
 an extension bundle containing both from your own repository. An installed
 integration can ship a bundled backend that runs in the API process with the
-same access as a built-in integration; presentation JavaScript is rejected. A
-new UI requires an existing host protocol or a reviewed built-in adapter.
+same access as a built-in integration. It can also ship browser code, one
+prebuilt bundle that the web app loads and runs in every visitor's browser (see
+[Presentation code](#presentation-code)).
 
 The examples use a hypothetical `conditions` integration and `conditions-ingest`
 service. OpenConditions illustrates the service/adapter boundary: its service
@@ -59,8 +60,10 @@ not establish publication or compatibility with a deployed host.
 
 An installable integration artifact needs no runtime SDK. It contains a
 manifest, localized strings, and optional safe static assets such as an SVG
-preview. The web app does not execute community scripts. Put all executable
-behavior in the companion service described below.
+preview. It can also ship browser code, one prebuilt bundle that the web app
+loads and runs in every visitor's browser (see [Presentation
+code](#presentation-code)). Put other executable behavior in the companion
+service described below.
 
 ### Scaffold an integration
 
@@ -242,15 +245,14 @@ serving photographs; generic Wikimedia source metadata cannot recover those
 requirements. Test the reviewed host adapter as well: a source manifest's
 presence or a companion service's health is not proof that its data was shown.
 
-## Presentation code is not currently installable
+## Presentation code
 
-Custom `map-layer.tsx`, legend, and panel components are intentionally rejected.
-Running them as same-origin scripts would grant the artifact access to browser
-storage, the page DOM, and cookie-authenticated API calls. CSP does not contain
-code the application deliberately authorizes. A future external-presentation
-API must use a separate origin or equivalently isolated worker with a narrow,
-versioned capability protocol. Until then, contribute a trusted built-in UI or
-use existing host-rendered surfaces backed by the companion service.
+An artifact can ship one prebuilt browser module, `dist/web/index.mjs`, declared
+as `frontend.entry` with a `webPlatform`, and `messages/<locale>.json`.
+Unbundled `map-layer.tsx`, legend and panel source is never packaged. The module
+runs as a same-origin script with access to browser storage, the page DOM and
+cookie-authenticated API calls; CSP does not contain code the application
+deliberately loads, so operators install it only when they trust it.
 
 ## Package and install the integration
 
@@ -262,8 +264,8 @@ From your repo root, package the declarative integration:
 openmapx-ext package ./integrations/conditions --out conditions.tar.gz
 ```
 
-This validates that the source is declarative-only, generates artifact metadata,
-and creates the archive.
+This validates the source's declared bundles and message files, generates
+artifact metadata, and creates the archive.
 
 #### What the archive contains
 
@@ -272,18 +274,30 @@ archives your source directory. Anything not on this list simply is not
 collected, so a stray `.env`, key, or scratch file next to a declared file
 cannot reach a release:
 
-| Included                                                           | Limit                   |
-| ------------------------------------------------------------------ | ----------------------- |
-| `manifest.json` (after schema validation)                          | 128 KiB                 |
-| `openmapx-artifact.json` (generated)                               | :                       |
-| `dist/licenses.json` (generated when dependency notices are found) | :                       |
-| `strings/<locale>.json` matching `[a-z0-9-]{2,35}`                 | 100 files, 256 KiB each |
-| The exact manifest-referenced SVG preview                          | 64 KiB                  |
-| `LICENSE`, `LICENSE.txt`, `LICENSE.md`, `NOTICE`, `NOTICE.txt`     | 1 MiB each              |
+| Included                                                                    | Limit                           |
+| --------------------------------------------------------------------------- | ------------------------------- |
+| `manifest.json` (after schema validation)                                   | 128 KiB                         |
+| `openmapx-artifact.json` (generated)                                        | :                               |
+| `dist/licenses.json` (generated when dependency notices are found)          | :                               |
+| `strings/<locale>.json` matching `[a-z0-9-]{2,35}`                          | 100 files, 256 KiB each         |
+| The exact manifest-referenced SVG preview                                   | 64 KiB                          |
+| `LICENSE`, `LICENSE.txt`, `LICENSE.md`, `NOTICE`, `NOTICE.txt`              | 1 MiB each                      |
+| `dist/web/index.mjs`, when the manifest declares `frontend.entry`           | 16 MiB                          |
+| `messages/<locale>.json` matching `[a-z0-9-]{2,35}`                         | 100 files, 256 KiB each         |
+| Files below `assets/`, each name matching `[A-Za-z0-9][A-Za-z0-9._-]{0,99}` | 512 files, 8 MiB each, 8 levels |
 
 Everything else is excluded: source and tests, source maps, `package.json`,
-lockfiles, dotfiles and `.env*`, VCS data, `node_modules/`, caches, unreferenced
-`assets/`, symlinks, hard links, sockets, and devices.
+lockfiles, dotfiles and `.env*`, VCS data, `node_modules/`, caches, files below
+`assets/` whose names the archive layout does not admit, symlinks, hard links,
+sockets, and devices.
+
+Two directories are refused rather than filtered, so a bundle that needs a file
+packaging would leave behind fails when you package it, not in visitors'
+browsers. Any file or directory below `dist/web/` other than `index.mjs` (a code
+chunk, a source map, a second entry) stops packaging and installation: the
+browser code must be one bundled file. Below `messages/`, hidden files such as
+`.DS_Store` are left out, and any other file not named `<locale>.json` stops
+packaging.
 
 Packaging never writes into your source tree, and two builds from the same
 source and resolved dependency-notice inputs produce byte-identical archives.
@@ -673,8 +687,9 @@ imports an integration's declared backend bundle into its own process with full
 access; its check of the bundle's imports before loading catches packaging
 mistakes and is not a sandbox. Service containers run subject to the
 [community service restrictions](./service-manifest.md#quality-tiers). The
-data-manager and the same-origin web page do not execute community integration
-modules. Network isolation still permits outbound internet traffic
+data-manager does not execute community integration modules; the web page loads
+an integration's declared browser bundle, which runs with the page's full
+access. Network isolation still permits outbound internet traffic
 and any explicitly reviewed built-in bridge connections.
 
 **Platform-version compatibility.** The host rejects an integration whose

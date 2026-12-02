@@ -79,6 +79,30 @@ describe("useMapLayerGroup lifecycle", () => {
     expect(errors.count).toBeGreaterThan(0);
   });
 
+  it("draws nothing for a group its check refuses and keeps the others drawing", () => {
+    errors = captureConsoleErrors();
+    function Checked({ id }: { id: string }) {
+      useMapLayerGroup(group(id), () => {
+        throw new Error(`${id} refused`);
+      });
+      return null;
+    }
+
+    expect(() =>
+      render(
+        <>
+          <Checked id="bad" />
+          <Probe id="ok" />
+        </>,
+      ),
+    ).not.toThrow();
+
+    expect(fake.state.layers.has("ok-layer")).toBe(true);
+    expect(fake.state.layers.has("bad-layer")).toBe(false);
+    expect(fake.state.sources.has("bad-src")).toBe(false);
+    expect(errors.count).toBeGreaterThan(0);
+  });
+
   it("reports a persistent fault once, not once per render", () => {
     errors = captureConsoleErrors();
     const boom = () => {

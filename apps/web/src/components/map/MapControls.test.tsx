@@ -1,5 +1,7 @@
 import { numberAt, useMapStore, useNavigationStore, useSettingsStore } from "@openmapx/core";
+import { type ComponentType, lazy } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MapControlButton } from "@/integration-api/components/MapControlButton";
 import { announceAlign, clearAlignAnnouncement } from "@/lib/alignAnnouncement";
 import { publishMapObstruction } from "@/lib/mapObstructions";
 import type { StreetGridAlignment } from "@/lib/streetGrid";
@@ -10,8 +12,32 @@ type AlignStatus = StreetGridAlignment["status"];
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 const controls = vi.hoisted(() => ({ reportEnabled: false }));
 vi.mock("@openmapx/integration-framework/react", () => ({
-  useIntegrationRegistry: () => ({ get: () => (controls.reportEnabled ? {} : undefined) }),
+  useIntegrationRegistry: () => ({
+    get: () => (controls.reportEnabled ? {} : undefined),
+    getAll: () => [],
+    getWithMapControl: () => [],
+  }),
 }));
+// The real host runs, finding no integration control, unless a test hands in
+// a fixture control to mount in its place.
+const fixture = vi.hoisted(() => ({
+  Control: null as import("react").ComponentType | null,
+}));
+vi.mock("./MapControlHost", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./MapControlHost")>();
+  const { Suspense } = await import("react");
+  return {
+    MapControlHost: () => {
+      const Control = fixture.Control;
+      if (!Control) return <actual.MapControlHost />;
+      return (
+        <Suspense fallback={null}>
+          <Control />
+        </Suspense>
+      );
+    },
+  };
+});
 vi.mock("@/lib/mobile/useNavigationMutations", () => ({
   useNavigationMutations: () => ({ toggleVoice: vi.fn() }),
 }));
@@ -390,6 +416,90 @@ describe("MapControls zoom buttons on touch screens", () => {
 
       setZoomDisplay("");
       await waitFor(() => expect(columns()).toBe("2"));
+    } finally {
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: originalHeight });
+    }
+  });
+});
+
+describe("MapControls integration controls", () => {
+  const columns = () =>
+    document
+      .querySelector("[data-map-controls-columns]")
+      ?.getAttribute("data-map-controls-columns");
+
+  /** The stack's direct children, each named by its first button or marker. */
+  function stackChildren(): (string | null)[] {
+    const stack = document.querySelector("[data-map-controls-columns]");
+    return Array.from(stack?.children ?? []).map((child) => {
+      if (child.hasAttribute("data-map-safe-area-probe")) return "probe";
+      if (child.hasAttribute("data-map-zoom-group")) return "zoom";
+      const button = child.matches("button") ? child : child.querySelector("button");
+      return button?.getAttribute("aria-label") ?? null;
+    });
+  }
+
+  afterEach(() => {
+    fixture.Control = null;
+    publishMapObstruction("controls-test-filter", "top", null);
+    useNavigationStore.setState({ status: "idle", kind: "ground", cameraMode: "follow" });
+    useMapStore.setState({ zoom: 2, bearing: 0 });
+    vi.restoreAllMocks();
+  });
+
+  it("adds nothing to the stack while no integration declares a control", async () => {
+    compute.mockReturnValue({ status: "ok", bearing: 30 });
+    useMapStore.setState({ zoom: ALIGN_MIN_ZOOM });
+    render(<MapControls />);
+    await waitFor(() => expect(screen.getByLabelText(ALIGN_LABEL)).toBeTruthy());
+    expect(stackChildren()).toEqual([
+      "probe",
+      "map.goToMyLocationAriaLabel",
+      "zoom",
+      "Pegman",
+      ALIGN_LABEL,
+    ]);
+  });
+
+  it("re-measures the stack once a late control appears between voice and my location", async () => {
+    const originalHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const height = this.matches("button, [role='button']") ? 44 : 0;
+      return DOMRect.fromRect({ width: 44, height });
+    });
+    const load = Promise.withResolvers<{ default: ComponentType }>();
+    fixture.Control = lazy(() => load.promise);
+    try {
+      compute.mockReturnValue({ status: "ok", bearing: 30 });
+      useMapStore.setState({ zoom: ALIGN_MIN_ZOOM });
+      // Five 44px actions fit one column under a 470px filter bar; six need two.
+      act(() => publishMapObstruction("controls-test-filter", "top", 470));
+      render(<MapControls />);
+      await waitFor(() => expect(screen.getByLabelText(ALIGN_LABEL)).toBeTruthy());
+      await waitFor(() => expect(columns()).toBe("1"));
+
+      await act(async () => {
+        load.resolve({
+          default: () => (
+            <MapControlButton label="Fixture" onClick={() => {}}>
+              <span>i</span>
+            </MapControlButton>
+          ),
+        });
+      });
+      expect(screen.getByRole("button", { name: "Fixture" })).toBeTruthy();
+      await waitFor(() => expect(columns()).toBe("2"));
+      expect(stackChildren().slice(0, 3)).toEqual([
+        "probe",
+        "Fixture",
+        "map.goToMyLocationAriaLabel",
+      ]);
+
+      act(() => useNavigationStore.setState({ status: "navigating", kind: "ground" }));
+      expect(stackChildren().slice(0, 3)).toEqual(["probe", "navigation.muteVoice", "Fixture"]);
     } finally {
       Object.defineProperty(window, "innerHeight", { configurable: true, value: originalHeight });
     }

@@ -174,6 +174,24 @@ describe("integration panels", () => {
     await waitFor(() => expect(sidebar().activeSidebarId).toBeNull());
   });
 
+  it("closes the panel of an integration that lost its overlay id", async () => {
+    mockModule({ panel: () => <span>panel body</span> });
+    const owner: IntegrationMetadata = {
+      id: "rival",
+      name: "Rival",
+      domains: ["map-overlay"],
+      isBuiltIn: true,
+      enabled: true,
+      frontend: { overlay: { id: "shared" } },
+    };
+    const loser = { ...withPanel("acme"), frontend: { panel: {}, overlay: { id: "shared" } } };
+    sidebar().openSidebar("integration:acme");
+    renderPanelHost([loser, owner]);
+    await waitFor(() => expect(sidebar().activeSidebarId).toBeNull());
+    expect(screen.queryByText("panel body")).not.toBeInTheDocument();
+    expect(importMock).not.toHaveBeenCalled();
+  });
+
   it("uses the place detents and the integration name on a phone", async () => {
     isMobileRef.current = true;
     mockModule({ panel: () => <span>panel body</span> });
@@ -301,6 +319,133 @@ describe("integration panels", () => {
     expect(panels.readIntegrationPanelParams("acme")).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]?.[0]).toContain("acme");
+  });
+
+  it("opens nothing while navigating, reports it closed and warns once per integration", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const control = (label: string) => () => {
+      const panel = panels.usePanel();
+      return (
+        <button type="button" onClick={() => panel.open({ name: `${label} body` })}>
+          {`${label} ${panel.isOpen ? "open" : "closed"}`}
+        </button>
+      );
+    };
+    const panel = ({ params }: PanelProps) => (
+      <span>{String((params as { name: string }).name)}</span>
+    );
+    importMock.mockImplementation(async (url: string) => ({
+      default: { mapLayer: control(url.includes("/acme/") ? "acme" : "other"), panel },
+    }));
+    const acme = withPanel("acme");
+    const other = withPanel("other");
+    render(
+      withRegistry(
+        [acme, other],
+        <>
+          <IntegrationSlot
+            integration={acme}
+            slot="mapLayer"
+            loadBuiltIn={() => new Promise(() => {})}
+          />
+          <IntegrationSlot
+            integration={other}
+            slot="mapLayer"
+            loadBuiltIn={() => new Promise(() => {})}
+          />
+          <PanelHost />
+        </>,
+      ),
+    );
+    await screen.findByText("acme closed");
+    await screen.findByText("other closed");
+    act(() => core.useNavigationStore.setState({ status: "navigating" }));
+
+    await userEvent.click(screen.getByText("acme closed"));
+    await userEvent.click(screen.getByText("acme closed"));
+    await userEvent.click(screen.getByText("other closed"));
+    expect(sidebar().activeSidebarId).toBeNull();
+    expect(panels.readIntegrationPanelParams("acme")).toBeUndefined();
+    expect(screen.getByText("acme closed")).toBeInTheDocument();
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[0]?.[0]).toContain("acme");
+    expect(warn.mock.calls[1]?.[0]).toContain("other");
+
+    // Nothing the visitor pressed while navigating pops up after arrival.
+    act(() => core.useNavigationStore.setState({ status: "idle" }));
+    expect(sidebar().activeSidebarId).toBeNull();
+    expect(screen.queryByText("acme body")).not.toBeInTheDocument();
+    expect(screen.getByText("acme closed")).toBeInTheDocument();
+  });
+
+  it("closes an open panel when navigation starts and leaves it closed afterwards", async () => {
+    mockModule({
+      mapLayer: () => {
+        const panel = panels.usePanel();
+        return <span>{panel.isOpen ? "reported open" : "reported closed"}</span>;
+      },
+      panel: () => <span>panel body</span>,
+    });
+    const acme = withPanel("acme");
+    render(
+      withRegistry(
+        [acme],
+        <>
+          <IntegrationSlot
+            integration={acme}
+            slot="mapLayer"
+            loadBuiltIn={() => new Promise(() => {})}
+          />
+          <PanelHost />
+        </>,
+      ),
+    );
+    act(() => panels.openIntegrationPanel("acme", { name: "x" }));
+    expect(await screen.findByText("panel body")).toBeInTheDocument();
+    expect(screen.getByText("reported open")).toBeInTheDocument();
+
+    act(() => core.useNavigationStore.setState({ status: "navigating" }));
+    expect(sidebar().activeSidebarId).toBeNull();
+    expect(panels.readIntegrationPanelParams("acme")).toBeUndefined();
+    expect(screen.getByText("reported closed")).toBeInTheDocument();
+
+    act(() => core.useNavigationStore.setState({ status: "idle" }));
+    expect(screen.queryByText("panel body")).not.toBeInTheDocument();
+    expect(sidebar().activeSidebarId).toBeNull();
+  });
+
+  it("reports the panel closed while navigating even before the host closes it", async () => {
+    mockModule({
+      mapLayer: () => {
+        const panel = panels.usePanel();
+        return <span>{panel.isOpen ? "reported open" : "reported closed"}</span>;
+      },
+    });
+    const acme = withPanel("acme");
+    render(
+      withRegistry(
+        [acme],
+        <IntegrationSlot
+          integration={acme}
+          slot="mapLayer"
+          loadBuiltIn={() => new Promise(() => {})}
+        />,
+      ),
+    );
+    act(() => sidebar().openSidebar("integration:acme"));
+    expect(await screen.findByText("reported open")).toBeInTheDocument();
+    act(() => core.useNavigationStore.setState({ status: "navigating" }));
+    expect(screen.getByText("reported closed")).toBeInTheDocument();
+  });
+
+  it("keeps a built-in sidebar for after navigation, as before", () => {
+    renderPanelHost([withPanel("acme")]);
+    act(() => sidebar().openSidebar(core.PANEL.PLACE));
+    act(() => core.useNavigationStore.setState({ status: "navigating" }));
+    expect(screen.queryByText("Docked place content")).not.toBeInTheDocument();
+    act(() => core.useNavigationStore.setState({ status: "idle" }));
+    expect(sidebar().activeSidebarId).toBe(core.PANEL.PLACE);
+    expect(screen.getByText("Docked place content")).toBeInTheDocument();
   });
 
   it("closes the panel on Back with one history entry of its own", async () => {

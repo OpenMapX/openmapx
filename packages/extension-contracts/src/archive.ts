@@ -30,6 +30,8 @@ export const INTEGRATION_ARCHIVE_LIMITS = {
   assetFiles: 512,
   assetBytes: 8 * 1024 * 1024,
   assetDepth: 8,
+  /** Characters of one archive path; the file route serves nothing longer. */
+  pathLength: 512,
 } as const;
 
 export type IntegrationArchiveEntryKind =
@@ -41,6 +43,7 @@ export type IntegrationArchiveEntryKind =
 
 /** The kind of an archive entry, or `null` when the path is not part of the layout. */
 export function integrationArchiveEntryKind(path: string): IntegrationArchiveEntryKind | null {
+  if (path.length > INTEGRATION_ARCHIVE_LIMITS.pathLength) return null;
   const segments = path.split("/");
   if (segments.some((segment) => segment === "" || segment === "." || segment === ".."))
     return null;

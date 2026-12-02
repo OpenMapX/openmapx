@@ -24,12 +24,19 @@ import { type AppliedGroup, applyGroup, emptyApplied, type MapLayerGroup } from 
  * the data in the descriptor instead.
  *
  * @param group what to draw, or `null` to draw nothing
+ * @param validate throws for a group that must not be drawn; it runs inside the
+ *   same guard, so such a group draws nothing and is reported like a bad spec
  */
-export function useMapLayerGroup(group: MapLayerGroup | null): void {
+export function useMapLayerGroup(
+  group: MapLayerGroup | null,
+  validate?: (group: MapLayerGroup) => void,
+): void {
   const { mapRef, mapReady } = useMap();
   const key = useId();
   const groupRef = useRef(group);
   groupRef.current = group;
+  const validateRef = useRef(validate);
+  validateRef.current = validate;
   const appliedRef = useRef(emptyApplied());
   const parsedRef = useRef(false);
 
@@ -42,6 +49,7 @@ export function useMapLayerGroup(group: MapLayerGroup | null): void {
       const map = mapRef.current;
       if (!map || !parsedRef.current) return;
       try {
+        if (groupRef.current) validateRef.current?.(groupRef.current);
         appliedRef.current = applyGroup(map, groupRef.current, from);
       } catch (error) {
         // Keep the previous applied state: it still describes what is on the

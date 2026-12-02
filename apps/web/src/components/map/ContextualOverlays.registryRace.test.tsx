@@ -26,7 +26,7 @@ function meta(id: string): IntegrationMeta {
     enabled: true,
     isBuiltIn: true,
     domains: ["map-overlay"],
-    frontend: { overlay: {} },
+    frontend: { overlay: { id: id.replace(/^overlay-/, "") } },
   };
 }
 

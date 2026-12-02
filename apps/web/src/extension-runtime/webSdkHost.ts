@@ -4,7 +4,6 @@ import {
   apiClient,
   bearingBetween,
   CALLER_SHOWS_ERRORS,
-  createOverlayStore,
   escapeHtml,
   formatArea,
   formatDuration,
@@ -36,6 +35,7 @@ import { useLocale } from "next-intl";
 import { AttributionStrip } from "@/integration-api/components/AttributionStrip";
 import Dialog from "@/integration-api/components/Dialog";
 import { LocationMinimap } from "@/integration-api/components/LocationMinimap";
+import { MapControlButton } from "@/integration-api/components/MapControlButton";
 import { createHeatmapPaint } from "@/integration-api/map/heatmapLayer";
 import {
   addLayerInSlot,
@@ -90,9 +90,15 @@ import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
+import {
+  integrationDatabaseName,
+  useIntegrationStorage,
+} from "@/integration-api/runtime/useIntegrationStorage";
 import { useIntegrationTranslations } from "@/integration-api/runtime/useIntegrationTranslations";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
+import { createInstalledOverlayStore } from "./installedOverlayStores";
 import { usePanel } from "./integrationPanels";
+import { registerInstalledMapClickMode } from "./mapClickModeScope";
 import { PanelHeader } from "./PanelHeader";
 import {
   defineWebIntegration,
@@ -103,6 +109,8 @@ import {
   useDeviceCapabilities,
   useIntegrationFetch,
   useIntegrationId,
+  useMapIds,
+  useMapLayerGroup,
   useMapView,
   useNavIncidents,
   useNavigationActive,
@@ -128,6 +136,8 @@ export const webSdkHost = Object.freeze({
   useIntegrationFetch,
   apiClient,
   isApiClientError,
+  useIntegrationStorage,
+  integrationDatabaseName,
   CALLER_SHOWS_ERRORS,
   isErrorShownByCaller,
 
@@ -150,10 +160,13 @@ export const webSdkHost = Object.freeze({
   Dialog,
   AttributionStrip,
   LocationMinimap,
+  MapControlButton,
   useFullScreenOnMobile,
   mobileFullScreenDialogPaperSx,
 
   useMap,
+  useMapIds,
+  useMapLayerGroup,
   EMPTY_FEATURE_COLLECTION,
   MAP_LAYER_SLOTS,
   useGeoJsonSourceDataBridge,
@@ -174,6 +187,7 @@ export const webSdkHost = Object.freeze({
   registerMapOverlayInteraction,
   replaceMapOverlayPopup,
   removeMapOverlayPopup,
+  registerMapClickMode: registerInstalledMapClickMode,
   getMapClickOwner,
   registerCustomMapHitTester,
   registerInteractiveLayers,
@@ -183,7 +197,7 @@ export const webSdkHost = Object.freeze({
   escapeHtml,
   sanitizeUrl,
 
-  createOverlayStore,
+  createOverlayStore: createInstalledOverlayStore,
   useOverlayExclusion,
   useOverlayVisibilitySetter,
   setOverlayLayerVisible,

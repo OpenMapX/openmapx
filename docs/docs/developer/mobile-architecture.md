@@ -47,7 +47,7 @@ records.
 | Concern                                                               | Browser or PWA                            | Installed shell                                                                                                 |
 | --------------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Rendering, search and route planning                                  | Web UI                                    | Web UI                                                                                                          |
-| Browser geolocation, speech, notifications and navigation persistence | Browser facilities                        | Disabled by the shell descriptor                                                                                |
+| Browser geolocation, speech, notifications and navigation persistence | Browser facilities                        | Not used by the host's code, which reads the shell descriptor                                                   |
 | Ground and transit navigation                                         | Browser engine                            | Native coordinator, reported available                                                                          |
 | Ground session rules (cue timing, reroute guards, speed limit, coast) | Shared `groundSessionPolicy`              | Shared `groundSessionPolicy`                                                                                    |
 | Closure reroutes and faster-route offers                              | Browser engine                            | Not provided                                                                                                    |
@@ -55,8 +55,47 @@ records.
 | Durable native session                                                | Not used                                  | SQLite session, resumed after a process restart                                                                 |
 | One-shot location, settings and authentication commands               | Browser flows                             | Answered by the shell services                                                                                  |
 | Deep-link delivery                                                    | Browser flows                             | OS URLs validated, queued through document loading, delivered after bridge negotiation                          |
-| Community frontend bundles                                            | Disabled                                  | Disabled                                                                                                        |
+| Installed extension UI                                                | Loaded by the page from the instance      | Part of the page inside the WebView, with the page's full access; the SDK's device functions use the bridge     |
 | Microphone input                                                      | Subject to browser support and permission | Native on-device search on iOS and Android 13+ when the voice probe answers available; WebView capture disabled |
+
+Inside the shell, an installed extension's UI runs as part of the page, with the
+page's full access. What the WebView itself denies applies to all page code,
+the extension's included:
+
+- On both platforms, WebView camera and microphone capture is denied: iOS by
+  `mediaCapturePermissionGrantType="deny"`, Android by the WebView patch, which
+  denies audio and video capture requests. The WebView navigates only within the
+  compiled origin (`originWhitelist`, `onShouldStartLoadWithRequest`, and
+  App-Bound Domains on iOS); HTTP(S), `mailto:` and `tel:` links elsewhere open
+  in the system, and popups go through the same policy instead of opening a
+  second WebView.
+- On Android, WebView geolocation is off (`geolocationEnabled={false}`), as are
+  file and content access, and `setSupportMultipleWindows={false}` sends
+  `window.open` through the navigation policy. A download the WebView starts is
+  still handed to the system download manager by the library.
+- On iOS, nothing denies WebView geolocation: `geolocationEnabled` is
+  Android-only and the app holds location authorization, so page code can call
+  `navigator.geolocation` and WebKit asks the user with its own prompt. The shell
+  sets no download handler, so a download saves no file.
+
+The WebView does not restrict the page's network requests (the CSP's
+`connect-src` allows any HTTPS host) or the other web APIs it implements, such
+as storage. The shell's feature flags (`shellFeatureBoundary()`:
+microphone, geolocation watch, speech synthesis, notifications,
+navigation-session persistence and wake lock) tell the host's own code and the
+SDK's device functions which page APIs not to use; they remove nothing from the
+page and are not an enforcement boundary for extension code. The bridge accepts
+only its fixed message vocabulary, from the compiled origin's main document,
+which holds the channel nonce. Extension code runs in that document, so it can
+use the bridge's functions, a one-shot location fix for example, like any page
+code; it cannot add a message type or reach a native API outside that
+vocabulary.
+
+An extension reaches the device through four `@openmapx/web-sdk` exports:
+`useDeviceCapabilities` says whether the page runs in the shell and which page facilities it has,
+`useCurrentLocation` takes one location fix from the browser or from the shell,
+`useVoiceInput` returns native voice input once the shell's probe answered, and
+`useWakeLock` holds the screen awake in a browser and does nothing in the shell.
 
 The immutable descriptor is injected before page scripts run. Shell restrictions
 use that descriptor, so they apply during negotiation, incompatibility and errors.
@@ -448,8 +487,9 @@ use HTTPS and pass its public-host checks. The official application identifier
 `org.openmapx.app` is restricted to `https://openmapx.com` for both web and API.
 There is no runtime server selector.
 
-`App.tsx` applies a navigation allowlist, App-Bound Domains on iOS, disabled
-WebView geolocation and denied media capture.
+`App.tsx` applies a navigation allowlist, App-Bound Domains on iOS, WebView
+geolocation disabled on Android (the switch has no iOS counterpart) and denied
+media capture.
 The microphone boundary applies to browser capture, not native voice search.
 iOS denies capture with `mediaCapturePermissionGrantType="deny"`; the Android
 WebView patch denies audio and video capture. The web shell microphone flag
@@ -529,8 +569,9 @@ complete composed flow before making store claims.
 
 `apps/web/src/proxy.ts` supplies a per-request script nonce. The production
 `script-src` excludes `unsafe-inline` and `unsafe-eval`; `strict-dynamic` allows
-scripts loaded by trusted scripts. Inline styles remain allowed for runtime
-styling. Image and connection origins remain broad enough for configured map and
+scripts loaded by trusted scripts. Installed extension bundles load by `import()`
+from a nonced script under `'strict-dynamic'`, with no policy change. Inline
+styles remain allowed for runtime styling. Image and connection origins remain broad enough for configured map and
 data providers. These directives do not replace the bridge's document checks.
 
 Inspect the served production headers and rendered page when changing CSP.

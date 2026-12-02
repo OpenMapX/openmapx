@@ -27,6 +27,7 @@ import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { AlignToStreetsIcon, gridScreenTilt } from "./AlignToStreetsIcon";
 import { gridCeiling, resolveControlPlacement } from "./controlPlacement";
 import { CrowdApproachPromptLazy, ReportDialogLazy, ReportFabLazy } from "./crowdReportsLazy";
+import { MapControlHost } from "./MapControlHost";
 import { Pegman } from "./Pegman";
 
 const BASE_BOTTOM = 48;
@@ -222,6 +223,10 @@ export function MapControls() {
             </Paper>
           </Tooltip>
         )}
+
+        {/* Integrations' own controls; a failed one leaves the stack, whose
+          observer above re-measures it. */}
+        <MapControlHost />
 
         {/* Report a condition (crowd-reports) */}
         {crowdReportsEnabled && (

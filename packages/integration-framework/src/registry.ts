@@ -52,6 +52,10 @@ export class IntegrationRegistry {
     return this.integrations.filter((i) => i.enabled && i.frontend?.panel);
   }
 
+  getWithMapControl(): LoadedIntegrationMeta[] {
+    return this.integrations.filter((i) => i.enabled && i.frontend?.mapControl);
+  }
+
   getWithLayerSelector(): LoadedIntegrationMeta[] {
     return this.integrations.filter((i) => i.enabled && i.frontend?.layerSelector);
   }

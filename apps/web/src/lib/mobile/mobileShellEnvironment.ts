@@ -48,19 +48,27 @@ export function readShellTransport(scope: unknown = globalThis): ShellTransport 
  *
  * True from the first render inside the shell, regardless of whether the bridge
  * has negotiated, failed, or turned out to be incompatible. "We are in the
- * app" and "the app can run navigation" are different questions, and conflating
- * them is how unreviewed code ends up executing during negotiation.
+ * app" and "the app can run navigation" are different questions; conflating
+ * them would let the page take a device capability from native while the
+ * bridge is still negotiating.
  */
 export function isInstalledShell(scope: unknown = globalThis): boolean {
   return readShellDescriptor(scope) !== null;
 }
 
 /**
- * Capabilities the installed shell removes outright.
+ * Page APIs that host code does not use inside the installed shell.
  *
- * Each of these is either something native owns exclusively, or something the
- * app store review model does not permit an installed binary to do. None of them
- * depend on the protocol version, so none of them wait for a handshake.
+ * Each of these is a device capability native owns inside the app: a second
+ * owner in the page would race it or disagree with it. The flags tell host code
+ * and the web SDK's device functions which page APIs to leave alone and reach
+ * through the bridge instead; they take nothing away from the page. What the
+ * WebView itself denies the page is enforced natively and separately: camera
+ * and microphone capture on both platforms, and geolocation on Android only
+ * (on iOS WebKit asks the user). Installed extension UI runs as page code,
+ * so only the WebView's denials bind it; it learns of these flags through the
+ * SDK. None of them depend on the protocol version, so none of them wait for a
+ * handshake.
  */
 export interface ShellFeatureBoundary {
   /** Browser microphone access; native voice input is a separate capability. */

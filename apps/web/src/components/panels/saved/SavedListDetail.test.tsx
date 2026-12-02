@@ -22,7 +22,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@emoji-mart/react", () => ({ default: () => null }));
 vi.mock("@/integration-api/map/MapContext", () => ({ useMap: () => ({ flyTo: vi.fn() }) }));
 vi.mock("@openmapx/integration-framework/react", () => ({
-  useIntegrationRegistry: () => ({ findDataSource: () => undefined }),
+  useIntegrationRegistry: () => ({ findDataSource: () => undefined, getAll: () => [] }),
 }));
 vi.mock("./ShareListDialog", () => ({ ShareListDialog: () => null }));
 vi.mock("@openmapx/core", async (importOriginal) => ({

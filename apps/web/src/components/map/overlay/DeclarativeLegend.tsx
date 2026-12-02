@@ -2,7 +2,7 @@
 
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
-import { integrationIdToOverlayId } from "@openmapx/core";
+import { overlayIdOf } from "@openmapx/core";
 import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import type { IntegrationOverlayLegend } from "@openmapx/integration-framework";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
@@ -41,7 +41,7 @@ function DeclarativeLegendInner({
   const label = useIntegrationLabel();
   const registry = useIntegrationRegistry();
   const meta = registry.get(integration.id);
-  const overlayId = integrationIdToOverlayId(integration.id);
+  const overlayId = overlayIdOf(integration);
   const panelOpen = useOverlayPanelOpen(overlayId);
   const layerVisible = useOverlayLayerVisible(overlayId);
   const setLayerVisible = useOverlaySetLayerVisible(overlayId);

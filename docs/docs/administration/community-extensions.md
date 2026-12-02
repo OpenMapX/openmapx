@@ -8,7 +8,8 @@ sidebar_position: 4
 
 Install community components through **Admin → Extensions** or
 `pnpm openmapx ext`. An extension can contain integration artifacts, container
-services, or both. An integration artifact can include backend code.
+services, or both. An integration artifact can include backend code and browser
+code.
 
 :::warning[Review third-party code and access]
 
@@ -17,13 +18,21 @@ OpenMapX API process, with the same access as a built-in integration: to this
 instance, its database, its credentials and its users' data. The host does not
 sandbox it. Before loading a bundle, the API checks its imports and refuses one
 that imports unbundled packages or OpenMapX internals; that check catches
-packaging mistakes and is not a security boundary. Install only integrations you
-trust. Service containers also execute third-party code; their sandbox restricts
-host access but does not audit their behavior. Frontend code from community
-integrations is still rejected. A verified catalog entry means a maintainer
-reviewed that exact version and the host checks its pinned bytes; it is not a
-security audit. Review the integration source, service commit, container image,
-credentials, network access and host ports before installation.
+packaging mistakes and is not a security boundary.
+
+An integration's browser code (`dist/web/index.mjs`) adds UI to the web app and
+to the mobile app's web view. It runs in every visitor's browser with the page's
+full access: to the visitor's session, account and data on this instance. The
+host does not sandbox it either. An integration ships browser code when its
+`manifest.json` declares `frontend.entry`; once it is installed and enabled, the
+public integration list (`GET /api/integrations`) names its `files.webEntry`.
+
+Install only integrations you trust. Service containers also execute
+third-party code; their sandbox restricts host access but does not audit their
+behavior. A verified catalog entry means a maintainer reviewed that exact
+version and the host checks its pinned bytes; it is not a security audit.
+Review the integration source, service commit, container image, credentials,
+network access and host ports before installation.
 
 :::
 
@@ -69,9 +78,11 @@ the manifest and everything it references at the pinned revisions:
   omitted ref, and the reviewer has read the code and `Dockerfile` at that commit.
 - The container image, requested host ports, bind mounts, environment and
   credentials, and outbound network access are what the extension's purpose needs.
-- Each integration artifact contains no frontend runtime entry point, the
-  reviewer has read its backend bundle (`dist/backend/index.mjs`) and its source,
-  and its files match the digest.
+- For each integration artifact, the reviewer has read both of its bundles, the
+  backend bundle (`dist/backend/index.mjs`) and the browser bundle
+  (`dist/web/index.mjs`), where it ships them, and their source, and its files
+  match the digest. The browser bundle runs in every visitor's browser and in the
+  mobile app's web view with the page's full access.
 - The extension states the license and attribution of the data it serves.
 
 Passing this review establishes who vouched for these exact bytes. It is not a
@@ -113,9 +124,11 @@ URL. Direct URL installs always have community trust.
 Use **Extensions → Install integration** for an integration that has no
 `extension.json` bundle. Choose an HTTPS repository and optional ref, an HTTPS
 artifact URL with its SHA-256, or a local `.tar.gz` archive. Archives are limited
-to 200 MiB compressed and expanded. Symbolic links, frontend code, incompatible
-protocols and unsafe archive paths are rejected. A backend bundle is accepted and
-runs in the API process with full access, so install only integrations you trust.
+to 200 MiB compressed and expanded. Symbolic links, unbundled backend source,
+incompatible protocols and unsafe archive paths are rejected. A backend bundle is
+accepted and runs in the API process with full access; a web bundle is accepted
+and runs in every visitor's browser with the page's full access. Install only
+integrations you trust.
 
 **Review source** prepares the exact bytes without replacing the installed
 integration. Check the integration ID, version, content digest and resolved Git
@@ -321,11 +334,15 @@ and their extracted contents are each capped at 200 MiB; an artifact must be a
 gzip-compressed tar; tar extraction accepts
 only regular files and directories, so it refuses path escapes (zip-slip),
 absolute paths and every symbolic or hard link; and an artifact shipping a
-`node_modules/` directory is rejected. Frontend runtime entry points are also
-rejected. A backend bundle is accepted only at `dist/backend/index.mjs`, together
-with `migrations/*.sql` (stored with the integration; a later release applies
-them) and `assets/**`, within the archive limits, and runs in
-the API process with full access. These reduce the blast radius of a malformed
+`node_modules/` directory is rejected. A backend bundle is accepted only at
+`dist/backend/index.mjs`, together with `migrations/*.sql` (stored with the
+integration; a later release applies them) and `assets/**`, within the archive
+limits, and runs in the API process with full access. Browser code is accepted
+only as one bundled file at `dist/web/index.mjs`, which the manifest declares as
+`frontend.entry`, together with `messages/<locale>.json`, within the archive
+limits; any other file below `dist/web/` is rejected. It runs in every visitor's
+browser and in the mobile app's web view with the page's full access. These
+reduce the blast radius of a malformed
 archive. They cannot establish that the author's code is safe.
 
 The agent also refuses an archive it would not load, before it replaces

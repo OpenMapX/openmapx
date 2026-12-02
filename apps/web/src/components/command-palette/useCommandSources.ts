@@ -8,6 +8,7 @@ import {
   coordinateId,
   createPlace,
   isOverlayActive,
+  overlayIdOf,
   PANEL,
   toggleOverlay,
   useCategorySearchStore,
@@ -30,6 +31,7 @@ import {
   toggleGlobeLighting,
   useGlobeLightingActive,
 } from "@/components/map/layers/globe/globeLighting";
+import { useIgnoredOverlayOwners } from "@/extension-runtime/IntegrationSlot";
 import { localeNames, locales } from "@/i18n/config";
 import { useMapOptional } from "@/integration-api/map/MapContext";
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
@@ -50,14 +52,6 @@ const PARSED = {
   shortcuts: parseShortcut("?"),
 };
 
-/** Overlay ID mapping: integration IDs like "overlay-earthquakes" -> "earthquakes". */
-function integrationIdToOverlayId(integrationId: string): string {
-  if (integrationId === "overlay-traffic-tomtom") return "traffic";
-  // Every street-level-imagery provider shares a single overlay toggle and exclusion group.
-  if (integrationId.startsWith("street-level-imagery-")) return "street-level-imagery";
-  return integrationId.replace(/^overlay-/, "").replace(/^tool-/, "");
-}
-
 interface UseCommandSourcesOptions {
   /** Called by the "Show keyboard shortcuts" command. */
   openShortcutsDialog: () => void;
@@ -72,6 +66,7 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
   const hasMap = mapCtx !== null;
   const { available: alignAvailable, align } = useAlignToStreets();
   const integrations = useIntegrationRegistry();
+  const ignoredOverlayOwners = useIgnoredOverlayOwners();
   const { data: session } = useSession();
   const isSignedIn = !!session?.user?.id;
   const { data: parkedLocations } = useParkedLocations();
@@ -140,8 +135,8 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
 
     // Overlays
     for (const integration of integrations.getEnabled()) {
-      if (!integration.frontend?.overlay) continue;
-      const overlayId = integrationIdToOverlayId(integration.id);
+      if (!integration.frontend?.overlay || ignoredOverlayOwners.has(integration.id)) continue;
+      const overlayId = overlayIdOf(integration);
       const enStrings = integration.strings?.en as { name?: string } | undefined;
       const localeStrings = integration.strings?.[locale] as { name?: string } | undefined;
       const overlayLabel = localeStrings?.name ?? enStrings?.name ?? overlayId;
@@ -382,6 +377,7 @@ export function useCommandSources({ openShortcutsDialog }: UseCommandSourcesOpti
     globeLighting,
     threeDActive,
     integrations,
+    ignoredOverlayOwners,
     isSignedIn,
     parkedLocations,
     mode,

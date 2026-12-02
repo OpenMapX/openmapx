@@ -190,8 +190,9 @@ metadata in registry order. Participants should declare the same overlay rules
 and selector metadata and render all contributing providers through the common
 component. Each provider captures its own supplying-source receipts at acquisition;
 the shared renderer projects only the receipts for content it actually displays.
-Two frontend owners resolving to the same overlay without a matching shared-layer
-declaration remain an error.
+When two enabled integrations resolve to the same overlay id without a matching
+shared-layer declaration, a built-in keeps the id, otherwise the first in registry
+order does. The other mounts nothing, and the console names both once.
 
 When `layerSelector.preview` is set, it names an SVG file relative to the
 integration root, such as `preview.svg` or `assets/layer-preview.svg`. The host
@@ -1933,18 +1934,20 @@ receipts and visible projection.
 
 ### Community presentation boundary
 
-Community integration artifacts are declarative-only for now: the installer
-rejects `map-layer.tsx`, `legend.tsx`, `panel.tsx`, and archives with web code
-such as prebuilt frontend bundles. The API serves an enabled integration's
-`dist/web/`, `assets/` and `messages/` files under
+A community integration artifact can ship a prebuilt `dist/web/index.mjs`, which
+its manifest declares as `frontend.entry`, and `messages/<locale>.json`. The
+installer refuses a bundle the manifest does not declare (or the reverse), a
+code slot without the bundle, any other file below `dist/web/` (the browser code
+is one bundled file) and the retired `dist/frontend/index.js`; it never
+collects or serves `map-layer.tsx`, `legend.tsx` or `panel.tsx` source. The API serves an enabled integration's
+`dist/web/index.mjs`, `assets/` files and message files under
 `GET /api/integration-files/<id>/<digest>/<path>`, only files recorded when the
 integration was loaded, whose bytes match the digest, and never through a
 symbolic link. The web app can load an installed integration's bundle from that
 route with a native `import()`; the bundle compiles against `@openmapx/web-sdk`
 and uses the page's React, MUI, query client and map through the shared-module
 registry. Such code runs on the application's origin with the signed-in user's
-authority, which CSP cannot narrow; because the installer does not yet accept
-archives with web code, no installed extension ships a bundle. The app-local integration API
+authority, which CSP cannot narrow. The app-local integration API
 is unavailable to installed extensions. Static SVG previews and host-rendered
 manifest fields remain supported.
 
@@ -2078,12 +2081,9 @@ The host treats the two install locations differently, and the
   honest packaging mistake a clear error and is not a sandbox. A failing
   installed integration is left out while the rest load; a failing built-in
   aborts a reload. Host and Docker operations are separately owned by the
-  operations agent. The installer still rejects archives with web code, although
-  the API serves an enabled integration's web files and the web app can load
-  its bundle (see the community presentation boundary above). A community
-  integration must declare a minimum `platform` version in its manifest; if the
-  running platform's major version differs, or its minor is lower, the host skips
-  the integration with a warning. The platform version uses simple
+  operations agent. A community integration must declare a minimum `platform`
+  version in its manifest; if the running platform's major version differs, or
+  its minor is lower, the host skips the integration with a warning. The platform version uses simple
   `major.minor` semantics: the major is bumped for breaking protocol changes,
   the minor for additive ones. This protocol version is independent of product,
   npm package and extension release versions. The portable

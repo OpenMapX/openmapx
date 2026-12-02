@@ -5,6 +5,7 @@ import Button from "@mui/material/Button";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { authClient, useSession } from "@openmapx/core";
+import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useCallback, useState } from "react";
@@ -30,6 +31,7 @@ export function DeleteAccountActions() {
   const tCommon = useTranslations("common");
   const { data: session, isPending } = useSession();
   const queryClient = useQueryClient();
+  const registry = useIntegrationRegistry();
   const [confirming, setConfirming] = useState(false);
   const [state, setState] = useState<"idle" | "working" | "done" | "error">("idle");
   const [cleanupIncomplete, setCleanupIncomplete] = useState(false);
@@ -54,13 +56,16 @@ export function DeleteAccountActions() {
         setState("error");
         return;
       }
-      const { failures } = await clearPrivateDeviceData({ queryClient });
+      const { failures } = await clearPrivateDeviceData({
+        queryClient,
+        integrationIds: registry.getAll().map((i) => i.id),
+      });
       setCleanupIncomplete(failures > 0);
       setState("done");
     } catch {
       setState("error");
     }
-  }, [queryClient]);
+  }, [queryClient, registry]);
 
   if (isPending) return null;
 

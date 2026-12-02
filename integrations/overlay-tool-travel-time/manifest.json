@@ -10,6 +10,7 @@
   "frontend": {
     "mapLayer": true,
     "legend": true,
+    "legendKind": "toolbar",
     "layerSelector": {
       "group": "map-tools",
       "labelKey": "travelTime",
@@ -17,6 +18,7 @@
       "preview": "preview.svg"
     },
     "overlay": {
+      "id": "travel-time",
       "excludes": []
     }
   },

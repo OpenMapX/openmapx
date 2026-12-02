@@ -7,6 +7,7 @@
   "frontend": {
     "mapLayer": true,
     "legend": true,
+    "legendKind": "toolbar",
     "layerSelector": {
       "group": "map-tools",
       "labelKey": "measure",
@@ -14,6 +15,7 @@
       "preview": "preview.svg"
     },
     "overlay": {
+      "id": "measurement",
       "excludes": []
     }
   },

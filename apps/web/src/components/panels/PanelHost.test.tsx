@@ -7,7 +7,7 @@ const isMobileRef = { current: false };
 vi.mock("@mui/material/useMediaQuery", () => ({ default: () => isMobileRef.current }));
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("@openmapx/integration-framework/react", () => ({
-  useIntegrationRegistry: () => ({ getWithPanel: () => [] }),
+  useIntegrationRegistry: () => ({ getAll: () => [], getWithPanel: () => [] }),
 }));
 vi.mock("./panel-map", () => ({
   SIDEBAR_PANELS: {

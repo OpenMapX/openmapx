@@ -26,7 +26,7 @@ const WEATHER: IntegrationMeta = {
   enabled: true,
   isBuiltIn: true,
   domains: ["map-overlay"],
-  frontend: { overlay: { excludes: [] } },
+  frontend: { overlay: { id: "weather", excludes: [] } },
 };
 
 afterEach(() => {

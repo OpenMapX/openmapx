@@ -1,6 +1,9 @@
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 // @vitest-environment jsdom
 
+import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
+import { IntegrationRegistry } from "@openmapx/integration-framework";
+import { IntegrationRegistryContext } from "@openmapx/integration-framework/react";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -408,6 +411,51 @@ it("renders a shared mandatory notice once while retaining every captured grant 
   expect(dialog.textContent).toContain("ODbL-1.0");
   expect(dialog.textContent).toContain("MIT");
   expect(dialog.textContent).toContain("Engine");
+});
+
+it("links a notice whose source has no logo and shows no logo row in its details", () => {
+  const supplier: IntegrationMetadata = {
+    id: "rates",
+    name: "Rates",
+    domains: ["map-overlay"],
+    isBuiltIn: true,
+    enabled: true,
+    files: { digest: "d".repeat(64), messageLocales: [] },
+    dataSources: [
+      {
+        sourceId: "rates",
+        name: "Rate supplier",
+        url: "https://rates.example/",
+        providerCountry: "DE",
+        providerPrivacyUrl: "https://rates.example/privacy",
+        licensing: { version: 1, bindings: [] },
+      },
+    ],
+  };
+  render(
+    <IntegrationRegistryContext.Provider value={new IntegrationRegistry([supplier])}>
+      <AttributionStrip
+        attributions={[
+          {
+            sourceId: "rates",
+            name: "Rate supplier",
+            url: "https://rates.example/",
+            attributionText: "Required rate notice",
+          },
+        ]}
+      />
+    </IntegrationRegistryContext.Provider>,
+  );
+  expect(screen.getByRole("link", { name: /Required rate notice/ })).toHaveAttribute(
+    "href",
+    "https://rates.example/",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "attributions" }));
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.querySelector("img")).toBeNull();
+  expect(dialog.querySelector("h2")?.nextElementSibling?.className).toContain(
+    "MuiDialogContent-root",
+  );
 });
 
 it("shares identical optional source labels without dropping distinct software grants", () => {

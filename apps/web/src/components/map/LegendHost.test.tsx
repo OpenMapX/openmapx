@@ -21,6 +21,14 @@ vi.mock("next-intl", () => ({
   useTranslations: () => Object.assign((key: string) => key, { has: () => false }),
 }));
 
+// A code legend stands in as a marker, so the test sees where the host mounts it.
+vi.mock("@/extension-runtime/IntegrationSlot", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/extension-runtime/IntegrationSlot")>()),
+  IntegrationSlot: ({ integration }: { integration: IntegrationMetadata }) => (
+    <div data-testid={`legend-slot-${integration.id}`} />
+  ),
+}));
+
 const sheet = vi.hoisted(() => ({
   clearance: 0,
   track: null as import("@/lib/sheetFollow").SheetFollowTrack | null,
@@ -250,6 +258,7 @@ describe("LegendHost with several overlay legends", () => {
         preview: "preview.svg",
       },
       overlay: {
+        id: name,
         legend: {
           kind: "categorical",
           title: `${name} title`,
@@ -290,5 +299,85 @@ describe("LegendHost with several overlay legends", () => {
     fireEvent.click(screen.getByRole("button", { name: "hideLegend" }));
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.getByRole("button", { name: "showLegend" })).toBeInTheDocument();
+  });
+});
+
+describe("LegendHost with an installed toolbar legend", () => {
+  const ruler: IntegrationMetadata = {
+    id: "acme-ruler",
+    name: "Acme ruler",
+    enabled: true,
+    isBuiltIn: false,
+    domains: ["map-overlay"],
+    files: { digest: "a".repeat(64), webEntry: "dist/web/index.mjs", messageLocales: [] },
+    frontend: { mapLayer: true, legend: true, legendKind: "toolbar", overlay: {} },
+  };
+  const card: IntegrationMetadata = {
+    id: "overlay-gamma",
+    name: "gamma",
+    enabled: true,
+    isBuiltIn: true,
+    domains: ["map-overlay"],
+    frontend: {
+      mapLayer: true,
+      overlay: {
+        id: "gamma",
+        legend: { kind: "categorical", title: "gamma title", items: [{ color: "#0f0" }] },
+      },
+    },
+  };
+  const rulerStore = createOverlayStore({ overlayId: "acme-ruler", extra: {} });
+  const gammaStore = createOverlayStore({ overlayId: "gamma", extra: {} });
+
+  afterEach(() => {
+    act(() => {
+      rulerStore.getState().closePanel();
+      gammaStore.getState().closePanel();
+    });
+  });
+
+  it("mounts an installed toolbar legend above the card while its overlay is open", () => {
+    render(
+      <IntegrationRegistryContext.Provider value={new IntegrationRegistry([card, ruler])}>
+        <LegendHost />
+      </IntegrationRegistryContext.Provider>,
+    );
+    const anchor = () => document.querySelector<HTMLElement>("[data-legend-anchor]");
+    const toolbar = () => screen.queryByTestId("legend-slot-acme-ruler");
+    expect(anchor()).toBeNull();
+
+    act(() => rulerStore.getState().openPanel());
+    expect(anchor()).toBeInTheDocument();
+    expect(toolbar()).toBeInTheDocument();
+    // A toolbar is not a card legend: no tab and no card for it.
+    expect(screen.queryByRole("region", { name: "legend" })).toBeNull();
+
+    act(() => gammaStore.getState().openPanel());
+    const region = screen.getByRole("region", { name: "legend" });
+    expect(region).toHaveTextContent("gamma title");
+    expect(region).not.toContainElement(toolbar());
+    // The anchor stacks its children bottom-up, so a later child sits above.
+    const children = [...(anchor()?.children ?? [])];
+    expect(children.indexOf(toolbar() as HTMLElement)).toBeGreaterThan(children.indexOf(region));
+
+    act(() => rulerStore.getState().closePanel());
+    expect(toolbar()).toBeNull();
+    expect(screen.getByRole("region", { name: "legend" })).toBeInTheDocument();
+  });
+
+  it("mounts no legend for an integration that lost its overlay id", () => {
+    const rival: IntegrationMetadata = {
+      ...ruler,
+      id: "acme-gamma",
+      frontend: { legend: true, overlay: { id: "gamma", legend: card.frontend?.overlay?.legend } },
+    };
+    render(
+      <IntegrationRegistryContext.Provider value={new IntegrationRegistry([rival, card])}>
+        <LegendHost />
+      </IntegrationRegistryContext.Provider>,
+    );
+    act(() => gammaStore.getState().openPanel());
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(screen.getAllByText("gamma title")).toHaveLength(1);
   });
 });

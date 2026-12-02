@@ -37,7 +37,27 @@ export interface WebIntegrationModule {
   mapLayer?: ComponentType;
   legend?: ComponentType;
   panel?: ComponentType<PanelProps>;
+  /**
+   * A button in the map controls stack, between the voice toggle and "My
+   * location", while browsing and while navigating. It takes no props and
+   * renders exactly one `MapControlButton`, or `null` when it does not apply
+   * (it checks `useNavigationActive()` itself). The host adds no wrapper, so
+   * anything else it renders becomes an item of the stack and upsets the
+   * stack's measurements; a dialog it opens must be portalled, as MUI's
+   * `Dialog` is. Panels do not open while the user navigates (`usePanel`).
+   */
   mapControl?: ComponentType;
+}
+
+/**
+ * Small values an integration keeps in this browser, under its own key
+ * prefix: per browser, shared by every account that signs in there, kept
+ * across sign-out and cleared when an account is deleted in this browser.
+ */
+export interface IntegrationStorage {
+  get: (name: string) => string | null;
+  set: (name: string, value: string) => void;
+  remove: (name: string) => void;
 }
 
 /** What the host passes to a `panel` component. */
@@ -50,11 +70,13 @@ export interface PanelProps {
 
 /** Opens and closes the panel of the integration whose slot component asks. */
 export interface PanelControls {
+  /** False while the user navigates, whatever was opened before. */
   isOpen: boolean;
   /**
    * Opens the panel in the sidebar, or the bottom sheet on a phone, replacing
    * whatever sidebar was open; called again while open, it hands the panel new
-   * params. Does nothing when the panel crashed earlier in the session.
+   * params. Does nothing when the panel crashed earlier in the session, or
+   * while the user navigates.
    */
   open: (params?: unknown) => void;
   close: () => void;
@@ -299,6 +321,35 @@ export interface SlottedLayersToRemove {
   sourceIds?: readonly string[];
 }
 
+/** A layer spec plus the slot that decides its depth. */
+export type SlottedLayer = maplibregl.AddLayerObject & {
+  slot: MapLayerSlot;
+  order?: number;
+};
+
+/**
+ * Everything one component draws, as data. A GeoJSON source carries its
+ * `data`, so a style swap rebuilds it with the last published features. An
+ * image loader runs once per style while the image is absent.
+ */
+export interface MapLayerGroup {
+  sources: Record<string, maplibregl.SourceSpecification>;
+  layers: SlottedLayer[];
+  images?: Record<string, (map: maplibregl.Map) => void>;
+}
+
+/**
+ * The integration's MapLibre ids. Source, layer and image ids are shared by
+ * everything on the map, so an installed integration's ids start with
+ * `ext:<integration id>:`; each method returns the prefix followed by `name`.
+ */
+export interface MapIds {
+  prefix: string;
+  source: (name: string) => string;
+  layer: (name: string) => string;
+  image: (name: string) => string;
+}
+
 export interface MapOverlayInteractionEvent {
   event: maplibregl.MapMouseEvent;
   features: maplibregl.MapGeoJSONFeature[];
@@ -388,6 +439,23 @@ export interface PopupCreditsOptions {
   detailsLabel?: string;
   /** Names a bare source URL inside a complete credit ("Source"). */
   sourceLinkLabel?: string;
+  /**
+   * Resolves the logos credits name, including the logo a source's integration
+   * ships under its `assets/`; `usePopupCreditOptions` supplies it. Without it
+   * only the host's own logos show.
+   */
+  logoAssets?: (ref: AttributionLogoRef) => AttributionLogoAsset | undefined;
+}
+
+/** A logo a credit names: a host logo, or `source:<sourceId>` for a source's own. */
+export type AttributionLogoRef = AttributionLogo | `source:${string}`;
+
+/** A resolved credit logo; the host builds `src` from its own files. */
+export interface AttributionLogoAsset {
+  src: string;
+  darkSrc?: string;
+  name: string;
+  href: string;
 }
 
 /** The state every overlay store holds, whatever it adds. */
@@ -692,6 +760,26 @@ export interface WebSdk {
   useIntegrationFetch: () => (path: string, init?: RequestInit) => Promise<Response>;
   apiClient: ApiClient;
   isApiClientError: (value: unknown) => value is ApiClientError;
+  /**
+   * The integration's `localStorage` values, under keys
+   * `openmapx:ext:<id>:<name>`. `name` is a kebab-case slug; anything else
+   * throws "Invalid storage name". When the browser refuses storage, `get`
+   * returns `null` and `set` and `remove` do nothing. Storage is per browser,
+   * not per account: every account that signs in to this browser shares it,
+   * and it is kept across sign-out, so do not keep one account's data in it.
+   * It is cleared when an account is deleted in this browser.
+   */
+  useIntegrationStorage: () => IntegrationStorage;
+  /**
+   * `openmapx:ext:<id>`: the name of the integration's one IndexedDB database,
+   * whose object stores are its own. Like the rest of the integration's
+   * storage it is per browser, shared by every account that signs in there
+   * and kept across sign-out; it is deleted when an account is deleted in
+   * this browser. Close the connection when it receives `versionchange`:
+   * the deletion runs while the integration may still be mounted, and an
+   * open connection blocks it.
+   */
+  integrationDatabaseName: (integrationId: string) => string;
   /** Pass to a mutation when the caller shows the failure itself, so the app does not show it again. */
   CALLER_SHOWS_ERRORS: { readonly meta: { readonly errorShownByCaller: true } };
   isErrorShownByCaller: (meta: MutationMeta | undefined) => boolean;
@@ -719,12 +807,33 @@ export interface WebSdk {
   Dialog: (props: DialogProps) => ReactNode;
   AttributionStrip: (props: AttributionStripProps) => ReactNode;
   LocationMinimap: (props: LocationMinimapProps) => ReactNode;
+  /**
+   * The one button a `mapControl` component renders, built like the stack's
+   * own buttons. `children` is its icon, at `fontSize: 18` like the
+   * neighbouring controls' icons (an MUI icon's default 24 px looks larger
+   * beside them; while navigating the stack sizes every icon itself). A
+   * dialog it opens is portalled.
+   */
+  MapControlButton: (props: { label: string; onClick(): void; children: ReactNode }) => ReactNode;
   /** True below the `sm` breakpoint. */
   useFullScreenOnMobile: () => boolean;
   /** A style object, so it can sit in an `sx` array: `sx={[mobileFullScreenDialogPaperSx, { p: 0 }]}`. */
   mobileFullScreenDialogPaperSx: SxStyleObject;
 
   useMap: () => MapContextValue;
+  /** The prefixed ids for this integration's sources, layers and images. */
+  useMapIds: () => MapIds;
+  /**
+   * Draws the group and redraws it after every style change; `null` draws
+   * nothing. Every source key, layer id and image key must start with
+   * `useMapIds().prefix`; a group that breaks this draws nothing and is reported.
+   * When the component unmounts, the group's layers and sources go with it,
+   * and each image goes once no mounted group of the integration names it, so
+   * an updated bundle's image loaders run again for the same ids. A loader's
+   * `addImage` does nothing once its group is gone or when the id is already
+   * on the map.
+   */
+  useMapLayerGroup: (group: MapLayerGroup | null) => void;
   /** The empty GeoJSON payload, with one identity. Never mutate it. */
   EMPTY_FEATURE_COLLECTION: FeatureCollection;
   MAP_LAYER_SLOTS: readonly MapLayerSlot[];
@@ -785,6 +894,25 @@ export interface WebSdk {
   ) => () => void;
   replaceMapOverlayPopup: (map: maplibregl.Map, popup: maplibregl.Popup) => void;
   removeMapOverlayPopup: (map: maplibregl.Map, popup: maplibregl.Popup) => void;
+  /**
+   * Takes the map's clicks while `isActive()` is true and hands each point to
+   * `onPick`; the click's owner is `mode:<id>`. The id must start with
+   * `ext:<integration id>:`, which is `useMapIds().prefix`. Register inside an
+   * effect of a slot component (`useEffect` or `useLayoutEffect`) and return
+   * the result, which removes the mode. It throws while no slot of the integration the id names is mounted (at
+   * module scope, or from a callback that settles after the last slot went).
+   * Registering an id again replaces its mode and keeps its place in the
+   * order. When any slot of the integration crashes, or its last slot
+   * unmounts, the host removes all of the integration's modes; a slot that
+   * stays mounted does not get its mode back until it registers again. A
+   * parking spot being picked and the host's own tools still take the click
+   * first. Among active modes, those of integrations listed earlier in the
+   * instance's registry win, then those registered earlier.
+   */
+  registerMapClickMode: (
+    id: string,
+    mode: { isActive: () => boolean; onPick: (lngLat: [number, number]) => void },
+  ) => () => void;
   /** Who owns this physical click, frozen at the first question; `null` when the map does. */
   getMapClickOwner: (event: object) => string | null;
   registerCustomMapHitTester: (
@@ -807,6 +935,12 @@ export interface WebSdk {
   escapeHtml: (str: string) => string;
   sanitizeUrl: (url: string) => string;
 
+  /**
+   * Creates the overlay's store, usually at module scope. When an update
+   * loads the new code and it creates the store again under the same
+   * `overlayId`, the new store keeps whether the overlay was open and its
+   * layer visible; its other state starts from the new code's values.
+   */
   createOverlayStore: <
     TExtra extends Record<string, unknown>,
     TActions extends Record<string, (...args: never[]) => void> = Record<never, never>,
@@ -867,6 +1001,13 @@ export interface WebSdk {
   serializeContributors: typeof serializeContributors;
   contributorKey: typeof contributorKey;
 
+  /**
+   * The controls of this integration's panel. Panels do not open while the
+   * user navigates: `open()` then does nothing (the console says so once per
+   * integration and session) and `isOpen` stays false, and a panel open when
+   * navigation starts is closed and stays closed after arrival. A map control
+   * shown during navigation opens a portalled dialog instead, or hides itself.
+   */
   usePanel: () => PanelControls;
   /** The panel's title row with a button that closes it. The shell draws no title itself. */
   PanelHeader: (props: { title: string; subtitle?: string }) => ReactNode;

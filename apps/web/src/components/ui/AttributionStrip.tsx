@@ -12,14 +12,15 @@ import {
   projectAttributionPresentations,
   safeHref,
 } from "@openmapx/core";
-import type { VisibleAttribution } from "@openmapx/core/attribution";
+import type { AttributionLogoRef, VisibleAttribution } from "@openmapx/core/attribution";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { contributorKey } from "@openmapx/mobility-core/contributors";
-import type { AttributionLogo, AttributionSurface } from "@openmapx/mobility-core/licensing";
+import type { AttributionSurface } from "@openmapx/mobility-core/licensing";
 import { useTranslations } from "next-intl";
 import { type JSX, useState } from "react";
 import { creditHref, creditLabel, dedupeCreditsForDisplay } from "@/lib/attributionCredits";
 import { useAttributionLabels } from "@/lib/attributionLabels";
+import { resolveAttributionLogos, useAttributionLogoAssets } from "@/lib/useAttributionLogoAssets";
 import { AttributionDetails } from "./AttributionDetails";
 import { AttributionNotices } from "./AttributionNotices";
 import { useGroupedAttributionDetails } from "./attributionGroupContext";
@@ -62,7 +63,7 @@ export interface AttributionStripProps {
   /** Captured panel details retained independently of deduplicated visible notices. */
   additionalDetails?: readonly AttributionDetail[];
   /** Required branding retained by a grouped dialog when a widget stays adjacent. */
-  additionalLogos?: readonly AttributionLogo[];
+  additionalLogos?: readonly AttributionLogoRef[];
   /** Contextual contrast, for example white credits on an image. */
   color?: string;
 }
@@ -87,6 +88,7 @@ export function AttributionStrip({
 }: AttributionStripProps): JSX.Element | null {
   const tc = useTranslations("common");
   const labels = useAttributionLabels();
+  const resolveLogo = useAttributionLogoAssets();
   const [expanded, setExpanded] = useState(false);
   const items = dedupeCreditsForDisplay(attributions ?? []);
 
@@ -228,7 +230,9 @@ export function AttributionStrip({
         const node =
           navigable &&
           link &&
-          (!notice || (!notice.html.includes("<a ") && notice.logos.length === 0)) ? (
+          (!notice ||
+            (!notice.html.includes("<a ") &&
+              resolveAttributionLogos(notice.logos, resolveLogo).length === 0)) ? (
             <Link
               key={key}
               onClick={(event) => event.stopPropagation()}

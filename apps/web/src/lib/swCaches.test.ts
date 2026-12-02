@@ -7,8 +7,10 @@ import {
   appShellCacheNames,
   CLEARABLE_TILE_CACHES,
   handleNetworkOnlyNavigation,
+  INTEGRATION_FILES_CACHE,
   isBundledScriptFontPath,
   isDirectionsApiPath,
+  isIntegrationFilePath,
   isMapLibreRuntimeAssetPath,
   isNetworkOnlyApiPath,
   isOfflinePackageArchivePath,
@@ -433,6 +435,59 @@ describe("directions caching", () => {
     expect(responseAllowsStorage(response(200, "public, No-Store"))).toBe(false);
     expect(responseAllowsStorage(response(200, "private, max-age=60"))).toBe(false);
     expect(responseAllowsStorage(response(502))).toBe(false);
+  });
+});
+
+describe("installed integration files", () => {
+  it("allows installed integration files to be cached", () => {
+    const path = `/api/integration-files/acme-quakes/${"a".repeat(64)}/dist/web/index.mjs`;
+    expect(isIntegrationFilePath(path)).toBe(true);
+    expect(isNetworkOnlyApiPath(path)).toBe(false);
+  });
+
+  it("keeps integration routes and malformed file paths network-only", () => {
+    for (const p of [
+      "/api/integrations/acme/data",
+      "/api/integration-files/acme/short/x.mjs",
+      `/api/integration-files/acme/${"a".repeat(64)}/`,
+      "/api/integration-files",
+    ])
+      expect(isNetworkOnlyApiPath(p)).toBe(true);
+  });
+
+  it("keeps only a full answer the server lets a cache keep", () => {
+    const immutable = { "Cache-Control": "public, max-age=31536000, immutable" };
+    expect(responseAllowsStorage(new Response("x", { status: 200, headers: immutable }))).toBe(
+      true,
+    );
+    // A missing or superseded digest, and the route's uncompressed `no-store`
+    // fallback after a failed compression.
+    expect(
+      responseAllowsStorage(
+        new Response("{}", { status: 404, headers: { "Cache-Control": "no-store" } }),
+      ),
+    ).toBe(false);
+    expect(
+      responseAllowsStorage(
+        new Response("x", { status: 200, headers: { "Cache-Control": "no-store" } }),
+      ),
+    ).toBe(false);
+    // An opaque answer has status 0 and hides whether it succeeded.
+    expect(responseAllowsStorage(Response.error())).toBe(false);
+  });
+
+  it("are cached by the worker in their own bounded cache, apart from the tile caches", () => {
+    const worker = readFileSync(join(import.meta.dirname, "../sw.ts"), "utf8");
+    const route = worker.slice(worker.indexOf("isIntegrationFilePath(url.pathname)"));
+    expect(route).toMatch(
+      /^isIntegrationFilePath\(url\.pathname\),\s*handler: integrationFilesStrategy,/,
+    );
+    const strategy = worker.slice(worker.indexOf("const integrationFilesStrategy"));
+    expect(strategy).toMatch(
+      /^const integrationFilesStrategy = new CacheFirst\(\{\s*cacheName: INTEGRATION_FILES_CACHE,\s*plugins: \[\s*storableOnly,\s*new ExpirationPlugin\(\{\s*maxEntries: 512,\s*maxAgeSeconds: 30 \* 24 \* 60 \* 60,\s*maxAgeFrom: "last-used",\s*purgeOnQuotaError: true,\s*\}\),\s*\],/,
+    );
+    expect(INTEGRATION_FILES_CACHE).toBe("openmapx:integration-files");
+    expect(CLEARABLE_TILE_CACHES).not.toContain(INTEGRATION_FILES_CACHE);
   });
 });
 

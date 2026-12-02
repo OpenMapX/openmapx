@@ -85,15 +85,22 @@ function mount() {
     </QueryClientProvider>,
   );
 }
-it("warns before installation that an integration's backend code runs in the API", () => {
+it("warns before installation that an integration's code runs in the API and in browsers", () => {
   mount();
   fireEvent.click(screen.getByRole("button", { name: "Install standalone integration" }));
-  const warning = screen.getByRole("alert");
-  expect(warning).toHaveTextContent(
+  const [backend, browser] = screen.getAllByRole("alert");
+  assert(backend && browser);
+  expect(backend).toHaveTextContent(
     "An integration can include backend code. The OpenMapX API loads it into its own process",
   );
-  expect(warning).toHaveTextContent("Install only integrations you trust.");
-  expect(warning.className).toMatch(/Warning/);
+  expect(browser).toHaveTextContent(
+    "An integration can also include browser code. The web app and the mobile app's web view load it into the page for every visitor, with the page's full access",
+  );
+  for (const warning of [backend, browser]) {
+    expect(warning).toHaveTextContent("Install only integrations you trust.");
+    expect(warning.className).toMatch(/Warning/);
+  }
+  expect(backend).not.toHaveTextContent("rejected");
 });
 it("reviews a fixed source commit before sending the retained inspection to install", async () => {
   mount();

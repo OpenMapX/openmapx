@@ -27,8 +27,10 @@ import {
 import { createNavigationRuntimeRoute } from "./lib/serviceWorkerNavigation";
 import {
   APP_SHELL_CACHE_PREFIX,
+  INTEGRATION_FILES_CACHE,
   isBundledScriptFontPath,
   isDirectionsApiPath,
+  isIntegrationFilePath,
   isMapLibreRuntimeAssetPath,
   isNetworkOnlyApiPath,
   isOfflinePackageArchivePath,
@@ -176,6 +178,27 @@ const maplibreRuntimeStrategy = new CacheFirst({
   plugins: [new ExpirationPlugin({ maxEntries: 32, maxAgeFrom: "last-used" })],
 });
 
+// Installed integration files are addressed by the digest of all of an
+// integration's files, so an answer never changes and is fetched once. Every
+// extension update leaves the previous digest's entries behind; the entry
+// limit with least-recently-used expiry drops those as the current ones are
+// used, and an entry unused for 30 days expires, as the privacy page says of
+// cached JavaScript. A 404 (a superseded or unknown digest), the route's
+// uncompressed `no-store` fallback after a failed compression and an opaque
+// answer are never stored.
+const integrationFilesStrategy = new CacheFirst({
+  cacheName: INTEGRATION_FILES_CACHE,
+  plugins: [
+    storableOnly,
+    new ExpirationPlugin({
+      maxEntries: 512,
+      maxAgeSeconds: 30 * 24 * 60 * 60,
+      maxAgeFrom: "last-used",
+      purgeOnQuotaError: true,
+    }),
+  ],
+});
+
 const serwist = new Serwist({
   precacheEntries: [],
   // Don't auto-skip-waiting. The client surfaces an "Update available" prompt
@@ -241,6 +264,16 @@ const serwist = new Serwist({
         matcher: ({ url }: { url: URL }) =>
           url.origin === self.location.origin && isMapLibreRuntimeAssetPath(url.pathname),
         handler: maplibreRuntimeStrategy,
+      },
+
+      // Installed integration bundles, assets and messages. Any origin, like
+      // the API routes above: with a separate API origin the bundle import and
+      // the message fetch are CORS requests, whose readable answers are cached
+      // as they are.
+      {
+        matcher: ({ request, url }: { request: Request; url: URL }) =>
+          request.method === "GET" && isIntegrationFilePath(url.pathname),
+        handler: integrationFilesStrategy,
       },
 
       // Package font assets are small and explicitly versioned by the package.

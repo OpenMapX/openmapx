@@ -1,5 +1,6 @@
 "use client";
 
+import { resolveOverlayOwners } from "@openmapx/core";
 import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import {
@@ -13,10 +14,13 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
 import { useIntegrationMessagesSettled } from "./IntegrationMessagesProvider";
-import { integrationFilesBase, loadInstalledModule, slotComponent } from "./installedModules";
+import { loadInstalledModule, slotComponent } from "./installedModules";
+import { integrationFilesBase } from "./integrationFiles";
+import { holdIntegrationMapClickModes, rankIntegrationMapClickModes } from "./mapClickModeScope";
 import { SlotErrorBoundary } from "./SlotErrorBoundary";
 import { IntegrationSlotContext, type SlotName } from "./slotContext";
 import { hasSlotFailed, slotKey } from "./slotFailures";
@@ -33,6 +37,16 @@ const Nothing: AnyComponent = () => null;
  */
 export function hasSlotCode(integration: IntegrationMetadata): boolean {
   return Boolean(integration.files?.webEntry) || integration.isBuiltIn !== false;
+}
+
+/**
+ * Integrations that lost their overlay id to another owner. They mount no
+ * layer, legend or panel and get no selector entry or command, so they can
+ * neither draw over the owner nor replace its overlay store.
+ */
+export function useIgnoredOverlayOwners(): ReadonlySet<string> {
+  const registry = useIntegrationRegistry();
+  return useMemo(() => resolveOverlayOwners(registry.getAll()).ignored, [registry]);
 }
 
 /**
@@ -129,7 +143,12 @@ export function IntegrationSlot({
   const apiBase = useOptionalEnv()?.apiUrl ?? "";
   const filesBase = digest === undefined ? null : integrationFilesBase(apiBase, id, digest);
 
-  const registryDigest = useIntegrationRegistry().get(id)?.files?.digest;
+  const registry = useIntegrationRegistry();
+  const registryDigest = registry.get(id)?.files?.digest;
+  const registryPosition = registry.getAll().findIndex((known) => known.id === id);
+  useLayoutEffect(() => {
+    rankIntegrationMapClickModes(id, registryPosition);
+  }, [id, registryPosition]);
   const currentDigest = useRef(registryDigest);
   useLayoutEffect(() => {
     currentDigest.current = registryDigest;
@@ -141,18 +160,18 @@ export function IntegrationSlot({
   // renders, and its strings arrive when a retry succeeds.
   const messagesSettled = useIntegrationMessagesSettled(id);
 
-  const load: SlotLoad =
-    webEntry !== undefined && filesBase !== null
-      ? () =>
-          loadInstalledModule(`${filesBase}/${webEntry}`).then((module) => {
-            const component = slotComponent(module, slot);
-            if (!component) throw new Error(`${id}: no ${slot} component`);
-            return { default: asLazyResult(component) };
-          })
-      : () =>
-          loadBuiltIn().then((module) => ({
-            default: builtInComponent(id, slot, module as Record<string, unknown>),
-          }));
+  const installedCode = webEntry !== undefined && filesBase !== null;
+  const load: SlotLoad = installedCode
+    ? () =>
+        loadInstalledModule(`${filesBase}/${webEntry}`).then((module) => {
+          const component = slotComponent(module, slot);
+          if (!component) throw new Error(`${id}: no ${slot} component`);
+          return { default: asLazyResult(component) };
+        })
+    : () =>
+        loadBuiltIn().then((module) => ({
+          default: builtInComponent(id, slot, module as Record<string, unknown>),
+        }));
   const canMount = hasSlotCode(integration) && !hasSlotFailed(key);
   const loadRef = useRef(load);
   useLayoutEffect(() => {
@@ -165,11 +184,11 @@ export function IntegrationSlot({
     if (canMount && !messagesSettled) loadSlot(key, loadRef.current).catch(() => {});
   }, [canMount, messagesSettled, key]);
 
-  if (!canMount || !messagesSettled) return null;
+  if (!canMount) return null;
 
-  const Slot = lazySlot(key, load, isCurrent);
+  const Slot = messagesSettled ? lazySlot(key, load, isCurrent) : null;
 
-  return (
+  const content = Slot && (
     <IntegrationSlotContext.Provider value={context}>
       <SlotErrorBoundary
         key={key}
@@ -185,4 +204,38 @@ export function IntegrationSlot({
       </SlotErrorBoundary>
     </IntegrationSlotContext.Provider>
   );
+
+  // Built-in code registers its click modes through the host's own function,
+  // which needs no mounted slot, so it mounts without waiting for a hold.
+  if (!installedCode) return content;
+
+  return (
+    <ClickModeHold key={key} integrationId={id}>
+      {content}
+    </ClickModeHold>
+  );
+}
+
+/**
+ * Click modes installed code registered go with its integration's last mounted
+ * slot, also when a new digest replaces it: keyed by the slot key, the old
+ * hold releases before the new code mounts. The content renders only once the
+ * hold is in place, so a component whose code was already loaded may register
+ * during render or in a layout effect, not only in a passive effect. The state
+ * update in the layout effect is applied before the browser paints.
+ */
+function ClickModeHold({
+  integrationId,
+  children,
+}: {
+  integrationId: string;
+  children: ReactNode;
+}): ReactNode {
+  const [held, setHeld] = useState(false);
+  useLayoutEffect(() => {
+    const release = holdIntegrationMapClickModes(integrationId);
+    setHeld(true);
+    return release;
+  }, [integrationId]);
+  return held ? children : null;
 }

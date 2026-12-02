@@ -1136,26 +1136,65 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
     });
 
     it("waits with a removal for a migration of the same integration that is running", async () => {
-      const finished: string[] = [];
-      const migration = migrations
-        .applyExtensionMigrations(shipping({ "0001_init.sql": `${INIT} select pg_sleep(3);` }))
-        .then(() => finished.push("migration"));
-      await vi.waitFor(
-        async () =>
-          expect(
-            await raw`select count(*)::int as n from pg_stat_activity
-              where application_name = 'openmapx-api-migrations' and wait_event = 'PgSleep'`,
-          ).toEqual([{ n: 1 }]),
-        { timeout: 10_000, interval: 50 },
-      );
+      // The migration holds its lock until the test opens this gate, so the
+      // order is decided on the server, not by which client promise settles first.
+      const gateKey = 730_001;
+      const gate = connectProductionPostgis(container, "postgres", passwords.superuser);
+      try {
+        await gate`select pg_advisory_lock(${gateKey})`;
+        const migration = migrations.applyExtensionMigrations(
+          shipping({ "0001_init.sql": `${INIT} select pg_advisory_xact_lock(${gateKey});` }),
+        );
+        migration.catch(() => {});
+        // Waiting at the gate, inside its transaction and holding the
+        // integration's migration lock.
+        const migrationPid = await vi.waitFor(
+          async () => {
+            const rows = await raw<Array<{ pid: number }>>`select pid from pg_stat_activity
+              where application_name = 'openmapx-api-migrations'
+                and wait_event_type = 'Lock' and wait_event = 'advisory'`;
+            expect(rows).toHaveLength(1);
+            return rows[0]?.pid ?? null;
+          },
+          { timeout: 10_000, interval: 50 },
+        );
 
-      const removal = api
-        .begin((tx) => migrations.removeIntegrationData(tx, "demo"))
-        .then(() => finished.push("removal"));
-      await Promise.all([migration, removal]);
+        // Server timestamps, compared on the server at full precision.
+        let removedAt: string | undefined;
+        const removal = api.begin(async (tx) => {
+          const removed = await migrations.removeIntegrationData(tx, "demo");
+          const [at] = await tx<Array<{ removedAt: string }>>`
+            select clock_timestamp()::text as "removedAt"`;
+          removedAt = at?.removedAt;
+          return removed;
+        });
+        removal.catch(() => {});
+        // The removal's own lock request is held up by the migration's session.
+        await vi.waitFor(
+          async () =>
+            expect(
+              await raw`select count(*)::int as n from pg_stat_activity
+                where ${migrationPid} = any(pg_blocking_pids(pid))
+                  and query like '%pg_advisory_xact_lock%'`,
+            ).toEqual([{ n: 1 }]),
+          { timeout: 10_000, interval: 50 },
+        );
+        expect(removedAt).toBeUndefined();
 
-      expect(finished).toEqual(["migration", "removal"]);
-      expect(await leftBehind()).toEqual({ schema: false, rows: 0, stray: null });
+        const [opened] = await gate<Array<{ openedAt: string }>>`
+          select clock_timestamp()::text as "openedAt", pg_advisory_unlock(${gateKey})`;
+        await Promise.all([migration, removal]);
+
+        // The removal finished on the server after the migration was let go,
+        // and its drop came after the migration's commit: nothing the
+        // migration created is left.
+        expect(
+          await raw`select ${removedAt ?? null}::timestamptz > ${opened?.openedAt ?? null}::timestamptz as later`,
+        ).toEqual([{ later: true }]);
+        expect(await leftBehind()).toEqual({ schema: false, rows: 0, stray: null });
+      } finally {
+        await gate.end();
+      }
     }, 30_000);
 
     it("refuses the database calls of a removed integration and touches nothing in public", async () => {

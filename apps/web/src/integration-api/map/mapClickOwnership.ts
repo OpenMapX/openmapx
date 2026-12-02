@@ -5,6 +5,7 @@ import type { CanvasPoint } from "@openmapx/web-sdk";
  * `marker`: a DOM marker took the click; see `bindMapMarkerActivation`.
  * `custom-content`: content drawn by a custom layer (3D models) is under the
  * pointer; see `registerCustomMapHitTester`.
+ * `mode:<id>`: a mode registered with `registerMapClickMode` takes the click.
  */
 type MapClickOwner =
   | "parking"
@@ -12,8 +13,67 @@ type MapClickOwner =
   | "measurement"
   | "travel-time"
   | "marker"
-  | "custom-content";
-type ModeOwner = Exclude<MapClickOwner, "parking" | "marker" | "custom-content">;
+  | "custom-content"
+  | `mode:${string}`;
+type ModeOwner = Exclude<MapClickOwner, "parking" | "marker" | "custom-content" | `mode:${string}`>;
+
+interface MapClickMode {
+  isActive(): boolean;
+  onPick(lngLat: [number, number]): void;
+}
+
+const MODE_OWNER_PREFIX = "mode:";
+
+const modes = new Map<string, MapClickMode>();
+/** Ids whose failure was logged since they were last registered. */
+const loggedModeFailures = new Set<string>();
+
+function reportModeFailure(id: string, error: unknown): void {
+  if (loggedModeFailures.has(id)) return;
+  loggedModeFailures.add(id);
+  console.error(`[map] click mode "${id}" failed; the map keeps handling clicks`, error);
+}
+
+/**
+ * Lets an integration take the next map clicks while `isActive()` is true, for
+ * example to pick a location. Register inside an effect and return the
+ * remover, so an unmounted, crashed or disabled integration releases the map.
+ * Modes are asked by the rank `configureMapClickModeOrder` gives their ids,
+ * then in the order their ids were first registered. Registering an id again
+ * replaces its mode in place, so an effect that re-runs keeps its priority,
+ * and the earlier remover then does nothing.
+ */
+export function registerMapClickMode(id: string, mode: MapClickMode): () => void {
+  modes.set(id, mode);
+  loggedModeFailures.delete(id);
+  return () => {
+    if (modes.get(id) === mode) modes.delete(id);
+  };
+}
+
+let modeRank: (id: string) => number = () => 0;
+
+/**
+ * The extension runtime ranks installed integrations' modes by registry
+ * position, so which mode wins does not depend on which bundle loaded first.
+ */
+export function configureMapClickModeOrder(rank: (id: string) => number): void {
+  modeRank = rank;
+}
+
+function activeModeOwner(): MapClickOwner | null {
+  // The sort is stable, so modes of equal rank keep their registration order.
+  const ordered = [...modes].sort(([a], [b]) => modeRank(a) - modeRank(b));
+  for (const [id, mode] of ordered) {
+    try {
+      if (mode.isActive()) return `${MODE_OWNER_PREFIX}${id}`;
+    } catch (error) {
+      // A failing mode is inactive; it must not break the map's click handling.
+      reportModeFailure(id, error);
+    }
+  }
+  return null;
+}
 
 const customHitTesters = new WeakMap<object, Map<string, (point: CanvasPoint) => boolean>>();
 
@@ -76,6 +136,7 @@ function getOwnership(event: object): Ownership {
   let owner: MapClickOwner | null = useParkingStore.getState().picking
     ? "parking"
     : readToolOwner();
+  if (!owner) owner = activeModeOwner();
   if (!owner && hitsCustomContent(event)) owner = "custom-content";
   const captured = { owner, claimed: owner === "custom-content" };
   ownership.set(key, captured);
@@ -92,6 +153,27 @@ export function claimMapClick(event: object, owner: MapClickOwner): boolean {
   const captured = getOwnership(event);
   if (captured.owner !== owner || captured.claimed) return false;
   captured.claimed = true;
+  return true;
+}
+
+/**
+ * Hands the click to the registered mode that owns it, once per physical
+ * click. False when no mode owns it, it was already claimed, or the mode was
+ * removed since ownership was frozen.
+ */
+export function pickRegisteredMode(event: object, lngLat: [number, number]): boolean {
+  const captured = getOwnership(event);
+  const { owner } = captured;
+  if (!owner?.startsWith(MODE_OWNER_PREFIX) || captured.claimed) return false;
+  const id = owner.slice(MODE_OWNER_PREFIX.length);
+  const mode = modes.get(id);
+  if (!mode) return false;
+  captured.claimed = true;
+  try {
+    mode.onPick(lngLat);
+  } catch (error) {
+    reportModeFailure(id, error);
+  }
   return true;
 }
 

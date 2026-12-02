@@ -64,7 +64,7 @@ const result = validateExtensionManifest({
 if (!result.valid) throw new Error(result.errors.join("; "));
 ```
 
-An integration artifact is declarative. Executable behavior belongs in its companion service. These contracts do not expose `IntegrationContext`, arbitrary host routes, Docker operations or custom same-origin presentation code. A service needs a supported host protocol or a reviewed built-in adapter to make its data available in OpenMapX.
+An integration artifact is declarative unless its manifest declares a prebuilt backend or web bundle (`backend.entry`, `frontend.entry`); `/archive` names their paths and limits. These contracts do not expose `IntegrationContext`, arbitrary host routes or Docker operations. A service needs a supported host protocol or a reviewed built-in adapter to make its data available in OpenMapX.
 
 ## Validation and authority
 

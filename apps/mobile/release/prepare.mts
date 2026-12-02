@@ -93,9 +93,9 @@ const GATES: { label: string; command: string; args: string[] }[] = [
     ],
   },
   {
-    label: "no unreviewed code path",
+    label: "shell capability boundary",
     command: "pnpm",
-    args: ["-C", "apps/mobile", "exec", "tsx", "scripts/assert-no-community-runtime.mts"],
+    args: ["-C", "apps/mobile", "exec", "tsx", "scripts/assert-shell-boundary.mts"],
   },
   {
     label: "dependency licences and SDKs",

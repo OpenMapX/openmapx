@@ -11,8 +11,14 @@ shared-module registry, so a bundle uses the same React, MUI theme, query
 client, map and settings as the page around it.
 
 The package is not published yet, and its list of exports is still growing.
-The build command for bundles comes with the extension developer tooling;
-until then, the installer does not accept archives with web code.
+
+The installer accepts an artifact with browser code. An author ships it as one
+prebuilt, bundled file, `dist/web/index.mjs`, which the manifest declares as
+`frontend.entry`, together with the `manifest.webPlatform` it was built for. The
+declaration and the file must match: a declared entry without the file, the file
+without the declaration, or any other file below `dist/web/` is refused. The
+command that builds such a bundle comes with the extension developer tooling
+later.
 
 ## Entry points
 
@@ -74,6 +80,28 @@ Modules that imported the package before the call see the new members too.
   nothing inside the installed app.
 - Notifications have no message to the installed app: `pageNotifications` is
   `false` there, and the SDK offers no notification function.
+
+## Browser storage
+
+`useIntegrationStorage()` keeps small string values under the integration's
+own `localStorage` keys, and `integrationDatabaseName(id)` names its one
+IndexedDB database. Both are per browser, not per account: every account that
+signs in to that browser shares them, and they are kept across sign-out, so
+do not keep one account's data in them. They are cleared when an account is
+deleted in that browser.
+
+The deletion may run while the integration is still mounted. Close the
+IndexedDB connection when it receives `versionchange`; an open connection
+blocks the deletion:
+
+```ts
+// `integrationId` comes from `useIntegrationId()` in the calling component.
+const request = indexedDB.open(integrationDatabaseName(integrationId), 1);
+request.onsuccess = () => {
+  const db = request.result;
+  db.onversionchange = () => db.close();
+};
+```
 
 ## Assets and fonts
 

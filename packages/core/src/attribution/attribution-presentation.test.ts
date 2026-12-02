@@ -294,3 +294,61 @@ describe("credits without an unstated licence", () => {
     expect(credit({ kind: "unknown", raw: "Proprietary" })).toContain("Proprietary");
   });
 });
+
+describe("source logo references", () => {
+  const visibleCredit = (sourceId: string) => ({
+    sourceId,
+    name: "Acme",
+    url: "https://acme.example/",
+    licensing: {
+      version: 1 as const,
+      bindings: [
+        {
+          scope: "data" as const,
+          subject: "Acme",
+          license: { kind: "spdx" as const, expression: "CC-BY-4.0" },
+          attribution: {
+            placement: "visible" as const,
+            surfaces: ["map" as const],
+            basis: "provider-terms" as const,
+            reviewedAt: "2026-10-14",
+            evidenceUrls: ["https://acme.example/terms"],
+            reason: "Visible linked name",
+          },
+        },
+      ],
+    },
+  });
+  const detailsOnlyCredit = (sourceId: string) => ({
+    sourceId,
+    name: "Acme",
+    licensing: {
+      version: 1 as const,
+      bindings: [
+        {
+          scope: "software" as const,
+          subject: "Engine",
+          license: { kind: "spdx" as const, expression: "MIT" },
+        },
+      ],
+    },
+  });
+
+  it("a visible credit names its source as a logo reference and a details-only credit does not", () => {
+    expect(
+      attributionHtml.buildAttributionPresentation(visibleCredit("acme-src"), "map").logos,
+    ).toContain("source:acme-src");
+    expect(
+      attributionHtml.buildAttributionPresentation(detailsOnlyCredit("acme-src"), "map").logos,
+    ).toEqual([]);
+  });
+
+  it("names the source on the path without licensing too", () => {
+    expect(
+      attributionHtml.buildAttributionPresentation(
+        { sourceId: "plain-src", name: "Plain", url: "https://plain.example/" },
+        "map",
+      ).logos,
+    ).toEqual(["source:plain-src"]);
+  });
+});

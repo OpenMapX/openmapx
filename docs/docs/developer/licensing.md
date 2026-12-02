@@ -260,7 +260,16 @@ the service notice (for example, a warning's national issuing service).
 `prominence: "normal"` preserves a provider's ordinary-text-size requirement.
 `logo` selects an approved local asset (`openweather`, `mapillary`, `maptiler`,
 `tdx`); arbitrary remote assets cannot be requested through this metadata. Adding
-branding requires a reviewed host asset and source policy.
+branding requires a reviewed host asset and source policy. An installed
+integration brings its own source's logo instead: `dataSources[].logoAsset` names
+an `.svg`, `.png` or `.webp` file under the integration's `assets/`. Packaging and
+installation refuse a declared logo that the archive does not ship as a regular
+file. Wherever the source's credit is shown beside the data, the host shows that
+file next to it, served from the integration's files at their current digest,
+18 px high, linked to the source's `url` and named by its `name`. The logo comes
+only from the first enabled integration that declares the source id, the same
+declaration the registry uses for the source. The credit itself still comes from
+the source's attribution and licensing metadata.
 
 `buildAttributionPresentation(receipt, surface)` and
 `projectAttributionPresentations` are the common safe renderer and union for

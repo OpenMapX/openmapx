@@ -1,6 +1,7 @@
 import { CACHE_STORAGE_NAMES } from "@openmapx/core/storage-keys";
 
 export const MAPLIBRE_RUNTIME_CACHE = CACHE_STORAGE_NAMES.maplibreRuntimes;
+export const INTEGRATION_FILES_CACHE = CACHE_STORAGE_NAMES.integrationFiles;
 export const SCRIPT_FONT_CACHE = CACHE_STORAGE_NAMES.scriptFonts;
 
 export const MAP_TILE_CACHE = CACHE_STORAGE_NAMES.mapTiles;
@@ -147,8 +148,18 @@ export const PUBLIC_CACHEABLE_API_PATH_TEMPLATES = [
   "/api/integrations/landmark-models/coverage",
   "/api/integrations/landmark-models/cells/{x}/{y}",
   "/api/integrations/landmark-models/models/{provider}/{sha256}.glb",
+  "/api/integration-files/{id}/{digest}/{wildcard}",
   "/api/places/{id}",
 ] as const;
+
+/**
+ * An integration's web bundle, asset or message file under the digest of its
+ * current files. The digest changes with any file, so an answer for one
+ * digest never changes.
+ */
+export function isIntegrationFilePath(pathname: string): boolean {
+  return /^\/api\/integration-files\/[a-z0-9][a-z0-9-]*\/[0-9a-f]{64}\/.+$/.test(pathname);
+}
 
 /** Landmark coverage, z12 cells and content-addressed models. */
 export function isLandmarkModelsApiPath(pathname: string): boolean {
@@ -173,6 +184,7 @@ export function isPublicCacheableApiPath(pathname: string): boolean {
     /^\/api\/integrations\/weather\/(?:current|forecast)$/.test(pathname) ||
     pathname === "/api/integrations/photos/search" ||
     isLandmarkModelsApiPath(pathname) ||
+    isIntegrationFilePath(pathname) ||
     (pathname !== "/api/places/search" && /^\/api\/places\/[^/]+$/.test(pathname))
   );
 }

@@ -10,12 +10,14 @@
     "legend": true,
     "layerSelector": {
       "group": "map-details",
+      "section": "outdoors",
       "labelKey": "hiking",
       "icon": "hiking",
       "quickSelector": true,
       "preview": "preview.svg"
     },
     "overlay": {
+      "id": "hiking",
       "excludes": ["street-level-imagery", "winter-sports"]
     }
   },

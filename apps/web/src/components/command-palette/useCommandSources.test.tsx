@@ -58,7 +58,7 @@ const TEST_INTEGRATION = {
   domains: ["map-overlay"],
   isBuiltIn: false,
   frontend: {
-    overlay: { excludes: [] as string[], minZoom: 0 },
+    overlay: { id: "traffic-flow", excludes: [] as string[], minZoom: 0 },
   },
 };
 
@@ -93,6 +93,24 @@ describe("useCommandSources overlay commands", () => {
 
     expect(toggleOverlayMock).toHaveBeenCalledWith("traffic-flow", { kind: "user" });
     expect(isOverlayActive("traffic-flow")).toBe(true);
+  });
+
+  it("offers no command for an integration that lost its overlay id", () => {
+    const rival = { ...TEST_INTEGRATION, id: "acme-traffic", name: "Acme traffic" };
+    const builtIn = { ...TEST_INTEGRATION, isBuiltIn: true };
+    const registry = new IntegrationRegistry([rival, builtIn]);
+    const { result } = renderHook(() => useCommandSources({ openShortcutsDialog: () => {} }), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <IntegrationRegistryContext.Provider value={registry}>
+          {children}
+        </IntegrationRegistryContext.Provider>
+      ),
+    });
+    const overlayCommands = result.current.filter((c) => c.id === "overlays.traffic-flow");
+    // The keywords name the integration behind the one command: the built-in.
+    expect(overlayCommands.map((c) => c.keywords)).toEqual([
+      ["traffic-flow", "overlay-traffic-flow"],
+    ]);
   });
 });
 

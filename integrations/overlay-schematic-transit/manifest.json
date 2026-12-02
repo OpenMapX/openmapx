@@ -9,11 +9,13 @@
     "legend": true,
     "layerSelector": {
       "group": "map-details",
+      "section": "transport",
       "labelKey": "schematicTransit",
       "icon": "route",
       "preview": "preview.svg"
     },
     "overlay": {
+      "id": "schematic-transit",
       "excludes": ["transit"]
     }
   },
