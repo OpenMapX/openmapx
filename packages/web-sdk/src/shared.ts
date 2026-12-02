@@ -224,6 +224,7 @@ export const WEB_SDK_EXPORTS: readonly (keyof WebSdk)[] = [
   "registerMapOverlayInteraction",
   "replaceMapOverlayPopup",
   "removeMapOverlayPopup",
+  "registerMapClickMode",
   "getMapClickOwner",
   "registerCustomMapHitTester",
   "registerInteractiveLayers",

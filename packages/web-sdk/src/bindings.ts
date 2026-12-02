@@ -57,6 +57,7 @@ export let useMapOverlayPopup: WebSdk["useMapOverlayPopup"];
 export let registerMapOverlayInteraction: WebSdk["registerMapOverlayInteraction"];
 export let replaceMapOverlayPopup: WebSdk["replaceMapOverlayPopup"];
 export let removeMapOverlayPopup: WebSdk["removeMapOverlayPopup"];
+export let registerMapClickMode: WebSdk["registerMapClickMode"];
 export let getMapClickOwner: WebSdk["getMapClickOwner"];
 export let registerCustomMapHitTester: WebSdk["registerCustomMapHitTester"];
 export let registerInteractiveLayers: WebSdk["registerInteractiveLayers"];
@@ -154,6 +155,7 @@ registerBindings((host) => {
   registerMapOverlayInteraction = host.registerMapOverlayInteraction;
   replaceMapOverlayPopup = host.replaceMapOverlayPopup;
   removeMapOverlayPopup = host.removeMapOverlayPopup;
+  registerMapClickMode = host.registerMapClickMode;
   getMapClickOwner = host.getMapClickOwner;
   registerCustomMapHitTester = host.registerCustomMapHitTester;
   registerInteractiveLayers = host.registerInteractiveLayers;

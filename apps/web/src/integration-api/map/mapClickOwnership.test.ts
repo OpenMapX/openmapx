@@ -1,7 +1,13 @@
 import { useParkingStore } from "@openmapx/core";
 import type { Map as MaplibreMap } from "maplibre-gl";
-import { afterEach, describe, expect, it } from "vitest";
-import { getMapClickOwner, registerCustomMapHitTester } from "./mapClickOwnership";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerMapClickMode as registerBuiltInMapClickMode } from "../runtime/mapClickModes";
+import {
+  getMapClickOwner,
+  pickRegisteredMode,
+  registerCustomMapHitTester,
+  registerMapClickMode,
+} from "./mapClickOwnership";
 
 const map = {} as MaplibreMap;
 const point = { x: 10, y: 20 };
@@ -56,5 +62,106 @@ describe("custom map hit testers", () => {
   it("a miss leaves the click unowned", () => {
     cleanups.push(registerCustomMapHitTester(map, "landmarks", () => false));
     expect(getMapClickOwner(clickEvent())).toBeNull();
+  });
+});
+
+describe("map click modes", () => {
+  let error: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    error = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    // Registering an id again replaces its mode, so this clears what a test left.
+    for (const id of ["acme", "other"]) {
+      registerMapClickMode(id, { isActive: () => false, onPick: () => {} })();
+    }
+    vi.restoreAllMocks();
+  });
+
+  it("an active mode owns the click and receives the point", () => {
+    const onPick = vi.fn();
+    registerMapClickMode("acme", { isActive: () => true, onPick });
+    const event = clickEvent();
+    expect(getMapClickOwner(event)).toBe("mode:acme");
+    expect(pickRegisteredMode(event, [8, 50])).toBe(true);
+    expect(pickRegisteredMode(event, [8, 50])).toBe(false);
+    expect(onPick).toHaveBeenCalledExactlyOnceWith([8, 50]);
+  });
+
+  it("removal returns clicks to the map", () => {
+    const remove = registerMapClickMode("acme", { isActive: () => true, onPick: vi.fn() });
+    remove();
+    expect(getMapClickOwner(clickEvent())).toBeNull();
+  });
+
+  it("parking stays ahead", () => {
+    registerMapClickMode("acme", { isActive: () => true, onPick: vi.fn() });
+    useParkingStore.setState({ picking: true });
+    expect(getMapClickOwner(clickEvent())).toBe("parking");
+  });
+
+  it("a mode whose isActive throws does not own the click", () => {
+    registerMapClickMode("acme", {
+      isActive: () => {
+        throw new Error("x");
+      },
+      onPick: vi.fn(),
+    });
+    expect(getMapClickOwner(clickEvent())).toBeNull();
+  });
+
+  it("a second registration of an id replaces the first and the first remover is inert", () => {
+    const removeFirst = registerMapClickMode("acme", { isActive: () => false, onPick: vi.fn() });
+    registerMapClickMode("acme", { isActive: () => true, onPick: vi.fn() });
+    removeFirst();
+    expect(getMapClickOwner(clickEvent())).toBe("mode:acme");
+  });
+
+  it("gives built-ins the same registry through their runtime module", () => {
+    expect(registerBuiltInMapClickMode).toBe(registerMapClickMode);
+  });
+
+  it("asks modes in registration order and skips inactive ones", () => {
+    registerMapClickMode("acme", { isActive: () => false, onPick: vi.fn() });
+    registerMapClickMode("other", { isActive: () => true, onPick: vi.fn() });
+    expect(getMapClickOwner(clickEvent())).toBe("mode:other");
+  });
+
+  it("a mode yields to custom content only when it is inactive", () => {
+    cleanups.push(registerCustomMapHitTester(map, "landmarks", () => true));
+    const remove = registerMapClickMode("acme", { isActive: () => true, onPick: vi.fn() });
+    expect(getMapClickOwner(clickEvent())).toBe("mode:acme");
+    remove();
+    expect(getMapClickOwner(clickEvent())).toBe("custom-content");
+  });
+
+  it("does not pick for a click that no mode owns or whose mode was removed", () => {
+    const onPick = vi.fn();
+    expect(pickRegisteredMode(clickEvent(), [8, 50])).toBe(false);
+    const remove = registerMapClickMode("acme", { isActive: () => true, onPick });
+    const event = clickEvent();
+    expect(getMapClickOwner(event)).toBe("mode:acme");
+    remove();
+    expect(pickRegisteredMode(event, [8, 50])).toBe(false);
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it("logs a throwing mode once per id and keeps later clicks working", () => {
+    const failing = () => {
+      throw new Error("x");
+    };
+    registerMapClickMode("acme", { isActive: failing, onPick: vi.fn() });
+    getMapClickOwner(clickEvent());
+    getMapClickOwner(clickEvent());
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0]?.[0])).toContain('"acme"');
+
+    registerMapClickMode("other", { isActive: () => true, onPick: failing });
+    const first = clickEvent();
+    expect(getMapClickOwner(first)).toBe("mode:other");
+    expect(pickRegisteredMode(first, [8, 50])).toBe(true);
+    expect(pickRegisteredMode(clickEvent(), [8, 50])).toBe(true);
+    expect(error).toHaveBeenCalledTimes(2);
+    expect(String(error.mock.calls[1]?.[0])).toContain('"other"');
   });
 });

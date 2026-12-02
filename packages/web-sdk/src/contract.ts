@@ -827,6 +827,17 @@ export interface WebSdk {
   ) => () => void;
   replaceMapOverlayPopup: (map: maplibregl.Map, popup: maplibregl.Popup) => void;
   removeMapOverlayPopup: (map: maplibregl.Map, popup: maplibregl.Popup) => void;
+  /**
+   * Takes the map's clicks while `isActive()` is true and hands each point to
+   * `onPick`; the click's owner is `mode:<id>`. The id starts with
+   * `useMapIds().prefix`. Register inside an effect and return the result,
+   * which removes the mode. The host also removes it when the integration's
+   * slots unmount or crash, and a parking spot being picked still wins.
+   */
+  registerMapClickMode: (
+    id: string,
+    mode: { isActive: () => boolean; onPick: (lngLat: [number, number]) => void },
+  ) => () => void;
   /** Who owns this physical click, frozen at the first question; `null` when the map does. */
   getMapClickOwner: (event: object) => string | null;
   registerCustomMapHitTester: (

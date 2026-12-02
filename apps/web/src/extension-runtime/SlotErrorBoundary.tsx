@@ -1,6 +1,7 @@
 "use client";
 
 import { Component, type ReactNode } from "react";
+import { removeIntegrationMapClickModes } from "./mapClickModeScope";
 import type { SlotName } from "./slotContext";
 import { recordSlotFailure } from "./slotFailures";
 
@@ -38,6 +39,8 @@ export class SlotErrorBoundary extends Component<SlotErrorBoundaryProps, SlotErr
     // brings the new digest, and with it a new key and a fresh mount.
     if (!isCurrent()) return;
     recordSlotFailure(failureKey);
+    // A crashed integration must not keep the map's clicks.
+    removeIntegrationMapClickModes(integrationId);
     console.error(
       `[integration] ${integrationId} ${slot} failed and was removed for this session`,
       error,

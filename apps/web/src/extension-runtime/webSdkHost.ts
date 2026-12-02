@@ -94,6 +94,7 @@ import {
 import { useIntegrationTranslations } from "@/integration-api/runtime/useIntegrationTranslations";
 import { usePopupCreditOptions } from "@/integration-api/runtime/usePopupCreditOptions";
 import { usePanel } from "./integrationPanels";
+import { registerInstalledMapClickMode } from "./mapClickModeScope";
 import { PanelHeader } from "./PanelHeader";
 import {
   defineWebIntegration,
@@ -180,6 +181,7 @@ export const webSdkHost = Object.freeze({
   registerMapOverlayInteraction,
   replaceMapOverlayPopup,
   removeMapOverlayPopup,
+  registerMapClickMode: registerInstalledMapClickMode,
   getMapClickOwner,
   registerCustomMapHitTester,
   registerInteractiveLayers,

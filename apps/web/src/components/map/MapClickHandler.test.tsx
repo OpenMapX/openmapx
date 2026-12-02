@@ -19,7 +19,10 @@ import {
   useSidebarStore,
 } from "@openmapx/core";
 import * as mapContextModule from "@/integration-api/map/MapContext";
-import { registerCustomMapHitTester } from "@/integration-api/map/mapClickOwnership";
+import {
+  registerCustomMapHitTester,
+  registerMapClickMode,
+} from "@/integration-api/map/mapClickOwnership";
 import { consumeLongPressClick, LONG_PRESS_MS } from "@/lib/mapTouch";
 import { MapClickHandler } from "./MapClickHandler";
 
@@ -100,6 +103,68 @@ describe("MapClickHandler with a mouse", () => {
     click("mouse");
     expect(useMapClickStore.getState().clickedLngLat).toEqual([6.1, 50.1]);
     expect(usePlaceStore.getState().selectedPlace).toBeNull();
+  });
+});
+
+describe("MapClickHandler with a registered click mode", () => {
+  it("hands the click to the active mode and leaves the place and pin alone", () => {
+    const onPick = vi.fn();
+    const remove = registerMapClickMode("acme", { isActive: () => true, onPick });
+    try {
+      render(<MapClickHandler />);
+      openPlace();
+      click("mouse");
+      expect(onPick).toHaveBeenCalledExactlyOnceWith([6.1, 50.1]);
+      expect(useMapClickStore.getState().clickedLngLat).toBeNull();
+      expect(usePlaceStore.getState().selectedPlace).toEqual(PLACE);
+    } finally {
+      remove();
+    }
+  });
+
+  it("returns clicks to the map once the mode is removed", () => {
+    const onPick = vi.fn();
+    registerMapClickMode("acme", { isActive: () => true, onPick })();
+    render(<MapClickHandler />);
+    click("mouse");
+    expect(onPick).not.toHaveBeenCalled();
+    expect(useMapClickStore.getState().clickedLngLat).toEqual([6.1, 50.1]);
+  });
+
+  it("keeps handling clicks after a mode's onPick throws", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onPick = vi.fn(() => {
+      throw new Error("boom");
+    });
+    const remove = registerMapClickMode("acme", { isActive: () => true, onPick });
+    try {
+      render(<MapClickHandler />);
+      click("mouse");
+      click("mouse");
+      expect(onPick).toHaveBeenCalledTimes(2);
+      expect(error).toHaveBeenCalledTimes(1);
+      remove();
+      click("mouse");
+      expect(useMapClickStore.getState().clickedLngLat).toEqual([6.1, 50.1]);
+    } finally {
+      remove();
+      error.mockRestore();
+    }
+  });
+
+  it("lets the parking picker win while it is choosing a spot", () => {
+    const onPick = vi.fn();
+    const remove = registerMapClickMode("acme", { isActive: () => true, onPick });
+    try {
+      useParkingStore.setState({ picking: true });
+      render(<MapClickHandler />);
+      click("mouse");
+      expect(onPick).not.toHaveBeenCalled();
+      expect(useParkingStore.getState().pickedCoords).toEqual([6.1, 50.1]);
+    } finally {
+      remove();
+      useParkingStore.getState().reset();
+    }
   });
 });
 

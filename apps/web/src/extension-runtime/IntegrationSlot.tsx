@@ -18,6 +18,7 @@ import {
 import { useOptionalEnv } from "@/integration-api/runtime/EnvProvider";
 import { useIntegrationMessagesSettled } from "./IntegrationMessagesProvider";
 import { integrationFilesBase, loadInstalledModule, slotComponent } from "./installedModules";
+import { holdIntegrationMapClickModes } from "./mapClickModeScope";
 import { SlotErrorBoundary } from "./SlotErrorBoundary";
 import { IntegrationSlotContext, type SlotName } from "./slotContext";
 import { hasSlotFailed, slotKey } from "./slotFailures";
@@ -169,6 +170,13 @@ export function IntegrationSlot({
   useLayoutEffect(() => {
     loadRef.current = load;
   });
+
+  // Click modes the code registered go with its last mounted slot, also when
+  // a new digest replaces it: this releases before the new code's effects run.
+  useEffect(() => {
+    void key;
+    return canMount ? holdIntegrationMapClickModes(id) : undefined;
+  }, [canMount, id, key]);
 
   // The code loads while the messages do, rather than after them. A failure
   // is reported once the slot renders and the lazy component reads it.
