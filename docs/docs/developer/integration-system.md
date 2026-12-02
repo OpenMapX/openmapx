@@ -1934,9 +1934,11 @@ receipts and visible projection.
 
 ### Community presentation boundary
 
-Community integration artifacts are declarative-only for now: the installer
-rejects `map-layer.tsx`, `legend.tsx`, `panel.tsx`, and archives with web code
-such as prebuilt frontend bundles. The API serves an enabled integration's
+A community integration artifact can ship a prebuilt `dist/web/index.mjs`, which
+its manifest declares as `frontend.entry`, and `messages/<locale>.json`. The
+installer refuses a bundle the manifest does not declare (or the reverse), a
+code slot without the bundle and the retired `dist/frontend/index.js`; it never
+collects or serves `map-layer.tsx`, `legend.tsx` or `panel.tsx` source. The API serves an enabled integration's
 `dist/web/`, `assets/` and `messages/` files under
 `GET /api/integration-files/<id>/<digest>/<path>`, only files recorded when the
 integration was loaded, whose bytes match the digest, and never through a
@@ -1944,8 +1946,7 @@ symbolic link. The web app can load an installed integration's bundle from that
 route with a native `import()`; the bundle compiles against `@openmapx/web-sdk`
 and uses the page's React, MUI, query client and map through the shared-module
 registry. Such code runs on the application's origin with the signed-in user's
-authority, which CSP cannot narrow; because the installer does not yet accept
-archives with web code, no installed extension ships a bundle. The app-local integration API
+authority, which CSP cannot narrow. The app-local integration API
 is unavailable to installed extensions. Static SVG previews and host-rendered
 manifest fields remain supported.
 

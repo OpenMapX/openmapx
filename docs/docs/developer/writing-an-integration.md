@@ -292,8 +292,8 @@ strip while it is drawn.
 Compiled built-ins import web capabilities through focused
 `@/integration-api/map/...`, `overlay/...`, `runtime/...`, or `components/...`
 paths. This is the trusted web host's app-local API, not an extension SDK.
-Installed community integrations cannot execute presentation JavaScript and
-cannot consume these modules; they remain declarative-only.
+Installed community integrations cannot consume these modules; their prebuilt
+web bundles import `@openmapx/web-sdk` instead.
 
 Dialogs use `@/integration-api/components/Dialog` instead of
 `@mui/material/Dialog`, so the system Back gesture closes them on a phone; lint

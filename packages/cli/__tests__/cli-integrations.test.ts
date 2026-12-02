@@ -341,28 +341,54 @@ describe("installIntegration (local source)", () => {
     expect(readFileSync(join(installed, "keep.txt"), "utf-8")).toBe("existing");
   });
 
-  it("rejects same-origin community frontend source", async () => {
+  it("installs a web bundle and ignores unbundled UI source", async () => {
     const src = join(tmp, "frontend-int");
-    mkdirSync(src, { recursive: true });
+    mkdirSync(join(src, "dist", "web"), { recursive: true });
     writeFileSync(
       join(src, "manifest.json"),
       JSON.stringify({
         ...baseManifest,
         id: "frontend-demo",
-        frontend: { mapLayer: true },
+        webPlatform: "1.0",
+        frontend: { entry: "dist/web/index.mjs", mapLayer: true },
       }),
       "utf-8",
     );
+    writeFileSync(join(src, "dist", "web", "index.mjs"), "export default {};", "utf-8");
     writeFileSync(
       join(src, "map-layer.tsx"),
       "export default function MapLayer() { return null; }",
       "utf-8",
     );
 
-    await expect(installIntegration({ source: src, rootDir: tmp })).rejects.toThrow(
-      /Executable community integration code cannot be installed without an isolation boundary/,
+    await installIntegration({ source: src, rootDir: tmp });
+
+    const installed = join(tmp, "custom_integrations", "frontend-demo");
+    expect(readFileSync(join(installed, "dist", "web", "index.mjs"), "utf-8")).toBe(
+      "export default {};",
     );
-    expect(existsSync(join(tmp, "custom_integrations", "frontend-demo"))).toBe(false);
+  });
+
+  it("refuses a web entry that is a symbolic link, even where links are kept", async () => {
+    const src = join(tmp, "linked-web-int");
+    mkdirSync(join(src, "dist", "web"), { recursive: true });
+    writeFileSync(
+      join(src, "manifest.json"),
+      JSON.stringify({
+        ...baseManifest,
+        id: "linked-web",
+        webPlatform: "1.0",
+        frontend: { entry: "dist/web/index.mjs", mapLayer: true },
+      }),
+      "utf-8",
+    );
+    writeFileSync(join(src, "bundle.mjs"), "export default {};", "utf-8");
+    symlinkSync("../../bundle.mjs", join(src, "dist", "web", "index.mjs"));
+
+    await expect(installIntegration({ source: src, rootDir: tmp })).rejects.toThrow(
+      /dist\/web\/index\.mjs is not a regular file/,
+    );
+    expect(existsSync(join(tmp, "custom_integrations", "linked-web"))).toBe(false);
   });
 
   it("rejects unbundled backend source in a local directory", async () => {
@@ -728,7 +754,7 @@ describe("installIntegration (artifact source)", () => {
     await expectArtifactRejection(artifact, id, /invalid PAX|PAX payload/i);
   });
 
-  it("rejects a prebuilt same-origin frontend bundle", async () => {
+  it("rejects the retired dist/frontend/index.js path", async () => {
     const src = join(tmp, "artifact-src");
     mkdirSync(join(src, "dist", "frontend"), { recursive: true });
     writeFileSync(
@@ -736,7 +762,6 @@ describe("installIntegration (artifact source)", () => {
       JSON.stringify({
         ...baseManifest,
         id: "artifact-demo",
-        frontend: { legend: true },
       }),
       "utf-8",
     );
@@ -755,7 +780,7 @@ describe("installIntegration (artifact source)", () => {
         artifactSha256: sha256(artifact),
         rootDir: tmp,
       }),
-    ).rejects.toThrow(/Executable community integration code cannot be installed/);
+    ).rejects.toThrow(/dist\/frontend\/index\.js is not supported; build dist\/web\/index\.mjs/);
     expect(existsSync(join(tmp, "custom_integrations", "artifact-demo"))).toBe(false);
   });
 
@@ -846,7 +871,7 @@ describe("installIntegration (artifact source)", () => {
     expect(existsSync(join(tmp, "custom_integrations", "oversized-artifact"))).toBe(false);
   });
 
-  it("rejects manifests that advertise executable community presentation code", async () => {
+  it("rejects a manifest that declares a slot without frontend.entry", async () => {
     const src = join(tmp, "broken-artifact-src");
     mkdirSync(src, { recursive: true });
     writeFileSync(
@@ -863,7 +888,7 @@ describe("installIntegration (artifact source)", () => {
 
     await expect(
       installIntegration({ source: artifact, sourceKind: "artifact", rootDir: tmp }),
-    ).rejects.toThrow(/Executable community integration code cannot be installed/);
+    ).rejects.toThrow(/manifest\.frontend\.entry: required/);
     expect(existsSync(join(tmp, "custom_integrations", "broken-artifact"))).toBe(false);
   });
 
@@ -952,50 +977,134 @@ describe("installIntegration (artifact source)", () => {
     );
   });
 
-  it("rejects a web entry bundle that the manifest declares", async () => {
-    const src = join(tmp, "web-entry-artifact-src");
+  const declaredWeb = {
+    webPlatform: "1.0",
+    frontend: { entry: "dist/web/index.mjs", mapControl: true },
+  };
+
+  it("installs an artifact with a declared web bundle and its messages", async () => {
+    const artifact = backendArtifact("web-artifact", declaredWeb, {
+      "dist/web/index.mjs": "export default { mapControl() { return null; } };",
+      "messages/en.json": '{ "label": "Report", "dialog": { "title": "New report" } }',
+      "messages/pt-br.json": '{ "label": "Relatar" }',
+    });
+
+    await installIntegration({ source: artifact, sourceKind: "artifact", rootDir: tmp });
+
+    const installed = join(tmp, "custom_integrations", "web-artifact");
+    expect(readFileSync(join(installed, "dist", "web", "index.mjs"), "utf-8")).toContain(
+      "mapControl",
+    );
+    expect(readdirSync(join(installed, "messages")).sort()).toEqual(["en.json", "pt-br.json"]);
+  });
+
+  it("rejects a web bundle the manifest does not declare", async () => {
+    const artifact = backendArtifact(
+      "undeclared-web",
+      {},
+      { "dist/web/index.mjs": "export default {};" },
+    );
+    await expectArtifactRejection(
+      artifact,
+      "undeclared-web",
+      /dist\/web\/index\.mjs is present but the manifest does not declare frontend\.entry/,
+    );
+  });
+
+  it("rejects a declared web bundle that is missing", async () => {
+    const artifact = backendArtifact("missing-web", declaredWeb, {});
+    await expectArtifactRejection(
+      artifact,
+      "missing-web",
+      /Manifest declares frontend\.entry but dist\/web\/index\.mjs is missing/,
+    );
+  });
+
+  it.each([
+    { slot: "mapLayer", frontend: { mapLayer: true } },
+    { slot: "legend", frontend: { legend: true } },
+    { slot: "panel", frontend: { panel: {} } },
+    { slot: "mapControl", frontend: { mapControl: true } },
+  ])("rejects a declared $slot without frontend.entry", async ({ frontend }) => {
+    const artifact = backendArtifact("slot-without-entry", { frontend }, {});
+    await expectArtifactRejection(
+      artifact,
+      "slot-without-entry",
+      /manifest\.frontend\.entry: required when the manifest declares mapLayer, legend, panel or mapControl/,
+    );
+  });
+
+  it("rejects a web bundle over its size limit", async () => {
+    const src = join(tmp, "large-web-src");
     mkdirSync(join(src, "dist", "web"), { recursive: true });
     writeFileSync(
       join(src, "manifest.json"),
-      JSON.stringify({
-        ...baseManifest,
-        id: "web-entry-artifact",
-        webPlatform: "1.0",
-        frontend: { entry: "dist/web/index.mjs" },
-      }),
+      JSON.stringify({ ...baseManifest, id: "large-web", ...declaredWeb }),
       "utf-8",
     );
-    writeFileSync(join(src, "dist", "web", "index.mjs"), "export default {};", "utf-8");
-    const artifact = join(tmp, "web-entry-artifact.tar.gz");
+    // Written, not truncated: tar would store a sparse file, which an install refuses first.
+    writeFileSync(join(src, "dist", "web", "index.mjs"), Buffer.alloc(16 * 1024 * 1024 + 1));
+    const artifact = join(tmp, "large-web.tar.gz");
     writeTarGz(src, artifact);
 
-    await expect(
-      installIntegration({ source: artifact, sourceKind: "artifact", rootDir: tmp }),
-    ).rejects.toThrow(
-      /Executable community integration code cannot be installed.*Found: dist\/web\/index\.mjs/s,
+    await expectArtifactRejection(
+      artifact,
+      "large-web",
+      new RegExp(`dist/web/index\\.mjs exceeds ${16 * 1024 * 1024} bytes`),
     );
-    expect(existsSync(join(tmp, "custom_integrations", "web-entry-artifact"))).toBe(false);
   });
 
-  it("rejects a declared map control without shipped code", async () => {
-    const src = join(tmp, "map-control-artifact-src");
-    mkdirSync(src, { recursive: true });
-    writeFileSync(
-      join(src, "manifest.json"),
-      JSON.stringify({
-        ...baseManifest,
-        id: "map-control-artifact",
-        frontend: { mapControl: true },
-      }),
-      "utf-8",
-    );
-    const artifact = join(tmp, "map-control-artifact.tar.gz");
-    writeTarGz(src, artifact);
+  it("rejects a message file with an invalid name", async () => {
+    const artifact = backendArtifact("bad-message-name", declaredWeb, {
+      "dist/web/index.mjs": "export default {};",
+      "messages/EN.json": '{ "label": "Report" }',
+    });
+    await expectArtifactRejection(artifact, "bad-message-name", /messages\/EN\.json/);
+  });
 
-    await expect(
-      installIntegration({ source: artifact, sourceKind: "artifact", rootDir: tmp }),
-    ).rejects.toThrow(/Executable community integration code cannot be installed/);
-    expect(existsSync(join(tmp, "custom_integrations", "map-control-artifact"))).toBe(false);
+  it("rejects more message files than the limit", async () => {
+    const files: Record<string, string> = { "dist/web/index.mjs": "export default {};" };
+    for (let index = 0; index <= 100; index++) files[`messages/l${index}.json`] = "{}";
+    const artifact = backendArtifact("many-messages", declaredWeb, files);
+    await expectArtifactRejection(artifact, "many-messages", /more than 100 message files/);
+  });
+
+  it("rejects a message file over its size limit", async () => {
+    const artifact = backendArtifact("large-message", declaredWeb, {
+      "dist/web/index.mjs": "export default {};",
+      "messages/en.json": JSON.stringify({ label: "x".repeat(256 * 1024) }),
+    });
+    await expectArtifactRejection(
+      artifact,
+      "large-message",
+      new RegExp(`messages/en\\.json exceeds ${256 * 1024} bytes`),
+    );
+  });
+
+  it("rejects a message file the web app could not read", async () => {
+    const artifact = backendArtifact("dotted-message", declaredWeb, {
+      "dist/web/index.mjs": "export default {};",
+      "messages/en.json": '{ "dialog.title": "New report" }',
+    });
+    await expectArtifactRejection(
+      artifact,
+      "dotted-message",
+      /messages\/en\.json: the key "dialog\.title" contains a dot/,
+    );
+  });
+
+  it("rejects a web entry linked inside the archive", async () => {
+    const id = "linked-web-artifact";
+    const artifact = join(tmp, `${id}.tar.gz`);
+    writeTarFixture(artifact, [
+      {
+        name: "manifest.json",
+        data: JSON.stringify({ ...baseManifest, id, ...declaredWeb }),
+      },
+      { name: "bundle.mjs", data: "export default {};" },
+      { name: "dist/web/index.mjs", type: "2", linkName: "../../bundle.mjs" },
+    ]);
+    await expectArtifactRejection(artifact, id, /Unsupported artifact entry type '2'/);
   });
 
   it("rejects obsolete executable-bundle metadata", async () => {
@@ -1040,30 +1149,88 @@ describe("installIntegration (artifact source)", () => {
 });
 
 describe("packageIntegration", () => {
-  it("rejects packaging executable community presentation code", async () => {
-    const src = join(tmp, "package-src");
-    mkdirSync(src, { recursive: true });
+  /** A source tree whose manifest declares a web bundle with a legend. */
+  function webSource(id: string): string {
+    const src = join(tmp, `${id}-src`);
+    mkdirSync(join(src, "dist", "web"), { recursive: true });
+    mkdirSync(join(src, "messages"), { recursive: true });
     writeFileSync(
       join(src, "manifest.json"),
       JSON.stringify({
         ...baseManifest,
-        id: "package-demo",
-        frontend: { legend: true },
+        id,
+        webPlatform: "1.0",
+        frontend: { entry: "dist/web/index.mjs", legend: true },
       }),
       "utf-8",
     );
+    return src;
+  }
+
+  it("packages a declared web bundle and its messages", async () => {
+    const src = webSource("package-demo");
+    writeFileSync(join(src, "dist", "web", "index.mjs"), "export default {};", "utf-8");
+    writeFileSync(join(src, "messages", "en.json"), '{ "legend": "Legend" }', "utf-8");
     writeFileSync(
       join(src, "legend.tsx"),
       "export default function Legend() { return null; }",
       "utf-8",
     );
+    const artifact = join(tmp, "package-demo.tar.gz");
+    const result = await packageIntegration({ rootDir: tmp, source: src, outFile: artifact });
+
+    expect(result.files).toContain("dist/web/index.mjs");
+    expect(result.files).toContain("messages/en.json");
+    expect(result.files).not.toContain("legend.tsx");
+    const listing = spawnSync("tar", ["-tzf", artifact], { encoding: "utf-8" }).stdout;
+    expect(listing).toContain("dist/web/index.mjs");
+    expect(listing).toContain("messages/en.json");
+    expect(listing).not.toContain("legend.tsx");
+
+    await installIntegration({ rootDir: tmp, source: artifact, sourceKind: "artifact" });
+    const installed = join(tmp, "custom_integrations", "package-demo");
+    expect(readFileSync(join(installed, "dist", "web", "index.mjs"), "utf-8")).toBe(
+      "export default {};",
+    );
+  });
+
+  it("refuses to package a web entry that is a symbolic link", async () => {
+    const src = webSource("package-linked");
+    writeFileSync(join(src, "bundle.mjs"), "export default {};", "utf-8");
+    symlinkSync("../../bundle.mjs", join(src, "dist", "web", "index.mjs"));
     await expect(
-      packageIntegration({
-        rootDir: tmp,
-        source: src,
-        outFile: join(tmp, "package-demo.tar.gz"),
-      }),
-    ).rejects.toThrow(/Executable community integration code cannot be installed/);
+      packageIntegration({ rootDir: tmp, source: src, outFile: join(tmp, "linked.tar.gz") }),
+    ).rejects.toThrow(/dist\/web\/index\.mjs is not a regular file/);
+  });
+
+  it.each([
+    { label: "invalid JSON", contents: Buffer.from('{ "legend": '), reason: /not valid JSON/ },
+    {
+      label: "not UTF-8",
+      contents: Buffer.from([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d]),
+      reason: /not UTF-8/,
+    },
+    {
+      label: "not an object of strings",
+      contents: Buffer.from('{ "legend": 3 }'),
+      reason: /the value at "legend" is not a string/,
+    },
+    {
+      label: "a reserved key",
+      contents: Buffer.from('{ "__proto__": "x" }'),
+      reason: /the key "__proto__" is reserved/,
+    },
+  ])("refuses to package a message file that is $label", async ({ contents, reason }) => {
+    const src = webSource("package-bad-message");
+    writeFileSync(join(src, "dist", "web", "index.mjs"), "export default {};", "utf-8");
+    writeFileSync(join(src, "messages", "de.json"), contents);
+    const failure = packageIntegration({
+      rootDir: tmp,
+      source: src,
+      outFile: join(tmp, "bad-message.tar.gz"),
+    });
+    await expect(failure).rejects.toThrow(/messages\/de\.json/);
+    await expect(failure).rejects.toThrow(reason);
   });
 
   it("preserves a static preview without creating a frontend bundle", async () => {

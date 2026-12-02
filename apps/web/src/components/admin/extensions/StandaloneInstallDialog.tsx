@@ -263,6 +263,7 @@ function StandaloneInstallDialogContent() {
         <DialogContent>
           <Stack sx={{ gap: 2, pt: 1 }}>
             <Alert severity="warning">{t("communityIntegrationCodeRunsInApi")}</Alert>
+            <Alert severity="warning">{t("communityIntegrationCodeRunsInBrowser")}</Alert>
             <TextField
               select
               label={t("installSource")}

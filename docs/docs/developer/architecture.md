@@ -61,9 +61,11 @@ Installed declarative integration artifacts and community service repositories
 live in the operations agent's state, in
 `infra/docker/state/ops-agent/custom-integrations/` and
 `infra/docker/state/ops-agent/community/`; `api` mounts the first read-only
-at `/app/custom_integrations`. Built-in integrations run trusted host code; installed
-community integrations cannot load arbitrary JavaScript into the API or web
-process. Their executable behavior belongs in separate service containers.
+at `/app/custom_integrations`. Built-in integrations run trusted host code. An
+installed community integration may ship a prebuilt backend bundle, which the
+API imports into its own process, and a prebuilt web bundle, which the web app
+loads into the page; neither is sandboxed, so operators install only
+integrations they trust.
 
 ### Applications
 

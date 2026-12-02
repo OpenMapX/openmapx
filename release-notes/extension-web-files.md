@@ -4,10 +4,8 @@ impacts: [breaking]
 
 ## What changes
 
-The API and the web app gain what installed extensions' browser code will need.
-Extension UI cannot be installed yet: an install still refuses an artifact that
-ships a browser bundle (`dist/web/index.mjs`) or declares a map layer, legend,
-panel, map control or `frontend.entry`.
+The API and the web app gain what installed extensions' browser code needs;
+installing such code is described in `extension-web-code-install.md`.
 
 **A new public route.** `GET /api/integration-files/{id}/{digest}/{path}` serves
 an enabled integration's files below `dist/web/`, `assets/` and `messages/`,
@@ -55,8 +53,8 @@ Operators of installations with installed extensions that ship `assets/` or
 `messages/` files: those files are now readable by anyone who can reach the
 API. Maintainers of API clients generated from the OpenAPI document: the three
 routes above have a renamed path parameter, and the integrations response
-has a new required field. Visitors and administrators see no change until
-extensions with browser code can be installed.
+has a new required field. Visitors and administrators see no change until an
+extension with browser code is installed.
 
 ## Required action
 

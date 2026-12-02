@@ -67,7 +67,7 @@ scaffold
 
 program
   .command("package <source>")
-  .description("Package a declarative integration into a distributable .tar.gz artifact")
+  .description("Package an integration into a distributable .tar.gz artifact")
   .requiredOption("--out <file>", "Artifact output path (e.g. my-integration.tar.gz)")
   .option("--dry-run", "List the exact files that would be packaged and their total size")
   .action(async (source: string, options: { out: string; dryRun?: boolean }) => {

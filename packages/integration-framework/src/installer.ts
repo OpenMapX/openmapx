@@ -49,10 +49,13 @@ import {
 } from "@openmapx/core/services/trusted-integration-schemas";
 import {
   BACKEND_ENTRY_PATH,
+  checkIntegrationMessages,
   INTEGRATION_ARCHIVE_LIMITS,
   integrationArchiveEntryKind,
+  MESSAGE_FILE_PATTERN,
   MIGRATION_FILE_PATTERN,
   migrationSequenceProblem,
+  WEB_ENTRY_PATH,
 } from "@openmapx/extension-contracts/archive";
 import {
   type ArtifactMetadata,
@@ -600,7 +603,7 @@ export function validateStagedIntegration(
   assertSafeId(id);
   assertDoesNotShadowBuiltIn(options.builtInIds, id);
   resolveLayerSelectorPreview(stage, manifest);
-  assertNoExecutableFrontendCode(stage, manifest);
+  assertInstallableFrontend(stage, manifest);
   assertNoShippedNodeModules(stage);
   assertInstallableBackend(stage, manifest);
   assertInstallableAssets(stage);
@@ -830,7 +833,7 @@ function validatePreparedIntegration(directory: string, rootDir: string): Record
   assertSafeId(manifest.id);
   assertDoesNotShadowBuiltIn(rootDir, manifest.id);
   resolveLayerSelectorPreview(directory, manifest);
-  assertNoExecutableFrontendCode(directory, manifest);
+  assertInstallableFrontend(directory, manifest);
   assertNoShippedNodeModules(directory);
   assertInstallableBackend(directory, manifest);
   assertInstallableAssets(directory);
@@ -2393,6 +2396,31 @@ function collectArtifactFiles(
     }
   }
 
+  if (manifestDeclaresWebEntry(manifest)) {
+    const bundle = collectStagedFile(
+      directory,
+      WEB_ENTRY_PATH,
+      INTEGRATION_ARCHIVE_LIMITS.webEntryBytes,
+      true,
+    );
+    if (bundle) files.push(bundle);
+  }
+
+  const messagesDirectory = join(directory, "messages");
+  if (regularDirectory(messagesDirectory)) {
+    for (const name of readdirSync(messagesDirectory).sort()) {
+      const path = `messages/${name}`;
+      if (!MESSAGE_FILE_PATTERN.test(path)) continue;
+      const staged = collectStagedFile(
+        directory,
+        path,
+        INTEGRATION_ARCHIVE_LIMITS.messageBytes,
+        true,
+      );
+      if (staged) files.push(staged);
+    }
+  }
+
   // A layer-selector preview stored under `assets/` is already staged above.
   const staged = new Set(files.map((file) => file.relativePath));
   const assets = collectAssetFiles(directory).filter((file) => !staged.has(file.relativePath));
@@ -2619,40 +2647,113 @@ export function assertInstallableBackend(
   assertBackendLayout(directory, manifest, "installed");
 }
 
-const EXECUTABLE_COMMUNITY_CODE_PATHS = [
-  "map-layer.tsx",
-  "legend.tsx",
-  "panel.tsx",
-  "dist/frontend/index.js",
-  "dist/web/index.mjs",
-] as const;
-
-function manifestDeclaresFrontendCode(manifest: Record<string, unknown>): boolean {
+function frontendDeclaration(manifest: Record<string, unknown>): Record<string, unknown> {
   const frontend = manifest.frontend;
-  if (!frontend || typeof frontend !== "object") return false;
-  const declaration = frontend as Record<string, unknown>;
+  return typeof frontend === "object" && frontend !== null
+    ? (frontend as Record<string, unknown>)
+    : {};
+}
+
+function manifestDeclaresWebEntry(manifest: Record<string, unknown>): boolean {
+  return typeof frontendDeclaration(manifest).entry === "string";
+}
+
+/** Slots the web app can only fill with the integration's own bundle. */
+const CODE_SLOT_FLAGS = ["mapLayer", "legend", "mapControl"] as const;
+
+function manifestDeclaresCodeSlot(manifest: Record<string, unknown>): boolean {
+  const frontend = frontendDeclaration(manifest);
+  // A panel is declared by its options object, the other slots by a flag.
   return (
-    declaration.mapLayer === true ||
-    declaration.legend === true ||
-    declaration.panel === true ||
-    (typeof declaration.panel === "object" && declaration.panel !== null) ||
-    typeof declaration.entry === "string" ||
-    declaration.mapControl === true
+    CODE_SLOT_FLAGS.some((flag) => frontend[flag] === true) ||
+    (typeof frontend.panel === "object" && frontend.panel !== null)
   );
 }
 
-function assertNoExecutableFrontendCode(
+/** Where builds before the web bundle placed their browser code. */
+const RETIRED_FRONTEND_BUNDLE_PATH = "dist/frontend/index.js";
+
+/**
+ * Every file below `messages/`, each a `messages/<locale>.json` the web app
+ * can load: within the archive limits, UTF-8, JSON, and of the shape it
+ * accepts, so an author learns of a bad file when packaging, not from a
+ * console in a visitor's browser.
+ */
+function assertInstallableMessages(directory: string): void {
+  const messages = join(directory, "messages");
+  if (lstatOrNull(messages) === null) return;
+  if (!regularDirectory(messages)) throw new Error("messages/ is not a directory");
+  const names = readdirSync(messages).sort();
+  if (names.length > INTEGRATION_ARCHIVE_LIMITS.messageFiles) {
+    throw new Error(
+      `messages/ holds more than ${INTEGRATION_ARCHIVE_LIMITS.messageFiles} message files`,
+    );
+  }
+  for (const name of names) {
+    const path = `messages/${name}`;
+    if (!MESSAGE_FILE_PATTERN.test(path)) {
+      throw new Error(
+        `${path} is not named messages/<locale>.json with a lower-case locale such as en or pt-br`,
+      );
+    }
+    const file = lstatOrNull(join(directory, path));
+    if (!file?.isFile()) throw new Error(`${path} is not a regular file`);
+    if (file.size > INTEGRATION_ARCHIVE_LIMITS.messageBytes) {
+      throw new Error(`${path} exceeds ${INTEGRATION_ARCHIVE_LIMITS.messageBytes} bytes`);
+    }
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(join(directory, path)));
+    } catch {
+      throw new Error(`${path} is not UTF-8`);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new Error(`${path} is not valid JSON`);
+    }
+    const checked = checkIntegrationMessages(parsed);
+    if (!checked.ok) throw new Error(`${path}: ${checked.reason}`);
+  }
+}
+
+/**
+ * Refuses a tree whose browser code or messages the web app could not load:
+ * a web bundle the manifest does not declare (or the reverse), a slot that
+ * needs code without the bundle, an oversized bundle, the retired bundle path,
+ * and message files outside the archive layout. Unbundled UI source at the
+ * root (`map-layer.tsx` and the like) is neither refused nor served.
+ */
+export function assertInstallableFrontend(
   directory: string,
   manifest: Record<string, unknown>,
 ): void {
-  const found = EXECUTABLE_COMMUNITY_CODE_PATHS.filter((path) => existsSync(join(directory, path)));
-  if (!manifestDeclaresFrontendCode(manifest) && found.length === 0) return;
-  const details = found.length > 0 ? ` Found: ${found.join(", ")}.` : "";
-  throw new Error(
-    "Executable community integration code cannot be installed without an isolation boundary." +
-      details +
-      " Community integrations cannot ship frontend code yet; keep the artifact free of frontend bundles and declarations.",
-  );
+  const declared = manifestDeclaresWebEntry(manifest);
+  if (!declared && manifestDeclaresCodeSlot(manifest)) {
+    throw new Error(
+      "manifest.frontend.entry: required when the manifest declares mapLayer, legend, panel or mapControl",
+    );
+  }
+  const bundle = lstatOrNull(join(directory, WEB_ENTRY_PATH));
+  if (declared) {
+    if (!bundle)
+      throw new Error(`Manifest declares frontend.entry but ${WEB_ENTRY_PATH} is missing`);
+    // The file route never serves through a link, so a linked bundle would
+    // install and then never load.
+    if (!bundle.isFile()) throw new Error(`${WEB_ENTRY_PATH} is not a regular file`);
+  } else if (bundle) {
+    throw new Error(
+      `${WEB_ENTRY_PATH} is present but the manifest does not declare frontend.entry`,
+    );
+  }
+  if (bundle && bundle.size > INTEGRATION_ARCHIVE_LIMITS.webEntryBytes) {
+    throw new Error(`${WEB_ENTRY_PATH} exceeds ${INTEGRATION_ARCHIVE_LIMITS.webEntryBytes} bytes`);
+  }
+  if (lstatOrNull(join(directory, RETIRED_FRONTEND_BUNDLE_PATH)) !== null) {
+    throw new Error(`${RETIRED_FRONTEND_BUNDLE_PATH} is not supported; build ${WEB_ENTRY_PATH}`);
+  }
+  assertInstallableMessages(directory);
 }
 
 export function integrationBackendBundlePath(directory: string): string {
@@ -2726,7 +2827,7 @@ export async function packageIntegration(opts: PackageOptions): Promise<PackageR
   }
   assertCompatibleManifestProtocol(manifest);
   resolveLayerSelectorPreview(directory, manifest);
-  assertNoExecutableFrontendCode(directory, manifest);
+  assertInstallableFrontend(directory, manifest);
   assertBackendLayout(directory, manifest, "source");
 
   // Authoring dependencies and sources may exist in the source tree. The

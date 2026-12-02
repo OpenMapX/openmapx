@@ -1,0 +1,25 @@
+---
+"@openmapx/extension-cli": minor
+"@openmapx/extension-contracts": patch
+---
+
+Package and validate integrations that ship browser code. A manifest declaring
+`frontend.entry: "dist/web/index.mjs"` gets its prebuilt bundle (at most 16 MiB)
+packaged, and every `messages/<locale>.json` is packaged (at most 100 files of
+256 KiB each). Unbundled `map-layer.tsx`, `legend.tsx` and `panel.tsx` source is
+left behind instead of refusing the package.
+
+`openmapx-ext package` and `validate` now refuse: a declared `frontend.entry`
+whose bundle was not built ("Manifest declares frontend.entry but
+dist/web/index.mjs is missing") or is a symbolic link, a bundle the manifest
+does not declare, a map layer, legend, panel or map control declared without
+`frontend.entry` ("manifest.frontend.entry: required when the manifest declares
+mapLayer, legend, panel or mapControl"), the retired `dist/frontend/index.js`,
+a file below `messages/` not named `<locale>.json` in lower case, and a message
+file that is not UTF-8, not JSON or not accepted by `checkIntegrationMessages`,
+naming the file and the reason. The message "Executable community integration
+code cannot be installed without an isolation boundary" is gone; update scripts
+that match it.
+
+The `@openmapx/extension-contracts` README no longer says that integration
+artifacts are declarative only.

@@ -242,15 +242,14 @@ serving photographs; generic Wikimedia source metadata cannot recover those
 requirements. Test the reviewed host adapter as well: a source manifest's
 presence or a companion service's health is not proof that its data was shown.
 
-## Presentation code is not currently installable
+## Presentation code
 
-Custom `map-layer.tsx`, legend, and panel components are intentionally rejected.
-Running them as same-origin scripts would grant the artifact access to browser
-storage, the page DOM, and cookie-authenticated API calls. CSP does not contain
-code the application deliberately authorizes. A future external-presentation
-API must use a separate origin or equivalently isolated worker with a narrow,
-versioned capability protocol. Until then, contribute a trusted built-in UI or
-use existing host-rendered surfaces backed by the companion service.
+An artifact can ship one prebuilt browser module, `dist/web/index.mjs`, declared
+as `frontend.entry` with a `webPlatform`, and `messages/<locale>.json`.
+Unbundled `map-layer.tsx`, legend and panel source is never packaged. The module
+runs as a same-origin script with access to browser storage, the page DOM and
+cookie-authenticated API calls; CSP does not contain code the application
+deliberately loads, so operators install it only when they trust it.
 
 ## Package and install the integration
 
@@ -262,8 +261,8 @@ From your repo root, package the declarative integration:
 openmapx-ext package ./integrations/conditions --out conditions.tar.gz
 ```
 
-This validates that the source is declarative-only, generates artifact metadata,
-and creates the archive.
+This validates the source's declared bundles and message files, generates
+artifact metadata, and creates the archive.
 
 #### What the archive contains
 
@@ -280,6 +279,8 @@ cannot reach a release:
 | `strings/<locale>.json` matching `[a-z0-9-]{2,35}`                 | 100 files, 256 KiB each |
 | The exact manifest-referenced SVG preview                          | 64 KiB                  |
 | `LICENSE`, `LICENSE.txt`, `LICENSE.md`, `NOTICE`, `NOTICE.txt`     | 1 MiB each              |
+| `dist/web/index.mjs`, when the manifest declares `frontend.entry`  | 16 MiB                  |
+| `messages/<locale>.json` matching `[a-z0-9-]{2,35}`                | 100 files, 256 KiB each |
 
 Everything else is excluded: source and tests, source maps, `package.json`,
 lockfiles, dotfiles and `.env*`, VCS data, `node_modules/`, caches, unreferenced

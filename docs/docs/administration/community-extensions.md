@@ -8,7 +8,8 @@ sidebar_position: 4
 
 Install community components through **Admin → Extensions** or
 `pnpm openmapx ext`. An extension can contain integration artifacts, container
-services, or both. An integration artifact can include backend code.
+services, or both. An integration artifact can include backend code and browser
+code.
 
 :::warning[Review third-party code and access]
 
@@ -17,13 +18,21 @@ OpenMapX API process, with the same access as a built-in integration: to this
 instance, its database, its credentials and its users' data. The host does not
 sandbox it. Before loading a bundle, the API checks its imports and refuses one
 that imports unbundled packages or OpenMapX internals; that check catches
-packaging mistakes and is not a security boundary. Install only integrations you
-trust. Service containers also execute third-party code; their sandbox restricts
-host access but does not audit their behavior. Frontend code from community
-integrations is still rejected. A verified catalog entry means a maintainer
-reviewed that exact version and the host checks its pinned bytes; it is not a
-security audit. Review the integration source, service commit, container image,
-credentials, network access and host ports before installation.
+packaging mistakes and is not a security boundary.
+
+An integration's browser code (`dist/web/index.mjs`) adds UI to the web app and
+to the mobile app's web view. It runs in every visitor's browser with the page's
+full access: to the visitor's session, account and data on this instance. The
+host does not sandbox it either. An integration ships browser code when its
+`manifest.json` declares `frontend.entry`; once it is installed and enabled, the
+public integration list (`GET /api/integrations`) names its `files.webEntry`.
+
+Install only integrations you trust. Service containers also execute
+third-party code; their sandbox restricts host access but does not audit their
+behavior. A verified catalog entry means a maintainer reviewed that exact
+version and the host checks its pinned bytes; it is not a security audit.
+Review the integration source, service commit, container image, credentials,
+network access and host ports before installation.
 
 :::
 
@@ -113,9 +122,11 @@ URL. Direct URL installs always have community trust.
 Use **Extensions → Install integration** for an integration that has no
 `extension.json` bundle. Choose an HTTPS repository and optional ref, an HTTPS
 artifact URL with its SHA-256, or a local `.tar.gz` archive. Archives are limited
-to 200 MiB compressed and expanded. Symbolic links, frontend code, incompatible
-protocols and unsafe archive paths are rejected. A backend bundle is accepted and
-runs in the API process with full access, so install only integrations you trust.
+to 200 MiB compressed and expanded. Symbolic links, unbundled backend source,
+incompatible protocols and unsafe archive paths are rejected. A backend bundle is
+accepted and runs in the API process with full access; a web bundle is accepted
+and runs in every visitor's browser with the page's full access. Install only
+integrations you trust.
 
 **Review source** prepares the exact bytes without replacing the installed
 integration. Check the integration ID, version, content digest and resolved Git

@@ -25,7 +25,7 @@ Scaffold a new integration directory from the built-in template:
 openmapx-ext scaffold integration my-weather --domain weather --out ./integrations
 ```
 
-Creates `integrations/my-weather/` with `manifest.json`, `package.json`, localized strings and companion-response/attribution authoring examples. The manifest declares `"platform": "1.0"` and version `1.0.0`; the package is named `openmapx-integration-<id>`, outside the `@openmapx` npm scope. Ids are lowercase slugs of at most 48 characters that start with a letter. The generated package uses the public CLI as a development tool and has `validate` and `package` scripts; it has no private workspace dependencies. Run `npm install` after a matching CLI version is published, or install the candidate tarball with `npm install --save-dev /path/to/extension-cli.tgz` during local qualification. Then run `npm run validate`. Executable behavior belongs in a companion service; community runtime entry points are rejected until a dedicated isolation boundary exists.
+Creates `integrations/my-weather/` with `manifest.json`, `package.json`, localized strings and companion-response/attribution authoring examples. The manifest declares `"platform": "1.0"` and version `1.0.0`; the package is named `openmapx-integration-<id>`, outside the `@openmapx` npm scope. Ids are lowercase slugs of at most 48 characters that start with a letter. The generated package uses the public CLI as a development tool and has `validate` and `package` scripts; it has no private workspace dependencies. Run `npm install` after a matching CLI version is published, or install the candidate tarball with `npm install --save-dev /path/to/extension-cli.tgz` during local qualification. Then run `npm run validate`. The scaffold is declarative. An artifact may add a prebuilt `dist/backend/index.mjs` and `dist/web/index.mjs` that its manifest declares, and `messages/<locale>.json`; `package` collects these and never unbundled source.
 
 The generated README explains lockfile setup and a repository-relative candidate tarball for use before publication. The included `.github/workflows/validate.yml` runs `npm ci --ignore-scripts`, validation and packaging, then retains the artifact for inspection without publishing or deploying it. It assumes the generated directory is the repository root; the README explains how to adapt nested projects. Commit the lockfile and any referenced candidate tarball before enabling it.
 
@@ -67,13 +67,13 @@ Invalid input exits non-zero with diagnostics. These checks do not prove downloa
 
 ### package
 
-Package a declarative integration into a distributable `.tar.gz` artifact:
+Package an integration into a distributable `.tar.gz` artifact:
 
 ```sh
 openmapx-ext package ./integrations/my-weather --out my-weather.tar.gz
 ```
 
-Creates a declarative `.tar.gz` artifact suitable for installation via the OpenMapX admin panel. The packager rejects backend and same-origin frontend JavaScript.
+Creates a `.tar.gz` artifact suitable for installation via the OpenMapX admin panel. It holds the manifest, strings, legal files, assets, `messages/<locale>.json` and the prebuilt backend and web bundles the manifest declares. The packager rejects a bundle the manifest does not declare (or the reverse), a message file the web app could not load, and the retired `dist/frontend/index.js`.
 
 ### bundle
 
