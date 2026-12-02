@@ -47,8 +47,11 @@ that iOS relaunches it automatically.
 
 The source restricts WebView navigation to the compiled origin, disables camera,
 microphone and WebView geolocation, and exposes a bounded bridge vocabulary.
-Community frontend runtime code is disabled in both the installed app and the web
-host. There is no native OTA update channel in the release design. The remotely
+The web UI is served by the server the app is bound to. Extensions that the
+server's administrator installs can add JavaScript to that web UI. It runs only
+inside the WebView, under the same origin restriction and the same bounded bridge
+vocabulary as the rest of the page, and has no access to native APIs beyond that
+vocabulary. There is no native OTA update channel in the release design. The remotely
 served web UI still changes when that web build is deployed, so freeze it during
 review.
 

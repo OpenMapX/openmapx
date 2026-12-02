@@ -95,8 +95,8 @@ describe("shellFeatureBoundary", () => {
   });
 
   it("removes them before any handshake has happened", () => {
-    // Deferring until negotiation completes would leave a window in which
-    // unreviewed code had already run.
+    // Deferring until negotiation completes would leave a window in which the
+    // page already held a device capability that native owns.
     const negotiating = scopeWith({ [CHANNEL_GLOBAL]: { nonce: "abc" } });
 
     expect(shellFeatureBoundary(negotiating).microphone).toBe(false);

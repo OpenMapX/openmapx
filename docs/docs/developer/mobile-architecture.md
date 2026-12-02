@@ -55,8 +55,18 @@ records.
 | Durable native session                                                | Not used                                  | SQLite session, resumed after a process restart                                                                 |
 | One-shot location, settings and authentication commands               | Browser flows                             | Answered by the shell services                                                                                  |
 | Deep-link delivery                                                    | Browser flows                             | OS URLs validated, queued through document loading, delivered after bridge negotiation                          |
-| Community frontend bundles                                            | Disabled                                  | Disabled                                                                                                        |
+| Installed extension UI                                                | Loaded by the page from the instance      | The same page inside the WebView; device access only through the SDK's bridge-backed functions                  |
 | Microphone input                                                      | Subject to browser support and permission | Native on-device search on iOS and Android 13+ when the voice probe answers available; WebView capture disabled |
+
+Inside the shell, the page has no microphone, geolocation watch, speech
+synthesis, notifications, navigation-session persistence or wake lock of its
+own, and the WebView denies camera, microphone and geolocation; this holds for
+an installed extension's UI as for the rest of the page. An extension reaches
+the device through four `@openmapx/web-sdk` exports: `useDeviceCapabilities`
+says whether the page runs in the shell and which page facilities it has,
+`useCurrentLocation` takes one location fix from the browser or from the shell,
+`useVoiceInput` returns native voice input once the shell's probe answered, and
+`useWakeLock` holds the screen awake in a browser and does nothing in the shell.
 
 The immutable descriptor is injected before page scripts run. Shell restrictions
 use that descriptor, so they apply during negotiation, incompatibility and errors.
@@ -529,8 +539,9 @@ complete composed flow before making store claims.
 
 `apps/web/src/proxy.ts` supplies a per-request script nonce. The production
 `script-src` excludes `unsafe-inline` and `unsafe-eval`; `strict-dynamic` allows
-scripts loaded by trusted scripts. Inline styles remain allowed for runtime
-styling. Image and connection origins remain broad enough for configured map and
+scripts loaded by trusted scripts. Installed extension bundles load by `import()`
+from a nonced script under `'strict-dynamic'`, with no policy change. Inline
+styles remain allowed for runtime styling. Image and connection origins remain broad enough for configured map and
 data providers. These directives do not replace the bridge's document checks.
 
 Inspect the served production headers and rendered page when changing CSP.

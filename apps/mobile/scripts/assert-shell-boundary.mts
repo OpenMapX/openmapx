@@ -1,20 +1,20 @@
 #!/usr/bin/env node
 
 /**
- * Fails when the shell could execute code a reviewer never saw.
+ * Fails when the shell would hand a device capability to the page, or let the
+ * WebView leave the origin it was built for.
  *
- * Community integration bundles are arbitrary JavaScript with full access to
- * the page's globals and authenticated origin. Until OpenMapX has a separate
- * presentation isolation boundary, neither the browser nor a signed shell may
- * load them.
+ * The page is the instance's web app, with whatever UI its administrator
+ * installed. Native owns the microphone, location, speech, notifications,
+ * session persistence and the wake lock; the page reaches them only through
+ * the bridge's bounded messages. The WebView loads only the compiled origin,
+ * denies the page camera, microphone and geolocation, and injects no script.
  *
- * The guard is structural rather than behavioural. Browser tests exercise the
- * provider, while this release check makes the stronger source-level assertion
- * that the production provider contains no bundle script creation, bundle URL,
- * or community registry initialization path at all.
+ * The guard is structural rather than behavioural: it checks the sources and
+ * the installed native patches that keep those limits, not a running shell.
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { hasIosOnDeviceGuard } from "./voiceCapturePolicy.ts";
@@ -48,43 +48,6 @@ function read(relativePath: string): string {
  */
 function withoutComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
-}
-
-/** The production provider must contain no executable community loading path. */
-const PROVIDER = "apps/web/src/providers/IntegrationProvider.tsx";
-const provider = read(PROVIDER);
-
-if (provider) {
-  const forbiddenLoaderFragments = [
-    'document.createElement("script")',
-    "/bundle/index.js",
-    "initCommunityIntegrationRegistry",
-    "communityBundlesAllowed",
-  ];
-  for (const fragment of forbiddenLoaderFragments) {
-    if (provider.includes(fragment)) {
-      findings.push({
-        file: PROVIDER,
-        problem: `contains disabled bundle loader path: ${fragment}`,
-      });
-    }
-  }
-}
-
-/** Deleted loaders and generated runtime artifacts must stay deleted. */
-for (const file of [
-  "apps/web/src/lib/communityRuntime.ts",
-  "apps/web/src/components/map/HostMapProvider.tsx",
-  "apps/web/scripts/build-runtime-modules.mjs",
-  "apps/web/public/runtime/importmap.json",
-  "apps/web/public/runtime/openmapx-core.js",
-  "apps/web/public/runtime/openmapx-integration-sdk.js",
-  "apps/web/public/runtime/react-dom-client.js",
-  "apps/web/public/runtime/react.js",
-]) {
-  if (existsSync(resolve(repoRoot, file))) {
-    findings.push({ file, problem: "obsolete executable community runtime artifact still exists" });
-  }
 }
 
 /** The boundary itself must not depend on a negotiated state. */
@@ -193,14 +156,16 @@ if (
   });
 
 if (findings.length > 0) {
-  console.error("[assert-no-community-runtime] the store distribution boundary is not intact:\n");
+  console.error("[assert-shell-boundary] the shell capability boundary is not intact:\n");
   for (const finding of findings) console.error(`  ${finding.file}: ${finding.problem}`);
   console.error(
-    "\nA signed store binary that can execute unreviewed same-origin code is a\n" +
-      "remote-code-execution path, not a feature. Fix the boundary rather than\n" +
-      "this check.",
+    "\nA signed store binary whose page can use a device capability on its own, or\n" +
+      "whose WebView can load another origin, grants the page more than the bridge's\n" +
+      "bounded messages. Fix the boundary rather than this check.",
   );
   process.exit(1);
 }
 
-console.log("[assert-no-community-runtime] the installed shell executes no unreviewed code");
+console.log(
+  "[assert-shell-boundary] device capabilities stay with native and the WebView keeps to the compiled origin",
+);

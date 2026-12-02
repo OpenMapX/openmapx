@@ -39,15 +39,16 @@ microphone and geolocation access are disabled. Native on-device voice search
 is designed for iOS and Android 13+ with available on-device language support; it does not
 grant microphone access to the page. iOS uses our fail-closed recognizer patch; candidate device qualification is still required.
 See [On-device voice input](./voice-input.md) for the recognition boundary and
-open device checks. Community frontend runtime code is disabled
-in the app, ordinary web app and PWA. Declarative metadata and permitted static
-assets remain supported; built-in integrations are part of the reviewed host.
+open device checks. Extension UI an administrator installs is served by the
+instance and runs in the WebView like the rest of the page. The shell's
+restrictions are the compiled origin and the device capabilities: they apply to
+that UI as to the rest of the page.
 
 Run these focused checks after a boundary change:
 
 ```bash
-pnpm -C apps/mobile exec tsx scripts/assert-no-community-runtime.mts
-pnpm exec vitest run --project web apps/web/src/providers/IntegrationProvider.test.tsx
+pnpm -C apps/mobile exec tsx scripts/assert-shell-boundary.mts
+pnpm exec vitest run --project web apps/web/src/extension-runtime/IntegrationSlot.test.tsx
 pnpm -C apps/mobile test -- App.test.tsx
 ```
 
@@ -205,7 +206,7 @@ Choose focused checks while editing; the complete release gate is separate:
 ```bash
 pnpm -C apps/mobile test -- App.test.tsx compatibility.e2e.test.ts
 pnpm -C apps/mobile run check-types
-pnpm -C apps/mobile exec tsx scripts/assert-no-community-runtime.mts
+pnpm -C apps/mobile exec tsx scripts/assert-shell-boundary.mts
 pnpm mobile:qa:validate apps/mobile/qa/results/ios-simulator.json apps/mobile/qa/results/android-emulator.json
 ```
 

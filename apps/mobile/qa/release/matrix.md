@@ -82,7 +82,7 @@ consent screen, verified App Links.
 - [ ] Iframes and popups cannot address the bridge.
 - [ ] A wrong nonce, version or revision is rejected with the right code.
 - [ ] Oversized and prototype-polluting payloads are refused before parsing.
-- [ ] A same-origin community integration is never executed in the shell.
+- [ ] Installed extension UI renders in the shell as in a browser and reaches device functions only through the bridge.
 - [ ] CSP fixtures: inline script, inline handler, `javascript:`, foreign frame.
 - [ ] IPv6-only, proxied and captive-portal networks degrade honestly.
 - [ ] Server downtime and an incompatible deploy show the right message.

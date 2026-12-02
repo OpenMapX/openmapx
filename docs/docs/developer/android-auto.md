@@ -89,7 +89,7 @@ The native host restricts page navigation and the `OpenMapXCar` message listener
 to the compiled origin and main frame. File/content access, mixed content,
 geolocation and permission prompts are denied. The `/car` entry uses minimal
 query/theme providers and public integration metadata, without phone auth or PWA
-services or community frontend extensions. In an ordinary browser without the
+services and loads no installed extension UI: `/car` mounts a fixed layer set. In an ordinary browser without the
 native bridge it shows an inert waiting page. A development-only
 `/car?carPreview=1` harness supplies synthetic route/viewport messages; its public
 OpenMapX endpoints and browser screenshots do not qualify Android Auto.
