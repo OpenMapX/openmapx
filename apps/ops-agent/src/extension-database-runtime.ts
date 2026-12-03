@@ -3,7 +3,7 @@ import { services } from "@openmapx/core/server";
 import type { OpsRuntime } from "./runtime";
 
 /** The process runner, with stdin, which keeps a password out of every argument list. */
-export type ExtensionDatabaseExecFile = (
+type ExtensionDatabaseExecFile = (
   file: string,
   args: readonly string[],
   options: { signal: AbortSignal; timeout: number; maxBuffer: number; stdin?: string },
