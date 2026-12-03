@@ -136,7 +136,8 @@ WORKDIR /app
 # 2.54.1-r0 fixes CVE-2026-105437, CVE-2026-111760 and CVE-2026-114466, and git
 # pulls in libexpat; 2.10.0-r0 fixes CVE-2026-117610 and CVE-2026-118370.
 # curl pulls in brotli-libs; 1.2.1-r0 fixes CVE-2026-111497. curl and libcurl
-# 8.23.0-r0 fix CVE-2026-92392. `apk add` alone is not enough: a release build
+# 8.23.0-r0 fix CVE-2026-92392. The base's BusyBox (busybox, busybox-binsh,
+# ssl_client) 1.37.0-r32 fixes CVE-2026-140044. `apk add` alone is not enough: a release build
 # can restore this layer from the registry build cache with the packages it
 # held then. The version floors checked after the upgrade change this
 # instruction, which keeps such a layer from being reused; they also fail the
@@ -146,7 +147,10 @@ WORKDIR /app
 # a frozen API with SIGKILL from a worker thread, and the kernel ignores a
 # SIGKILL a PID namespace's init sends itself.
 RUN apk add --no-cache curl ca-certificates git tini && \
-    apk upgrade --no-cache libcrypto3 libssl3 libexpat brotli-libs curl libcurl git git-init-template && \
+    apk upgrade --no-cache libcrypto3 libssl3 libexpat brotli-libs curl libcurl git git-init-template \
+      busybox busybox-binsh ssl_client && \
+    busybox="$(apk query --fields version busybox)" && busybox="${busybox#Version: }" && \
+    test -n "$busybox" && test "$(apk version -t "$busybox" 1.37.0-r32)" != "<" && \
     libcurl="$(apk query --fields version libcurl)" && libcurl="${libcurl#Version: }" && \
     test -n "$libcurl" && test "$(apk version -t "$libcurl" 8.23.0-r0)" != "<" && \
     libexpat="$(apk query --fields version libexpat)" && libexpat="${libexpat#Version: }" && \
