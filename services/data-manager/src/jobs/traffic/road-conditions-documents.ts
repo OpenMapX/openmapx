@@ -19,22 +19,27 @@ export const ROAD_CONDITIONS_CAPABILITY = "road-conditions-feed";
  *
  * Parsing JSON made of empty objects costs about twenty times its size in
  * heap, and an object of unique field names about thirty times, so the byte
- * limit alone does not bound a parse. The text is checked before it is parsed
- * instead: the row count, the fields a conditions snapshot may have, and in
- * the whole document the number of objects and arrays, of object fields and,
- * for profiles, of array values. A contract row holds about 30 objects and
- * arrays and at most 111 fields, a geometry point one array per 20 bytes, so
- * 1,000,000 and 2,000,000 leave room for every legitimate snapshot; a profile
- * holds exactly two objects or arrays, five fields and 168 hourly speeds.
- * What a parse can then cost is bounded by those counts and the byte limit.
- * Measured on Node 24, the costliest documents that pass the text check grow
- * the heap by 178 MiB (a snapshot of a million empty objects and 15 million
- * numbers, accepted), 142 MiB (a snapshot row of two million unique fields),
- * 173 MiB (profiles of 1,000 hours of `null` and `0.5` up to the value cap,
- * accepted) and 264 MiB (a profiles document of eleven million unique short
- * strings, refused by the schema after the parse). The bound below is what a
- * read stays under, so the reads allowed in flight at once stay under twice
- * that.
+ * limit alone does not bound a parse. Many small objects of distinct field
+ * names cost far more: each new name gives V8 another hidden class and
+ * descriptor array (a quarter of a million objects of eight new names each
+ * took 461 to 830 MiB). The text is checked before it is parsed instead: the
+ * row count, the fields a conditions snapshot may have, and in the whole
+ * document the number of objects and arrays, of object fields, for a snapshot
+ * of distinct field names and, for profiles, of array values. A contract row
+ * holds about 30 objects and arrays and at most 111 fields, a geometry point
+ * one array per 20 bytes, so 1,000,000 and 2,000,000 leave room for every
+ * legitimate snapshot; the field names come from the contract's fixed
+ * vocabulary, 103 across its fixtures, so 4,096 names is forty times that. A
+ * profile holds exactly two objects or arrays, five fields and 168 hourly
+ * speeds. What a parse can then cost is bounded by those counts and the byte
+ * limit. Measured on Node 24, the costliest documents that pass the text check
+ * grow the heap by 196 MiB (a snapshot of a million objects of two fields drawn
+ * from 4,096 names, accepted), 178 MiB (a million empty objects and 15 million
+ * numbers, accepted), 173 MiB (profiles of 1,000 hours of `null` and `0.5` up
+ * to the value cap, accepted) and 264 MiB (a profiles document of eleven
+ * million unique short strings, refused by the schema after the parse). The
+ * bound below is what a read stays under, so the reads allowed in flight at
+ * once stay under twice that.
  */
 export const SPEED_CSV_MAX_BYTES = 32 * 1024 * 1024;
 export const CONDITIONS_JSON_MAX_BYTES = 32 * 1024 * 1024;
@@ -42,6 +47,7 @@ export const PROFILES_JSON_MAX_BYTES = 64 * 1024 * 1024;
 export const CONDITIONS_MAX_ROWS = 10_000;
 export const CONDITIONS_MAX_CONTAINERS = 1_000_000;
 export const CONDITIONS_MAX_MEMBERS = 2_000_000;
+export const CONDITIONS_MAX_FIELD_NAMES = 4_096;
 export const PROFILES_MAX_ROWS = 65_536;
 /** The five fields of each profile. */
 export const PROFILES_MAX_MEMBERS = 5 * PROFILES_MAX_ROWS;
@@ -98,6 +104,8 @@ interface DocumentShape {
   maxMembers: number;
   /** Values of all arrays in the whole document; unlimited when absent. */
   maxArrayValues?: number;
+  /** Distinct field names in the whole document; unlimited when absent. */
+  maxFieldNames?: number;
   /** The fields a top-level object may have; any other is refused. */
   fields?: readonly string[];
 }
@@ -127,6 +135,10 @@ export function documentShapeProblem(text: string, shape: DocumentShape): string
   const arrayValuesProblem = `has more than ${shape.maxArrayValues} array values`;
   let counting = false;
   let rows = 0;
+  // Names as written: an escaped spelling of a name counts on its own.
+  const fieldNames = shape.maxFieldNames === undefined ? null : new Set<string>();
+  let stringStart = 0;
+  let stringEnd = 0;
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
     if (code === 0x22) {
@@ -143,6 +155,8 @@ export function documentShapeProblem(text: string, shape: DocumentShape): string
           i++;
         } else if (c === 0x22) break;
       }
+      stringStart = start;
+      stringEnd = i;
       if (depth === 1 && topIsObject) {
         const raw = text.slice(start, i);
         lastString = escaped ? safeUnescape(raw) : raw;
@@ -158,6 +172,11 @@ export function documentShapeProblem(text: string, shape: DocumentShape): string
     if (code === 0x3a) {
       members += 1;
       if (members > shape.maxMembers) return `has more than ${shape.maxMembers} object fields`;
+      if (fieldNames) {
+        fieldNames.add(text.slice(stringStart, stringEnd));
+        if (fieldNames.size > (shape.maxFieldNames as number))
+          return `has more than ${shape.maxFieldNames} distinct field names`;
+      }
       if (depth === 1 && topIsObject) {
         currentField = lastString;
         if (shape.fields && (currentField === null || !shape.fields.includes(currentField)))
@@ -343,6 +362,7 @@ export async function readConditionsDocument({
           maxRows: CONDITIONS_MAX_ROWS,
           maxContainers: CONDITIONS_MAX_CONTAINERS,
           maxMembers: CONDITIONS_MAX_MEMBERS,
+          maxFieldNames: CONDITIONS_MAX_FIELD_NAMES,
           fields: CONDITIONS_FIELDS,
         }),
       schema: conditionsDocumentSchema,

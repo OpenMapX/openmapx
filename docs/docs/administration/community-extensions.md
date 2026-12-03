@@ -382,7 +382,15 @@ service without one with `community_memory_limit_required`. The platform also
 limits each community container to 512 processes and threads
 (`deploy.resources.limits.pids`, beside the memory limit) and starts it with
 `no-new-privileges`, so a runaway extension cannot take the host down or gain
-privileges through a setuid binary. It also drops the `NET_RAW` capability,
+privileges through a setuid binary. An instance holds at most 192 community
+services (earlier releases allowed 256), so that with the built-ins every
+service fits the operations agent's listings and the default extensions
+subnet. The services granted `reachable-by-platform` share the
+`openmapx-extensions` network, whose subnet `OPENMAPX_EXTENSIONS_SUBNET`
+(default `10.231.0.0/24`) has room for its addresses less the network,
+broadcast and gateway addresses, `api` and `data-manager`: 251 in a `/24`, 11
+in a `/28`. The review refuses an install or update that would pass either
+limit and names it. The platform also drops the `NET_RAW` capability,
 which Docker grants by default, so a container on a network shared with other
 extensions cannot forge packets to intercept their traffic; a service that
 needs raw sockets requests the grant `capability:NET_RAW`. Operator configuration belongs in

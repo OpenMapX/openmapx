@@ -533,7 +533,9 @@ endpoint, and treats each answer as untrusted input:
 A read fails when the answer is not `2xx` (a redirect is not followed),
 declares or sends more bytes than its limit, sends nothing for 15 seconds or
 exceeds its timeout, or does not have the shape above; the counts are checked
-on the text before it is parsed. At most two reads run at once. Data-manager's
+on the text before it is parsed. The object fields of a conditions document
+use at most 4,096 distinct names, counted as written. At most two reads run at
+once. Data-manager's
 log names the capability and the providing service in each failure, and the
 live writer keeps the last good conditions for a few minutes. Without a
 provider, its traffic crons do not start.

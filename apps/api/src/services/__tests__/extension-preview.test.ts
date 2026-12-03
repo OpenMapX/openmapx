@@ -518,6 +518,35 @@ describe("previewExtensionInstall", () => {
     );
   });
 
+  it("refuses an install that would join more services to the extensions network than its subnet addresses", async () => {
+    vi.stubEnv("OPENMAPX_EXTENSIONS_SUBNET", "10.231.0.0/28");
+    try {
+      const reachable = (index: number) => ({
+        manifest: { ...demoService(), id: `other-${index}` },
+        isBuiltIn: false,
+        enabled: true,
+        extension: { id: "other-ext", approvedGrants: ["reachable-by-platform"] },
+      });
+      // A /28 has 16 addresses: less network, broadcast, gateway, api and data-manager.
+      for (let index = 0; index < 10; index++) state.registered.push(reachable(index));
+      // One that does not join the network does not count.
+      state.registered.push({
+        ...reachable(99),
+        extension: { id: "other-ext", approvedGrants: [] },
+      });
+      const fits = await previewExtensionInstall(options());
+      expect(fits.problems.filter((problem) => problem.includes("extensions network"))).toEqual([]);
+      state.registered.push(reachable(10));
+      const preview = await previewExtensionInstall(options());
+      expect(preview.confirmation).toBeNull();
+      expect(preview.problems).toContain(
+        "This instance would have 12 services that the platform reaches on the extensions network, but its subnet 10.231.0.0/28 (OPENMAPX_EXTENSIONS_SUBNET) has addresses for 11",
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("refuses a volume name that belongs to another extension's service", async () => {
     state.registered.push({
       manifest: {
@@ -576,6 +605,29 @@ describe("previewExtensionInstall", () => {
       'Service "demo" provides "road-conditions-feed", which extension "feed-ext" already provides with service "feed"; the platform reads one provider of a capability',
     );
     expect(preview.confirmation).not.toBe(alone.confirmation);
+  });
+
+  it("counts as other providers only the services the platform would read the capability from", async () => {
+    state.services.set("demo", demoService({ provides: ["road-conditions-feed"] }));
+    state.registered.push(
+      {
+        manifest: { ...demoService(), id: "stopped", provides: ["road-conditions-feed"] },
+        isBuiltIn: false,
+        enabled: false,
+        extension: { id: "stopped-ext", approvedGrants: ["reachable-by-platform"] },
+      },
+      {
+        manifest: { ...demoService(), id: "unreachable", provides: ["road-conditions-feed"] },
+        isBuiltIn: false,
+        enabled: true,
+        extension: { id: "unreachable-ext", approvedGrants: [] },
+      },
+    );
+    const preview = await previewExtensionInstall(options());
+    expect(preview.providedCapabilities).toEqual([
+      { capability: "road-conditions-feed", serviceIds: ["demo"], otherProviders: [] },
+    ]);
+    expect(preview.warnings.filter((warning) => warning.includes("already provides"))).toEqual([]);
   });
 
   it("reads a capability declared as an object entry, as the platform's endpoint selection does", async () => {

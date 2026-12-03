@@ -182,6 +182,15 @@ release can be installed on, or keeps working on, this version of OpenMapX.
   or that falls in the names of a service id another extension claims, and an
   install refuses before any change when such a volume already belongs to
   another extension.
+- An instance holds at most 192 community services (until now 256), so that
+  with the built-ins every service fits the operations agent's listings and
+  the default extensions subnet; the review names the limit and offers no
+  confirmation past it. A smaller `OPENMAPX_EXTENSIONS_SUBNET` limits further
+  how many services granted `reachable-by-platform` may join
+  `openmapx-extensions`: its addresses less the network, broadcast and gateway
+  addresses, `api` and `data-manager` (11 in a `/28`, 251 in the default
+  `/24`). The review refuses an install or update past that and names the
+  setting.
 - `/api/internal/metrics` answers 404 to a peer on the extensions network.
 - The `postgis` service mounts a new script, the extension role helper, and is
   recreated once at the update.

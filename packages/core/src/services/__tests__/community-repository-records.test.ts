@@ -14,7 +14,11 @@ import {
   readCommunityRepositoryRecord,
   verifyRecordedRepository,
 } from "../community-repository-records";
-import { DEFAULT_EXTENSIONS_SUBNET, EXTENSION_PLATFORM_MEMBER_IDS } from "../extension-networks";
+import {
+  DEFAULT_EXTENSIONS_SUBNET,
+  EXTENSION_PLATFORM_MEMBER_IDS,
+  extensionsSubnetCommunityCapacity,
+} from "../extension-networks";
 import { RELEASE_BUILT_IN_SERVICE_IDS } from "../release-authority-inventory";
 import { MAX_BUILT_IN_SERVICES, MAX_STACK_SERVICES } from "../service-limits";
 import { writeRecordedRepository } from "./__fixtures__/recorded-repository";
@@ -407,6 +411,13 @@ describe("how many community services one instance holds", () => {
       2 ** (32 - prefix) - 3 - EXTENSION_PLATFORM_MEMBER_IDS.length,
     );
     expect(MAX_COMMUNITY_SERVICES).toBe(192);
+  });
+
+  it("counts the community services a configured extensions subnet addresses", () => {
+    expect(extensionsSubnetCommunityCapacity(DEFAULT_EXTENSIONS_SUBNET)).toBe(251);
+    expect(extensionsSubnetCommunityCapacity("10.231.0.0/25")).toBe(123);
+    expect(extensionsSubnetCommunityCapacity("10.231.0.0/28")).toBe(11);
+    expect(extensionsSubnetCommunityCapacity("10.231.0.0/16")).toBe(65531);
   });
 
   it("keeps room for every built-in service of this release", () => {

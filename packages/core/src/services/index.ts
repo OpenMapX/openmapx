@@ -244,6 +244,7 @@ export {
   EXTENSIONS_NETWORK,
   EXTENSIONS_SUBNET_ENV,
   EXTENSIONS_SUBNET_READER_IDS,
+  extensionsSubnetCommunityCapacity,
   hostPathTouchesCheckout,
   type Ipv4Cidr,
   ipv4CidrsOverlap,

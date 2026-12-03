@@ -14,7 +14,7 @@ import { COMPONENT_ID_PATTERN } from "../component-id";
 import { agentStatePaths } from "./agent-state";
 import { readRegularFileBytes } from "./built-in-service-source";
 import { communityServiceManifestProblems } from "./community-manifest";
-import { DEFAULT_EXTENSIONS_SUBNET, EXTENSION_PLATFORM_MEMBER_IDS } from "./extension-networks";
+import { DEFAULT_EXTENSIONS_SUBNET, extensionsSubnetCommunityCapacity } from "./extension-networks";
 import { RELEASE_BUILT_IN_SERVICE_IDS } from "./release-authority-inventory";
 import { MAX_BUILT_IN_SERVICES, MAX_STACK_SERVICES } from "./service-limits";
 import type { LoadedService, ServiceManifest } from "./types";
@@ -35,24 +35,17 @@ import type { LoadedService, ServiceManifest } from "./types";
 export const COMMUNITY_RECORD_VERSION = 1;
 
 /**
- * The members the default extensions subnet takes besides the platform's own:
- * its addresses less the network, broadcast and gateway addresses.
- */
-const DEFAULT_SUBNET_COMMUNITY_MEMBERS =
-  2 ** (32 - Number(DEFAULT_EXTENSIONS_SUBNET.split("/")[1])) -
-  3 -
-  EXTENSION_PLATFORM_MEMBER_IDS.length;
-
-/**
  * The most community services one instance holds, 192: with the built-ins
  * they fit every listing of all services, and each could join the default
  * extensions subnet. The agent reports every installed manifest in one
  * bounded result, and both the install review and the agent refuse an
- * extension that would pass this.
+ * extension that would pass this. A smaller subnet an operator configures
+ * limits the services that join the extensions network further; the install
+ * review checks that against the subnet in use.
  */
 export const MAX_COMMUNITY_SERVICES = Math.min(
   MAX_STACK_SERVICES - MAX_BUILT_IN_SERVICES,
-  DEFAULT_SUBNET_COMMUNITY_MEMBERS,
+  extensionsSubnetCommunityCapacity(DEFAULT_EXTENSIONS_SUBNET),
 );
 
 const REPOSITORY = /^[a-f0-9]{16}$/;

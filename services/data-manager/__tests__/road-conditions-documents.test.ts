@@ -7,6 +7,7 @@ import {
   CONDITION_STRING_MAX_LENGTH,
   CONDITIONS_JSON_MAX_BYTES,
   CONDITIONS_MAX_CONTAINERS,
+  CONDITIONS_MAX_FIELD_NAMES,
   CONDITIONS_MAX_MEMBERS,
   CONDITIONS_MAX_ROWS,
   CONDITIONS_MAX_SPANS,
@@ -167,11 +168,70 @@ describe("the conditions document", () => {
     expect(fields * CONDITIONS_MAX_ROWS).toBeLessThanOrEqual(CONDITIONS_MAX_MEMBERS);
   });
 
+  it("holds the distinct field names of every contract fixture far below the cap", () => {
+    const names = new Set<string>();
+    for (const file of ["road-conditions-v2", "road-restrictions-v2", "road-speed-cap-v2"]) {
+      const text = readFileSync(
+        new URL(`../src/__tests__/fixtures/contracts/${file}.json`, import.meta.url),
+        "utf8",
+      );
+      for (const [, name] of text.matchAll(/"((?:[^"\\]|\\.)*)"\s*:/g)) names.add(name ?? "");
+    }
+    expect(names.size).toBeGreaterThan(50);
+    expect(names.size * 16).toBeLessThanOrEqual(CONDITIONS_MAX_FIELD_NAMES);
+  });
+
+  it("refuses many objects of distinct field names, before it parses the text", async () => {
+    // Every new field name costs V8 a hidden class and a descriptor array.
+    let key = 0;
+    const objects = Array.from({ length: Math.floor(CONDITIONS_MAX_MEMBERS / 8) - 1 }, () => {
+      const members: string[] = [];
+      for (let field = 0; field < 8; field += 1) members.push(`"${(key++).toString(36)}":0`);
+      return `{${members.join(",")}}`;
+    });
+    const body = documentOf(`[${objects.join(",")}]`, 1);
+    expect(body.length).toBeLessThanOrEqual(CONDITIONS_JSON_MAX_BYTES);
+    const parse = vi.spyOn(JSON, "parse");
+    const growth = await withServer(
+      (_request, response) => response.end(body),
+      (base) =>
+        peakHeapGrowth(() =>
+          expect(read(base)).rejects.toThrow(
+            `conditions feed has more than ${CONDITIONS_MAX_FIELD_NAMES} distinct field names`,
+          ),
+        ),
+    );
+    expect(parse.mock.calls.filter(([text]) => text === body)).toHaveLength(0);
+    expect(growth).toBeLessThan(FEED_READ_MAX_HEAP_BYTES);
+  }, 60_000);
+
+  it("reads a million objects of fields drawn from the most distinct names it accepts within the stated heap bound", async () => {
+    let seed = 12_345;
+    const next = () => {
+      seed = (seed * 1_103_515_245 + 12_345) & 0x7fffffff;
+      return seed % CONDITIONS_MAX_FIELD_NAMES;
+    };
+    const objects = Array.from({ length: CONDITIONS_MAX_CONTAINERS - 4 }, () => {
+      const first = next();
+      const second =
+        (first + 1 + (next() % (CONDITIONS_MAX_FIELD_NAMES - 1))) % CONDITIONS_MAX_FIELD_NAMES;
+      return `{"${first.toString(36)}":0,"${second.toString(36)}":0}`;
+    });
+    const body = documentOf(`[${objects.join(",")}]`, 1);
+    expect(body.length).toBeLessThanOrEqual(CONDITIONS_JSON_MAX_BYTES);
+    const growth = await withServer(
+      (_request, response) => response.end(body),
+      (base) => peakHeapGrowth(() => read(base)),
+    );
+    expect(growth).toBeLessThan(FEED_READ_MAX_HEAP_BYTES);
+  }, 60_000);
+
   it("refuses a row of more fields than a snapshot may hold, before it parses the text", async () => {
     const keys: string[] = [];
     let length = 64;
     for (let key = 0; length < CONDITIONS_JSON_MAX_BYTES - 64; key += 1) {
-      const member = `"${key.toString(36)}":0`;
+      // Repeated names, so the field count is what refuses it.
+      const member = `"${(key % 1_000).toString(36)}":0`;
       keys.push(member);
       length += member.length + 1;
     }

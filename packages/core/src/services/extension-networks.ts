@@ -126,6 +126,17 @@ export const EXTENSIONS_SUBNET_READER_IDS = ["api"] as const;
 export const EXTENSION_PLATFORM_MEMBER_IDS = ["api", "data-manager"] as const;
 
 /**
+ * How many community services can join `EXTENSIONS_NETWORK` with `subnet`:
+ * its addresses less the network, broadcast and gateway addresses and the
+ * platform's own members.
+ */
+export function extensionsSubnetCommunityCapacity(subnet: string): number {
+  const cidr = parseIpv4Cidr(subnet);
+  if (!cidr) throw new Error(`Not an IPv4 subnet: "${subnet}"`);
+  return Math.max(0, blockSize(cidr.prefix) - 3 - EXTENSION_PLATFORM_MEMBER_IDS.length);
+}
+
+/**
  * Built-ins a community service may request with `platform-service:<id>`. Each
  * always joins its own network, whatever is installed, so installing an
  * extension never recreates it.

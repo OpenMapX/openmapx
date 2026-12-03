@@ -539,11 +539,49 @@ async function volumeProblems(
   return problems;
 }
 
+/** Whether an installed community service joins the extensions network. */
+function joinsExtensionsNetwork(service: ReviewState["registered"][number]): boolean {
+  return service.extension?.approvedGrants.includes("reachable-by-platform") === true;
+}
+
+/**
+ * The services that would join the extensions network after the install, the
+ * other extensions' and this one's new version, against the addresses of the
+ * subnet in use: an operator may give the network a smaller subnet than the
+ * default, and Docker refuses a container once the subnet is full.
+ */
+function extensionsNetworkProblems(
+  extensionId: string,
+  manifests: ReadonlyMap<string, ServiceManifest>,
+  state: ReviewState,
+): string[] {
+  const members = new Set(
+    state.registered
+      .filter(
+        (service) =>
+          !service.isBuiltIn &&
+          service.extension?.id !== extensionId &&
+          joinsExtensionsNetwork(service),
+      )
+      .map((service) => service.manifest.id),
+  );
+  for (const [id, manifest] of manifests)
+    if (manifest.requests?.reachableByPlatform === true) members.add(id);
+  const subnet = coreServices.readExtensionsSubnet();
+  const capacity = coreServices.extensionsSubnetCommunityCapacity(subnet);
+  return members.size > capacity
+    ? [
+        `This instance would have ${members.size} services that the platform reaches on the extensions network, but its subnet ${subnet} (${coreServices.EXTENSIONS_SUBNET_ENV}) has addresses for ${capacity}`,
+      ]
+    : [];
+}
+
 /**
  * Each capability the services provide, with the services of other installed
  * extensions that already provide it. The platform reads one provider of a
  * capability, so the administrator sees which extension the install would
- * compete with.
+ * compete with. Only providers the platform reads from count: enabled and
+ * granted `reachable-by-platform`, as its endpoint selection requires.
  */
 function providedCapabilities(
   extensionId: string,
@@ -563,8 +601,10 @@ function providedCapabilities(
       otherProviders: state.registered
         .flatMap((service) =>
           !service.isBuiltIn &&
+          service.enabled &&
           service.extension &&
           service.extension.id !== extensionId &&
+          joinsExtensionsNetwork(service) &&
           getProvidedCapabilityNames(service.manifest.provides).includes(capability)
             ? [{ extensionId: service.extension.id, serviceId: service.manifest.id }]
             : [],
@@ -625,6 +665,7 @@ async function reviewProblems(
     problems.push(
       `This instance would hold ${community.size} community services; at most ${MAX_COMMUNITY_SERVICES} can be installed`,
     );
+  problems.push(...extensionsNetworkProblems(opts.manifest.id, manifests, state));
   problems.push(...(await volumeProblems(opts.manifest.id, manifests, state)));
   const missing = new Set(
     [...inspections.values()].flatMap((inspection) => inspection.missingHostPaths),
