@@ -160,7 +160,9 @@ malformed value stops data-manager at start). It no longer reads
 untrusted input: it follows no redirect, stops a read that stalls or exceeds
 32 MiB (64 MiB for profiles), and refuses a document of another shape or with
 more than 10,000 conditions or 65,536 profiles. Without a provider its traffic
-crons do not start.
+crons do not start. With several, it reads the one whose service id sorts
+first; the install review of an extension providing a capability another
+installed extension already provides warns about it.
 
 ### No OpenConditions release is installable yet
 
@@ -192,9 +194,9 @@ release can be installed on, or keeps working on, this version of OpenMapX.
   extension that is not installed.
 - `POST /api/admin/extensions/install-preview` answers the review described
   above: per-service `grants`, `databaseRoles`, `missingHostPaths`,
-  `integrations`, `code`, `settings`, `changes`, `warnings`, `problems`,
-  `sourceUrl`, `changelog` and a `confirmation` that is null when there are
-  problems.
+  `providedCapabilities`, `integrations`, `code`, `settings`, `changes`,
+  `warnings`, `problems`, `sourceUrl`, `changelog` and a `confirmation` that
+  is null when there are problems.
 - The service security rating's `requiresBuiltIn` is replaced by `grants`; the
   rating now scores a service's grants.
 - New: `GET` and `PUT /api/admin/extensions/:id/settings` (the `PUT` needs an
@@ -202,6 +204,9 @@ release can be installed on, or keeps working on, this version of OpenMapX.
   `IDEMPOTENCY_KEY_REUSED`), and `POST /api/admin/jobs/:id/retry-recovery`.
 - New refusal codes: `MANAGED_BY_EXTENSION_SETTING`, `MANAGED_BY_PLATFORM`,
   `INVALID_EXTENSION_SETTING`, `IDEMPOTENCY_KEY_REUSED`.
+- `POST /api/admin/jobs/:id/cancel` answers `409 JOB_RECOVERY_PENDING` for an
+  extension job pending recovery, and the job list and detail report such a
+  job with `cancelable: false`.
 - The preview, install and update routes answer a refusal the platform raises
   before the review with a `code` and its reason as `error`, instead of a
   generic text: `EXTENSION_ID_RESERVED`, `EXTENSION_PLATFORM_UNSUPPORTED`,

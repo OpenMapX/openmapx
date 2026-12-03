@@ -531,7 +531,8 @@ extension job pending recovery (`retryAdminActivityJobRecovery`,
 `POST /api/admin/jobs/:id/retry-recovery`, answering 404 for an unknown job and
 409 for one that is not pending recovery or is being run), read stream metrics
 and open an application-job SSE connection. A job pending recovery is not
-cancelable. `activityAdminOperations` in
+cancelable: list and detail report `cancelable: false`, and its cancel is
+answered `409 { code: "JOB_RECOVERY_PENDING" }`. `activityAdminOperations` in
 `@openmapx/core/api-contracts` supplies their request/response schemas. Routes use
 the shared administration registrar after their inherited admin guard; the older
 data-manager family retains its existing validation phase and hooks.
@@ -684,9 +685,12 @@ fallback with safe diagnostics. The canonical wire schemas and generated SDK
 signatures are unchanged by these domain corrections.
 
 The preview's review carries per-service `grants` (with their `risk`),
-`databaseRoles`, `missingHostPaths`, `integrations`, `code`, `settings` (with
-their `targets`), `changes` for an update, `warnings`, `problems` and a
-`confirmation` that is null while there are problems. Install and update
+`databaseRoles`, `missingHostPaths`, `providedCapabilities` (each capability
+the services provide, with the services of other installed extensions that
+already provide it; each such provider also adds a `warnings` entry),
+`integrations`, `code`, `settings` (with their `targets`), `changes` for an
+update, `warnings`, `problems` and a `confirmation` that is null while there
+are problems. Install and update
 check the request against a fresh review. A refusal the platform raises
 deliberately before or in that review is answered `400 { code, error }`, where
 `error` is the platform's reason, written for the administrator these routes

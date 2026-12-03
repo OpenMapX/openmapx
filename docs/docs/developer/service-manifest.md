@@ -491,7 +491,9 @@ provider itself. Today that is one: data-manager consumes
 `road-conditions-feed`, the live speeds, closures and predicted profiles it
 folds into the routing graph's traffic. A community service provides it when:
 
-- `provides` lists `road-conditions-feed`;
+- `provides` lists `road-conditions-feed`, as a name or as
+  `{ "capability": "road-conditions-feed" }` (the install review and the
+  platform read both forms alike);
 - the service is enabled and its installation approved
   `reachable-by-platform` (`requests.reachableByPlatform: true`), so it joins
   `openmapx-extensions`, the network data-manager is on;

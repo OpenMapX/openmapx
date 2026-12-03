@@ -380,7 +380,7 @@ async function recoverBeforeStarting(ctx: JobContext): Promise<void> {
     const stuck = await findExtensionJobPendingRecovery().catch(() => null);
     if (stuck)
       throw new ExtensionPreflightError(
-        `Job ${stuck.id} has not finished undoing a change of extension "${stuck.extensionId ?? "unknown"}"; resolve what blocks it and retry its recovery in Activity or with "openmapx extensions recover ${stuck.id}", then try again`,
+        `Job ${stuck.id} has not finished undoing a change of extension "${stuck.extensionId ?? "unknown"}"; resolve what blocks it and retry its recovery in Activity or with "pnpm openmapx extensions recover ${stuck.id}", then try again`,
       );
     throw new ExtensionPreflightError(
       "Another extension change has not finished yet; try again once it has (see Activity)",
@@ -1211,7 +1211,7 @@ async function reportUnfinishedRollback(
   leftBehind: string[],
   nextAttemptAt: string | null,
 ): Promise<void> {
-  const where = `from the job in Activity or with "openmapx extensions recover ${ctx.jobId}"`;
+  const where = `from the job in Activity or with "pnpm openmapx extensions recover ${ctx.jobId}"`;
   const next =
     nextAttemptAt === null
       ? `Automatic retries have ended: this job does not try again on its own. Once what blocks it is resolved, an administrator retries its recovery ${where}. Until then, other extension changes are refused.`
