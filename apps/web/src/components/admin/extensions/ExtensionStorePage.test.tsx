@@ -310,6 +310,85 @@ describe("actual extension forms and SDK ownership", () => {
       await screen.findByText("Demo extension was installed.", {}, { timeout: 3000 }),
     ).toBeInTheDocument();
   });
+  it("keeps the dialog open with the outcome when the catalogue then shows the extension installed", async () => {
+    let status = "running";
+    intercept = (u) => {
+      if (u.pathname.endsWith("/catalog"))
+        return Response.json({
+          entries: [
+            status === "succeeded"
+              ? catalogEntry({ installed: true, installedVersion: "2" })
+              : catalogEntry(),
+          ],
+          total: 1,
+          revocationDataStale: false,
+        });
+      if (u.pathname.endsWith("/install"))
+        return Response.json({ jobId: "job-install" }, { status: 202 });
+      if (u.pathname.includes("/jobs/"))
+        return Response.json(
+          job({ id: "job-install", type: "extension.install", status } as never),
+        );
+      return undefined;
+    };
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await acknowledge();
+    fireEvent.click(screen.getByRole("button", { name: "Install extension" }));
+    expect(await screen.findByText(/Installing Demo extension/)).toBeInTheDocument();
+    status = "succeeded";
+    // The settled job refreshes the catalogue, whose entry now reads installed.
+    await waitFor(
+      () =>
+        expect(calls.filter((c) => c.url.pathname.endsWith("/catalog")).length).toBeGreaterThan(1),
+      { timeout: 3000 },
+    );
+    expect(
+      await screen.findByText("Demo extension was installed.", {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Installed", hidden: true })).toBeInTheDocument(),
+    );
+    // Longer than the dialog's closing transition.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(screen.getByText("Demo extension was installed.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByText(REVIEW)).toBeNull());
+  });
+  it("keeps the dialog open with the outcome when the installed list then shows the new version", async () => {
+    let status = "running";
+    intercept = (u) => {
+      if (u.pathname.endsWith("/installed"))
+        return Response.json({
+          extensions: [
+            status === "succeeded"
+              ? installed({ installedVersion: "2", hasUpdate: false, latestVersion: "2" })
+              : installed(),
+          ],
+        });
+      if (u.pathname.endsWith("/update"))
+        return Response.json({ jobId: "job-update" }, { status: 202 });
+      if (u.pathname.includes("/jobs/"))
+        return Response.json(job({ id: "job-update", type: "extension.install", status } as never));
+      return undefined;
+    };
+    mount();
+    fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+    await acknowledge();
+    fireEvent.click(screen.getByRole("button", { name: "Update extension" }));
+    expect(await screen.findByText(/Updating Demo extension/)).toBeInTheDocument();
+    status = "succeeded";
+    await waitFor(
+      () => expect(screen.queryByRole("button", { name: "Update", hidden: true })).toBeNull(),
+      { timeout: 3000 },
+    );
+    // Longer than the dialog's closing transition.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(screen.getByText("Demo extension was updated.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByText(REVIEW)).toBeNull());
+  });
   it("explains a failed install job in the dialog", async () => {
     intercept = (u) => {
       if (u.pathname.endsWith("/install"))

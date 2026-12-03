@@ -194,12 +194,14 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
   });
   const job = followedJob ? jobView(jobQuery.data, jobQuery.isError) : null;
   const priorSnapshot = useRef(snapshot);
+  // A changed list retires a review nobody confirmed yet. Once a confirmation
+  // is sent, the dialog belongs to its job: the job's own success refreshes
+  // the list, and its outcome stays until the administrator closes it.
   useLayoutEffect(() => {
-    if (priorSnapshot.current !== snapshot) {
-      priorSnapshot.current = snapshot;
-      retire();
-    }
-  }, [snapshot, retire]);
+    if (priorSnapshot.current === snapshot) return;
+    priorSnapshot.current = snapshot;
+    if (!followed && !executing.current) retire();
+  }, [snapshot, retire, followed]);
   const start = async (input: AdminExtensionPreviewRequest) => {
     if (executing.current) return;
     retire();
