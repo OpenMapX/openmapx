@@ -50,7 +50,7 @@ it("labels a field an extension setting manages as that, not as the host's", () 
   expect(screen.getByText("extension setting")).toBeInTheDocument();
   expect(
     screen.getByText(
-      "Managed by the extension's settings. Change it in the extension's settings, not in this form.",
+      "Set by an extension setting, not in this form: its value is set when the extension is installed or updated.",
     ),
   ).toBeInTheDocument();
   expect(screen.queryByText("host owned")).not.toBeInTheDocument();

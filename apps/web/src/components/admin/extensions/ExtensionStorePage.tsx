@@ -613,7 +613,11 @@ function BrowseTab() {
           });
         }}
       />
-      <ExtensionRefusalDialog refusal={flow.previewRefusal} onClose={flow.retire} />
+      <ExtensionRefusalDialog
+        refusal={flow.previewRefusal}
+        action="install"
+        onClose={flow.retire}
+      />
     </Stack>
   );
 }
@@ -784,7 +788,7 @@ function InstalledTab() {
           void flow.confirm(input);
         }}
       />
-      <ExtensionRefusalDialog refusal={flow.previewRefusal} onClose={flow.retire} />
+      <ExtensionRefusalDialog refusal={flow.previewRefusal} action="update" onClose={flow.retire} />
     </>
   );
 }

@@ -345,13 +345,19 @@ async function selectionWithoutThisRun(
   return { roots, defaultSelection: false };
 }
 
+/** "Install failed at step …" or "Update failed at step …", as the run was one or the other. */
+function failureSentence(ledger: Pick<InstallLedger, "installedBefore">, failure: InstallFailure) {
+  return `${ledger.installedBefore ? "Update" : "Install"} failed at step "${failure.step}": ${failure.message}`;
+}
+
 function failedInstall(
+  ledger: Pick<InstallLedger, "installedBefore">,
   failure: InstallFailure,
   rollback:
     | { outcome: "completed"; leftStopped?: string[] }
     | { outcome: "incomplete"; leftBehind: string[] },
 ): AdminJobFailure {
-  return new AdminJobFailure(`Install failed at step "${failure.step}": ${failure.message}`, {
+  return new AdminJobFailure(failureSentence(ledger, failure), {
     failedStep: failure.step,
     rollback,
     // A rollback's configuration apply is not the outcome of this job.
@@ -1113,12 +1119,7 @@ async function installExtensionNow(
     if (bookkeepingCommitted) throw err;
     if (!rollbackRequired) throw err;
     const failure: InstallFailure = { step, message: failureMessage(err) };
-    await ctx
-      .log(
-        `Install failed at step "${failure.step}": ${failure.message}. Rolling back...`,
-        "stderr",
-      )
-      .catch(() => {});
+    await ctx.log(`${failureSentence(ledger, failure)}. Rolling back...`, "stderr").catch(() => {});
     await extensionStep(workflow, "rollback.intent", {}, async () => ({ ledger, ...failure }));
     return finishRollback(ctx, workflow, ledger, failure);
   }
@@ -1218,7 +1219,13 @@ async function finishRollback(
         "The attention item of a finished rollback could not be resolved",
       );
     });
-  await ctx.log("Rollback complete: nothing of this install remains.").catch(() => {});
+  await ctx
+    .log(
+      ledger.installedBefore
+        ? "Rollback complete: the version installed before is back."
+        : "Rollback complete: nothing of this install remains.",
+    )
+    .catch(() => {});
   // A rollback recorded before it reported this returns nothing.
   const leftStopped = done?.leftStopped ?? [];
   if (leftStopped.length > 0)
@@ -1227,7 +1234,7 @@ async function finishRollback(
         `Left stopped because they are no longer selected: ${leftStopped.join(", ")}. Select them again to start them.`,
       )
       .catch(() => {});
-  throw failedInstall(failure, {
+  throw failedInstall(ledger, failure, {
     outcome: "completed",
     ...(leftStopped.length > 0 ? { leftStopped } : {}),
   });
@@ -1260,8 +1267,8 @@ async function reportUnfinishedRollback(
     key: rollbackAttentionKey(ctx.jobId),
     severity: "critical",
     source: "extensions",
-    title: `The failed install of extension "${ledger.extensionId}" is not undone yet`,
-    detail: `Install failed at step "${failure.step}": ${failure.message}. Left behind: ${leftBehind.join("; ")}. ${next}`,
+    title: `The failed ${ledger.installedBefore ? "update" : "install"} of extension "${ledger.extensionId}" is not undone yet`,
+    detail: `${failureSentence(ledger, failure)}. Left behind: ${leftBehind.join("; ")}. ${next}`,
     action: {
       label: "Open the job",
       href: `/admin/activity?tab=jobs&job=${ctx.jobId}&source=application`,

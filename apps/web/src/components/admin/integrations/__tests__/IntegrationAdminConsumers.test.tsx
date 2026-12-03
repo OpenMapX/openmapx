@@ -743,7 +743,7 @@ describe("integration administration browser behavior", () => {
     await userEvent.click(await screen.findByRole("tab", { name: "Credentials" }));
     expect(
       await screen.findByText(
-        "Managed by the extension's settings. Change it in the extension's settings, not in this form.",
+        "Set by an extension setting, not in this form: its value is set when the extension is installed or updated.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Remove the override on the host/)).not.toBeInTheDocument();

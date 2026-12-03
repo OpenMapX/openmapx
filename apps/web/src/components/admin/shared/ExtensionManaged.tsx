@@ -6,8 +6,9 @@ import { useTranslations } from "next-intl";
 
 /**
  * Whether an extension setting manages a value: the resolved source says so,
- * or its ownership does. Such a value is changed in the extension's settings,
- * never in the component's form and never on the host.
+ * or its ownership does. Such a value is set by the extension's settings when
+ * it is installed or updated, never in the component's form and never on the
+ * host.
  */
 export function isExtensionManaged(
   source: string | undefined,

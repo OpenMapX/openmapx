@@ -533,9 +533,11 @@ function RefusalAlert({ refusal }: { refusal: string | ExtensionRefusal }) {
 /** Why the platform refused to review an extension at all, before there is a review to show. */
 export function ExtensionRefusalDialog({
   refusal,
+  action,
   onClose,
 }: {
   refusal: ExtensionRefusal | null;
+  action: "install" | "update";
   onClose: () => void;
 }) {
   const t = useTranslations("adminExtensions");
@@ -546,7 +548,9 @@ export function ExtensionRefusalDialog({
   const shown = refusal ?? last.current;
   return (
     <Dialog open={refusal !== null} onClose={onClose} fullWidth maxWidth="sm" scroll="paper">
-      <DialogTitle>{t("cannotInstallTitle")}</DialogTitle>
+      <DialogTitle>
+        {t(action === "update" ? "cannotUpdateTitle" : "cannotInstallTitle")}
+      </DialogTitle>
       <DialogContent>{shown && <RefusalAlert refusal={shown} />}</DialogContent>
       <DialogActions>
         <Button onClick={onClose} autoFocus>
@@ -604,18 +608,21 @@ function hasHostGrants(preview: Preview): boolean {
 }
 
 /**
- * Full access to the instance: code the API loads into its own process, or a
- * container whose grants reach the host the instance runs on.
+ * Full access to the instance: code the API loads into its own process,
+ * browser code, which runs unsandboxed with the session of whoever opens the
+ * page, administrators included, or a container whose grants reach the host
+ * the instance runs on.
  */
 function hasFullAccess(preview: Preview): boolean {
-  return preview.code.backend || hasHostGrants(preview);
+  return preview.code.backend || preview.code.web || hasHostGrants(preview);
 }
 
 /**
  * What the extension's code and containers can reach, from the review's
  * facts and no more: code in the API process has full access; browser code
- * runs in every visitor's page; host-level grants reach what they open on the
- * host; other containers stay isolated but for the access listed.
+ * acts with the page's full access for every visitor; host-level grants reach
+ * what they open on the host; other containers stay isolated but for the
+ * access listed.
  */
 function ConsentNotice({ preview, action }: { preview: Preview; action: "install" | "update" }) {
   const t = useTranslations("adminExtensions");
@@ -627,8 +634,7 @@ function ConsentNotice({ preview, action }: { preview: Preview; action: "install
     ...(preview.code.web ? [t("consentBrowserCode")] : []),
     ...(host ? [t("consentHostGrants")] : []),
     ...(!host && preview.services.length > 0 ? [t("consentIsolatedContainers")] : []),
-    // The full-access sentence already ends with it.
-    ...(preview.code.backend ? [] : [t("consentTrustPublisher", { action })]),
+    t("consentTrustPublisher", { action }),
   ];
   return (
     <Alert severity={full ? "warning" : "info"}>
@@ -743,7 +749,9 @@ function ReviewContent({
         <Stack sx={{ gap: 2, mt: 0.5 }}>
           {preview.problems.length > 0 && (
             <Alert severity="error">
-              <AlertTitle>{t("cannotInstallTitle")}</AlertTitle>
+              <AlertTitle>
+                {t(action === "update" ? "cannotUpdateTitle" : "cannotInstallTitle")}
+              </AlertTitle>
               {plainList(preview.problems)}
             </Alert>
           )}

@@ -230,7 +230,8 @@ integration archive that breaks the rules, a platform that is too old, a
 delisted or critical extension), preview, install and update print its code
 and its reason, for example `HTTP 400 EXTENSION_ID_RESERVED: "Extension id
 \"catalog\" is reserved: …"`; the admin panel shows the same reason under
-**This extension cannot be installed here**. A value a setting's target field
+**This extension cannot be installed here** (for an update, **This extension
+cannot be updated here**). A value a setting's target field
 refuses is answered `INVALID_EXTENSION_SETTING` with the key and the reason,
 before anything is queued.
 
@@ -470,11 +471,12 @@ version comparison is not evidence that the installed version is current.
 
 The review dialog says what the extension's code and containers can reach, from
 the facts of the review: code that runs in the API process has full access to
-the instance and its users' data; browser code runs in every visitor's page
-with the page's access; host-level grants reach what they open on the host;
-other services run in their own containers, isolated but for the access
-listed. It claims full access only for code in the API process or a host-level
-grant. It lists each integration with its archive digest and its code. For
+the instance and its users' data; browser code runs unsandboxed in every
+visitor's page with the page's full access, so for an administrator it has
+full access to the instance; host-level grants reach what they open on the
+host; other services run in their own containers, isolated but for the access
+listed. It claims full access, with a warning and the full acknowledgement, for
+code in the API process, browser code or a host-level grant. It lists each integration with its archive digest and its code. For
 each service it shows the exact repository commit, the image digest, the
 rating with its factors and every grant in words, host-level grants first and
 marked by an icon, with the scope an approval of host networking, a GPU or a

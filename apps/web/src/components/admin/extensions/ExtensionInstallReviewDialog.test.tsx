@@ -3,7 +3,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, createTestQueryClient, render, screen, userEvent, within } from "@/test";
 import { preview as basePreview, rating } from "@/test/extensionAdmin";
-import { ExtensionInstallReviewDialog } from "./ExtensionInstallReviewDialog";
+import {
+  ExtensionInstallReviewDialog,
+  ExtensionRefusalDialog,
+} from "./ExtensionInstallReviewDialog";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
@@ -125,7 +128,7 @@ function previewWithChanges(changes: Partial<NonNullable<Preview["changes"]>>): 
 }
 
 const FULL_ACCESS =
-  "Code in this extension runs with full access to this instance and its users' data. Install it only if you trust its publisher.";
+  "Code in this extension runs with full access to this instance and its users' data.";
 const ISOLATED =
   "Its services run in their own containers, isolated from the platform except for the access listed below.";
 
@@ -139,7 +142,7 @@ describe("the install review", () => {
     );
     expect(screen.getAllByText(FULL_ACCESS)).toHaveLength(1);
     expect(screen.queryByText(/The OpenMapX API loads it into its own process/)).toBeNull();
-    expect(screen.queryByText("Install it only if you trust its publisher.")).toBeNull();
+    expect(screen.getAllByText("Install it only if you trust its publisher.")).toHaveLength(1);
   });
 
   it("asks a community install for an explicit acknowledgement", async () => {
@@ -206,19 +209,31 @@ describe("the install review", () => {
     ).toBeInTheDocument();
   });
 
-  it("says browser code runs for every visitor without claiming access to the instance", () => {
+  it("treats browser code as full access: it runs unsandboxed with the session of whoever opens the page", () => {
     render(
       <ExtensionInstallReviewDialog
-        preview={previewWith({ services: [], code: { backend: false, web: true } })}
+        preview={previewWith({
+          sourceTrust: "community",
+          services: [],
+          code: { backend: false, web: true },
+        })}
         {...props}
       />,
     );
     expect(
       screen.getByText(
-        "Its browser code runs in the web app and in the mobile app's web view for every visitor, with the page's access to the visitor's session, account and data on this instance.",
+        "Its browser code runs unsandboxed in the web app and in the mobile app's web view for every visitor, with the page's full access to the visitor's session, account and data: for an administrator, full access to this instance.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText(FULL_ACCESS)).toBeNull();
+    expect(screen.getByText(/Its browser code runs/).closest(".MuiAlert-root")?.className).toMatch(
+      /Warning/,
+    );
+    expect(
+      screen.getByRole("checkbox", {
+        name: "I trust the author of this extension and want to install it.",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/with the access listed below/)).toBeNull();
   });
 
   it("asks for an update's acknowledgement in an update's words", () => {
@@ -234,6 +249,31 @@ describe("the install review", () => {
         name: "I trust the author of this extension and want to update it.",
       }),
     ).toBeInTheDocument();
+    expect(screen.getByText("Update it only if you trust its publisher.")).toBeInTheDocument();
+    expect(screen.queryByText(/Install it only/)).toBeNull();
+  });
+
+  it("titles the problems of an update review in an update's words", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({ problems: ["a problem"], confirmation: null })}
+        {...props}
+        action="update"
+      />,
+    );
+    expect(screen.getByText("This extension cannot be updated here")).toBeInTheDocument();
+    expect(screen.queryByText("This extension cannot be installed here")).toBeNull();
+  });
+
+  it("titles a refused update preview in an update's words", () => {
+    render(
+      <ExtensionRefusalDialog
+        refusal={{ message: "refusalRevoked", detail: ["Delisted"] }}
+        action="update"
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText("This extension cannot be updated here")).toBeInTheDocument();
   });
 
   it("shows no acknowledgement for a verified extension", () => {
@@ -371,7 +411,7 @@ describe("the install review", () => {
       />,
     );
     expect(screen.getAllByText(FULL_ACCESS)).toHaveLength(1);
-    expect(screen.getAllByText(/Its browser code runs in the web app/)).toHaveLength(1);
+    expect(screen.getAllByText(/Its browser code runs unsandboxed in the web app/)).toHaveLength(1);
     expect(screen.queryByText(/interface code/)).toBeNull();
   });
 
@@ -611,7 +651,7 @@ describe("the install review", () => {
     ).toBeInTheDocument();
     // Each fact about the code once in the dialog, where the consent is asked.
     expect(screen.getAllByText(FULL_ACCESS)).toHaveLength(1);
-    expect(screen.getAllByText(/Its browser code runs in the web app/)).toHaveLength(1);
+    expect(screen.getAllByText(/Its browser code runs unsandboxed in the web app/)).toHaveLength(1);
     expect(
       changes.getByText("The source's trust changes from verified to community."),
     ).toBeInTheDocument();

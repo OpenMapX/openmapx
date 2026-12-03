@@ -1826,9 +1826,13 @@ describe("installExtension", () => {
     ];
     vi.mocked(waitForExtensionServicesHealthy).mockRejectedValueOnce(new Error("unhealthy"));
     const opts = { manifest, sourceTrust: "community" as const, backup: false, settings };
+    const failed = makeCtx();
     await expect(
-      installExtension(makeCtx(), { ...opts, confirmation: await confirmationFor(opts) }),
-    ).rejects.toThrow('Install failed at step "health.wait"');
+      installExtension(failed, { ...opts, confirmation: await confirmationFor(opts) }),
+    ).rejects.toThrow(/^Update failed at step "health\.wait"/);
+    expect(vi.mocked(failed.log).mock.calls.map(([line]) => line)).toContain(
+      'Update failed at step "health.wait": unhealthy. Rolling back...',
+    );
     // Only the entry the installed version does not declare is written early.
     expect(vi.mocked(stageExtensionSettings).mock.calls).toEqual([
       [expect.anything(), manifest, [{ key: "region", value: "eu" }], { reconcile: false }],

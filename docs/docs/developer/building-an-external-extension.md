@@ -707,11 +707,13 @@ Admission refuses a manifest that breaks any of these rules:
 An entry is **required** when it is neither generated nor has a default and it
 reaches a required key of a service that is not optional. The install review
 asks for every required value and offers the others. A value has at most 8,192
-characters, a secret at most 16,384. Each value is checked against the schema
-of every field it reaches, with the validator of that component's own settings
-form, before any job is queued: a refusal is `400 INVALID_EXTENSION_SETTING`
-with the key and the reason, never the value. An empty value means "not set"
-for an entry that is not required.
+characters, a secret at most 16,384. Each non-secret value is checked against
+the schema of every field it reaches, with the validator of that component's
+own settings form, before any job is queued: a refusal is
+`400 INVALID_EXTENSION_SETTING` with the key and the reason, never the value. A
+secret value is only checked for being present and within its length limit;
+your service checks its form. An empty value means "not set" for an entry that
+is not required.
 
 A **generated** value is 64 lower-case hexadecimal characters (32 random
 bytes). The platform creates it once, at the first install, and keeps it across

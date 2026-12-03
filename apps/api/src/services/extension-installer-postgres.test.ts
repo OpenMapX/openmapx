@@ -341,7 +341,7 @@ describe.skipIf(!enabled)("the install job on migrated PostgreSQL", () => {
       settings: [{ key: "instanceId", value: "next.example.org" }],
     });
     await expect(installer.handleExtensionInstallJob(update)).rejects.toThrow(
-      'Install failed at step "health.wait"',
+      /^Update failed at step "health\.wait"/,
     );
     // The update's start saw its value; the rollback renders the installed one.
     expect(rendered).toEqual(["next.example.org", "maps.example.org"]);

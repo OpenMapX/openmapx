@@ -71,7 +71,7 @@ describe("ServiceCredentials", () => {
     expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
   });
 
-  it("says a credential an extension setting manages is changed in the extension's settings", () => {
+  it("says a credential an extension setting manages is set when the extension is installed or updated", () => {
     query.data = {
       serviceId: "openconditions-ingest",
       secretsConfigured: true,
@@ -97,7 +97,7 @@ describe("ServiceCredentials", () => {
     expect(screen.queryByText("Not set")).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        "Managed by the extension's settings. Change it in the extension's settings, not in this form.",
+        "Set by an extension setting, not in this form: its value is set when the extension is installed or updated.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Set" })).not.toBeInTheDocument();
