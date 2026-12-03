@@ -9,7 +9,7 @@ import {
   OPS_MAX_HTTP_RESPONSE_BYTES,
   OPS_MAX_REQUEST_TTL_MS,
   OPS_PROTOCOL_VERSION,
-  OPS_PUBLIC_ERROR_MESSAGES,
+  OPS_RECEIVED_ENVELOPE_SCHEMAS,
   type OpsErrorClass,
   type OpsEventBatch,
   type OpsJobStatus,
@@ -35,26 +35,6 @@ const DEFAULT_RESPONSE_BYTES = OPS_MAX_HTTP_RESPONSE_BYTES;
 const MAX_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_RESPONSE_BYTES = OPS_MAX_HTTP_RESPONSE_BYTES;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
-const ERROR_CLASSES = new Set<OpsErrorClass>([
-  "authentication",
-  "authorization",
-  "validation",
-  "replay",
-  "stale",
-  "future",
-  "timeout",
-  "busy",
-  "conflict",
-  "configuration_prerequisite",
-  "not_found",
-  "not_wired",
-  "recovery_required",
-  "host_update_required",
-  "unsupported_peer",
-  "other_release",
-  "release_state_epoch",
-  "runtime",
-]);
 
 function isAbortError(error: unknown): boolean {
   return (
@@ -161,14 +141,11 @@ async function readBoundedBody(response: Response, maxBytes: number): Promise<st
   return body.toString("utf8");
 }
 
-function exactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
-  const actual = Object.keys(value).sort();
-  return (
-    actual.length === expected.length &&
-    actual.every((key, index) => key === [...expected].sort()[index])
-  );
-}
-
+/**
+ * Reads an answer of this or a later agent. Keys a later agent added are
+ * dropped; the known keys keep every rule, including that a success carries
+ * `result` and no `error`, a refusal `error` and no `result`.
+ */
 function parseResponse(raw: string, requestId: string, status: number): OpsResponseEnvelope {
   let value: unknown;
   try {
@@ -180,49 +157,21 @@ function parseResponse(raw: string, requestId: string, status: number): OpsRespo
     throw new OpsClientError("runtime", status);
   }
   const envelope = value as Record<string, unknown>;
+  const success = envelope.ok === true;
   if (
-    envelope.version !== 1 ||
     envelope.requestId !== requestId ||
-    typeof envelope.ok !== "boolean"
+    !Object.hasOwn(envelope, success ? "result" : "error") ||
+    Object.hasOwn(envelope, success ? "error" : "result")
   ) {
     throw new OpsClientError("runtime", status);
   }
-  if (envelope.ok === true) {
-    if (!exactKeys(envelope, ["version", "requestId", "ok", "result"])) {
-      throw new OpsClientError("runtime", status);
-    }
-    return envelope as unknown as OpsResponseEnvelope;
-  }
-  if (!exactKeys(envelope, ["version", "requestId", "ok", "error"])) {
-    throw new OpsClientError("runtime", status);
-  }
-  const error = envelope.error;
-  const settled =
-    !!error &&
-    typeof error === "object" &&
-    (error as { class?: unknown }).class === "other_release" &&
-    "settlement" in error;
-  if (
-    !error ||
-    typeof error !== "object" ||
-    Array.isArray(error) ||
-    !exactKeys(
-      error as Record<string, unknown>,
-      settled ? ["class", "message", "settlement"] : ["class", "message"],
-    ) ||
-    (settled &&
-      !opsSettlementSchema.safeParse((error as { settlement?: unknown }).settlement).success) ||
-    !ERROR_CLASSES.has((error as { class?: OpsErrorClass }).class as OpsErrorClass) ||
-    ((error as { message?: unknown }).message !==
-      OPS_PUBLIC_ERROR_MESSAGES[(error as { class: OpsErrorClass }).class] &&
-      !(
-        (error as { class: OpsErrorClass }).class === "busy" &&
-        isOpsBusyHolderMessage((error as { message?: unknown }).message)
-      ))
-  ) {
-    throw new OpsClientError("runtime", status);
-  }
-  return envelope as unknown as OpsResponseEnvelope;
+  const parsed = (
+    success
+      ? OPS_RECEIVED_ENVELOPE_SCHEMAS.successEnvelope
+      : OPS_RECEIVED_ENVELOPE_SCHEMAS.errorEnvelope
+  ).safeParse(envelope);
+  if (!parsed.success) throw new OpsClientError("runtime", status);
+  return parsed.data as OpsResponseEnvelope;
 }
 
 /** The client error for a refused request; a busy refusal names the holding operation. */
@@ -529,14 +478,11 @@ export class OpsClient {
           throw error;
         throw new OpsProtocolUpgradeRequiredError();
       }
-      if (
-        !value ||
-        typeof value !== "object" ||
-        Array.isArray(value) ||
-        !exactKeys(value as Record<string, unknown>, ["versions"]) ||
-        JSON.stringify((value as { versions?: unknown }).versions) !==
-          JSON.stringify([OPS_PROTOCOL_VERSION])
-      )
+      // A later agent may offer more versions; it answers every request in the
+      // one the request names (its `version`, or the `x-ops-protocol-version`
+      // header), which is always this release's.
+      const offer = OPS_RECEIVED_ENVELOPE_SCHEMAS.protocolOffer.safeParse(value);
+      if (!offer.success || !offer.data.versions.includes(OPS_PROTOCOL_VERSION))
         throw new OpsProtocolUpgradeRequiredError();
     })();
     try {

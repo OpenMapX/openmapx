@@ -11,9 +11,11 @@ import {
   authorizeOpsOperation,
   isTrustedConfigurationApplyOperation,
   MAX_PROTOCOL_NUMBER_LENGTH,
+  OPS_ENVELOPE_SCHEMAS,
   OPS_KIND_POLICIES,
   OPS_MAX_BACKUP_ID_LENGTH,
   OPS_OPERATION_KINDS,
+  OPS_RECEIVED_ENVELOPE_SCHEMAS,
   OPS_RECEIVED_RESULT_SCHEMAS,
   OPS_RECEIVED_STATUS_SCHEMAS,
   OPS_RESULT_SCHEMAS,
@@ -1870,12 +1872,14 @@ describe("reading what an agent of a later release sends", () => {
   const received = {
     ...OPS_RECEIVED_RESULT_SCHEMAS,
     ...OPS_RECEIVED_STATUS_SCHEMAS,
+    ...OPS_RECEIVED_ENVELOPE_SCHEMAS,
     failureResult: receivedOpsFailureResultSchema,
     diagnostics: receivedProcessDiagnosticsSchema,
   };
   const strict = {
     ...OPS_RESULT_SCHEMAS,
     ...OPS_STATUS_SCHEMAS,
+    ...OPS_ENVELOPE_SCHEMAS,
     failureResult: opsFailureResultSchema,
     diagnostics: processDiagnosticsSchema,
   };

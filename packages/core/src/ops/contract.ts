@@ -1994,6 +1994,57 @@ export interface OpsErrorEnvelope {
   error: { class: OpsErrorClass; message: string; settlement?: OpsSettlement };
 }
 export type OpsResponseEnvelope<TResult = unknown> = OpsSuccessEnvelope<TResult> | OpsErrorEnvelope;
+
+const MAX_OFFERED_PROTOCOL_VERSIONS = 16;
+const successEnvelope = z.strictObject({
+  version: z.literal(OPS_PROTOCOL_VERSION),
+  requestId: z.string(),
+  ok: z.literal(true),
+  result: z.unknown(),
+});
+// The settlement is checked whole with its own schema, whose shape never
+// changes; the error object only says where it may appear. A settlement on any
+// class but `other_release` is a known combination and stays refused.
+const errorObject = z
+  .strictObject({
+    class: errorClass,
+    message: z.string(),
+    settlement: z.unknown().optional(),
+  })
+  .refine(
+    (error) =>
+      error.settlement === undefined ||
+      (error.class === "other_release" && opsSettlementSchema.safeParse(error.settlement).success),
+  )
+  .refine(
+    (error) =>
+      error.message === OPS_PUBLIC_ERROR_MESSAGES[error.class] ||
+      (error.class === "busy" && isOpsBusyHolderMessage(error.message)),
+  );
+const errorEnvelope = z.strictObject({
+  version: z.literal(OPS_PROTOCOL_VERSION),
+  requestId: z.string(),
+  ok: z.literal(false),
+  error: errorObject,
+});
+const protocolOffer = z.strictObject({
+  versions: z.array(z.number().int().safe()).min(1).max(MAX_OFFERED_PROTOCOL_VERSIONS),
+});
+/**
+ * The answer envelopes and the `/v1/protocol` offer as the agent forms them,
+ * and as a caller reads them: unknown keys dropped, for the reasons given at
+ * `OPS_RECEIVED_RESULT_SCHEMAS`. A later agent may offer several protocol
+ * versions; a caller accepts the offer when it includes the version it speaks,
+ * and the agent answers each request in the version the request names: the
+ * `version` of an operation request, or the `x-ops-protocol-version` header.
+ * An offer without that version still means the host needs an update.
+ */
+export const OPS_ENVELOPE_SCHEMAS = { successEnvelope, errorEnvelope, protocolOffer } as const;
+export const OPS_RECEIVED_ENVELOPE_SCHEMAS = {
+  successEnvelope: ignoringUnknownKeys(successEnvelope),
+  errorEnvelope: ignoringUnknownKeys(errorEnvelope),
+  protocolOffer: ignoringUnknownKeys(protocolOffer),
+} as const;
 export function opsSuccess<TResult>(
   requestId: string,
   result: TResult,
