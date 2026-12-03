@@ -302,9 +302,49 @@ export function advisoryKey(
     .digest("hex");
 }
 
+/** How much of a reason an administrator is shown, in characters. */
+export const ADVISORY_TEXT_MAX_LENGTH = 500;
+
+/**
+ * C0 and C1 controls, and the characters that break a line or reorder text.
+ * A reason is written by whoever can write the feed or a catalogue, and it is
+ * shown in terminals, logs and the administration pages.
+ */
+function isUnprintable(code: number): boolean {
+  return (
+    code <= 0x1f ||
+    (code >= 0x7f && code <= 0x9f) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2066 && code <= 0x2069)
+  );
+}
+
+/**
+ * A reason as it is shown, and as it is stored outside the feed's own copy:
+ * without control characters and at most `ADVISORY_TEXT_MAX_LENGTH` characters.
+ * The denial itself and `advisoryKey` always use the reason as the feed gave
+ * it, so a long or odd reason neither lifts a denial nor changes which
+ * advisory an acknowledgement belongs to.
+ */
+export function advisoryText(reason: string): string {
+  const characters = Array.from(reason, (character) =>
+    isUnprintable(character.codePointAt(0) as number) ? " " : character,
+  )
+    .join("")
+    .replace(/ {2,}/g, " ")
+    .trim();
+  const shown = Array.from(characters);
+  return shown.length <= ADVISORY_TEXT_MAX_LENGTH
+    ? characters
+    : `${shown.slice(0, ADVISORY_TEXT_MAX_LENGTH - 1).join("")}…`;
+}
+
 /** A critical advisory of the feed that covers an installed version, as an administrator sees it. */
 export interface FeedAdvisory {
   key: string;
+  /** For display; see `advisoryText`. */
   reason: string;
   maxVersion: string | null;
 }
@@ -327,7 +367,7 @@ export function feedAdvisoryFor(
   if (!advisory) return null;
   return {
     key: advisoryKey("critical", id, advisory),
-    reason: advisory.reason,
+    reason: advisoryText(advisory.reason),
     maxVersion: advisory.maxVersion ?? null,
   };
 }

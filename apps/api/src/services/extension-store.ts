@@ -34,7 +34,7 @@ import {
 import { mergeCriticalAdvisories } from "./extension-critical-advisory";
 import { EXTENSION_FETCH_OPTIONS } from "./extension-fetch-options";
 import { RESERVED_EXTENSION_IDS } from "./extension-name-claims";
-import { readRevocations } from "./extension-revocations";
+import { advisoryText, readRevocations } from "./extension-revocations";
 import { publishExtensionCatalog, readExtensionSnapshot } from "./extension-store-cache";
 import { ExtensionStoreError } from "./extension-store-error";
 
@@ -644,6 +644,11 @@ async function killSwitchOf(
     ...cached.killSwitch.critical,
     ...revocations.document.critical,
   ]);
+  // These reasons are only ever shown: in the lists and in a refusal. Which
+  // advisory an acknowledgement belongs to is decided from the feed's own text.
+  for (const [id, reason] of removed) removed.set(id, advisoryText(reason));
+  for (const [id, advisory] of critical)
+    critical.set(id, { ...advisory, reason: advisoryText(advisory.reason) });
   return {
     removed,
     critical,

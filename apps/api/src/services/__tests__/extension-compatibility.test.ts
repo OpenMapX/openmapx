@@ -717,6 +717,31 @@ describe("reconcileExtensionState", () => {
     expect(readCommunityServices).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("arms one timer when it is stopped and started again while a run is under way", async () => {
+    vi.useFakeTimers();
+    let fail: (error: Error) => void = () => {};
+    readCommunityServices.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    readCommunityServices.mockRejectedValue(new Error("unreachable"));
+    startExtensionReconciliation();
+    await vi.advanceTimersByTimeAsync(0);
+    stopExtensionReconciliation();
+    startExtensionReconciliation();
+    await vi.advanceTimersByTimeAsync(0);
+    fail(new Error("unreachable"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    // The second start joined the run under way, so this is the second run.
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(readCommunityServices).toHaveBeenCalledTimes(2);
+    stopExtensionReconciliation();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 describe("findIncompatibleExtensions", () => {

@@ -24,7 +24,6 @@ export type ListAdminInstalledExtensions200ExtensionsItem = {
   critical: ListAdminInstalledExtensions200ExtensionsItemCritical;
   enabled: boolean;
   disabledReason: ListAdminInstalledExtensions200ExtensionsItemDisabledReason;
-  /** @nullable */
   advisoryKey: string | null;
   advisoryAcknowledged: boolean;
   /**

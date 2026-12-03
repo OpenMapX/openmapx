@@ -379,6 +379,9 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
 const RECONCILIATION_RETRY_MS = 300_000;
 let reconciliationTimer: ReturnType<typeof setTimeout> | undefined;
 let reconciliationStarted = false;
+// Counts starts and stops, so a run that began before a stop arms no timer
+// beside the one the next start arms.
+let reconciliationGeneration = 0;
 
 /**
  * Reconciles once now and again every five minutes for as long as a run could
@@ -387,10 +390,12 @@ let reconciliationStarted = false;
 export function startExtensionReconciliation(): void {
   if (reconciliationStarted) return;
   reconciliationStarted = true;
+  reconciliationGeneration += 1;
+  const generation = reconciliationGeneration;
   const run = () => {
     reconciliationTimer = undefined;
     void reconcileExtensionState().then(({ retry }) => {
-      if (!retry || !reconciliationStarted) return;
+      if (!retry || generation !== reconciliationGeneration) return;
       reconciliationTimer = setTimeout(run, RECONCILIATION_RETRY_MS);
       reconciliationTimer.unref?.();
     });
@@ -401,6 +406,7 @@ export function startExtensionReconciliation(): void {
 /** A run under way finishes on its own and schedules nothing further. */
 export function stopExtensionReconciliation(): void {
   reconciliationStarted = false;
+  reconciliationGeneration += 1;
   clearTimeout(reconciliationTimer);
   reconciliationTimer = undefined;
 }

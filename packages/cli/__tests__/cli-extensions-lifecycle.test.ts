@@ -252,6 +252,24 @@ describe("extension lifecycle commands", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("says that another change of the extension is still running", async () => {
+    const error =
+      'Another change of extension "maps" is queued or running; wait for it to finish (see Activity), then try again';
+    enableAdminExtension.mockRejectedValue(conflict({ code: "EXTENSION_JOB_ACTIVE", error }));
+    await run(["extensions", "enable", "maps"]);
+    expect(stderr()).toContain(`HTTP 409 EXTENSION_JOB_ACTIVE: ${JSON.stringify(error)}`);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("says that no data of the extension is kept", async () => {
+    purgeAdminExtension.mockRejectedValue(
+      conflict({ code: "EXTENSION_NOT_RETAINED", error: 'No data of extension "maps" is kept' }),
+    );
+    await run(["extensions", "purge", "maps", "--yes"]);
+    expect(stderr()).toContain('EXTENSION_NOT_RETAINED: "No data of extension \\"maps\\" is kept"');
+    expect(process.exitCode).toBe(1);
+  });
+
   it("queues the removal of kept data", async () => {
     await run(["extensions", "purge", "maps", "--yes"]);
     expect(purgeAdminExtension).toHaveBeenCalledWith("maps", undefined, expect.anything());

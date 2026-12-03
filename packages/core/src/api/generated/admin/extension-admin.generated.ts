@@ -55,6 +55,7 @@ import type {
   InstallAdminExtension401,
   InstallAdminExtension403,
   InstallAdminExtension404,
+  InstallAdminExtension409,
   InstallAdminExtension413,
   InstallAdminExtension415,
   InstallAdminExtension429,
@@ -107,6 +108,7 @@ import type {
   PurgeAdminExtension400,
   PurgeAdminExtension401,
   PurgeAdminExtension403,
+  PurgeAdminExtension404,
   PurgeAdminExtension409,
   PurgeAdminExtension413,
   PurgeAdminExtension415,
@@ -156,6 +158,7 @@ import type {
   UpdateAdminExtension401,
   UpdateAdminExtension403,
   UpdateAdminExtension404,
+  UpdateAdminExtension409,
   UpdateAdminExtension413,
   UpdateAdminExtension415,
   UpdateAdminExtension429,
@@ -390,6 +393,11 @@ export type installAdminExtensionResponse404 = {
   status: 404;
 };
 
+export type installAdminExtensionResponse409 = {
+  data: InstallAdminExtension409;
+  status: 409;
+};
+
 export type installAdminExtensionResponse413 = {
   data: InstallAdminExtension413;
   status: 413;
@@ -418,6 +426,7 @@ export type installAdminExtensionResponseError = (
   | installAdminExtensionResponse401
   | installAdminExtensionResponse403
   | installAdminExtensionResponse404
+  | installAdminExtensionResponse409
   | installAdminExtensionResponse413
   | installAdminExtensionResponse415
   | installAdminExtensionResponse429
@@ -1533,6 +1542,11 @@ export type purgeAdminExtensionResponse403 = {
   status: 403;
 };
 
+export type purgeAdminExtensionResponse404 = {
+  data: PurgeAdminExtension404;
+  status: 404;
+};
+
 export type purgeAdminExtensionResponse409 = {
   data: PurgeAdminExtension409;
   status: 409;
@@ -1565,6 +1579,7 @@ export type purgeAdminExtensionResponseError = (
   | purgeAdminExtensionResponse400
   | purgeAdminExtensionResponse401
   | purgeAdminExtensionResponse403
+  | purgeAdminExtensionResponse404
   | purgeAdminExtensionResponse409
   | purgeAdminExtensionResponse413
   | purgeAdminExtensionResponse415
@@ -1833,6 +1848,11 @@ export type updateAdminExtensionResponse404 = {
   status: 404;
 };
 
+export type updateAdminExtensionResponse409 = {
+  data: UpdateAdminExtension409;
+  status: 409;
+};
+
 export type updateAdminExtensionResponse413 = {
   data: UpdateAdminExtension413;
   status: 413;
@@ -1861,6 +1881,7 @@ export type updateAdminExtensionResponseError = (
   | updateAdminExtensionResponse401
   | updateAdminExtensionResponse403
   | updateAdminExtensionResponse404
+  | updateAdminExtensionResponse409
   | updateAdminExtensionResponse413
   | updateAdminExtensionResponse415
   | updateAdminExtensionResponse429

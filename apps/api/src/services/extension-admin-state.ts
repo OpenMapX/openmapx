@@ -11,6 +11,7 @@ import { type FeedAdvisory, feedAdvisoryFor, readRevocations } from "./extension
 import { findExtensionJobPendingRecovery } from "./extension-rollback-retry";
 import {
   acknowledgedAdvisoryKeys,
+  activeExtensionJobIds,
   extensionPendingErasures,
   installedExtensionRecord,
 } from "./extension-state";
@@ -92,6 +93,21 @@ async function pendingRecovery(id: string): Promise<ExtensionAdminRefusal | null
 }
 
 /**
+ * One change of an extension at a time: a second one queued behind the first
+ * would be decided on a state the first is about to change, and would fail, or
+ * undo it, minutes later in Activity. A job parked until its undo is retried
+ * is not counted here; `pendingRecovery` names it with what to do.
+ */
+export async function activeJobRefusal(id: string): Promise<ExtensionAdminRefusal | null> {
+  if (!(await activeExtensionJobIds()).has(id)) return null;
+  return refusal(
+    409,
+    "EXTENSION_JOB_ACTIVE",
+    `Another change of extension "${id}" is queued or running; wait for it to finish (see Activity), then try again`,
+  );
+}
+
+/**
  * Whether an enable may be queued, and with which acknowledgement. An
  * advisory already acknowledged is not asked for again; one the request
  * acknowledges is passed to the job only when it was needed.
@@ -114,8 +130,8 @@ export async function admitEnable(
         "This OpenMapX version cannot run the extension",
       ),
     };
-  const recovery = await pendingRecovery(id);
-  if (recovery) return { refusal: recovery };
+  const busy = (await pendingRecovery(id)) ?? (await activeJobRefusal(id));
+  if (busy) return { refusal: busy };
   const { document } = await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
   const advisory = feedAdvisoryFor(document, id, extension.installedVersion);
   if (!advisory || (await acknowledgedAdvisoryKeys(id)).has(advisory.key)) return {};
@@ -137,7 +153,7 @@ export async function admitDisable(id: string): Promise<ExtensionAdminRefusal | 
     return refusal(404, "EXTENSION_NOT_INSTALLED", "Extension is not installed");
   if (!extension.enabled)
     return refusal(409, "EXTENSION_ALREADY_DISABLED", "Extension is already disabled");
-  return pendingRecovery(id);
+  return (await pendingRecovery(id)) ?? (await activeJobRefusal(id));
 }
 
 /**
@@ -158,9 +174,14 @@ export async function admitRemove(
         body: { error: "Erasure requests for this extension's data are pending", pendingErasures },
       };
   }
-  return pendingRecovery(id);
+  return (await pendingRecovery(id)) ?? (await activeJobRefusal(id));
 }
 
+/**
+ * Whether a purge may be queued: only for an extension that is not installed
+ * and whose data an uninstall kept. Any other id would only make the agent
+ * look for volumes and networks that carry it.
+ */
 export async function admitPurge(id: string): Promise<ExtensionAdminRefusal | null> {
   if (await installedExtensionRecord(id))
     return refusal(
@@ -168,5 +189,11 @@ export async function admitPurge(id: string): Promise<ExtensionAdminRefusal | nu
       "EXTENSION_INSTALLED",
       `Extension "${id}" is installed; uninstall it with its data instead`,
     );
-  return pendingRecovery(id);
+  const busy = (await pendingRecovery(id)) ?? (await activeJobRefusal(id));
+  if (busy) return busy;
+  // Loaded on use: the lifecycle jobs pull in the installer and its runtime.
+  const { retainedExtensionIds } = await import("./extension-lifecycle");
+  if (!(await retainedExtensionIds()).includes(id))
+    return refusal(404, "EXTENSION_NOT_RETAINED", `No data of extension "${id}" is kept`);
+  return null;
 }

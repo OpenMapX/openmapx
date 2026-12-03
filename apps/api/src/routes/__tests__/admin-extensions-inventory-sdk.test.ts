@@ -69,6 +69,7 @@ vi.mock("../../services/app-logger", () => ({
 // The lifecycle state of installed extensions is tested with the routes.
 vi.mock("../../services/extension-admin-state", () => ({
   admitRemove: async () => null,
+  activeJobRefusal: async () => null,
   installedExtensionStates: async (rows: { id: string }[]) =>
     new Map(
       rows.map(({ id }) => [

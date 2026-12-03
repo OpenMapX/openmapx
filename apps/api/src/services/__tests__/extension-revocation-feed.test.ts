@@ -39,7 +39,14 @@ vi.mock("@openmapx/core/server", async (importOriginal) => {
 });
 
 import { appLogger } from "../app-logger.js";
-import { advisoryKey, parseRevocationFeed, readRevocations } from "../extension-revocations.js";
+import {
+  ADVISORY_TEXT_MAX_LENGTH,
+  advisoryKey,
+  advisoryText,
+  feedAdvisoryFor,
+  parseRevocationFeed,
+  readRevocations,
+} from "../extension-revocations.js";
 import { getKillSwitch } from "../extension-store.js";
 import { revocationStore as store } from "./support/in-memory-revocation-store";
 
@@ -399,6 +406,49 @@ describe("revocation feed", () => {
     expect(refusals).toHaveLength(1);
     expect(refusals[0]?.[0].metadata).toMatchObject({ refusalReason: "schema_version" });
     expect(JSON.stringify(refusals[0]?.[0])).not.toContain("body-content");
+  });
+
+  it("keeps the denial and the key of an overlong reason, and shows a bounded text without control characters", async () => {
+    // A line separator and a right-to-left override, beside the C0 and C1 controls.
+    const reordering = String.fromCodePoint(0x2028, 0x202e, 0x9b);
+    const reason = `stolen\u0007 keys\u001b[31m${reordering}\n${"x".repeat(5000)}`;
+    serveFeed(() =>
+      jsonResponse(
+        200,
+        feedJson({
+          removed: [{ id: "gone-ext", reason }],
+          critical: [{ id: "bad-ext", reason, maxVersion: "1.2.0" }],
+        }),
+      ),
+    );
+
+    const kill = await freshKillSwitch();
+    // The feed's own copy keeps the reason as given: the key is computed from it.
+    const { document } = await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
+    expect(document.critical).toEqual([["bad-ext", { reason, maxVersion: "1.2.0" }]]);
+    expect(document.removed).toEqual([["gone-ext", reason]]);
+    const advisory = feedAdvisoryFor(document, "bad-ext", "1.0.0");
+    expect(advisory?.key).toBe(advisoryKey("critical", "bad-ext", { reason, maxVersion: "1.2.0" }));
+
+    for (const text of [
+      kill.removed.get("gone-ext"),
+      kill.critical.get("bad-ext")?.reason,
+      advisory?.reason,
+    ]) {
+      expect(text).toBe(advisoryText(reason));
+      expect(Array.from(text ?? "")).toHaveLength(ADVISORY_TEXT_MAX_LENGTH);
+      expect(text?.startsWith("stolen keys [31m xxx")).toBe(true);
+      expect(text?.endsWith("x…")).toBe(true);
+    }
+    expect(kill.critical.get("bad-ext")?.maxVersion).toBe("1.2.0");
+  });
+
+  it("leaves a short, plain reason as it is", () => {
+    expect(advisoryText("credential theft")).toBe("credential theft");
+    expect(advisoryText("x".repeat(ADVISORY_TEXT_MAX_LENGTH))).toHaveLength(
+      ADVISORY_TEXT_MAX_LENGTH,
+    );
+    expect(advisoryText("")).toBe("");
   });
 
   it("gives a changed reason or bound a different advisory key", () => {

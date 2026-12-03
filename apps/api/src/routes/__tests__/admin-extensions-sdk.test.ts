@@ -108,6 +108,7 @@ vi.mock("../../services/extension-admin-state", () => ({
   admitDisable: async () => admitted(),
   admitRemove: async () => admitted(),
   admitPurge: async () => admitted(),
+  activeJobRefusal: async () => null,
   installedExtensionStates: async (rows: { id: string }[]) =>
     new Map(
       rows.map(({ id }) => [

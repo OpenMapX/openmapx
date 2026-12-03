@@ -66,10 +66,12 @@ vi.mock("../../services/extension-settings", async (original) => ({
   ...(await original<typeof import("../../services/extension-settings")>()),
   installedExtensionManifest: async (id: string) => ({ id }),
 }));
-// An uninstall is never refused by the revocation feed; its own checks are tested with the routes.
+// An uninstall is never refused by the revocation feed; its own checks, and
+// the refusal while a job of the extension is active, are tested with the routes.
 vi.mock("../../services/extension-admin-state", async (original) => ({
   ...(await original<typeof import("../../services/extension-admin-state")>()),
   admitRemove: async () => null,
+  activeJobRefusal: async () => null,
 }));
 vi.mock("../../services/extension-catalog-sources", async (original) =>
   (await import("../../services/__tests__/support/in-memory-catalog-sources")).withInMemorySources(

@@ -88,6 +88,7 @@ export const extensionAdminOperations = {
       ...adminCommonResponses,
       202: adminJson(adminExtensionAcceptedSchema),
       404: adminJson(httpErrorSchema),
+      409: adminJson(httpErrorSchema),
     },
   },
   updateAdminExtension: {
@@ -99,6 +100,7 @@ export const extensionAdminOperations = {
       ...adminCommonResponses,
       202: adminJson(adminExtensionAcceptedSchema),
       404: adminJson(httpErrorSchema),
+      409: adminJson(httpErrorSchema),
     },
   },
   removeAdminExtension: {
@@ -145,6 +147,7 @@ export const extensionAdminOperations = {
     responses: {
       ...adminCommonResponses,
       202: adminJson(adminExtensionAcceptedSchema),
+      404: adminJson(httpErrorSchema),
       409: adminJson(httpErrorSchema),
     },
   },

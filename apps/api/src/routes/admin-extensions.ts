@@ -11,6 +11,7 @@ import {
   parseDirectOpsIdempotency,
 } from "../services/direct-ops-idempotency";
 import {
+  activeJobRefusal,
   admitDisable,
   admitEnable,
   admitPurge,
@@ -573,6 +574,8 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       const values = enteredSettings(body.settings);
       const refusal = reviewRefusal(review, body.confirmation, manifest, values);
       if (refusal) return reply.status(400).send(refusal);
+      const busy = await activeJobRefusal(manifest.id);
+      if (busy) return reply.status(busy.status).send(busy.body);
 
       const jobId = await jobRunner.enqueue(
         "extension.install",
@@ -622,6 +625,8 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       const adminSession = getAdminSession(request);
       if (!(await installedExtensionManifest(id)))
         return reply.status(404).send({ error: "Extension is not installed" });
+      const busy = await activeJobRefusal(id);
+      if (busy) return reply.status(busy.status).send(busy.body);
       let resolved: Awaited<ReturnType<typeof resolveInstallRequest>>;
       try {
         const entry = await getExtensionCatalogEntry(id);

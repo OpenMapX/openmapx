@@ -55,10 +55,13 @@ it("collects all eighteen actual extension producers in the current path invento
           "removeAdminExtension",
           "enableAdminExtension",
           "disableAdminExtension",
+          "purgeAdminExtension",
         ].includes(id)
           ? [404]
           : []),
         ...([
+          "installAdminExtension",
+          "updateAdminExtension",
           "updateAdminExtensionSettings",
           "removeAdminExtension",
           "enableAdminExtension",

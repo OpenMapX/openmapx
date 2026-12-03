@@ -10,7 +10,7 @@ import { raiseAttention, resolveAttention } from "./attention";
 import { reconcileExtensionState } from "./extension-compatibility";
 import { criticalAdvisoryFor, mergeCriticalAdvisories } from "./extension-critical-advisory";
 import { readExtensionPolicy } from "./extension-policy";
-import { advisoryKey, readRevocations } from "./extension-revocations";
+import { advisoryKey, advisoryText, readRevocations } from "./extension-revocations";
 import {
   acknowledgedAdvisoryKeys,
   activeExtensionJobIds,
@@ -96,6 +96,8 @@ export async function enforceRevocations(
       const advisoryAttentionKey = `extension-advisory:${id}`;
       let flagged = false;
 
+      // The items show a bounded text; which advisory it is, is always decided
+      // from the reason as the feed gave it.
       const reason = removed.get(id);
       if (reason !== undefined) {
         flagged = true;
@@ -104,7 +106,7 @@ export async function enforceRevocations(
           severity: "warning",
           source: "extensions",
           title: `${name} was withdrawn from the catalogue`,
-          detail: reason,
+          detail: advisoryText(reason),
           action: EXTENSIONS_ACTION,
           occurrenceRef: advisoryKey("removed", id, { reason }),
         });
@@ -114,28 +116,35 @@ export async function enforceRevocations(
       if (advisory) {
         flagged = true;
         const key = advisoryKey("critical", id, advisory);
-        const detail = `${advisory.reason}${boundText(advisory.maxVersion)}`;
+        const detail = `${advisoryText(advisory.reason)}${boundText(advisory.maxVersion)}`;
         // Only the advisory the administrator saw is acknowledged: a widened
-        // or edited one has another key and is acted on again.
+        // or edited one has another key and is acted on again. The last
+        // sentence says what the extension does now, whoever brought that
+        // about: why a disabled extension is disabled is not recorded.
         if ((await acknowledgedAdvisoryKeys(id)).has(key)) {
           await raiseAttention({
             key: advisoryAttentionKey,
             severity: "warning",
             source: "extensions",
             title: `Security advisory for ${name}`,
-            detail: `${detail} Re-enabled by an administrator.`,
+            detail: extension.enabled
+              ? `${detail} Re-enabled by an administrator.`
+              : `${detail} An administrator acknowledged this advisory; the extension is disabled.`,
             action: EXTENSIONS_ACTION,
             occurrenceRef: `reenabled:${key}`,
           });
         } else {
+          let state = "";
+          if (!extension.enabled) state = " The extension is disabled.";
+          else if (!remoteDisable)
+            state =
+              " Automatic disabling is turned off (extensions.remoteDisable), so it keeps running until an administrator disables, updates or uninstalls it.";
           await raiseAttention({
             key: advisoryAttentionKey,
             severity: "critical",
             source: "extensions",
             title: `Security advisory for ${name}`,
-            detail: remoteDisable
-              ? detail
-              : `${detail} Automatic disabling is turned off (extensions.remoteDisable), so it keeps running until an administrator disables, updates or uninstalls it.`,
+            detail: `${detail}${state}`,
             action: EXTENSIONS_ACTION,
             occurrenceRef: key,
           });
@@ -183,6 +192,10 @@ export async function runRevocationCheck(): Promise<void> {
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 let started = false;
+// Counts starts and stops. Scheduling waits for the database and a run takes
+// a while; one that began before a stop must not arm a timer beside the one
+// the next start arms.
+let generation = 0;
 let lastRunAtMs: number | null = null;
 let jitter: number | null = null;
 
@@ -195,8 +208,8 @@ async function lastAttemptAtMs(nowMs: number): Promise<number | null> {
   return known.length > 0 ? Math.max(...known) : null;
 }
 
-async function schedule(): Promise<void> {
-  if (!started) return;
+async function schedule(scheduled: number): Promise<void> {
+  if (scheduled !== generation) return;
   const nowMs = Date.now();
   let last: number | null = lastRunAtMs;
   try {
@@ -204,32 +217,34 @@ async function schedule(): Promise<void> {
   } catch (err) {
     logFailure("The time of the last revocation read could not be determined", err);
   }
-  if (!started) return;
+  if (scheduled !== generation) return;
   jitter ??= Math.random();
   const spread = jitter;
   timer = setTimeout(
-    run,
+    () => run(scheduled),
     nextRevocationCheckDelayMs({ nowMs, lastAttemptAtMs: last, random: () => spread }),
   );
   timer.unref?.();
 }
 
-function run(): void {
+function run(scheduled: number): void {
   timer = undefined;
   lastRunAtMs = Date.now();
-  void runRevocationCheck().finally(() => schedule());
+  void runRevocationCheck().finally(() => schedule(scheduled));
 }
 
 /** Starts the daily check; the timer never keeps the process alive. */
 export function startExtensionRevocationCheck(): void {
   if (started) return;
   started = true;
-  void schedule();
+  generation += 1;
+  void schedule(generation);
 }
 
 /** A run under way finishes on its own and schedules nothing further. */
 export function stopExtensionRevocationCheck(): void {
   started = false;
+  generation += 1;
   clearTimeout(timer);
   timer = undefined;
 }

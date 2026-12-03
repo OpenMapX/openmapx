@@ -1,6 +1,7 @@
 import z from "zod/v4";
 import { adminCountSchema, adminTimestampSchema } from "../admin";
 import {
+  adminExtensionAdvisoryKeySchema,
   adminExtensionComponentKindSchema,
   adminExtensionCriticalAdvisorySchema,
   adminExtensionSecurityRatingSchema,
@@ -38,7 +39,7 @@ export const adminExtensionInstalledSchema = z.strictObject({
    */
   disabledReason: z.enum(["admin", "advisory", "incompatible"]).nullable(),
   /** The key of the feed's critical advisory that covers the installed version. */
-  advisoryKey: z.string().nullable(),
+  advisoryKey: adminExtensionAdvisoryKeySchema.nullable(),
   /** An administrator acknowledged that very advisory. */
   advisoryAcknowledged: z.boolean(),
   /** Erasures still owed over the extension's data; a keep-data uninstall waits for them. */

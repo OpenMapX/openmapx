@@ -89,6 +89,8 @@ vi.mock("../extension-revocations", async (importOriginal) => ({
     changed: false,
   })),
 }));
+const enforceRevocations = vi.hoisted(() => vi.fn());
+vi.mock("../extension-revocation-check", () => ({ enforceRevocations }));
 vi.mock("../extension-state", () => ({
   acknowledgedAdvisoryKeys: vi.fn(async (id: string) => new Set(state.acks.get(id) ?? [])),
   installedExtensionRecord: vi.fn(async (id: string) => {
@@ -925,6 +927,63 @@ describe("handleExtensionEnableJob", () => {
       handleExtensionEnableJob({ ...ctx, payload: { id: "wx", actorId: "u1" } } as JobContext),
     ).resolves.toEqual({ id: "wx", services: 0, integrations: 1 });
     expect(state.enabled.get("wx")).toBe(true);
+  });
+
+  it("brings the advisory notice up to date once the enabled state and the acknowledgement are stored", async () => {
+    state.enabled.set("maps", false);
+    feedDocument.critical = [["maps", { reason: "credential theft" }]];
+    const key = advisoryKey("critical", "maps", { reason: "credential theft" });
+    enforceRevocations.mockImplementationOnce(async () => {
+      state.order.push("enforceRevocations");
+      expect(state.enabled.get("maps")).toBe(true);
+      expect(state.acks.get("maps")).toEqual(new Set([key]));
+    });
+    await handleExtensionEnableJob({
+      ...ctx,
+      payload: { id: "maps", actorId: "u1", acknowledgedAdvisoryKey: key },
+    } as JobContext);
+    // The stored copy is enough: the administrator has just read this advisory.
+    expect(enforceRevocations).toHaveBeenCalledWith({ only: "maps", exceptJobId: ctx.jobId });
+    expect(state.order.indexOf("enforceRevocations")).toBeGreaterThan(
+      state.order.lastIndexOf("setExtensionEnabled"),
+    );
+    expect(withExtensionChangeLock).toHaveBeenCalledTimes(1);
+  });
+
+  it("succeeds when the notice cannot be brought up to date, and leaves it alone after a failed enable", async () => {
+    state.enabled.set("wx", false);
+    enforceRevocations.mockRejectedValueOnce(new Error("database down"));
+    await expect(
+      handleExtensionEnableJob({ ...ctx, payload: { id: "wx", actorId: "u1" } } as JobContext),
+    ).resolves.toMatchObject({ id: "wx" });
+    expect(ctx.log).toHaveBeenCalledWith(
+      "The advisory notice could not be brought up to date: database down",
+      "stderr",
+    );
+    enforceRevocations.mockClear();
+    state.enabled.set("maps", false);
+    feedDocument.critical = [["maps", { reason: "credential theft" }]];
+    await expect(
+      handleExtensionEnableJob({ ...ctx, payload: { id: "maps", actorId: "u1" } } as JobContext),
+    ).rejects.toThrow("is under a security advisory");
+    expect(enforceRevocations).not.toHaveBeenCalled();
+  });
+
+  it("fails with a bounded reason that carries no control characters", async () => {
+    state.enabled.set("maps", false);
+    const reason = `stolen\u0007 keys\u001b[31m\n${"x".repeat(5000)}`;
+    feedDocument.critical = [["maps", { reason }]];
+    const message = await enableExtension(ctx, { id: "maps", actorId: "u1" }).then(
+      () => "",
+      (error: Error) => error.message,
+    );
+    expect(message).toMatch(
+      /^Extension "maps" is under a security advisory \(stolen keys \[31m xxx/,
+    );
+    expect(message.length).toBeLessThan(700);
+    expect(message).toContain(
+      `acknowledge advisory ${advisoryKey("critical", "maps", { reason })} to enable it`,
+    );
   });
 
   it("refuses a payload without an extension or with a malformed acknowledgement", async () => {

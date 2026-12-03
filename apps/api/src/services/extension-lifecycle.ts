@@ -584,7 +584,25 @@ function enablePayload(value: unknown): ExtensionEnablePayload {
 }
 
 export async function handleExtensionEnableJob(ctx: JobContext): Promise<Record<string, unknown>> {
-  return enableExtension(ctx, enablePayload(ctx.payload));
+  const payload = enablePayload(ctx.payload);
+  const enabled = await enableExtension(ctx, payload);
+  // The notice of an advisory the administrator has just acknowledged would
+  // otherwise read as unanswered until the daily check. The enabled state and
+  // the acknowledgement are stored, so a failure here only leaves the notice
+  // to that check. The stored copy of the feed is enough: the acknowledgement
+  // was checked against it.
+  try {
+    const { enforceRevocations } = await import("./extension-revocation-check");
+    await enforceRevocations({ only: payload.id, exceptJobId: ctx.jobId });
+  } catch (error) {
+    await ctx
+      .log(
+        `The advisory notice could not be brought up to date: ${(error as Error).message}`,
+        "stderr",
+      )
+      .catch(() => {});
+  }
+  return enabled;
 }
 
 /** Extension ids that still own data and are not installed: claimed ids without an `installed_extension` row. */

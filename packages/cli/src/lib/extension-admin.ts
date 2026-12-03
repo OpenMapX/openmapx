@@ -287,6 +287,8 @@ const NAMED_REFUSALS = new Set([
   "EXTENSION_ALREADY_DISABLED",
   "EXTENSION_RECOVERY_PENDING",
   "EXTENSION_INSTALLED",
+  "EXTENSION_JOB_ACTIVE",
+  "EXTENSION_NOT_RETAINED",
 ]);
 
 function codedRefusal(payload: unknown): string | null {

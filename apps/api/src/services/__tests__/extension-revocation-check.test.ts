@@ -20,10 +20,10 @@ const reconcileExtensionState = vi.hoisted(() => vi.fn());
 const getCatalogCached = vi.hoisted(() => vi.fn());
 const logged = vi.hoisted(() => vi.fn());
 
-vi.mock("../extension-revocations", async (importOriginal) => ({
-  advisoryKey: (await importOriginal<typeof import("../extension-revocations")>()).advisoryKey,
-  readRevocations,
-}));
+vi.mock("../extension-revocations", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../extension-revocations")>();
+  return { advisoryKey: actual.advisoryKey, advisoryText: actual.advisoryText, readRevocations };
+});
 vi.mock("../extension-policy", () => ({
   readExtensionPolicy: async () => ({
     catalogSource: "latest",
@@ -193,8 +193,67 @@ describe("enforcing the revocation feed on installed copies", () => {
     });
     expect(enqueue).not.toHaveBeenCalled();
     expect(raiseAttention).toHaveBeenCalledWith(
-      expect.objectContaining({ key: "extension-advisory:maps", severity: "critical" }),
+      expect.objectContaining({
+        key: "extension-advisory:maps",
+        severity: "critical",
+        detail:
+          "credential theft Affects version 1.2.0 and earlier; update to a later version. The extension is disabled.",
+        occurrenceRef: key,
+      }),
     );
+  });
+
+  it("does not say a disabled extension keeps running when remote disable is turned off", async () => {
+    setting("extensions.remoteDisable", false);
+    installed([{ id: "maps", name: "Maps", installedVersion: "1.2.0", enabled: false }]);
+    await enforceRevocations();
+    expect(raiseAttention).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: "critical",
+        detail:
+          "credential theft Affects version 1.2.0 and earlier; update to a later version. The extension is disabled.",
+        occurrenceRef: key,
+      }),
+    );
+  });
+
+  it("says an acknowledged advisory's extension is disabled once an administrator disabled it again", async () => {
+    acks.set("maps", new Set([key]));
+    installed([{ id: "maps", name: "Maps", installedVersion: "1.2.0", enabled: false }]);
+    await expect(enforceRevocations()).resolves.toMatchObject({ disabled: [] });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(raiseAttention).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: "extension-advisory:maps",
+        severity: "warning",
+        detail:
+          "credential theft Affects version 1.2.0 and earlier; update to a later version. An administrator acknowledged this advisory; the extension is disabled.",
+        occurrenceRef: `reenabled:${key}`,
+      }),
+    );
+  });
+
+  it("shows a bounded reason without control characters and keeps the key of the feed's own text", async () => {
+    const reason = `stolen\u0007 keys\u001b[31m\n${"x".repeat(5000)}`;
+    feed({ critical: [["maps", { reason }]], removed: [["maps", reason]] });
+    await expect(enforceRevocations()).resolves.toMatchObject({ disabled: ["maps"] });
+    const originalKey = advisoryKey("critical", "maps", { reason });
+    expect(enqueue).toHaveBeenCalledWith(
+      "extension.disable",
+      { id: "maps", actorId: null, reason: "advisory", advisoryKey: originalKey },
+      null,
+    );
+    const details = raiseAttention.mock.calls.map(([item]) => item as Record<string, string>);
+    expect(details.map((item) => item.occurrenceRef)).toEqual([
+      advisoryKey("removed", "maps", { reason }),
+      originalKey,
+    ]);
+    for (const item of details) {
+      expect(item.detail?.startsWith("stolen keys [31m xxx")).toBe(true);
+      expect(item.detail?.length).toBeLessThanOrEqual(600);
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: the test is about control characters
+      expect(item.detail).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
+    }
   });
 
   it("leaves a version above the bound alone and clears its items", async () => {
@@ -389,5 +448,53 @@ describe("the daily revocation check", () => {
     await vi.advanceTimersByTimeAsync(2 * 86_400_000);
     expect(readRevocations).not.toHaveBeenCalledWith({ maxAgeMs: 0 });
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("arms one timer when it is started, stopped and started again while the first start still reads", async () => {
+    vi.useFakeTimers({ now: 1_000_000_000_000 });
+    feed({}, { fetchedAtMs: null });
+    // The first start waits for the database until it is released below.
+    let release: (value: unknown) => void = () => {};
+    const answer = await readRevocations();
+    readRevocations.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(answer);
+        }),
+    );
+    readRevocations.mockClear();
+    startExtensionRevocationCheck();
+    stopExtensionRevocationCheck();
+    startExtensionRevocationCheck();
+    await vi.advanceTimersByTimeAsync(0);
+    release(undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(630_000);
+    const requests = readRevocations.mock.calls.filter(([options]) => options.maxAgeMs === 0);
+    expect(requests).toHaveLength(1);
+    expect(reconcileExtensionState).toHaveBeenCalledTimes(1);
+  });
+
+  it("schedules nothing from a run that was under way when the check was stopped and started again", async () => {
+    vi.useFakeTimers({ now: 1_000_000_000_000 });
+    feed({}, { fetchedAtMs: null });
+    let finish: () => void = () => {};
+    reconcileExtensionState.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ disabled: [], resumed: [], retry: false });
+        }),
+    );
+    startExtensionRevocationCheck();
+    await vi.advanceTimersByTimeAsync(630_000);
+    expect(reconcileExtensionState).toHaveBeenCalledTimes(1);
+    stopExtensionRevocationCheck();
+    startExtensionRevocationCheck();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
   });
 });

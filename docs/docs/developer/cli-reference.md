@@ -219,6 +219,10 @@ stops the API.
 A refusal prints its code and the platform's reason, such as
 `HTTP 409 EXTENSION_ALREADY_ENABLED: "Extension is already enabled"`, and every
 refusal exits 1. The commands print the job they queued; follow it under Admin → Activity.
+While a change of an extension is queued or running, another change of the same extension
+(install, update, enable, disable, remove or purge) is refused with `EXTENSION_JOB_ACTIVE`;
+wait for the first job to finish. `ext purge` is refused with `EXTENSION_NOT_RETAINED` for
+an id of which no data is kept.
 
 An install needs the exact fingerprint of the review you inspected, given with
 `--confirmation <fingerprint>`, and each required setting with

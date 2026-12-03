@@ -243,6 +243,7 @@ const lifecycle = vi.hoisted(() => ({
   feedCritical: [] as [string, { reason: string; maxVersion?: string }][],
   stuck: null as { id: string; extensionId: string | null } | null,
   retained: [] as string[],
+  activeJobs: new Set<string>(),
   revocationCheck: true,
   optIns: [] as string[],
 }));
@@ -262,6 +263,7 @@ vi.mock("../../services/extension-state.js", () => ({
   },
   acknowledgedAdvisoryKeys: async (id: string) => new Set(lifecycle.acks.get(id) ?? []),
   extensionPendingErasures: async (id: string) => lifecycle.pendingErasures.get(id) ?? 0,
+  activeExtensionJobIds: async () => new Set(lifecycle.activeJobs),
 }));
 vi.mock("../../services/extension-compatibility.js", () => ({
   installedExtensionRequirements: async (ids: string[]) =>
@@ -314,6 +316,7 @@ afterEach(() => {
   lifecycle.feedCritical = [];
   lifecycle.stuck = null;
   lifecycle.retained = [];
+  lifecycle.activeJobs.clear();
   lifecycle.revocationCheck = true;
   lifecycle.optIns = [];
 });
@@ -1103,6 +1106,89 @@ describe("enabling, disabling, removing and purging", () => {
     );
   });
 
+  it("does not count a stored acknowledgement of an earlier, narrower advisory", async () => {
+    disabled("bad-ext");
+    const { advisoryKey } = await import("../../services/extension-revocations.js");
+    lifecycle.acks.set(
+      "bad-ext",
+      new Set([advisoryKey("critical", "bad-ext", { reason: "advisory", maxVersion: "0.9.0" })]),
+    );
+    lifecycle.feedCritical = [["bad-ext", { reason: "advisory", maxVersion: "1.0.0" }]];
+    const response = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/bad-ext/enable",
+      payload: {},
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().advisory).toEqual({
+      key: advisoryKey("critical", "bad-ext", { reason: "advisory", maxVersion: "1.0.0" }),
+      reason: "advisory",
+      maxVersion: "1.0.0",
+    });
+    expect(mockEnqueue).not.toHaveBeenCalled();
+  });
+
+  it("answers with a bounded reason free of control characters, under the key of the feed's own text", async () => {
+    disabled("bad-ext");
+    const reason = `stolen\u0007 keys\u001b[31m\n${"x".repeat(5000)}`;
+    lifecycle.feedCritical = [["bad-ext", { reason }]];
+    const { advisoryKey } = await import("../../services/extension-revocations.js");
+    const response = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/bad-ext/enable",
+      payload: {},
+    });
+    expect(response.statusCode).toBe(409);
+    const { advisory } = response.json();
+    expect(advisory.key).toBe(advisoryKey("critical", "bad-ext", { reason }));
+    expect(advisory.reason.length).toBeLessThanOrEqual(500);
+    expect(advisory.reason.startsWith("stolen keys [31m xxx")).toBe(true);
+    expect(advisory.reason.endsWith("…")).toBe(true);
+    const accepted = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/bad-ext/enable",
+      payload: { acknowledgeAdvisory: advisory.key },
+    });
+    expect(accepted.statusCode).toBe(202);
+  });
+
+  it("refuses a change of an extension while another change of it is queued or running", async () => {
+    lifecycle.records.set("maps", { installedVersion: "1.0.0", enabled: true });
+    disabled("off");
+    lifecycle.retained = ["gone"];
+    mockInstalledManifest.mockResolvedValue(MANIFEST);
+    onTestFinished(() => {
+      mockInstalledManifest.mockResolvedValue(null);
+    });
+    lifecycle.activeJobs = new Set(["maps", "off", "gone", "openconditions"]);
+    const attempts = [
+      { method: "POST", url: "/admin/extensions/maps/disable" },
+      { method: "POST", url: "/admin/extensions/off/enable" },
+      { method: "DELETE", url: "/admin/extensions/maps", payload: { data: "remove" } },
+      { method: "POST", url: "/admin/extensions/gone/purge" },
+      { method: "POST", url: "/admin/extensions/openconditions/update" },
+      {
+        method: "POST",
+        url: "/admin/extensions/install",
+        payload: {
+          id: "openconditions",
+          confirmation: "b".repeat(64),
+          settings: { instanceId: "maps.example.org" },
+        },
+      },
+    ] as const;
+    for (const attempt of attempts) {
+      const response = await app.inject(attempt);
+      expect([attempt.url, response.statusCode]).toEqual([attempt.url, 409]);
+      expect(response.json().code).toBe("EXTENSION_JOB_ACTIVE");
+      expect(response.json().error).toMatch(
+        /^Another change of extension "[a-z-]+" is queued or running; wait for it to finish \(see Activity\), then try again$/,
+      );
+    }
+    expect(mockEnqueue).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
+  });
+
   it("does not let a catalogue's own critical block stop an enable", async () => {
     disabled("maps");
     mockKillSwitch.mockResolvedValue({
@@ -1231,6 +1317,14 @@ describe("enabling, disabling, removing and purging", () => {
       code: "EXTENSION_INSTALLED",
       error: 'Extension "maps" is installed; uninstall it with its data instead',
     });
+    const nothingKept = await app.inject({ method: "POST", url: "/admin/extensions/gone/purge" });
+    expect(nothingKept.statusCode).toBe(404);
+    expect(nothingKept.json()).toEqual({
+      code: "EXTENSION_NOT_RETAINED",
+      error: 'No data of extension "gone" is kept',
+    });
+    expect(mockEnqueue).not.toHaveBeenCalled();
+    lifecycle.retained = ["gone"];
     const accepted = await app.inject({ method: "POST", url: "/admin/extensions/gone/purge" });
     expect(accepted.statusCode).toBe(202);
     expect(mockEnqueue).toHaveBeenCalledWith(
