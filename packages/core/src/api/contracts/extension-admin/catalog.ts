@@ -38,6 +38,8 @@ const base = z
     tags: z.array(z.string()).optional(),
     version: z.string().optional(),
     minPlatform: z.string().optional(),
+    /** The web protocol the extension's browser code needs; `compatible` accounts for it. */
+    minWebPlatform: z.string().optional(),
     lastUpdated: z.string().optional(),
     manifest: z.string().optional(),
     manifestSha256: extensionManifestSchema.shape.integrations

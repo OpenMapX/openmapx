@@ -32,7 +32,9 @@ vi.mock("../extension-component-ownership", () => ({
   ExtensionComponentOwnershipError: class extends Error {},
 }));
 
-vi.mock("../extension-store", () => ({
+vi.mock("../extension-store", async (importOriginal) => ({
+  assertCommitPinnedServices: (await importOriginal<typeof import("../extension-store")>())
+    .assertCommitPinnedServices,
   getKillSwitch: vi.fn().mockResolvedValue({
     removed: new Map(),
     critical: new Map(),
@@ -229,6 +231,7 @@ let installExtension: (
   opts: InstallOptions,
 ) => ReturnType<typeof import("../extension-installer.js").installExtension>;
 let previewExtensionInstall: typeof import("../extension-installer.js").previewExtensionInstall;
+let preflightExtensionInstall: typeof import("../extension-installer.js").preflightExtensionInstall;
 let removeExtension: typeof import("../extension-installer.js").removeExtension;
 let handleExtensionRemoveJob: typeof import("../extension-installer.js").handleExtensionRemoveJob;
 let ExtensionReviewRequiredError: typeof import("../extension-installer.js").ExtensionReviewRequiredError;
@@ -240,6 +243,7 @@ beforeAll(async () => {
   const review = await import("../extension-preview.js");
   ({
     previewExtensionInstall,
+    preflightExtensionInstall,
     removeExtension,
     handleExtensionRemoveJob,
     ExtensionReviewRequiredError,
@@ -800,6 +804,47 @@ describe("installExtension", () => {
     expect((error as Error).message).toContain("trust: verified to community");
     expect(publishMock).not.toHaveBeenCalled();
     expect(stageExtensionSettings).not.toHaveBeenCalled();
+  });
+
+  it("refuses a verified install whose service names a tag, in the job's own preflight", async () => {
+    const manifest = {
+      ...MANIFEST,
+      services: [{ repo: REPO_URL, service: "svc-one", ref: "v1.0.0" }],
+    };
+    await expect(preflightExtensionInstall({ manifest, sourceTrust: "verified" })).rejects.toThrow(
+      "Verified extension must pin every service to a full commit",
+    );
+    await expect(
+      preflightExtensionInstall({ manifest, sourceTrust: "community" }),
+    ).resolves.toBeDefined();
+  });
+
+  it("refuses a verified install whose repository resolved to another commit than the pinned one, before any mutation", async () => {
+    const opts = {
+      manifest: {
+        ...MANIFEST,
+        services: [{ repo: REPO_URL, service: "svc-one", ref: "a".repeat(40) }],
+      },
+      sourceTrust: "verified" as const,
+    };
+    await expect(installExtension(makeCtx(), opts)).rejects.toThrow(
+      `Service repository "${REPO_URL}" resolved to a commit other than the one the catalogue pinned`,
+    );
+    expect(publishMock).not.toHaveBeenCalled();
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
+    inspectMock.mockImplementation(
+      async ({ url }) => inspection(url, { commit: "a".repeat(40) }) as never,
+    );
+    await expect(installExtension(makeCtx(), opts)).resolves.toMatchObject({ id: "bundle-x" });
+  });
+
+  it("refuses a manifest that needs a web protocol this release does not provide", async () => {
+    await expect(
+      preflightExtensionInstall({
+        manifest: { ...MANIFEST, id: "maps", webPlatform: "9.0" },
+        sourceTrust: "community",
+      }),
+    ).rejects.toThrow('Extension "maps" requires web platform >= 9.0 (this is 1.0).');
   });
 
   it.each([

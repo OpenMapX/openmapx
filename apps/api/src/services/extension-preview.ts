@@ -14,6 +14,10 @@ import {
 } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
 import {
+  satisfiesWebPlatformVersion,
+  WEB_PLATFORM_VERSION,
+} from "@openmapx/extension-contracts/platform";
+import {
   databaseRequestProblems,
   getProvidedCapabilityNames,
   hostPathProblems,
@@ -41,7 +45,7 @@ import {
   installedExtensionTrust,
   readExtensionSettingRows,
 } from "./extension-settings";
-import { getKillSwitch } from "./extension-store";
+import { assertCommitPinnedServices, getKillSwitch } from "./extension-store";
 import type { JobContext } from "./job-runner";
 import { createDurableOpsKey } from "./ops-client";
 import { getServiceRegistry } from "./service-registry";
@@ -212,6 +216,15 @@ export async function preflightExtensionInstall(
       "EXTENSION_PLATFORM_UNSUPPORTED",
     );
   }
+  if (manifest.webPlatform !== undefined && !satisfiesWebPlatformVersion(manifest.webPlatform)) {
+    throw new ExtensionPreflightError(
+      `Extension "${manifest.id}" requires web platform >= ${manifest.webPlatform} (this is ${WEB_PLATFORM_VERSION}).`,
+      "EXTENSION_PLATFORM_UNSUPPORTED",
+    );
+  }
+  // The job runs on the manifest its payload carries, so the rule the store
+  // applies when it resolves a verified manifest is applied again here.
+  if (opts.sourceTrust === "verified") assertCommitPinnedServices(manifest);
   const components = coreServices.extensionComponentSummary(manifest);
   const seen = new Set<string>();
   for (const component of components) {

@@ -21,6 +21,7 @@ export type ListAdminExtensionCatalog200EntriesItem = {
   tags?: string[];
   version?: string;
   minPlatform?: string;
+  minWebPlatform?: string;
   lastUpdated?: string;
   manifest?: string;
   /** @pattern ^[a-f0-9]{64}$ */

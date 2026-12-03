@@ -32,10 +32,11 @@ import {
   type ExtensionCatalogEntry,
   fetchManifestMeta,
   getExtensionCatalog,
-  isImmutableCatalogUrl,
+  isExtensionCompatible,
   resolveEntryTrust,
   resolveExtensionManifest,
 } from "../extension-store.js";
+import { ExtensionStoreError } from "../extension-store-error.js";
 
 // dnsLookup has overloads that confuse vi.mocked; cast to a simple mock.
 const lookupMock = dnsLookup as unknown as ReturnType<typeof vi.fn>;
@@ -294,27 +295,7 @@ describe("extension fetches ignore the private feed mirror allowlist", () => {
   });
 });
 
-describe("immutable verified trust", () => {
-  it("treats only an exact 40-hex commit path as immutable", () => {
-    expect(
-      isImmutableCatalogUrl(
-        "https://raw.githubusercontent.com/openmapx/community-extensions/254ed34c34f204809870323e7dca6389e0d6f81f/catalog.json",
-      ),
-    ).toBe(true);
-    expect(
-      isImmutableCatalogUrl(
-        "https://raw.githubusercontent.com/openmapx/community-extensions/main/catalog.json",
-      ),
-    ).toBe(false);
-    expect(
-      isImmutableCatalogUrl(
-        "https://raw.githubusercontent.com/openmapx/community-extensions/v1.2.3/catalog.json",
-      ),
-    ).toBe(false);
-    // A short SHA is not a full object id.
-    expect(isImmutableCatalogUrl("https://example.test/254ed34/catalog.json")).toBe(false);
-  });
-
+describe("verified trust follows the entry's hash pin", () => {
   const immutableSource = {
     url: "https://example.test/254ed34c34f204809870323e7dca6389e0d6f81f/catalog.json",
     label: "OpenMapX Community",
@@ -337,13 +318,24 @@ describe("immutable verified trust", () => {
     expect(resolveEntryTrust(immutableSource, unpinned).trust).toBe("community");
   });
 
-  it("refuses verified trust when the default catalog itself can move", () => {
+  it("grants verified trust to a digest-pinned entry in the default catalogue read from a branch", () => {
     expect(
       resolveEntryTrust(
-        { ...immutableSource, url: "https://example.test/main/catalog.json" },
+        {
+          url: "https://raw.githubusercontent.com/openmapx/community-extensions/main/catalog.json",
+          label: "OpenMapX Community",
+          isDefault: true,
+        },
         pinnedEntry,
       ).trust,
-    ).toBe("community");
+    ).toBe("verified");
+  });
+
+  it("passes the entry's web protocol on with the verified fields", () => {
+    expect(resolveEntryTrust(immutableSource, { ...pinnedEntry, webPlatform: "1.0" })).toEqual({
+      trust: "verified",
+      verified: { ...pinnedEntry, webPlatform: "1.0" },
+    });
   });
 
   it("refuses verified trust to any non-default source, however well pinned", () => {
@@ -446,6 +438,71 @@ describe("digest-bound manifest resolution", () => {
     ).rejects.toThrow(/id does not match/i);
   });
 
+  const REPO = "https://github.com/example/svc.git";
+  const manifestBody = { id: "ext-one", name: "Ext One", version: "1.0.0", platform: "1.0" };
+  const verifiedEntry = entry({
+    id: "ext-one",
+    version: "1.0.0",
+    manifest: "https://example.test/extension.json",
+    trust: "verified",
+  });
+  let served = "";
+  function serveManifest(body: Record<string, unknown>) {
+    served = JSON.stringify(body);
+    stubManifestResponse(served);
+  }
+  const digestOfServed = () => createHash("sha256").update(served, "utf8").digest("hex");
+
+  it.each([
+    ["a tag", "v1.0.0"],
+    ["a short hash", "254ed34"],
+    ["no ref", undefined],
+  ])("refuses a verified manifest whose service is pinned to %s", async (_label, ref) => {
+    serveManifest({
+      ...manifestBody,
+      services: [{ repo: REPO, service: "svc", ...(ref ? { ref } : {}) }],
+    });
+    await expect(
+      resolveExtensionManifest({ ...verifiedEntry, manifestSha256: digestOfServed() }),
+    ).rejects.toThrow("Verified extension must pin every service to a full commit");
+  });
+
+  it("accepts a verified manifest whose services name 40-character commits", async () => {
+    serveManifest({
+      ...manifestBody,
+      services: [{ repo: REPO, service: "svc", ref: "a".repeat(40) }],
+    });
+    await expect(
+      resolveExtensionManifest({ ...verifiedEntry, manifestSha256: digestOfServed() }),
+    ).resolves.toMatchObject({ id: verifiedEntry.id });
+  });
+
+  it("leaves a community manifest free to name a tag", async () => {
+    serveManifest({ ...manifestBody, services: [{ repo: REPO, service: "svc", ref: "v1.0.0" }] });
+    await expect(
+      resolveExtensionManifest({
+        ...verifiedEntry,
+        trust: "community",
+        manifestSha256: digestOfServed(),
+      }),
+    ).resolves.toMatchObject({ services: [{ ref: "v1.0.0" }] });
+  });
+
+  it("refuses an entry the default catalogue lists as verified whose release pins its services to a tag, and says why", async () => {
+    // The catalogue at the commit this release names lists such an entry: its
+    // manifest is hash-pinned, but its services name a tag, which can move.
+    serveManifest({ ...manifestBody, services: [{ repo: REPO, service: "svc", ref: "0.8.2" }] });
+    const error = await resolveExtensionManifest({
+      ...verifiedEntry,
+      manifestSha256: digestOfServed(),
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ExtensionStoreError);
+    expect((error as ExtensionStoreError).category).toBe("unpinned_service_ref");
+    expect((error as Error).message).toBe(
+      "Verified extension must pin every service to a full commit",
+    );
+  });
+
   it("rejects a manifest whose version does not match the authorized entry version", async () => {
     stubManifestResponse(MANIFEST);
     await expect(
@@ -459,6 +516,20 @@ describe("digest-bound manifest resolution", () => {
         }),
       ),
     ).rejects.toThrow(/version does not match/i);
+  });
+});
+
+describe("web protocol compatibility", () => {
+  it("requires the web protocol an entry names, as it does the platform", () => {
+    expect(isExtensionCompatible(entry({ minPlatform: "1.0", minWebPlatform: "9.0" }))).toBe(false);
+    expect(isExtensionCompatible(entry({ minPlatform: "1.0" }))).toBe(true);
+    expect(isExtensionCompatible(entry({ minPlatform: "1.0", minWebPlatform: "1.0" }))).toBe(true);
+  });
+
+  it("takes a community entry's web protocol from its live manifest", async () => {
+    const e = entry({ manifest: "https://ex/extension.json", version: "0.1.0" });
+    await applyLiveVersions([e], async () => ({ version: "0.2.0", webPlatform: "1.1" }));
+    expect(e.minWebPlatform).toBe("1.1");
   });
 });
 

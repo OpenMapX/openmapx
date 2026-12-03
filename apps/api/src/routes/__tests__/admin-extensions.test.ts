@@ -565,6 +565,20 @@ describe("POST /admin/extensions/install", () => {
       expect(res.json()).toEqual({ error: "Unable to preview extension installation" });
     });
 
+    it("says why a verified entry whose services are not pinned to commits cannot be installed", async () => {
+      const { ExtensionStoreError } = await import("../../services/extension-store-error.js");
+      mockResolveManifest.mockRejectedValueOnce(new ExtensionStoreError("unpinned_service_ref"));
+      const res = await app.inject({
+        method: "POST",
+        url: "/admin/extensions/install-preview",
+        payload: { id: "openconditions" },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({
+        error: "Verified extension must pin every service to a full commit",
+      });
+    });
+
     it("gives the catalogue's own admission refusal a code too", async () => {
       mockKillSwitch.mockResolvedValueOnce({
         removed: new Map([["openconditions", "abandoned"]]),

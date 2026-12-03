@@ -81250,6 +81250,9 @@
                           "minPlatform": {
                             "type": "string"
                           },
+                          "minWebPlatform": {
+                            "type": "string"
+                          },
                           "lastUpdated": {
                             "type": "string"
                           },
@@ -82233,6 +82236,9 @@
                       "type": "string"
                     },
                     "minPlatform": {
+                      "type": "string"
+                    },
+                    "minWebPlatform": {
                       "type": "string"
                     },
                     "lastUpdated": {

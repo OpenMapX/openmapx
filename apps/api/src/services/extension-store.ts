@@ -7,6 +7,7 @@ import {
   safeFetchText,
 } from "@openmapx/core/server";
 import { envString } from "@openmapx/core/server-env";
+import { satisfiesWebPlatformVersion } from "@openmapx/extension-contracts/platform";
 import { PLATFORM_VERSION, satisfiesPlatformVersion } from "@openmapx/integration-framework";
 import { db } from "../db";
 import {
@@ -30,9 +31,8 @@ type ExtensionManifest = coreServices.ExtensionManifest;
 type ExtensionTrust = "built-in" | "verified" | "community";
 
 // The curated OpenMapX catalog. Verified trust is NOT granted by being this
-// source: it comes from immutable content only. The default is pinned to an
-// exact commit so the catalog bytes cannot move under us, and each entry still
-// has to be digest-bound (see `resolveEntryTrust`) to reach the verified tier.
+// source: each entry has to pin its manifest by hash, and that manifest each
+// service to a commit (see `resolveEntryTrust`, `assertCommitPinnedServices`).
 // The commit that binds OpenConditions to its 0.8.2 manifest bytes, pinned on
 // 2026-11-25.
 const DEFAULT_EXTENSION_CATALOG_COMMIT = "f74e629527337c810bcf4f6cceb922c55ac756e4";
@@ -56,21 +56,6 @@ const EXTENSION_FETCH_OPTIONS = {
   timeoutMs: 15_000,
   allowPrivateHosts: [] as string[],
 };
-
-const COMMIT_PATH_SEGMENT = /(^|\/)[a-f0-9]{40}(\/|$)/;
-
-/**
- * True when the catalog URL names an exact 40-hex commit. A branch or tag URL
- * can be repointed at new bytes by whoever controls the ref, so it can never
- * carry verified trust.
- */
-export function isImmutableCatalogUrl(url: string): boolean {
-  try {
-    return COMMIT_PATH_SEGMENT.test(new URL(url).pathname);
-  } catch {
-    return false;
-  }
-}
 
 const CATALOG_CACHE_KEY = "extstore:catalog";
 const CATALOG_CACHE_TTL = 60 * 60 * 24; // 24h
@@ -97,6 +82,8 @@ export interface ExtensionCatalogEntry {
   version?: string;
   /** Developer-controlled — resolved from the manifest's `platform` (fallback only if declared). */
   minPlatform?: string;
+  /** The web protocol the extension's browser code needs, resolved like `minPlatform`. */
+  minWebPlatform?: string;
   lastUpdated?: string;
   /** URL of the authoritative extension.json (the components to install). */
   manifest?: string;
@@ -304,17 +291,19 @@ export async function listExtensionSources(): Promise<ExtensionCatalogSource[]> 
 }
 
 /**
- * Verified trust requires immutable content, never provenance. An entry earns
- * it only when it comes from the default catalog resolved at an exact commit
- * AND the entry itself is digest-bound to exact manifest bytes. Everything else
- * — a custom source, a moving default, or an entry without a manifest digest —
- * is community trust.
+ * Verified trust requires content pinned by hash, never the address it was
+ * read from. An entry earns it only when it comes from the default catalog AND
+ * pins exact manifest bytes by their SHA-256; the catalog may be read from a
+ * branch. The manifest those bytes give must then pin every service to a
+ * commit (`assertCommitPinnedServices`), or resolving it is refused. Everything
+ * else — a custom source, or an entry without a manifest digest — is community
+ * trust; nothing falls back to verified.
  */
 export function resolveEntryTrust(
   source: ExtensionCatalogSource,
   entry: unknown,
 ): { trust: ExtensionTrust; verified?: coreServices.VerifiedCatalogEntry } {
-  if (!source.isDefault || !isImmutableCatalogUrl(source.url)) return { trust: "community" };
+  if (!source.isDefault) return { trust: "community" };
   const parsed = coreServices.verifiedCatalogEntrySchema.safeParse(
     pickVerifiedFields(entry as Record<string, unknown>),
   );
@@ -331,7 +320,21 @@ function pickVerifiedFields(entry: Record<string, unknown>) {
     manifest: entry.manifest,
     manifestSha256: entry.manifestSha256,
     ...(entry.platform === undefined ? {} : { platform: entry.platform }),
+    ...(entry.webPlatform === undefined ? {} : { webPlatform: entry.webPlatform }),
   };
+}
+
+const FULL_COMMIT = /^[a-f0-9]{40}$/;
+
+/**
+ * A verified manifest pins every service to a full commit. A tag or branch can
+ * be moved by whoever controls the repository after the catalogue's review, so
+ * the hash pin of the manifest would not cover what is installed.
+ */
+export function assertCommitPinnedServices(manifest: ExtensionManifest): void {
+  for (const service of manifest.services ?? [])
+    if (service.ref === undefined || !FULL_COMMIT.test(service.ref))
+      throw new ExtensionStoreError("unpinned_service_ref");
 }
 
 interface FetchedCatalog {
@@ -455,21 +458,29 @@ async function fetchCatalogFromUrl(url: string): Promise<FetchedCatalog> {
  * (e.g. `…/releases/latest/download/extension.json`) track the source's latest
  * release without a catalog edit per release — see {@link applyLiveVersions}.
  */
-export async function fetchManifestMeta(
-  url: string,
-): Promise<{ version?: string; platform?: string } | null> {
+export async function fetchManifestMeta(url: string): Promise<ManifestMeta | null> {
   try {
-    const data = await safeFetchJson<{ version?: unknown; platform?: unknown }>(
-      url,
-      EXTENSION_FETCH_OPTIONS,
-    );
+    const data = await safeFetchJson<{
+      version?: unknown;
+      platform?: unknown;
+      webPlatform?: unknown;
+    }>(url, EXTENSION_FETCH_OPTIONS);
+    const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+    const webPlatform = text(data.webPlatform);
     return {
-      version: typeof data.version === "string" && data.version ? data.version : undefined,
-      platform: typeof data.platform === "string" && data.platform ? data.platform : undefined,
+      version: text(data.version),
+      platform: text(data.platform),
+      ...(webPlatform ? { webPlatform } : {}),
     };
   } catch {
     return null;
   }
+}
+
+interface ManifestMeta {
+  version?: string;
+  platform?: string;
+  webPlatform?: string;
 }
 
 /**
@@ -482,9 +493,7 @@ export async function fetchManifestMeta(
  */
 export async function applyLiveVersions(
   entries: ExtensionCatalogEntry[],
-  fetchMeta: (
-    url: string,
-  ) => Promise<{ version?: string; platform?: string } | null> = fetchManifestMeta,
+  fetchMeta: (url: string) => Promise<ManifestMeta | null> = fetchManifestMeta,
 ): Promise<void> {
   await Promise.all(
     entries.map(async (entry) => {
@@ -497,6 +506,7 @@ export async function applyLiveVersions(
       const meta = await fetchMeta(entry.manifest);
       if (meta?.version) entry.version = meta.version;
       if (meta?.platform) entry.minPlatform = meta.platform;
+      if (meta?.webPlatform) entry.minWebPlatform = meta.webPlatform;
     }),
   );
 }
@@ -538,12 +548,13 @@ async function buildCatalog(sources: ExtensionCatalogSource[]): Promise<CachedCa
           ...entry,
           trust: resolved.trust,
           // A verified entry's authorized version and digest come from the
-          // immutable catalog bytes, not from whatever the manifest URL
-          // currently serves.
+          // catalog entry that pins the manifest, not from whatever the
+          // manifest URL currently serves.
           ...(resolved.verified
             ? {
                 version: resolved.verified.version,
                 minPlatform: resolved.verified.platform,
+                minWebPlatform: resolved.verified.webPlatform,
                 manifestSha256: resolved.verified.manifestSha256,
               }
             : {}),
@@ -720,6 +731,7 @@ export async function resolveExtensionManifest(
     };
   }
   const manifest = validatedManifest(raw);
+  if (entry.trust === "verified") assertCommitPinnedServices(manifest);
   // The catalog entry and the manifest must describe the same thing. Without
   // this, an entry could authorize one id/version and install another.
   if (manifest.id !== entry.id) {
@@ -766,8 +778,9 @@ export async function resolveDirectExtensionManifest(url: string): Promise<Exten
 }
 
 export function isExtensionCompatible(entry: ExtensionCatalogEntry): boolean {
-  if (!entry.minPlatform) return true;
-  return satisfiesPlatformVersion(entry.minPlatform);
+  if (entry.minPlatform && !satisfiesPlatformVersion(entry.minPlatform)) return false;
+  if (entry.minWebPlatform && !satisfiesWebPlatformVersion(entry.minWebPlatform)) return false;
+  return true;
 }
 
 export interface InstalledExtensionView extends InstalledExtensionRow {

@@ -267,6 +267,7 @@ async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promis
         name: manifest.name,
         version: manifest.version,
         minPlatform: manifest.platform,
+        minWebPlatform: manifest.webPlatform,
       },
       await getKillSwitch(),
     );

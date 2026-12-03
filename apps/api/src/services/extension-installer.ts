@@ -558,6 +558,14 @@ async function installExtensionNow(
       ],
     }));
     const inspections = new Map<string, RepositoryInspection>(inspected.repositories);
+    // A verified manifest names each service's commit, and the catalogue pins
+    // the manifest: what the agent fetched must be exactly that commit.
+    if (opts.sourceTrust === "verified")
+      for (const component of serviceComponents)
+        if (inspections.get(component.repo)?.commit !== component.ref)
+          throw new ExtensionPreflightError(
+            `Service repository "${component.repo}" resolved to a commit other than the one the catalogue pinned`,
+          );
     const integrationInspections = new Map<string, IntegrationInspection>(inspected.integrations);
     const services = inspectedServices(opts, inspections);
 
