@@ -10,6 +10,8 @@ const REFUSAL_KEYS = {
   EXTENSION_PLATFORM_UNSUPPORTED: "refusalPlatformUnsupported",
   EXTENSION_REVOKED: "refusalRevoked",
   EXTENSION_REVOCATION_UNVERIFIED: "refusalRevocationUnverified",
+  EXTENSION_JOB_ACTIVE: "refusalJobActive",
+  EXTENSION_NOT_RETAINED: "refusalNotRetained",
   EXTENSION_MANIFEST_INVALID: "refusalManifestInvalid",
   EXTENSION_NAME_OWNED: "refusalNameOwned",
   EXTENSION_REPOSITORY_REJECTED: "refusalRepositoryRejected",
@@ -35,7 +37,7 @@ export interface ExtensionRefusal {
 /** The coded refusal a failed extension request carries, or null for any other failure. */
 export function extensionRefusal(error: unknown): ExtensionRefusal | null {
   const cause = error instanceof ApiClientError ? error : (error as { cause?: unknown })?.cause;
-  if (!(cause instanceof ApiClientError) || cause.status !== 400) return null;
+  if (!(cause instanceof ApiClientError) || ![400, 404, 409].includes(cause.status)) return null;
   const payload = cause.payload as { code?: unknown; error?: unknown } | null;
   const code = payload?.code;
   if (typeof code !== "string" || !Object.hasOwn(REFUSAL_KEYS, code)) return null;
@@ -56,6 +58,8 @@ const LIFECYCLE_REFUSAL_KEYS = {
   EXTENSION_RECOVERY_PENDING: "refusalRecoveryPending",
   EXTENSION_INSTALLED: "refusalStillInstalled",
   EXTENSION_REVOCATION_UNVERIFIED: "refusalRevocationUnverified",
+  EXTENSION_JOB_ACTIVE: "refusalJobActive",
+  EXTENSION_NOT_RETAINED: "refusalNotRetained",
 } as const;
 
 export type LifecycleRefusalMessage =
@@ -85,7 +89,7 @@ const ADVISORY_KEY = /^[a-f0-9]{64}$/;
 export function lifecycleRefusal(error: unknown): LifecycleRefusal | null {
   const cause = error instanceof ApiClientError ? error : (error as { cause?: unknown })?.cause;
   if (!(cause instanceof ApiClientError) || cause.status < 400 || cause.status >= 500) return null;
-  if (cause.status === 429) return null;
+  if ([401, 403, 429].includes(cause.status)) return null;
   const payload = (cause.payload ?? {}) as {
     code?: unknown;
     error?: unknown;

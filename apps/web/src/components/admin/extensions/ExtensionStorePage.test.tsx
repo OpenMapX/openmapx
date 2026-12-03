@@ -285,7 +285,7 @@ describe("actual extension forms and SDK ownership", () => {
   it("does not label all default source content verified", async () => {
     mount();
     fireEvent.click(screen.getByRole("tab", { name: "Sources" }));
-    await screen.findByText("Default catalog");
+    await screen.findByText("Default catalogue");
     expect(screen.queryByText("Verified (default)")).toBeNull();
   });
   it("shows full ports and rating and confirms the exact preview selector/fingerprint once", async () => {
@@ -582,6 +582,29 @@ describe("actual extension forms and SDK ownership", () => {
     ).toBeInTheDocument();
     expect(within(dialog).getByText("service.json: more than 8 schemas")).toBeInTheDocument();
   });
+  it.each(["install", "update"] as const)(
+    "words an active-job refusal on %s using its code",
+    async (action) => {
+      intercept = (u) =>
+        u.pathname.endsWith(`/${action}`)
+          ? Response.json({ code: "EXTENSION_JOB_ACTIVE", error: "server text" }, { status: 409 })
+          : undefined;
+      mount();
+      if (action === "update") fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: action === "install" ? "Install" : "Update" }),
+      );
+      await acknowledge();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: action === "install" ? "Install extension" : "Update extension",
+        }),
+      );
+      expect(
+        await screen.findByText(/Another change to this extension is queued or running/),
+      ).toBeInTheDocument();
+    },
+  );
   it("words a stale confirmation for the dialog, not for the command line", async () => {
     intercept = (u) =>
       u.pathname.endsWith("/install")
@@ -771,7 +794,7 @@ describe("actual extension forms and SDK ownership", () => {
       fireEvent.click(screen.getByRole("tab", { name: "Sources" }));
       fireEvent.click(await screen.findByRole("button", { name: "Add source" }));
       const label = screen.getByLabelText("Label");
-      const url = screen.getByLabelText("Catalog URL (HTTPS)");
+      const url = screen.getByLabelText("Catalogue URL (HTTPS)");
       fireEvent.change(label, { target: { value: "A" } });
       fireEvent.change(url, { target: { value: "https://new.test/index.json" } });
       fireEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -1471,6 +1494,12 @@ describe("extension state, data choices and notices", () => {
     ["EXTENSION_RECOVERY_PENDING", 409, /An earlier change to this extension failed/],
     ["EXTENSION_ALREADY_DISABLED", 409, /This extension is already disabled\./],
     ["EXTENSION_NOT_INSTALLED", 404, /This extension is no longer installed/],
+    ["EXTENSION_JOB_ACTIVE", 409, /Another change to this extension is queued or running/],
+    [
+      "EXTENSION_REVOCATION_UNVERIFIED",
+      400,
+      /Whether this extension was revoked cannot be checked/,
+    ],
   ])("words the refusal %s for the reader", async (code, status, message) => {
     intercept = (u) =>
       u.pathname.endsWith("/maps/disable")
@@ -1482,6 +1511,43 @@ describe("extension state, data choices and notices", () => {
     expect(screen.getByText("Maps could not be disabled")).toBeInTheDocument();
   });
 
+  it("keeps a refusal when Installed is reopened", async () => {
+    intercept = (u) =>
+      u.pathname.endsWith("/maps/disable")
+        ? Response.json(
+            { code: "EXTENSION_ALREADY_DISABLED", error: "server text" },
+            { status: 409 },
+          )
+        : undefined;
+    await openInstalled([installed({ id: "maps", name: "Maps", hasUpdate: false })]);
+    fireEvent.click(await rowButton("Maps", "Disable"));
+    await screen.findByText("This extension is already disabled.");
+    fireEvent.click(screen.getByRole("tab", { name: "Browse" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
+    expect(await screen.findByText("This extension is already disabled.")).toBeInTheDocument();
+  });
+
+  it("keeps notices separate for extensions with the same display name", async () => {
+    intercept = (u) =>
+      u.pathname.endsWith("/disable")
+        ? Response.json(
+            { code: "EXTENSION_ALREADY_DISABLED", error: "server text" },
+            { status: 409 },
+          )
+        : undefined;
+    await openInstalled([
+      installed({ id: "maps", name: "Maps", hasUpdate: false }),
+      installed({ id: "maps-other", name: "Maps", hasUpdate: false }),
+    ]);
+    await screen.findAllByText("Maps");
+    fireEvent.click(nth(screen.getAllByRole("button", { name: "Disable" }), 0));
+    await screen.findByText("This extension is already disabled.");
+    fireEvent.click(nth(screen.getAllByRole("button", { name: "Disable" }), 1));
+    await waitFor(() =>
+      expect(screen.getAllByText("This extension is already disabled.")).toHaveLength(2),
+    );
+  });
+
   it("shows the server's text under a localised title for a refusal it has no words for", async () => {
     intercept = (u) =>
       u.pathname.endsWith("/maps/disable")
@@ -1491,6 +1557,50 @@ describe("extension state, data choices and notices", () => {
     fireEvent.click(await rowButton("Maps", "Disable"));
     expect(await screen.findByText("Maps could not be disabled")).toBeInTheDocument();
     expect(screen.getByText("A new reason")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["EXTENSION_ALREADY_ENABLED", /This extension is already enabled/],
+    ["EXTENSION_PLATFORM_UNSUPPORTED", /This OpenMapX version cannot run this extension/],
+  ])("words the enable refusal %s", async (code, message) => {
+    intercept = (u) =>
+      u.pathname.endsWith("/maps/enable")
+        ? Response.json({ code, error: "server text" }, { status: 409 })
+        : undefined;
+    await openInstalled([installed({ id: "maps", name: "Maps", enabled: false })]);
+    fireEvent.click(await rowButton("Maps", "Enable"));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+  });
+
+  it("words erasures that became pending after opening the uninstall dialog", async () => {
+    intercept = (u, i) =>
+      i.method === "DELETE" && u.pathname.endsWith("/maps")
+        ? Response.json({ error: "pending", pendingErasures: 2 }, { status: 409 })
+        : undefined;
+    await openInstalled([installed({ id: "maps", name: "Maps", pendingErasures: 0 })]);
+    await uninstall(await rowButton("Maps", "Uninstall"));
+    expect(
+      await screen.findByText(/2 erasure requests for this extension's data/),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["EXTENSION_INSTALLED", 409, /This extension is installed\. Its data is removed/],
+    ["EXTENSION_NOT_RETAINED", 404, /No data of this extension is kept/],
+  ])("words the purge refusal %s", async (code, status, message) => {
+    intercept = (u) => {
+      if (u.pathname.endsWith("/retained"))
+        return Response.json({ retained: [{ extensionId: "weather" }] });
+      if (u.pathname.endsWith("/weather/purge"))
+        return Response.json({ code, error: "server text" }, { status });
+      return undefined;
+    };
+    await openInstalled([]);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove data" }));
+    const dialog = await screen.findByRole("dialog", { name: /Delete the kept data/ });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /^I understand/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete data" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
   });
 
   it("sends the chosen data option and explains a failed data removal", async () => {
@@ -1537,6 +1647,8 @@ describe("extension state, data choices and notices", () => {
         return Response.json({ retained: [{ extensionId: "weather" }] });
       if (u.pathname.endsWith("/weather/purge"))
         return Response.json({ jobId: "job-purge" }, { status: 202 });
+      if (u.pathname.endsWith("/jobs/job-purge"))
+        return Response.json(job({ id: "job-purge", status: "running" }));
       return undefined;
     };
     mount();
@@ -1553,6 +1665,10 @@ describe("extension state, data choices and notices", () => {
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /^I understand/ }));
     fireEvent.click(confirm);
     await waitFor(() => expect(callsTo("/weather/purge")).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /Delete the kept data/ })).toBeNull(),
+    );
+    expect(within(section).getByRole("button", { name: "Remove data" })).toBeDisabled();
   });
 
   it("says the pinned catalogue is shown when the latest one could not be read", async () => {

@@ -161,7 +161,13 @@ function TrustChip({ trust }: { trust?: Trust }) {
           ];
   return (
     <Tooltip title={tooltip} describeChild>
-      <Box component="span" tabIndex={0} aria-label={label} sx={{ display: "inline-flex" }}>
+      <Box
+        component="span"
+        role="img"
+        tabIndex={0}
+        aria-label={label}
+        sx={{ display: "inline-flex" }}
+      >
         {chip}
       </Box>
     </Tooltip>
@@ -1051,7 +1057,7 @@ function RetainedData({
   );
 }
 
-function InstalledTab() {
+function InstalledTab({ lifecycle }: { lifecycle: ReturnType<typeof useLifecycleNotices> }) {
   const t = useTranslations("adminExtensions");
   const format = useFormatter();
   const showToast = useAdminToast();
@@ -1062,7 +1068,6 @@ function InstalledTab() {
   const enable = useEnableExtension();
   const disable = useDisableExtension();
   const retained = useRetainedExtensions();
-  const lifecycle = useLifecycleNotices();
   const rows = data?.extensions ?? [];
   const { paged, paginationProps } = useClientPagination(rows, 25);
   const [uninstalling, setUninstalling] = useState<AdminInstalledExtension | null>(null);
@@ -1089,9 +1094,14 @@ function InstalledTab() {
     (ext) => ext.enabled && (ext.advisoryKey || ext.critical) && !ext.advisoryAcknowledged,
   );
 
-  const refused = (kind: LifecycleKind | "prereleases", name: string, error: unknown) => {
+  const refused = (
+    kind: LifecycleKind | "prereleases",
+    id: string,
+    name: string,
+    error: unknown,
+  ) => {
     const refusal = lifecycleRefusal(error);
-    if (refusal && refusal.kind !== "advisory") lifecycle.refuse(kind, name, refusal);
+    if (refusal && refusal.kind !== "advisory") lifecycle.refuse(kind, id, name, refusal);
     else showToast(flow.errorText(error), "error");
   };
   const requestEnable = (ext: AdminInstalledExtension, acknowledgeAdvisory?: string) => {
@@ -1118,7 +1128,7 @@ function InstalledTab() {
           return;
         }
         setAdvisory(null);
-        refused("enable", ext.name, error);
+        refused("enable", ext.id, ext.name, error);
       },
     );
   };
@@ -1131,7 +1141,7 @@ function InstalledTab() {
           lifecycle.follow({ kind: "disable", extensionId: ext.id, name: ext.name, jobId });
       },
       (error: unknown) => {
-        if (current()) refused("disable", ext.name, error);
+        if (current()) refused("disable", ext.id, ext.name, error);
       },
     );
   };
@@ -1153,12 +1163,12 @@ function InstalledTab() {
         });
       },
       (error: unknown) => {
-        if (current()) refused("remove", ext.name, error);
+        if (current()) refused("remove", ext.id, ext.name, error);
       },
     );
   };
   const requestPurge = (id: string) => {
-    if (purge.isPendingFor(id)) return;
+    if (purge.isPendingFor(id) || lifecycle.working(id)) return;
     const current = flow.capture();
     setPurging(null);
     void purge.mutateAsync(id).then(
@@ -1168,7 +1178,7 @@ function InstalledTab() {
         lifecycle.follow({ kind: "purge", extensionId: id, name: id, jobId });
       },
       (error: unknown) => {
-        if (current()) refused("purge", id, error);
+        if (current()) refused("purge", id, id, error);
       },
     );
   };
@@ -1204,7 +1214,7 @@ function InstalledTab() {
     <RetainedData
       retained={retained.data?.retained ?? []}
       failed={retained.isError && !retained.data}
-      isPending={purge.isPendingFor}
+      isPending={(id) => purge.isPendingFor(id) || lifecycle.working(id)}
       onPurge={(id) => {
         flow.retire();
         setPurging(id);
@@ -1247,6 +1257,7 @@ function InstalledTab() {
         </Alert>
       )}
       <AdminTableSurface
+        description={t("installedScrollHint")}
         pagination={<AdminTablePagination {...paginationProps} count={rows.length} />}
       >
         <TableContainer>
@@ -1311,7 +1322,7 @@ function InstalledTab() {
                         <PrereleaseSwitch
                           id={ext.id}
                           checked={ext.showPrereleases}
-                          onRefused={(error) => refused("prereleases", ext.name, error)}
+                          onRefused={(error) => refused("prereleases", ext.id, ext.name, error)}
                         />
                       </Box>
                     )}
@@ -1671,6 +1682,7 @@ function SourcesTab() {
 function ExtensionStoreContent() {
   const t = useTranslations("adminExtensions");
   const [tab, setTab] = useAdminTab(["browse", "installed", "sources", "local"]);
+  const lifecycle = useLifecycleNotices();
   return (
     <Stack sx={{ gap: 2 }}>
       <AdminPageHeader title={t("extensions")} subtitle={t("browseInstallAndManageCommunity")} />
@@ -1689,7 +1701,7 @@ function ExtensionStoreContent() {
       </Tabs>
       <div role="tabpanel" id={`extensions-panel-${tab}`} aria-labelledby={`extensions-tab-${tab}`}>
         {tab === 0 && <BrowseTab />}
-        {tab === 1 && <InstalledTab />}
+        {tab === 1 && <InstalledTab lifecycle={lifecycle} />}
         {tab === 2 && <SourcesTab />}
         {tab === 3 && <StandaloneIntegrationsPanel />}
       </div>

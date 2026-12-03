@@ -44,6 +44,7 @@ type Notice =
       id: number;
       type: "refusal";
       kind: LifecycleKind | "prereleases";
+      extensionId: string;
       name: string;
       refusal: Exclude<LifecycleRefusal, { kind: "advisory" }>;
     };
@@ -93,7 +94,7 @@ export function useLifecycleNotices() {
     (job: Omit<Extract<Notice, { type: "job" }>, "id" | "type">) =>
       setNotices((current) => [
         // A newer change of the same extension replaces what was said about it.
-        ...current.filter((notice) => notice.name !== job.name),
+        ...current.filter((notice) => notice.extensionId !== job.extensionId),
         { ...job, id: next.current++, type: "job" },
       ]),
     [],
@@ -101,12 +102,13 @@ export function useLifecycleNotices() {
   const refuse = useCallback(
     (
       kind: LifecycleKind | "prereleases",
+      extensionId: string,
       name: string,
       refusal: Exclude<LifecycleRefusal, { kind: "advisory" }>,
     ) =>
       setNotices((current) => [
-        ...current.filter((notice) => notice.name !== name),
-        { id: next.current++, type: "refusal", kind, name, refusal },
+        ...current.filter((notice) => notice.extensionId !== extensionId),
+        { id: next.current++, type: "refusal", kind, extensionId, name, refusal },
       ]),
     [],
   );
