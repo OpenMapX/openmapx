@@ -7,6 +7,11 @@ import {
   type AdministrativeConfigurationReadContext,
   assertAdministrativeConfigurationRead,
 } from "./administrative-configuration-context";
+import {
+  listExtensionSettingRows,
+  managedCapabilityTokens,
+  managedComponentValues,
+} from "./extension-settings";
 import { decrypt, encrypt, isSecretsConfigured, secretAad } from "./secrets";
 
 // Vault storage for self-hosted *service* secrets (the container track). Mirrors
@@ -138,6 +143,20 @@ export async function resolveServiceVaultSecretsStrict(
           ? canonicalFeedCredentialMap(value)
           : value;
     }
+    // Secrets extension settings manage, and the tokens of the providers a
+    // platform consumer reads, overlay what the vault holds. Only secret
+    // fields the service declares are overlaid: the render refuses any other
+    // secret, and an outdated row must not block every apply.
+    const settings = context
+      ? (context.extensionSettingRows ?? [])
+      : await listExtensionSettingRows();
+    const declaring = context?.services.find((service) => service.manifest.id === serviceId);
+    const schema = declaring?.manifest.configSchema as Record<string, unknown> | undefined;
+    Object.assign(
+      result,
+      managedComponentValues(settings, `service:${serviceId}`, true, schema ?? {}),
+      managedCapabilityTokens(settings, serviceId),
+    );
     return result;
   } catch {
     throw new Error("Configuration acquisition unavailable");

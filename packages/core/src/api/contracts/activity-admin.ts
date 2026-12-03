@@ -237,6 +237,23 @@ export const activityAdminOperations = {
       409: adminJson(httpErrorSchema),
     },
   },
+  /**
+   * Re-arms an extension job whose rollback did not finish: its next run tries
+   * the rollback at once. 409 for a job that is not pending recovery, or while
+   * a run of it is in progress.
+   */
+  retryAdminActivityJobRecovery: {
+    method: "POST",
+    path: "/api/admin/jobs/:id/retry-recovery",
+    auth: "admin",
+    request: { params: adminActivityJobParamsSchema },
+    responses: {
+      ...common,
+      200: adminJson(z.strictObject({ ok: z.literal(true) })),
+      404: adminJson(httpErrorSchema),
+      409: adminJson(httpErrorSchema),
+    },
+  },
   getAdminActivityJobStreamMetrics: {
     method: "GET",
     path: "/api/admin/jobs/stream-metrics",

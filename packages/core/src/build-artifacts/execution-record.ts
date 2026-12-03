@@ -588,6 +588,7 @@ const REPORTED_FAILURE_KINDS = new Set([
   "service.remove",
   "stack.stop",
   "serviceRepository.remove",
+  "extensionVolumes.remove",
   "backup.create",
   "backup.restore",
 ]);

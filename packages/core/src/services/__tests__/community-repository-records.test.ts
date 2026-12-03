@@ -2,17 +2,26 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeGrants } from "@openmapx/extension-contracts/grants";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   COMMUNITY_RECORD_VERSION,
   type CommunityRepositoryRecord,
   communityRecordFileName,
   loadRecordedCommunityServices,
+  MAX_COMMUNITY_SERVICES,
   manifestSha256,
   parseCommunityRepositoryRecord,
   readCommunityRepositoryRecord,
   verifyRecordedRepository,
 } from "../community-repository-records";
+import {
+  DEFAULT_EXTENSIONS_SUBNET,
+  EXTENSION_PLATFORM_MEMBER_IDS,
+  extensionsSubnetCommunityCapacity,
+} from "../extension-networks";
+import { RELEASE_BUILT_IN_SERVICE_IDS } from "../release-authority-inventory";
+import { MAX_BUILT_IN_SERVICES, MAX_STACK_SERVICES } from "../service-limits";
+import { writeRecordedRepository } from "./__fixtures__/recorded-repository";
 
 const REPOSITORY = "0123456789abcdef";
 const roots: string[] = [];
@@ -258,9 +267,161 @@ describe("community repository records", () => {
     ).toEqual(approvedGrants);
   });
 
+  describe("approved grants", () => {
+    const plainManifest = JSON.parse(manifest("demo")) as Record<string, unknown>;
+    const privilegedManifest = {
+      ...plainManifest,
+      container: { ...(plainManifest.container as object), privileged: true },
+    };
+    let rootDir: string;
+    beforeEach(() => {
+      rootDir = mkdtempSync(join(tmpdir(), "openmapx-community-grants-"));
+      roots.push(rootDir);
+    });
+
+    it("loads each service with its extension and approved grants", () => {
+      writeRecordedRepository(rootDir, {
+        extensionId: "demo-ext",
+        services: [{ id: "demo", manifest: privilegedManifest }],
+        approvedGrants: { demo: ["privileged"] },
+      });
+      const [loaded] = loadRecordedCommunityServices(rootDir);
+      expect(loaded?.service.extension).toEqual({
+        id: "demo-ext",
+        approvedGrants: ["privileged"],
+      });
+    });
+
+    it("loads a service whose record approves nothing with an empty list", () => {
+      writeRecordedRepository(rootDir, {
+        extensionId: "demo-ext",
+        services: [{ id: "demo", manifest: plainManifest }],
+      });
+      expect(loadRecordedCommunityServices(rootDir)[0]?.service.extension).toEqual({
+        id: "demo-ext",
+        approvedGrants: [],
+      });
+    });
+
+    it("takes the grants of the pending side when the checkout holds the pending commit", () => {
+      const { repository, checkout } = writeRecordedRepository(rootDir, {
+        extensionId: "demo-ext",
+        services: [{ id: "demo", manifest: plainManifest }],
+      });
+      const community = join(rootDir, "infra", "docker", "state", "ops-agent", "community");
+      const recordPath = join(community, communityRecordFileName(repository));
+      const record = JSON.parse(readFileSync(recordPath, "utf8")) as CommunityRepositoryRecord;
+      const nextBytes = Buffer.from(JSON.stringify(privilegedManifest));
+      writeFileSync(join(checkout, "demo", "service.json"), nextBytes);
+      const next = {
+        url: record.url as string,
+        commit: "2".repeat(40),
+        extensionId: "demo-ext",
+        manifests: [{ path: "demo", sha256: manifestSha256(nextBytes) }],
+        approvedGrants: { demo: ["privileged" as const] },
+      };
+      writeFileSync(
+        recordPath,
+        JSON.stringify({
+          ...record,
+          pending: {
+            transactionId: `txn1_${"a".repeat(24)}`,
+            phase: "published",
+            previous: {
+              url: record.url,
+              commit: record.commit,
+              extensionId: record.extensionId,
+              manifests: record.manifests,
+              approvedGrants: record.approvedGrants,
+            },
+            next,
+            recovery: {
+              selectionBefore: null,
+              touchedServiceIds: [],
+              previouslyEnabledServiceIds: [],
+            },
+          },
+        }),
+      );
+      expect(loadRecordedCommunityServices(rootDir)[0]?.service.extension?.approvedGrants).toEqual([
+        "privileged",
+      ]);
+    });
+
+    it("keeps the previous grants while the checkout still holds the previous commit", () => {
+      const { repository } = writeRecordedRepository(rootDir, {
+        extensionId: "demo-ext",
+        services: [{ id: "demo", manifest: plainManifest }],
+      });
+      const community = join(rootDir, "infra", "docker", "state", "ops-agent", "community");
+      const recordPath = join(community, communityRecordFileName(repository));
+      const record = JSON.parse(readFileSync(recordPath, "utf8")) as CommunityRepositoryRecord;
+      const nextBytes = Buffer.from(JSON.stringify(privilegedManifest));
+      writeFileSync(
+        recordPath,
+        JSON.stringify({
+          ...record,
+          pending: {
+            transactionId: `txn1_${"b".repeat(24)}`,
+            phase: "prepared",
+            previous: {
+              url: record.url,
+              commit: record.commit,
+              extensionId: record.extensionId,
+              manifests: record.manifests,
+              approvedGrants: record.approvedGrants,
+            },
+            next: {
+              url: record.url,
+              commit: "2".repeat(40),
+              extensionId: "demo-ext",
+              manifests: [{ path: "demo", sha256: manifestSha256(nextBytes) }],
+              approvedGrants: { demo: ["privileged"] },
+            },
+            recovery: {
+              selectionBefore: null,
+              touchedServiceIds: [],
+              previouslyEnabledServiceIds: [],
+            },
+          },
+        }),
+      );
+      const [loaded] = loadRecordedCommunityServices(rootDir);
+      expect(loaded?.service.manifest.container.privileged).toBeUndefined();
+      expect(loaded?.service.extension?.approvedGrants).toEqual([]);
+    });
+  });
+
   it("loads nothing without a community directory", () => {
     const root = mkdtempSync(join(tmpdir(), "openmapx-community-records-empty-"));
     roots.push(root);
     expect(loadRecordedCommunityServices(root)).toEqual([]);
+  });
+});
+
+describe("how many community services one instance holds", () => {
+  it("fits every service listing and the default extensions subnet with the built-ins", () => {
+    // Every listing of all services (the services' state, the stack status,
+    // a maintenance's containers) holds MAX_STACK_SERVICES entries.
+    expect(MAX_COMMUNITY_SERVICES + MAX_BUILT_IN_SERVICES).toBeLessThanOrEqual(MAX_STACK_SERVICES);
+    // A /24 less its network, broadcast and gateway addresses and the
+    // platform's members of the network.
+    const prefix = Number(DEFAULT_EXTENSIONS_SUBNET.split("/")[1]);
+    expect(MAX_COMMUNITY_SERVICES).toBeLessThanOrEqual(
+      2 ** (32 - prefix) - 3 - EXTENSION_PLATFORM_MEMBER_IDS.length,
+    );
+    expect(MAX_COMMUNITY_SERVICES).toBe(192);
+  });
+
+  it("counts the community services a configured extensions subnet addresses", () => {
+    expect(extensionsSubnetCommunityCapacity(DEFAULT_EXTENSIONS_SUBNET)).toBe(251);
+    expect(extensionsSubnetCommunityCapacity("10.231.0.0/25")).toBe(123);
+    expect(extensionsSubnetCommunityCapacity("10.231.0.0/28")).toBe(11);
+    expect(extensionsSubnetCommunityCapacity("10.231.0.0/16")).toBe(65531);
+  });
+
+  it("keeps room for every built-in service of this release", () => {
+    expect(RELEASE_BUILT_IN_SERVICE_IDS.length).toBeGreaterThan(0);
+    expect(RELEASE_BUILT_IN_SERVICE_IDS.length).toBeLessThanOrEqual(MAX_BUILT_IN_SERVICES);
   });
 });

@@ -1,5 +1,6 @@
 /** Portable results; no host runtime or executable operation imports. */
 import { z } from "zod";
+import { MAX_CONFIGURATION_FIELDS_PER_SERVICE } from "../configuration-limits";
 import {
   configurationGenerationRevisionSchema,
   serviceIdSchema,
@@ -26,7 +27,7 @@ export const missingServiceSettingsSchema = z
   .array(
     z.strictObject({
       serviceId: serviceIdSchema,
-      keys: z.array(z.string().min(1).max(128)).min(1).max(64),
+      keys: z.array(z.string().min(1).max(128)).min(1).max(MAX_CONFIGURATION_FIELDS_PER_SERVICE),
     }),
   )
   .min(1)

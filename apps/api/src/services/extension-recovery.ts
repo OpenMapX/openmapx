@@ -17,18 +17,7 @@ import { initServiceRegistry } from "./service-registry";
 import { reconcileDurableServiceRuntime } from "./service-runtime-recovery";
 import { applyTrustedConfiguration } from "./trusted-config-operations";
 
-let changeQueue: Promise<unknown> = Promise.resolve();
-
-/**
- * Run extension changes and their recovery one at a time. Recovery decides
- * from pending repository transactions, so it must never observe another
- * change's transaction before that change commits or rolls back.
- */
-export function withExtensionChangeLock<T>(work: () => Promise<T>): Promise<T> {
-  const run = changeQueue.then(work, work);
-  changeQueue = run.catch(() => undefined);
-  return run;
-}
+export { withExtensionChangeLock } from "./extension-change-lock";
 
 /**
  * Finish what an interrupted extension change left behind: settle its pending

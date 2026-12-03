@@ -10,6 +10,7 @@ import {
   DIRECT_OPS_IDEMPOTENCY_HEADER,
   parseDirectOpsIdempotency,
 } from "../services/direct-ops-idempotency";
+import { EXTENSION_SETTING_MANAGED_CODE, managedSettingsFor } from "../services/extension-settings";
 import { getTimeline } from "../services/health-history";
 import {
   computeCredentialStatus,
@@ -274,6 +275,14 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
     if (!integration) return reply.status(404).send({ error: "Integration not found" });
 
     const adminSession = getAdminSession(request);
+
+    const keys = Object.keys(request.body ?? {});
+    const managedKeys = await managedSettingsFor(`integration:${integration.id}`, keys);
+    for (const key of keys) {
+      const managed = managedKeys.get(key);
+      if (managed)
+        return reply.status(409).send({ code: EXTENSION_SETTING_MANAGED_CODE, ...managed });
+    }
 
     // Same JSON-Schema-shaped validator the service config endpoint uses;
     // rejects unknown keys, secret fields (must go through the credentials

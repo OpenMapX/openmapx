@@ -61,7 +61,7 @@ openmapx-ext validate ./extension.json --kind extension
 openmapx-ext validate ./contributors.json --kind contributors
 ```
 
-Contributor input is an array of canonical captured receipts, including an explicit `[]` when no external credit is owed. Service validation always uses community provenance and rejects host-only privileges. Service and extension validation also check compatibility with this CLI’s extension protocol version.
+Contributor input is an array of canonical captured receipts, including an explicit `[]` when no external credit is owed. Service validation always uses community provenance. A valid service manifest prints the grants an administrator approves when installing it, such as `Grants an admin must approve: host-path:/srv/media:ro, privileged`, or `Grants an admin must approve: none`; `bindMounts` and host paths that reach the Docker daemon, `/run`, `/proc`, `/sys` or `/dev` are refused. Service and extension validation also check compatibility with this CLI’s extension protocol version.
 
 Invalid input exits non-zero with diagnostics. These checks do not prove download access, host configuration, runtime readiness or trust. The installing host still applies its own checks.
 
@@ -106,5 +106,7 @@ openmapx-ext validate extension.json --kind extension
 ```
 
 `--input` accepts the full shared extension manifest, including `config`. It cannot be combined with component or metadata flags. Invalid input leaves the output untouched.
+
+`config` entries are the extension's settings: each value is entered in the operator's install review, or generated once by the host when the entry is `secret` and `generated`, and reaches every service key, integration key or platform capability its `targets` name. `validate --kind extension` applies the manifest's own rules (key grammar, target forms, one entry per component key and per capability, `generated` only with `secret`, no default on a secret); the installing host also checks each entry against the fields of the inspected components. See [Extension settings](https://docs.openmapx.org/developer/building-an-external-extension/#extension-settings-config) and, for a service that provides `road-conditions-feed` to the platform, [Providing a capability to the platform](https://docs.openmapx.org/developer/service-manifest/#providing-a-capability-to-the-platform).
 
 The npm package version, extension version and minimum extension protocol are independent. Protocol requirements use `major.minor`, with the same major and a host minor at least as high as the requirement. Legacy range strings such as `>=1.0.0` must be written as `1.0` for this protocol contract.

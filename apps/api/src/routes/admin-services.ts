@@ -23,10 +23,19 @@ import {
   DIRECT_OPS_IDEMPOTENCY_HEADER,
   parseDirectOpsIdempotency,
 } from "../services/direct-ops-idempotency";
+import {
+  EXTENSION_SETTING_MANAGED_CODE,
+  managedCapabilityTokenFor,
+  managedSettingFor,
+  managedSettingsFor,
+} from "../services/extension-settings";
 import { jobRunner } from "../services/job-runner";
 import {
   isManagedTransitCredential,
+  isPlatformProvisionedCredential,
   managedServiceCredential,
+  PLATFORM_CREDENTIAL_MANAGED_CODE,
+  PLATFORM_CREDENTIAL_MANAGED_ERROR,
   TRANSIT_CREDENTIAL_MANAGED_CODE,
 } from "../services/managed-service-credentials";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
@@ -66,6 +75,33 @@ function hasOnlyBodyKeys(body: unknown, allowed: ReadonlySet<string>): boolean {
       !Array.isArray(body) &&
       Object.keys(body).every((key) => allowed.has(key)))
   );
+}
+
+const PROVIDER_TOKEN_MANAGED_ERROR =
+  "The platform delivers this provider token from an extension's settings; it cannot be set or removed here.";
+
+/**
+ * The refusal of a service key an extension setting manages, or null. A
+ * provider token a platform consumer holds is always refused: it exists only
+ * as the projection of an extension setting.
+ */
+async function extensionManagedServiceKey(
+  serviceId: string,
+  key: string,
+  credential: boolean,
+): Promise<
+  | { code: typeof EXTENSION_SETTING_MANAGED_CODE; extensionId: string; key: string }
+  | { code: typeof PLATFORM_CREDENTIAL_MANAGED_CODE; error: string }
+  | null
+> {
+  const managed =
+    credential && key.startsWith(coreServices.CAPABILITY_SECRET_PREFIX)
+      ? await managedCapabilityTokenFor(serviceId, key)
+      : await managedSettingFor(`service:${serviceId}`, key);
+  if (managed) return { code: EXTENSION_SETTING_MANAGED_CODE, ...managed };
+  if (credential && key.startsWith(coreServices.CAPABILITY_SECRET_PREFIX))
+    return { code: PLATFORM_CREDENTIAL_MANAGED_CODE, error: PROVIDER_TOKEN_MANAGED_ERROR };
+  return null;
 }
 
 type BackupInventory = OpsResultFor<"backup.list">;
@@ -156,6 +192,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     return {
       ...svc,
       status: observed.status,
+      health: observed.health,
       actions: observed.actions,
       acquisition: inventory.acquisition,
     };
@@ -415,6 +452,12 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         return { error: "Service not found" };
       }
       const body = { ...req.body.config };
+      const managedKeys = await managedSettingsFor(`service:${svc.manifest.id}`, Object.keys(body));
+      for (const key of Object.keys(body)) {
+        const managed = managedKeys.get(key);
+        if (managed)
+          return reply.code(409).send({ code: EXTENSION_SETTING_MANAGED_CODE, ...managed });
+      }
       const unset: string[] = [];
       const properties = svc.manifest.configSchema?.properties as
         | Record<string, { readOnly?: boolean; type?: string }>
@@ -561,6 +604,19 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
           error: DAWARICH_CREDENTIAL_MANAGED_ERROR,
         };
       }
+      if (isPlatformProvisionedCredential(svc, req.params.key)) {
+        reply.status(409);
+        return {
+          code: PLATFORM_CREDENTIAL_MANAGED_CODE,
+          error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
+        };
+      }
+      const managedBySetting = await extensionManagedServiceKey(
+        svc.manifest.id,
+        req.params.key,
+        true,
+      );
+      if (managedBySetting) return reply.code(409).send(managedBySetting);
       const keyProblem = secretsKeyProblem();
       if (keyProblem) {
         reply.status(400);
@@ -628,6 +684,13 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
             code: DAWARICH_CREDENTIAL_MANAGED_CODE,
             error: DAWARICH_CREDENTIAL_MANAGED_ERROR,
           });
+        if (isPlatformProvisionedCredential(svc, key))
+          return reply.code(409).send({
+            code: PLATFORM_CREDENTIAL_MANAGED_CODE,
+            error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
+          });
+        const managedBySetting = await extensionManagedServiceKey(svc.manifest.id, key, true);
+        if (managedBySetting) return reply.code(409).send(managedBySetting);
       },
     },
   );
@@ -658,6 +721,19 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
           error: DAWARICH_CREDENTIAL_MANAGED_ERROR,
         };
       }
+      if (isPlatformProvisionedCredential(svc, req.params.key)) {
+        reply.status(409);
+        return {
+          code: PLATFORM_CREDENTIAL_MANAGED_CODE,
+          error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
+        };
+      }
+      const managedBySetting = await extensionManagedServiceKey(
+        svc.manifest.id,
+        req.params.key,
+        true,
+      );
+      if (managedBySetting) return reply.code(409).send(managedBySetting);
       // Mirror the PUT handler's declared-field check. A stored key can
       // legitimately outlive its declaration (the service's manifest changed
       // after the operator set it) and such rows still render into the secret
@@ -722,6 +798,13 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
             code: DAWARICH_CREDENTIAL_MANAGED_CODE,
             error: DAWARICH_CREDENTIAL_MANAGED_ERROR,
           });
+        if (isPlatformProvisionedCredential(svc, key))
+          return reply.code(409).send({
+            code: PLATFORM_CREDENTIAL_MANAGED_CODE,
+            error: PLATFORM_CREDENTIAL_MANAGED_ERROR,
+          });
+        const managedBySetting = await extensionManagedServiceKey(svc.manifest.id, key, true);
+        if (managedBySetting) return reply.code(409).send(managedBySetting);
       },
     },
   );

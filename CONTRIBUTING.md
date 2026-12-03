@@ -223,7 +223,8 @@ ingestion use two file shards each; configuration recovery, coordinator recovery
 and the crash-point suite use four partitions each; export/restore stays together. The final required
 `lint / types / test` gate verifies every selected job and the complete disjoint
 partition inventories. Linux deployment-user tests retain uid 1001/umask 002 with
-two isolated single-worker file shards. Required failure/cancellation cannot pass.
+two isolated single-worker file shards. The node project runs in two Vitest file
+shards, `test (node, 1/2)` and `test (node, 2/2)`. Required failure/cancellation cannot pass.
 Pull requests build and scan affected deployable images without publishing.
 Repo-wide coverage remains weekly/manual and non-gating.
 

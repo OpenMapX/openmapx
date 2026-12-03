@@ -1,14 +1,44 @@
-import type { AdminExtensionInstallRequest } from "@openmapx/core/api-contracts";
+import { createHash } from "node:crypto";
+import {
+  type AdminExtensionPreviewRequest,
+  EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH,
+  EXTENSION_SETTING_VALUE_MAX_LENGTH,
+} from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import {
+  DIRECT_OPS_IDEMPOTENCY_HEADER,
+  parseDirectOpsIdempotency,
+} from "../services/direct-ops-idempotency";
 import { criticalAdvisoryFor } from "../services/extension-critical-advisory";
+import { ExtensionPreflightError, type ExtensionRefusalCode } from "../services/extension-errors";
 import { normalizeExtensionInstallPayload } from "../services/extension-install-payload";
-import { previewExtensionInstall } from "../services/extension-installer";
+import { reviewExtensionInstallRequest } from "../services/extension-preview";
+import {
+  describeExtensionSettings,
+  extensionSettingValueProblems,
+  installedExtensionManifest,
+  readExtensionSettingRows,
+  saveExtensionSettings,
+  sealExtensionSettings,
+  storedSettingAttention,
+} from "../services/extension-settings";
+import {
+  ExtensionSettingsRequestBusy,
+  ExtensionSettingsRequestConflict,
+  extensionSettingsReloadPayload,
+  extensionSettingsRequestDigest,
+  extensionSettingsRequestRecord,
+  findExtensionSettingsReload,
+  findRecordedExtensionSettingsRequest,
+  withExtensionSettingsRequestLock,
+} from "../services/extension-settings-request";
 import {
   addExtensionSource,
   type ExtensionCatalogEntry,
   getExtensionCatalog,
   getExtensionCatalogEntry,
+  getExtensionCatalogWithWarnings,
   getKillSwitch,
   isExtensionCompatible,
   type KillSwitch,
@@ -22,6 +52,10 @@ import {
 } from "../services/extension-store";
 import { ExtensionStoreError } from "../services/extension-store-error";
 import { jobRunner } from "../services/job-runner";
+import {
+  lookupMaintenanceJob,
+  MaintenanceRequestConflict,
+} from "../services/retained-maintenance-job";
 import { getServiceRegistry } from "../services/service-registry";
 import { writeAuditLog } from "../utils/audit-log";
 import { extensionPreviewLimit, storeInstallLimit } from "../utils/rate-limit";
@@ -30,39 +64,184 @@ import { declareRouteAuth } from "../utils/route-auth";
 import { safeErrorClass, summarizeExternalUrl } from "../utils/safe-log-fields";
 import { registerExtensionAdminRoute } from "./admin-extension-contract";
 
-const { computeServiceSecurityRating } = coreServices;
+const { computeServiceSecurityRating, describeGrants } = coreServices;
+
+/** The manifests of an extension's registered components, for its settings. */
+async function settingComponents(manifest: coreServices.ExtensionManifest) {
+  // Loaded on use: the integration host pulls in the whole runtime.
+  const { getAllIntegrations } = await import("../integration-host");
+  const registry = getServiceRegistry();
+  const services = new Map<string, coreServices.ServiceManifest>();
+  for (const { service } of manifest.services ?? []) {
+    const loaded = registry.get(service);
+    if (loaded) services.set(service, loaded.manifest);
+  }
+  const integrations = new Map<string, { configSchema?: Record<string, unknown> }>();
+  for (const integration of getAllIntegrations())
+    if ((manifest.integrations ?? []).some((component) => component.id === integration.id))
+      integrations.set(integration.id, {
+        configSchema: integration.manifest.configSchema as Record<string, unknown> | undefined,
+      });
+  return { services, integrations };
+}
+
+/**
+ * One request applies several services, and a maintenance key names one job:
+ * each service gets a key derived from the request's, so a retry with the
+ * same key finds the same jobs.
+ */
+function serviceApplyKey(idempotencyKey: string, serviceId: string): string {
+  return `extension-settings-${createHash("sha256").update(`${idempotencyKey}\0${serviceId}`).digest("hex").slice(0, 40)}`;
+}
 
 class ExtensionInstallRequestError extends Error {
   constructor(
     message: string,
     readonly statusCode: 400 | 404 = 400,
+    readonly code?: ExtensionRefusalCode,
   ) {
     super(message);
   }
 }
 
-function installFailure(request: FastifyRequest, error: unknown, fallback: string) {
+/** A refusal's answer: a stable code where there is one, and the reason. */
+interface RefusalBody {
+  code?: string;
+  error: string;
+}
+
+/**
+ * The answer to a failed resolution or review. Refusals the platform raises
+ * deliberately carry their code and their reason: the extension's id, its
+ * names, its repository's or archive's validation problems and the
+ * catalogue's verdict, all of which these administrator-only routes may show.
+ * Anything else is unexpected and stays the generic text.
+ */
+function installFailure(
+  request: FastifyRequest,
+  error: unknown,
+  fallback: string,
+): { statusCode: 400 | 404; body: RefusalBody } {
   request.log.warn({ errorClass: safeErrorClass(error) }, fallback);
+  if (error instanceof ExtensionInstallRequestError)
+    return {
+      statusCode: error.statusCode,
+      body: { ...(error.code ? { code: error.code } : {}), error: error.message },
+    };
+  if (error instanceof ExtensionPreflightError)
+    return { statusCode: 400, body: { code: error.code, error: error.message } };
   return {
-    statusCode: error instanceof ExtensionInstallRequestError ? error.statusCode : (400 as const),
-    body: {
-      error:
-        error instanceof ExtensionInstallRequestError || error instanceof ExtensionStoreError
-          ? error.message
-          : fallback,
-    },
+    statusCode: 400,
+    body: { error: error instanceof ExtensionStoreError ? error.message : fallback },
   };
 }
 
 function assertAdmission(entry: ExtensionCatalogEntry, kill: KillSwitch): void {
-  if (kill.removed.has(entry.id)) throw new ExtensionInstallRequestError("Extension delisted");
+  if (kill.removed.has(entry.id))
+    throw new ExtensionInstallRequestError("Extension delisted", 400, "EXTENSION_REVOKED");
   if (criticalAdvisoryFor(kill, entry.id, entry.version))
-    throw new ExtensionInstallRequestError("Extension flagged critical");
+    throw new ExtensionInstallRequestError("Extension flagged critical", 400, "EXTENSION_REVOKED");
   if (!isExtensionCompatible(entry))
-    throw new ExtensionInstallRequestError("Extension requires a newer platform version");
+    throw new ExtensionInstallRequestError(
+      "Extension requires a newer platform version",
+      400,
+      "EXTENSION_PLATFORM_UNSUPPORTED",
+    );
 }
 
-async function resolveInstallRequest(body: AdminExtensionInstallRequest): Promise<{
+/**
+ * The refusal of values their target fields refuse, as every route that
+ * takes extension settings answers it: each key with its reason, never the
+ * value.
+ */
+function settingValueRefusal(
+  manifest: coreServices.ExtensionManifest,
+  values: Record<string, string>,
+  services: ReadonlyMap<string, coreServices.ServiceManifest>,
+  integrations: ReadonlyMap<string, { configSchema?: Record<string, unknown> }>,
+): RefusalBody | null {
+  const problems = extensionSettingValueProblems(manifest, values, services, integrations);
+  return problems.length > 0
+    ? {
+        code: "INVALID_EXTENSION_SETTING",
+        error: problems.map(({ key, reason }) => `Setting "${key}": ${reason}`).join("; "),
+      }
+    : null;
+}
+
+/**
+ * Why the values entered for an extension cannot be accepted: a key its
+ * manifest does not declare, a generated one, or a value over its size limit.
+ */
+function settingsInputProblem(
+  manifest: coreServices.ExtensionManifest,
+  values: Record<string, string>,
+): string | null {
+  const entries = new Map((manifest.config ?? []).map((entry) => [entry.key, entry]));
+  for (const [key, value] of Object.entries(values)) {
+    const entry = entries.get(key);
+    if (!entry) return `Extension "${manifest.id}" has no setting "${key}"`;
+    if (entry.generated === true)
+      return `Setting "${key}" is generated by the platform and cannot be set`;
+    const limit =
+      entry.secret === true
+        ? EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH
+        : EXTENSION_SETTING_VALUE_MAX_LENGTH;
+    if (value.length > limit) return `Setting "${key}" may hold at most ${limit} characters`;
+  }
+  return null;
+}
+
+/** The values entered, without empty ones: an empty value means "not set", as in the settings route. */
+function enteredSettings(values: Record<string, string> | undefined): Record<string, string> {
+  return Object.fromEntries(Object.entries(values ?? {}).filter(([, value]) => value !== ""));
+}
+
+type Review = Awaited<ReturnType<typeof reviewExtensionInstallRequest>>;
+
+/**
+ * Why a reviewed install or update cannot be queued: problems of the review,
+ * a confirmation of another snapshot, a value that cannot be accepted or
+ * that its target field refuses, or a required value that is missing.
+ */
+function reviewRefusal(
+  { preview, targets }: Review,
+  confirmation: string,
+  manifest: coreServices.ExtensionManifest,
+  values: Record<string, string>,
+): RefusalBody | null {
+  if (preview.problems.length > 0)
+    return { code: "EXTENSION_REVIEW_PROBLEMS", error: preview.problems.join("; ") };
+  if (confirmation !== preview.confirmation)
+    return {
+      code: "EXTENSION_REVIEW_STALE",
+      error: "This extension needs a fresh review and explicit confirmation",
+    };
+  const inputProblem = settingsInputProblem(manifest, values);
+  if (inputProblem) return { error: inputProblem };
+  const valueRefusal = settingValueRefusal(
+    manifest,
+    values,
+    targets.services,
+    targets.integrations,
+  );
+  if (valueRefusal) return valueRefusal;
+  const missing = preview.settings
+    .filter((setting) => setting.required && !setting.hasValue && !values[setting.key])
+    .map((setting) => setting.key);
+  return missing.length > 0
+    ? { error: `Required settings are missing: ${missing.join(", ")}` }
+    : null;
+}
+
+/** The grants a review approves, per service, for the audit row. */
+function approvedGrantIds(preview: Review["preview"]) {
+  return Object.fromEntries(
+    preview.services.map((service) => [service.id, service.grants.map((grant) => grant.id)]),
+  );
+}
+
+async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promise<{
   manifest: coreServices.ExtensionManifest;
   sourceUrl?: string;
   sourceTrust: "verified" | "community";
@@ -253,7 +432,12 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
               return {
                 ...c,
                 enabled: svc.enabled,
-                securityRating: computeServiceSecurityRating(svc.manifest),
+                securityRating: computeServiceSecurityRating(
+                  svc.manifest,
+                  describeGrants(svc.manifest).filter((grant) =>
+                    svc.extension?.approvedGrants.includes(grant.id),
+                  ),
+                ),
               };
             }
           }
@@ -286,7 +470,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     async (request, reply) => {
       try {
         const resolved = await resolveInstallRequest(request.body ?? {});
-        return await previewExtensionInstall(resolved);
+        return (await reviewExtensionInstallRequest(resolved)).preview;
       } catch (error) {
         const failure = installFailure(request, error, "Unable to preview extension installation");
         return reply.status(failure.statusCode).send(failure.body);
@@ -300,17 +484,25 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     app,
     "installAdminExtension",
     async (request, reply) => {
-      const body = request.body ?? {};
+      const body = request.body;
       const adminSession = getAdminSession(request);
       let resolved: Awaited<ReturnType<typeof resolveInstallRequest>>;
+      let review: Review;
       try {
         resolved = await resolveInstallRequest(body);
+        // The review again, from the same inputs: it names the required
+        // settings, and a confirmation of another snapshot is refused here.
+        review = await reviewExtensionInstallRequest(resolved);
       } catch (error) {
         const failure = installFailure(request, error, "Unable to resolve extension installation");
         return reply.status(failure.statusCode).send(failure.body);
       }
 
       const { manifest, sourceUrl, sourceTrust } = resolved;
+      const { preview } = review;
+      const values = enteredSettings(body.settings);
+      const refusal = reviewRefusal(review, body.confirmation, manifest, values);
+      if (refusal) return reply.status(400).send(refusal);
 
       const jobId = await jobRunner.enqueue(
         "extension.install",
@@ -319,7 +511,9 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           sourceUrl,
           sourceTrust,
           actorId: adminSession.user.id,
-          hostPortConfirmation: body.hostPortConfirmation,
+          confirmation: body.confirmation,
+          // Secret values travel sealed for their row; only the job opens them.
+          settings: sealExtensionSettings(manifest, values),
         }),
         adminSession.user.id,
       );
@@ -333,6 +527,8 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           sourceTrust,
           sourceUrl: sourceUrl ? summarizeExternalUrl(sourceUrl) : undefined,
           jobId,
+          grants: approvedGrantIds(preview),
+          settingKeys: Object.keys(values).sort(),
         },
         request,
       });
@@ -343,13 +539,19 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     { beforeValidation: storeInstallLimit.preHandler() },
   );
 
-  // POST /admin/extensions/update/:id — re-pin to the catalog's current version.
+  // POST /admin/extensions/:id/update — re-pin to the catalog's current version.
+  // Without a confirmation there is no review here: the job inspects the
+  // repositories anyway, and refuses an update that asks for anything new.
+  // With one, the update is checked against the review it confirms, as an
+  // install is, and the audit row names the grants it approves.
   registerExtensionAdminRoute(
     app,
     "updateAdminExtension",
     async (request, reply) => {
       const { id } = request.params;
       const adminSession = getAdminSession(request);
+      if (!(await installedExtensionManifest(id)))
+        return reply.status(404).send({ error: "Extension is not installed" });
       let resolved: Awaited<ReturnType<typeof resolveInstallRequest>>;
       try {
         const entry = await getExtensionCatalogEntry(id);
@@ -367,6 +569,39 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         return reply.status(failure.statusCode).send(failure.body);
       }
       const { manifest, sourceUrl, sourceTrust } = resolved;
+      const body = request.body ?? {};
+      const values = enteredSettings(body.settings);
+      let grants: Record<string, string[]> | undefined;
+      if (body.confirmation === undefined) {
+        const inputProblem = settingsInputProblem(manifest, values);
+        if (inputProblem) return reply.status(400).send({ error: inputProblem });
+      }
+      // Entered values are checked against the fields they go to before the
+      // job is queued, so a refused value is never typed for nothing; that
+      // needs the inspected manifests. Without a confirmation and without
+      // values, the job inspects the repositories itself.
+      if (body.confirmation !== undefined || Object.keys(values).length > 0) {
+        let review: Review;
+        try {
+          review = await reviewExtensionInstallRequest(resolved);
+        } catch (error) {
+          const failure = installFailure(request, error, "Unable to review extension update");
+          return reply.status(failure.statusCode).send(failure.body);
+        }
+        if (body.confirmation === undefined) {
+          const valueRefusal = settingValueRefusal(
+            manifest,
+            values,
+            review.targets.services,
+            review.targets.integrations,
+          );
+          if (valueRefusal) return reply.status(400).send(valueRefusal);
+        } else {
+          const refusal = reviewRefusal(review, body.confirmation, manifest, values);
+          if (refusal) return reply.status(400).send(refusal);
+          grants = approvedGrantIds(review.preview);
+        }
+      }
 
       const jobId = await jobRunner.enqueue(
         "extension.install",
@@ -375,7 +610,9 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           sourceUrl,
           sourceTrust,
           actorId: adminSession.user.id,
-          hostPortConfirmation: request.body?.hostPortConfirmation,
+          ...(body.confirmation === undefined ? {} : { confirmation: body.confirmation }),
+          settings: sealExtensionSettings(manifest, values),
+          ...(body.backup === undefined ? {} : { backup: body.backup }),
         }),
         adminSession.user.id,
       );
@@ -384,7 +621,13 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         actorId: adminSession.user.id,
         action: "extension.update",
         targetId: id,
-        details: { version: manifest.version, jobId },
+        details: {
+          version: manifest.version,
+          jobId,
+          ...(grants ? { grants } : {}),
+          settingKeys: Object.keys(values).sort(),
+          ...(body.backup === undefined ? {} : { backup: body.backup }),
+        },
         request,
       });
 
@@ -415,6 +658,188 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
 
     reply.status(202);
     return { jobId };
+  });
+
+  // GET /admin/extensions/:id/settings — the extension's config[] entries, with
+  // the stored value of each non-secret one.
+  registerExtensionAdminRoute(app, "getAdminExtensionSettings", async (request, reply) => {
+    const manifest = await installedExtensionManifest(request.params.id);
+    if (!manifest) return reply.status(404).send({ error: "Extension is not installed" });
+    const rows = new Map(
+      (await readExtensionSettingRows(manifest.id)).map((row) => [row.key, row]),
+    );
+    const { services, integrations } = await settingComponents(manifest);
+    const attentions = new Map(
+      [...rows.values()].flatMap((row) => {
+        const attention = storedSettingAttention(manifest, row, services, integrations);
+        return attention ? [[row.key, attention] as const] : [];
+      }),
+    );
+    // A value stored in the wrong form for its entry counts as absent.
+    const usable = [...rows.keys()].filter(
+      (key) => attentions.get(key)?.code !== "value-must-be-entered-again",
+    );
+    return {
+      settings: describeExtensionSettings(manifest, services, integrations, new Set(usable)).map(
+        (setting) => {
+          const row = rows.get(setting.key);
+          const value = setting.secret ? null : row?.value;
+          const attention = attentions.get(setting.key);
+          return {
+            ...setting,
+            ...(typeof value === "string" ? { value } : {}),
+            ...(attention ? { attention } : {}),
+          };
+        },
+      ),
+    };
+  });
+
+  // PUT /admin/extensions/:id/settings — store values, then apply every
+  // enabled service a changed value reaches and reload integrations it reaches.
+  registerExtensionAdminRoute(app, "updateAdminExtensionSettings", async (request, reply) => {
+    const manifest = await installedExtensionManifest(request.params.id);
+    if (!manifest) return reply.status(404).send({ error: "Extension is not installed" });
+    const idempotencyKey = parseDirectOpsIdempotency(
+      request.headers[DIRECT_OPS_IDEMPOTENCY_HEADER],
+    );
+    const { values } = request.body;
+    const entries = new Map((manifest.config ?? []).map((entry) => [entry.key, entry]));
+    for (const [key, value] of Object.entries(values)) {
+      const entry = entries.get(key);
+      if (!entry)
+        return reply
+          .status(400)
+          .send({ error: `Extension "${manifest.id}" has no setting "${key}"` });
+      if (entry.generated === true)
+        return reply
+          .status(409)
+          .send({ error: `Setting "${key}" is generated by the platform and cannot be set` });
+      const limit =
+        entry.secret === true
+          ? EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH
+          : EXTENSION_SETTING_VALUE_MAX_LENGTH;
+      if (value.length > limit)
+        return reply
+          .status(400)
+          .send({ error: `Setting "${key}" may hold at most ${limit} characters` });
+    }
+    const { services, integrations } = await settingComponents(manifest);
+    const valueRefusal = settingValueRefusal(manifest, values, services, integrations);
+    if (valueRefusal) return reply.status(400).send(valueRefusal);
+    const adminSession = getAdminSession(request);
+    const actorId = adminSession.user.id;
+    const keys = Object.keys(values).sort();
+    const registry = getServiceRegistry();
+    const affected = new Set<string>();
+    let reloadIntegrations = false;
+    for (const key of keys) {
+      for (const target of entries.get(key)?.targets ?? []) {
+        if ("capability" in target) {
+          for (const [consumerId, consumed] of Object.entries(
+            coreServices.PLATFORM_CAPABILITY_CONSUMERS,
+          ))
+            if (consumed.includes(target.capability)) affected.add(consumerId);
+        } else if (target.component.startsWith("service:")) {
+          affected.add(target.component.slice("service:".length));
+        } else {
+          reloadIntegrations = true;
+        }
+      }
+    }
+    const applied = [...affected].sort().filter((id) => registry.get(id)?.enabled === true);
+    // The key is bound to the values: the audit row and every job of the
+    // request carry their keyed digest, so a retry finds the first attempt and
+    // a reuse with other values is refused before anything is stored. The
+    // request's lock makes a concurrent attempt with the same key wait for
+    // this one and then find it. Every step runs on the lock's transaction.
+    const digest = extensionSettingsRequestDigest(manifest.id, values);
+    const intent = (serviceId: string) => ({ service: serviceId, request: digest });
+    try {
+      const jobIds = await withExtensionSettingsRequestLock(actorId, idempotencyKey, async (tx) => {
+        let earlier = await findRecordedExtensionSettingsRequest(
+          actorId,
+          idempotencyKey,
+          digest,
+          tx,
+        );
+        for (const serviceId of applied)
+          if (
+            await lookupMaintenanceJob(
+              "service.apply",
+              intent(serviceId),
+              actorId,
+              serviceApplyKey(idempotencyKey, serviceId),
+              tx,
+            )
+          )
+            earlier = true;
+        const earlierReload = reloadIntegrations
+          ? await findExtensionSettingsReload(actorId, idempotencyKey, digest, tx)
+          : null;
+        if (!earlier && !earlierReload) {
+          // An empty value clears an optional entry; a required one was refused above.
+          const entered = Object.fromEntries(
+            Object.entries(values).filter(([, value]) => value !== ""),
+          );
+          const cleared = Object.keys(values).filter((key) => values[key] === "");
+          await saveExtensionSettings(
+            manifest,
+            sealExtensionSettings(manifest, entered),
+            cleared,
+            tx,
+          );
+          await writeAuditLog(
+            {
+              actorId,
+              action: "extension.settings.update",
+              targetId: manifest.id,
+              details: { keys, ...extensionSettingsRequestRecord(idempotencyKey, digest) },
+              request,
+            },
+            tx,
+          );
+        }
+        const queued: string[] = [];
+        for (const serviceId of applied)
+          queued.push(
+            await jobRunner.enqueueMaintenance(
+              "service.apply",
+              { service: serviceId },
+              actorId,
+              serviceApplyKey(idempotencyKey, serviceId),
+              intent(serviceId),
+              tx,
+            ),
+          );
+        if (reloadIntegrations)
+          queued.push(
+            earlierReload ??
+              (await jobRunner.enqueue(
+                "integration.reload",
+                extensionSettingsReloadPayload(actorId, idempotencyKey, digest),
+                actorId,
+                tx,
+              )),
+          );
+        return queued;
+      });
+      jobRunner.wake();
+      reply.status(202);
+      return { jobIds };
+    } catch (error) {
+      if (error instanceof ExtensionSettingsRequestBusy)
+        return reply.status(409).send({ error: error.message });
+      if (
+        error instanceof MaintenanceRequestConflict ||
+        error instanceof ExtensionSettingsRequestConflict
+      )
+        return reply.status(409).send({
+          code: "IDEMPOTENCY_KEY_REUSED",
+          error: "Idempotency-Key belongs to a settings request with other values",
+        });
+      throw error;
+    }
   });
 
   // GET /admin/extensions/sources
@@ -461,13 +886,13 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
   // POST /admin/extensions/refresh-catalog
   registerExtensionAdminRoute(app, "refreshAdminExtensionCatalog", async (request) => {
     const adminSession = getAdminSession(request);
-    const catalog = await getExtensionCatalog(true);
+    const catalog = await getExtensionCatalogWithWarnings(true);
     await writeAuditLog({
       actorId: adminSession.user.id,
       action: "extension.catalog.refresh",
-      details: { entriesLoaded: catalog.length },
+      details: { entriesLoaded: catalog.entries.length, entriesSkipped: catalog.warnings.length },
       request,
     });
-    return { entries: catalog.length };
+    return { entries: catalog.entries.length, warnings: catalog.warnings };
   });
 }

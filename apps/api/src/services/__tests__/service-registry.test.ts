@@ -117,6 +117,41 @@ describe("initServiceRegistry", () => {
     ).toEqual(["valhalla"]);
   });
 
+  it("loads when the applied generation names a service that is no longer installed", async () => {
+    // A failed extension install: its generation selected the service, then
+    // the rollback removed the service's repository before restoring the
+    // selection, which needs this registry. An API in its container reads the
+    // baked list and never meets this; one run on the host reads the generation.
+    writeManifest("api", { ...baseManifest, id: "api" });
+    writeManifest("valhalla", { ...baseManifest, id: "valhalla" });
+    const loaded = new services.ServiceRegistry({ rootDir: tmp });
+    await loaded.load();
+    await services.commitConfigurationGeneration({
+      infraDir: join(tmp, "infra", "docker"),
+      services: loaded.list(),
+      input: {
+        domain: "localhost",
+        selectedRoots: ["api", "valhalla"],
+        serviceConfigs: [],
+        integrationConfigs: [],
+        serviceSecrets: [],
+      },
+    });
+    rmSync(join(tmp, "services", "valhalla"), { recursive: true });
+
+    await initServiceRegistry();
+
+    expect(
+      getServiceRegistry()
+        .enabled()
+        .map((service) => service.manifest.id),
+    ).toEqual(["api"]);
+    const { getServiceRegistryWarnings } = await import("../service-registry");
+    expect(getServiceRegistryWarnings()).toContain(
+      "Applied service(s) are not installed: valhalla",
+    );
+  });
+
   it("takes the applied services its render baked into the API container", async () => {
     writeManifest("api", { ...baseManifest, id: "api" });
     writeManifest("postgis", { ...baseManifest, id: "postgis" });

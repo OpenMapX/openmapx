@@ -12,6 +12,7 @@ import {
   openCandidateCondition,
   readAdminJobProtocol,
 } from "./admin-job-state";
+import { readCurrentExtensionSettingRows } from "./extension-setting-rows";
 import type { JobContext } from "./job-runner";
 import type { ValidatedConfigurationCandidate } from "./prospective-configuration";
 import { getServiceRegistry } from "./service-registry";
@@ -161,6 +162,7 @@ async function capture(
         _rowVersion: query<string>`xmin::text`,
       })
       .from(schema.integrationSecret);
+    const extensionSettingRows = await readCurrentExtensionSettingRows(tx);
     const bindingRows = await tx
       .select({
         ...getTableColumns(schema.capabilityBinding),
@@ -183,6 +185,7 @@ async function capture(
       integrationRows,
       serviceSecretRows,
       integrationSecretRows,
+      extensionSettingRows,
     });
     return context;
   } catch {

@@ -135,7 +135,7 @@ it("collects exactly 67 actual service producers with complete statuses, media, 
                       },
                       keys: {
                         minItems: 1,
-                        maxItems: 64,
+                        maxItems: 512,
                         type: "array",
                         items: { type: "string", minLength: 1, maxLength: 128 },
                       },

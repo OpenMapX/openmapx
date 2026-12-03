@@ -29,6 +29,7 @@ import {
   type AdministrativeConfigurationReadContext,
   assertAdministrativeConfigurationRead,
 } from "./administrative-configuration-context";
+import { managedComponentValues } from "./extension-settings";
 
 const { configSchemaKeys, resolveServiceConfigFromEnv, materializeServiceConfigKey } = coreServices;
 
@@ -219,6 +220,17 @@ export async function resolveServiceConfigWithSourcesStrict(
   for (const [key, entry] of Object.entries(envLayer))
     if (entry.source === "default") result[key] = entry;
   for (const [key, value] of Object.entries(config)) result[key] = { value, source: "database" };
+  // A key an extension setting manages: above what is saved for the service,
+  // below the host environment.
+  for (const [key, value] of Object.entries(
+    managedComponentValues(
+      context.extensionSettingRows ?? [],
+      `service:${manifest.id}`,
+      false,
+      manifest.configSchema ?? {},
+    ),
+  ))
+    if (known.has(key)) result[key] = { value, source: "extension" };
   for (const [key, entry] of Object.entries(envLayer))
     if (entry.source === "env") result[key] = entry;
   return result;
@@ -230,7 +242,9 @@ export async function resolveAllServiceConfigsStrict(
 ): Promise<ResolvedServiceConfigs> {
   assertAdministrativeConfigurationRead(context);
   const ids = new Set(manifests.map((manifest) => manifest.id));
-  if (context.serviceRows.some((row) => !ids.has(row.serviceId)))
+  // A row an extension owns may outlive its service: an uninstall that kept
+  // the extension's data leaves it on purpose. A row nobody owns is refused.
+  if (context.serviceRows.some((row) => !ids.has(row.serviceId) && !row.ownerExtensionId))
     throw new Error("Configuration acquisition unavailable");
   const values = new Map<string, Record<string, unknown>>();
   const envKeys = new Map<string, string[]>();

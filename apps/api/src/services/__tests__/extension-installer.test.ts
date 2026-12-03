@@ -15,13 +15,17 @@ import { TrustedConfigurationApplyError } from "../trusted-config-outcome";
 import { itemAt } from "@openmapx/core/item-at";
 import { canonicalJson } from "@openmapx/core/ops";
 import type { services as coreServices } from "@openmapx/core/server";
-import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
-import { adminJob } from "../../db/schema";
+import { afterEach, assert, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { adminJob, installedExtension } from "../../db/schema";
 import { createDbMock, type DbMock, makeQueryChain } from "../../test/db.js";
 
 const dbMock: DbMock = createDbMock();
 
-vi.mock("../../db/index.js", () => ({ db: dbMock.db }));
+vi.mock("../../db/index.js", () => ({
+  get db() {
+    return dbMock.db;
+  },
+}));
 
 vi.mock("../extension-component-ownership", () => ({
   assertComponentOwnership: vi.fn().mockResolvedValue(undefined),
@@ -37,6 +41,11 @@ vi.mock("../extension-store", () => ({
 }));
 
 vi.mock("../../integration-host", () => ({
+  // What the installed integrations run, as the archives the inspection mock reports.
+  getIntegration: vi.fn((id: string) => ({
+    id,
+    manifest: { id, backend: { entry: "dist/index.js" } },
+  })),
   reloadIntegrations: vi.fn().mockResolvedValue({ message: "ok", reloaded: 1, enabled: 1 }),
   failedIntegrationLoads: vi.fn().mockReturnValue([]),
   heldBackIntegrationLoads: vi.fn().mockReturnValue([]),
@@ -60,10 +69,60 @@ vi.mock("../admin-ops", () => ({
 }));
 
 vi.mock("../agent-integrations", () => ({
+  inspectIntegration: vi.fn(async (source: { url: string }) => {
+    const id = /([a-z0-9-]+)\.tar\.gz$/.exec(source.url)?.[1] ?? "unknown";
+    return {
+      integrationId: id,
+      valid: true,
+      problems: [],
+      manifest: { id, backend: { entry: "dist/index.js" } },
+    };
+  }),
   publishIntegration: vi.fn(),
   readInstalledIntegrations: vi.fn(),
   removeIntegration: vi.fn(),
   settleIntegration: vi.fn(),
+}));
+
+const installedState = vi.hoisted(() => ({
+  manifest: null as Record<string, unknown> | null,
+  storedKeys: [] as string[],
+}));
+vi.mock("../extension-settings", async (actual) => ({
+  ...(await actual<typeof import("../extension-settings")>()),
+  installedExtensionManifest: vi.fn(async () => installedState.manifest),
+  installedExtensionTrust: vi.fn(async () => null),
+  readExtensionSettingRows: vi.fn(async () => installedState.storedKeys.map((key) => ({ key }))),
+  stageExtensionSettings: vi.fn(async () => []),
+  deleteExtensionSettings: vi.fn(async () => undefined),
+  pendingExtensionSettingRows: vi.fn(async () => []),
+}));
+vi.mock("../extension-name-claims", async (actual) => ({
+  ...(await actual<typeof import("../extension-name-claims")>()),
+  assertNamesClaimable: vi.fn(async () => undefined),
+  assertNoForeignConfigurationRows: vi.fn(async () => undefined),
+  claimNames: vi.fn(async () => []),
+  releaseNameClaims: vi.fn(async () => undefined),
+  tagOwnedConfigurationRows: vi.fn(async () => undefined),
+}));
+vi.mock("../extension-data-removal", async (actual) => ({
+  ...(await actual<typeof import("../extension-data-removal")>()),
+  provisionExtensionDatabase: vi.fn(async () => []),
+  removeExtensionDatabase: vi.fn(async () => ({ removedRoles: [], removedSchemas: [] })),
+  readExtensionVolumes: vi.fn(async () => ({ labelled: [], foreign: [] })),
+  removeExtensionVolumes: vi.fn(async () => ({ removed: [] })),
+  removeExtensionNetworks: vi.fn(async () => ({ removed: [], inUse: [] })),
+}));
+vi.mock("../extension-health-wait", () => ({
+  waitForExtensionServicesHealthy: vi.fn(async () => undefined),
+}));
+vi.mock("../capability-consumers", () => ({
+  capabilityEndpointSnapshot: vi.fn(async () => new Map([["data-manager", "[]"]])),
+  applyChangedCapabilityConsumers: vi.fn(async () => undefined),
+}));
+vi.mock("../admin-job-ops", async (actual) => ({
+  ...(await actual<typeof import("../admin-job-ops")>()),
+  executeAdminJobOperation: vi.fn(async () => ({})),
 }));
 
 const applyEnabledIds = vi.fn();
@@ -92,6 +151,15 @@ vi.mock("../extension-recovery", () => ({
   recoverInterruptedExtensionChanges: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock("../attention", () => ({
+  raiseAttention: vi.fn(async () => "inserted"),
+  resolveAttention: vi.fn(async () => undefined),
+}));
+
+vi.mock("../extension-rollback-retry", () => ({
+  findExtensionJobPendingRecovery: vi.fn(async () => null),
+}));
+
 import {
   failedIntegrationLoads,
   heldBackIntegrationLoads,
@@ -99,13 +167,18 @@ import {
 } from "../../integration-host";
 import { dockerComposeAction } from "../../utils/docker-compose";
 import { getServiceSelectionSummary } from "../admin-cli";
+import { JobObservationPending } from "../admin-job-failure";
+import { executeAdminJobOperation } from "../admin-job-ops";
 import { renderAndPersistCompose, serviceStart } from "../admin-ops";
 import {
+  inspectIntegration,
   publishIntegration,
   readInstalledIntegrations,
   removeIntegration,
   settleIntegration,
 } from "../agent-integrations";
+import { raiseAttention, resolveAttention } from "../attention";
+import { applyChangedCapabilityConsumers } from "../capability-consumers";
 import {
   inspectServiceRepository,
   publishServiceRepository,
@@ -113,23 +186,100 @@ import {
   removeServiceRepository,
   settleServiceRepository,
 } from "../community-repositories";
+import {
+  provisionExtensionDatabase,
+  readExtensionVolumes,
+  removeExtensionDatabase,
+  removeExtensionNetworks,
+  removeExtensionVolumes,
+} from "../extension-data-removal";
+import { ExtensionPreflightError } from "../extension-errors";
+import { waitForExtensionServicesHealthy } from "../extension-health-wait";
+import { claimNames, releaseNameClaims, tagOwnedConfigurationRows } from "../extension-name-claims";
 import { recoverInterruptedExtensionChanges, withExtensionChangeLock } from "../extension-recovery";
+import { findExtensionJobPendingRecovery } from "../extension-rollback-retry";
+import {
+  deleteExtensionSettings,
+  installedExtensionTrust,
+  stageExtensionSettings,
+} from "../extension-settings";
 import type { JobContext } from "../job-runner.js";
-import { getServiceRegistry, initServiceRegistry } from "../service-registry";
+import {
+  communityServiceRepository,
+  getServiceRegistry,
+  initServiceRegistry,
+} from "../service-registry";
 import { applyTrustedConfiguration } from "../trusted-config-operations";
 
 // The SUT is imported dynamically (after the mocks are wired) so the db mock
 // factory reads `dbMock.db` only once `dbMock` is initialized — a static import
 // hoists above the const and hits the temporal dead zone.
-let installExtension: typeof import("../extension-installer.js").installExtension;
+type InstallOptions = Parameters<typeof import("../extension-installer.js").installExtension>[1];
+let installExtension: (
+  ctx: JobContext,
+  opts: InstallOptions,
+) => ReturnType<typeof import("../extension-installer.js").installExtension>;
 let previewExtensionInstall: typeof import("../extension-installer.js").previewExtensionInstall;
 let removeExtension: typeof import("../extension-installer.js").removeExtension;
+let ExtensionReviewRequiredError: typeof import("../extension-installer.js").ExtensionReviewRequiredError;
+let confirmationFor: (opts: InstallOptions) => Promise<string | undefined>;
 // A cold full-suite run can spend over 10s transforming this API import graph
 // under worker saturation. Keep the larger budget local to this setup hook.
 beforeAll(async () => {
-  ({ installExtension, previewExtensionInstall, removeExtension } = await import(
-    "../extension-installer.js"
-  ));
+  const installer = await import("../extension-installer.js");
+  const review = await import("../extension-preview.js");
+  ({ previewExtensionInstall, removeExtension, ExtensionReviewRequiredError } = installer);
+  // The confirmation the review of these mocked inspections yields, computed
+  // without calling the mocks, so call counts stay those of the install.
+  confirmationFor = async (opts) => {
+    const normalized = review.normalizedInstallOptions(opts);
+    const inspect = inspectMock.getMockImplementation();
+    const inspectArchive = vi.mocked(inspectIntegration).getMockImplementation();
+    assert.isDefined(inspect);
+    assert.isDefined(inspectArchive);
+    const repositories = new Map();
+    for (const component of normalized.manifest.services ?? [])
+      if (!repositories.has(component.repo))
+        repositories.set(
+          component.repo,
+          await inspect(
+            {
+              url: component.repo,
+              serviceIds: review.declaredServiceIds(normalized, component.repo),
+            },
+            { operationKey: "opk1_test-confirmation-000" },
+          ),
+        );
+    const integrations = new Map();
+    for (const integration of normalized.manifest.integrations ?? []) {
+      const result = await inspectArchive(
+        { kind: "artifact", url: integration.artifact, sha256: integration.sha256 },
+        { operationKey: "opk1_test-confirmation-000" },
+      );
+      const manifest = (result.manifest ?? {}) as Record<string, unknown>;
+      integrations.set(integration.id, {
+        id: integration.id,
+        sha256: integration.sha256,
+        backend: Boolean((manifest.backend as { entry?: string } | undefined)?.entry),
+        web: Boolean((manifest.frontend as { entry?: string } | undefined)?.entry),
+      });
+    }
+    // A snapshot the review refuses has no confirmation; the install says why.
+    const preview = await review
+      .reviewExtensionInstall(
+        normalized,
+        repositories,
+        integrations,
+        await review.readReviewState(normalized.manifest),
+      )
+      .catch(() => null);
+    return preview?.confirmation ?? undefined;
+  };
+  installExtension = async (ctx, opts) =>
+    installer.installExtension(
+      ctx,
+      "confirmation" in opts ? opts : { ...opts, confirmation: await confirmationFor(opts) },
+    );
 }, 30_000);
 
 type ExtensionManifest = coreServices.ExtensionManifest;
@@ -147,6 +297,12 @@ const SVC_TWO_DEF = {
   manifest: { id: "svc-two", container: { digest: `sha256:${"c".repeat(64)}` } },
   isBuiltIn: false,
   enabled: false,
+} as never;
+
+const VALHALLA_DEF = {
+  manifest: { id: "valhalla", container: {} },
+  isBuiltIn: true,
+  enabled: true,
 } as never;
 
 const JOB_ID = "00000000-0000-4000-8000-000000000001";
@@ -172,8 +328,39 @@ function makeCtx(jobType: JobContext["jobType"] = "extension.install"): JobConte
       ctx.checkpointResult = result;
     }),
   };
+  // The bookkeeping steps publish their cursor by assigning it; record both ways.
+  let saved: JobContext["checkpointResult"] = null;
+  Object.defineProperty(ctx, "checkpointResult", {
+    enumerable: true,
+    get: () => saved,
+    set: (value: JobContext["checkpointResult"]) => {
+      saved = value;
+      if (value) recordSteps(ctx, value);
+    },
+  });
   currentJob = ctx;
   return ctx;
+}
+
+const stepLogs = new WeakMap<JobContext, string[]>();
+function recordSteps(ctx: JobContext, result: Record<string, unknown>): void {
+  const saved = result._extensionWorkflow as { body?: string } | undefined;
+  if (!saved?.body) return;
+  const log = stepLogs.get(ctx) ?? [];
+  for (const name of Object.keys((JSON.parse(saved.body) as { steps: object }).steps))
+    if (!log.includes(name)) log.push(name);
+  stepLogs.set(ctx, log);
+}
+/** The install's steps in the order they first ran, by kind. */
+function stepOrder(ctx: JobContext): string[] {
+  const kinds = (stepLogs.get(ctx) ?? [])
+    .filter((name) => !/^(repository|integration)\.settle:/.test(name))
+    .map((name) =>
+      name.startsWith("lifecycle:")
+        ? "pull"
+        : name.replace(/^(render|start|repository\.publish|integration\.publish):.*$/, "$1"),
+    );
+  return kinds.filter((kind, index) => kinds[index - 1] !== kind);
 }
 
 /**
@@ -279,6 +466,7 @@ function inspection(url: string, overrides: Record<string, unknown> = {}) {
     commit: COMMIT,
     valid: true,
     problems: [],
+    missingHostPaths: [],
     services: [
       { manifest: communityManifest("svc-one"), path: "svc-one" },
       { manifest: communityManifest("svc-two"), path: "svc-two" },
@@ -317,6 +505,18 @@ const initRegistryMock = vi.mocked(initServiceRegistry);
 
 const INTEGRATION_TRANSACTION = `itx1_${"e".repeat(24)}`;
 
+/** How often the bookkeeping transaction wrote the extension's parent row. */
+function bookkeepingWrites(): number {
+  return dbMock.db.insert.mock.calls.filter(([table]) => table === installedExtension).length;
+}
+/** When the bookkeeping transaction began: the last database step of the install. */
+function bookkeepingOrder(): number {
+  const index = dbMock.db.insert.mock.calls.findIndex(([table]) => table === installedExtension);
+  return index === -1
+    ? Number.POSITIVE_INFINITY
+    : (dbMock.db.insert.mock.invocationCallOrder[index] ?? Number.POSITIVE_INFINITY);
+}
+
 function installedSnapshot(
   integrations: Array<{ integrationId: string; extensionId: string | null }>,
   unrecorded: string[] = [],
@@ -334,7 +534,7 @@ function installedSnapshot(
   };
 }
 
-afterEach(() => {
+beforeEach(() => {
   // clearAllMocks resets call history but preserves mockReturnValue /
   // mockResolvedValue implementations (see integration-host.test.ts:135-139).
   vi.clearAllMocks();
@@ -346,7 +546,7 @@ afterEach(() => {
   // Re-prime implementations cleared history relies on but that must persist.
   reloadMock.mockResolvedValue({ message: "ok", reloaded: 1, enabled: 1 });
   composeMock.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
-  inspectMock.mockImplementation(async (url) => inspection(url) as never);
+  inspectMock.mockImplementation(async ({ url }) => inspection(url) as never);
   publishMock.mockImplementation(async (request) => {
     const repository = request.url === REPO_URL ? REPO_ONE : REPO_TWO;
     return {
@@ -391,7 +591,21 @@ afterEach(() => {
   );
   recoverMock.mockResolvedValue(undefined);
   lockMock.mockImplementation((work) => work());
+  installedState.manifest = null;
+  installedState.storedKeys = [];
+  vi.mocked(provisionExtensionDatabase).mockResolvedValue([]);
+  vi.mocked(waitForExtensionServicesHealthy).mockResolvedValue(undefined);
+  vi.mocked(executeAdminJobOperation).mockResolvedValue({} as never);
+  vi.mocked(stageExtensionSettings).mockResolvedValue([]);
+  vi.mocked(claimNames).mockResolvedValue([]);
+  vi.mocked(removeExtensionNetworks).mockResolvedValue({ removed: [], inUse: [] });
+  vi.mocked(readExtensionVolumes).mockResolvedValue({ labelled: [], foreign: [] });
   vi.mocked(getServiceSelectionSummary).mockReturnValue({ selectedRoots: [] } as never);
+  vi.mocked(getServiceRegistry).mockReturnValue({
+    list: () => [SVC_DEF, SVC_TWO_DEF],
+    get: (id: string) => (id === "svc-one" ? SVC_DEF : id === "svc-two" ? SVC_TWO_DEF : undefined),
+    applyEnabledIds,
+  } as never);
 });
 
 describe("installExtension", () => {
@@ -418,6 +632,15 @@ describe("installExtension", () => {
       expect(publishIntegrationMock).not.toHaveBeenCalled();
     },
   );
+  it("refuses an extension id its admin routes could not reach, before anything else", async () => {
+    const opts = { manifest: { ...MANIFEST, id: "catalog" }, sourceTrust: "community" as const };
+    await expect(previewExtensionInstall(opts)).rejects.toThrow(
+      'Extension id "catalog" is reserved: /api/admin/extensions/catalog is a fixed path of the admin API',
+    );
+    await expect(installExtension(makeCtx(), opts)).rejects.toThrow('Extension id "catalog"');
+    expect(inspectMock).not.toHaveBeenCalled();
+    expect(writeSelectionMock).not.toHaveBeenCalled();
+  });
   it("lets a version newer than the advisory's maxVersion through", async () => {
     vi.mocked(getKillSwitch).mockResolvedValue({
       removed: new Map(),
@@ -447,9 +670,9 @@ describe("installExtension", () => {
     });
     await expect(installExtension(makeCtx(), opts)).resolves.toBeDefined();
   });
-  it("requires confirmation bound to the exact host-port preview", async () => {
+  it("refuses a first install without a matching confirmation", async () => {
     inspectMock.mockImplementation(
-      async (url) =>
+      async ({ url }) =>
         inspection(url, {
           services: [
             {
@@ -461,18 +684,15 @@ describe("installExtension", () => {
           ],
         }) as never,
     );
-
-    await expect(
-      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
-    ).rejects.toThrow(/fresh security preview and explicit confirmation/);
+    for (const confirmation of [undefined, "f".repeat(64)])
+      await expect(
+        installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community", confirmation }),
+      ).rejects.toThrow("This extension needs a fresh review and explicit confirmation");
     expect(publishMock).not.toHaveBeenCalled();
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
 
-    const preview = await previewExtensionInstall({
-      manifest: MANIFEST,
-      sourceTrust: "community",
-    });
+    const preview = await previewExtensionInstall({ manifest: MANIFEST, sourceTrust: "community" });
     expect(preview).toMatchObject({
-      requiresHostPortConfirmation: true,
       services: [
         {
           id: "svc-one",
@@ -482,14 +702,1252 @@ describe("installExtension", () => {
         },
       ],
     });
-
     await expect(
       installExtension(makeCtx(), {
         manifest: MANIFEST,
         sourceTrust: "community",
-        hostPortConfirmation: preview.confirmation,
+        confirmation: preview.confirmation ?? undefined,
       }),
     ).resolves.toEqual({ id: "bundle-x", components: 2 });
+  });
+
+  it("stops an update that adds a grant without a review, before any mutation", async () => {
+    installedState.manifest = MANIFEST;
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                container: {
+                  image: "registry.example.test/svc-one",
+                  tag: "1.0.0",
+                  digest: `sha256:${"b".repeat(64)}`,
+                  privileged: true,
+                },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    const error = await installExtension(makeCtx(), {
+      manifest: MANIFEST,
+      sourceTrust: "community",
+      confirmation: undefined,
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ExtensionReviewRequiredError);
+    expect((error as InstanceType<typeof ExtensionReviewRequiredError>).changes.grants).toEqual([
+      { serviceId: "svc-one", added: ["privileged"], removed: [] },
+    ]);
+    expect((error as Error).message).toContain("privileged");
+    expect(publishMock).not.toHaveBeenCalled();
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
+    expect(executeAdminJobOperation).not.toHaveBeenCalled();
+  });
+
+  it("stops an update that adds an integration with backend code without a review, before any mutation", async () => {
+    installedState.manifest = { ...MANIFEST, integrations: [] };
+    const error = await installExtension(makeCtx(), {
+      manifest: MANIFEST,
+      sourceTrust: "community",
+      confirmation: undefined,
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ExtensionReviewRequiredError);
+    expect((error as InstanceType<typeof ExtensionReviewRequiredError>).changes).toMatchObject({
+      addedIntegrations: ["intg-one"],
+      addedCode: { backend: true, web: false },
+      reviewRequired: true,
+    });
+    expect((error as Error).message).toContain("integrations: intg-one");
+    expect((error as Error).message).toContain("code that runs in the API");
+    expect(publishMock).not.toHaveBeenCalled();
+    expect(publishIntegrationMock).not.toHaveBeenCalled();
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
+    expect(executeAdminJobOperation).not.toHaveBeenCalled();
+  });
+
+  it("stops an update whose source's trust changed without a review, before any mutation", async () => {
+    installedState.manifest = MANIFEST;
+    vi.mocked(installedExtensionTrust)
+      .mockResolvedValueOnce("verified")
+      .mockResolvedValueOnce("verified");
+    const error = await installExtension(makeCtx(), {
+      manifest: MANIFEST,
+      sourceTrust: "community",
+      confirmation: undefined,
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ExtensionReviewRequiredError);
+    expect((error as Error).message).toContain("trust: verified to community");
+    expect(publishMock).not.toHaveBeenCalled();
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["commit", { commit: "e".repeat(40) }],
+    ["image digest", { digest: `sha256:${"9".repeat(64)}` }],
+  ])(
+    "refuses the confirmation of a repository whose %s moved after the review, before any mutation",
+    async (_what, moved) => {
+      const opts = { manifest: MANIFEST, sourceTrust: "community" as const };
+      const reviewed = await confirmationFor(opts);
+      inspectMock.mockImplementation(
+        async ({ url }) =>
+          inspection(url, {
+            ...("commit" in moved ? { commit: moved.commit } : {}),
+            services: [
+              {
+                manifest: communityManifest("svc-one", {
+                  container: {
+                    image: "registry.example.test/svc-one",
+                    tag: "1.0.0",
+                    digest: "digest" in moved ? moved.digest : `sha256:${"b".repeat(64)}`,
+                  },
+                }),
+                path: "svc-one",
+              },
+            ],
+          }) as never,
+      );
+      await expect(
+        installExtension(makeCtx(), { ...opts, confirmation: reviewed }),
+      ).rejects.toThrow("This extension needs a fresh review and explicit confirmation");
+      expect(publishMock).not.toHaveBeenCalled();
+      expect(stageExtensionSettings).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses an empty value supplied for a setting, before any mutation", async () => {
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                configSchema: { properties: { SVC_REGION: { type: "string" } } },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    const manifest = {
+      ...MANIFEST,
+      config: [{ key: "region", targets: [{ component: "service:svc-one", key: "SVC_REGION" }] }],
+    } as ExtensionManifest;
+    await expect(
+      installExtension(makeCtx(), {
+        manifest,
+        sourceTrust: "community",
+        settings: [{ key: "region", value: "" }],
+      }),
+    ).rejects.toThrow('Setting "region" has no value');
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
+  });
+
+  it("stops an update that adds a host port or a required setting without a review", async () => {
+    installedState.manifest = MANIFEST;
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                exposure: { hostPorts: [{ host: 8089, container: 8080 }] },
+                configSchema: {
+                  properties: { SVC_INSTANCE: { type: "string" } },
+                  required: ["SVC_INSTANCE"],
+                },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    const manifest = {
+      ...MANIFEST,
+      config: [
+        { key: "instance", targets: [{ component: "service:svc-one", key: "SVC_INSTANCE" }] },
+      ],
+    } satisfies ExtensionManifest;
+    const error = await installExtension(makeCtx(), {
+      manifest,
+      sourceTrust: "community",
+      confirmation: undefined,
+      settings: [{ key: "instance", value: "maps.example.org" }],
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ExtensionReviewRequiredError);
+    expect((error as InstanceType<typeof ExtensionReviewRequiredError>).changes).toMatchObject({
+      addedHostPorts: ["8089/tcp/127.0.0.1"],
+      addedRequiredSettings: ["instance"],
+      reviewRequired: true,
+    });
+    expect((error as Error).message).toContain("host ports: 8089/tcp/127.0.0.1");
+    expect((error as Error).message).toContain("required settings: instance");
+    expect(publishMock).not.toHaveBeenCalled();
+    expect(serviceStartMock).not.toHaveBeenCalled();
+  });
+
+  it("runs the steps in order and publishes the grants the review approved", async () => {
+    installedState.manifest = null;
+    const ctx = makeCtx();
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                requests: {
+                  platformServices: ["postgis"],
+                  reachableByPlatform: true,
+                  database: { roles: [{ name: "svc_writer", privileges: ["create-schema:svc"] }] },
+                },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    await installExtension(ctx, { manifest: MANIFEST, sourceTrust: "community" });
+    expect(stepOrder(ctx)).toEqual([
+      "preflight",
+      "selection.before",
+      "inspections",
+      "review",
+      "volumes.before",
+      "settings.stage",
+      "names.claim",
+      "repository.publish",
+      "database.provision",
+      "selection.enable",
+      "render",
+      "pull",
+      "start",
+      "health.wait",
+      "integration.publish",
+      "bookkeeping",
+      "consumers.apply",
+    ]);
+    expect(publishMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        serviceIds: ["svc-one"],
+        approvedGrants: {
+          "svc-one": [
+            "database-role:svc_writer",
+            "platform-service:postgis",
+            "reachable-by-platform",
+          ],
+        },
+      }),
+      expect.anything(),
+    );
+    expect(applyChangedCapabilityConsumers).toHaveBeenCalledWith(
+      expect.anything(),
+      new Map([["data-manager", "[]"]]),
+      "Bundle X",
+    );
+  });
+
+  it("publishes and records an optional service but neither selects, starts nor waits for it", async () => {
+    const manifest = {
+      ...MANIFEST,
+      services: [
+        { repo: REPO_URL, service: "svc-one" },
+        { repo: REPO_URL, service: "svc-two", optional: true },
+      ],
+    } satisfies ExtensionManifest;
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            { manifest: communityManifest("svc-one"), path: "svc-one" },
+            {
+              manifest: communityManifest("svc-two", {
+                container: {
+                  image: "registry.example.test/svc-two",
+                  tag: "1.0.0",
+                  digest: `sha256:${"b".repeat(64)}`,
+                  gpu: { driver: "nvidia", count: 1, capabilities: ["gpu"] },
+                },
+              }),
+              path: "svc-two",
+            },
+          ],
+        }) as never,
+    );
+    vi.mocked(communityServiceRepository).mockImplementation(() => REPO_ONE);
+    try {
+      await installExtension(makeCtx(), { manifest, sourceTrust: "community" });
+    } finally {
+      vi.mocked(communityServiceRepository).mockImplementation((id: string) =>
+        id === "svc-one" ? REPO_ONE : id === "svc-two" ? REPO_TWO : undefined,
+      );
+    }
+    expect(publishMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        serviceIds: ["svc-one", "svc-two"],
+        approvedGrants: { "svc-one": [], "svc-two": ["gpu"] },
+      }),
+      expect.anything(),
+    );
+    expect(writeSelectionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ selectedRoots: ["svc-one"] }),
+    );
+    expect(serviceStartMock.mock.calls.map(([id]) => id)).toEqual(["svc-one"]);
+    expect(waitForExtensionServicesHealthy).toHaveBeenCalledWith(
+      [{ id: "svc-one", hasHealthcheck: false }],
+      expect.anything(),
+    );
+    const componentRows = dbMock.db.insert.mock.results
+      .map(
+        (result) =>
+          (result.value as { values: ReturnType<typeof vi.fn> }).values.mock.calls[0]?.[0],
+      )
+      .find((rows) => Array.isArray(rows) && rows.some((row) => row.kind === "service"));
+    expect(componentRows.map((row: { componentId: string }) => row.componentId)).toEqual([
+      "svc-one",
+      "svc-two",
+      "intg-one",
+    ]);
+  });
+
+  it("records what was approved, in its stored form", async () => {
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                container: {
+                  image: "registry.example.test/svc-one",
+                  tag: "1.0.0",
+                  digest: `sha256:${"b".repeat(64)}`,
+                  capAdd: ["NET_ADMIN", "CHOWN"],
+                },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    await installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
+    const values = dbMock.db.insert.mock.results.map(
+      (result) => (result.value as { values: ReturnType<typeof vi.fn> }).values.mock.calls[0]?.[0],
+    );
+    const parent = values.find((row) => row && !Array.isArray(row) && row.id === "bundle-x");
+    expect(parent).toMatchObject({
+      enabled: true,
+      approvedGrants: { "svc-one": ["capability:CHOWN", "capability:NET_ADMIN"] },
+    });
+    const components = values.find((rows) => Array.isArray(rows));
+    expect(components).toContainEqual({
+      extensionId: "bundle-x",
+      kind: "service",
+      componentId: "svc-one",
+      resolvedCommit: COMMIT,
+      imageDigest: `sha256:${"b".repeat(64)}`,
+    });
+    expect(tagOwnedConfigurationRows).toHaveBeenCalledWith(
+      expect.anything(),
+      "bundle-x",
+      expect.arrayContaining([{ kind: "service", id: "svc-one" }]),
+    );
+  });
+
+  it("rolls a first install back completely when the services do not become healthy", async () => {
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                requests: {
+                  platformServices: ["postgis"],
+                  database: { roles: [{ name: "svc_writer", privileges: ["create-schema:svc"] }] },
+                },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    vi.mocked(provisionExtensionDatabase).mockResolvedValue([
+      { name: "svc_writer", created: true, schemas: ["svc"] },
+    ]);
+    vi.mocked(stageExtensionSettings).mockResolvedValue(["secretsKey"]);
+    vi.mocked(claimNames).mockResolvedValue([
+      { kind: "service", name: "svc-one", source: "https://github.com/example/repo.git" },
+    ]);
+    vi.mocked(waitForExtensionServicesHealthy).mockRejectedValue(
+      new Error("Services did not become healthy within 15 minutes: svc-one (running, unhealthy)"),
+    );
+    const ctx = makeCtx();
+    const error = await installExtension(ctx, {
+      manifest: MANIFEST,
+      sourceTrust: "community",
+    }).catch((caught: unknown) => caught);
+    expect((error as Error).message).toBe(
+      'Install failed at step "health.wait": Services did not become healthy within 15 minutes: svc-one (running, unhealthy)',
+    );
+    expect((error as { result?: unknown }).result).toEqual({
+      failedStep: "health.wait",
+      rollback: { outcome: "completed" },
+      configuration: null,
+    });
+    expect(
+      composeMock.mock.calls.filter(([, action]) => action === "remove").map(([id]) => id),
+    ).toEqual(["svc-one"]);
+    expect(removeExtensionVolumes).toHaveBeenCalledTimes(1);
+    expect(removeExtensionNetworks).toHaveBeenCalledTimes(1);
+    expect(removeExtensionDatabase).toHaveBeenLastCalledWith(
+      { extensionId: "bundle-x", roles: ["svc_writer"] },
+      expect.anything(),
+    );
+    expect(settleMock.mock.calls.map(([request]) => request.outcome)).toEqual([
+      "rollback",
+      "release",
+    ]);
+    expect(releaseNameClaims).toHaveBeenCalledWith(expect.anything(), "bundle-x", [
+      { kind: "service", name: "svc-one", source: "https://github.com/example/repo.git" },
+    ]);
+    expect(deleteExtensionSettings).toHaveBeenCalledWith(expect.anything(), "bundle-x", [
+      "secretsKey",
+    ]);
+    expect(bookkeepingWrites()).toBe(0);
+    // The selection is restored as the default, which no file holds.
+    expect(writeSelectionMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ selectedRoots: [] }),
+    );
+  });
+
+  it("keeps the volumes an earlier installation left when a reinstall fails", async () => {
+    // An uninstall keeps the data; the reinstall's rollback removes only what it created.
+    vi.mocked(readExtensionVolumes).mockResolvedValue({
+      labelled: ["openmapx_openmapx-svc-one-data"],
+      foreign: [],
+    });
+    vi.mocked(waitForExtensionServicesHealthy).mockRejectedValue(new Error("unhealthy"));
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow('Install failed at step "health.wait"');
+    expect(readExtensionVolumes).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(readExtensionVolumes).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(stageExtensionSettings).mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(removeExtensionVolumes).toHaveBeenCalledWith(
+      "bundle-x",
+      expect.objectContaining({ keep: ["openmapx_openmapx-svc-one-data"] }),
+    );
+  });
+
+  it("keeps the first attempt's record of existing volumes when a resumed job rolls back", async () => {
+    vi.mocked(readExtensionVolumes).mockResolvedValueOnce({
+      labelled: ["openmapx_openmapx-svc-one-data"],
+      foreign: [],
+    });
+    vi.mocked(waitForExtensionServicesHealthy).mockRejectedValueOnce(
+      new JobObservationPending("recovery_required"),
+    );
+    const ctx = makeCtx();
+    await expect(
+      installExtension(ctx, { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toBeInstanceOf(JobObservationPending);
+    // By the resumed run, the failed install's new volume carries the label too.
+    vi.mocked(readExtensionVolumes).mockResolvedValue({
+      labelled: ["openmapx_openmapx-svc-one-data", "openmapx_openmapx-svc-one-cache"],
+      foreign: [],
+    });
+    vi.mocked(waitForExtensionServicesHealthy).mockRejectedValue(new Error("unhealthy"));
+    const resumed = makeCtx();
+    resumed.checkpointResult = ctx.checkpointResult;
+    await expect(
+      installExtension(resumed, { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow('Install failed at step "health.wait"');
+    expect(readExtensionVolumes).toHaveBeenCalledTimes(1);
+    expect(removeExtensionVolumes).toHaveBeenCalledWith(
+      "bundle-x",
+      expect.objectContaining({ keep: ["openmapx_openmapx-svc-one-data"] }),
+    );
+  });
+
+  it("refuses a declared volume that exists with another extension's label, before any mutation", async () => {
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                volumes: [{ name: "openmapx-svc-one-data", mountAt: "/data" }],
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    vi.mocked(readExtensionVolumes).mockResolvedValue({
+      labelled: [],
+      foreign: [{ volume: "openmapx-svc-one-data", extensionId: "other-ext" }],
+    });
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow(
+      'Volume "openmapx-svc-one-data" already exists and belongs to extension "other-ext"',
+    );
+    expect(readExtensionVolumes).toHaveBeenCalledWith(
+      "bundle-x",
+      expect.objectContaining({ volumes: ["openmapx-svc-one-data"] }),
+    );
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
+  });
+
+  it("restores a default selection as the default, not as a file", async () => {
+    vi.mocked(getServiceSelectionSummary).mockReturnValue({
+      source: "default",
+      selectedRoots: [],
+    } as never);
+    composeMock.mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "" });
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow('Install failed at step "pull"');
+    expect(writeSelectionMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: "serviceSelection.apply",
+        selectedRoots: [],
+        defaultSelection: true,
+      }),
+    );
+  });
+
+  describe("a rollback that cannot finish", () => {
+    const ROLE_SERVICE = () =>
+      inspectMock.mockImplementation(
+        async ({ url }) =>
+          inspection(url, {
+            services: [
+              {
+                manifest: communityManifest("svc-one", {
+                  requests: {
+                    platformServices: ["postgis"],
+                    database: {
+                      roles: [{ name: "svc_writer", privileges: ["create-schema:svc"] }],
+                    },
+                  },
+                }),
+                path: "svc-one",
+              },
+            ],
+          }) as never,
+      );
+    const opts = { manifest: MANIFEST, sourceTrust: "community" as const };
+    const resumedFrom = (ctx: JobContext) => {
+      const resumed = makeCtx();
+      resumed.checkpointResult = ctx.checkpointResult;
+      return resumed;
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.mocked(stageExtensionSettings).mockResolvedValue(["secretsKey"]);
+      vi.mocked(waitForExtensionServicesHealthy).mockRejectedValue(new Error("unhealthy"));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("stays pending, names what it left behind and retries until the undo succeeds", async () => {
+      ROLE_SERVICE();
+      vi.mocked(provisionExtensionDatabase).mockResolvedValue([
+        { name: "svc_writer", created: true, schemas: ["svc"] },
+      ]);
+      vi.mocked(claimNames).mockResolvedValue([
+        { kind: "service", name: "svc-one", source: REPO_URL },
+        { kind: "database-role", name: "svc_writer", source: REPO_URL },
+      ]);
+      vi.mocked(removeExtensionDatabase).mockRejectedValueOnce(
+        new ExtensionPreflightError('Database role "svc_writer" is in use'),
+      );
+      const ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      // The repository is restored but the job keeps its recovery note.
+      expect(settleMock.mock.calls.map(([request]) => request.outcome)).toEqual(["rollback"]);
+      expect(writeSelectionMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ selectedRoots: [] }),
+      );
+      expect(releaseNameClaims).not.toHaveBeenCalled();
+      expect(deleteExtensionSettings).not.toHaveBeenCalled();
+      expect(ctx.checkpointResult).toMatchObject({
+        failedStep: "health.wait",
+        rollback: {
+          outcome: "incomplete",
+          leftBehind: [
+            "database role svc_writer",
+            `recovery note of service repository ${REPO_ONE}`,
+            "name claims",
+            "settings",
+          ],
+        },
+      });
+      expect(raiseAttention).toHaveBeenCalledWith(
+        expect.objectContaining({
+          key: `extension-rollback:${JOB_ID}`,
+          severity: "critical",
+          source: "extensions",
+          action: {
+            label: "Open the job",
+            href: `/admin/activity?tab=jobs&job=${JOB_ID}&source=application`,
+          },
+        }),
+      );
+      const firstKey = vi.mocked(removeExtensionDatabase).mock.calls[0]?.[1].operationKey;
+
+      // Too early for the next attempt: nothing is tried again.
+      vi.clearAllMocks();
+      const early = resumedFrom(ctx);
+      await expect(installExtension(early, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(removeExtensionDatabase).not.toHaveBeenCalled();
+
+      vi.setSystemTime(Date.now() + 3 * 60_000);
+      const later = resumedFrom(early);
+      const error = await installExtension(later, opts).catch((caught: unknown) => caught);
+      expect((error as { result?: unknown }).result).toEqual({
+        failedStep: "health.wait",
+        rollback: { outcome: "completed" },
+        configuration: null,
+      });
+      // Only the undo that failed runs again, under a new operation.
+      expect(removeExtensionDatabase).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(removeExtensionDatabase).mock.calls[0]?.[1].operationKey).not.toBe(firstKey);
+      expect(composeMock).not.toHaveBeenCalled();
+      expect(settleMock.mock.calls.map(([request]) => request.outcome)).toEqual(["release"]);
+      expect(releaseNameClaims).toHaveBeenCalledTimes(1);
+      expect(deleteExtensionSettings).toHaveBeenCalledWith(expect.anything(), "bundle-x", [
+        "secretsKey",
+      ]);
+      expect(resolveAttention).toHaveBeenCalledWith(`extension-rollback:${JOB_ID}`);
+    });
+
+    it("keeps a selection change made between the failure and a retried rollback", async () => {
+      vi.mocked(getServiceSelectionSummary).mockResolvedValue({
+        source: "file",
+        selectedRoots: ["svc-two"],
+      } as never);
+      settleMock.mockRejectedValueOnce(new Error("agent unavailable"));
+      const ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(writeSelectionMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ selectedRoots: ["svc-two", "svc-one"] }),
+      );
+      // Meanwhile the administrator deselects svc-two and selects another service.
+      vi.mocked(getServiceSelectionSummary).mockResolvedValue({
+        source: "file",
+        selectedRoots: ["svc-one", "valhalla"],
+      } as never);
+      vi.mocked(getServiceRegistry).mockReturnValue({
+        list: () => [SVC_DEF, SVC_TWO_DEF, VALHALLA_DEF],
+        get: () => undefined,
+        applyEnabledIds,
+      } as never);
+      vi.setSystemTime(Date.now() + 3 * 60_000);
+      writeSelectionMock.mockClear();
+      const error = await installExtension(resumedFrom(ctx), opts).catch(
+        (caught: unknown) => caught,
+      );
+      expect((error as { result?: unknown }).result).toMatchObject({
+        rollback: { outcome: "completed" },
+      });
+      // Only what the install added goes; the administrator's change stays.
+      expect(writeSelectionMock).toHaveBeenCalledTimes(1);
+      expect(writeSelectionMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ selectedRoots: ["valhalla"] }),
+      );
+      expect(writeSelectionMock.mock.calls[0]?.[0]).not.toHaveProperty("defaultSelection");
+    });
+
+    it("stops instead of overwriting a selection that names a service the rollback removes", async () => {
+      settleMock.mockRejectedValueOnce(new Error("agent unavailable"));
+      const ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      // Selected meanwhile: a service the registry no longer has.
+      vi.mocked(getServiceSelectionSummary).mockResolvedValue({
+        source: "file",
+        selectedRoots: ["svc-one", "svc-two"],
+      } as never);
+      vi.mocked(getServiceRegistry).mockReturnValue({
+        list: () => [SVC_DEF],
+        get: () => undefined,
+        applyEnabledIds,
+      } as never);
+      vi.setSystemTime(Date.now() + 3 * 60_000);
+      writeSelectionMock.mockClear();
+      const resumed = resumedFrom(ctx);
+      await expect(installExtension(resumed, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(writeSelectionMock).not.toHaveBeenCalled();
+      expect(resumed.checkpointResult).toMatchObject({
+        rollback: {
+          outcome: "incomplete",
+          leftBehind: expect.arrayContaining([
+            "service selection: svc-two is selected but no longer installed",
+          ]),
+        },
+      });
+      expect(releaseNameClaims).not.toHaveBeenCalled();
+    });
+
+    it("keeps the job pending and the repositories unsettled when a container cannot be removed", async () => {
+      composeMock.mockImplementation(async (_service, action) => ({
+        exitCode: action === "remove" ? 1 : 0,
+        stdout: "",
+        stderr: "",
+      }));
+      const ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(settleMock).not.toHaveBeenCalled();
+      expect(ctx.checkpointResult).toMatchObject({
+        rollback: {
+          outcome: "incomplete",
+          leftBehind: expect.arrayContaining([
+            "container of svc-one",
+            `service repository ${REPO_ONE}`,
+            "settings",
+          ]),
+        },
+      });
+      expect(
+        vi
+          .mocked(ctx.log)
+          .mock.calls.map(([line]) => line)
+          .join("\n"),
+      ).toContain("Left behind: container of svc-one");
+    });
+
+    it("restores the selection but keeps the repositories when volumes cannot be removed", async () => {
+      vi.mocked(removeExtensionVolumes).mockRejectedValueOnce(
+        new ExtensionPreflightError("Volume openmapx-svc-one-data is still in use"),
+      );
+      const ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(settleMock.mock.calls.map(([request]) => request.outcome)).toEqual(["rollback"]);
+      expect(writeSelectionMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ selectedRoots: [] }),
+      );
+      expect(ctx.checkpointResult).toMatchObject({
+        rollback: { leftBehind: expect.arrayContaining(["volumes and networks"]) },
+      });
+    });
+
+    it("stops retrying on its own after the last attempt and stays pending", async () => {
+      composeMock.mockImplementation(async (_service, action) => ({
+        exitCode: action === "remove" ? 1 : 0,
+        stdout: "",
+        stderr: "",
+      }));
+      let ctx = makeCtx();
+      const logs: string[] = [];
+      const run = async () => {
+        await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+          reason: "recovery_required",
+        });
+        logs.push(...vi.mocked(ctx.log).mock.calls.map(([line]) => line));
+      };
+      await run();
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        vi.setSystemTime(Date.now() + 60 * 60_000);
+        ctx = resumedFrom(ctx);
+        await run();
+      }
+      expect(
+        composeMock.mock.calls.filter(([, action]) => action === "remove").length,
+      ).toBeLessThanOrEqual(4);
+      const whatNow =
+        "Automatic retries have ended: this job does not try again on its own. " +
+        "Once what blocks it is resolved, an administrator retries its recovery from the job in Activity " +
+        `or with "pnpm openmapx extensions recover ${JOB_ID}". Until then, other extension changes are refused.`;
+      expect(vi.mocked(raiseAttention).mock.calls.at(-1)?.[0].detail).toContain(whatNow);
+      expect(logs.filter((line) => line.startsWith("Rollback did not finish")).at(-1)).toContain(
+        whatNow,
+      );
+      expect(logs.join("\n")).not.toContain("next time it runs");
+      expect(ctx.checkpointResult).toMatchObject({
+        rollback: { outcome: "incomplete", nextAttemptAt: null },
+      });
+    });
+
+    it("says when it tries again and links the attention item to the job", async () => {
+      composeMock.mockImplementation(async (_service, action) => ({
+        exitCode: action === "remove" ? 1 : 0,
+        stdout: "",
+        stderr: "",
+      }));
+      const ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(ctx.checkpointResult).toMatchObject({
+        rollback: {
+          outcome: "incomplete",
+          nextAttemptAt: new Date(Date.now() + 2 * 60_000).toISOString(),
+        },
+      });
+      expect(vi.mocked(raiseAttention).mock.calls.at(-1)?.[0]).toMatchObject({
+        action: {
+          label: "Open the job",
+          href: `/admin/activity?tab=jobs&job=${JOB_ID}&source=application`,
+        },
+        detail: expect.stringContaining(
+          `It is tried again at ${new Date(Date.now() + 2 * 60_000).toISOString()}. ` +
+            "To try sooner once what blocks it is resolved, retry its recovery from the job in Activity " +
+            `or with "pnpm openmapx extensions recover ${JOB_ID}". Until it has finished, other extension changes are refused.`,
+        ),
+      });
+    });
+
+    it("tries again at once when an administrator retries it after the automatic retries ended", async () => {
+      composeMock.mockImplementation(async (_service, action) => ({
+        exitCode: action === "remove" ? 1 : 0,
+        stdout: "",
+        stderr: "",
+      }));
+      const removals = () =>
+        composeMock.mock.calls.filter(([, action]) => action === "remove").length;
+      let ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        vi.setSystemTime(Date.now() + 60 * 60_000);
+        ctx = resumedFrom(ctx);
+        await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+          reason: "recovery_required",
+        });
+      }
+      const ended = removals();
+
+      // What the retry action writes into the job's result.
+      ctx = resumedFrom(ctx);
+      ctx.checkpointResult = {
+        ...ctx.checkpointResult,
+        rollbackRetry: { requestedAt: new Date().toISOString() },
+      };
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(removals()).toBe(ended + 1);
+      // The schedule starts again: the next attempt waits its first delay.
+      vi.setSystemTime(Date.now() + 60_000);
+      ctx = resumedFrom(ctx);
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(removals()).toBe(ended + 1);
+      vi.setSystemTime(Date.now() + 2 * 60_000);
+      ctx = resumedFrom(ctx);
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(removals()).toBe(ended + 2);
+    });
+  });
+
+  it("removes the roles it claimed before releasing their claims when provisioning fails", async () => {
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                requests: {
+                  platformServices: ["postgis"],
+                  database: { roles: [{ name: "svc_writer", privileges: ["create-schema:svc"] }] },
+                },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    const roleClaim = { kind: "database-role" as const, name: "svc_writer", source: REPO_URL };
+    vi.mocked(claimNames).mockResolvedValue([
+      { kind: "service", name: "svc-one", source: REPO_URL },
+      roleClaim,
+    ]);
+    // The agent may have created the role before it failed.
+    vi.mocked(provisionExtensionDatabase).mockRejectedValue(new Error("helper exited with 2"));
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow('Install failed at step "database.provision"');
+    expect(removeExtensionDatabase).toHaveBeenCalledWith(
+      { extensionId: "bundle-x", roles: ["svc_writer"] },
+      expect.anything(),
+    );
+    expect(vi.mocked(removeExtensionDatabase).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(releaseNameClaims).mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("keeps the claims of roles it could not remove", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      inspectMock.mockImplementation(
+        async ({ url }) =>
+          inspection(url, {
+            services: [
+              {
+                manifest: communityManifest("svc-one", {
+                  requests: {
+                    platformServices: ["postgis"],
+                    database: {
+                      roles: [{ name: "svc_writer", privileges: ["create-schema:svc"] }],
+                    },
+                  },
+                }),
+                path: "svc-one",
+              },
+            ],
+          }) as never,
+      );
+      vi.mocked(claimNames).mockResolvedValue([
+        { kind: "database-role", name: "svc_writer", source: REPO_URL },
+      ]);
+      vi.mocked(provisionExtensionDatabase).mockRejectedValue(new Error("helper exited with 2"));
+      vi.mocked(removeExtensionDatabase).mockRejectedValueOnce(
+        new ExtensionPreflightError('Database role "svc_writer" belongs to another extension'),
+      );
+      const ctx = makeCtx();
+      await expect(
+        installExtension(ctx, { manifest: MANIFEST, sourceTrust: "community" }),
+      ).rejects.toMatchObject({ reason: "recovery_required" });
+      expect(releaseNameClaims).not.toHaveBeenCalled();
+      expect(ctx.checkpointResult).toMatchObject({
+        rollback: {
+          leftBehind: expect.arrayContaining(["database role svc_writer", "name claims"]),
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses to start while another extension change is unfinished", async () => {
+    recoverMock.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow("Another extension change has not finished yet; try again once it has");
+    expect(inspectMock).not.toHaveBeenCalled();
+    recoverMock.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
+    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).rejects.toThrow(
+      "Another extension change has not finished yet; try again once it has",
+    );
+  });
+
+  it("names the job whose rollback has not finished when it refuses to start", async () => {
+    vi.mocked(findExtensionJobPendingRecovery).mockResolvedValueOnce({
+      id: "11111111-2222-4333-8444-555555555555",
+      extensionId: "stuck-ext",
+    });
+    recoverMock.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow(
+      'Job 11111111-2222-4333-8444-555555555555 has not finished undoing a change of extension "stuck-ext"',
+    );
+    vi.mocked(findExtensionJobPendingRecovery).mockResolvedValueOnce({
+      id: "11111111-2222-4333-8444-555555555555",
+      extensionId: "stuck-ext",
+    });
+    recoverMock.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
+    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).rejects.toThrow(
+      'retry its recovery in Activity or with "pnpm openmapx extensions recover 11111111-2222-4333-8444-555555555555"',
+    );
+  });
+
+  it("fails and rolls back when a database step refuses, instead of waiting for ever", async () => {
+    vi.mocked(stageExtensionSettings).mockResolvedValue(["secretsKey"]);
+    vi.mocked(claimNames).mockRejectedValueOnce(
+      new ExtensionPreflightError('Service id "svc-one" belongs to extension "other-ext"'),
+    );
+    const error = await installExtension(makeCtx(), {
+      manifest: MANIFEST,
+      sourceTrust: "community",
+    }).catch((caught: unknown) => caught);
+    expect((error as Error).message).toBe(
+      'Install failed at step "names.claim": Service id "svc-one" belongs to extension "other-ext"',
+    );
+    expect(deleteExtensionSettings).toHaveBeenCalledWith(expect.anything(), "bundle-x", [
+      "secretsKey",
+    ]);
+    expect(publishMock).not.toHaveBeenCalled();
+  });
+
+  it("after a failed update keeps existing roles, volumes and settings and reapplies the previous role definition", async () => {
+    installedState.manifest = MANIFEST;
+    installedState.storedKeys = [];
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                requests: {
+                  platformServices: ["postgis"],
+                  database: { roles: [{ name: "svc_writer", privileges: ["create-schema:svc"] }] },
+                },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    readCommunityMock.mockResolvedValue({
+      revisionId: `cfg1_${"d".repeat(43)}`,
+      repositories: [],
+      services: [
+        {
+          repository: REPO_ONE,
+          directory: "/x",
+          extensionId: "bundle-x",
+          approvedGrants: [],
+          manifest: { id: "svc-one", requests: { database: { roles: [] } } },
+        },
+      ],
+      problems: [],
+      reportedServiceIds: ["svc-one"],
+    } as never);
+    vi.mocked(provisionExtensionDatabase).mockResolvedValue([
+      { name: "svc_writer", created: false, schemas: ["svc", "svc_next"] },
+    ]);
+    vi.mocked(waitForExtensionServicesHealthy).mockRejectedValue(new Error("x"));
+    vi.mocked(readExtensionVolumes).mockResolvedValue({
+      labelled: ["openmapx_openmapx-svc-one-data"],
+      foreign: [],
+    });
+    const opts = { manifest: MANIFEST, sourceTrust: "community" as const, backup: false };
+    await installExtension(makeCtx(), {
+      ...opts,
+      confirmation: await confirmationFor(opts),
+    }).catch(() => {});
+    expect(removeExtensionDatabase).not.toHaveBeenCalled();
+    // Only the volumes the update made go; the installed version's stay.
+    expect(removeExtensionVolumes).toHaveBeenCalledTimes(1);
+    expect(removeExtensionVolumes).toHaveBeenCalledWith(
+      "bundle-x",
+      expect.objectContaining({ keep: ["openmapx_openmapx-svc-one-data"] }),
+    );
+    expect(removeExtensionNetworks).not.toHaveBeenCalled();
+    expect(provisionExtensionDatabase).toHaveBeenCalledTimes(2);
+    expect(deleteExtensionSettings).not.toHaveBeenCalled();
+    expect(stageExtensionSettings).toHaveBeenCalledWith(expect.anything(), MANIFEST, [], {
+      reconcile: false,
+    });
+  });
+
+  it("leaves a service deselected since a failed update stopped, and still finishes its rollback", async () => {
+    installedState.manifest = MANIFEST;
+    let selected = true;
+    const svcOne = () => ({ ...(SVC_DEF as object), enabled: selected }) as never;
+    vi.mocked(getServiceRegistry).mockReturnValue({
+      list: () => [svcOne(), SVC_TWO_DEF],
+      get: (id: string) =>
+        id === "svc-one" ? svcOne() : id === "svc-two" ? SVC_TWO_DEF : undefined,
+      applyEnabledIds,
+    } as never);
+    vi.mocked(getServiceSelectionSummary).mockResolvedValue({
+      source: "file",
+      selectedRoots: ["svc-one"],
+    } as never);
+    vi.mocked(waitForExtensionServicesHealthy).mockImplementation(async () => {
+      // Meanwhile the administrator deselects the extension's service.
+      selected = false;
+      vi.mocked(getServiceSelectionSummary).mockResolvedValue({
+        source: "file",
+        selectedRoots: [],
+      } as never);
+      throw new Error("unhealthy");
+    });
+    const opts = { manifest: MANIFEST, sourceTrust: "community" as const, backup: false };
+    const ctx = makeCtx();
+    const error = await installExtension(ctx, {
+      ...opts,
+      confirmation: await confirmationFor(opts),
+    }).catch((caught: unknown) => caught);
+    expect((error as { result?: unknown }).result).toMatchObject({
+      rollback: { outcome: "completed", leftStopped: ["svc-one"] },
+    });
+    expect(
+      serviceStartMock.mock.calls.filter(([, , reason]) => reason === "extension-restore"),
+    ).toEqual([]);
+    expect(writeSelectionMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ selectedRoots: [] }),
+    );
+  });
+
+  it("holds an update's values for the installed version's entries back until its commit point", async () => {
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                configSchema: {
+                  properties: { SVC_INSTANCE: { type: "string" }, SVC_REGION: { type: "string" } },
+                },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    const manifest = {
+      ...MANIFEST,
+      config: [
+        { key: "instance", targets: [{ component: "service:svc-one", key: "SVC_INSTANCE" }] },
+        { key: "region", targets: [{ component: "service:svc-one", key: "SVC_REGION" }] },
+      ],
+    } as ExtensionManifest;
+    installedState.manifest = { ...manifest, config: manifest.config?.slice(0, 1) };
+    installedState.storedKeys = ["instance"];
+    const settings = [
+      { key: "instance", value: "next.example.org" },
+      { key: "region", value: "eu" },
+    ];
+    vi.mocked(waitForExtensionServicesHealthy).mockRejectedValueOnce(new Error("unhealthy"));
+    const opts = { manifest, sourceTrust: "community" as const, backup: false, settings };
+    const failed = makeCtx();
+    await expect(
+      installExtension(failed, { ...opts, confirmation: await confirmationFor(opts) }),
+    ).rejects.toThrow(/^Update failed at step "health\.wait"/);
+    expect(vi.mocked(failed.log).mock.calls.map(([line]) => line)).toContain(
+      'Update failed at step "health.wait": unhealthy. Rolling back...',
+    );
+    // Only the entry the installed version does not declare is written early.
+    expect(vi.mocked(stageExtensionSettings).mock.calls).toEqual([
+      [expect.anything(), manifest, [{ key: "region", value: "eu" }], { reconcile: false }],
+    ]);
+
+    vi.mocked(stageExtensionSettings).mockClear();
+    await installExtension(makeCtx(), { ...opts, confirmation: await confirmationFor(opts) });
+    expect(vi.mocked(stageExtensionSettings).mock.calls.at(-1)).toEqual([
+      expect.anything(),
+      manifest,
+      settings,
+    ]);
+  });
+
+  it("backs up before an update changes anything, unless told not to", async () => {
+    const ctx = makeCtx();
+    await installExtension(ctx, { manifest: MANIFEST, sourceTrust: "community" });
+    expect(executeAdminJobOperation).not.toHaveBeenCalled();
+    installedState.manifest = MANIFEST;
+    const update = makeCtx();
+    await installExtension(update, { manifest: MANIFEST, sourceTrust: "community" });
+    expect(executeAdminJobOperation).toHaveBeenCalledWith(
+      expect.anything(),
+      { kind: "backup.create", backupId: `pre-extension-update-${update.jobId}` },
+      "extension.update.backup",
+    );
+    expect(stepOrder(update).slice(0, 7)).toEqual([
+      "preflight",
+      "selection.before",
+      "inspections",
+      "review",
+      "volumes.before",
+      "backup",
+      "settings.stage",
+    ]);
+    await installExtension(makeCtx(), {
+      manifest: MANIFEST,
+      sourceTrust: "community",
+      backup: false,
+    });
+    expect(executeAdminJobOperation).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops an update whose backup fails, with nothing changed", async () => {
+    installedState.manifest = MANIFEST;
+    vi.mocked(executeAdminJobOperation).mockRejectedValue(new Error("disk full"));
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow("The backup before the update failed; nothing was changed");
+    expect(publishMock).not.toHaveBeenCalled();
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
+    expect(claimNames).not.toHaveBeenCalled();
+  });
+
+  it("refuses a manifest whose required service setting no config entry covers", async () => {
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                configSchema: {
+                  properties: { DEMO_TOKEN: { type: "string" } },
+                  required: ["DEMO_TOKEN"],
+                },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow(
+      'Service "svc-one" requires "DEMO_TOKEN", which no config entry of the extension sets',
+    );
+    expect(publishMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a requested host directory the host does not have, before any mutation", async () => {
+    inspectMock.mockImplementation(
+      async ({ url }) => inspection(url, { missingHostPaths: ["/srv/missing"] }) as never,
+    );
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow(
+      "Host path /srv/missing does not exist on the host; create it before installing",
+    );
+    expect(publishMock).not.toHaveBeenCalled();
+  });
+
+  it("rates each service in the preview by the grants it asks for", async () => {
+    const container = {
+      image: "registry.example.test/svc-one",
+      tag: "1.0.0",
+      digest: `sha256:${"b".repeat(64)}`,
+    };
+    const ratingOf = async (manifest: Record<string, unknown>) => {
+      inspectMock.mockImplementation(
+        async ({ url }) => inspection(url, { services: [{ manifest, path: "svc-one" }] }) as never,
+      );
+      const preview = await previewExtensionInstall({
+        manifest: MANIFEST,
+        sourceTrust: "community",
+      });
+      return preview.services[0]?.securityRating;
+    };
+
+    const plain = await ratingOf(communityManifest("svc-one"));
+    const privileged = await ratingOf(
+      communityManifest("svc-one", { container: { ...container, privileged: true } }),
+    );
+    expect(plain?.grants).toEqual([]);
+    expect(privileged?.grants).toEqual(["privileged"]);
+    expect(privileged?.score).toBeLessThan(plain?.score ?? 0);
   });
 
   it("installs the exact inspected commit with this run's recovery note", async () => {
@@ -497,8 +1955,7 @@ describe("installExtension", () => {
 
     expect(inspectMock).toHaveBeenCalledTimes(1);
     expect(inspectMock).toHaveBeenCalledWith(
-      REPO_URL,
-      undefined,
+      { url: REPO_URL, serviceIds: ["svc-one"] },
       expect.objectContaining({ operationKey: expect.stringMatching(/^opk1_/) }),
     );
     expect(publishMock).toHaveBeenCalledWith(
@@ -508,11 +1965,49 @@ describe("installExtension", () => {
         ref: "HEAD",
         extensionId: "bundle-x",
         recovery: RECOVERY,
+        serviceIds: ["svc-one"],
+        approvedGrants: { "svc-one": [] },
       },
       expect.objectContaining({ operationKey: expect.stringMatching(/^opk1_/) }),
     );
     expect(inspectMock.mock.invocationCallOrder[0]).toBeLessThan(
       publishMock.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
+  });
+
+  it("publishes only the declared services, each with the grants its review approved", async () => {
+    await installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
+    expect(publishMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ serviceIds: ["svc-one"], approvedGrants: { "svc-one": [] } }),
+      expect.anything(),
+    );
+
+    publishMock.mockClear();
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                container: {
+                  image: "registry.example.test/svc-one",
+                  tag: "1.0.0",
+                  digest: `sha256:${"b".repeat(64)}`,
+                  privileged: true,
+                },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    await installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
+    expect(publishMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        serviceIds: ["svc-one"],
+        approvedGrants: { "svc-one": ["privileged"] },
+      }),
+      expect.anything(),
     );
   });
 
@@ -527,7 +2022,7 @@ describe("installExtension", () => {
 
   it("refuses a repository the agent rejects and installs nothing", async () => {
     inspectMock.mockImplementation(
-      async (url) =>
+      async ({ url }) =>
         inspection(url, {
           valid: false,
           problems: [
@@ -552,14 +2047,14 @@ describe("installExtension", () => {
     expect(serviceStartMock).not.toHaveBeenCalled();
     expect(reloadMock).not.toHaveBeenCalled();
     expect(dbMock.db.select).not.toHaveBeenCalled();
-    expect(dbMock.db.transaction).not.toHaveBeenCalled();
+    expect(bookkeepingWrites()).toBe(0);
   });
 
   it("inspects every repository before installing any of them", async () => {
     inspectMock
-      .mockImplementationOnce(async (url) => inspection(url) as never)
+      .mockImplementationOnce(async ({ url }) => inspection(url) as never)
       .mockImplementationOnce(
-        async (url) =>
+        async ({ url }) =>
           inspection(url, {
             valid: false,
             problems: ["community_bind_mount_forbidden"],
@@ -611,9 +2106,11 @@ describe("installExtension", () => {
     const lastInsertOrder = Math.max(...dbMock.db.insert.mock.invocationCallOrder);
     expect(deleteOrder).toBeLessThan(lastInsertOrder);
 
-    // All bookkeeping writes run inside the single transaction.
-    expect(dbMock.db.transaction).toHaveBeenCalledTimes(1);
-    const [txOrder] = dbMock.db.transaction.mock.invocationCallOrder;
+    // All bookkeeping writes run inside the last transaction, after the
+    // settings and the name claims had their own.
+    expect(bookkeepingWrites()).toBe(1);
+    expect(dbMock.db.transaction).toHaveBeenCalledTimes(3);
+    const txOrder = dbMock.db.transaction.mock.invocationCallOrder.at(-1);
     assert.isDefined(txOrder);
     const writeOrders = [
       ...dbMock.db.insert.mock.invocationCallOrder,
@@ -642,7 +2139,10 @@ describe("installExtension", () => {
 
     await installExtension(makeCtx(), { manifest, sourceUrl, sourceTrust: "community" });
 
-    expect(inspectMock).toHaveBeenCalledWith(REPO_URL, undefined, expect.anything());
+    expect(inspectMock).toHaveBeenCalledWith(
+      expect.objectContaining({ url: REPO_URL }),
+      expect.anything(),
+    );
     expect(publishIntegrationMock).toHaveBeenCalledWith(
       expect.objectContaining({
         source: expect.objectContaining({ url: "https://ex.example/intg-one.tar.gz" }),
@@ -689,7 +2189,7 @@ describe("installExtension", () => {
   it("records the agent transaction with the repository in the bookkeeping transaction", async () => {
     await installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
 
-    expect(dbMock.db.transaction).toHaveBeenCalledTimes(1);
+    expect(bookkeepingWrites()).toBe(1);
     const firstInsert = itemAt(dbMock.db.insert.mock.results, 0).value as {
       values: ReturnType<typeof vi.fn>;
     };
@@ -705,7 +2205,7 @@ describe("installExtension", () => {
   it("records the integration's agent transaction on its row in the bookkeeping transaction", async () => {
     await installExtension(makeCtx(), { manifest: INTEGRATION_ONLY, sourceTrust: "community" });
 
-    expect(dbMock.db.transaction).toHaveBeenCalledTimes(1);
+    expect(bookkeepingWrites()).toBe(1);
     const integrationInsert = itemAt(dbMock.db.insert.mock.results, 0).value as {
       values: ReturnType<typeof vi.fn>;
       onConflictDoUpdate: ReturnType<typeof vi.fn>;
@@ -731,9 +2231,7 @@ describe("installExtension", () => {
       { integrationId: "intg-one", transactionId: INTEGRATION_TRANSACTION, outcome: "commit" },
       expect.objectContaining({ operationKey: expect.stringMatching(/^opk1_/) }),
     );
-    expect(settleIntegrationMock.mock.invocationCallOrder[0]).toBeGreaterThan(
-      dbMock.db.transaction.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
-    );
+    expect(settleIntegrationMock.mock.invocationCallOrder[0]).toBeGreaterThan(bookkeepingOrder());
     expect(publishIntegrationMock.mock.invocationCallOrder[0]).toBeLessThan(
       reloadMock.mock.invocationCallOrder[0] ?? 0,
     );
@@ -806,7 +2304,7 @@ describe("installExtension", () => {
         installExtension(resumed, { manifest: INTEGRATION_ONLY, sourceTrust: "community" }),
       ).resolves.toEqual({ id: "bundle-x", components: 1 });
       expect(publishIntegrationMock).not.toHaveBeenCalled();
-      expect(dbMock.db.transaction).not.toHaveBeenCalled();
+      expect(bookkeepingWrites()).toBe(0);
       expect(settleIntegrationMock.mock.calls.map(([request]) => request.outcome)).toEqual([
         "commit",
       ]);
@@ -839,7 +2337,7 @@ describe("installExtension", () => {
       { repository: REPO_TWO, transactionId: transactionFor(REPO_TWO), outcome: "commit" },
       expect.anything(),
     );
-    const txOrder = dbMock.db.transaction.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY;
+    const txOrder = bookkeepingOrder();
     for (const order of settleMock.mock.invocationCallOrder) {
       expect(order).toBeGreaterThan(txOrder);
     }
@@ -871,7 +2369,7 @@ describe("installExtension", () => {
       installExtension(ctx, { manifest: INTEGRATION_ONLY, sourceTrust: "community" }),
     ).resolves.toEqual({ id: "bundle-x", components: 1 });
 
-    expect(dbMock.db.transaction).toHaveBeenCalledTimes(1);
+    expect(bookkeepingWrites()).toBe(1);
     expect(settleIntegrationMock.mock.calls.map(([request]) => request.outcome)).toEqual([
       "commit",
     ]);
@@ -911,7 +2409,7 @@ describe("installExtension", () => {
       { repository: REPO_ONE, transactionId: transactionFor(REPO_ONE), outcome: "rollback" },
       expect.anything(),
     );
-    expect(dbMock.db.transaction).not.toHaveBeenCalled();
+    expect(bookkeepingWrites()).toBe(0);
   });
 
   it.each(["unknown", "committed"] as const)(
@@ -939,7 +2437,7 @@ describe("installExtension", () => {
       ).rejects.toBe(error);
       expect(settleMock).not.toHaveBeenCalled();
       expect(renderMock).not.toHaveBeenCalled();
-      expect(dbMock.db.transaction).not.toHaveBeenCalled();
+      expect(bookkeepingWrites()).toBe(0);
     },
   );
 
@@ -1047,11 +2545,11 @@ describe("installExtension", () => {
 
     await expect(
       installExtension(makeCtx(), { manifest: TWO_REPO_MANIFEST, sourceTrust: "community" }),
-    ).rejects.toThrow("start failed");
+    ).rejects.toMatchObject({ reason: "recovery_required" });
 
     expect(composeMock).toHaveBeenCalledWith("svc-one", "remove", expect.anything());
     expect(composeMock).toHaveBeenCalledWith("svc-two", "remove", expect.anything());
-    // Recovery repairs the runtimes, restores the selection, then rolls back.
+    // The job keeps its repository transactions and retries the rollback.
     expect(settleMock).not.toHaveBeenCalled();
     expect(writeSelectionMock).toHaveBeenCalledTimes(1);
     expect(renderMock).toHaveBeenCalledTimes(1);
@@ -1069,36 +2567,42 @@ describe("installExtension", () => {
       expect.objectContaining({ repository: REPO_ONE, outcome: "rollback" }),
       expect.anything(),
     );
-    expect(dbMock.db.transaction).not.toHaveBeenCalled();
+    expect(bookkeepingWrites()).toBe(0);
   });
 
   it("rejects an extension service whose image is not pinned by digest", async () => {
-    vi.mocked(getServiceRegistry)
-      .mockReturnValueOnce({
-        list: () => [SVC_DEF],
-        get: () => SVC_DEF,
-        applyEnabledIds,
-      } as never)
-      .mockReturnValueOnce({
-        list: () => [SVC_DEF],
-        get: () => ({
-          manifest: { id: "svc-one", container: {} },
-          isBuiltIn: false,
-          enabled: false,
-        }),
-        applyEnabledIds,
-      } as never);
+    // What the registry loads from the published repository lacks the digest.
+    const original = vi.mocked(getServiceRegistry).getMockImplementation();
+    let published = false;
+    initRegistryMock.mockImplementationOnce(async () => {
+      published = true;
+    });
+    vi.mocked(getServiceRegistry).mockImplementation(
+      () =>
+        ({
+          list: () => [SVC_DEF],
+          get: () =>
+            published
+              ? { manifest: { id: "svc-one", container: {} }, isBuiltIn: false, enabled: false }
+              : SVC_DEF,
+          applyEnabledIds,
+        }) as never,
+    );
 
-    await expect(
-      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
-    ).rejects.toThrow(/must pin.*digest/i);
+    try {
+      await expect(
+        installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+      ).rejects.toThrow(/must pin.*digest/i);
+    } finally {
+      if (original) vi.mocked(getServiceRegistry).mockImplementation(original);
+    }
 
     expect(composeMock).not.toHaveBeenCalledWith("svc-one", "pull", expect.anything());
     expect(settleMock).toHaveBeenCalledWith(
       expect.objectContaining({ repository: REPO_ONE, outcome: "rollback" }),
       expect.anything(),
     );
-    expect(dbMock.db.transaction).not.toHaveBeenCalled();
+    expect(bookkeepingWrites()).toBe(0);
   });
 
   it("rolls back the installed integration when the reload fails", async () => {
@@ -1118,7 +2622,7 @@ describe("installExtension", () => {
       settleIntegrationMock.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
     // The reload threw before the bookkeeping transaction, so no rows to leak.
-    expect(dbMock.db.transaction).not.toHaveBeenCalled();
+    expect(bookkeepingWrites()).toBe(0);
     expect(dbMock.db.insert).not.toHaveBeenCalled();
   });
 
@@ -1141,7 +2645,7 @@ describe("installExtension", () => {
     expect(reloadMock.mock.invocationCallOrder[1]).toBeGreaterThan(
       settleIntegrationMock.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
-    expect(dbMock.db.transaction).not.toHaveBeenCalled();
+    expect(bookkeepingWrites()).toBe(0);
     expect(dbMock.db.insert).not.toHaveBeenCalled();
   });
 
@@ -1177,7 +2681,7 @@ describe("installExtension", () => {
       { integrationId: "intg-one", transactionId: INTEGRATION_TRANSACTION, outcome: "rollback" },
       expect.anything(),
     );
-    expect(dbMock.db.transaction).not.toHaveBeenCalled();
+    expect(bookkeepingWrites()).toBe(0);
   });
 
   it("rolls back integrations newest first, before the services", async () => {
@@ -1233,7 +2737,13 @@ describe("installExtension", () => {
       values: ReturnType<typeof vi.fn>;
     };
     expect(componentInsertChain.values).toHaveBeenCalledWith([
-      { extensionId: "bundle-x", kind: "integration", componentId: "intg-one" },
+      {
+        extensionId: "bundle-x",
+        kind: "integration",
+        componentId: "intg-one",
+        resolvedCommit: null,
+        imageDigest: null,
+      },
     ]);
   });
 
@@ -1252,6 +2762,29 @@ describe("installExtension", () => {
 });
 
 describe("removeExtension", () => {
+  it("removes the extension's networks once, after its containers and repositories", async () => {
+    dbMock.queueSelect([{ id: "bundle-x", manifest: MANIFEST }]);
+    dbMock.queueSelect([{ extensionId: "bundle-x", kind: "service", componentId: "svc-one" }]);
+    dbMock.queueSelect([{ hash: REPO_ONE }]);
+    vi.mocked(removeExtensionNetworks).mockResolvedValue({
+      removed: [],
+      inUse: ["openmapx-peers-bundle-x"],
+    });
+    const ctx = makeCtx("extension.remove");
+    await expect(removeExtension(ctx, "bundle-x")).resolves.toEqual({ id: "bundle-x", removed: 1 });
+    expect(removeExtensionNetworks).toHaveBeenCalledTimes(1);
+    expect(removeExtensionNetworks).toHaveBeenCalledWith(
+      "bundle-x",
+      expect.objectContaining({ operationKey: expect.stringMatching(/^opk1_/) }),
+    );
+    const networksAt = vi.mocked(removeExtensionNetworks).mock.invocationCallOrder[0] ?? 0;
+    expect(Math.max(...composeMock.mock.invocationCallOrder)).toBeLessThan(networksAt);
+    expect(Math.max(...removeRepositoryMock.mock.invocationCallOrder)).toBeLessThan(networksAt);
+    expect(vi.mocked(ctx.log).mock.calls.map(([line]) => line)).toContain(
+      "Networks still in use were left in place: openmapx-peers-bundle-x",
+    );
+  });
+
   it("has the agent remove the extension's repositories before deleting its records", async () => {
     dbMock.queueSelect([{ id: "bundle-x", manifest: MANIFEST }]);
     dbMock.queueSelect([{ extensionId: "bundle-x", kind: "service", componentId: "svc-one" }]);
@@ -1467,7 +3000,7 @@ it("finishes original committed bookkeeping despite a later revocation without r
     installExtension(ctx, { manifest: INTEGRATION_ONLY, sourceTrust: "community" }),
   ).resolves.toEqual({ id: "bundle-x", components: 1 });
   expect(publishIntegrationMock).toHaveBeenCalledTimes(1);
-  expect(dbMock.db.transaction).toHaveBeenCalledTimes(1);
+  expect(bookkeepingWrites()).toBe(1);
   expect(settleIntegrationMock).not.toHaveBeenCalledWith(
     expect.objectContaining({ outcome: "rollback" }),
     expect.anything(),

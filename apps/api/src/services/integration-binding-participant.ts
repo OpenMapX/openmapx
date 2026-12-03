@@ -18,6 +18,7 @@ import {
   type ConfigurationWriteTransaction,
   withAdministrativeConfigurationRead,
 } from "./administrative-configuration-writer-owner";
+import { ownerExtensionOf } from "./extension-component-ownership";
 import {
   bindingContentRevision,
   capturedBindingState,
@@ -219,6 +220,7 @@ export async function prepareIntegrationBindingChange(
                   integrationId: input.integrationId,
                   capability: input.capability,
                   serviceId: input.serviceId,
+                  ownerExtensionId: await ownerExtensionOf("integration", input.integrationId, tx),
                 })
                 .onConflictDoNothing()
                 .returning({ id: capabilityBinding.integrationId }),

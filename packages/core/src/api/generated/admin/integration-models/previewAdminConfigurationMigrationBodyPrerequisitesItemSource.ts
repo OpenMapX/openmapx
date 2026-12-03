@@ -7,6 +7,7 @@ export type PreviewAdminConfigurationMigrationBodyPrerequisitesItemSource =
 export const PreviewAdminConfigurationMigrationBodyPrerequisitesItemSource = {
   default: "default",
   database: "database",
+  extension: "extension",
   vault: "vault",
   configjson: "config.json",
   env: "env",

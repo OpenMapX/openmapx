@@ -18,6 +18,12 @@ import {
 } from "./helpers/extension-admin-fixtures";
 
 const session = mockAdminSession();
+/** An install the administrator reviewed: the preview's confirmation and the required setting. */
+const installBody = {
+  id: entry.id,
+  confirmation: preview.confirmation ?? "",
+  settings: { instanceId: "maps.example.org" },
+};
 const getSession = vi.fn();
 vi.mock("../../auth", () => ({
   auth: { api: { getSession: (...args: unknown[]) => getSession(...args) } },
@@ -32,6 +38,10 @@ const addSource = vi.fn();
 const removeSource = vi.fn();
 vi.mock("../../services/extension-store", () => ({
   getExtensionCatalog: (...a: unknown[]) => catalog(...a),
+  getExtensionCatalogWithWarnings: async (...a: unknown[]) => ({
+    entries: await catalog(...a),
+    warnings: [],
+  }),
   getExtensionCatalogEntry: (...a: unknown[]) => detail(...a),
   resolveExtensionManifest: (...a: unknown[]) => resolve(...a),
   getKillSwitch: (...a: unknown[]) => kill(...a),
@@ -44,15 +54,44 @@ vi.mock("../../services/extension-store", () => ({
   PLATFORM_VERSION: "1.0",
 }));
 const inspect = vi.fn();
-vi.mock("../../services/extension-installer", () => ({
-  previewExtensionInstall: (...a: unknown[]) => inspect(...a),
+vi.mock("../../services/extension-preview", () => ({
+  reviewExtensionInstallRequest: async (...a: unknown[]) => ({
+    preview: await inspect(...a),
+    targets: { services: new Map(), integrations: new Map() },
+  }),
 }));
 const enqueue = vi.fn();
 const audit = vi.fn();
 vi.mock("../../services/job-runner", () => ({
-  jobRunner: { enqueue: (...a: unknown[]) => enqueue(...a) },
+  jobRunner: {
+    enqueue: (...a: unknown[]) => enqueue(...a),
+    enqueueMaintenance: (...a: unknown[]) => enqueue(...a),
+    wake: () => {},
+  },
+}));
+vi.mock("../../integration-host", () => ({ getAllIntegrations: () => [] }));
+const installedManifest = vi.fn();
+const saveSettings = vi.fn();
+vi.mock("../../services/extension-settings", async (original) => ({
+  ...(await original<typeof import("../../services/extension-settings")>()),
+  installedExtensionManifest: (...a: unknown[]) => installedManifest(...a),
+  readExtensionSettingRows: async () => [],
+  saveExtensionSettings: (...a: unknown[]) => saveSettings(...a),
 }));
 vi.mock("../../utils/audit-log", () => ({ writeAuditLog: (...a: unknown[]) => audit(...a) }));
+vi.mock("../../services/retained-maintenance-job", async (original) => ({
+  ...(await original<typeof import("../../services/retained-maintenance-job")>()),
+  lookupMaintenanceJob: async () => null,
+}));
+vi.mock("../../services/extension-settings-request", async (original) => ({
+  ...(await original<typeof import("../../services/extension-settings-request")>()),
+  withExtensionSettingsRequestLock: (
+    _actorId: string,
+    _key: string,
+    work: () => Promise<unknown>,
+  ) => work(),
+  findRecordedExtensionSettingsRequest: async () => false,
+}));
 const registry = vi.fn();
 vi.mock("../../services/service-registry", () => ({ getServiceRegistry: () => registry() }));
 let app: FastifyInstance;
@@ -69,6 +108,7 @@ beforeEach(async () => {
   catalog.mockResolvedValue([entry]);
   detail.mockResolvedValue(entry);
   resolve.mockResolvedValue(manifest);
+  installedManifest.mockResolvedValue(manifest);
   kill.mockResolvedValue({ removed: new Map(), critical: new Map(), stale: false });
   listInstalled.mockResolvedValue([installed]);
   listSources.mockResolvedValue(sources);
@@ -175,12 +215,12 @@ describe("actual extension producers", () => {
     ).toBe(401);
     expect(enqueue).not.toHaveBeenCalled();
   });
-  it("adopts exactly eleven operation identities on the actual plugin", () => {
+  it("adopts exactly thirteen operation identities on the actual plugin", () => {
     expect(registered.map((r) => [r.method, r.url, r.id]).sort()).toEqual(
       inventory.map(([method, suffix, id]) => [method, path(suffix), id]).sort(),
     );
   });
-  it("round trips all eleven actual producers through final generated SDK and real ApiClient", async () => {
+  it("round trips all thirteen actual producers through final generated SDK and real ApiClient", async () => {
     const sdk = await import("@openmapx/core/api-admin-sdk");
     const options = { client: client() };
     const list = await sdk.listAdminExtensionCatalog(
@@ -225,19 +265,17 @@ describe("actual extension producers", () => {
     expect(installedResult.data.extensions[0]).not.toHaveProperty("manifest");
     expect(
       await sdk.previewAdminExtensionInstall(
-        { id: entry.id, manifestUrl: "https://ignored.test", hostPortConfirmation: "opaque" },
+        { id: entry.id, manifestUrl: "https://ignored.test" },
         options,
       ),
     ).toMatchObject({ status: 200, data: preview });
     expect(resolve).toHaveBeenLastCalledWith(entry);
     storeInstallLimit.reset();
     extensionPreviewLimit.reset();
-    expect(
-      await sdk.installAdminExtension(
-        { id: entry.id, hostPortConfirmation: preview.confirmation },
-        options,
-      ),
-    ).toMatchObject({ status: 202, data: { jobId: "job-synthetic-202" } });
+    expect(await sdk.installAdminExtension(installBody, options)).toMatchObject({
+      status: 202,
+      data: { jobId: "job-synthetic-202" },
+    });
     expect(enqueue).toHaveBeenLastCalledWith(
       "extension.install",
       {
@@ -245,7 +283,8 @@ describe("actual extension producers", () => {
         sourceUrl: entry.manifest,
         sourceTrust: "community",
         actorId: session.user.id,
-        hostPortConfirmation: preview.confirmation,
+        confirmation: preview.confirmation,
+        settings: [{ key: "instanceId", value: "maps.example.org" }],
       },
       session.user.id,
     );
@@ -281,9 +320,55 @@ describe("actual extension producers", () => {
     expect(removeSource).toHaveBeenCalledWith(" https://example.test/custom ");
     expect(await sdk.refreshAdminExtensionCatalog(undefined, options)).toMatchObject({
       status: 200,
-      data: { entries: 1 },
+      data: { entries: 1, warnings: [] },
     });
     expect(catalog).toHaveBeenLastCalledWith(true);
+    const settingsManifest = {
+      ...manifest,
+      id: entry.id,
+      config: [{ key: "label", targets: [{ component: "service:synthetic", key: "LABEL" }] }],
+    };
+    installedManifest.mockResolvedValue(settingsManifest);
+    saveSettings.mockResolvedValue([]);
+    const labelled = {
+      ...service,
+      configSchema: {
+        ...service.configSchema,
+        properties: { ...service.configSchema.properties, LABEL: { type: "string" } },
+      },
+    };
+    registry.mockReturnValue({
+      get: (id: string) => (id === "synthetic" ? { enabled: true, manifest: labelled } : undefined),
+    });
+    expect(await sdk.getAdminExtensionSettings(entry.id, options)).toMatchObject({
+      status: 200,
+      data: {
+        settings: [
+          {
+            key: "label",
+            secret: false,
+            generated: false,
+            required: false,
+            hasValue: false,
+            targets: [{ component: "service:synthetic", key: "LABEL" }],
+          },
+        ],
+      },
+    });
+    expect(
+      await sdk.updateAdminExtensionSettings(
+        entry.id,
+        { values: { label: "Synthetic" } },
+        { "idempotency-key": "extension-settings-sdk-fixture-01" },
+        options,
+      ),
+    ).toMatchObject({ status: 202, data: { jobIds: ["job-synthetic-202"] } });
+    expect(saveSettings).toHaveBeenCalledWith(
+      settingsManifest,
+      [{ key: "label", value: "Synthetic" }],
+      [],
+      undefined,
+    );
     expect(
       recorded.map((r) => `${r.method} ${new URL(r.url, "https://app.test").pathname}`).sort(),
     ).toEqual(
@@ -296,7 +381,7 @@ describe("actual extension producers", () => {
     );
     for (const r of recorded.filter(
       (r) =>
-        r.url.includes("/update/") ||
+        r.url.endsWith("/update") ||
         (r.method === "DELETE" && !r.url.endsWith("sources")) ||
         r.url.endsWith("refresh-catalog"),
     )) {
@@ -305,8 +390,9 @@ describe("actual extension producers", () => {
     }
     for (const r of recorded.filter((r) => r.body != null))
       expect(r.media).toBe("application/json");
-    expect(enqueue).toHaveBeenCalledTimes(3);
-    expect(audit).toHaveBeenCalledTimes(6);
+    // Install, update and remove, and the apply a settings change enqueues.
+    expect(enqueue).toHaveBeenCalledTimes(4);
+    expect(audit).toHaveBeenCalledTimes(7);
   });
 });
 
@@ -378,9 +464,11 @@ describe("extension contract boundaries", () => {
     );
     storeInstallLimit.reset();
     extensionPreviewLimit.reset();
-    expect(await sdk.installAdminExtension({ id: "" }, realOptions)).toMatchObject({ status: 400 });
+    expect(await sdk.installAdminExtension({ ...installBody, id: "" }, realOptions)).toMatchObject({
+      status: 400,
+    });
     expect(enqueue).not.toHaveBeenCalled();
-    expect(recorded.find((r) => r.url.includes("/update/"))).toMatchObject({
+    expect(recorded.find((r) => r.url.endsWith("/update"))).toMatchObject({
       body: null,
       media: "application/json",
     });
@@ -455,9 +543,9 @@ describe("extension contract boundaries", () => {
     });
     storeInstallLimit.reset();
     extensionPreviewLimit.reset();
-    expect(await sdk.installAdminExtension({ id: "missing" }, options)).toMatchObject({
-      status: 404,
-    });
+    expect(
+      await sdk.installAdminExtension({ ...installBody, id: "missing" }, options),
+    ).toMatchObject({ status: 404 });
     storeInstallLimit.reset();
     extensionPreviewLimit.reset();
     expect(await sdk.updateAdminExtension("missing", undefined, options)).toMatchObject({
@@ -469,7 +557,7 @@ describe("extension contract boundaries", () => {
     storeInstallLimit.reset();
     extensionPreviewLimit.reset();
     enqueue.mockRejectedValue(Error("synthetic dependency"));
-    expect(await sdk.installAdminExtension({ id: entry.id }, options)).toMatchObject({
+    expect(await sdk.installAdminExtension(installBody, options)).toMatchObject({
       status: 500,
     });
     expect(enqueue).toHaveBeenCalledTimes(1);
@@ -570,8 +658,10 @@ describe("extension contract boundaries", () => {
       ["POST", "/install-preview", { id: "", manifestUrl: "" }],
       ["POST", "/install", { id: 1 }],
       ["POST", "/install", { id: entry.id, unknown: true }],
-      ["POST", "/update/id", null],
-      ["POST", "/update/id", { hostPortConfirmation: 1 }],
+      ["POST", "/id/update", null],
+      ["POST", "/id/update", { backup: "no" }],
+      ["POST", "/id/update", { hostPortConfirmation: "b".repeat(64) }],
+      ["POST", "/install", { id: entry.id }],
       ["DELETE", "/id", null],
       ["DELETE", "/id", { ignored: 1 }],
       ["POST", "/refresh-catalog", null],
@@ -592,7 +682,7 @@ describe("extension contract boundaries", () => {
     expect((await app.inject(path("/catalog?ignored=1"))).statusCode).toBe(400);
     expect(enqueue).not.toHaveBeenCalled();
     for (const [method, suffix, status] of [
-      ["POST", "/update/id", 202],
+      ["POST", "/id/update", 202],
       ["DELETE", "/id", 202],
       ["POST", "/refresh-catalog", 200],
     ] as const) {
@@ -622,8 +712,8 @@ describe("extension contract boundaries", () => {
     expect(await sdk.previewAdminExtensionInstall({ id: entry.id }, options)).toMatchObject({
       status: 200,
     });
-    expect((await sdk.installAdminExtension({ id: entry.id }, options)).status).toBe(202);
-    const limited = await sdk.installAdminExtension({ id: entry.id }, options);
+    expect((await sdk.installAdminExtension(installBody, options)).status).toBe(202);
+    const limited = await sdk.installAdminExtension(installBody, options);
     expect(limited).toMatchObject({
       status: 429,
       data: { error: "Too many requests", retryAfter: expect.any(Number) },

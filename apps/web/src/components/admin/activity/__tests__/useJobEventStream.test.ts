@@ -58,6 +58,61 @@ describe("reduceJobEvent", () => {
   });
 });
 
+describe("cancelable on a live status update", () => {
+  const recovering = {
+    failedStep: "health.wait",
+    rollback: { outcome: "incomplete", leftBehind: ["service selection"] },
+    configuration: null,
+    observation: {
+      state: "unknown",
+      reason: "recovery_required",
+      nextCheckAt: "2026-12-01T10:00:00.000Z",
+    },
+  };
+  const pending = () =>
+    job({ type: "extension.install", status: "running", cancelable: false, result: recovering });
+
+  it("stays false for an extension job pending recovery, as the platform says", () => {
+    expect(
+      reduceJobEvent(pending(), "status", { type: "status", status: "running" })?.cancelable,
+    ).toBe(false);
+    expect(
+      reduceJobEvent(pending(), "status", {
+        type: "status",
+        status: "running",
+        progress: 40,
+        result: recovering,
+      })?.cancelable,
+    ).toBe(false);
+  });
+
+  it("stays false while the job runner records another reason the job waits for", () => {
+    for (const reason of ["transport", "observer_deadline"]) {
+      expect(
+        reduceJobEvent(pending(), "status", {
+          type: "status",
+          status: "running",
+          result: { ...recovering, observation: { ...recovering.observation, reason } },
+        })?.cancelable,
+      ).toBe(false);
+    }
+  });
+
+  it("follows the status again once the update ends the pending recovery", () => {
+    expect(
+      reduceJobEvent(pending(), "status", {
+        type: "status",
+        status: "running",
+        result: { ...recovering, rollback: { outcome: "complete", leftBehind: [] } },
+      })?.cancelable,
+    ).toBe(true);
+    expect(
+      reduceJobEvent(job({ cancelable: false }), "status", { type: "status", status: "running" })
+        ?.cancelable,
+    ).toBe(true);
+  });
+});
+
 describe("useJobEventStream", () => {
   beforeEach(() => {
     FakeEventSource.instances = [];

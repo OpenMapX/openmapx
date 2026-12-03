@@ -10,6 +10,7 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  rmSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { atomicWrite } from "../release-files";
@@ -152,6 +153,25 @@ export function readDeploymentUserAssignments(infraDir: string): {
     const id = parseDeploymentId(name, raw, path);
     if (name === "UID") found.uid = id;
     else found.gid = id;
+  }
+  return found;
+}
+
+/**
+ * One setting as `.env` assigns it, the last assignment winning as in
+ * Compose; commented lines don't count and matching outer quotes are dropped.
+ * Undefined when `.env` is absent or does not set it. Read at render time, so
+ * a setting the renderer writes literally into more than one service follows
+ * the file, never an environment some process inherited earlier.
+ */
+export function readDeploymentSetting(infraDir: string, name: string): string | undefined {
+  const bytes = readOwnedStateFile(join(infraDir, ".env"), 1024 * 1024);
+  if (bytes === null) return undefined;
+  let found: string | undefined;
+  for (const line of bytes.toString("utf8").split(/\r?\n/)) {
+    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (match?.[1] !== name) continue;
+    found = (match[2] ?? "").replace(/^(["'])(.*)\1$/, "$2");
   }
   return found;
 }
@@ -309,6 +329,11 @@ export function loadIntegrationSchemas(rootDir: string): Map<string, Record<stri
     }
   }
   return new Map([...found].sort(([a], [b]) => a.localeCompare(b)));
+}
+
+/** Removes the operator's selection file, so the default selection applies again. */
+export function removeServiceSelectionFile(infraDir: string): void {
+  rmSync(serviceSelectionPath(infraDir), { force: true });
 }
 
 /** Replace `service-selection.json` atomically. */

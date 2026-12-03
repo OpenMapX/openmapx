@@ -11,7 +11,11 @@ const f = vi.hoisted(() => ({
 const adminA = { user: { id: "admin-a" } };
 vi.mock("@openmapx/core/server", () => ({
   repoPaths: () => ({ infraDir: "/trusted/infra" }),
-  services: { renderConfiguration: (...args: unknown[]) => f.render(...args) },
+  services: {
+    renderConfiguration: (...args: unknown[]) => f.render(...args),
+    readExtensionsSubnet: (env: Record<string, string | undefined>) =>
+      env.OPENMAPX_EXTENSIONS_SUBNET ?? "10.231.0.0/24",
+  },
 }));
 vi.mock("../../services/job-runner", () => ({
   jobRunner: {
@@ -153,5 +157,27 @@ describe("admin Compose routes", () => {
     } finally {
       await a.close();
     }
+  });
+  it("checks granted host paths in the preview against the host's checkout", async () => {
+    vi.stubEnv("OPENMAPX_HOST_DIR", "/opt/openmapx");
+    vi.stubEnv("OPENMAPX_EXTENSIONS_SUBNET", "10.99.0.0/24");
+    f.inspect.mockResolvedValue({ revisionId: null, integrationConfigDigests: [], platform: null });
+    f.build.mockResolvedValue({ domain: "example.test", serviceConfigs: [] });
+    f.render.mockReturnValue({ rendered: { composeYaml: "services: {}\n" } });
+    const a = await app();
+    try {
+      expect((await a.inject("/api/admin/compose/preview")).statusCode).toBe(200);
+      expect(f.render.mock.calls[0]?.[0]).toMatchObject({
+        infraDir: "/trusted/infra",
+        checkoutInfraDir: "/opt/openmapx/infra/docker",
+        extensionsSubnet: "10.99.0.0/24",
+      });
+    } finally {
+      await a.close();
+      vi.unstubAllEnvs();
+    }
+    const { previewCheckoutInfraDir } = await import("../admin-compose.js");
+    expect(previewCheckoutInfraDir({})).toEqual({});
+    expect(previewCheckoutInfraDir({ OPENMAPX_HOST_DIR: "relative" })).toEqual({});
   });
 });

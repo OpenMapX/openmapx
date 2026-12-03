@@ -40,6 +40,7 @@ function community(id: string, environment: Record<string, string> = {}): Loaded
     directory: `/community/${id}`,
     isBuiltIn: false,
     enabled: true,
+    extension: { id: `${id}-ext`, approvedGrants: [] },
   };
 }
 

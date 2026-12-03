@@ -13,6 +13,10 @@ import {
   currentConfigurationGeneration,
   readAppliedPlatformConfiguration,
 } from "../services/configuration-generation";
+import {
+  configurationFieldKeys,
+  configurationFieldLimitProblem,
+} from "../services/configuration-schema";
 import { serviceSelectionPath } from "../services/deployment";
 import type { LoadedService } from "../services/types";
 import type { ControlInstallation } from "./control-records";
@@ -122,22 +126,10 @@ export function configurationHostFields(
     postgis: "POSTGIS_MEMORY",
   };
   return services.map(({ manifest, isBuiltIn }) => {
-    const schema = (manifest.configSchema?.properties ?? manifest.configSchema ?? {}) as Record<
-      string,
-      unknown
-    >;
-    const declared = Object.entries(schema)
-      .filter(
-        ([key, definition]) =>
-          key !== "type" &&
-          key !== "properties" &&
-          definition !== null &&
-          typeof definition === "object" &&
-          !Array.isArray(definition),
-      )
-      .map(([key]) => key);
-    const keys = new Set([...declared, "OPENMAPX_MEMORY_MIB", "OPENMAPX_CPU_LIMIT"]);
-    const fields = [...keys].sort().map((key) => {
+    // Refused here, by name, rather than as a schema error the operator never sees.
+    const tooMany = configurationFieldLimitProblem(manifest);
+    if (tooMany) throw new Error(tooMany);
+    const fields = configurationFieldKeys(manifest.configSchema).map((key) => {
       const names = [serviceConfigEnvName(manifest.id, key)];
       const hostExpression = manifest.container.environment?.[key]?.match(
         /^\$\{([A-Z][A-Z0-9_]*)(?::[-?][^}]*)?\}$/,

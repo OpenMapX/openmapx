@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseContributors } from "@openmapx/extension-contracts/contributors";
+import type { GrantId } from "@openmapx/extension-contracts/grants";
 import {
   packageIntegration,
   validateIntegrationDirectory,
@@ -15,6 +16,8 @@ export type AuthoringKind = "integration" | "service" | "extension" | "contribut
 export interface AuthoringValidationResult {
   valid: boolean;
   errors: string[];
+  /** For a service: what an administrator approves when installing it. */
+  grants?: GrantId[];
 }
 export async function validateAuthoringInput(
   source: string,
@@ -55,11 +58,16 @@ export async function runValidate(
   kind: AuthoringKind = "integration",
 ): Promise<void> {
   const result = await validateAuthoringInput(source, kind);
-  if (result.valid)
+  if (result.valid) {
     console.log(
       `✓ ${source}: valid ${kind} authoring input (host installation applies additional runtime checks)`,
     );
-  else {
+    if (result.grants) {
+      console.log(
+        `Grants an admin must approve: ${result.grants.length ? result.grants.join(", ") : "none"}`,
+      );
+    }
+  } else {
     console.error(`✗ ${source}: invalid ${kind}`);
     for (const error of result.errors) console.error(`  - ${error}`);
     process.exitCode = 1;

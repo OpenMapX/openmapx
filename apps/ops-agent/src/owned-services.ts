@@ -8,6 +8,12 @@ export interface OwnedServiceSnapshot {
   serviceId: string;
   containerId: string;
   state: "running" | "stopped" | "created" | "restarting" | "paused" | "unknown";
+  /** Docker's health of the container; `none` without a health check, unset for a value outside these. */
+  health?: "healthy" | "unhealthy" | "starting" | "none";
+  /** When the container last started, as an ISO time; unset when it never started. */
+  startedAt?: string;
+  /** How often Docker restarted the container under its restart policy. */
+  restartCount?: number;
   provenance: {
     project: string;
     composeWorkingDirectory: string;
@@ -30,8 +36,27 @@ export interface OwnedServiceResolver {
 const FAILED = "Owned service inventory unavailable";
 const ID = /^[a-f0-9]{64}$/;
 const IMAGE = /^sha256:[a-f0-9]{64}$/;
+// `.Id` exists only in the container's raw JSON, so Docker runs this template
+// there, where a missing key fails the whole inspect. `State.Health` is absent
+// for a container without a health check: `index` reads it without failing.
 const FORMAT =
-  '{"Id":{{json .Id}},"Image":{{json .Image}},"State":{{json .State.Status}},"ConfigImage":{{json .Config.Image}},"Labels":{{json .Config.Labels}}}';
+  '{"Id":{{json .Id}},"Image":{{json .Image}},"State":{{json .State.Status}},"Health":{{with index .State "Health"}}{{json .Status}}{{else}}"none"{{end}},"StartedAt":{{json .State.StartedAt}},"RestartCount":{{json .RestartCount}},"ConfigImage":{{json .Config.Image}},"Labels":{{json .Config.Labels}}}';
+const HEALTH = ["healthy", "unhealthy", "starting", "none"] as const;
+
+/**
+ * Docker's start time as an ISO time. A container that never started carries
+ * Go's zero time; that and anything unreadable are left out.
+ */
+function startedAt(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length > 64) return undefined;
+  const time = Date.parse(value);
+  if (!Number.isFinite(time) || time <= 0) return undefined;
+  return new Date(time).toISOString();
+}
+
+function restartCount(value: unknown): number | undefined {
+  return Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : undefined;
+}
 
 /**
  * The stack's containers the agent can tell it created: each from a retained
@@ -231,6 +256,9 @@ export function createOwnedServiceResolver(options: {
           if (row.Image !== current) continue;
         }
         if (found.some((entry) => entry.serviceId === serviceId)) throw new Error(FAILED);
+        const health = HEALTH.find((value) => value === row.Health);
+        const started = startedAt(row.StartedAt);
+        const restarts = restartCount(row.RestartCount);
         found.push({
           serviceId,
           containerId: row.Id as string,
@@ -240,6 +268,9 @@ export function createOwnedServiceResolver(options: {
               : ["running", "stopped", "created", "restarting", "paused"].includes(row.State)
                 ? (row.State as OwnedServiceSnapshot["state"])
                 : "unknown",
+          ...(health ? { health } : {}),
+          ...(started ? { startedAt: started } : {}),
+          ...(restarts !== undefined ? { restartCount: restarts } : {}),
           provenance: {
             project: services.STACK_PROJECT,
             composeWorkingDirectory: workingDirectory,

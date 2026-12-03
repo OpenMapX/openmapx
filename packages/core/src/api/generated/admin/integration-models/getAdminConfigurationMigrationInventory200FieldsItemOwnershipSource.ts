@@ -7,6 +7,7 @@ export type GetAdminConfigurationMigrationInventory200FieldsItemOwnershipSource 
 export const GetAdminConfigurationMigrationInventory200FieldsItemOwnershipSource = {
   default: "default",
   database: "database",
+  extension: "extension",
   vault: "vault",
   configjson: "config.json",
   env: "env",

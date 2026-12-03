@@ -475,13 +475,88 @@ describe("service requests", () => {
     expect(result.errors.join("\n")).toContain(message);
   });
 
+  it("accepts host privileges as grants and refuses a host path that reaches host authority", () => {
+    expect(
+      validateServiceManifest(
+        {
+          ...svc,
+          container: {
+            ...svc.container,
+            privileged: true,
+            networkMode: "host",
+            capAdd: ["SYS_ADMIN"],
+            devices: ["/dev/ttyUSB0"],
+            logging: { driver: "syslog" },
+          },
+        },
+        community,
+      ),
+    ).toEqual({ valid: true, errors: [] });
+    const result = validateServiceManifest(
+      {
+        ...svc,
+        requests: { hostPaths: [{ source: "/etc/docker", target: "/d", readOnly: true }] },
+      },
+      community,
+    );
+    expect(result.valid).toBe(false);
+    expect(result.errors.join("\n")).toMatch(/^host_authority_path: \/etc\/docker: /m);
+  });
+
+  it.each(["/data:z", "/data:/etc", "/data//x", "/data/", "/", "data", "/data/../etc"])(
+    "refuses the host path target %s, which is not one normalized absolute path",
+    (target) => {
+      const result = validateServiceManifest(
+        { ...svc, requests: { hostPaths: [{ source: "/srv/media", target, readOnly: true }] } },
+        community,
+      );
+      expect(result.valid).toBe(false);
+      expect(result.errors.join("\n")).toContain("requests.hostPaths");
+    },
+  );
+
+  it("accepts a normalized host path target", () => {
+    expect(
+      validateServiceManifest(
+        {
+          ...svc,
+          requests: {
+            hostPaths: [{ source: "/srv/media", target: "/data/media-1", readOnly: true }],
+          },
+        },
+        community,
+      ),
+    ).toEqual({ valid: true, errors: [] });
+  });
+
+  it.each(["/dev//sda", "/dev/sda/", "/dev/", "/dev/./sda", "/dev/../sda"])(
+    "refuses the device path %s that is not normalized",
+    (device) => {
+      for (const provenance of [community, { firstParty: true }]) {
+        const result = validateServiceManifest(
+          {
+            ...svc,
+            quality: provenance === community ? "community" : "built-in",
+            container: { ...svc.container, devices: [device] },
+          },
+          provenance,
+        );
+        expect(result.valid).toBe(false);
+        expect(result.errors.join("\n")).toContain("container.devices.0: ");
+      }
+    },
+  );
+
   it("lets a setting that is not a connection key stay in configSchema", () => {
     expect(
       validateServiceManifest(
         {
           ...svc,
           ...secretField("API_TOKEN"),
-          requests: { database: { roles: [{ name: "demo", privileges: [] }] } },
+          requests: {
+            platformServices: ["postgis"],
+            database: { roles: [{ name: "demo", privileges: [] }] },
+          },
         },
         community,
       ).valid,

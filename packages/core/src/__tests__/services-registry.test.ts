@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { writeRecordedRepository } from "../services/__tests__/__fixtures__/recorded-repository";
 import { ServiceRegistry } from "../services/registry";
 
 let tmp: string;
@@ -27,6 +28,22 @@ const baseManifest = {
   quality: "built-in",
   container: { image: "test/image", tag: "latest", expose: [80], memory: "256m" },
 };
+
+function communityManifest(id: string): Record<string, unknown> {
+  return {
+    id,
+    name: id,
+    version: "1.0.0",
+    platform: "1.0",
+    quality: "community",
+    container: {
+      image: `registry.example.test/${id}`,
+      tag: "1",
+      digest: `sha256:${"a".repeat(64)}`,
+      memory: "256m",
+    },
+  };
+}
 
 describe("ServiceRegistry.load", () => {
   it("discovers manifests under services/", async () => {
@@ -65,39 +82,48 @@ describe("ServiceRegistry.load", () => {
     expect(registry.list().map((s) => s.manifest.id)).toEqual(["good"]);
   });
 
-  it("marks community services discovered in the agent's community store", async () => {
+  it("marks community services the agent recorded in its community store", async () => {
     writeManifest("alpha", { ...baseManifest, id: "alpha" });
-    const communityDir = join(
-      tmp,
-      "infra",
-      "docker",
-      "state",
-      "ops-agent",
-      "community",
-      "abc123",
-      "extra",
-    );
-    mkdirSync(communityDir, { recursive: true });
-    writeFileSync(
-      join(communityDir, "service.json"),
-      JSON.stringify({ ...baseManifest, id: "extra", quality: "community" }),
-    );
+    writeRecordedRepository(tmp, {
+      extensionId: "extra-ext",
+      services: [{ id: "extra", manifest: communityManifest("extra") }],
+      approvedGrants: { extra: ["gpu"] },
+    });
 
     const registry = new ServiceRegistry({ rootDir: tmp });
     await registry.load();
 
     expect(registry.get("alpha")?.isBuiltIn).toBe(true);
-    expect(registry.get("extra")?.isBuiltIn).toBe(false);
+    expect(registry.get("extra")).toMatchObject({
+      isBuiltIn: false,
+      extension: { id: "extra-ext", approvedGrants: ["gpu"] },
+    });
+  });
+
+  it("does not load a community checkout the agent holds no record of", async () => {
+    const checkout = join(tmp, "infra", "docker", "state", "ops-agent", "community", "abc123");
+    mkdirSync(join(checkout, "extra"), { recursive: true });
+    writeFileSync(
+      join(checkout, "extra", "service.json"),
+      JSON.stringify(communityManifest("extra")),
+    );
+
+    const warnings: string[] = [];
+    const registry = new ServiceRegistry({ rootDir: tmp, warnings });
+    await registry.load();
+
+    expect(registry.get("extra")).toBeUndefined();
+    expect(warnings).toEqual([
+      "Community repository abc123 has no record of the operations agent and is not loaded",
+    ]);
   });
 
   it("reports, not silently drops, a community service that reuses a built-in ID", async () => {
     writeManifest("alpha", { ...baseManifest, id: "alpha" });
-    const communityDir = join(tmp, "infra", "docker", "state", "ops-agent", "community", "abc123");
-    mkdirSync(communityDir, { recursive: true });
-    writeFileSync(
-      join(communityDir, "service.json"),
-      JSON.stringify({ ...baseManifest, id: "alpha", quality: "community" }),
-    );
+    writeRecordedRepository(tmp, {
+      extensionId: "alpha-ext",
+      services: [{ id: "alpha", manifest: communityManifest("alpha") }],
+    });
     const supplied = {
       manifest: { ...baseManifest, id: "alpha", quality: "community" as const },
       directory: "/community/alpha",
@@ -121,29 +147,21 @@ describe("ServiceRegistry.load", () => {
     }
   });
 
-  it("skips a community manifest that claims the built-in quality tier", async () => {
+  it("reports, without loading, a recorded community manifest that claims the built-in quality tier", async () => {
     writeManifest("alpha", { ...baseManifest, id: "alpha" });
-    const communityDir = join(
-      tmp,
-      "infra",
-      "docker",
-      "state",
-      "ops-agent",
-      "community",
-      "abc123",
-      "spoof",
-    );
-    mkdirSync(communityDir, { recursive: true });
-    writeFileSync(
-      join(communityDir, "service.json"),
-      JSON.stringify({
-        ...baseManifest,
-        id: "spoof",
-        quality: "built-in",
-        container: { ...baseManifest.container, privileged: true },
-        bindMounts: [{ source: "@docker-socket", target: "/var/run/docker.sock" }],
-      }),
-    );
+    const { repository } = writeRecordedRepository(tmp, {
+      extensionId: "spoof-ext",
+      services: [
+        {
+          id: "spoof",
+          manifest: {
+            ...communityManifest("spoof"),
+            quality: "built-in",
+            bindMounts: [{ source: "@docker-socket", target: "/var/run/docker.sock" }],
+          },
+        },
+      ],
+    });
 
     const warnings: string[] = [];
     const registry = new ServiceRegistry({ rootDir: tmp, warnings });
@@ -151,7 +169,11 @@ describe("ServiceRegistry.load", () => {
 
     expect(registry.get("spoof")).toBeUndefined();
     expect(registry.get("alpha")?.isBuiltIn).toBe(true);
-    expect(warnings.join(" ")).toMatch(/spoof/);
+    expect(warnings).toEqual([
+      expect.stringContaining(
+        `Community repository ${repository} no longer matches the service manifests`,
+      ),
+    ]);
   });
 
   it("does not load manifests from an in-flight dot-prefixed clone", async () => {
@@ -171,31 +193,21 @@ describe("ServiceRegistry.load", () => {
       JSON.stringify({ ...baseManifest, id: "in-flight", quality: "community" }),
     );
 
-    const registry = new ServiceRegistry({ rootDir: tmp });
+    const warnings: string[] = [];
+    const registry = new ServiceRegistry({ rootDir: tmp, warnings });
     await registry.load();
 
     expect(registry.get("in-flight")).toBeUndefined();
+    expect(warnings).toEqual([]);
   });
 
-  it("discovers a community manifest nested next to its service", async () => {
-    // Manifest shipped at <repo>/services/ingest/service.json (two levels deep),
-    // not at the repo root — the scanner walks the clone to find it.
-    const svcDir = join(
-      tmp,
-      "infra",
-      "docker",
-      "state",
-      "ops-agent",
-      "community",
-      "def456",
-      "services",
-      "ingest",
-    );
-    mkdirSync(svcDir, { recursive: true });
-    writeFileSync(
-      join(svcDir, "service.json"),
-      JSON.stringify({ ...baseManifest, id: "nested-svc", quality: "community" }),
-    );
+  it("loads a recorded community manifest nested next to its service", async () => {
+    writeRecordedRepository(tmp, {
+      extensionId: "nested-ext",
+      services: [
+        { id: "nested-svc", manifest: communityManifest("nested-svc"), path: "services/ingest" },
+      ],
+    });
 
     const registry = new ServiceRegistry({ rootDir: tmp });
     await registry.load();

@@ -7,6 +7,7 @@ import {
   adminJobStreamEventSchemas,
 } from "@openmapx/core/api-contracts";
 import { useEffect, useReducer } from "react";
+import { pendingRecovery } from "./JobRecoveryRetry";
 
 export type JobStreamConnection = "connecting" | "live" | "reconnecting" | "polling" | "closed";
 
@@ -49,7 +50,13 @@ export function reduceJobEvent(
       const parsed = adminJobStreamEventSchemas.status.safeParse(data);
       if (!parsed.success || !state || state.source !== "application") return state;
       const { type: _, ...update } = parsed.data;
-      return { ...state, ...update, cancelable: CANCELABLE_STATUSES.has(update.status) };
+      const next = { ...state, ...update };
+      // The event carries no `cancelable`: derive it as the platform does, so
+      // a job finishing its rollback is never offered for cancellation.
+      return {
+        ...next,
+        cancelable: CANCELABLE_STATUSES.has(update.status) && pendingRecovery(next) === null,
+      };
     }
     case "end": {
       const parsed = adminJobStreamEventSchemas.end.safeParse(data);

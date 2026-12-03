@@ -1,0 +1,308 @@
+import { isComponentId } from "@openmapx/core/component-id";
+import { services } from "@openmapx/core/server";
+import type { OpsRuntime } from "./runtime";
+import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
+
+type ExecFile = (
+  file: string,
+  args: readonly string[],
+  options: { signal: AbortSignal; timeout: number; maxBuffer: number },
+) => Promise<{ stdout: string; stderr: string }>;
+
+export interface ExtensionResourcesRuntimeOptions {
+  execFile: ExecFile;
+  loadAuthority(): Promise<TrustedConfigurationAuthoritySnapshot>;
+}
+
+const DOCKER_TIMEOUT_MS = 30_000;
+const DOCKER_REMOVE_TIMEOUT_MS = 2 * 60_000;
+const MAX_LISTED = 256;
+/** A name Docker gives a volume or network. */
+const DOCKER_OBJECT_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/;
+const COMPOSE_PROJECT_LABEL = "com.docker.compose.project";
+/** The name a Compose file gives a volume, which Compose records on it. */
+const COMPOSE_VOLUME_LABEL = "com.docker.compose.volume";
+
+function lines(stdout: string): string[] {
+  return stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+}
+
+/**
+ * Whether Docker's own labels on an object name exactly this extension in the
+ * stack's project. The listing already filters by both; this is read again
+ * from the object itself before anything is removed.
+ */
+function ownedLabels(json: string, extensionId: string): boolean {
+  let labels: unknown;
+  try {
+    labels = JSON.parse(json);
+  } catch {
+    return false;
+  }
+  return (
+    !!labels &&
+    typeof labels === "object" &&
+    (labels as Record<string, unknown>)[services.EXTENSION_LABEL] === extensionId &&
+    (labels as Record<string, unknown>)[COMPOSE_PROJECT_LABEL] === services.STACK_PROJECT
+  );
+}
+
+const HOST_PATH = /^\/(?:[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)?$/;
+const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
+const CONTAINER_ID = /^[a-f0-9]{64}$/;
+/** On every host-directory probe container. */
+const PROBE_LABEL = "org.openmapx.probe=host-path";
+
+/**
+ * Whether a directory exists on the host, as Docker sees it. The agent's own
+ * file system does not show the host's, so it asks Docker to create, without
+ * starting, a container that binds the directory the way Compose's long
+ * syntax does, which refuses a source that does not exist. A failed create
+ * says nothing on its own, so the same create with `control`, a directory the
+ * host has (the checkout's infra directory), must succeed first.
+ *
+ * Every probe container carries `PROBE_LABEL` and is removed on every way out,
+ * with its own deadline rather than the operation's signal, which may already
+ * be aborted. A create that failed, timed out or was aborted may still have
+ * created one, so those remove whatever carries the label.
+ */
+export function dockerHostPathProbe(
+  execFile: ExecFile,
+  control: string,
+): (source: string, signal: AbortSignal) => Promise<boolean> {
+  const docker = async (args: string[], signal: AbortSignal) =>
+    (await execFile("docker", args, { signal, timeout: DOCKER_TIMEOUT_MS, maxBuffer: 64 * 1024 }))
+      .stdout;
+  const cleanupSignal = () => AbortSignal.timeout(DOCKER_TIMEOUT_MS);
+  const removeLabelled = async () => {
+    const ids = lines(
+      await docker(
+        ["container", "ls", "--all", "--quiet", "--no-trunc", "--filter", `label=${PROBE_LABEL}`],
+        cleanupSignal(),
+      ),
+    );
+    for (const id of ids.filter((candidate) => CONTAINER_ID.test(candidate)))
+      await docker(["container", "rm", "-f", id], cleanupSignal()).catch(() => {});
+  };
+  /** Whether Docker created the container; throws when its answer says neither. */
+  const creates = async (source: string, image: string, signal: AbortSignal) => {
+    let id: string;
+    try {
+      id = (
+        await docker(
+          [
+            "container",
+            "create",
+            "--label",
+            PROBE_LABEL,
+            "--network",
+            "none",
+            "--mount",
+            `type=bind,source=${source},target=/openmapx-probe,readonly`,
+            "--entrypoint",
+            "true",
+            image,
+          ],
+          signal,
+        )
+      ).trim();
+    } catch (error) {
+      await removeLabelled().catch(() => {});
+      if (signal.aborted) throw error;
+      return false;
+    }
+    if (!CONTAINER_ID.test(id)) {
+      await removeLabelled().catch(() => {});
+      throw new Error("Docker cannot check host directories");
+    }
+    await docker(["container", "rm", "-f", id], cleanupSignal()).catch(() =>
+      removeLabelled().catch(() => {}),
+    );
+    return true;
+  };
+  return async (source, signal) => {
+    if (!HOST_PATH.test(source)) return false;
+    const image = (
+      await docker(
+        [
+          "container",
+          "inspect",
+          "--format",
+          "{{.Image}}",
+          services.serviceContainerName("ops-agent"),
+        ],
+        signal,
+      )
+    ).trim();
+    if (!IMAGE_ID.test(image) || !(await creates(control, image, signal)))
+      throw new Error("Docker cannot check host directories");
+    return creates(source, image, signal);
+  };
+}
+
+/**
+ * `extensionVolumes.inspect`, `extensionVolumes.remove` and
+ * `extensionNetworks.remove`, found by the extension's Docker label.
+ */
+export function installExtensionResourcesRuntime(
+  runtime: OpsRuntime,
+  options: ExtensionResourcesRuntimeOptions,
+): void {
+  const docker = async (args: string[], signal: AbortSignal, timeout = DOCKER_TIMEOUT_MS) =>
+    (await options.execFile("docker", args, { signal, timeout, maxBuffer: 1024 * 1024 })).stdout;
+  const labelled = async (
+    group: "volume" | "network",
+    extensionId: string,
+    signal: AbortSignal,
+  ) => {
+    const names = lines(
+      await docker(
+        [
+          group,
+          "ls",
+          "--format",
+          "{{.Name}}",
+          "--filter",
+          `label=${services.EXTENSION_LABEL}=${extensionId}`,
+          "--filter",
+          `label=${COMPOSE_PROJECT_LABEL}=${services.STACK_PROJECT}`,
+        ],
+        signal,
+      ),
+    );
+    if (names.length > MAX_LISTED || names.some((name) => !DOCKER_OBJECT_NAME.test(name)))
+      throw new Error("Docker listed unexpected objects");
+    return [...new Set(names)].sort();
+  };
+
+  /** The listed volumes whose own labels name the extension in the stack's project. */
+  const ownedVolumes = async (extensionId: string, signal: AbortSignal) => {
+    const owned: string[] = [];
+    for (const name of await labelled("volume", extensionId, signal)) {
+      const labels = await docker(
+        ["volume", "inspect", "--format", "{{json .Labels}}", name],
+        signal,
+      );
+      if (ownedLabels(labels.trim(), extensionId)) owned.push(name);
+    }
+    return owned;
+  };
+
+  /**
+   * The declared volumes that exist in the stack's project with another
+   * extension's label: Compose would attach the service to that data. Found by
+   * Compose's own label for the name the manifest gives the volume.
+   */
+  const foreignVolumes = async (
+    extensionId: string,
+    declared: readonly string[],
+    signal: AbortSignal,
+  ) => {
+    const foreign: Array<{ volume: string; extensionId: string | null }> = [];
+    for (const volume of [...new Set(declared)].sort()) {
+      const names = lines(
+        await docker(
+          [
+            "volume",
+            "ls",
+            "--format",
+            "{{.Name}}",
+            "--filter",
+            `label=${COMPOSE_PROJECT_LABEL}=${services.STACK_PROJECT}`,
+            "--filter",
+            `label=${COMPOSE_VOLUME_LABEL}=${volume}`,
+          ],
+          signal,
+        ),
+      );
+      if (names.length > MAX_LISTED || names.some((name) => !DOCKER_OBJECT_NAME.test(name)))
+        throw new Error("Docker listed unexpected objects");
+      for (const name of [...new Set(names)]) {
+        let labels: unknown;
+        try {
+          labels = JSON.parse(
+            (
+              await docker(["volume", "inspect", "--format", "{{json .Labels}}", name], signal)
+            ).trim(),
+          );
+        } catch {
+          continue;
+        }
+        const record =
+          labels && typeof labels === "object" ? (labels as Record<string, unknown>) : {};
+        if (record[COMPOSE_VOLUME_LABEL] !== volume) continue;
+        const owner = record[services.EXTENSION_LABEL];
+        // A volume without the label is one an extension's service made
+        // before volumes carried it; only a named other owner is refused.
+        if (owner === undefined || owner === extensionId) continue;
+        foreign.push({
+          volume,
+          extensionId: typeof owner === "string" && isComponentId(owner) ? owner : null,
+        });
+        break;
+      }
+    }
+    return foreign;
+  };
+
+  runtime["extensionVolumes.inspect"] = async (operation, context) => ({
+    labelled: await ownedVolumes(operation.extensionId, context.signal),
+    foreign: await foreignVolumes(operation.extensionId, operation.volumes ?? [], context.signal),
+  });
+
+  runtime["extensionVolumes.remove"] = async (operation, context) => {
+    const { signal } = context;
+    const result = {
+      removed: [] as string[],
+      inUse: [] as string[],
+      platformOwned: [] as string[],
+    };
+    const authority = await options.loadAuthority();
+    const builtInVolumes = authority.services
+      .filter((service) => service.isBuiltIn)
+      .flatMap((service) => (service.manifest.volumes ?? []).map((volume) => volume.name));
+    const keep = new Set(operation.keep ?? []);
+    for (const name of await ownedVolumes(operation.extensionId, signal)) {
+      if (keep.has(name)) continue;
+      // A label is only a claim; a built-in's volume is never an extension's.
+      if (builtInVolumes.some((volume) => name.endsWith(volume))) {
+        result.platformOwned.push(name);
+        continue;
+      }
+      const users = lines(await docker(["ps", "-a", "--filter", `volume=${name}`, "-q"], signal));
+      if (users.length > 0) {
+        result.inUse.push(name);
+        continue;
+      }
+      await docker(["volume", "rm", name], signal, DOCKER_REMOVE_TIMEOUT_MS);
+      result.removed.push(name);
+    }
+    return result;
+  };
+
+  runtime["extensionNetworks.remove"] = async (operation, context) => {
+    const { signal } = context;
+    const result = { removed: [] as string[], inUse: [] as string[] };
+    for (const name of await labelled("network", operation.extensionId, signal)) {
+      const [labels = "", containers = ""] = (
+        await docker(
+          ["network", "inspect", "--format", "{{json .Labels}} {{len .Containers}}", name],
+          signal,
+        )
+      )
+        .trim()
+        .split(/ (?=\d+$)/);
+      if (!ownedLabels(labels, operation.extensionId) || !/^\d+$/.test(containers)) continue;
+      if (Number(containers) > 0) {
+        result.inUse.push(name);
+        continue;
+      }
+      await docker(["network", "rm", name], signal, DOCKER_REMOVE_TIMEOUT_MS);
+      result.removed.push(name);
+    }
+    return result;
+  };
+}

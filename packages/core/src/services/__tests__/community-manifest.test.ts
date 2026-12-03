@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -24,9 +24,66 @@ function manifest(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** A schema of `count` settings shaped like OpenConditions' ingest service's. */
+function manySettings(count: number): Record<string, unknown> {
+  const ingest = JSON.parse(
+    readFileSync(
+      new URL("./__fixtures__/openconditions-ingest.service.json", import.meta.url),
+      "utf8",
+    ),
+  ) as { configSchema: { properties: Record<string, unknown> } };
+  const definitions = Object.entries(ingest.configSchema.properties);
+  return {
+    type: "object",
+    properties: Object.fromEntries(
+      Array.from({ length: count }, (_, index) => {
+        const [key, definition] = definitions[index % definitions.length] ?? [];
+        return [`S${index}_${key}`, definition];
+      }),
+    ),
+  };
+}
+
 describe("communityServiceManifestProblems", () => {
   it("accepts a pinned community manifest", () => {
     expect(communityServiceManifestProblems(manifest())).toEqual([]);
+  });
+
+  it("accepts 510 settings, which with the platform's two make 512 fields", () => {
+    expect(communityServiceManifestProblems(manifest({ configSchema: manySettings(510) }))).toEqual(
+      [],
+    );
+  });
+
+  it("refuses a 513th configuration field, naming the service and the limit", () => {
+    expect(communityServiceManifestProblems(manifest({ configSchema: manySettings(511) }))).toEqual(
+      ['Service "maps-tiles" has 513 configuration fields; a service may have at most 512'],
+    );
+  });
+
+  it("leaves a grant such as privileged mode to the approval at render", () => {
+    const privileged = manifest();
+    expect(
+      communityServiceManifestProblems({
+        ...privileged,
+        container: { ...privileged.container, privileged: true },
+      }),
+    ).toEqual([]);
+  });
+
+  it("refuses a platform service an extension cannot request", () => {
+    expect(
+      communityServiceManifestProblems(
+        manifest({ id: "demo", requests: { platformServices: ["redis"] } }),
+      ),
+    ).toContain(
+      'Service "demo" requests platform service "redis"; extensions may request: postgis, overpass',
+    );
+    expect(
+      communityServiceManifestProblems(
+        manifest({ id: "demo", requests: { platformServices: ["postgis", "overpass"] } }),
+      ),
+    ).toEqual([]);
   });
 
   it("refuses a protocol this host does not support", () => {
@@ -128,17 +185,13 @@ describe("communityServiceManifestProblems", () => {
       /community_bind_mount_forbidden/,
     ],
     [
-      "a privileged container",
+      "a host path that reaches host authority",
       {
-        container: {
-          image: "registry.example.test/x",
-          tag: "1",
-          digest: `sha256:${"a".repeat(64)}`,
-          memory: "256m",
-          privileged: true,
+        requests: {
+          hostPaths: [{ source: "/var/run/docker.sock", target: "/sock", readOnly: true }],
         },
       },
-      /privileged/,
+      /^host_authority_path: \/var\/run\/docker\.sock: /,
     ],
     ["an id outside the plain service-id form", { id: "Maps_Tiles" }, /^id: /],
     [

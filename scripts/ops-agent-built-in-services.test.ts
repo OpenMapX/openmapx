@@ -149,5 +149,12 @@ describe("the ops-agent's fixed CLI", () => {
         executable: true,
       }),
     );
+    expect(index.files).toContainEqual(
+      expect.objectContaining({
+        serviceId: "postgis",
+        path: "scripts/extension-roles.sh",
+        executable: true,
+      }),
+    );
   }, 60_000);
 });

@@ -58,12 +58,6 @@
   "configSchema": {
     "type": "object",
     "properties": {
-      "DATABASE_URL": {
-        "type": "string",
-        "title": "Database URL",
-        "description": "Required. PostgreSQL/PostGIS connection URL of the shared OpenMapX database, e.g. postgresql://postgres:<POSTGRES_PASSWORD>@postgis:5432/openmapx. The service refuses to start without it.",
-        "x-openmapx-secret": true
-      },
       "OPENCONDITIONS_OPERATOR_TOKEN": {
         "type": "string",
         "title": "Operator token",

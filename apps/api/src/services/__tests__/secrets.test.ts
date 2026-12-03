@@ -29,14 +29,28 @@ const h = vi.hoisted(() => {
   return { state, chain };
 });
 
+// Extension settings rows answer a select from their own table; none unless a case says so.
+const managed = vi.hoisted(() => ({
+  table: { targets: "targets", ciphertext: "ciphertext" },
+  rows: [] as unknown[],
+}));
 vi.mock("../../db", () => ({
   db: {
-    select: () => h.chain(h.state.selectRows),
+    select: () => {
+      const query = h.chain(h.state.selectRows);
+      const from = query.from as () => unknown;
+      query.from = (table: unknown) => (table === managed.table ? h.chain(managed.rows) : from());
+      return query;
+    },
     insert: () => h.chain(undefined),
     delete: () => h.chain(undefined),
   },
 }));
-vi.mock("../../db/schema", () => ({ integrationSecret: {} }));
+vi.mock("../../db/schema", () => ({
+  integrationSecret: {},
+  extensionSetting: managed.table,
+  installedExtension: {},
+}));
 
 import {
   decrypt,
@@ -286,6 +300,23 @@ describe("service layer swallow behavior", () => {
     it("returns the decrypted value on the happy path", async () => {
       h.state.selectRows = [encrypt("plaintext-value", AAD)];
       await expect(getSecret("int", "k")).resolves.toBe("plaintext-value");
+    });
+
+    it("returns the value an extension setting manages before the vault row", async () => {
+      h.state.selectRows = [encrypt("vault-value", AAD)];
+      managed.rows = [
+        {
+          extensionId: "demo-ext",
+          key: "relayToken",
+          targets: [{ component: "integration:int", key: "k" }],
+          ...encrypt("managed-value", secretAad.extensionSetting("demo-ext", "relayToken")),
+        },
+      ];
+      try {
+        await expect(getSecret("int", "k")).resolves.toBe("managed-value");
+      } finally {
+        managed.rows = [];
+      }
     });
 
     it("swallows a tampered ciphertext and resolves to null", async () => {

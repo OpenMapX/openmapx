@@ -24,6 +24,7 @@ const ports = vi.hoisted(() => ({
   enqueue: vi.fn(),
   log: vi.fn(),
   warning: vi.fn(),
+  service: vi.fn(),
   available: true,
 }));
 vi.mock("../../db", () => ({ db: { select: () => ({ from: ports.from }) } }));
@@ -37,9 +38,17 @@ vi.mock("@openmapx/core/server", async (original) => ({
   safeFetchJson: (...args: unknown[]) => ports.fetch(...args),
 }));
 vi.mock("../../auth", () => ({ auth: { api: { getSession: async () => mockAdminSession() } } }));
-vi.mock("../../services/extension-installer", () => ({ previewExtensionInstall: vi.fn() }));
+vi.mock("../../services/extension-preview", () => ({ reviewExtensionInstallRequest: vi.fn() }));
+// The settings routes are not exercised here.
+vi.mock("../../services/extension-settings", () => ({
+  describeExtensionSettings: vi.fn(),
+  installedExtensionManifest: vi.fn(),
+  readExtensionSettingRows: vi.fn(),
+  saveExtensionSettings: vi.fn(),
+  sealExtensionSettings: vi.fn(),
+}));
 vi.mock("../../services/service-registry", () => ({
-  getServiceRegistry: () => ({ get: () => undefined }),
+  getServiceRegistry: () => ({ get: (id: string) => ports.service(id) }),
 }));
 vi.mock("../../services/job-runner", () => ({
   jobRunner: { enqueue: (...args: unknown[]) => ports.enqueue(...args) },
@@ -201,6 +210,36 @@ describe("authoritative inventory through real store, route and generated SDK", 
       extensions: [{ id: installed.id, name: "Catalog", ...(version ? { version } : {}) }],
     });
     await expectInventory(expected, version ?? null);
+  });
+  it("rates an installed service from its approved grants, not from every grant it asks for", async () => {
+    ports.service.mockImplementation((id: string) =>
+      id === "synthetic"
+        ? {
+            manifest: {
+              id: "synthetic",
+              name: "Synthetic service",
+              version: "1.0.0",
+              quality: "community",
+              container: {
+                image: "ghcr.io/example/synthetic",
+                tag: "1",
+                privileged: true,
+                gpu: { driver: "nvidia", count: 1, capabilities: ["gpu"] },
+              },
+            },
+            directory: "/synthetic",
+            isBuiltIn: false,
+            enabled: true,
+            extension: { id: installed.id, approvedGrants: ["gpu"] },
+          }
+        : undefined,
+    );
+    const result = await sdk.listAdminInstalledExtensions(options);
+    expect(result.status).toBe(200);
+    if (result.status !== 200) throw Error("inventory failed");
+    const service = result.data.extensions[0]?.components.find((c) => c.kind === "service");
+    expect(service?.securityRating?.grants).toEqual(["gpu"]);
+    expect(service?.securityRating?.score).toBe(5);
   });
   it("uses unknown when no matching catalog entry exists", async () => {
     ports.fetch.mockResolvedValue({ schemaVersion: 1, extensions: [] });

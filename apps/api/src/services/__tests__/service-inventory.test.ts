@@ -40,6 +40,32 @@ it("distinguishes successful empty inventory from a failure and preserves unknow
     services: [{ status: "unknown" }],
   });
 });
+it("takes a running container's health from the service inspection, and unknown otherwise", async () => {
+  list.mockReturnValue([serviceFixture("demo")]);
+  const read = async (entry: Record<string, unknown>) => {
+    inspect.mockResolvedValue({ services: [{ serviceId: "demo", ...entry }] });
+    return (await readServiceInventory()).services[0];
+  };
+  expect(await read({ state: "running", health: "unhealthy" })).toMatchObject({
+    status: "running",
+    health: "unhealthy",
+  });
+  // A stopped container may still carry its last health status.
+  expect(await read({ state: "stopped", health: "unhealthy" })).toMatchObject({
+    status: "not-running",
+    health: "unknown",
+  });
+  expect(await read({ state: "running" })).toMatchObject({ health: "unknown" });
+  inspect.mockRejectedValue(new Error("unavailable"));
+  const failed = await readServiceInventory();
+  expect(failed.services.map(({ status, health }) => ({ status, health }))).toEqual([
+    { status: "unknown", health: "unknown" },
+  ]);
+  // The inventory reads one operation; it never joins stack.status.
+  expect(inspect.mock.calls.length).toBeGreaterThan(0);
+  for (const [, operation] of inspect.mock.calls)
+    expect(operation).toEqual({ kind: "services.inspect" });
+});
 it("reports configured deployment intent independently of live agent acquisition or host paths", () => {
   vi.stubEnv("OPS_AGENT_URL", "");
   vi.stubEnv("OPS_AGENT_TOKEN_FILE", "");

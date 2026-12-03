@@ -70,8 +70,8 @@ migration can make the container unhealthy; a restart starts it over. When a fil
 fails or a limit is reached, everything is rolled back and the extension is left
 out with the step **migrate**. An extension rolled back to a version with fewer
 migrations than were applied still loads, and the attention list warns that it
-"runs against a newer database schema". Removing an extension's data drops its
-schema and its bookkeeping rows.
+"runs against a newer database schema". A later release adds the action that
+removes an extension's data, its schema and bookkeeping rows included.
 
 **Scheduled tasks.** `ctx.schedule(name, { cron | everyMs, deadlineMs }, handler)`
 runs work on a five-field cron expression in UTC (or a nickname such as `@daily`)

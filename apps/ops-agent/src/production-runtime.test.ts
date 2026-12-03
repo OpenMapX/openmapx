@@ -399,6 +399,27 @@ describe("assembled production service authority", () => {
     });
     expect(host.calls.some((args) => args.includes("up"))).toBe(false);
   });
+  it("reports an owned container's health in the service status, and none for a service without a container", async () => {
+    const host = await fixture();
+    host.row.Health = "unhealthy";
+    host.row.RestartCount = 4;
+    const inspect = { kind: "services.inspect" } as const;
+    const status = await dispatchOpsOperation(host.runtime, inspect, await host.context(inspect));
+    const motis = status.services.find((service) => service.serviceId === "motis");
+    expect(motis).toEqual({
+      serviceId: "motis",
+      state: "running",
+      health: "unhealthy",
+      startedAt: "2026-11-30T08:00:00.000Z",
+      restartCount: 4,
+      actions: motis?.actions,
+    });
+    const withoutContainer = status.services.find((service) => service.serviceId !== "motis");
+    expect(withoutContainer).toBeDefined();
+    expect(withoutContainer).not.toHaveProperty("health");
+    expect(withoutContainer).not.toHaveProperty("startedAt");
+    expect(withoutContainer).not.toHaveProperty("restartCount");
+  });
   it("executes Stop and post-stop Logs for a deselected owned container through the installed adapters", async () => {
     const host = await fixture();
     await host.deselect();
@@ -592,6 +613,8 @@ describe("assembled production service authority", () => {
           touchedServiceIds: ["community-live"],
           previouslyEnabledServiceIds: [],
         },
+        serviceIds: ["community-live"],
+        approvedGrants: {},
       },
       new AbortController().signal,
     );
@@ -704,6 +727,8 @@ async function installedCommunity() {
         touchedServiceIds: ["community-live"],
         previouslyEnabledServiceIds: [],
       },
+      serviceIds: ["community-live"],
+      approvedGrants: {},
     },
     new AbortController().signal,
   );

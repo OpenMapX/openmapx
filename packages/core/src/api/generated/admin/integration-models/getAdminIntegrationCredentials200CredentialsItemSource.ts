@@ -7,6 +7,7 @@ export type GetAdminIntegrationCredentials200CredentialsItemSource =
 export const GetAdminIntegrationCredentials200CredentialsItemSource = {
   default: "default",
   database: "database",
+  extension: "extension",
   vault: "vault",
   configjson: "config.json",
   env: "env",

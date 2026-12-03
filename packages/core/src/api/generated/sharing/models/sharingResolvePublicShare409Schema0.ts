@@ -7,7 +7,7 @@ export interface SharingResolvePublicShare409Schema0 {
   serviceId: string;
   /**
    * @minItems 1
-   * @maxItems 64
+   * @maxItems 512
    */
   keys: SharingResolvePublicShare409Schema1[];
 }

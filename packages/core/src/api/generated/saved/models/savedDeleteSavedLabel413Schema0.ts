@@ -7,7 +7,7 @@ export interface SavedDeleteSavedLabel413Schema0 {
   serviceId: string;
   /**
    * @minItems 1
-   * @maxItems 64
+   * @maxItems 512
    */
   keys: SavedDeleteSavedLabel413Schema1[];
 }

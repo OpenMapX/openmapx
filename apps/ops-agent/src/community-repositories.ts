@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { normalizeGrants } from "@openmapx/core/api-contracts";
 import type { OpsOperation, OpsResultFor } from "@openmapx/core/ops";
 import {
   assertAllowedGitUrl,
@@ -54,7 +55,6 @@ const MAX_PROBLEM_LENGTH = 1_024;
 const MAX_LISTED_MANIFEST_BYTES = 768 * 1024;
 // Bounds of the inspect and installed-services results.
 const MAX_REPOSITORY_SERVICES = 64;
-const MAX_COMMUNITY_SERVICES = 256;
 
 const OWNERSHIP_REJECTED = "The repository belongs to another extension";
 const PUBLISH_REJECTED = "The repository could not be installed";
@@ -63,6 +63,7 @@ const {
   communityRecordFileName,
   communityRecordRepository,
   COMMUNITY_RECORD_VERSION,
+  MAX_COMMUNITY_SERVICES,
   manifestSha256,
   readCommunityRepositoryRecord,
   TrustedAuthorityFilesystem,
@@ -82,6 +83,11 @@ export interface CommunityRepositoryStoreOptions {
   uid: number;
   loadAuthority: () => Promise<TrustedConfigurationAuthoritySnapshot>;
   clone?: CommunityRepositoryClone;
+  /**
+   * Whether a directory exists on the host, as Docker would mount it. Without
+   * it, inspections report no host directory as missing.
+   */
+  hostPathExists?: (source: string, signal: AbortSignal) => Promise<boolean>;
 }
 
 export function communityRepositoryId(canonicalUrl: string): string {
@@ -197,6 +203,7 @@ export class CommunityRepositoryStore {
     url: string,
     ref: string,
     signal: AbortSignal,
+    only?: readonly string[],
   ): Promise<{
     directory: string;
     commit: string;
@@ -215,7 +222,12 @@ export class CommunityRepositoryStore {
         return {
           directory,
           commit: cloned.commit,
-          reading: readCommunityRepository(filesystem, directory),
+          reading: readCommunityRepository(
+            filesystem,
+            directory,
+            undefined,
+            only ? new Set(only) : undefined,
+          ),
         };
       } finally {
         filesystem.close();
@@ -359,13 +371,34 @@ export class CommunityRepositoryStore {
     syncDirectory(this.community);
   }
 
+  /** The host directories the staged services request that the host does not have, sorted. */
+  private async missingHostPaths(
+    staged: { reading: ReturnType<typeof readCommunityRepository> },
+    signal: AbortSignal,
+  ): Promise<string[]> {
+    const exists = this.options.hostPathExists;
+    if (!exists) return [];
+    const sources = new Set<string>();
+    for (const { service } of staged.reading.services)
+      for (const path of service.manifest.requests?.hostPaths ?? []) sources.add(path.source);
+    const missing: string[] = [];
+    for (const source of [...sources].sort().slice(0, 64))
+      if (!(await exists(source, signal))) missing.push(source);
+    return missing;
+  }
+
   async inspect(
     operation: Extract<OpsOperation, { kind: "serviceRepository.inspect" }>,
     signal: AbortSignal,
   ): Promise<OpsResultFor<"serviceRepository.inspect">> {
     const { canonical } = assertAllowedGitUrl(operation.url);
     const repository = communityRepositoryId(canonical);
-    const staged = await this.stage(canonical, operation.ref ?? "HEAD", signal);
+    const staged = await this.stage(
+      canonical,
+      operation.ref ?? "HEAD",
+      signal,
+      operation.serviceIds,
+    );
     try {
       const problems = [...staged.reading.problems];
       if (staged.reading.services.length === 0 && problems.length === 0) {
@@ -386,6 +419,7 @@ export class CommunityRepositoryStore {
         commit: staged.commit,
         valid: problems.length === 0,
         problems: boundedProblems(problems),
+        missingHostPaths: problems.length === 0 ? await this.missingHostPaths(staged, signal) : [],
         services: reportable
           ? staged.reading.services.map(({ service, path }) => ({
               path,
@@ -409,9 +443,14 @@ export class CommunityRepositoryStore {
       const record = this.readRecord(repository);
       if (record?.pending) throw new OpsAgentBusyError();
       this.assertOwner(repository, record, operation.extensionId);
-      const staged = await this.stage(canonical, operation.commit, signal).catch((error) => {
+      const staged = await this.stage(
+        canonical,
+        operation.commit,
+        signal,
+        operation.serviceIds,
+      ).catch((error) => {
         if (!operation.ref) throw error;
-        return this.stage(canonical, operation.ref, signal);
+        return this.stage(canonical, operation.ref, signal, operation.serviceIds);
       });
       let current: RepositoryRecord | null = null;
       let pending: PendingTransaction | null = null;
@@ -422,6 +461,22 @@ export class CommunityRepositoryStore {
           staged.reading.services.length === 0
         ) {
           throw new Error(PUBLISH_REJECTED);
+        }
+        // The API derives the approved grants from the same manifests, so a
+        // missing service or a different grant list is a defect, not an
+        // operator condition.
+        const manifests = new Map(
+          staged.reading.services.map(({ service }) => [service.manifest.id, service.manifest]),
+        );
+        for (const id of operation.serviceIds) {
+          const manifest = manifests.get(id);
+          if (
+            !manifest ||
+            JSON.stringify(normalizeGrants(operation.approvedGrants[id] ?? [])) !==
+              JSON.stringify(coreServices.deriveGrants(manifest))
+          ) {
+            throw new Error(PUBLISH_REJECTED);
+          }
         }
         if ((await this.conflicts(repository, staged)).length > 0) {
           throw new Error(PUBLISH_REJECTED);
@@ -450,7 +505,13 @@ export class CommunityRepositoryStore {
             manifests: staged.reading.services
               .map(({ path, bytes }) => ({ path, sha256: manifestSha256(bytes) }))
               .sort((left, right) => left.path.localeCompare(right.path)),
-            approvedGrants: {},
+            // Stored as the record requires: distinct and sorted.
+            approvedGrants: Object.fromEntries(
+              Object.entries(operation.approvedGrants).map(([id, grants]) => [
+                id,
+                normalizeGrants(grants),
+              ]),
+            ),
           },
           recovery: {
             selectionBefore: operation.recovery.selectionBefore,
@@ -593,6 +654,8 @@ export class CommunityRepositoryStore {
         repository: relative(this.community, service.directory).split(sep)[0] ?? "",
         directory: service.directory,
         manifest: service.manifest as unknown as Record<string, unknown>,
+        extensionId: service.extension?.id ?? null,
+        approvedGrants: [...(service.extension?.approvedGrants ?? [])],
       }));
     const repositories = new Set<string>();
     if (existsSync(this.community)) {

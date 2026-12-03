@@ -6,11 +6,6 @@
   "license": "PostgreSQL",
   "quality": "built-in",
   "homepage": "https://postgis.net/",
-  "communityNetworkAccess": [
-    "openconditions-ingest",
-    "openconditions-ingest-heavy",
-    "openconditions-contributions-api"
-  ],
   "subjectData": {
     "storesPersonalData": false,
     "strategy": "not_personal",
@@ -79,6 +74,11 @@
     {
       "source": "scripts/initdb-extensions.sh",
       "target": "/docker-entrypoint-initdb.d/10_postgis.sh",
+      "readOnly": true
+    },
+    {
+      "source": "scripts/extension-roles.sh",
+      "target": "/usr/local/bin/openmapx-extension-roles",
       "readOnly": true
     },
     {

@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { provisionControlDirectories } from "@openmapx/core/build-artifacts";
 import {
   type OpsOperation,
   opsOperationFingerprint,
@@ -221,6 +222,44 @@ describe("ops-agent trusted configuration runtime", () => {
     expect(statSync(join(paths.current, ".generated-secrets")).mode & 0o777).toBe(0o700);
     expect(statSync(join(paths.current, ".generated-secrets", "alpha")).mode & 0o777).toBe(0o700);
     await expect(initializeTrustedConfigurationRuntime(paths.infraDir)).resolves.toBeUndefined();
+  });
+
+  it("restores the default selection by removing the selection file, and nothing else", async () => {
+    const paths = fixture();
+    const runtime = createUnavailableRuntime();
+    installTrustedConfigurationRuntime(runtime, {
+      services: [service("alpha"), service("beta")],
+      integrationSchemas: new Map([["routing", { enabled: { type: "boolean" } }]]),
+      infraDir: paths.infraDir,
+    });
+    select(paths.infraDir, ["beta"]);
+    const apply = async (selectedRoots: string[], revisionId: string) => {
+      const operation = {
+        ...(await configurationSource(runtime, paths.infraDir)),
+        expectedCurrentRevisionId: services.currentConfigurationGeneration(paths.infraDir),
+        kind: "serviceSelection.apply" as const,
+        revisionId,
+        payloadDigest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      };
+      return dispatchOpsOperation(runtime, operation, {
+        execution: testExecution(),
+        signal: new AbortController().signal,
+        emitLog: vi.fn(),
+        claim: claim(operation, payload({ selectedRoots, defaultSelection: true })),
+      });
+    };
+    await expect(
+      apply(["alpha"], "cfg1_1123456789abcdef0123456789abcdef0123456789a"),
+    ).resolves.toMatchObject({ outcome: "not_committed" });
+    expect(existsSync(services.serviceSelectionPath(paths.infraDir))).toBe(true);
+    await expect(
+      apply(
+        services.normalizeServiceIds(services.DEFAULT_SELECTED_SERVICE_IDS),
+        "cfg1_2123456789abcdef0123456789abcdef0123456789a",
+      ),
+    ).resolves.toMatchObject({ outcome: "committed" });
+    expect(existsSync(services.serviceSelectionPath(paths.infraDir))).toBe(false);
+    expect(services.readDesiredSelection(paths.infraDir, {}).source).toBe("default");
   });
 
   it("renders an env-sourced config key as a reference to the host env, never as a value", async () => {
@@ -574,10 +613,66 @@ describe("ops-agent trusted configuration runtime", () => {
     expect(existsSync(paths.current)).toBe(false);
   });
 
+  it("inspects the sources of a service with 512 configuration fields and refuses 513 by name", async () => {
+    const paths = fixture();
+    mkdirSync(join(paths.infraDir, "data"), { recursive: true, mode: 0o700 });
+    await provisionControlDirectories(paths.infraDir);
+    const ingest = (settings: number): services.LoadedService => {
+      const community = service("openconditions-ingest");
+      community.isBuiltIn = false;
+      community.extension = { id: "openconditions", approvedGrants: [] };
+      community.manifest.quality = "community";
+      community.manifest.configSchema = {
+        type: "object",
+        properties: Object.fromEntries(
+          Array.from({ length: settings }, (_, index) => [
+            `OPENCONDITIONS_FEED_SETTING_${index}`,
+            { type: "string" },
+          ]),
+        ),
+      };
+      return community;
+    };
+    const inspect = async (settings: number) => {
+      const runtime = createUnavailableRuntime();
+      const registered = [service("alpha"), ingest(settings)];
+      installTrustedConfigurationRuntime(runtime, {
+        services: registered,
+        integrationSchemas: new Map(),
+        loadAuthority: async () => ({
+          revisionId: `authority-${settings}`,
+          services: registered,
+          integrationSchemas: new Map(),
+        }),
+        infraDir: paths.infraDir,
+      });
+      const operation = { kind: "configuration.sources.inspect" } as const;
+      return dispatchOpsOperation(runtime, operation, {
+        execution: testExecution(),
+        signal: new AbortController().signal,
+        emitLog() {},
+        claim: {
+          operation,
+          fingerprint: opsOperationFingerprint(operation),
+          source: "registry",
+          capability: { revisionId: "registry-v1", values: {} },
+        },
+      });
+    };
+    const observed = await inspect(510);
+    expect(
+      observed.services.find((entry) => entry.serviceId === "openconditions-ingest")?.fields,
+    ).toHaveLength(512);
+    await expect(inspect(511)).rejects.toThrow(
+      'Service "openconditions-ingest" has 513 configuration fields; a service may have at most 512',
+    );
+  });
+
   it("refreshes one agent-owned service/integration authority snapshot for install, schema update, and removal", async () => {
     const paths = fixture();
     const community = service("community-live");
     community.isBuiltIn = false;
+    community.extension = { id: "community-live-ext", approvedGrants: [] };
     community.manifest.quality = "community";
     community.manifest.container.digest = `sha256:${"a".repeat(64)}`;
     community.manifest.container.memory = "256m";

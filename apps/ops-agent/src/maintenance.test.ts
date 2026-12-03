@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { settleMaintenanceFence } from "../../../packages/cli/src/lib/control-resolve";
 import { buildFixedConfigurationMaintenancePlan } from "../../../packages/core/src/build-artifacts/fixed-configuration-maintenance";
 import { installationState } from "../../../packages/core/src/build-artifacts/private-records";
+import { ownedServiceHost } from "./__fixtures__/owned-service-host";
 import {
   ConfigurationMaintenance,
   createMaintenance,
@@ -35,6 +36,7 @@ import {
   writeHandoffProgress,
 } from "./maintenance";
 import { applyFailure, maintenanceFailure } from "./maintenance-runtime";
+import type { MaintenancePlanning } from "./maintenance-source";
 import { OpsExecutionFailure } from "./runtime";
 
 vi.mock("@openmapx/core/data-manager-sdk", async (original) => ({
@@ -1098,6 +1100,68 @@ describe("maintenance records the agent keeps", () => {
     // A record written past the bound breaks no other admission.
     admit({ maintenanceId: "33333333-3333-4333-8333-999999999999" });
     expect(pendingHandoffs(installation).size).toBe(0);
+  });
+
+  it("admits a preparation whose containers report their health and starts, and records them without", () => {
+    const snapshot = {
+      serviceId: "data-manager",
+      containerId: "c".repeat(64),
+      state: "running" as const,
+      provenance: {
+        project: "openmapx",
+        composeWorkingDirectory: `/srv/openmapx/infra/docker/state/configurations/${revisionId}`,
+        composeConfigFiles: [
+          `/srv/openmapx/infra/docker/state/configurations/${revisionId}/docker-compose.generated.yml`,
+        ],
+        imageId: `sha256:${"d".repeat(64)}`,
+      },
+    };
+    const file = createMaintenance(installation, {
+      plan: plan(),
+      originalContainers: [
+        { ...snapshot, health: "healthy", startedAt: "2026-12-01T10:00:00.000Z", restartCount: 2 },
+      ],
+      apiJobId,
+      leaseId: "88888888-8888-4888-8888-888888888888",
+      now: new Date(),
+    });
+    expect(file.originalContainers).toEqual([snapshot]);
+    expect(readMaintenance(installation, maintenanceId).originalContainers).toEqual([snapshot]);
+  });
+
+  it("records the containers the real resolver reads, health and start included, as planning hands them over", async () => {
+    const host = await ownedServiceHost();
+    try {
+      host.row.Health = "healthy";
+      host.row.StartedAt = "2026-12-01T10:00:00.123456789Z";
+      host.row.RestartCount = 2;
+      // What planning stores as the maintenance's original containers.
+      const originalContainers = await host.owned.inspectOwnedServices(
+        new AbortController().signal,
+      );
+      expect(originalContainers[0]).toMatchObject({
+        health: "healthy",
+        startedAt: "2026-12-01T10:00:00.123Z",
+        restartCount: 2,
+      });
+      const planning: MaintenancePlanning = { plan: plan(), originalContainers };
+      const file = createMaintenance(installation, {
+        ...planning,
+        apiJobId,
+        leaseId: "88888888-8888-4888-8888-888888888888",
+        now: new Date(),
+      });
+      const stored = originalContainers.map(({ serviceId, containerId, state, provenance }) => ({
+        serviceId,
+        containerId,
+        state,
+        provenance,
+      }));
+      expect(file.originalContainers).toEqual(stored);
+      expect(readMaintenance(installation, maintenanceId).originalContainers).toEqual(stored);
+    } finally {
+      rmSync(host.root, { recursive: true, force: true });
+    }
   });
 
   it("fails a refused transition with its own class, distinct from a crash", () => {

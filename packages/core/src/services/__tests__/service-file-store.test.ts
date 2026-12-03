@@ -139,6 +139,13 @@ describe("the release's service files in the store", () => {
       readFileSync(join(REPOSITORY, "services/postgis/scripts/initdb-extensions.sh")),
     );
     expect(mode(initdb)).toBe(0o555);
+    // The extension role helper, which the agent runs with `docker exec`.
+    const roles = mountOf(infraDir, "postgis", "/usr/local/bin/openmapx-extension-roles");
+    expect(relative(dirname(script), roles)).toBe("extension-roles.sh");
+    expect(readFileSync(roles)).toEqual(
+      readFileSync(join(REPOSITORY, "services/postgis/scripts/extension-roles.sh")),
+    );
+    expect(mode(roles)).toBe(0o555);
     expect(mode(mountOf(infraDir, "well-known", "/opt/openmapx/well-known/app-links.sh"))).toBe(
       0o444,
     );

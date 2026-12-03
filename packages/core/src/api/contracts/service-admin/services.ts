@@ -56,6 +56,17 @@ export const adminServiceStatusSchema = z.enum([
   "not-running",
   "unknown",
 ]);
+/**
+ * Docker's health of a running container: `none` without a health check,
+ * `unknown` when it is not running or the inspection gave none.
+ */
+export const adminServiceHealthSchema = z.enum([
+  "healthy",
+  "unhealthy",
+  "starting",
+  "none",
+  "unknown",
+]);
 export const adminServiceAcquisitionSchema = z.union([
   z.strictObject({ state: z.literal("available"), reason: z.null() }),
   z.strictObject({ state: z.literal("unavailable"), reason: z.literal("ops_unavailable") }),
@@ -72,6 +83,7 @@ export const adminServiceSummarySchema = z.strictObject({
   enabled: z.boolean(),
   isBuiltIn: z.boolean(),
   status: adminServiceStatusSchema,
+  health: adminServiceHealthSchema,
   actions: serviceActionsSchema,
 });
 export const adminServiceCapabilityInventorySchema = z.strictObject({
@@ -115,9 +127,16 @@ export const adminServiceDetailSchema = z.strictObject({
   isBuiltIn: z.boolean(),
   enabled: z.boolean(),
   status: adminServiceStatusSchema,
+  health: adminServiceHealthSchema,
   actions: serviceActionsSchema,
 });
-export const adminServiceConfigSourceSchema = z.enum(["default", "database", "vault", "env"]);
+export const adminServiceConfigSourceSchema = z.enum([
+  "default",
+  "database",
+  "extension",
+  "vault",
+  "env",
+]);
 export const adminServiceResolvedConfigSchema = z.record(
   z.string(),
   z.strictObject({ value: adminJsonValueSchema, source: adminServiceConfigSourceSchema }),
@@ -139,7 +158,7 @@ export const adminServiceCredentialSchema = z.strictObject({
   title: z.string(),
   description: z.string().optional(),
   setup: adminServiceCredentialSetupSchema.optional(),
-  source: z.enum(["default", "database", "vault", "config.json", "env", "missing"]),
+  source: z.enum(["default", "database", "extension", "vault", "config.json", "env", "missing"]),
   ownership: configurationOwnershipSchema.optional(),
   managedBy: z.enum(["dawarich-provisioning", "transit.credentials"]).optional(),
   updatedAt: adminTimestampSchema.optional(),
@@ -158,7 +177,11 @@ export const adminServiceCredentialChangedSchema = z.union([
   z.strictObject({ ok: z.literal(true), needsRender: z.literal(true) }),
 ]);
 export const adminServiceCredentialManagedSchema = z.strictObject({
-  code: z.enum(["DAWARICH_CREDENTIAL_MANAGED", "TRANSIT_CREDENTIALS_MANAGED"]),
+  code: z.enum([
+    "DAWARICH_CREDENTIAL_MANAGED",
+    "MANAGED_BY_PLATFORM",
+    "TRANSIT_CREDENTIALS_MANAGED",
+  ]),
   error: z.string(),
 });
 export const adminServiceActionSchema = z.strictObject({
@@ -216,6 +239,7 @@ export const adminServiceLogsQuerySchema = z.strictObject({
 
 export type AdminServiceManifest = z.infer<typeof adminServiceManifestSchema>;
 export type AdminServiceStatus = z.infer<typeof adminServiceStatusSchema>;
+export type AdminServiceHealth = z.infer<typeof adminServiceHealthSchema>;
 export type AdminServiceSummary = z.infer<typeof adminServiceSummarySchema>;
 export type AdminServices = z.infer<typeof adminServicesSchema>;
 export type AdminServiceDetail = z.infer<typeof adminServiceDetailSchema>;

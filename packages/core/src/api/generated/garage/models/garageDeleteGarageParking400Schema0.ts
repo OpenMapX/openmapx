@@ -7,7 +7,7 @@ export interface GarageDeleteGarageParking400Schema0 {
   serviceId: string;
   /**
    * @minItems 1
-   * @maxItems 64
+   * @maxItems 512
    */
   keys: GarageDeleteGarageParking400Schema1[];
 }

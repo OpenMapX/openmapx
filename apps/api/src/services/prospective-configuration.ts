@@ -106,6 +106,7 @@ import {
   type CoordinatorLifecycleIntent,
   coordinatorPullStepAddress,
 } from "./coordinator-lifecycle";
+import { ownerExtensionOf } from "./extension-component-ownership";
 import {
   assertIntegrationBindingOverlay,
   assertSavedIntegrationBinding,
@@ -146,7 +147,10 @@ const key = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/)
   .refine((key) => !key.includes("..") && !["__proto__", "prototype", "constructor"].includes(key));
 const config = trustedConfigurationPayloadSchema.shape.serviceConfigs.element.shape.values;
-const ordinary = { set: config, unset: z.array(key).max(128) };
+const ordinary = {
+  set: config,
+  unset: z.array(key).max(coreServices.MAX_CONFIGURATION_FIELDS_PER_SERVICE),
+};
 const secretSet = {
   key,
   action: z.literal("set"),
@@ -205,7 +209,11 @@ const overlaySchema = z.strictObject({
           nextVersion: z.uuid(),
           desiredRevision: z.string().regex(/^[a-f0-9]{64}$/),
         }),
-        z.strictObject({ kind: z.literal("selection"), selectedRoots: z.array(id).max(256) }),
+        z.strictObject({
+          kind: z.literal("selection"),
+          selectedRoots: z.array(id).max(256),
+          defaultSelection: z.literal(true).optional(),
+        }),
         z.strictObject({
           kind: z.literal("platform"),
           patch: coreServices.platformConfigurationSchema.omit({ version: true }),
@@ -1371,6 +1379,8 @@ async function mergeOverlay(
     integrationRows: structuredClone([...context.integrationRows]),
     serviceSecretRows: structuredClone([...context.serviceSecretRows]),
     integrationSecretRows: structuredClone([...context.integrationSecretRows]),
+    // An overlay never changes extension settings; the preview projects them as they are.
+    ...(context.extensionSettingRows ? { extensionSettingRows: context.extensionSettingRows } : {}),
   };
   const now = new Date();
   for (const change of overlay.changes) {
@@ -1590,7 +1600,12 @@ export async function prepareProspectiveConfiguration(input: {
           ...(await withAdministrativeConfigurationReadScope(read, () =>
             buildConfigurationInput(read, platformIntent?.configuration ?? source.platform),
           )),
-          ...(selection?.kind === "selection" ? { selectedRoots: selection.selectedRoots } : {}),
+          ...(selection?.kind === "selection"
+            ? {
+                selectedRoots: selection.selectedRoots,
+                ...(selection.defaultSelection ? { defaultSelection: true as const } : {}),
+              }
+            : {}),
         });
         if (platformIntent)
           assertPlatformConfigurationSource(writer, source, {
@@ -2301,7 +2316,11 @@ async function persistOverlay(
         one(
           await tx
             .insert(schema.serviceConfig)
-            .values({ serviceId: row.serviceId, config: row.config })
+            .values({
+              serviceId: row.serviceId,
+              config: row.config,
+              ownerExtensionId: await ownerExtensionOf("service", row.serviceId, tx),
+            })
             .onConflictDoNothing()
             .returning({ serviceId: schema.serviceConfig.serviceId }),
         );
@@ -2332,7 +2351,11 @@ async function persistOverlay(
         one(
           await tx
             .insert(schema.integrationConfig)
-            .values({ integrationId: row.integrationId, config: row.config })
+            .values({
+              integrationId: row.integrationId,
+              config: row.config,
+              ownerExtensionId: await ownerExtensionOf("integration", row.integrationId, tx),
+            })
             .onConflictDoNothing()
             .returning({ integrationId: schema.integrationConfig.integrationId }),
         );
@@ -2391,7 +2414,10 @@ async function persistOverlay(
           one(
             await tx
               .insert(schema.serviceSecret)
-              .values(row)
+              .values({
+                ...row,
+                ownerExtensionId: await ownerExtensionOf("service", row.serviceId, tx),
+              })
               .onConflictDoNothing()
               .returning(returned),
           );
@@ -2435,7 +2461,10 @@ async function persistOverlay(
           one(
             await tx
               .insert(schema.integrationSecret)
-              .values(row)
+              .values({
+                ...row,
+                ownerExtensionId: await ownerExtensionOf("integration", row.integrationId, tx),
+              })
               .onConflictDoNothing()
               .returning(returned),
           );

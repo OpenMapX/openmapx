@@ -208,6 +208,21 @@ SELECT format('ALTER DATABASE %I RENAME TO %I', '${scratch}', '${db}')
 }
 
 /**
+ * Takes PUBLIC's CONNECT and TEMPORARY from a replaced database that is kept.
+ * It is the old platform database and admits every role, and an extension's
+ * role that could still connect there could leave objects no removal in the
+ * live database drops. PostGIS revokes the same at its next start; this
+ * closes the gap until then.
+ */
+export function previousDatabaseRevocationSql(db: string): string {
+  const { previous } = restoreDatabaseNames(db);
+  return `SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', '${previous}')
+  WHERE EXISTS (SELECT FROM pg_database WHERE datname = '${previous}')
+\\gexec
+`;
+}
+
+/**
  * The database container a restore works in. `run` executes one command
  * there, over its local socket, and resolves with its exit code and output:
  * with `input` on stdin, or with `preamble` followed by the archive. With
@@ -366,5 +381,13 @@ export async function restoreIntoScratchDatabase(
     undefined,
     true,
   );
-  return old.exitCode !== 0;
+  if (old.exitCode === 0) return false;
+  // The restore itself succeeded; a revocation that fails here is made again
+  // when PostGIS next starts, so it does not fail the restore.
+  await container.run(
+    psql(superuser, "postgres", "--single-transaction"),
+    { input: previousDatabaseRevocationSql(db) },
+    true,
+  );
+  return true;
 }

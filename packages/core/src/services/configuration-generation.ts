@@ -28,6 +28,7 @@ import {
 } from "../ops/trusted-config";
 import { ensureTraefikDynamicDirectory } from "./agent-state";
 import { withBackupRetentionPolicyChange } from "./backup-retention-store";
+import { CAPABILITY_SECRET_PREFIX, PLATFORM_CAPABILITY_CONSUMERS } from "./capability-endpoints";
 import {
   GENERATED_SECRETS_DIRNAME,
   type RenderContext,
@@ -59,13 +60,21 @@ import {
   GENERATED_COMPOSE_FILE,
   GENERATED_HARDLINK_PLAN_FILE,
   readConfigurationGenerationBase,
+  readDeploymentSetting,
   SERVICE_SELECTION_FILE,
 } from "./deployment";
+import { EXTENSIONS_SUBNET_ENV } from "./extension-networks";
 import {
   type PlatformConfiguration,
   platformConfigurationSchema,
   resolvePlatformConfiguration,
 } from "./platform-configuration";
+import {
+  provisionedDatabaseRoles,
+  provisionedSecretKeys,
+  readProvisionedDatabaseSecrets,
+  type UnreadableRoleState,
+} from "./provisioned-secrets";
 import {
   canonicalReleaseManifest,
   parseReleaseManifest,
@@ -517,13 +526,25 @@ function resolveInput(
   }
   const serviceSecrets = new Map<string, Record<string, string>>();
   for (const entry of input.serviceSecrets) {
-    const properties = schemaProperties(known(entry.serviceId).manifest.configSchema);
-    for (const key of Object.keys(entry.values)) {
+    const service = known(entry.serviceId);
+    const properties = schemaProperties(service.manifest.configSchema);
+    // A provisioned connection string is no schema field. The CLI reads it
+    // back from the previous generation; the commit writes it afresh.
+    const provisioned = new Set(provisionedSecretKeys(service));
+    const values = Object.fromEntries(
+      Object.entries(entry.values).filter(([key]) => !provisioned.has(key)),
+    );
+    // A platform consumer holds each provider's token under a derived key,
+    // which no schema of its own can declare.
+    const consumer =
+      service.isBuiltIn && Object.hasOwn(PLATFORM_CAPABILITY_CONSUMERS, entry.serviceId);
+    for (const key of Object.keys(values)) {
+      if (consumer && key.startsWith(CAPABILITY_SECRET_PREFIX)) continue;
       if (properties[key]?.["x-openmapx-secret"] !== true) {
         throw new Error(`Secret ${key} of ${entry.serviceId} is not a secret field`);
       }
     }
-    serviceSecrets.set(entry.serviceId, entry.values);
+    serviceSecrets.set(entry.serviceId, values);
   }
   // A service that declares a setting required runs only once the operator
   // supplied it. Services that are not enabled are not held to it.
@@ -796,6 +817,23 @@ export function readAppliedServiceIds(
   infraDir: string,
   services: readonly LoadedService[],
 ): ReadonlySet<string> | null {
+  const applied = readAppliedServiceSelection(infraDir, services);
+  if (applied && applied.missingIds.length > 0) {
+    throw new Error(`Applied service(s) are not installed: ${applied.missingIds.join(", ")}`);
+  }
+  return applied?.enabledIds ?? null;
+}
+
+/**
+ * As `readAppliedServiceIds`, but a selected service that is no longer
+ * installed is returned in `missingIds` instead of failing: for the API's
+ * registry, which treats the list it is baked with the same way, while a
+ * failed extension install is rolled back.
+ */
+export function readAppliedServiceSelection(
+  infraDir: string,
+  services: readonly LoadedService[],
+): { enabledIds: ReadonlySet<string>; missingIds: string[] } | null {
   const active = currentConfigurationGeneration(infraDir);
   if (!active) {
     if (hasGenerations(infraDir)) {
@@ -817,10 +855,7 @@ export function readAppliedServiceIds(
   const expanded = expandServiceSelection([...services], selected, {
     allowMissingSelected: false,
   });
-  if (expanded.missingIds.length > 0) {
-    throw new Error(`Applied service(s) are not installed: ${expanded.missingIds.join(", ")}`);
-  }
-  return new Set(expanded.enabledIds);
+  return { enabledIds: new Set(expanded.enabledIds), missingIds: [...expanded.missingIds] };
 }
 
 /** Exact service closure of the frozen generated base. */
@@ -1494,7 +1529,16 @@ export type RenderConfigurationOptions = Pick<
   | "allowMissingSelected"
   | "releaseServiceFiles"
   | "release"
->;
+> & {
+  /** The host's path of `infraDir`, when the caller sees it elsewhere (`RenderContext.checkoutInfraDir`). */
+  checkoutInfraDir?: string;
+  /**
+   * The extensions network's subnet, for a caller that cannot read `.env`
+   * (the API's preview passes the subnet it was itself rendered with). Read
+   * from `infraDir/.env` otherwise.
+   */
+  extensionsSubnet?: string;
+};
 
 /**
  * The version a release reports, for example in the `created_by` tag of an
@@ -1504,6 +1548,59 @@ export type RenderConfigurationOptions = Pick<
 function releaseReportedVersion(release: ReleaseManifest): string | undefined {
   const version = release.product?.version ?? release.release;
   return /^[A-Za-z0-9._+-]{1,64}$/.test(version) ? version : undefined;
+}
+
+/**
+ * The stored secrets with each enabled service's provisioned connection
+ * strings, read from the agent's state. A role whose provisioning did not
+ * finish fails the commit: the service would start without its database.
+ *
+ * A state file the agent's checks refuse to read (an operator who copied it
+ * back with another owner or mode) affects only the services of its
+ * extension: they are written without their connection, so they cannot start,
+ * and a warning names the file, while every other service is committed.
+ */
+function withProvisionedSecrets(
+  infraDir: string,
+  stored: ReadonlyMap<string, Record<string, string>>,
+  enabled: readonly LoadedService[],
+): { secrets: Map<string, Record<string, string>>; warnings: string[] } {
+  const secrets = new Map(stored);
+  const unreadable: UnreadableRoleState[] = [];
+  const provisioned = readProvisionedDatabaseSecrets(infraDir, enabled, unreadable);
+  const left = new Set(unreadable.map((entry) => entry.serviceId));
+  const warnings = [...new Set(unreadable.map((entry) => entry.extensionId))].map((extensionId) => {
+    const entries = unreadable.filter((entry) => entry.extensionId === extensionId);
+    const files = [...new Set(entries.map((entry) => `role ${entry.role}, ${entry.file}`))];
+    const ids = [...new Set(entries.map((entry) => entry.serviceId))];
+    return `The database role state of extension "${extensionId}" cannot be read (${files.join("; ")}), so ${ids.length === 1 ? "service" : "services"} ${ids.join(", ")} ${ids.length === 1 ? "is" : "are"} written without ${ids.length === 1 ? "its" : "their"} database connection and cannot start; give the file back to the operations agent's user with mode 0600, or provision the extension's roles again`;
+  });
+  for (const service of enabled) {
+    const id = service.manifest.id;
+    if (left.has(id)) continue;
+    for (const { role, key } of provisionedDatabaseRoles(service)) {
+      const value = provisioned.get(id)?.[key];
+      if (value === undefined)
+        throw new Error(`Database role "${role}" of service "${id}" is not provisioned`);
+      secrets.set(id, { ...secrets.get(id), [key]: value });
+    }
+  }
+  return { secrets, warnings };
+}
+
+/** Each service's secret keys: the stored ones, then those the platform provisions. */
+function renderedSecretKeys(
+  stored: ReadonlyMap<string, Record<string, string>>,
+  services: readonly LoadedService[],
+): Map<string, string[]> {
+  const keys = new Map([...stored].map(([id, values]) => [id, Object.keys(values)]));
+  for (const service of services) {
+    const provisioned = provisionedSecretKeys(service);
+    if (provisioned.length === 0) continue;
+    const id = service.manifest.id;
+    keys.set(id, [...new Set([...(keys.get(id) ?? []), ...provisioned])]);
+  }
+  return keys;
 }
 
 /**
@@ -1526,6 +1623,11 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
     options.release === undefined
       ? (readAppliedRelease(infraDir)?.manifest ?? null)
       : options.release;
+  // Read from `.env` on every render, not from this process's environment:
+  // the agent's environment is fixed when its container is created, and the
+  // network and the API's proxy exclusion must come from this one render.
+  const extensionsSubnet =
+    options.extensionsSubnet ?? readDeploymentSetting(infraDir, EXTENSIONS_SUBNET_ENV);
   const context: RenderContext = {
     ...(release
       ? {
@@ -1549,12 +1651,12 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
     // Keep these bytes compatible with existing current/retained generations.
     composeOutDir: join(infraDir, CURRENT_CONFIGURATION),
     infraDir,
+    ...(options.checkoutInfraDir ? { checkoutInfraDir: options.checkoutInfraDir } : {}),
+    ...(extensionsSubnet === undefined ? {} : { extensionsSubnet }),
     allServices: resolved.allServices,
     resolvedServiceConfigs: resolved.serviceConfigs,
     serviceConfigEnvKeys: resolved.serviceConfigEnvKeys,
-    serviceSecretKeys: new Map(
-      [...resolved.serviceSecrets].map(([id, values]) => [id, Object.keys(values)]),
-    ),
+    serviceSecretKeys: renderedSecretKeys(resolved.serviceSecrets, resolved.allServices),
     serviceFileSource: (serviceId, path) => {
       const tree = serviceFiles.trees.get(serviceId);
       return tree
@@ -1633,6 +1735,11 @@ async function commitOwnedConfigurationFiles(
 ): Promise<CommittedConfiguration> {
   const { infraDir, input } = options;
   const { resolved, context, rendered, serviceFiles, overrides, release: pinned } = prepared;
+  const { secrets, warnings: secretWarnings } = withProvisionedSecrets(
+    infraDir,
+    resolved.serviceSecrets,
+    resolved.enabled,
+  );
   const generations = join(infraDir, CONFIGURATION_GENERATIONS);
   await retainConfigurationGenerations(
     infraDir,
@@ -1740,9 +1847,7 @@ async function commitOwnedConfigurationFiles(
       );
       await syncDirectory(join(temporary, dirname(TRAEFIK_STATIC_GENERATION_FILE)));
     }
-    const populatedSecrets = [...resolved.serviceSecrets].filter(
-      ([, values]) => Object.keys(values).length > 0,
-    );
+    const populatedSecrets = [...secrets].filter(([, values]) => Object.keys(values).length > 0);
     if (populatedSecrets.length > 0) {
       const secretsRoot = join(temporary, GENERATED_SECRETS_DIRNAME);
       mkdirSync(secretsRoot, { mode: 0o700 });
@@ -1802,7 +1907,7 @@ async function commitOwnedConfigurationFiles(
       committed = {
         revisionId,
         enabledServiceIds: resolved.enabledIdsOrdered,
-        warnings: rendered.warnings ?? [],
+        warnings: [...(rendered.warnings ?? []), ...secretWarnings],
         stackFileProblems: [],
         serviceFileReport: [],
       };
@@ -1811,7 +1916,7 @@ async function commitOwnedConfigurationFiles(
       committed = {
         revisionId,
         enabledServiceIds: resolved.enabledIdsOrdered,
-        warnings: rendered.warnings ?? [],
+        warnings: [...(rendered.warnings ?? []), ...secretWarnings],
         stackFileProblems: [],
         serviceFileReport: [],
       };

@@ -1,11 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { withLoopbackServer } from "../../__tests__/helpers/loopback-server.js";
 import {
   fetchCoveredWayIds,
   parseConditionsWayIds,
   parseCoveredWayIds,
   parseProfileWayIds,
 } from "../jobs/traffic/covered-ways.js";
-import { probeHttp } from "../jobs/transitous/motis-probe.js";
 
 describe("parseCoveredWayIds", () => {
   const HEADER = "way_id,dir,current_kph,free_flow_kph,los";
@@ -67,7 +69,7 @@ describe("parseProfileWayIds", () => {
 
 describe("parseConditionsWayIds", () => {
   it("collects way ids from every segment span", () => {
-    const json = JSON.stringify({
+    const document = {
       conditions: [
         {
           id: "a",
@@ -78,98 +80,174 @@ describe("parseConditionsWayIds", () => {
         },
         { id: "b", segments: [{ way_id: 10, dir: "b" }] },
       ],
-    });
-    expect(parseConditionsWayIds(json)).toEqual(new Set([10, 11]));
+    };
+    expect(parseConditionsWayIds(document)).toEqual(new Set([10, 11]));
   });
 
-  it("tolerates a malformed body", () => {
-    expect(parseConditionsWayIds("{")).toEqual(new Set());
+  it("tolerates a document without a conditions array", () => {
+    expect(parseConditionsWayIds(null)).toEqual(new Set());
+    expect(parseConditionsWayIds({ conditions: "no" })).toEqual(new Set());
   });
 
   it("tolerates a condition without segments and a non-integer way id", () => {
-    const json = JSON.stringify({
+    const document = {
       conditions: [{ id: "a" }, { id: "b", segments: [{ way_id: "nope" }, { way_id: "42" }] }],
-    });
-    expect(parseConditionsWayIds(json)).toEqual(new Set([42]));
+    };
+    expect(parseConditionsWayIds(document)).toEqual(new Set([42]));
   });
 });
 
 describe("fetchCoveredWayIds", () => {
   const SPEED_CSV = "way_id,dir,current_kph,free_flow_kph,los\n11,f,50,100,heavy\n";
-  const PROFILES = JSON.stringify([{ way_id: "22", dir: "f" }]);
-  const CONDITIONS = JSON.stringify({
-    conditions: [{ id: "a", segments: [{ way_id: 33, dir: "f" }] }],
+  const profile = (wayId: string) => ({
+    way_id: wayId,
+    dir: "f",
+    free_flow_kph: 80,
+    constrained_kph: 60,
+    hourly: [],
+  });
+  const PROFILES = JSON.stringify([profile("22")]);
+  const conditionsDocument = (conditions: unknown[]) =>
+    JSON.stringify({ schema_version: 2, complete: true, conditions });
+  const CONDITIONS = conditionsDocument([{ id: "a", segments: [{ way_id: 33, dir: "f" }] }]);
+
+  type Answer = { status: number; body: string } | "drop";
+  const ok = (body: string): Answer => ({ status: 200, body });
+  let answers: { speed: Answer; profiles: Answer; conditions: Answer };
+  let url = "";
+  const warnings: string[] = [];
+  const warn = (message: string) => warnings.push(message);
+  // The real node:http read runs against this provider.
+  const provider = createServer((request, response) => {
+    const path = request.url ?? "";
+    const answer = path.endsWith("/segments/speed.csv")
+      ? answers.speed
+      : path.endsWith("/segments/conditions.json")
+        ? answers.conditions
+        : answers.profiles;
+    if (answer === "drop") {
+      request.socket.destroy();
+      return;
+    }
+    response.writeHead(answer.status);
+    response.end(answer.body);
   });
 
-  const originalProbeGet = probeHttp.get;
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => provider.listen(0, "127.0.0.1", resolve));
+    url = `http://127.0.0.1:${(provider.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    provider.closeAllConnections();
+    await new Promise<void>((resolve) => provider.close(() => resolve()));
+  });
 
   beforeEach(() => {
-    // fetchWithTimeout deliberately uses node:http, not undici. Route it at the
-    // global fetch this suite stubs, the way the motis probe suites do.
-    probeHttp.get = (url) => fetch(url);
+    warnings.length = 0;
   });
 
-  afterEach(() => {
-    probeHttp.get = originalProbeGet;
-    vi.unstubAllGlobals();
-  });
-
-  const ok = (body: string) => async () => new Response(body, { status: 200 });
   // Defaults to an empty conditions feed so each case only states the half it exercises.
   const stub = (
-    speed: () => Promise<Response>,
-    profiles: () => Promise<Response>,
-    conditions: () => Promise<Response> = ok(JSON.stringify({ conditions: [] })),
+    speed: Answer,
+    profiles: Answer,
+    conditions: Answer = ok(conditionsDocument([])),
   ) => {
-    vi.stubGlobal("fetch", (url: string) => {
-      const path = String(url);
-      if (path.endsWith("/segments/speed.csv")) return speed();
-      if (path.endsWith("/segments/conditions.json")) return conditions();
-      return profiles();
-    });
+    answers = { speed, profiles, conditions };
   };
+  const fetchIds = () => fetchCoveredWayIds(url, undefined, warn);
 
   it("returns the union of live-speed and profile ways", async () => {
     stub(ok(SPEED_CSV), ok(PROFILES));
-    expect(await fetchCoveredWayIds("http://oc")).toEqual(new Set([11, 22]));
+    expect(await fetchIds()).toEqual(new Set([11, 22]));
+    expect(warnings).toEqual([]);
   });
 
   it("de-duplicates a way present in both feeds", async () => {
-    stub(ok(SPEED_CSV), ok(JSON.stringify([{ way_id: "11", dir: "f" }])));
-    expect(await fetchCoveredWayIds("http://oc")).toEqual(new Set([11]));
+    stub(ok(SPEED_CSV), ok(JSON.stringify([profile("11")])));
+    expect(await fetchIds()).toEqual(new Set([11]));
   });
 
   it("degrades to the live-speed set when the profiles feed responds non-2xx", async () => {
-    stub(ok(SPEED_CSV), async () => new Response("nope", { status: 500 }));
-    expect(await fetchCoveredWayIds("http://oc")).toEqual(new Set([11]));
+    stub(ok(SPEED_CSV), { status: 500, body: "nope" });
+    expect(await fetchIds()).toEqual(new Set([11]));
+    expect(warnings).toEqual([
+      "covered-ways: leaving out profile ways; road-conditions-feed from 127.0.0.1: profiles feed responded 500",
+    ]);
   });
 
-  it("degrades to the live-speed set when the profiles fetch throws", async () => {
-    stub(ok(SPEED_CSV), async () => {
-      throw new Error("request timed out");
-    });
-    expect(await fetchCoveredWayIds("http://oc")).toEqual(new Set([11]));
+  it("degrades to the live-speed set when the profiles fetch fails", async () => {
+    stub(ok(SPEED_CSV), "drop");
+    expect(await fetchIds()).toEqual(new Set([11]));
+    expect(warnings).toHaveLength(1);
+  });
+
+  it("degrades to the live-speed set when the profiles document is malformed", async () => {
+    stub(ok(SPEED_CSV), ok(JSON.stringify([{ way_id: "22", dir: "f" }])));
+    expect(await fetchIds()).toEqual(new Set([11]));
+    expect(warnings[0]).toMatch(
+      /^covered-ways: leaving out profile ways; road-conditions-feed from 127\.0\.0\.1: profiles feed is malformed/,
+    );
   });
 
   it("still throws when the live-speed feed fails", async () => {
-    stub(async () => new Response("nope", { status: 503 }), ok(PROFILES));
-    await expect(fetchCoveredWayIds("http://oc")).rejects.toThrow(/speed feed responded 503/);
+    stub({ status: 503, body: "nope" }, ok(PROFILES));
+    await expect(fetchIds()).rejects.toThrow(/speed feed responded 503/);
+  });
+
+  it("throws when the live-speed feed is not the speed CSV", async () => {
+    stub(ok("<html>hello</html>"), ok(PROFILES));
+    await expect(fetchIds()).rejects.toThrow("speed feed is malformed");
   });
 
   it("unions the ways bound conditions sit on so the map covers them too", async () => {
     stub(ok(SPEED_CSV), ok(PROFILES), ok(CONDITIONS));
-    expect(await fetchCoveredWayIds("http://oc")).toEqual(new Set([11, 22, 33]));
+    expect(await fetchIds()).toEqual(new Set([11, 22, 33]));
   });
 
   it("degrades to the other feeds when the conditions feed responds non-2xx", async () => {
-    stub(ok(SPEED_CSV), ok(PROFILES), async () => new Response("nope", { status: 500 }));
-    expect(await fetchCoveredWayIds("http://oc")).toEqual(new Set([11, 22]));
+    stub(ok(SPEED_CSV), ok(PROFILES), { status: 500, body: "nope" });
+    expect(await fetchIds()).toEqual(new Set([11, 22]));
   });
 
-  it("degrades to the other feeds when the conditions fetch throws", async () => {
-    stub(ok(SPEED_CSV), ok(PROFILES), async () => {
-      throw new Error("request timed out");
-    });
-    expect(await fetchCoveredWayIds("http://oc")).toEqual(new Set([11, 22]));
+  it("degrades to the other feeds when the conditions document is incomplete", async () => {
+    stub(
+      ok(SPEED_CSV),
+      ok(PROFILES),
+      ok(JSON.stringify({ conditions: [{ id: "a", segments: [{ way_id: 33 }] }] })),
+    );
+    expect(await fetchIds()).toEqual(new Set([11, 22]));
+    expect(warnings[0]).toContain("conditions feed is malformed");
+  });
+
+  it("degrades to the other feeds when the conditions fetch fails", async () => {
+    stub(ok(SPEED_CSV), ok(PROFILES), "drop");
+    expect(await fetchIds()).toEqual(new Set([11, 22]));
+  });
+});
+
+describe("a consumed endpoint that redirects", () => {
+  it("is never followed, so its token reaches no other address", async () => {
+    const reached: Array<string | undefined> = [];
+    await withLoopbackServer(
+      (request, response) => {
+        reached.push(request.headers.authorization);
+        response.writeHead(200);
+        response.end("way_id,dir,current_kph,free_flow_kph,los\n11,f,50,100,heavy\n");
+      },
+      async (target) =>
+        withLoopbackServer(
+          (_request, response) => {
+            response.writeHead(302, { location: target });
+            response.end();
+          },
+          async (provider) => {
+            await expect(
+              fetchCoveredWayIds(provider.replace(/\/fixture$/, ""), "operator-token", () => {}),
+            ).rejects.toThrow("responded 302");
+          },
+        ),
+    );
+    expect(reached).toEqual([]);
   });
 });

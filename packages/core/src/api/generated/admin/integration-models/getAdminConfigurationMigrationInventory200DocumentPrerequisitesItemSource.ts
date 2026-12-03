@@ -7,6 +7,7 @@ export type GetAdminConfigurationMigrationInventory200DocumentPrerequisitesItemS
 export const GetAdminConfigurationMigrationInventory200DocumentPrerequisitesItemSource = {
   default: "default",
   database: "database",
+  extension: "extension",
   vault: "vault",
   configjson: "config.json",
   env: "env",

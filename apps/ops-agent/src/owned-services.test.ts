@@ -19,6 +19,141 @@ afterEach(() => {
 });
 const signal = () => new AbortController().signal;
 
+/**
+ * Docker runs an inspect template on its typed container structure and, when
+ * that fails, on the container's raw JSON. `.Id` exists only in the raw JSON
+ * (the structure names it `ID`), so the agent's template always runs there,
+ * where a missing map key is an error and `index` yields nothing for one. This
+ * runs the subset of the template language the agent uses with those rules.
+ */
+function executeRawInspectTemplate(template: string, data: unknown): string {
+  const tokens = template.split(/({{.*?}})/).filter(Boolean);
+  let position = 0;
+  const lookup = (dot: unknown, path: string): unknown => {
+    if (path === ".") return dot;
+    let value = dot;
+    for (const key of path.slice(1).split(".")) {
+      if (!value || typeof value !== "object" || !Object.hasOwn(value, key))
+        throw new Error(`map has no entry for key "${key}"`);
+      value = (value as Record<string, unknown>)[key];
+    }
+    return value;
+  };
+  const evaluate = (expression: string, dot: unknown): unknown => {
+    const index = /^index (\S+) "([^"]+)"$/.exec(expression);
+    if (!index) return lookup(dot, expression);
+    const map = lookup(dot, index[1] ?? "") as Record<string, unknown>;
+    return Object.hasOwn(map, index[2] ?? "") ? map[index[2] ?? ""] : undefined;
+  };
+  const block = (dot: unknown, emit: boolean): { output: string; stop: string } => {
+    let output = "";
+    while (position < tokens.length) {
+      const token = tokens[position++] ?? "";
+      const action = /^{{(.*)}}$/.exec(token)?.[1]?.trim();
+      if (action === undefined) {
+        if (emit) output += token;
+        continue;
+      }
+      if (action === "else" || action === "end") return { output, stop: action };
+      const control = /^(if|with) (.+)$/.exec(action);
+      if (control) {
+        const value = emit ? evaluate(control[2] ?? "", dot) : undefined;
+        const taken = emit && value !== undefined && value !== null && value !== false;
+        const first = block(control[1] === "with" && taken ? value : dot, taken);
+        let result = taken ? first.output : "";
+        if (first.stop === "else") {
+          const second = block(dot, emit && !taken);
+          if (!taken) result = second.output;
+        }
+        output += result;
+        continue;
+      }
+      const json = /^json (.+)$/.exec(action);
+      if (!json) throw new Error(`Unsupported template action: ${action}`);
+      if (emit) output += JSON.stringify(evaluate(json[1] ?? "", dot));
+    }
+    return { output, stop: "end of template" };
+  };
+  return block(data, true).output;
+}
+
+describe("owned service health", () => {
+  it.each([
+    ["unhealthy", "unhealthy"],
+    ["none", "none"],
+    ["starting", "starting"],
+    ["bogus", undefined],
+  ])("reports the container's health %s as %s", async (reported, expected) => {
+    const host = await fixture();
+    host.row.Health = reported;
+    const [snapshot] = await host.owned.inspectOwnedServices(signal());
+    expect(snapshot?.health).toBe(expected);
+    expect(snapshot?.state).toBe("running");
+  });
+  it.each([
+    ["a container without a health check", undefined, "none"],
+    [
+      "a container with a health check",
+      { Status: "healthy", FailingStreak: 0, Log: [] },
+      "healthy",
+    ],
+  ])("prints one readable row for %s", async (_label, health, expected) => {
+    const host = await fixture();
+    await host.owned.inspectOwnedServices(signal());
+    const inspect = host.calls.find((args) => args[0] === "container" && args[1] === "inspect");
+    const template = inspect?.[3] ?? "";
+    // Docker's raw inspect JSON: `State.Health` exists only with a health check.
+    const raw = {
+      Id: "a".repeat(64),
+      Image: `sha256:${"b".repeat(64)}`,
+      State: {
+        Status: "running",
+        Running: true,
+        StartedAt: "2026-11-30T08:00:00.000000000Z",
+        ...(health ? { Health: health } : {}),
+      },
+      RestartCount: 2,
+      Config: { Image: "example/motis:1", Labels: { "com.docker.compose.service": "motis" } },
+    };
+    expect(JSON.parse(executeRawInspectTemplate(template, raw))).toEqual({
+      Id: raw.Id,
+      Image: raw.Image,
+      State: "running",
+      Health: expected,
+      StartedAt: raw.State.StartedAt,
+      RestartCount: 2,
+      ConfigImage: "example/motis:1",
+      Labels: raw.Config.Labels,
+    });
+  });
+  it("reports when the container started and how often Docker restarted it", async () => {
+    const host = await fixture();
+    host.row.StartedAt = "2026-11-30T08:00:00.123456789Z";
+    host.row.RestartCount = 3;
+    const [snapshot] = await host.owned.inspectOwnedServices(signal());
+    expect(snapshot).toMatchObject({ startedAt: "2026-11-30T08:00:00.123Z", restartCount: 3 });
+    const inspect = host.calls.find((args) => args[0] === "container" && args[1] === "inspect");
+    expect(inspect?.[3]).toContain(
+      '"StartedAt":{{json .State.StartedAt}},"RestartCount":{{json .RestartCount}}',
+    );
+  });
+  it.each([
+    ["a container that never started", "0001-01-01T00:00:00Z", 0, undefined, 0],
+    ["values Docker does not send", "not a time", -1, undefined, undefined],
+  ])(
+    "leaves out what it cannot read for %s",
+    async (_label, startedAt, restartCount, expectedStart, expectedCount) => {
+      const host = await fixture();
+      host.row.StartedAt = startedAt;
+      host.row.RestartCount = restartCount;
+      const [snapshot] = await host.owned.inspectOwnedServices(signal());
+      expect(snapshot?.startedAt).toBe(expectedStart);
+      expect(snapshot?.restartCount).toBe(expectedCount);
+      expect(snapshot?.state).toBe("running");
+    },
+  );
+});
+
 describe("owned service cleanup", () => {
   it("deselected owned service retains stop and logs but cannot start", async () => {
     const host = await fixture();

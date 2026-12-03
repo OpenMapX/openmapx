@@ -2,11 +2,29 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { dump as yamlDump } from "js-yaml";
+import {
+  CAPABILITY_ENDPOINTS_ENV,
+  CAPABILITY_SECRET_PREFIX,
+  capabilityEndpoints,
+  PLATFORM_CAPABILITY_CONSUMERS,
+} from "./capability-endpoints";
 import { serviceConfigEnvName } from "./config-env-names";
 import { configSchemaKeys } from "./config-resolver";
 import { resolveConsumesDependencies } from "./consumes-dependencies";
 import { serviceContainerName, serviceNetworkAlias } from "./core-service-ids";
 import { STACK_PROJECT } from "./deployment";
+import {
+  EXTENSION_LABEL,
+  EXTENSION_PLATFORM_MEMBER_IDS,
+  EXTENSION_REACHABLE_SERVICE_IDS,
+  EXTENSIONS_NETWORK,
+  EXTENSIONS_SUBNET_ENV,
+  EXTENSIONS_SUBNET_READER_IDS,
+  hostPathTouchesCheckout,
+  peerNetworkName,
+  platformServiceNetworkName,
+  readExtensionsSubnet,
+} from "./extension-networks";
 import {
   EXTERNAL_PROXY_NETWORK_KEY,
   PROXY_CERT_RESOLVER_LABEL_VALUE,
@@ -107,6 +125,119 @@ function assertUniqueCommunityNetworkNames(services: LoadedService[]): void {
   }
 }
 
+function assertUniquePeerNetworkNames(services: LoadedService[]): void {
+  const owners = new Map<string, string>();
+  for (const service of services) {
+    if (service.isBuiltIn || !service.extension) continue;
+    const network = peerNetworkName(service.extension.id);
+    const existing = owners.get(network);
+    if (existing && existing !== service.extension.id) {
+      throw new Error(
+        `Peer network normalization collision: extensions "${existing}" and "${service.extension.id}" both resolve to "${network}"`,
+      );
+    }
+    owners.set(network, service.extension.id);
+  }
+}
+
+/** The one subnet a render gives the extensions network and its readers. */
+function renderedExtensionsSubnet(ctx: Pick<RenderContext, "extensionsSubnet">): string {
+  return readExtensionsSubnet({ [EXTENSIONS_SUBNET_ENV]: ctx.extensionsSubnet });
+}
+
+/**
+ * The extension networks a built-in always joins while it is rendered, so
+ * installing or removing an extension never recreates it.
+ */
+function builtInExtensionNetworks(serviceId: string): string[] {
+  return [
+    ...((EXTENSION_PLATFORM_MEMBER_IDS as readonly string[]).includes(serviceId)
+      ? [EXTENSIONS_NETWORK]
+      : []),
+    ...((EXTENSION_REACHABLE_SERVICE_IDS as readonly string[]).includes(serviceId)
+      ? [platformServiceNetworkName(serviceId)]
+      : []),
+  ];
+}
+
+/**
+ * The networks a community service joins: its own, where its declared aliases
+ * live, and one more for each approved grant that names a network. On those it
+ * answers only to its project-unique name.
+ */
+function communityServiceNetworks(
+  service: LoadedService,
+  ctx: RenderContext,
+  uniqueAlias: string,
+): Record<string, { aliases: string[] }> {
+  const m = service.manifest;
+  const approved = new Set<string>(service.extension?.approvedGrants ?? []);
+  const own = () => ({ aliases: [uniqueAlias] });
+  const networks: Record<string, { aliases: string[] }> = {
+    [communityNetworkName(m.id)]: {
+      aliases: [...new Set([uniqueAlias, ...(m.container.networkAliases ?? [])])],
+    },
+  };
+  const allServices = ctx.allServices ?? [service];
+  for (const id of m.requests?.platformServices ?? []) {
+    if (!approved.has(`platform-service:${id}`)) continue;
+    if (!(EXTENSION_REACHABLE_SERVICE_IDS as readonly string[]).includes(id)) {
+      throw new Error(
+        `Service "${m.id}" requests platform service "${id}"; extensions may request: ${EXTENSION_REACHABLE_SERVICE_IDS.join(", ")}`,
+      );
+    }
+    const target = allServices.find((other) => other.isBuiltIn && other.manifest.id === id);
+    if (!target?.enabled) {
+      ctx.warnings?.push(
+        `service "${m.id}": platform service "${id}" is not enabled; the service starts without reach to it. After enabling "${id}", apply "${m.id}" again`,
+      );
+      continue;
+    }
+    networks[platformServiceNetworkName(id)] = own();
+  }
+  if (m.requests?.reachableByPlatform && approved.has("reachable-by-platform")) {
+    networks[EXTENSIONS_NETWORK] = own();
+  }
+  if (m.requests?.peerServices && service.extension && approved.has("peer-services")) {
+    networks[peerNetworkName(service.extension.id)] = own();
+  }
+  return networks;
+}
+
+/** A community service's granted host directories, in Compose's long syntax. */
+function grantedHostPathMounts(service: LoadedService, ctx: RenderContext): ComposeBindMount[] {
+  const m = service.manifest;
+  const approved = new Set<string>(service.extension?.approvedGrants ?? []);
+  // Only the infra directory locates the checkout: the compose directory may be
+  // a generation alias at another depth.
+  const infraDir = ctx.checkoutInfraDir ?? ctx.infraDir;
+  const mounts: ComposeBindMount[] = [];
+  for (const path of m.requests?.hostPaths ?? []) {
+    // The grant names the access mode, so an approved read-only directory can
+    // never be mounted writable.
+    if (!approved.has(`host-path:${path.source}:${path.readOnly ? "ro" : "rw"}`)) continue;
+    if (!infraDir) {
+      throw new Error(
+        `Service "${m.id}" requests host path ${path.source}, which renders only when the OpenMapX checkout is known`,
+      );
+    }
+    if (hostPathTouchesCheckout(path.source, infraDir)) {
+      throw new Error(
+        `Service "${m.id}" requests host path ${path.source}, which reaches the OpenMapX checkout`,
+      );
+    }
+    // The long syntax keeps the target one path: in the short one, a `:` in it
+    // would add mount options.
+    mounts.push({
+      type: "bind",
+      source: path.source,
+      target: path.target,
+      read_only: path.readOnly,
+    });
+  }
+  return mounts;
+}
+
 function consumesKey(consumes: ServiceConsumes): string {
   return consumes.instance ? `${consumes.type}/${consumes.instance}` : consumes.type;
 }
@@ -172,6 +303,12 @@ export interface RenderContext {
    * must remain rooted here rather than following the generation directory.
    */
   infraDir?: string;
+  /**
+   * The host's path of the infra root, where it differs from `infraDir`: a
+   * renderer inside the API container sees the checkout at another path than
+   * the host, and a granted host path is a host path. Defaults to `infraDir`.
+   */
+  checkoutInfraDir?: string;
   /**
    * Full list of services in the registry. Required for resolving
    * `@service:<slug>:<path>` bind-mount sources (the renderer needs to know
@@ -243,6 +380,13 @@ export interface RenderContext {
    * Traefik regardless of the environment.
    */
   externalProxyNetwork?: string | null;
+  /**
+   * IPv4 subnet of the extensions network, as `.env` sets it; `undefined`
+   * means the default. Rendered into the network and into the environment of
+   * the built-ins that exclude it from their trusted proxies, never read from
+   * this process's environment.
+   */
+  extensionsSubnet?: string;
   /**
    * Where a generation keeps the files built-in services mount from a service
    * directory: the host path of `path` of `serviceId` in its service-file
@@ -400,6 +544,14 @@ function resolveBindSource(
   };
 }
 
+/** A bind mount in Compose's long volume syntax. */
+export interface ComposeBindMount {
+  type: "bind";
+  source: string;
+  target: string;
+  read_only: boolean;
+}
+
 export interface ComposeServiceSnippet {
   image: string;
   container_name: string;
@@ -420,7 +572,7 @@ export interface ComposeServiceSnippet {
   privileged?: boolean;
   network_mode?: string;
   networks?: string[] | Record<string, { aliases?: string[] }>;
-  volumes?: string[];
+  volumes?: Array<string | ComposeBindMount>;
   secrets?: Array<{ source: string; target: string }>;
   labels?: Record<string, string>;
   restart?: string;
@@ -740,8 +892,48 @@ export function renderServiceSnippet(
       target: key,
     }));
     const env = snippet.environment ?? {};
-    for (const key of secretKeys) env[`${key}_FILE`] = `/run/secrets/${key}`;
+    // A provider's token is named by its endpoint below, not by a variable.
+    for (const key of secretKeys)
+      if (!key.startsWith(CAPABILITY_SECRET_PREFIX)) env[`${key}_FILE`] = `/run/secrets/${key}`;
     snippet.environment = env;
+  }
+  // A platform consumer finds each provider of what it consumes here, always
+  // set so the variable is stable; an empty map when nothing provides it.
+  if (service.isBuiltIn && Object.hasOwn(PLATFORM_CAPABILITY_CONSUMERS, m.id)) {
+    const endpoints: Record<
+      string,
+      Array<{ serviceId: string; url: string; tokenFile?: string }>
+    > = {};
+    for (const endpoint of capabilityEndpoints(
+      m.id,
+      ctx.allServices ?? [service],
+      ctx.serviceSecretKeys ?? new Map(),
+    )) {
+      endpoints[endpoint.capability] = [
+        ...(endpoints[endpoint.capability] ?? []),
+        {
+          serviceId: endpoint.serviceId,
+          url: endpoint.url,
+          ...(endpoint.tokenKey ? { tokenFile: `/run/secrets/${endpoint.tokenKey}` } : {}),
+        },
+      ];
+    }
+    snippet.environment = {
+      ...snippet.environment,
+      [CAPABILITY_ENDPOINTS_ENV]: escapeComposeInterpolation(JSON.stringify(endpoints)),
+    };
+  }
+  // Written over whatever `.env` (an `envFile` of the API) holds, so the API
+  // never excludes a subnet other than the one this render gives the network.
+  if (
+    service.isBuiltIn &&
+    (EXTENSIONS_SUBNET_READER_IDS as readonly string[]).includes(m.id) &&
+    c.networkMode !== "host"
+  ) {
+    snippet.environment = {
+      ...snippet.environment,
+      [EXTENSIONS_SUBNET_ENV]: renderedExtensionsSubnet(ctx),
+    };
   }
   if (c.workingDir) snippet.working_dir = c.workingDir;
   if (c.user) snippet.user = c.user;
@@ -759,39 +951,22 @@ export function renderServiceSnippet(
   const aliasesWith = (declared: readonly string[]) => ({
     aliases: [...new Set([uniqueAlias, ...declared])],
   });
-  const communityNetworkAccess = m.communityNetworkAccess;
   if (c.networkMode === "host") {
-    if (communityNetworkAccess?.length) {
-      throw new Error(
-        `Service "${m.id}" cannot combine networkMode "host" with communityNetworkAccess`,
-      );
-    }
     snippet.network_mode = "host";
   } else if (!service.isBuiltIn) {
-    snippet.networks = { [communityNetworkName(m.id)]: aliasesWith(c.networkAliases ?? []) };
+    snippet.networks = communityServiceNetworks(service, ctx, uniqueAlias);
   } else {
     const allServices = ctx.allServices ?? [service];
     const networks = [
       ...(m.platformNetwork === false ? [] : ["openmapx"]),
       ...joinedPrivateNetworks(service, allServices),
+      ...builtInExtensionNetworks(m.id),
     ];
-    for (const targetId of communityNetworkAccess ?? []) {
-      const target = allServices.find((candidate) => candidate.manifest.id === targetId);
-      if (target?.isBuiltIn) {
-        throw new Error(
-          `Service "${m.id}" communityNetworkAccess target "${targetId}" is a built-in service, not a community service`,
-        );
-      }
-      // A bridge declares the community services it serves once they are
-      // installed; until then (or while one is disabled) there is no network
-      // to join, so the render goes on without it, silently: that is the
-      // default deployment, not an advisory.
-      if (!target || !target.enabled) continue;
-      networks.push(communityNetworkName(targetId));
-    }
     // Docker Compose long-form: `networks: { openmapx: { aliases: [...] } }`.
     // Declared aliases go on the service's home network: `openmapx`, or its
-    // private networks when it stays off the shared one.
+    // private networks when it stays off the shared one. Docker takes the
+    // default gateway from the network whose name sorts first, and `openmapx`
+    // sorts before every extension network, so egress stays on it.
     const aliasNetworks = networks.includes("openmapx")
       ? ["openmapx"]
       : networks.filter((network) => network.startsWith(PRIVATE_NETWORK_PREFIX));
@@ -814,7 +989,7 @@ export function renderServiceSnippet(
     snippet.networks = networks;
   }
 
-  const volumes: string[] = [];
+  const volumes: Array<string | ComposeBindMount> = [];
   for (const v of m.volumes ?? []) {
     volumes.push(`${v.name}:${v.mountAt}${v.readOnly ? ":ro" : ""}`);
   }
@@ -827,6 +1002,7 @@ export function renderServiceSnippet(
       volumes.push(`${sourcePath}:${cs.mountAt}${readOnly ? ":ro" : ""}`);
     }
   }
+  if (!service.isBuiltIn) volumes.push(...grantedHostPathMounts(service, ctx));
   const exists = ctx.existsSync ?? existsSync;
   for (const bm of m.bindMounts ?? []) {
     const resolved = resolveBindSource(
@@ -932,6 +1108,18 @@ export function renderServiceSnippet(
     resources.limits = { ...resources.limits, pids: COMMUNITY_PIDS_LIMIT };
     snippet.deploy = { ...snippet.deploy, resources };
     snippet.security_opt = ["no-new-privileges:true"];
+    // Docker grants raw sockets by default. On a network shared with other
+    // extensions they would let one forge ARP replies and intercept another's
+    // database login or the tokens platform services send it, so a service
+    // keeps them only through the approved `capability:NET_RAW` grant.
+    const dropped = c.capDrop ?? [];
+    if (
+      !c.capAdd?.includes("NET_RAW") &&
+      !dropped.includes("ALL") &&
+      !dropped.includes("NET_RAW")
+    ) {
+      snippet.cap_drop = [...dropped, "NET_RAW"];
+    }
     deepEscapeCommunitySnippet(snippet);
   } else if (!BUILT_IN_SERVICES_WITHOUT_PRIVILEGE_LOCK.has(m.id)) {
     snippet.security_opt = ["no-new-privileges:true"];
@@ -1101,6 +1289,7 @@ function topologicalOrder(services: LoadedService[]): LoadedService[] {
 
 export function renderCompose(services: LoadedService[], ctx: RenderContext): RenderResult {
   assertUniqueCommunityNetworkNames(services);
+  assertUniquePeerNetworkNames(services);
   const cycle = detectConsumesCycle(services);
   if (cycle) {
     throw new Error(
@@ -1180,10 +1369,14 @@ export function renderCompose(services: LoadedService[], ctx: RenderContext): Re
     });
   }
 
-  const namedVolumes: Record<string, null> = {};
+  // A community volume names its extension, so removing the extension's data
+  // finds it. Compose asks to recreate a volume whose labels change, which the
+  // name claim rules out: an extension id never changes for its services.
+  const namedVolumes: Record<string, { labels: Record<string, string> } | null> = {};
   for (const s of services) {
+    const labels = !s.isBuiltIn && s.extension ? { [EXTENSION_LABEL]: s.extension.id } : undefined;
     for (const v of s.manifest.volumes ?? []) {
-      namedVolumes[v.name] = null;
+      namedVolumes[v.name] = labels ? { labels } : null;
     }
   }
 
@@ -1207,11 +1400,41 @@ export function renderCompose(services: LoadedService[], ctx: RenderContext): Re
     }
   }
 
-  const communityNetworks = Object.fromEntries(
-    services
-      .filter((service) => service.enabled && !service.isBuiltIn)
-      .map((service) => [communityNetworkName(service.manifest.id), { driver: "bridge" }]),
-  );
+  // Each network a rendered service joins: a community or peer network carries
+  // the label of the extension that owns it.
+  const extensionNetworks: Record<string, Record<string, unknown>> = {};
+  for (const s of sorted) {
+    const snippet = composeServices[s.manifest.id];
+    if (!snippet?.networks || Array.isArray(snippet.networks)) continue;
+    for (const network of Object.keys(snippet.networks)) {
+      if (network === EXTENSIONS_NETWORK) {
+        // A fixed IPv4-only subnet, so the API can tell a community container
+        // from its real proxy by address and never trust its forwarding headers.
+        extensionNetworks[network] = {
+          driver: "bridge",
+          enable_ipv6: false,
+          ipam: {
+            config: [
+              {
+                subnet: renderedExtensionsSubnet(ctx),
+              },
+            ],
+          },
+        };
+      } else if (network.startsWith(platformServiceNetworkName(""))) {
+        extensionNetworks[network] = { driver: "bridge" };
+      } else if (
+        !s.isBuiltIn &&
+        (network === communityNetworkName(s.manifest.id) ||
+          (s.extension && network === peerNetworkName(s.extension.id)))
+      ) {
+        extensionNetworks[network] = {
+          driver: "bridge",
+          ...(s.extension ? { labels: { [EXTENSION_LABEL]: s.extension.id } } : {}),
+        };
+      }
+    }
+  }
   const privateNetworks: Record<string, unknown> = {};
   const privateSubnetOwners = new Map<string, string>();
   for (const snippet of Object.values(composeServices)) {
@@ -1265,7 +1488,7 @@ export function renderCompose(services: LoadedService[], ctx: RenderContext): Re
         ipam: { config: [{ subnet: "fd4d:5058::/64" }] },
       },
       ...privateNetworks,
-      ...communityNetworks,
+      ...extensionNetworks,
       ...externalNetworks,
     },
     ...(Object.keys(namedVolumes).length ? { volumes: namedVolumes } : {}),

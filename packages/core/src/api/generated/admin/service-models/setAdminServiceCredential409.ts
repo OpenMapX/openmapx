@@ -3,8 +3,13 @@
 
 export type SetAdminServiceCredential409 =
   | {
-      code: "DAWARICH_CREDENTIAL_MANAGED" | "TRANSIT_CREDENTIALS_MANAGED";
+      code: "DAWARICH_CREDENTIAL_MANAGED" | "MANAGED_BY_PLATFORM" | "TRANSIT_CREDENTIALS_MANAGED";
       error: string;
+    }
+  | {
+      code: "MANAGED_BY_EXTENSION_SETTING";
+      extensionId: string;
+      key: string;
     }
   | {
       error: string;
@@ -25,7 +30,7 @@ export type SetAdminServiceCredential409 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -46,7 +51,7 @@ export type SetAdminServiceCredential409 =
       code: "CONFIGURATION_SOURCE_OWNED";
       error: string;
       ownership: {
-        source: "default" | "database" | "vault" | "config.json" | "env";
+        source: "default" | "database" | "extension" | "vault" | "config.json" | "env";
         writable: boolean;
         secret: boolean;
         adoption: "direct" | "host_action_required";

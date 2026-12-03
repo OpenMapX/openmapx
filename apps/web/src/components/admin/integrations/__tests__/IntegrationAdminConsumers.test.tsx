@@ -718,6 +718,37 @@ describe("integration administration browser behavior", () => {
     expect(screen.queryByText(/3fa2c1d0/)).not.toBeInTheDocument();
   });
 
+  it("sends a credential an extension setting manages to the extension's settings, not to the host", async () => {
+    transport((url) => {
+      if (url.pathname === "/api/admin/integrations/demo")
+        return Response.json({
+          ...detail,
+          credentialStatus: [
+            {
+              ...detail.credentialStatus[0],
+              source: "extension",
+              ownership: {
+                source: "extension",
+                writable: false,
+                secret: true,
+                adoption: "direct",
+                reason: "managed_workflow",
+              },
+            },
+          ],
+        });
+      throw new Error(`Unexpected request ${url}`);
+    });
+    mount(<IntegrationDetail id="demo" />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Credentials" }));
+    expect(
+      await screen.findByText(
+        "Set by an extension setting, not in this form: its value is set when the extension is installed or updated.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Remove the override on the host/)).not.toBeInTheDocument();
+  });
+
   it("displays structured resolved configuration as full JSON", async () => {
     transport(() =>
       Response.json({

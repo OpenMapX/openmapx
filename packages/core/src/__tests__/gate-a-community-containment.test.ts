@@ -1,6 +1,8 @@
+import type { GrantId } from "@openmapx/extension-contracts/grants";
+import { load as parseYaml } from "js-yaml";
 import { describe, expect, it } from "vitest";
 import { renderCompose } from "../services/compose-renderer";
-import { checkManifestSandbox } from "../services/sandbox-policy";
+import { checkManifestSandbox, deriveGrants } from "../services/sandbox-policy";
 import type { LoadedService, ServiceManifest } from "../services/types";
 
 /**
@@ -48,19 +50,19 @@ describe("Gate A — community containment", () => {
         privileged: true,
         environment: { LEAK: `\${REDIS_PASSWORD}` },
       },
-      communityNetworkAccess: ["openmapx"],
     } as unknown as Partial<ServiceManifest>);
 
     const errors = checkManifestSandbox(hostile, COMMUNITY);
 
     // Every attempted capability is independently reported, so a single
-    // rejection cannot hide the others.
-    expect(errors.length).toBeGreaterThanOrEqual(4);
+    // rejection cannot hide the others. Host networking and privileged mode
+    // are grants an installation approves, not refusals.
+    expect(errors.length).toBeGreaterThanOrEqual(3);
     const joined = errors.join("\n");
-    expect(joined).toMatch(/networkMode/i);
-    expect(joined).toMatch(/privileged/i);
-    expect(joined).toMatch(/communityNetworkAccess|community_network_access_forbidden/i);
+    expect(joined).toMatch(/proxy/i);
     expect(joined).toMatch(/bind|mount/i);
+    expect(joined).toMatch(/memory/i);
+    expect(deriveGrants(hostile)).toEqual(["host-network", "privileged"]);
   });
 
   it("rejects a platform-origin proxy route on a community service", () => {
@@ -81,32 +83,98 @@ describe("Gate A — community containment", () => {
     expect(errors.join("\n")).toMatch(/bind|mount/i);
   });
 
-  it("rejects platform-network membership on a community service", () => {
-    const errors = checkManifestSandbox(
-      communityManifest({
-        communityNetworkAccess: ["openmapx"],
-      } as unknown as Partial<ServiceManifest>),
-      COMMUNITY,
+  describe("networks shared with built-ins", () => {
+    const builtIns = ["api", "data-manager", "postgis", "overpass", "redis"].map(
+      (id): LoadedService => ({
+        manifest: {
+          id,
+          name: id,
+          version: "1.0.0",
+          quality: "built-in",
+          container: { image: `t/${id}`, tag: "latest", expose: [80] },
+        },
+        directory: `/repo/services/${id}`,
+        isBuiltIn: true,
+        enabled: true,
+      }),
     );
-    expect(errors.join("\n")).toMatch(/communityNetworkAccess|community_network_access_forbidden/i);
+
+    function networksOf(extra: LoadedService): Record<string, string[]> {
+      const doc = parseYaml(renderCompose([...builtIns, extra], {}).composeYaml) as {
+        services: Record<string, { networks?: Record<string, unknown> }>;
+      };
+      return Object.fromEntries(
+        Object.entries(doc.services).map(([id, service]) => [
+          id,
+          Object.keys(service.networks ?? {}),
+        ]),
+      );
+    }
+
+    function sharedWith(networks: Record<string, string[]>, id: string): Record<string, string[]> {
+      const own = new Set(networks[id]);
+      return Object.fromEntries(
+        Object.entries(networks)
+          .filter(([other]) => other !== id)
+          .map(([other, joined]): [string, string[]] => [
+            other,
+            joined.filter((network) => own.has(network)),
+          ])
+          .filter(([, shared]) => shared.length > 0),
+      );
+    }
+
+    it("a community service with no grants shares no network with any built-in", () => {
+      const service: LoadedService = {
+        manifest: communityManifest(),
+        directory: "/tmp/community-weather",
+        isBuiltIn: false,
+        enabled: true,
+        extension: { id: "weather", approvedGrants: [] },
+      };
+      expect(sharedWith(networksOf(service), "community-weather")).toEqual({});
+    });
+
+    it("with reachable-by-platform it shares exactly openmapx-extensions with api and data-manager", () => {
+      const service: LoadedService = {
+        manifest: communityManifest({ requests: { reachableByPlatform: true } }),
+        directory: "/tmp/community-weather",
+        isBuiltIn: false,
+        enabled: true,
+        extension: { id: "weather", approvedGrants: ["reachable-by-platform"] },
+      };
+      expect(sharedWith(networksOf(service), "community-weather")).toEqual({
+        api: ["openmapx-extensions"],
+        "data-manager": ["openmapx-extensions"],
+      });
+    });
   });
 
-  it("rejects host networking and privileged execution on a community service", () => {
-    const errors = checkManifestSandbox(
-      communityManifest({
-        container: {
-          image: "ghcr.io/example/community-weather",
-          digest: `sha256:${"a".repeat(64)}`,
-          expose: [8080],
-          networkMode: "host",
-          privileged: true,
-        },
-      } as unknown as Partial<ServiceManifest>),
-      COMMUNITY,
+  it("refuses to render host networking and privileged execution its installation did not approve", () => {
+    const manifest = communityManifest({
+      container: {
+        image: "ghcr.io/example/community-weather",
+        digest: `sha256:${"a".repeat(64)}`,
+        expose: [8080],
+        memory: "256m",
+        networkMode: "host",
+        privileged: true,
+      },
+    } as unknown as Partial<ServiceManifest>);
+    const service = (approvedGrants: GrantId[]): LoadedService => ({
+      manifest,
+      directory: "/tmp/community-weather",
+      isBuiltIn: false,
+      enabled: true,
+      extension: { id: "weather", approvedGrants },
+    });
+    expect(() => renderCompose([service([])], {})).toThrow(
+      /did not approve: host-network, privileged/,
     );
-    const joined = errors.join("\n");
-    expect(joined).toMatch(/networkMode/i);
-    expect(joined).toMatch(/privileged/i);
+    expect(() => renderCompose([service(["host-network"])], {})).toThrow(
+      /did not approve: privileged/,
+    );
+    expect(() => renderCompose([service(["host-network", "privileged"])], {})).not.toThrow();
   });
 
   it("still permits the same capabilities for an audited first-party manifest", () => {
@@ -114,7 +182,7 @@ describe("Gate A — community containment", () => {
     // a community manifest could claim its way across it.
     const firstParty = communityManifest({
       quality: "built-in",
-      communityNetworkAccess: ["openmapx"],
+      privateNetworks: ["bundle"],
     } as unknown as Partial<ServiceManifest>);
     expect(checkManifestSandbox(firstParty, FIRST_PARTY)).toEqual([]);
   });
@@ -133,6 +201,7 @@ describe("Gate A — community containment", () => {
       directory: "/tmp/community-weather",
       isBuiltIn: false,
       enabled: true,
+      extension: { id: "weather", approvedGrants: [] },
     };
 
     const rendered = renderCompose([community], { domain: "maps.example.test" }).composeYaml;

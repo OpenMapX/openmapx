@@ -12,6 +12,7 @@ import {
   type AdministrativeConfigurationReadContext,
   assertAdministrativeConfigurationRead,
 } from "./administrative-configuration-context";
+import { managedSettingTargets } from "./extension-settings";
 import { integrationConfigRevision } from "./integration-runtime-evidence";
 import { managedServiceCredential } from "./managed-service-credentials";
 import { resolveServiceConfigWithSourcesStrict } from "./service-config-resolver";
@@ -38,16 +39,18 @@ export function projectFieldOwnership(input: {
   readOnly?: boolean;
 }): ConfigurationOwnership {
   const host = input.source === "env" || input.source === "config.json";
+  // Changed in the extension's settings, never on the component.
+  const extension = input.source === "extension";
   return {
     source: input.source,
     secret: input.secret,
-    writable: !host && !input.managedBy && !input.readOnly,
+    writable: !host && !extension && !input.managedBy && !input.readOnly,
     adoption: host || input.readOnly ? "host_action_required" : "direct",
     reason: host
       ? input.source === "env"
         ? "host_environment"
         : "host_file"
-      : input.managedBy || input.readOnly
+      : extension || input.managedBy || input.readOnly
         ? "managed_workflow"
         : input.secret
           ? "vault_only"
@@ -125,7 +128,8 @@ export async function serviceOwnershipSnapshot(
       context,
     ),
     vault = await resolveServiceVaultSecretsStrict(serviceId, context),
-    properties = definitions(service.manifest.configSchema);
+    properties = definitions(service.manifest.configSchema),
+    managed = managedSettingTargets(context.extensionSettingRows ?? []);
   const ownership: Record<string, ConfigurationOwnership> = {};
   for (const [key, definition] of Object.entries(properties)) {
     if (["type", "properties"].includes(key)) continue;
@@ -134,7 +138,10 @@ export async function serviceOwnershipSnapshot(
         .find((s) => s.serviceId === serviceId)
         ?.fields.find((field) => field.key === key);
     if (secret && Object.hasOwn(vault, key) && resolved[key]?.source !== "env")
-      resolved[key] = { value: vault[key], source: "vault" };
+      resolved[key] = {
+        value: vault[key],
+        source: managed.has(`service:${serviceId}:${key}`) ? "extension" : "vault",
+      };
     if (host?.source === "host") resolved[key] = { value: null, source: "env" };
     ownership[key] = projectFieldOwnership({
       source: resolved[key]?.source ?? "default",

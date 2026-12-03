@@ -296,6 +296,20 @@ SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', p.oid::regprocedure)
   WHERE p.pronamespace = 'pg_catalog'::regnamespace
     AND p.proname IN ('lo_create', 'lo_creat', 'lo_from_bytea', 'lo_import')
 \gexec
+-- Every role but the superuser works in this database only. In every other
+-- database (the maintenance ones, and the copy a restore keeps when it cannot
+-- drop the database it replaced) neither the guard nor the revocation above
+-- applies, and an extension's role could leave objects there that no removal
+-- in this one can drop, which would keep it from ever being removed. A new
+-- database gets no ACL from its template, so PUBLIC may connect to each until
+-- revoked here, at every start. Only PUBLIC's rights go: an explicit grant to
+-- a platform role stays. The platform's roles connect here only, and the
+-- superuser, who runs the backups, restores and health checks, needs no
+-- grant. A template that refuses connections needs no revocation.
+SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', datname)
+  FROM pg_database
+  WHERE datallowconn AND datname <> current_database()
+\gexec
 -- Code data-manager writes must never run with another role's rights. The
 -- API reads its schemas, and a function, rule, trigger, policy, domain check,
 -- coercion, extension or view runs as whoever's query reaches it, so
@@ -304,6 +318,9 @@ SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', p.oid::regprocedure)
 -- table: data-manager itself, or a restore session of the table's owner.
 -- The API may install no extension: a trusted extension's script runs as the
 -- superuser and finds names through the public schema, which the API owns.
+-- Neither may an extension's role, tagged by its comment: it holds CREATE on
+-- the database for its own schemas, which would let it install any trusted
+-- extension, and creates only the schemas its tag names.
 -- The tile roles create nothing: the tile owner runs whatever a tile reaches,
 -- OpenConditions' functions among them, and cannot log in to restore an
 -- object of its own, which only this script gives it.
@@ -321,6 +338,8 @@ BEGIN
       'CREATE INDEX', 'ALTER INDEX', 'DROP INDEX',
       'CREATE SEQUENCE', 'ALTER SEQUENCE', 'DROP SEQUENCE'))
     OR (current_user = '${API_ROLE}' AND tg_tag IN ('CREATE EXTENSION', 'ALTER EXTENSION'))
+    OR (tg_tag IN ('CREATE EXTENSION', 'ALTER EXTENSION') AND pg_catalog.shobj_description(
+          (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user), 'pg_authid') LIKE 'openmapx:extension=%')
     OR current_user IN ('${TILES_ROLE}', '${TILES_OWNER}')
   THEN
     RAISE EXCEPTION '% may not run %', current_user, tg_tag USING ERRCODE = 'insufficient_privilege';
@@ -336,6 +355,7 @@ DECLARE
   data_manager_schemas constant text := '^((osm_search|notable_places|overture_places)(__staging|__previous)?|ambient_places|overture_embeddings)\$';
   api_schemas constant text := '^(data_manager|drizzle|ext_[a-z0-9_]{1,48})\$';
   command record;
+  extension_tag text;
 BEGIN
   FOR command IN SELECT object_type, object_identity FROM pg_event_trigger_ddl_commands() LOOP
     -- Each role creates only the schemas it needs, so neither can take a name
@@ -345,6 +365,17 @@ BEGIN
     IF command.object_type = 'schema' AND (
       (current_user = '${DATA_MANAGER_ROLE}' AND command.object_identity !~ data_manager_schemas)
       OR (current_user = '${API_ROLE}' AND command.object_identity !~ api_schemas))
+    THEN
+      RAISE EXCEPTION '% may not create or rename a schema to %', current_user, command.object_identity
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    -- An extension's role creates only the schemas its tag names. A tag
+    -- whose schema list cannot be read admits none.
+    extension_tag := pg_catalog.shobj_description(
+      (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user), 'pg_authid');
+    IF command.object_type = 'schema' AND extension_tag LIKE 'openmapx:extension=%' AND NOT coalesce(
+      command.object_identity = ANY (string_to_array(substring(extension_tag from 'schemas=([a-z0-9_,]*)\$'), ',')),
+      false)
     THEN
       RAISE EXCEPTION '% may not create or rename a schema to %', current_user, command.object_identity
         USING ERRCODE = 'insufficient_privilege';

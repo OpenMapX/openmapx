@@ -1,7 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
-import { canonicalJson } from "@openmapx/core/ops";
+import { approvedGrantsSchema } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
-import { PLATFORM_VERSION, satisfiesPlatformVersion } from "@openmapx/integration-framework";
 import { and, eq, exists, inArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import {
@@ -15,12 +13,13 @@ import {
   heldBackIntegrationLoads,
   reloadIntegrations,
 } from "../integration-host";
+import { processLogger } from "../process-logger";
 import { actorUserIdOrNull } from "../utils/actor";
 import { dockerComposeAction } from "../utils/docker-compose";
 import { sanitizeExtensionOutputString } from "../utils/safe-log-fields";
 import { getServiceSelectionSummary } from "./admin-cli";
-import { JobObservationPending } from "./admin-job-failure";
-import { hasRetainedAdminJobOperation } from "./admin-job-ops";
+import { AdminJobFailure, JobObservationPending } from "./admin-job-failure";
+import { executeAdminJobOperation, hasRetainedAdminJobOperation } from "./admin-job-ops";
 import { JobOwnershipLost } from "./admin-job-state";
 import { renderAndPersistCompose, serviceStart } from "./admin-ops";
 import {
@@ -29,8 +28,12 @@ import {
   removeIntegration,
   settleIntegration,
 } from "./agent-integrations";
+import { raiseAttention, resolveAttention } from "./attention";
 import {
-  inspectServiceRepository,
+  applyChangedCapabilityConsumers,
+  capabilityEndpointSnapshot,
+} from "./capability-consumers";
+import {
   publishServiceRepository,
   type RepositoryInspection,
   readCommunityServices,
@@ -38,10 +41,54 @@ import {
   settleServiceRepository,
 } from "./community-repositories";
 import { assertComponentOwnership } from "./extension-component-ownership";
-import { criticalAdvisoryFor } from "./extension-critical-advisory";
+import {
+  ExtensionDatabaseRefusedError,
+  provisionExtensionDatabase,
+  readExtensionVolumes,
+  removeExtensionDatabase,
+  removeExtensionNetworks,
+  removeExtensionVolumes,
+} from "./extension-data-removal";
+import { ExtensionPreflightError } from "./extension-errors";
+import { waitForExtensionServicesHealthy } from "./extension-health-wait";
 import { normalizeExtensionInstallPayload } from "./extension-install-payload";
+import {
+  claimNames,
+  extensionNameClaims,
+  type NameClaim,
+  releaseNameClaims,
+  tagOwnedConfigurationRows,
+} from "./extension-name-claims";
+import {
+  approvedGrantsFor,
+  assertNotRevoked,
+  declaredServiceIds,
+  ExtensionReviewRequiredError,
+  type InstallExtensionOptions,
+  type IntegrationInspection,
+  inspectExtensionIntegrations,
+  inspectExtensionServiceRepos,
+  inspectedServices,
+  normalizedInstallOptions,
+  preflightExtensionInstall,
+  readReviewState,
+  reviewExtensionInstall,
+} from "./extension-preview";
 import { recoverInterruptedExtensionChanges, withExtensionChangeLock } from "./extension-recovery";
-import { getKillSwitch } from "./extension-store";
+import {
+  findExtensionJobPendingRecovery,
+  type RollbackRetryRequest,
+} from "./extension-rollback-retry";
+import {
+  type ExtensionBeingInstalled,
+  withExtensionBeingInstalled,
+} from "./extension-setting-rows";
+import {
+  deleteExtensionSettings,
+  extensionSettingValueProblems,
+  pendingExtensionSettingRows,
+  stageExtensionSettings,
+} from "./extension-settings";
 import {
   completedExtensionStep,
   type ExtensionWorkflow,
@@ -51,7 +98,7 @@ import {
   openExtensionWorkflow,
 } from "./extension-workflow";
 import type { JobContext } from "./job-runner";
-import { createDurableOpsKey, OpsObservationPending } from "./ops-client";
+import { ApiOpsError, createDurableOpsKey, OpsObservationPending } from "./ops-client";
 import {
   communityServiceRepository,
   getServiceRegistry,
@@ -65,237 +112,40 @@ import {
 
 type ExtensionManifest = coreServices.ExtensionManifest;
 
-export type ExtensionTrust = "built-in" | "verified" | "community";
-
-export interface InstallExtensionOptions {
-  manifest: ExtensionManifest;
-  /** Catalog/source URL the bundle came from (null for raw install-by-manifest). */
-  sourceUrl?: string;
-  sourceTrust: ExtensionTrust;
-  actorId?: string;
-  /** Fingerprint returned by previewExtensionInstall for the exact port-bearing snapshot. */
-  hostPortConfirmation?: string;
-}
-
-export interface ExtensionInstallServicePreview {
-  id: string;
-  name: string;
-  version: string;
-  repositoryCommit: string;
-  hostPorts: Array<{
-    host: number;
-    container: number;
-    protocol: "tcp" | "udp";
-    bindAddress: string;
-  }>;
-  securityRating: coreServices.ServiceSecurityRating;
-}
-
-export interface ExtensionInstallPreview {
-  extension: { id: string; name: string; version: string };
-  sourceTrust: ExtensionTrust;
-  services: ExtensionInstallServicePreview[];
-  requiresHostPortConfirmation: boolean;
-  confirmation: string;
-}
-
-/**
- * The validated, immutable result of preflight. `applyExtensionInstall` accepts
- * only this, so every identity, ownership, and revocation decision is made
- * before the first filesystem, registry, database, or container mutation.
- */
-export interface ExtensionInstallPreflight {
-  readonly manifest: ExtensionManifest;
-  readonly components: readonly coreServices.ExtensionComponentRef[];
-  readonly serviceRepos: ReadonlyMap<
-    string,
-    ExtensionManifest["services"] extends Array<infer S> | undefined ? S : never
-  >;
-}
-
-export class ExtensionPreflightError extends Error {
-  override readonly name = "ExtensionPreflightError";
-}
-
-function normalizedInstallOptions(opts: InstallExtensionOptions): InstallExtensionOptions {
-  return normalizeExtensionInstallPayload({
-    manifest: opts.manifest,
-    sourceUrl: opts.sourceUrl,
-    sourceTrust: opts.sourceTrust,
-    actorId: opts.actorId,
-    hostPortConfirmation: opts.hostPortConfirmation,
-  });
-}
+export {
+  type ExtensionInstallPreflight,
+  type ExtensionInstallPreview,
+  ExtensionReviewRequiredError,
+  type ExtensionTrust,
+  type InstallExtensionOptions,
+  preflightExtensionInstall,
+  previewExtensionInstall,
+} from "./extension-preview";
+export { ExtensionPreflightError };
 
 function safeDiagnostic(error: unknown): string {
   return sanitizeExtensionOutputString(error instanceof Error ? error.message : String(error));
 }
 
-function buildExtensionInstallPreview(
-  opts: InstallExtensionOptions,
-  inspections: ReadonlyMap<string, RepositoryInspection>,
-): ExtensionInstallPreview {
-  const services = (opts.manifest.services ?? [])
-    .map((component): ExtensionInstallServicePreview => {
-      const inspection = inspections.get(component.repo);
-      if (!inspection) {
-        throw new ExtensionPreflightError(
-          `Extension service "${component.service}" has no inspected repository`,
-        );
-      }
-      const service = inspection.services.find(
-        (candidate) => candidate.manifest.id === component.service,
-      );
-      if (!service) {
-        throw new ExtensionPreflightError(
-          `Extension service "${component.service}" was not found in its validated repository`,
-        );
-      }
-      const { manifest } = service;
-      return {
-        id: manifest.id,
-        name: manifest.name,
-        version: manifest.version,
-        repositoryCommit: inspection.commit,
-        hostPorts: (manifest.exposure?.hostPorts ?? []).map((port) => ({
-          host: port.host,
-          container: port.container,
-          protocol: port.protocol ?? "tcp",
-          // Must match the community default in renderServiceSnippet.
-          bindAddress: port.bindAddress ?? "127.0.0.1",
-        })),
-        securityRating: coreServices.computeServiceSecurityRating(manifest),
-      };
-    })
-    .sort((left, right) => left.id.localeCompare(right.id));
-  const confirmation = createHash("sha256")
-    .update(
-      canonicalJson({
-        manifest: opts.manifest,
-        sourceTrust: opts.sourceTrust,
-        services,
-      }),
-    )
-    .digest("hex");
-
-  return {
-    extension: {
-      id: opts.manifest.id,
-      name: opts.manifest.name,
-      version: opts.manifest.version,
-    },
-    sourceTrust: opts.sourceTrust,
-    services,
-    requiresHostPortConfirmation: services.some((service) => service.hostPorts.length > 0),
-    confirmation,
-  };
+/** The most specific message a failure allows: an operation's error class rides along. */
+function failureMessage(error: unknown): string {
+  if (error instanceof ApiOpsError) return `${error.message} (${error.errorClass})`;
+  return safeDiagnostic(error);
 }
 
-/**
- * Have the operations agent fetch and validate every service repository the
- * extension names. An inspection pins each ref to an exact commit; installing
- * fetches that commit again, so a mutable ref cannot change what is installed.
- */
-async function inspectExtensionServiceRepos(
-  opts: InstallExtensionOptions,
-  scope: { namespace: string; identity: string },
-  signal?: AbortSignal,
-): Promise<Map<string, RepositoryInspection>> {
-  const inspections = new Map<string, RepositoryInspection>();
-  for (const component of opts.manifest.services ?? []) {
-    if (inspections.has(component.repo)) continue;
-    const inspection = await inspectServiceRepository(component.repo, component.ref, {
-      operationKey: createDurableOpsKey(scope.namespace, `${scope.identity}:${component.repo}`),
-      signal,
-    });
-    if (!inspection.valid) {
-      throw new ExtensionPreflightError(
-        `Service repository ${inspection.url} was rejected: ${inspection.problems.join("; ")}`,
-      );
-    }
-    inspections.set(component.repo, inspection);
-  }
-  return inspections;
-}
-
-/** Fetch and inspect exact service snapshots without installing or starting them. */
-export async function previewExtensionInstall(
-  opts: InstallExtensionOptions,
-): Promise<ExtensionInstallPreview> {
-  const normalized = normalizedInstallOptions(opts);
-  await preflightExtensionInstall(normalized);
-  await assertNotRevoked(normalized.manifest.id, normalized.manifest.version);
-  const inspections = await inspectExtensionServiceRepos(normalized, {
-    namespace: "extension.preview.inspect",
-    identity: randomUUID(),
-  });
-  return buildExtensionInstallPreview(normalized, inspections);
-}
-
-/**
- * Revocation is authoritative at execution time, not at queue time. A denial
- * published while the job waited must still stop the install.
- */
-async function assertNotRevoked(extensionId: string, version: string | undefined): Promise<void> {
-  const kill = await getKillSwitch();
-  const removed = kill.removed.get(extensionId);
-  if (removed !== undefined) {
-    throw new ExtensionPreflightError(`Extension "${extensionId}" is delisted: ${removed}`);
-  }
-  const critical = criticalAdvisoryFor(kill, extensionId, version);
-  if (critical) {
-    throw new ExtensionPreflightError(
-      `Extension "${extensionId}" is flagged critical: ${critical.reason}`,
-    );
-  }
-}
-
-/**
- * Validate identity, uniqueness, ownership, and platform compatibility. Performs
- * no mutation, so any failure leaves the deployment exactly as it was.
- */
-export async function preflightExtensionInstall(
-  opts: InstallExtensionOptions,
-): Promise<ExtensionInstallPreflight> {
-  const { manifest } = opts;
-  if (!satisfiesPlatformVersion(manifest.platform)) {
-    throw new ExtensionPreflightError(
-      `Extension "${manifest.id}" requires platform >= ${manifest.platform} (this is ${PLATFORM_VERSION}).`,
-    );
-  }
-
-  const components = coreServices.extensionComponentSummary(manifest);
-  const seen = new Set<string>();
-  for (const component of components) {
-    const key = `${component.kind}:${component.id}`;
-    if (seen.has(key)) {
-      throw new ExtensionPreflightError(
-        `Extension "${manifest.id}" declares component ${key} more than once`,
-      );
-    }
-    seen.add(key);
-  }
-
-  const serviceRepos = new Map<string, NonNullable<ExtensionManifest["services"]>[number]>();
-  for (const component of manifest.services ?? []) {
-    const existing = serviceRepos.get(component.repo);
-    if (existing && existing.ref !== component.ref) {
-      throw new ExtensionPreflightError(
-        `Extension service repository "${component.repo}" is requested at conflicting refs`,
-      );
-    }
-    serviceRepos.set(component.repo, component);
-  }
-
-  await assertComponentOwnership(manifest.id, components);
-
-  return { manifest, components, serviceRepos: serviceRepos as never };
+function isPending(error: unknown): boolean {
+  return (
+    error instanceof JobObservationPending ||
+    error instanceof OpsObservationPending ||
+    error instanceof JobOwnershipLost
+  );
 }
 
 /**
  * Make `roots` the operator's selection and apply it: the ops-agent writes
  * `service-selection.json`, which the CLI renders too, and the registry of the
- * running API follows the applied generation without a restart.
+ * running API follows the applied generation without a restart. With
+ * `defaultSelection`, `roots` are the defaults and the agent removes the file.
  */
 async function applySelectionRoots(
   ctx: JobContext,
@@ -303,11 +153,12 @@ async function applySelectionRoots(
   allowMissing: boolean,
   operationKey: string,
   signal?: AbortSignal,
+  defaultSelection = false,
 ): Promise<void> {
   const registry = getServiceRegistry();
   const normalized = coreServices.normalizeServiceIds(roots);
   const expanded = coreServices.expandServiceSelection(registry.list(), normalized, {
-    allowMissingSelected: allowMissing,
+    allowMissingSelected: allowMissing || defaultSelection,
   });
   if (expanded.missingIds.length > 0) {
     throw new Error(`Selected service(s) are not installed: ${expanded.missingIds.join(", ")}`);
@@ -316,6 +167,7 @@ async function applySelectionRoots(
     ctx,
     kind: "serviceSelection.apply",
     selectedRoots: normalized,
+    ...(defaultSelection ? { defaultSelection: true as const } : {}),
     operationKey,
     signal,
   });
@@ -391,6 +243,7 @@ function extensionEffects(workflow: ExtensionWorkflow, ctx: JobContext, extensio
 }
 
 interface InstallLedger {
+  extensionId: string;
   /** Repository transactions this run opened in the operations agent. */
   publishedRepositories: Array<{ repository: string; transactionId: string }>;
   /** Integration transactions this run opened in the operations agent. */
@@ -399,6 +252,117 @@ interface InstallLedger {
   touchedServiceIds: string[];
   previouslyEnabledServiceIds: string[];
   selectedRootsBefore: string[] | null;
+  /** The selection was the default one, which no file holds. */
+  selectionWasDefault: boolean;
+  /** The extension was installed before this run: an update. */
+  installedBefore: boolean;
+  /** Setting keys this run inserted. */
+  stagedSettingKeys: string[];
+  /**
+   * The setting keys the installed version declares, for an update's
+   * rollback. Absent in a job that started before it was recorded, whose
+   * rollback then deletes every row it inserted.
+   */
+  installedSettingKeys?: string[];
+  /** Name claims this run inserted. */
+  claimedNames: NameClaim[];
+  /** Database roles this run created. */
+  createdRoles: string[];
+  /**
+   * The extension's labelled volumes before this run changed anything, such
+   * as the data an uninstall kept. Null when not recorded: a job that started
+   * before the record existed, whose rollback then removes no volume.
+   */
+  volumesBefore?: string[] | null;
+}
+
+interface InstallFailure {
+  step: string;
+  message: string;
+}
+
+/** A rollback attempt that stopped; `leftBehind` names what it did not undo. */
+class RollbackIncomplete extends Error {
+  constructor(readonly leftBehind: string[]) {
+    super(`The rollback left behind: ${leftBehind.join("; ")}`);
+  }
+}
+
+/**
+ * A rollback that finished. `leftStopped` names services it did not restart
+ * because the administrator deselected them since the run: nothing of the
+ * run is left behind, the selection decides.
+ */
+interface RollbackDone {
+  leftStopped: string[];
+}
+
+/** An undo that would overwrite a change made since the run; `leftBehind` names what stays. */
+class RollbackConflict extends Error {
+  constructor(
+    readonly leftBehind: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * The service selection without what this run added to it, worked out from
+ * the selection as it is now: a rollback can run long after the failure (its
+ * own retries, or an administrator's), and a change made in between stays. A
+ * service this run added that is no longer selected needs nothing. The
+ * default selection comes back only when the selection is still exactly the
+ * one this run made of it. A selection that names a service the registry no
+ * longer has, which the rollback can neither keep nor drop without
+ * overwriting someone's choice, stops the rollback, naming the service.
+ */
+async function selectionWithoutThisRun(
+  ledger: InstallLedger,
+  registry: ReturnType<typeof getServiceRegistry>,
+): Promise<{ roots: string[]; defaultSelection: boolean }> {
+  const current = await getServiceSelectionSummary(registry);
+  if (current.source === "default")
+    return { roots: [...current.selectedRoots], defaultSelection: true };
+  const added = new Set(ledger.enabledServiceIds);
+  const roots = current.selectedRoots.filter((id) => !added.has(id));
+  const before = ledger.selectedRootsBefore ?? [];
+  if (
+    ledger.selectionWasDefault &&
+    roots.length === before.length &&
+    before.every((id) => roots.includes(id))
+  )
+    return { roots: [...before], defaultSelection: true };
+  const installed = new Set(registry.list().map((service) => service.manifest.id));
+  const missing = roots.filter((id) => !installed.has(id));
+  if (missing.length > 0) {
+    const names = missing.join(", ");
+    throw new RollbackConflict(
+      `service selection: ${names} ${missing.length === 1 ? "is" : "are"} selected but no longer installed`,
+      `The service selection changed since the install started and selects ${names}, which ${missing.length === 1 ? "is" : "are"} no longer installed; deselect ${missing.length === 1 ? "it" : "them"} or install ${missing.length === 1 ? "it" : "them"} again, then retry the recovery`,
+    );
+  }
+  return { roots, defaultSelection: false };
+}
+
+/** "Install failed at step …" or "Update failed at step …", as the run was one or the other. */
+function failureSentence(ledger: Pick<InstallLedger, "installedBefore">, failure: InstallFailure) {
+  return `${ledger.installedBefore ? "Update" : "Install"} failed at step "${failure.step}": ${failure.message}`;
+}
+
+function failedInstall(
+  ledger: Pick<InstallLedger, "installedBefore">,
+  failure: InstallFailure,
+  rollback:
+    | { outcome: "completed"; leftStopped?: string[] }
+    | { outcome: "incomplete"; leftBehind: string[] },
+): AdminJobFailure {
+  return new AdminJobFailure(failureSentence(ledger, failure), {
+    failedStep: failure.step,
+    rollback,
+    // A rollback's configuration apply is not the outcome of this job.
+    configuration: null,
+  });
 }
 
 /**
@@ -418,10 +382,33 @@ export function installExtension(
 ): Promise<{ id: string; components: number }> {
   const normalized = normalizedInstallOptions(opts);
   return withExtensionChangeLock(async () => {
-    if (!ctx.checkpointResult?._extensionWorkflow)
-      await recoverInterruptedExtensionChanges(ctx.signal, { ctx });
+    await recoverBeforeStarting(ctx);
     return installExtensionNow(ctx, normalized);
   });
+}
+
+/**
+ * Finish what an interrupted change left behind before a job starts its own.
+ * A change only the job that started it can settle (one whose rollback is
+ * still being retried) refuses this job outright: it has changed nothing, and
+ * a job that has not started its own steps cannot wait and resume.
+ */
+async function recoverBeforeStarting(ctx: JobContext): Promise<void> {
+  if (ctx.checkpointResult?._extensionWorkflow) return;
+  try {
+    await recoverInterruptedExtensionChanges(ctx.signal, { ctx });
+  } catch (error) {
+    if (!(error instanceof JobObservationPending) || error.reason !== "recovery_required")
+      throw error;
+    const stuck = await findExtensionJobPendingRecovery().catch(() => null);
+    if (stuck)
+      throw new ExtensionPreflightError(
+        `Job ${stuck.id} has not finished undoing a change of extension "${stuck.extensionId ?? "unknown"}"; resolve what blocks it and retry its recovery in Activity or with "pnpm openmapx extensions recover ${stuck.id}", then try again`,
+      );
+    throw new ExtensionPreflightError(
+      "Another extension change has not finished yet; try again once it has (see Activity)",
+    );
+  }
 }
 
 async function installExtensionNow(
@@ -438,25 +425,30 @@ async function installExtensionNow(
     renderAndPersistCompose,
     serviceStart,
   } = extensionEffects(workflow, ctx, opts.manifest.version);
-  const rollback = completedExtensionStep<{ ledger: InstallLedger; message: string }>(
+  const rollback = completedExtensionStep<{ ledger: InstallLedger } & InstallFailure>(
     workflow,
     "rollback.intent",
   );
-  if (rollback) {
-    await extensionStep(workflow, "rollback", rollback.ledger, () =>
-      rollbackInstall(ctx, rollback.ledger, workflow),
-    );
-    throw new Error(rollback.message);
-  }
+  if (rollback) return finishRollback(ctx, workflow, rollback.ledger, rollback);
   const { manifest } = opts;
   const installedByUserId = actorUserIdOrNull(opts.actorId);
 
   // Everything that can be decided without touching the deployment is decided
   // here, before the first mutation.
-  await extensionStep(workflow, "preflight", opts, async () => {
-    await preflightExtensionInstall(opts);
-    return null;
-  });
+  const { installedBefore, installedSettingKeys } = await extensionStep(
+    workflow,
+    "preflight",
+    opts,
+    async () => {
+      await preflightExtensionInstall(opts);
+      const state = await readReviewState(manifest);
+      return {
+        installedBefore: state.installed,
+        installedSettingKeys: (state.installedManifest?.config ?? []).map((entry) => entry.key),
+      };
+    },
+  );
+  const install: ExtensionBeingInstalled = { manifest, pendingRows: [] };
   // Revocation can land between queueing and execution, so it is rechecked
   // immediately before the first mutation as well as at the end.
   let bookkeepingCommitted = completedExtensionStep(workflow, "bookkeeping") !== undefined;
@@ -464,18 +456,28 @@ async function installExtensionNow(
     await assertNotRevoked(manifest.id, manifest.version);
 
   const ledger: InstallLedger = {
+    extensionId: manifest.id,
     publishedRepositories: [],
     publishedIntegrations: [],
     enabledServiceIds: [],
     touchedServiceIds: [],
     previouslyEnabledServiceIds: [],
     selectedRootsBefore: null,
+    selectionWasDefault: false,
+    installedBefore,
+    stagedSettingKeys: [],
+    installedSettingKeys,
+    claimedNames: [],
+    createdRoles: [],
+    volumesBefore: null,
   };
   let rollbackRequired = false;
+  let step = "preflight";
+  const serviceComponents = manifest.services ?? [];
+  const integrationComponents = manifest.integrations ?? [];
+  let capabilitiesBefore: Record<string, string> | null = null;
 
-  try {
-    const serviceComponents = manifest.services ?? [];
-    const integrationComponents = manifest.integrations ?? [];
+  const run = async (): Promise<{ id: string; components: number }> => {
     const pendingServiceRepoRows: Array<typeof serviceRepository.$inferInsert> = [];
     // Repository URL -> what this install actually published for it, so a
     // component's provenance is checked against the agent's answer rather than
@@ -486,48 +488,209 @@ async function installExtensionNow(
     for (const component of serviceComponents) serviceRepos.set(component.repo, component);
 
     if (serviceComponents.length > 0) {
+      step = "selection.before";
       const original = await extensionStep(workflow, "selection.before", {}, async () => {
         const registry = getServiceRegistry();
+        const summary = await getServiceSelectionSummary(registry);
         return {
-          roots: [...(await getServiceSelectionSummary(registry)).selectedRoots],
+          roots: [...summary.selectedRoots],
+          source: summary.source,
           enabled: serviceComponents
             .map((c) => c.service)
             .filter((id) => registry.get(id)?.enabled === true),
+          capabilities: Object.fromEntries(await capabilityEndpointSnapshot()),
         };
       });
       ledger.selectedRootsBefore = original.roots;
+      ledger.selectionWasDefault = original.source === "default";
       ledger.touchedServiceIds = serviceComponents.map((component) => component.service);
       ledger.previouslyEnabledServiceIds = original.enabled;
+      capabilitiesBefore = original.capabilities;
     }
 
-    // Pin every repository to the exact commit the security preview describes.
-    const inspections = new Map(
-      await extensionStep(workflow, "inspections", opts, async () => [
+    // Pin every repository to the exact commit the review describes.
+    step = "inspections";
+    const inspected = await extensionStep(workflow, "inspections", opts, async () => ({
+      repositories: [
         ...(await inspectExtensionServiceRepos(
           opts,
           { namespace: "extension.install.inspect", identity: `${ctx.jobId}:${manifest.id}` },
           ctx.signal,
         )),
-      ]),
-    );
-    const installPreview = buildExtensionInstallPreview(opts, inspections);
-    if (
-      installPreview.requiresHostPortConfirmation &&
-      opts.hostPortConfirmation !== installPreview.confirmation
-    ) {
-      throw new ExtensionPreflightError(
-        "Community service host ports require a fresh security preview and explicit confirmation",
+      ],
+      integrations: [
+        ...(await inspectExtensionIntegrations(
+          opts,
+          {
+            namespace: "extension.install.integration",
+            identity: `${ctx.jobId}:${manifest.id}`,
+            ctx,
+          },
+          ctx.signal,
+        )),
+      ],
+    }));
+    const inspections = new Map<string, RepositoryInspection>(inspected.repositories);
+    const integrationInspections = new Map<string, IntegrationInspection>(inspected.integrations);
+    const services = inspectedServices(opts, inspections);
+
+    // The install review, as the administrator confirmed it. Nothing has
+    // changed yet; a refusal here leaves the deployment as it was.
+    step = "review";
+    await extensionStep(workflow, "review", opts, async () => {
+      const review = await reviewExtensionInstall(
+        opts,
+        inspections,
+        integrationInspections,
+        await readReviewState(manifest),
       );
+      if (review.problems.length > 0) throw new ExtensionPreflightError(review.problems.join("; "));
+      if (opts.confirmation !== undefined || !installedBefore) {
+        if (opts.confirmation !== review.confirmation)
+          throw new ExtensionPreflightError(
+            "This extension needs a fresh review and explicit confirmation",
+          );
+      } else if (review.changes?.reviewRequired) {
+        throw new ExtensionReviewRequiredError(review.changes);
+      }
+      const supplied = opts.settings ?? [];
+      const entries = new Map((manifest.config ?? []).map((entry) => [entry.key, entry]));
+      for (const setting of supplied) {
+        const entry = entries.get(setting.key);
+        if (!entry)
+          throw new ExtensionPreflightError(
+            `Extension "${manifest.id}" has no setting "${setting.key}"`,
+          );
+        if (entry.generated === true)
+          throw new ExtensionPreflightError(
+            `Setting "${setting.key}" is generated by the platform and cannot be set`,
+          );
+        // An empty value means "not set"; it is never stored, as a secret least of all.
+        if (setting.value === "")
+          throw new ExtensionPreflightError(`Setting "${setting.key}" has no value`);
+      }
+      const clear = Object.fromEntries(
+        supplied.flatMap((setting) =>
+          setting.value !== undefined ? [[setting.key, setting.value] as const] : [],
+        ),
+      );
+      const valueProblems = extensionSettingValueProblems(
+        manifest,
+        clear,
+        new Map([...services].map(([id, { manifest: service }]) => [id, service])),
+        new Map(
+          [...integrationInspections].map(([id, inspection]) => [
+            id,
+            { configSchema: inspection.configSchema },
+          ]),
+        ),
+      );
+      if (valueProblems.length > 0)
+        throw new ExtensionPreflightError(
+          valueProblems.map(({ key, reason }) => `Setting "${key}": ${reason}`).join("; "),
+        );
+      const suppliedKeys = new Set(supplied.map((setting) => setting.key));
+      const missing = review.settings
+        .filter(
+          (setting) => setting.required && !setting.hasValue && !suppliedKeys.has(setting.key),
+        )
+        .map((setting) => setting.key);
+      if (missing.length > 0)
+        throw new ExtensionPreflightError(`Required settings are missing: ${missing.join(", ")}`);
+      return { confirmation: review.confirmation };
+    });
+
+    // The volumes the extension already has, such as the data an uninstall
+    // kept, belong to no run: a rollback removes only the ones this run made.
+    // Recorded once, so a resumed job keeps what its first attempt found. A
+    // volume the services declare that exists with another extension's label
+    // is that extension's data, which Compose would attach: refused here,
+    // before anything changes.
+    if (serviceComponents.length > 0) {
+      step = "volumes.before";
+      ledger.volumesBefore = await extensionStep(workflow, "volumes.before", {}, async () => {
+        const volumes = await readExtensionVolumes(manifest.id, {
+          signal: ctx.signal,
+          volumes: [...services.values()].flatMap(({ manifest: service }) =>
+            (service.volumes ?? []).map((volume) => volume.name),
+          ),
+        });
+        const [foreign] = volumes.foreign;
+        if (foreign)
+          throw new ExtensionPreflightError(
+            foreign.extensionId
+              ? `Volume "${foreign.volume}" already exists and belongs to extension "${foreign.extensionId}"`
+              : `Volume "${foreign.volume}" already exists and is labelled for something other than an extension`,
+          );
+        return [...volumes.labelled];
+      });
     }
 
-    // 1. Install every repository at its inspected commit. The agent keeps each
-    // previous checkout, and this run's recovery note, until the change settles.
+    // The update's safety net: today's full backup, before anything changes.
+    if (installedBefore && opts.backup !== false) {
+      step = "backup";
+      await extensionStep(workflow, "backup", { backupId: ctx.jobId }, async () => {
+        try {
+          await executeAdminJobOperation(
+            ctx,
+            { kind: "backup.create", backupId: `pre-extension-update-${ctx.jobId}` },
+            "extension.update.backup",
+          );
+        } catch (error) {
+          if (isPending(error)) throw error;
+          throw new ExtensionPreflightError(
+            "The backup before the update failed; nothing was changed",
+          );
+        }
+        return null;
+      });
+    }
+
+    // Settings first: generated values exist once, before any service could
+    // start with them, and a resumed job finds the same ones.
+    // Before its commit point a job only inserts rows and holds back every
+    // value that would change a stored row, the installed version's or one a
+    // kept-data uninstall left, so its rollback deletes what it inserted and
+    // leaves the rows exactly as they were; the job's own reads see the
+    // held-back values through `install`. The commit point writes them.
+    step = "settings.stage";
+    rollbackRequired = true;
+    const supplied = opts.settings ?? [];
+    const stagedNow = installedBefore
+      ? supplied.filter((setting) => !installedSettingKeys.includes(setting.key))
+      : supplied;
+    ledger.stagedSettingKeys = await extensionDatabaseStep(
+      workflow,
+      "settings.stage",
+      { keys: stagedNow.map((setting) => setting.key) },
+      (tx) => stageExtensionSettings(tx, manifest, stagedNow, { reconcile: false }),
+    );
+    const heldBack = supplied.filter((setting) => !ledger.stagedSettingKeys.includes(setting.key));
+    install.pendingRows = await pendingExtensionSettingRows(manifest, heldBack);
+
+    // Names before anything that carries them: a purge of an interrupted
+    // install finds every role and volume through its claims.
+    step = "names.claim";
+    const manifests = new Map([...services].map(([id, { manifest: service }]) => [id, service]));
+    ledger.claimedNames = await extensionDatabaseStep(
+      workflow,
+      "names.claim",
+      { claims: extensionNameClaims(opts, manifests) },
+      (tx) => claimNames(tx, manifest.id, extensionNameClaims(opts, manifests)),
+    );
+
+    // 1. Install every repository at its inspected commit, with the grants the
+    // review approved. The agent keeps each previous checkout, and this run's
+    // recovery note, until the change settles.
+    const approvedGrants = approvedGrantsFor(services);
     for (const svc of serviceRepos.values()) {
       const inspection = inspections.get(svc.repo);
       if (!inspection) throw new Error(`Service repository "${svc.repo}" was not inspected`);
+      step = "repository.publish";
       await ctx.log(
         `Installing service repository for ${svc.service} at commit ${inspection.commit}...`,
       );
+      const serviceIds = declaredServiceIds(opts, svc.repo);
       const published = await publishServiceRepository(
         {
           url: inspection.url,
@@ -539,6 +702,10 @@ async function installExtensionNow(
             touchedServiceIds: ledger.touchedServiceIds,
             previouslyEnabledServiceIds: ledger.previouslyEnabledServiceIds,
           },
+          serviceIds,
+          approvedGrants: Object.fromEntries(
+            serviceIds.map((id) => [id, approvedGrants[id] ?? []]),
+          ),
         },
         {
           ctx,
@@ -549,7 +716,6 @@ async function installExtensionNow(
           signal: ctx.signal,
         },
       );
-      rollbackRequired = true;
       ledger.publishedRepositories.push({
         repository: published.repository,
         transactionId: published.transactionId,
@@ -568,11 +734,43 @@ async function installExtensionNow(
     }
     await ctx.setProgress(25);
 
+    // The roles the services request, with the passwords the agent keeps.
+    if ([...manifests.values()].some((service) => service.requests?.database)) {
+      step = "database.provision";
+      try {
+        const roles = await extensionStep(workflow, "database.provision", { id: manifest.id }, () =>
+          provisionExtensionDatabase(manifest.id, {
+            ctx,
+            operationKey: createDurableOpsKey(
+              "extension.database.provision",
+              `${ctx.jobId}:${manifest.id}`,
+            ),
+            signal: ctx.signal,
+          }),
+        );
+        ledger.createdRoles = roles.filter((role) => role.created).map((role) => role.name);
+      } catch (error) {
+        if (error instanceof ExtensionDatabaseRefusedError)
+          ledger.createdRoles = error.provisioned
+            .filter((role) => role.created)
+            .map((role) => role.name);
+        throw error;
+      }
+    }
+
     // 2. Reload the registry so the freshly installed services appear in
-    // list(), then enable them in-memory (applySelectionRoots also persists the
-    // file). Do NOT re-init after enabling — that re-reads the stale baked env
-    // list.
+    // list(), then enable them (applySelectionRoots also persists the file).
+    // An optional service is published, recorded and provisioned, but only
+    // started when it was enabled before this run.
+    const started = serviceComponents
+      .filter(
+        (component) =>
+          component.optional !== true ||
+          ledger.previouslyEnabledServiceIds.includes(component.service),
+      )
+      .map((component) => component.service);
     if (serviceComponents.length > 0) {
+      step = "selection.enable";
       await initServiceRegistry({ strict: true });
       const registry = getServiceRegistry();
       for (const component of serviceComponents) {
@@ -600,52 +798,62 @@ async function installExtensionNow(
           );
         }
       }
-      const newlyEnabled = await extensionStep(
-        workflow,
-        "selection.enable",
-        serviceComponents.map((s) => s.service),
-        async () => {
-          const roots = ledger.selectedRootsBefore;
-          // Recorded above whenever the extension brings services.
-          if (!roots) throw new Error("The service selection before the install is unknown");
-          const added = serviceComponents.map((s) => s.service).filter((id) => !roots.includes(id));
-          if (added.length)
-            await applySelectionRoots(
-              ctx,
-              [...roots, ...added],
-              false,
-              createDurableOpsKey("extension.selection.enable", `${ctx.jobId}:${manifest.id}`),
-              ctx.signal,
-            );
-          return added;
-        },
-      );
+      const newlyEnabled = await extensionStep(workflow, "selection.enable", started, async () => {
+        const roots = ledger.selectedRootsBefore;
+        // Recorded above whenever the extension brings services.
+        if (!roots) throw new Error("The service selection before the install is unknown");
+        const added = started.filter((id) => !roots.includes(id));
+        if (added.length)
+          await applySelectionRoots(
+            ctx,
+            [...roots, ...added],
+            false,
+            createDurableOpsKey("extension.selection.enable", `${ctx.jobId}:${manifest.id}`),
+            ctx.signal,
+          );
+        return added;
+      });
       ledger.enabledServiceIds.push(...newlyEnabled);
 
+      step = "render";
       await ctx.log("Rendering compose...");
       const rendered = await renderAndPersistCompose({
         ctx,
         operationKey: createDurableOpsKey("extension.config.render", `${ctx.jobId}:${manifest.id}`),
         signal: ctx.signal,
       });
-      for (const svc of serviceComponents) {
+      for (const serviceId of started) {
         // The rendered reference includes the mandatory digest. Pull failure is
         // fatal: starting a cached image would make the recorded extension
         // version claim an artifact that was never acquired.
-        const pulled = await dockerComposeAction(svc.service, "pull", {
+        step = "pull";
+        const pulled = await dockerComposeAction(serviceId, "pull", {
           expectedConfigurationRevisionId: rendered.revisionId,
           ctx,
           operationKey: createDurableOpsKey(
             "extension.service.pull",
-            `${ctx.jobId}:${manifest.id}:${svc.service}`,
+            `${ctx.jobId}:${manifest.id}:${serviceId}`,
           ),
           signal: ctx.signal,
         });
         if (pulled.exitCode !== 0) {
-          throw new Error(`Failed to pull community service image ${svc.service}`);
+          throw new Error(`Failed to pull community service image ${serviceId}`);
         }
-        await serviceStart(svc.service, ctx);
+        step = "start";
+        await serviceStart(serviceId, ctx);
       }
+
+      step = "health.wait";
+      await extensionStep(workflow, "health.wait", started, async () => {
+        await waitForExtensionServicesHealthy(
+          started.map((id) => ({
+            id,
+            hasHealthcheck: getServiceRegistry().get(id)?.manifest.container.healthcheck != null,
+          })),
+          { signal: ctx.signal },
+        );
+        return null;
+      });
     }
     await ctx.setProgress(60);
 
@@ -659,6 +867,7 @@ async function installExtensionNow(
       transactionId: string;
     }> = [];
     for (const intg of integrationComponents) {
+      step = "integration.publish";
       await ctx.log(`Installing integration ${intg.id}...`);
       const published = await publishIntegration(
         {
@@ -675,8 +884,6 @@ async function installExtensionNow(
           signal: ctx.signal,
         },
       );
-      // Recorded before any check, so a failure from here on undoes it.
-      rollbackRequired = true;
       ledger.publishedIntegrations.push({
         integrationId: intg.id,
         transactionId: published.transactionId,
@@ -697,6 +904,7 @@ async function installExtensionNow(
       });
     }
     if (integrationComponents.length > 0) {
+      step = "integration.reload";
       await ctx.log("Reloading integrations...");
       const r = await reloadIntegrations();
       await ctx.log(`Reload complete: ${r.reloaded} reloaded, ${r.enabled} enabled`);
@@ -712,12 +920,16 @@ async function installExtensionNow(
     await ctx.setProgress(90);
 
     // 4. Record all bookkeeping in one transaction: the deferred per-integration
-    // rows, the parent record, and the component links. A crash at any point
-    // then leaves either the whole consistent record set (update case) or none
-    // of this run's rows (fresh install), never a parent with zero components —
-    // which removeExtension reads to decide what to tear down.
+    // rows, the parent record with what was approved, the component links, the
+    // owner tags and the settings in the form this version declares. A crash
+    // at any point then leaves either the whole consistent record set (update
+    // case) or none of this run's rows (fresh install), never a parent with
+    // zero components — which removeExtension reads to decide what to tear down.
+    step = "bookkeeping";
     const now = new Date();
     const components = coreServices.extensionComponentSummary(manifest);
+    // Only what the agent was given in the publish step, in its stored form.
+    const approved = approvedGrantsSchema.parse(approvedGrants);
     // Last gate before the install becomes authoritative.
     if (!bookkeepingCommitted) {
       await assertNotRevoked(manifest.id, manifest.version);
@@ -726,7 +938,7 @@ async function installExtensionNow(
     await extensionDatabaseStep(
       workflow,
       "bookkeeping",
-      { manifest, pendingServiceRepoRows, pendingIntegrationRows },
+      { manifest, pendingServiceRepoRows, pendingIntegrationRows, approved },
       async (tx) => {
         for (const row of pendingServiceRepoRows) {
           await tx
@@ -775,6 +987,8 @@ async function installExtensionNow(
             sourceTrust: opts.sourceTrust,
             installedVersion: manifest.version,
             manifest: manifest as unknown as Record<string, unknown>,
+            enabled: true,
+            approvedGrants: approved,
             installedAt: now,
             updatedAt: now,
             installedByUserId,
@@ -787,6 +1001,8 @@ async function installExtensionNow(
               sourceTrust: opts.sourceTrust,
               installedVersion: manifest.version,
               manifest: manifest as unknown as Record<string, unknown>,
+              enabled: true,
+              approvedGrants: approved,
               updatedAt: now,
             },
           });
@@ -796,13 +1012,23 @@ async function installExtensionNow(
           .where(eq(installedExtensionComponent.extensionId, manifest.id));
         if (components.length > 0) {
           await tx.insert(installedExtensionComponent).values(
-            components.map((c) => ({
-              extensionId: manifest.id,
-              kind: c.kind,
-              componentId: c.id,
-            })),
+            components.map((c) => {
+              const service = c.kind === "service" ? services.get(c.id) : undefined;
+              return {
+                extensionId: manifest.id,
+                kind: c.kind,
+                componentId: c.id,
+                resolvedCommit: service?.commit ?? null,
+                imageDigest: service?.manifest.container.digest ?? null,
+              };
+            }),
           );
         }
+        await tagOwnedConfigurationRows(tx, manifest.id, components);
+        // The settings now take this version's form, with the values this
+        // run supplied: dropped entries go, except generated values, which
+        // stay until the data is removed.
+        await stageExtensionSettings(tx, manifest, opts.settings ?? []);
       },
     );
     bookkeepingCommitted = true;
@@ -836,12 +1062,7 @@ async function installExtensionNow(
             .catch(() => {});
         }
       } catch (error) {
-        if (
-          error instanceof JobObservationPending ||
-          error instanceof OpsObservationPending ||
-          error instanceof JobOwnershipLost
-        )
-          throw error;
+        if (isPending(error)) throw error;
         throw new JobObservationPending("recovery_required");
       }
     }
@@ -869,187 +1090,525 @@ async function installExtensionNow(
             .catch(() => {});
         }
       } catch (error) {
-        if (
-          error instanceof JobObservationPending ||
-          error instanceof OpsObservationPending ||
-          error instanceof JobOwnershipLost
-        )
-          throw error;
+        if (isPending(error)) throw error;
         throw new JobObservationPending("recovery_required");
       }
     }
+    // A platform consumer of what this extension provides picks up its new
+    // endpoints in an apply of its own; this never fails the install.
+    const before = capabilitiesBefore;
+    if (before)
+      await extensionStep(workflow, "consumers.apply", {}, async () => {
+        await applyChangedCapabilityConsumers(ctx, new Map(Object.entries(before)), manifest.name);
+        return null;
+      });
     await ctx
       .log(`Extension "${manifest.id}" installed (${components.length} component(s)).`)
       .catch(() => {});
     return { id: manifest.id, components: components.length };
+  };
+
+  try {
+    // The version being installed is the one its settings are read with,
+    // from the first render on; a rollback renders the installed one again.
+    return await withExtensionBeingInstalled(install, run);
   } catch (err) {
-    if (
-      err instanceof JobObservationPending ||
-      err instanceof OpsObservationPending ||
-      err instanceof JobOwnershipLost ||
-      ctx.signal.aborted
-    )
-      throw err;
+    if (isPending(err) || ctx.signal.aborted) throw err;
     if (err instanceof TrustedConfigurationApplyError && !isProvenConfigurationNonCommit(err))
       throw err;
     if (bookkeepingCommitted) throw err;
     if (!rollbackRequired) throw err;
-    await ctx
-      .log(`Install failed: ${safeDiagnostic(err)}. Rolling back...`, "stderr")
-      .catch(() => {});
-    await extensionStep(workflow, "rollback.intent", {}, async () => ({
-      ledger,
-      message: safeDiagnostic(err),
-    }));
-    await extensionStep(workflow, "rollback", ledger, () =>
-      rollbackInstall(ctx, ledger, workflow),
-    ).catch((rbErr) => {
-      if (
-        rbErr instanceof JobObservationPending ||
-        rbErr instanceof OpsObservationPending ||
-        rbErr instanceof JobOwnershipLost
-      )
-        throw rbErr;
-      ctx.log(`Rollback encountered an error: ${safeDiagnostic(rbErr)}`, "stderr").catch(() => {});
-    });
-    throw err;
+    const failure: InstallFailure = { step, message: failureMessage(err) };
+    await ctx.log(`${failureSentence(ledger, failure)}. Rolling back...`, "stderr").catch(() => {});
+    await extensionStep(workflow, "rollback.intent", {}, async () => ({ ledger, ...failure }));
+    return finishRollback(ctx, workflow, ledger, failure);
   }
 }
 
+/** How long an unfinished rollback waits before each further attempt. */
+const ROLLBACK_RETRY_DELAYS_MS = [2, 10, 30].map((minutes) => minutes * 60_000);
+
+const rollbackAttentionKey = (jobId: string) => `extension-rollback:${jobId}`;
+
+/** The attempts of this job's rollback that stopped, oldest first. */
+function stoppedRollbackAttempts(
+  workflow: ExtensionWorkflow,
+): Array<{ at: string; leftBehind: string[] }> {
+  const attempts: Array<{ at: string; leftBehind: string[] }> = [];
+  for (;;) {
+    const attempt = completedExtensionStep<{ at: string; leftBehind: string[] }>(
+      workflow,
+      `rollback.stopped:${attempts.length}`,
+    );
+    if (!attempt) return attempts;
+    attempts.push(attempt);
+  }
+}
+
+/**
+ * The stopped attempts that count for the retry schedule: every one, or only
+ * those since an administrator last asked for the rollback to be retried.
+ */
+function scheduledRollbackAttempts(
+  ctx: JobContext,
+  stopped: ReadonlyArray<{ at: string }>,
+): number {
+  const request = ctx.checkpointResult?.rollbackRetry as Partial<RollbackRetryRequest> | undefined;
+  const requestedAt = Date.parse(String(request?.requestedAt ?? ""));
+  if (!Number.isFinite(requestedAt)) return stopped.length;
+  return stopped.filter((attempt) => Date.parse(attempt.at) >= requestedAt).length;
+}
+
+/** When the next attempt runs on its own, or null when automatic retries have ended. */
+function nextRollbackAttemptAt(lastAt: string, scheduled: number): string | null {
+  const delay = ROLLBACK_RETRY_DELAYS_MS[scheduled - 1];
+  return delay === undefined ? null : new Date(Date.parse(lastAt) + delay).toISOString();
+}
+
+/**
+ * Undo this run and fail the job. A rollback whose undo cannot finish does not
+ * fail the job: the job keeps the operations agent's repository changes, which
+ * only it can settle, says what it left behind in its result and on the
+ * attention list, and stays pending. Each later run of the job tries the
+ * undo steps that failed again, as new operations, after a growing delay,
+ * until they succeed; once the delays are used up it stays pending until
+ * an administrator has resolved what blocks it and retries it
+ * (`retryExtensionJobRecovery`), which tries at once and starts the schedule
+ * again. Other extension changes are refused until then.
+ */
+async function finishRollback(
+  ctx: JobContext,
+  workflow: ExtensionWorkflow,
+  ledger: InstallLedger,
+  failure: InstallFailure,
+): Promise<never> {
+  const stopped = stoppedRollbackAttempts(workflow);
+  const last = stopped.at(-1);
+  const scheduled = scheduledRollbackAttempts(ctx, stopped);
+  if (last && scheduled > 0 && completedExtensionStep(workflow, "rollback") === undefined) {
+    const next = nextRollbackAttemptAt(last.at, scheduled);
+    if (next === null || Date.now() < Date.parse(next))
+      throw new JobObservationPending("recovery_required");
+  }
+  let done: Partial<RollbackDone> | null;
+  try {
+    done = await extensionStep(workflow, "rollback", ledger, () =>
+      rollbackInstall(ctx, ledger, workflow, stopped.length),
+    );
+  } catch (error) {
+    if (!(error instanceof RollbackIncomplete)) throw error;
+    const attempt = await extensionStep(
+      workflow,
+      `rollback.stopped:${stopped.length}`,
+      {},
+      async () => ({ at: new Date().toISOString(), leftBehind: error.leftBehind }),
+    );
+    await reportUnfinishedRollback(
+      ctx,
+      ledger,
+      failure,
+      attempt.leftBehind,
+      nextRollbackAttemptAt(attempt.at, scheduled + 1),
+    );
+    throw new JobObservationPending("recovery_required");
+  }
+  if (last)
+    await resolveAttention(rollbackAttentionKey(ctx.jobId)).catch((error) => {
+      processLogger.warn(
+        { component: "extension-installer", err: error },
+        "The attention item of a finished rollback could not be resolved",
+      );
+    });
+  await ctx
+    .log(
+      ledger.installedBefore
+        ? "Rollback complete: the version installed before is back."
+        : "Rollback complete: nothing of this install remains.",
+    )
+    .catch(() => {});
+  // A rollback recorded before it reported this returns nothing.
+  const leftStopped = done?.leftStopped ?? [];
+  if (leftStopped.length > 0)
+    await ctx
+      .log(
+        `Left stopped because they are no longer selected: ${leftStopped.join(", ")}. Select them again to start them.`,
+      )
+      .catch(() => {});
+  throw failedInstall(ledger, failure, {
+    outcome: "completed",
+    ...(leftStopped.length > 0 ? { leftStopped } : {}),
+  });
+}
+
+async function reportUnfinishedRollback(
+  ctx: JobContext,
+  ledger: InstallLedger,
+  failure: InstallFailure,
+  leftBehind: string[],
+  nextAttemptAt: string | null,
+): Promise<void> {
+  const where = `from the job in Activity or with "pnpm openmapx extensions recover ${ctx.jobId}"`;
+  const next =
+    nextAttemptAt === null
+      ? `Automatic retries have ended: this job does not try again on its own. Once what blocks it is resolved, an administrator retries its recovery ${where}. Until then, other extension changes are refused.`
+      : `It is tried again at ${nextAttemptAt}. To try sooner once what blocks it is resolved, retry its recovery ${where}. Until it has finished, other extension changes are refused.`;
+  await ctx
+    .checkpoint({
+      ...ctx.checkpointResult,
+      failedStep: failure.step,
+      rollback: { outcome: "incomplete", leftBehind, nextAttemptAt },
+      configuration: null,
+    })
+    .catch(() => {});
+  await ctx
+    .log(`Rollback did not finish. Left behind: ${leftBehind.join("; ")}. ${next}`, "stderr")
+    .catch(() => {});
+  await raiseAttention({
+    key: rollbackAttentionKey(ctx.jobId),
+    severity: "critical",
+    source: "extensions",
+    title: `The failed ${ledger.installedBefore ? "update" : "install"} of extension "${ledger.extensionId}" is not undone yet`,
+    detail: `${failureSentence(ledger, failure)}. Left behind: ${leftBehind.join("; ")}. ${next}`,
+    action: {
+      label: "Open the job",
+      href: `/admin/activity?tab=jobs&job=${ctx.jobId}&source=application`,
+    },
+  }).catch((error) => {
+    processLogger.warn(
+      { component: "extension-installer", err: error },
+      "The attention item of an unfinished rollback could not be raised",
+    );
+  });
+}
+
+/**
+ * One attempt to undo what the run did, newest first. Each undo step is a
+ * workflow step, so a later attempt (`attempt` > 0) replays the ones that
+ * finished and runs the ones that failed again under new operation keys: a
+ * failed operation replays its failure under its own key. An undo step that
+ * fails stops the steps that depend on it; the attempt then throws
+ * `RollbackIncomplete` naming what is left. The repository changes are
+ * released, and the claims and a first install's settings removed, only once
+ * everything before them is undone, so the job keeps what it needs to finish
+ * later. An update's inserted settings go once its services are undone,
+ * before the installed version is rendered again.
+ */
 async function rollbackInstall(
   ctx: JobContext,
   ledger: InstallLedger,
   workflow: ExtensionWorkflow,
-): Promise<void> {
-  const {
-    settleIntegration,
-    settleServiceRepository,
-    dockerComposeAction,
-    renderAndPersistCompose,
-  } = extensionEffects(workflow, ctx);
-  // Integrations first (cheap), then services. Newest first: the agent
-  // restores each previous copy, or removes an integration this run added. One
-  // it cannot undo yet stays pending, and recovery rolls it back, since no
-  // bookkeeping row records it.
-  for (const transaction of [...ledger.publishedIntegrations].reverse()) {
+  attempt: number,
+): Promise<RollbackDone> {
+  const { extensionId } = ledger;
+  const firstInstall = !ledger.installedBefore;
+  const selectionChanged =
+    ledger.publishedRepositories.length > 0 || ledger.enabledServiceIds.length > 0;
+  const restoresSelection =
+    ledger.touchedServiceIds.length > 0 && ledger.selectedRootsBefore !== null && selectionChanged;
+  const key = (namespace: string, identity: string) =>
+    createDurableOpsKey(namespace, attempt === 0 ? identity : `${identity}:retry-${attempt}`);
+  const recoveryNote = (repository: string) => `recovery note of service repository ${repository}`;
+  // The roles this run may have created: the ones it recorded and every role
+  // name it claimed fresh, since a provisioning that failed without a result
+  // can have created some. A name claimed fresh is no other extension's role
+  // and none this one kept; the agent reports one it never created as absent.
+  const roles = [
+    ...new Set([
+      ...ledger.createdRoles,
+      ...ledger.claimedNames
+        .filter((claim) => claim.kind === "database-role")
+        .map((claim) => claim.name),
+    ]),
+  ];
+  // What is still to undo, in order.
+  const remaining = [
+    ...ledger.publishedIntegrations.map(({ integrationId }) => `integration ${integrationId}`),
+    ...ledger.enabledServiceIds.map((id) => `container of ${id}`),
+    ...(firstInstall && selectionChanged ? ["volumes and networks"] : []),
+    ...ledger.publishedRepositories.map(({ repository }) => `service repository ${repository}`),
+    ...(!firstInstall && ledger.stagedSettingKeys.length > 0 ? ["settings"] : []),
+    ...roles.map((role) => `database role ${role}`),
+    ...(ledger.installedBefore ? ["previous database role definitions"] : []),
+    ...(restoresSelection ? ["service selection"] : []),
+    ...(!firstInstall && selectionChanged ? ["volumes"] : []),
+    ...ledger.publishedRepositories.map(({ repository }) => recoveryNote(repository)),
+    ...(ledger.claimedNames.length > 0 ? ["name claims"] : []),
+    ...(firstInstall && ledger.stagedSettingKeys.length > 0 ? ["settings"] : []),
+  ];
+  // A failure that later steps depend on stops them; one they do not depend
+  // on only keeps the changes from being released.
+  let blocked = false;
+  let unfinished = false;
+  const undo = async (
+    name: string,
+    labels: string[],
+    effect: () => Promise<unknown>,
+    options: { blocking: boolean } = { blocking: true },
+  ): Promise<unknown> => {
+    let recorded: unknown;
     try {
-      await settleIntegration(
-        { ...transaction, outcome: "rollback" },
-        {
-          ctx,
-          operationKey: createDurableOpsKey(
-            "extension.integration.rollback",
-            `${ctx.jobId}:${transaction.integrationId}:${transaction.transactionId}`,
-          ),
-        },
+      recorded = await extensionStep(
+        workflow,
+        `rollback.undo:${name}`,
+        {},
+        async () => (await effect()) ?? null,
       );
     } catch (error) {
-      if (
-        error instanceof JobObservationPending ||
-        error instanceof OpsObservationPending ||
-        error instanceof JobOwnershipLost
-      )
-        throw error;
+      if (isPending(error) || ctx.signal.aborted) throw error;
+      if (options.blocking) blocked = true;
+      unfinished = true;
+      if (error instanceof RollbackConflict)
+        for (const label of labels) {
+          const index = remaining.indexOf(label);
+          if (index !== -1) remaining[index] = error.leftBehind;
+        }
       await ctx
-        .log(
-          `Rollback: the operations agent could not restore integration ${transaction.integrationId}: ${safeDiagnostic(error)}`,
-          "stderr",
-        )
+        .log(`Rollback: could not undo ${labels.join(", ")}: ${failureMessage(error)}`, "stderr")
         .catch(() => {});
-      throw new JobObservationPending("recovery_required");
+      return undefined;
     }
-  }
-  if (ledger.publishedIntegrations.length > 0) {
-    await reloadIntegrations().catch(() => {});
-  }
+    for (const label of labels) {
+      const index = remaining.indexOf(label);
+      if (index !== -1) remaining.splice(index, 1);
+    }
+    return recorded;
+  };
+  const stopIfBlocked = () => {
+    if (blocked) throw new RollbackIncomplete([...remaining]);
+  };
+  const stopIfUnfinished = () => {
+    if (unfinished) throw new RollbackIncomplete([...remaining]);
+  };
+  // Every row this run inserted. A first install's generated values go with
+  // the volumes it made. An update keeps a generated value of a key the
+  // installed version does not declare, which that version never reads, so
+  // its next attempt meets the same value; it removes the volumes it made too.
+  const declaredBefore = firstInstall ? undefined : ledger.installedSettingKeys;
+  const undoSettings = async () => {
+    if (ledger.stagedSettingKeys.length > 0)
+      await undo("settings", ["settings"], () =>
+        extensionDatabaseStep(
+          workflow,
+          "rollback.settings",
+          { keys: ledger.stagedSettingKeys },
+          (tx) =>
+            declaredBefore
+              ? deleteExtensionSettings(tx, extensionId, ledger.stagedSettingKeys, {
+                  keepGeneratedExcept: declaredBefore,
+                })
+              : deleteExtensionSettings(tx, extensionId, ledger.stagedSettingKeys),
+        ),
+      );
+  };
 
-  if (ledger.enabledServiceIds.length > 0) {
-    for (const svc of ledger.enabledServiceIds) {
+  // Integrations first (cheap), then services. Newest first: the agent
+  // restores each previous copy, or removes an integration this run added.
+  for (const transaction of [...ledger.publishedIntegrations].reverse())
+    await undo(
+      `integration:${transaction.integrationId}`,
+      [`integration ${transaction.integrationId}`],
+      () =>
+        settleIntegration(
+          { ...transaction, outcome: "rollback" },
+          {
+            ctx,
+            operationKey: key(
+              "extension.integration.rollback",
+              `${ctx.jobId}:${transaction.integrationId}:${transaction.transactionId}`,
+            ),
+          },
+        ),
+    );
+  if (ledger.publishedIntegrations.length > 0) await reloadIntegrations().catch(() => {});
+  stopIfBlocked();
+
+  for (const svc of ledger.enabledServiceIds)
+    await undo(`container:${svc}`, [`container of ${svc}`], async () => {
       const removed = await dockerComposeAction(svc, "remove", {
         ctx,
-        operationKey: createDurableOpsKey("extension.service.rollback", `${ctx.jobId}:${svc}`),
+        operationKey: key("extension.service.rollback", `${ctx.jobId}:${svc}`),
       });
-      if (removed.exitCode !== 0) {
-        throw new Error(`Community runtime rollback failed for ${svc}`);
-      }
-    }
-  }
-  // Newest first: the agent restores each previous checkout, or removes a
-  // repository this run added, and keeps this run's recovery note.
-  const rolledBack: InstallLedger["publishedRepositories"] = [];
-  for (const transaction of [...ledger.publishedRepositories].reverse()) {
-    try {
-      await settleServiceRepository(
-        { ...transaction, outcome: "rollback" },
-        {
-          ctx,
-          operationKey: createDurableOpsKey(
-            "extension.repository.rollback",
-            `${ctx.jobId}:${transaction.repository}:${transaction.transactionId}`,
-          ),
-        },
-      );
-      rolledBack.push(transaction);
-    } catch (error) {
+      if (removed.exitCode !== 0) throw new Error(`Community runtime rollback failed for ${svc}`);
+    });
+  stopIfBlocked();
+
+  // The volumes this run created go. Volumes that existed before it, such as
+  // the data an uninstall kept or the installed version's, stay: only
+  // labelled volumes missing from the record taken before the first mutation
+  // go, and none when there is no record.
+  const removeVolumesThisRunMade = async () => {
+    const before = ledger.volumesBefore ?? null;
+    if (before === null)
       await ctx
         .log(
-          `Rollback: the operations agent could not restore repository ${transaction.repository}: ${safeDiagnostic(error)}`,
+          "Rollback: the volumes that existed before this run are not recorded; every volume is kept",
           "stderr",
         )
         .catch(() => {});
-      throw new JobObservationPending("recovery_required");
-    }
-  }
-  // With the previous checkouts back, restore the selection and runtimes. The
-  // agent drops the recovery notes only after that succeeds; otherwise the
-  // next recovery finishes the job from them.
-  if (ledger.touchedServiceIds.length > 0 && ledger.selectedRootsBefore) {
-    try {
+    else
+      await removeExtensionVolumes(extensionId, {
+        ctx,
+        operationKey: key("extension.volumes.rollback", ctx.jobId),
+        keep: before,
+      });
+  };
+
+  // A first install takes away the volumes and networks it created. Nothing
+  // below depends on them, so a failure here does not stop the rest.
+  if (firstInstall && selectionChanged)
+    await undo(
+      "volumes",
+      ["volumes and networks"],
+      async () => {
+        await removeVolumesThisRunMade();
+        const networks = await removeExtensionNetworks(extensionId, {
+          ctx,
+          operationKey: key("extension.networks.rollback", ctx.jobId),
+        });
+        if (networks.inUse.length > 0)
+          await ctx
+            .log(`Rollback: networks still in use: ${networks.inUse.join(", ")}`, "stderr")
+            .catch(() => {});
+      },
+      { blocking: false },
+    );
+
+  // Newest first: the agent restores each previous checkout, or removes a
+  // repository this run added, and keeps this run's recovery note.
+  for (const transaction of [...ledger.publishedRepositories].reverse())
+    await undo(
+      `repository:${transaction.repository}`,
+      [`service repository ${transaction.repository}`],
+      () =>
+        settleServiceRepository(
+          { ...transaction, outcome: "rollback" },
+          {
+            ctx,
+            operationKey: key(
+              "extension.repository.rollback",
+              `${ctx.jobId}:${transaction.repository}:${transaction.transactionId}`,
+            ),
+          },
+        ),
+    );
+  // An update's rows go before the installed version is provisioned and
+  // rendered again, so it starts with the configuration it had.
+  if (!firstInstall) await undoSettings();
+  stopIfBlocked();
+
+  // Roles this run created go, before their claims are released, so a purge
+  // finds any that stay; an update's previous roles get their previous
+  // definition back from the restored repository records. The selection
+  // below does not depend on either.
+  if (roles.length > 0)
+    await undo(
+      "roles",
+      roles.map((role) => `database role ${role}`),
+      () =>
+        removeExtensionDatabase(
+          { extensionId, roles },
+          { ctx, operationKey: key("extension.database.rollback", ctx.jobId) },
+        ),
+      { blocking: false },
+    );
+  if (ledger.installedBefore)
+    await undo(
+      "database.restore",
+      ["previous database role definitions"],
+      async () => {
+        const registered = await readCommunityServices({ signal: ctx.signal });
+        // Only when the restored version requests a role at all.
+        if (
+          registered.services.some(
+            (service) =>
+              service.extensionId === extensionId &&
+              (service.manifest as { requests?: { database?: unknown } }).requests?.database,
+          )
+        )
+          await provisionExtensionDatabase(extensionId, {
+            ctx,
+            operationKey: key("extension.database.restore", ctx.jobId),
+          });
+      },
+      { blocking: false },
+    );
+
+  // With the previous checkouts back, undo this run's change of the selection
+  // and restore the runtimes. The agent keeps the recovery notes until that
+  // succeeds.
+  let leftStopped: string[] = [];
+  if (restoresSelection && ledger.selectedRootsBefore) {
+    const selectionUndo = (await undo("selection", ["service selection"], async () => {
       await initServiceRegistry({ strict: true });
+      const restored = await selectionWithoutThisRun(ledger, getServiceRegistry());
       await applySelectionRoots(
         ctx,
-        ledger.selectedRootsBefore,
+        restored.roots,
         false,
-        createDurableOpsKey("extension.selection.rollback", ctx.jobId),
+        key("extension.selection.rollback", ctx.jobId),
         ctx.signal,
+        restored.defaultSelection,
       );
       await renderAndPersistCompose({
         ctx,
-        operationKey: createDurableOpsKey("extension.rollback.render", ctx.jobId),
+        operationKey: key("extension.rollback.render", ctx.jobId),
         signal: ctx.signal,
       });
+      // A service deselected since the run stays stopped: the agent refuses
+      // to start a service the selection does not enable, and the
+      // administrator's choice is not this rollback's to undo.
+      await initServiceRegistry({ strict: true });
+      const registry = getServiceRegistry();
+      const deselected: string[] = [];
       for (const serviceId of ledger.previouslyEnabledServiceIds) {
-        await serviceStart(serviceId, ctx, "extension-restore");
+        if (registry.get(serviceId)?.enabled !== true) {
+          deselected.push(serviceId);
+          await ctx
+            .log(
+              `Rollback: ${serviceId} is no longer selected, so it is left stopped instead of restarted`,
+            )
+            .catch(() => {});
+          continue;
+        }
+        await serviceStart(serviceId, ctx, "extension-restore", attempt);
       }
-    } catch (error) {
-      await ctx
-        .log(`Rollback: failed to restore service state: ${safeDiagnostic(error)}`, "stderr")
-        .catch(() => {});
-      throw new JobObservationPending("recovery_required");
-    }
+      return { leftStopped: deselected };
+    })) as { leftStopped?: string[] } | null | undefined;
+    leftStopped = selectionUndo?.leftStopped ?? [];
   }
-  for (const transaction of rolledBack) {
-    try {
-      await settleServiceRepository(
+
+  // An update's own volumes go once the installed version runs again, which
+  // released them; that version's volumes stay. Nothing below depends on
+  // them, so a failure here does not stop the rest. Until the selection is
+  // restored the update's containers may still hold them: a later attempt.
+  if (!firstInstall && selectionChanged && !blocked)
+    await undo("update-volumes", ["volumes"], removeVolumesThisRunMade, { blocking: false });
+  stopIfUnfinished();
+
+  for (const transaction of [...ledger.publishedRepositories].reverse())
+    await undo(`release:${transaction.repository}`, [recoveryNote(transaction.repository)], () =>
+      settleServiceRepository(
         { ...transaction, outcome: "release" },
         {
           ctx,
-          operationKey: createDurableOpsKey(
+          operationKey: key(
             "extension.repository.release",
             `${ctx.jobId}:${transaction.repository}:${transaction.transactionId}`,
           ),
         },
-      );
-    } catch (error) {
-      await ctx
-        .log(
-          `Rollback: the operations agent could not release repository ${transaction.repository}: ${safeDiagnostic(error)}`,
-          "stderr",
-        )
-        .catch(() => {});
-      throw new JobObservationPending("recovery_required");
-    }
-  }
+      ),
+    );
+  stopIfUnfinished();
+
+  if (ledger.claimedNames.length > 0)
+    await undo("claims", ["name claims"], () =>
+      extensionDatabaseStep(workflow, "rollback.claims", { claims: ledger.claimedNames }, (tx) =>
+        releaseNameClaims(tx, extensionId, ledger.claimedNames),
+      ),
+    );
+  if (firstInstall) await undoSettings();
+  stopIfUnfinished();
+  return { leftStopped };
 }
 
 /**
@@ -1061,8 +1620,7 @@ export function removeExtension(
   id: string,
 ): Promise<{ id: string; removed: number }> {
   return withExtensionChangeLock(async () => {
-    if (!ctx.checkpointResult?._extensionWorkflow)
-      await recoverInterruptedExtensionChanges(ctx.signal, { ctx });
+    await recoverBeforeStarting(ctx);
     return removeExtensionNow(ctx, id);
   });
 }
@@ -1252,6 +1810,28 @@ async function removeExtensionNow(
   }
   await ctx.setProgress(90);
 
+  // A network holds no data, so it goes whatever happens to the data. One a
+  // container still uses is left and named; this never fails the removal.
+  await extensionStep(workflow, "networks.remove", { id }, async () => {
+    try {
+      const networks = await removeExtensionNetworks(id, {
+        ctx,
+        operationKey: createDurableOpsKey("extension.networks.remove", `${ctx.jobId}:${id}`),
+        signal: ctx.signal,
+      });
+      if (networks.inUse.length > 0)
+        await ctx
+          .log(`Networks still in use were left in place: ${networks.inUse.join(", ")}`, "stderr")
+          .catch(() => {});
+    } catch (error) {
+      if (isPending(error)) throw error;
+      await ctx
+        .log(`The extension's networks could not be removed: ${safeDiagnostic(error)}`, "stderr")
+        .catch(() => {});
+    }
+    return null;
+  });
+
   await extensionDatabaseStep(workflow, "remove.parent", { id }, async (tx) => {
     await tx.delete(installedExtension).where(eq(installedExtension.id, id));
   });
@@ -1269,7 +1849,9 @@ export async function handleExtensionInstallJob(ctx: JobContext): Promise<Record
     sourceUrl: payload.sourceUrl,
     sourceTrust: payload.sourceTrust,
     actorId: payload.actorId,
-    hostPortConfirmation: payload.hostPortConfirmation,
+    confirmation: payload.confirmation,
+    settings: payload.settings,
+    backup: payload.backup,
   });
 }
 

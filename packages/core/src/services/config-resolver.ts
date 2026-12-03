@@ -23,7 +23,8 @@ import type { ServiceManifest } from "./types";
 
 export { serviceConfigEnvName, serviceConfigEnvPrefix };
 
-export type ConfigSource = "default" | "database" | "vault" | "env";
+/** `extension`: a value an extension setting manages (`config[]` of its extension manifest). */
+export type ConfigSource = "default" | "database" | "extension" | "vault" | "env";
 
 export interface ConfigValueWithSource {
   value: unknown;

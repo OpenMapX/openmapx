@@ -12,9 +12,10 @@ import {
   assertAdministrativeConfigurationRead,
   recordAdministrativeConfigurationFile,
 } from "./services/administrative-configuration-context";
+import { listExtensionSettingRows, managedComponentValues } from "./services/extension-settings";
 import { resolveIntegrationVaultSecretsStrict, resolveVaultSecrets } from "./services/secrets";
 
-export type ConfigSource = "default" | "database" | "vault" | "config.json" | "env";
+export type ConfigSource = "default" | "database" | "extension" | "vault" | "config.json" | "env";
 
 export interface ConfigValueWithSource {
   value: unknown;
@@ -120,6 +121,24 @@ export async function resolveConfigWithSources(
     // DB not available
   }
 
+  let settings: Awaited<ReturnType<typeof listExtensionSettingRows>> = [];
+  try {
+    settings = await listExtensionSettingRows();
+  } catch {
+    // DB not available
+  }
+  const managed = (secret: boolean) => {
+    try {
+      for (const [key, value] of Object.entries(
+        managedComponentValues(settings, `integration:${manifest.id}`, secret, schema ?? {}),
+      ))
+        if (knownKeys.has(key)) result[key] = { value, source: "extension" };
+    } catch {
+      // A sealed setting that cannot be opened is left out, like a vault secret.
+    }
+  };
+  managed(false);
+
   // 3. Apply vault secrets
   try {
     const vaultSecrets = await resolveVaultSecrets(manifest.id);
@@ -129,6 +148,7 @@ export async function resolveConfigWithSources(
   } catch {
     // vault unavailable
   }
+  managed(true);
 
   // Read through the verifier: in an installed directory the operations agent
   // owns, only a config.json it installed is used.
@@ -195,7 +215,20 @@ export async function resolveIntegrationConfigWithSourcesStrict(
       }
     };
     overlay(rows[0]?.config ?? {}, "database");
+    // Managed keys: plain values above what is saved, secrets above the vault.
+    // A key the manifest no longer declares, or a value its field refuses, is
+    // left out, so a retained or outdated row never blocks a configuration apply.
+    const settings = context.extensionSettingRows ?? [];
+    const schema = (manifest.configSchema ?? {}) as Record<string, unknown>;
+    overlay(
+      managedComponentValues(settings, `integration:${manifest.id}`, false, schema),
+      "extension",
+    );
     overlay(await resolveIntegrationVaultSecretsStrict(manifest.id, context), "vault");
+    overlay(
+      managedComponentValues(settings, `integration:${manifest.id}`, true, schema),
+      "extension",
+    );
     const path = join(directory, "config.json");
     let handle: Awaited<ReturnType<typeof open>> | undefined;
     try {

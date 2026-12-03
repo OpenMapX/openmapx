@@ -71,7 +71,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
         if (response.status === 200) {
           const id: string = response.data.manifest.id;
           const domains: string[] = response.data.manifest.domains;
-          for (const field of Object.values(response.data.resolvedConfig)) { const source: "default" | "database" | "vault" | "config.json" | "env" = field.source; }
+          for (const field of Object.values(response.data.resolvedConfig)) { const source: "default" | "database" | "extension" | "vault" | "config.json" | "env" = field.source; }
         }
       });
       setAdminIntegrationCredential("sample", "apiKey", {value: "synthetic",expectedRevision:"cfg1_synthetic"}, {"idempotency-key":"synthetic-intent-0001"}, finiteOptions);
@@ -90,7 +90,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       });
       getAdminIntegrationCredentials("sample", finiteOptions).then(response => {
         if (response.status === 200) {
-          for (const credential of response.data.credentials) { const source: "default" | "database" | "vault" | "config.json" | "env" | "missing" = credential.source; }
+          for (const credential of response.data.credentials) { const source: "default" | "database" | "extension" | "vault" | "config.json" | "env" | "missing" = credential.source; }
         }
       });
     `,
@@ -175,7 +175,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       previewAdminExtensionInstall({id: "a", manifestUrl: "https://example.test"}).then(response => {
         if (response.status === 200) { const preview: AdminExtensionInstallPreview = response.data; }
       });
-      installAdminExtension({id: "a", hostPortConfirmation: "opaque"}).then(response => {
+      installAdminExtension({id: "a", confirmation: "a".repeat(64), settings: {instanceId: "x"}}).then(response => {
         if (response.status === 202) {
           const job: string = response.data.jobId;
           // @ts-expect-error Accepted jobs have no synchronous success flag.
@@ -184,7 +184,11 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
         // @ts-expect-error Install acceptance is 202, never 200.
         if (response.status === 200) { throw Error(); }
       });
-      updateAdminExtension("id", undefined); updateAdminExtension("id", {hostPortConfirmation: "opaque"});
+      updateAdminExtension("id", undefined); updateAdminExtension("id", {confirmation: "a".repeat(64), backup: false});
+      // @ts-expect-error An install needs the confirmation of a review.
+      installAdminExtension({id: "a"});
+      // @ts-expect-error The host-port confirmation is gone.
+      updateAdminExtension("id", {hostPortConfirmation: "opaque"});
       removeAdminExtension("id", undefined); removeAdminExtension("id", {});
       refreshAdminExtensionCatalog(undefined); refreshAdminExtensionCatalog({});
       listAdminExtensionSources().then(response => { if (response.status === 200) { for (const entry of response.data.sources) { const source: AdminExtensionSource = entry; } } });
@@ -633,7 +637,7 @@ describe("SDK artifact gate", () => {
 });
 
 describe("activity generation", () => {
-  it("generates all five operations and an honest EventSource target using the generated URL", async () => {
+  it("generates all six operations and an honest EventSource target using the generated URL", async () => {
     const input = JSON.parse(
       await readFile(new URL("../../apps/api/openapi.json", import.meta.url), "utf8"),
     );
@@ -641,6 +645,7 @@ describe("activity generation", () => {
       ["listAdminActivityJobs", "get", "/api/admin/jobs"],
       ["getAdminActivityJob", "get", "/api/admin/jobs/{id}"],
       ["cancelAdminActivityJob", "post", "/api/admin/jobs/{id}/cancel"],
+      ["retryAdminActivityJobRecovery", "post", "/api/admin/jobs/{id}/retry-recovery"],
       ["getAdminActivityJobStreamMetrics", "get", "/api/admin/jobs/stream-metrics"],
       ["streamAdminActivityJobEvents", "get", "/api/admin/jobs/{id}/events"],
     ];

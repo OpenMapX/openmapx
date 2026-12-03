@@ -56,6 +56,7 @@ import { statusColor, useServiceStatusLabel } from "../shared/ServiceStatusChip"
 import { ManagedDawarichSetup } from "./ManagedDawarichSetup";
 import { ServiceConfigForm } from "./ServiceConfigForm";
 import { ServiceCredentials } from "./ServiceCredentials";
+import { ServiceHealthLabel } from "./ServiceHealthLabel";
 import { ServiceLogsPanel } from "./ServiceLogsDrawer";
 
 function OverviewTab({ data }: { data: ServiceDetailData }) {
@@ -606,6 +607,7 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
                 variant="outlined"
               />
             </Tooltip>
+            <ServiceHealthLabel health={data.health} />
             {!data.enabled && <Chip label={t("disabled")} size="small" variant="outlined" />}
           </>
         }

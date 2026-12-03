@@ -161,6 +161,13 @@ vi.mock("../../services/secrets", () => ({
   isSecretsConfigured: () => true,
   secretsKeyProblem: () => null,
 }));
+// No service key is managed by an extension setting here.
+vi.mock("../../services/extension-settings", async (original) => ({
+  ...(await original<typeof import("../../services/extension-settings")>()),
+  managedSettingFor: async () => null,
+  managedSettingsFor: async () => new Map(),
+  managedCapabilityTokenFor: async () => null,
+}));
 const dockerAvailable = vi.fn().mockResolvedValue(true);
 vi.mock("../../services/admin-ops", () => ({
   INFRA_DIR: "/synthetic/infra",

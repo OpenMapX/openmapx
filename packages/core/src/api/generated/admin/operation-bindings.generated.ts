@@ -384,6 +384,13 @@ export async function getAdminExtensionCatalogEntryRequest<T>(
 ): Promise<T> {
   return getAdminExtensionCatalogEntryBound<T>(url, options);
 }
+const getAdminExtensionSettingsBound = bindAdminOperation("getAdminExtensionSettings");
+export async function getAdminExtensionSettingsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getAdminExtensionSettingsBound<T>(url, options);
+}
 const getAdminIntegrationBound = bindAdminOperation("getAdminIntegration");
 export async function getAdminIntegrationRequest<T>(
   url: string,
@@ -1094,6 +1101,13 @@ export async function restoreAdminServiceBackupRequest<T>(
 ): Promise<T> {
   return restoreAdminServiceBackupBound<T>(url, options);
 }
+const retryAdminActivityJobRecoveryBound = bindAdminOperation("retryAdminActivityJobRecovery");
+export async function retryAdminActivityJobRecoveryRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return retryAdminActivityJobRecoveryBound<T>(url, options);
+}
 const rotateAdminDawarichOidcSecretBound = bindAdminOperation("rotateAdminDawarichOidcSecret");
 export async function rotateAdminDawarichOidcSecretRequest<T>(
   url: string,
@@ -1242,6 +1256,13 @@ export async function updateAdminExtensionRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return updateAdminExtensionBound<T>(url, options);
+}
+const updateAdminExtensionSettingsBound = bindAdminOperation("updateAdminExtensionSettings");
+export async function updateAdminExtensionSettingsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return updateAdminExtensionSettingsBound<T>(url, options);
 }
 const updateAdminServiceConfigBound = bindAdminOperation("updateAdminServiceConfig");
 export async function updateAdminServiceConfigRequest<T>(

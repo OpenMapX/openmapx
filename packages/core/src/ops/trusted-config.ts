@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import z from "zod/v4";
 import { COMPONENT_ID_PATTERN } from "../component-id";
+import { MAX_CONFIGURATION_FIELDS_PER_SERVICE } from "../configuration-limits";
 import { platformConfigurationSchema } from "../services/platform-configuration";
 import { canonicalJson } from "./canonical-json";
 
@@ -74,10 +75,14 @@ function hasUnsafeJsonKeys(value: unknown): boolean {
 
 const configValues = z
   .record(configKey, boundedJson)
-  .refine((value) => Object.keys(value).length <= 128 && boundedJsonTree(value).valid);
+  .refine(
+    (value) =>
+      Object.keys(value).length <= MAX_CONFIGURATION_FIELDS_PER_SERVICE &&
+      boundedJsonTree(value).valid,
+  );
 const secretValues = z
   .record(configKey, z.string().max(64 * 1024))
-  .refine((value) => Object.keys(value).length <= 128);
+  .refine((value) => Object.keys(value).length <= MAX_CONFIGURATION_FIELDS_PER_SERVICE);
 const domain = z
   .string()
   .min(1)
@@ -100,6 +105,9 @@ export const trustedConfigurationPayloadSchema = z
     // A new selection, carried by `serviceSelection.apply` only; every other
     // apply renders the operator's selection as it stands.
     selectedRoots: z.array(serviceId).max(256).optional(),
+    // With `selectedRoots`: they are the default selection, which no file
+    // holds; the agent removes the selection file instead of writing it.
+    defaultSelection: z.literal(true).optional(),
     serviceConfigs: z
       .array(
         z.strictObject({
@@ -108,7 +116,7 @@ export const trustedConfigurationPayloadSchema = z
           // Keys whose value the host env supplies; rendered as a reference, never a value.
           envKeys: z
             .array(configKey)
-            .max(128)
+            .max(MAX_CONFIGURATION_FIELDS_PER_SERVICE)
             .refine((keys) => new Set(keys).size === keys.length)
             .optional(),
         }),
@@ -124,6 +132,7 @@ export const trustedConfigurationPayloadSchema = z
       value.selectedRoots === undefined ||
       new Set(value.selectedRoots).size === value.selectedRoots.length,
   )
+  .refine((value) => value.defaultSelection === undefined || value.selectedRoots !== undefined)
   .refine((value) => uniqueBy(value.serviceConfigs, (entry) => entry.serviceId))
   .refine((value) => uniqueBy(value.integrationConfigs, (entry) => entry.integrationId))
   .refine((value) => uniqueBy(value.serviceSecrets, (entry) => entry.serviceId));

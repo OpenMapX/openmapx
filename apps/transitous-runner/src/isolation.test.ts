@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { services } from "@openmapx/core/server";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -24,7 +25,6 @@ interface Manifest {
   };
   bindMounts: Array<{ source: string; target: string; readOnly?: boolean; optional?: boolean }>;
   exposure?: unknown;
-  communityNetworkAccess?: unknown;
 }
 
 const manifest = JSON.parse(read("services/transitous-runner/service.json")) as Manifest;
@@ -78,7 +78,22 @@ describe("Transitous runner isolation", () => {
   it("is reachable only from inside the stack", () => {
     // No exposure block at all: no Traefik route, no published host port.
     expect(manifest.exposure).toBeUndefined();
-    expect(manifest.communityNetworkAccess).toBeUndefined();
+    // Nor does it share a network with extensions.
+    const id = "transitous-runner";
+    expect(services.EXTENSION_PLATFORM_MEMBER_IDS).not.toContain(id);
+    expect(services.EXTENSION_REACHABLE_SERVICE_IDS).not.toContain(id);
+    const snippet = services.renderServiceSnippet(
+      {
+        manifest: manifest as unknown as services.ServiceManifest,
+        directory: join(ROOT, "services", id),
+        isBuiltIn: true,
+        enabled: true,
+      },
+      { existsSync: () => true, externalProxyNetwork: null },
+    );
+    const networks = Object.keys(snippet.networks ?? {});
+    expect(networks).toEqual(["openmapx"]);
+    expect(networks.filter((network) => network.startsWith("openmapx-ext"))).toEqual([]);
   });
 
   it("carries no platform secret beyond the feed-decryption key", () => {

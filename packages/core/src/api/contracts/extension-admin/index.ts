@@ -18,14 +18,22 @@ import { adminExtensionInstalledListSchema } from "./installed";
 import {
   adminExtensionInstallPreviewSchema,
   adminExtensionInstallRequestSchema,
+  adminExtensionPreviewRequestSchema,
   adminExtensionUpdateRequestSchema,
 } from "./preview";
+import {
+  adminExtensionIdempotencyHeadersSchema,
+  adminExtensionSettingsAcceptedSchema,
+  adminExtensionSettingsSchema,
+  adminExtensionSettingsUpdateSchema,
+} from "./settings";
 
 export * from "./catalog";
 export * from "./common";
 export * from "./installed";
 export * from "./platform-contracts";
 export * from "./preview";
+export * from "./settings";
 
 /** Complete finite JSON family. Authentication metadata never grants access. */
 export const extensionAdminOperations = {
@@ -57,7 +65,7 @@ export const extensionAdminOperations = {
     method: "POST",
     path: "/api/admin/extensions/install-preview",
     auth: "admin",
-    request: { body: adminExtensionInstallRequestSchema },
+    request: { body: adminExtensionPreviewRequestSchema },
     responses: {
       ...adminCommonResponses,
       200: adminJson(adminExtensionInstallPreviewSchema),
@@ -77,10 +85,14 @@ export const extensionAdminOperations = {
   },
   updateAdminExtension: {
     method: "POST",
-    path: "/api/admin/extensions/update/:id",
+    path: "/api/admin/extensions/:id/update",
     auth: "admin",
     request: { params: adminExtensionParamsSchema, body: adminExtensionUpdateRequestSchema },
-    responses: { ...adminCommonResponses, 202: adminJson(adminExtensionAcceptedSchema) },
+    responses: {
+      ...adminCommonResponses,
+      202: adminJson(adminExtensionAcceptedSchema),
+      404: adminJson(httpErrorSchema),
+    },
   },
   removeAdminExtension: {
     method: "DELETE",
@@ -108,6 +120,33 @@ export const extensionAdminOperations = {
     auth: "admin",
     request: { body: adminExtensionSourceRemoveSchema },
     responses: { ...adminCommonResponses, 200: adminJson(adminExtensionOkSchema) },
+  },
+  getAdminExtensionSettings: {
+    method: "GET",
+    path: "/api/admin/extensions/:id/settings",
+    auth: "admin",
+    request: { params: adminExtensionParamsSchema },
+    responses: {
+      ...adminCommonResponses,
+      200: adminJson(adminExtensionSettingsSchema),
+      404: adminJson(httpErrorSchema),
+    },
+  },
+  updateAdminExtensionSettings: {
+    method: "PUT",
+    path: "/api/admin/extensions/:id/settings",
+    auth: "admin",
+    request: {
+      params: adminExtensionParamsSchema,
+      body: adminExtensionSettingsUpdateSchema,
+      headers: adminExtensionIdempotencyHeadersSchema,
+    },
+    responses: {
+      ...adminCommonResponses,
+      202: adminJson(adminExtensionSettingsAcceptedSchema),
+      404: adminJson(httpErrorSchema),
+      409: adminJson(httpErrorSchema),
+    },
   },
   refreshAdminExtensionCatalog: {
     method: "POST",

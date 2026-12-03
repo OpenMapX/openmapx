@@ -9,6 +9,7 @@ import { adminIntegrationHealthStatusSchema } from "./health";
 export const adminIntegrationConfigSourceSchema = z.enum([
   "default",
   "database",
+  "extension",
   "vault",
   "config.json",
   "env",

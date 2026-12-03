@@ -11,6 +11,12 @@ import {
   readRoadConditionEffects,
   speedCapKph,
 } from "@openmapx/core";
+import {
+  CONDITION_SPAN_MAX_POINTS,
+  CONDITION_STRING_MAX_LENGTH,
+  CONDITIONS_MAX_ROWS,
+  CONDITIONS_MAX_SPANS,
+} from "./road-conditions-documents.js";
 import type { WayEdge } from "./ways-to-edges.js";
 
 export interface BoundSpan {
@@ -111,12 +117,17 @@ export function spanKey(observationId: string, span: BoundSpan): string {
 }
 
 function str(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
+  return typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= CONDITION_STRING_MAX_LENGTH
+    ? value
+    : null;
 }
 
 function lineCoords(raw: unknown): [number, number][] | null {
   const geom = raw as { type?: unknown; coordinates?: unknown } | null | undefined;
   if (geom?.type !== "LineString" || !Array.isArray(geom.coordinates)) return null;
+  if (geom.coordinates.length > CONDITION_SPAN_MAX_POINTS) return null;
   const out: [number, number][] = [];
   for (const point of geom.coordinates as unknown[]) {
     if (!Array.isArray(point)) return null;
@@ -133,7 +144,7 @@ function lineCoords(raw: unknown): [number, number][] | null {
 }
 
 function parseSegments(raw: unknown): BoundSpan[] | null {
-  if (!Array.isArray(raw)) return null;
+  if (!Array.isArray(raw) || raw.length > CONDITIONS_MAX_SPANS) return null;
   const segments: BoundSpan[] = [];
   for (const entry of raw as unknown[]) {
     if (!entry || typeof entry !== "object") return null;
@@ -175,18 +186,26 @@ const ORIGINS: ReadonlySet<string> = new Set(["feed", "crowd", "federation", "de
  * partial publication must never replace the last complete stock. An effect
  * this host cannot read is kept as `unsupported` restriction evidence, which
  * never routes, so a newer producer cannot fail every closure with it.
+ *
+ * Takes the document as `readConditionsDocument` parsed it, reads each row in
+ * place and checks its strings, spans and coordinates against their bounds.
  */
-export function parseConditionsJson(body: string): {
+export function parseConditionsDocument(document: unknown): {
   conditions: BoundCondition[];
   resolverVersion: string | null;
 } {
-  const parsed = JSON.parse(body) as {
+  const parsed = document as {
     schema_version?: unknown;
     complete?: unknown;
     resolver_version?: unknown;
     conditions?: unknown;
-  };
-  if (parsed?.schema_version !== 2 || parsed.complete !== true || !Array.isArray(parsed.conditions))
+  } | null;
+  if (
+    parsed?.schema_version !== 2 ||
+    parsed.complete !== true ||
+    !Array.isArray(parsed.conditions) ||
+    parsed.conditions.length > CONDITIONS_MAX_ROWS
+  )
     throw new Error("Invalid or incomplete road conditions snapshot");
   const conditions: BoundCondition[] = [];
   for (const raw of parsed.conditions as unknown[]) {
@@ -247,6 +266,11 @@ export function parseConditionsJson(body: string): {
     });
   }
   return { conditions, resolverVersion: str(parsed.resolver_version) };
+}
+
+/** {@link parseConditionsDocument} of a document's text, for fixtures. */
+export function parseConditionsJson(body: string): ReturnType<typeof parseConditionsDocument> {
+  return parseConditionsDocument(JSON.parse(body));
 }
 
 /** Whether a condition's origin may route: a feed outright, a crowd report once corroborated. */

@@ -4,12 +4,7 @@ import { canonicalJson } from "@openmapx/core/ops";
 import { sql } from "drizzle-orm";
 import { AdminActionReauthentication } from "../../account/admin-reauthentication";
 import { loadAuthPolicy } from "../../account/auth-policy";
-import {
-  adminAuditLog,
-  capabilityBinding,
-  integrationBindingRevision,
-  systemSetting,
-} from "../../db/schema";
+import { adminAuditLog, integrationBindingRevision, systemSetting } from "../../db/schema";
 import {
   type AdministrativeConfigurationWriter,
   administrativeConfigurationState,
@@ -17,6 +12,7 @@ import {
   type ConfigurationWriteTransaction,
   withAdministrativeConfigurationRead,
 } from "../administrative-configuration-writer-owner";
+import { upsertBinding } from "../capability-bindings";
 import { capturedBindingState } from "../integration-binding-state";
 import type {
   ProspectiveConfigurationOverlay,
@@ -323,13 +319,7 @@ export async function prepareStagedMigrationParticipant(input: {
           )
             throw new MigrationConflict();
           for (const binding of config.document.bindings.filter((b) => b.integrationId === id))
-            await tx
-              .insert(capabilityBinding)
-              .values(binding)
-              .onConflictDoUpdate({
-                target: [capabilityBinding.integrationId, capabilityBinding.capability],
-                set: { serviceId: binding.serviceId, updatedAt: new Date() },
-              });
+            await upsertBinding(tx, binding);
           await tx
             .insert(integrationBindingRevision)
             .values({ integrationId: id, version })

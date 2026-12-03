@@ -29,6 +29,7 @@ import {
   integrationOwnershipSnapshot,
   serviceOwnershipSnapshot,
 } from "../configuration-ownership-view";
+import { EXTENSION_SETTING_MANAGED_CODE, managedSettingTargets } from "../extension-settings";
 import { bindingContentRevision, capturedBindingState } from "../integration-binding-state";
 import type { ProspectiveConfigurationOverlay } from "../prospective-configuration";
 import {
@@ -71,7 +72,12 @@ export async function prepareMigrationPlan(
       denials: string[] = [],
       settings: Record<string, unknown> = {},
       bindingVersions: Record<string, string> = { ...retainedBindingVersions },
-      observations: unknown[] = [];
+      observations: unknown[] = [],
+      bySetting = managedSettingTargets(read.extensionSettingRows ?? []);
+    // A key an extension setting owns is refused with the setting's code: a
+    // value migrated into it would never be read.
+    const refusal = (scope: "integration" | "service", id: string, key: string) =>
+      bySetting.has(`${scope}:${id}:${key}`) ? EXTENSION_SETTING_MANAGED_CODE : "not_portable";
     const seen = new Set<string>();
     const unique = (identity: string) => {
       if (seen.has(identity)) throw new MigrationConflict();
@@ -103,8 +109,14 @@ export async function prepareMigrationPlan(
         ownership: snapshot.ownership,
       });
       for (const key of Object.keys(entry.config))
-        if (!snapshot.ownership[key]?.writable || snapshot.ownership[key]?.secret)
-          denials.push(`integration:${entry.integrationId}:${key}:not_portable`);
+        if (
+          !snapshot.ownership[key]?.writable ||
+          snapshot.ownership[key]?.secret ||
+          bySetting.has(`integration:${entry.integrationId}:${key}`)
+        )
+          denials.push(
+            `integration:${entry.integrationId}:${key}:${refusal("integration", entry.integrationId, key)}`,
+          );
       changes.push({
         kind: "integration-config",
         integrationId: entry.integrationId,
@@ -121,8 +133,14 @@ export async function prepareMigrationPlan(
       const snapshot = await serviceOwnershipSnapshot(entry.serviceId, read, source);
       observations.push({ id: entry.serviceId, ownership: snapshot.ownership });
       for (const key of Object.keys(entry.config))
-        if (!snapshot.ownership[key]?.writable || snapshot.ownership[key]?.secret)
-          denials.push(`service:${entry.serviceId}:${key}:not_portable`);
+        if (
+          !snapshot.ownership[key]?.writable ||
+          snapshot.ownership[key]?.secret ||
+          bySetting.has(`service:${entry.serviceId}:${key}`)
+        )
+          denials.push(
+            `service:${entry.serviceId}:${key}:${refusal("service", entry.serviceId, key)}`,
+          );
       changes.push({
         kind: "service-config",
         serviceId: entry.serviceId,

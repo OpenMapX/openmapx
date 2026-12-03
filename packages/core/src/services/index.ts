@@ -31,6 +31,14 @@ export {
   WELL_KNOWN_DATA_TYPES,
 } from "./capabilities";
 export {
+  CAPABILITY_ENDPOINTS_ENV,
+  CAPABILITY_SECRET_PREFIX,
+  type CapabilityEndpoint,
+  capabilityEndpoints,
+  capabilitySecretKey,
+  PLATFORM_CAPABILITY_CONSUMERS,
+} from "./capability-endpoints";
+export {
   type CheckoutDifference,
   checkoutDifferencesFromRelease,
   describeCheckoutDifferences,
@@ -48,6 +56,7 @@ export {
   communityRecordRepository,
   type LoadRecordedCommunityServicesOptions,
   loadRecordedCommunityServices,
+  MAX_COMMUNITY_SERVICES,
   manifestSha256,
   parseCommunityRepositoryRecord,
   type RecordedManifest,
@@ -57,6 +66,7 @@ export {
 } from "./community-repository-records";
 export { type ComposePsEntry, ComposePsFormatError, parseComposePsJson } from "./compose-ps";
 export {
+  type ComposeBindMount,
   type ComposeServiceSnippet,
   GENERATED_SECRETS_DIRNAME,
   type RenderContext,
@@ -102,6 +112,7 @@ export {
   readAppliedRelease,
   readAppliedReleaseSelection,
   readAppliedServiceIds,
+  readAppliedServiceSelection,
   readAppliedTransitCredentialsRevision,
   readGenerationConfiguration,
   readGenerationImageIds,
@@ -116,6 +127,10 @@ export {
 } from "./configuration-ownership";
 export {
   assertTrustedConfigurationSchema,
+  configurationFieldKeys,
+  configurationFieldLimitProblem,
+  MAX_CONFIGURATION_FIELDS_PER_SERVICE,
+  PLATFORM_CONFIGURATION_FIELDS,
   validateTrustedConfigurationValues,
 } from "./configuration-schema";
 export {
@@ -159,6 +174,7 @@ export {
   databaseSwapSql,
   planArchiveRestore,
   planOwnerRestore,
+  previousDatabaseRevocationSql,
   RESTORE_ROLES_QUERY,
   type RestoreContainer,
   restoreArchivePasses,
@@ -182,9 +198,11 @@ export {
   GENERATED_COMPOSE_FILE,
   GENERATED_HARDLINK_PLAN_FILE,
   loadIntegrationSchemas,
+  readDeploymentSetting,
   readDesiredSelection,
   readOwnedStateFile,
   readServiceSelectionFile,
+  removeServiceSelectionFile,
   SERVICE_SELECTION_FILE,
   STACK_PROJECT,
   type StackPaths,
@@ -206,6 +224,36 @@ export {
   embeddedBuiltInIntegrationManifests,
   embeddedBuiltInServiceManifests,
 } from "./embedded-built-in-services";
+export {
+  EXTENSION_ROLE_PROVISION_TIMEOUT_MS,
+  EXTENSION_ROLE_REMOVE_TIMEOUT_MS,
+  EXTENSION_ROLES_HELPER,
+  type ExtensionRoleHelper,
+  provisionExtensionDatabaseRoles,
+  type RefusedDatabaseRole,
+  type RefusedDatabaseRoleRemoval,
+  readProvisionedRolePassword,
+  removeExtensionDatabaseRoles,
+  scramSha256Verifier,
+} from "./extension-database-provisioning";
+export {
+  DEFAULT_EXTENSIONS_SUBNET,
+  EXTENSION_LABEL,
+  EXTENSION_PLATFORM_MEMBER_IDS,
+  EXTENSION_REACHABLE_SERVICE_IDS,
+  EXTENSIONS_NETWORK,
+  EXTENSIONS_SUBNET_ENV,
+  EXTENSIONS_SUBNET_READER_IDS,
+  extensionsSubnetCommunityCapacity,
+  hostPathTouchesCheckout,
+  type Ipv4Cidr,
+  ipv4CidrsOverlap,
+  ipv4CidrWithin,
+  parseIpv4Cidr,
+  peerNetworkName,
+  platformServiceNetworkName,
+  readExtensionsSubnet,
+} from "./extension-networks";
 export {
   canonicalExtensionLocator,
   compareSemver,
@@ -272,6 +320,13 @@ export {
   type PlatformConfigurationPreview,
 } from "./platform-preview";
 export { expandPresets, PRESETS, type PresetName, UnknownPresetError } from "./presets";
+export {
+  databaseSecretKey,
+  PLATFORM_DATABASE_NAME,
+  provisionedDatabaseRoles,
+  provisionedSecretKeys,
+  readProvisionedDatabaseSecrets,
+} from "./provisioned-secrets";
 export {
   clearRecoverableLock,
   LockBusyError,
@@ -353,6 +408,8 @@ export {
   assertRenderSandbox,
   COMMUNITY_SAFE_CAPS,
   checkManifestSandbox,
+  deriveGrants,
+  describeGrants,
   isComposeVarReference,
 } from "./sandbox-policy";
 export { assertValidSecretKey, isValidSecretKey, SECRET_KEY_RE } from "./secret-key";

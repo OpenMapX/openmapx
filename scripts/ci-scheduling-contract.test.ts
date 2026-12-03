@@ -70,16 +70,26 @@ describe("CI scheduling and context preservation", () => {
       ).with.overwrite,
     ).toBe(true);
   });
-  it("gives every database and Linux partition a separate cancellation key", () => {
+  it("gives every database, Linux and node partition a separate cancellation key", () => {
     const keys = databaseMatrix.map((matrix) =>
       evaluate(ci.jobs.database.concurrency.group, { ...event(1), matrix }),
     );
     expect(new Set(keys).size).toBe(databaseMatrix.length);
-    expect(
-      evaluate(ci.jobs["test-linux-user"].concurrency.group, { ...event(1), matrix: { part: 1 } }),
-    ).not.toBe(
-      evaluate(ci.jobs["test-linux-user"].concurrency.group, { ...event(1), matrix: { part: 2 } }),
-    );
+    for (const id of ["test-linux-user", "test-node"]) {
+      expect(ci.jobs[id].strategy.matrix.part).toEqual([1, 2]);
+      expect(ci.jobs[id].strategy["fail-fast"]).toBe(false);
+      expect(
+        evaluate(ci.jobs[id].concurrency.group, { ...event(1), matrix: { part: 1 } }),
+      ).not.toBe(evaluate(ci.jobs[id].concurrency.group, { ...event(1), matrix: { part: 2 } }));
+    }
+  });
+  it("runs every node test file in exactly one of the node shards", () => {
+    const job = ci.jobs["test-node"];
+    expect(job.name).toBe("test (node, ${{ matrix.part }}/2)");
+    expect(job["timeout-minutes"]).toBe(20);
+    expect(job.steps.map((step: { run?: string }) => step.run).filter(Boolean)).toEqual([
+      "pnpm test --project node --shard=${{ matrix.part }}/2",
+    ]);
   });
   it("does not let metadata events cancel code work or overwrite its required context with a skipped job", () => {
     const context = event(1, "edited");

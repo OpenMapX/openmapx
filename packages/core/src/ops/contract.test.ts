@@ -369,6 +369,8 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
       touchedServiceIds: ["maps-tiles"],
       previouslyEnabledServiceIds: [],
     },
+    serviceIds: ["maps-tiles"],
+    approvedGrants: { "maps-tiles": ["gpu"] },
   },
   "serviceRepository.settle": {
     kind: "serviceRepository.settle",
@@ -382,6 +384,15 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     extensionId: "maps-bundle",
   },
   "communityServices.inspect": { kind: "communityServices.inspect" },
+  "extensionDatabase.provision": { kind: "extensionDatabase.provision", extensionId: "demo-ext" },
+  "extensionDatabase.remove": {
+    kind: "extensionDatabase.remove",
+    extensionId: "demo-ext",
+    roles: ["demo_writer"],
+  },
+  "extensionVolumes.inspect": { kind: "extensionVolumes.inspect", extensionId: "demo-ext" },
+  "extensionVolumes.remove": { kind: "extensionVolumes.remove", extensionId: "demo-ext" },
+  "extensionNetworks.remove": { kind: "extensionNetworks.remove", extensionId: "demo-ext" },
   "catalogIntegration.inspect": {
     kind: "catalogIntegration.inspect",
     source: {
@@ -565,6 +576,40 @@ it("compares projections independent of object ordering while preserving array a
 });
 
 describe("ops contract", () => {
+  it("carries Docker's health of an inspected service, and only Docker's four values", () => {
+    const decision = { available: true, execution: "direct", reason: null, workflow: null };
+    const actions = Object.fromEntries(
+      ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((action) => [
+        action,
+        decision,
+      ]),
+    );
+    const entry = (health?: string) => ({
+      services: [{ serviceId: "motis", state: "running", actions, ...(health ? { health } : {}) }],
+    });
+    expect(parseOpsResult("services.inspect", entry("starting"))).toEqual(entry("starting"));
+    expect(parseOpsResult("services.inspect", entry())).toEqual(entry());
+    expect(() => parseOpsResult("services.inspect", entry("unknown"))).toThrow();
+  });
+
+  it("carries when an inspected container started and how often Docker restarted it", () => {
+    const decision = { available: true, execution: "direct", reason: null, workflow: null };
+    const actions = Object.fromEntries(
+      ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((action) => [
+        action,
+        decision,
+      ]),
+    );
+    const entry = (extra: Record<string, unknown>) => ({
+      services: [{ serviceId: "motis", state: "running", actions, ...extra }],
+    });
+    const started = { startedAt: "2026-11-30T08:00:00.123Z", restartCount: 2 };
+    expect(parseOpsResult("services.inspect", entry(started))).toEqual(entry(started));
+    expect(() => parseOpsResult("services.inspect", entry({ startedAt: "yesterday" }))).toThrow();
+    expect(() => parseOpsResult("services.inspect", entry({ restartCount: -1 }))).toThrow();
+    expect(() => parseOpsResult("services.inspect", entry({ restartCount: 1.5 }))).toThrow();
+  });
+
   it.each([
     "stack.start",
     "service.start",
@@ -1057,9 +1102,30 @@ describe("ops contract", () => {
       commit: "a".repeat(40),
       extensionId: "maps-bundle",
       recovery: { selectionBefore: null, touchedServiceIds: [], previouslyEnabledServiceIds: [] },
+      serviceIds: ["maps-tiles", "maps-router"],
+      approvedGrants: { "maps-tiles": ["gpu", "privileged"] },
     };
     expect(parseOpsRequest(request(publish), { role: "api" }).operation).toEqual(publish);
+    const inspect = {
+      kind: "serviceRepository.inspect",
+      url: publish.url,
+      serviceIds: ["maps-tiles"],
+    };
+    expect(parseOpsRequest(request(inspect), { role: "api" }).operation).toEqual(inspect);
+    const { serviceIds: _serviceIds, ...withoutServiceIds } = publish;
+    const { approvedGrants: _approvedGrants, ...withoutGrants } = publish;
     for (const operation of [
+      withoutServiceIds,
+      withoutGrants,
+      { ...publish, serviceIds: [] },
+      { ...publish, serviceIds: ["maps-tiles", "maps-tiles"] },
+      { ...publish, serviceIds: Array.from({ length: 65 }, (_, i) => `svc-${i}`) },
+      { ...publish, approvedGrants: { "maps-other": ["gpu"] } },
+      { ...publish, approvedGrants: { "maps-tiles": ["root"] } },
+      { ...publish, approvedGrants: { "maps-tiles": ["privileged", "gpu"] } },
+      { ...publish, approvedGrants: { "maps-tiles": ["gpu", "gpu"] } },
+      { ...inspect, serviceIds: [] },
+      { ...inspect, serviceIds: ["Bad_Id"] },
       { ...publish, url: "http://github.com/example/maps-services" },
       { ...publish, url: "ssh://git@github.com/example/maps-services" },
       { ...publish, url: "https://github.com/example/maps services" },
@@ -1101,6 +1167,120 @@ describe("ops contract", () => {
     ).toBe("0123456789abcdef");
   });
 
+  it("carries only an extension id, and role names, into the extension resource operations", () => {
+    for (const kind of [
+      "extensionDatabase.provision",
+      "extensionDatabase.remove",
+      "extensionVolumes.inspect",
+      "extensionVolumes.remove",
+      "extensionNetworks.remove",
+    ] as const) {
+      expect(() => parseOpsRequest(request(samples[kind]), { role: "api" })).not.toThrow();
+      for (const operation of [
+        { kind, extensionId: "demo-ext", volume: "openmapx_openmapx-pgdata" },
+        { kind, extensionId: "../x" },
+        { kind },
+      ]) {
+        expect(
+          () => parseOpsRequest(request(operation), { role: "api" }),
+          JSON.stringify(operation),
+        ).toThrow(OpsContractError);
+      }
+      expect(() => parseOpsRequest(request(samples[kind]), { role: "data-manager" })).toThrow(
+        OpsContractError,
+      );
+    }
+    for (const roles of [
+      ["Robert'); DROP"],
+      [],
+      Array.from({ length: 65 }, (_, i) => `role_${i}`),
+    ]) {
+      expect(
+        () =>
+          parseOpsRequest(
+            request({ kind: "extensionDatabase.remove", extensionId: "demo-ext", roles }),
+            { role: "api" },
+          ),
+        JSON.stringify(roles),
+      ).toThrow(OpsContractError);
+    }
+    expect(
+      parseOpsRequest(
+        request({
+          kind: "extensionVolumes.inspect",
+          extensionId: "demo-ext",
+          volumes: ["openmapx-demo-data"],
+        }),
+        { role: "api" },
+      ).operation,
+    ).toEqual({
+      kind: "extensionVolumes.inspect",
+      extensionId: "demo-ext",
+      volumes: ["openmapx-demo-data"],
+    });
+    const keep = { kind: "extensionVolumes.remove", extensionId: "demo-ext" } as const;
+    expect(
+      parseOpsRequest(request({ ...keep, keep: ["openmapx_openmapx-demo-data"] }), { role: "api" })
+        .operation,
+    ).toEqual({ ...keep, keep: ["openmapx_openmapx-demo-data"] });
+    for (const names of [["../data"], ["a b"], Array.from({ length: 257 }, (_, i) => `v${i}`)])
+      expect(
+        () => parseOpsRequest(request({ ...keep, keep: names }), { role: "api" }),
+        JSON.stringify(names),
+      ).toThrow(OpsContractError);
+  });
+
+  it("returns refusals an operator reads as results of the extension resource operations", () => {
+    expect(
+      parseOpsResult("extensionDatabase.provision", {
+        roles: [{ name: "demo_writer", created: true, schemas: ["demo"] }],
+        refused: [{ role: "other_role", reason: "foreign-owner" }],
+      }),
+    ).toEqual({
+      roles: [{ name: "demo_writer", created: true, schemas: ["demo"] }],
+      refused: [{ role: "other_role", reason: "foreign-owner" }],
+    });
+    expect(
+      parseOpsResult("extensionDatabase.remove", {
+        removedRoles: ["demo_writer"],
+        removedSchemas: ["demo"],
+        refused: [],
+      }),
+    ).toEqual({ removedRoles: ["demo_writer"], removedSchemas: ["demo"], refused: [] });
+    expect(
+      parseOpsResult("extensionVolumes.remove", { removed: ["a"], inUse: [], platformOwned: [] }),
+    ).toEqual({ removed: ["a"], inUse: [], platformOwned: [] });
+    expect(parseOpsResult("extensionNetworks.remove", { removed: [], inUse: ["b"] })).toEqual({
+      removed: [],
+      inUse: ["b"],
+    });
+    const inspected = {
+      labelled: ["openmapx_openmapx-demo-data"],
+      foreign: [
+        { volume: "openmapx-demo-db-data", extensionId: "other-ext" },
+        { volume: "openmapx-demo-odd", extensionId: null },
+      ],
+    };
+    expect(parseOpsResult("extensionVolumes.inspect", inspected)).toEqual(inspected);
+    for (const [kind, result] of [
+      ["extensionDatabase.provision", { roles: [], refused: [{ role: "x", reason: "taken" }] }],
+      ["extensionDatabase.provision", { roles: [], refused: [], password: "a".repeat(64) }],
+      [
+        "extensionDatabase.remove",
+        { removedRoles: ["Robert'); DROP"], removedSchemas: [], refused: [] },
+      ],
+      ["extensionVolumes.remove", { removed: [], inUse: [] }],
+      ["extensionVolumes.inspect", { labelled: ["../escape"], foreign: [] }],
+      ["extensionVolumes.inspect", { labelled: [] }],
+      [
+        "extensionVolumes.inspect",
+        { labelled: [], foreign: [{ volume: "v", extensionId: "Not An Id" }] },
+      ],
+    ] as const) {
+      expect(() => parseOpsResult(kind, result), JSON.stringify(result)).toThrow();
+    }
+  });
+
   it("bounds community repository inspection results", () => {
     const inspection = {
       url: "https://github.com/example/maps-services",
@@ -1108,9 +1288,14 @@ describe("ops contract", () => {
       commit: "a".repeat(40),
       valid: false,
       problems: ["service.json: invalid"],
+      missingHostPaths: ["/srv/tiles"],
       services: [{ path: "tiles", manifest: { id: "maps-tiles" } }],
     };
     expect(parseOpsResult("serviceRepository.inspect", inspection)).toEqual(inspection);
+    for (const missingHostPaths of [["relative/path"], ["/srv/a b"], undefined])
+      expect(() =>
+        parseOpsResult("serviceRepository.inspect", { ...inspection, missingHostPaths }),
+      ).toThrow();
     expect(() =>
       parseOpsResult("serviceRepository.inspect", {
         ...inspection,
@@ -1120,6 +1305,34 @@ describe("ops contract", () => {
     expect(() =>
       parseOpsResult("serviceRepository.inspect", { ...inspection, checkout: "/srv" }),
     ).toThrow();
+  });
+
+  it("reports each installed community service with its extension and approved grants", () => {
+    const service = {
+      repository: "0123456789abcdef",
+      directory: "/srv/openmapx/infra/docker/state/ops-agent/community/0123456789abcdef/tiles",
+      manifest: { id: "maps-tiles" },
+      extensionId: "maps-bundle",
+      approvedGrants: ["gpu", "privileged"],
+    };
+    const result = {
+      revisionId: `authority1_${"a".repeat(43)}`,
+      repositories: [],
+      services: [service, { ...service, extensionId: null, approvedGrants: [] }],
+    };
+    expect(parseOpsResult("communityServices.inspect", result)).toEqual(result);
+    for (const entry of [
+      { ...service, extensionId: undefined },
+      { ...service, approvedGrants: undefined },
+      { ...service, extensionId: "Bad_Id" },
+      { ...service, approvedGrants: ["root"] },
+      { ...service, approvedGrants: Array.from({ length: 65 }, (_, i) => `device:/dev/d${i}`) },
+    ]) {
+      expect(
+        () => parseOpsResult("communityServices.inspect", { ...result, services: [entry] }),
+        JSON.stringify(entry),
+      ).toThrow();
+    }
   });
 
   it("reports the largest set of installed integrations the agent admits in one inspection", () => {

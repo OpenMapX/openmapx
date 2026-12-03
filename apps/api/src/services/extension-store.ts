@@ -18,6 +18,7 @@ import { redis } from "../redis";
 import { safeErrorClass, summarizeExternalUrl } from "../utils/safe-log-fields.js";
 import { appLogger } from "./app-logger.js";
 import { mergeCriticalAdvisories } from "./extension-critical-advisory";
+import { RESERVED_EXTENSION_IDS } from "./extension-name-claims";
 import {
   editExtensionSources,
   publishExtensionCatalog,
@@ -506,6 +507,8 @@ interface CachedCatalog {
     removed: [string, string][];
     critical: [string, { reason: string; maxVersion?: string }][];
   };
+  /** Entries the build left out, and why; absent in a snapshot cached before it had any. */
+  warnings?: string[];
 }
 
 async function buildCatalog(sources: ExtensionCatalogSource[]): Promise<CachedCatalog> {
@@ -514,12 +517,21 @@ async function buildCatalog(sources: ExtensionCatalogSource[]): Promise<CachedCa
   const seen = new Set<string>();
   const removed: [string, string][] = [];
   const critical: [string, { reason: string; maxVersion?: string }][] = [];
+  const warnings: string[] = [];
 
   for (const source of sources) {
     try {
       const { entries: fetched, control } = await fetchCatalogFromUrl(source.url);
       for (const entry of fetched) {
         if (seen.has(entry.id)) continue;
+        // Such an extension could never reach its own admin routes; the
+        // install refuses it too, but the store should not offer it.
+        if (RESERVED_EXTENSION_IDS.has(entry.id)) {
+          warnings.push(
+            `Catalog entry "${entry.id}" from ${source.label} was skipped: its id is reserved for a fixed path of the admin API`,
+          );
+          continue;
+        }
         seen.add(entry.id);
         const resolved = resolveEntryTrust(source, entry);
         entries.push({
@@ -570,11 +582,28 @@ async function buildCatalog(sources: ExtensionCatalogSource[]): Promise<CachedCa
   // url therefore surfaces new releases without a catalog edit per release.
   await applyLiveVersions(entries);
 
-  return { entries, killSwitch: { removed, critical } };
+  return {
+    entries,
+    killSwitch: { removed, critical },
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
 }
 
 export async function getExtensionCatalog(forceRefresh = false): Promise<ExtensionCatalogEntry[]> {
   return (await getCatalogCached(forceRefresh)).entries;
+}
+
+/** The catalog with the warnings of the build that produced it, for a refresh to report. */
+export async function getExtensionCatalogWithWarnings(
+  forceRefresh = false,
+): Promise<{ entries: ExtensionCatalogEntry[]; warnings: string[] }> {
+  const catalog = await getCatalogCached(forceRefresh);
+  return {
+    entries: catalog.entries,
+    warnings: Array.isArray(catalog.warnings)
+      ? catalog.warnings.filter((warning) => typeof warning === "string")
+      : [],
+  };
 }
 
 export async function getKillSwitch(): Promise<KillSwitch> {

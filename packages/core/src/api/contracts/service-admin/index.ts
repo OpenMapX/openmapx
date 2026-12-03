@@ -35,7 +35,10 @@ import {
   adminText,
   httpErrorSchema,
 } from "../admin";
-import { configurationSourceOwnedSchema } from "../configuration-ownership";
+import {
+  configurationSourceOwnedSchema,
+  managedByExtensionSettingSchema,
+} from "../configuration-ownership";
 import {
   adminServiceAcceptedSchema,
   adminServiceCredentialParamsSchema,
@@ -164,7 +167,9 @@ export const serviceAdminOperations = {
     responses: {
       ...adminCommonResponses,
       200: adminJson(adminServiceOkSchema),
-      409: adminJson(z.union([httpErrorSchema, configurationSourceOwnedSchema])),
+      409: adminJson(
+        z.union([managedByExtensionSettingSchema, httpErrorSchema, configurationSourceOwnedSchema]),
+      ),
       404: adminJson(httpErrorSchema),
       400: adminJson(z.union([httpErrorSchema, adminServiceValidationErrorSchema])),
     },
@@ -196,6 +201,7 @@ export const serviceAdminOperations = {
       409: adminJson(
         z.union([
           adminServiceCredentialManagedSchema,
+          managedByExtensionSettingSchema,
           httpErrorSchema,
           configurationSourceOwnedSchema,
         ]),
@@ -218,6 +224,7 @@ export const serviceAdminOperations = {
       409: adminJson(
         z.union([
           adminServiceCredentialManagedSchema,
+          managedByExtensionSettingSchema,
           httpErrorSchema,
           configurationSourceOwnedSchema,
         ]),

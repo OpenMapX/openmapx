@@ -54,10 +54,15 @@ export async function buildConfigurationInput(
   const integrations = context.integrations;
   const serviceIds = new Set(services.map((service) => service.manifest.id));
   const integrationIds = new Set(integrations.map((integration) => integration.id));
+  // A row of a component that is not registered is refused, unless an
+  // extension owns it: an uninstall that kept the extension's data leaves such
+  // rows on purpose, and no render reads them.
+  const orphan = (row: { ownerExtensionId: string | null }, registered: boolean) =>
+    !registered && !row.ownerExtensionId;
   if (
-    context.serviceSecretRows.some((row) => !serviceIds.has(row.serviceId)) ||
-    context.integrationRows.some((row) => !integrationIds.has(row.integrationId)) ||
-    context.integrationSecretRows.some((row) => !integrationIds.has(row.integrationId))
+    context.serviceSecretRows.some((row) => orphan(row, serviceIds.has(row.serviceId))) ||
+    context.integrationRows.some((row) => orphan(row, integrationIds.has(row.integrationId))) ||
+    context.integrationSecretRows.some((row) => orphan(row, integrationIds.has(row.integrationId)))
   )
     throw new Error("Configuration acquisition unavailable");
   const integrationConfigs = await Promise.all(

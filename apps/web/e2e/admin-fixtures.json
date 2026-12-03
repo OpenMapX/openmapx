@@ -736,6 +736,7 @@
         "enabled": true,
         "isBuiltIn": true,
         "status": "running",
+        "health": "healthy",
         "actions": {
           "start": {
             "available": false,
@@ -804,6 +805,7 @@
         "enabled": true,
         "isBuiltIn": true,
         "status": "running",
+        "health": "healthy",
         "actions": {
           "start": {
             "available": false,
@@ -866,6 +868,7 @@
         "enabled": true,
         "isBuiltIn": true,
         "status": "running",
+        "health": "unhealthy",
         "actions": {
           "start": {
             "available": false,
@@ -934,6 +937,7 @@
         "enabled": true,
         "isBuiltIn": true,
         "status": "running",
+        "health": "none",
         "actions": {
           "start": {
             "available": false,
@@ -996,6 +1000,7 @@
         "enabled": false,
         "isBuiltIn": true,
         "status": "not-running",
+        "health": "unknown",
         "actions": {
           "start": {
             "available": true,

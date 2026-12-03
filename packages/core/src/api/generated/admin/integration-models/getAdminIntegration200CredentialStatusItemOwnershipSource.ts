@@ -7,6 +7,7 @@ export type GetAdminIntegration200CredentialStatusItemOwnershipSource =
 export const GetAdminIntegration200CredentialStatusItemOwnershipSource = {
   default: "default",
   database: "database",
+  extension: "extension",
   vault: "vault",
   configjson: "config.json",
   env: "env",

@@ -33,7 +33,8 @@ import {
   createDockerDawarichRuntimeInspector,
 } from "./dawarich-subject-export";
 import { describeDeploymentUserAtStart } from "./deployment-user-at-start";
-import { recoverInterruptedTrafficMaintenance } from "./docker-runtime";
+import { recoverInterruptedTrafficMaintenance, runContainedProcess } from "./docker-runtime";
+import { dockerHostPathProbe } from "./extension-resources-runtime";
 import { IntegrationStore } from "./integration-store";
 import { openOpsJobJournal } from "./journal";
 import { pendingHandoffs } from "./maintenance";
@@ -88,6 +89,7 @@ async function main(): Promise<void> {
       rootDir: config.rootDir,
       uid,
       loadAuthority: () => authorityLoader(),
+      hostPathExists: dockerHostPathProbe(runContainedProcess, paths.infraDir),
     });
     await communityRepositories.recover();
     // And of its integration store; an interrupted install is undone before

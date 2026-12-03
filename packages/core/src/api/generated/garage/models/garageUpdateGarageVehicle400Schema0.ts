@@ -7,7 +7,7 @@ export interface GarageUpdateGarageVehicle400Schema0 {
   serviceId: string;
   /**
    * @minItems 1
-   * @maxItems 64
+   * @maxItems 512
    */
   keys: GarageUpdateGarageVehicle400Schema1[];
 }

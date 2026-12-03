@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validateServiceManifest } from "../services/manifest-schema";
+import { deriveGrants } from "../services/sandbox-policy";
+import type { ServiceManifest } from "../services/types";
 
 const validMinimal = {
   id: "valhalla",
@@ -318,12 +320,13 @@ describe("validateServiceManifest", () => {
     expect(result.valid).toBe(true);
   });
 
-  it("accepts explicit community network access only for first-party provenance", () => {
+  it("refuses communityNetworkAccess as an unknown key for every provenance", () => {
     const firstParty = validateFirstParty({
       ...validMinimal,
       communityNetworkAccess: ["weather-feed"],
     });
-    expect(firstParty.valid).toBe(true);
+    expect(firstParty.valid).toBe(false);
+    expect(firstParty.errors.join("\n")).toMatch(/Unrecognized key.*communityNetworkAccess/);
 
     const external = validateExternal({
       ...validMinimal,
@@ -331,24 +334,7 @@ describe("validateServiceManifest", () => {
       communityNetworkAccess: ["weather-feed"],
     });
     expect(external.valid).toBe(false);
-    expect(external.errors).toContain(
-      "community_network_access_forbidden: communityNetworkAccess is reserved for audited first-party services",
-    );
-    expect(
-      validateExternal({ ...validMinimal, communityNetworkAccess: ["weather-feed"] }).valid,
-    ).toBe(false);
-  });
-
-  it("rejects even an empty communityNetworkAccess declaration from community provenance", () => {
-    const result = validateExternal({
-      ...validMinimal,
-      quality: "community",
-      communityNetworkAccess: [],
-    });
-    expect(result.valid).toBe(false);
-    expect(result.errors).toContain(
-      "community_network_access_forbidden: communityNetworkAccess is reserved for audited first-party services",
-    );
+    expect(external.errors.join("\n")).toMatch(/Unrecognized key.*communityNetworkAccess/);
   });
 
   it("rejects exposure.proxy.pathPrefix without leading slash", () => {
@@ -434,7 +420,7 @@ describe("validateServiceManifest", () => {
     });
     expect(result.valid).toBe(false);
     expect(result.errors).toContain(
-      "community_bind_mount_forbidden: bindMounts are not allowed for community services",
+      "community_bind_mount_forbidden: bindMounts are not allowed for community services; request host directories with requests.hostPaths",
     );
   });
 
@@ -449,7 +435,7 @@ describe("validateServiceManifest", () => {
 
       expect(result.valid).toBe(false);
       expect(result.errors).toContain(
-        "community_bind_mount_forbidden: bindMounts are not allowed for community services",
+        "community_bind_mount_forbidden: bindMounts are not allowed for community services; request host directories with requests.hostPaths",
       );
       expect(result.errors.join(" ")).not.toContain(source);
     },
@@ -651,62 +637,59 @@ describe("validateServiceManifest", () => {
       { name: "first-party community", firstParty: true, quality: "community", allowed: false },
       // The community schema already refuses the label, before the sandbox runs.
       { name: "external built-in", firstParty: false, quality: "built-in", allowed: false },
-      { name: "external community", firstParty: false, quality: "community", allowed: false },
     ] as const;
     const privilegedFields = [
-      {
-        name: "privileged",
-        container: { privileged: true },
-        bindMounts: undefined,
-        error: /privileged/,
-      },
+      { name: "privileged", container: { privileged: true }, grant: "privileged" },
       {
         name: "host networking",
         container: { networkMode: "host" as const },
-        bindMounts: undefined,
-        error: /networkMode/,
+        grant: "host-network",
       },
-      {
-        name: "SYS_ADMIN",
-        container: { capAdd: ["SYS_ADMIN"] },
-        bindMounts: undefined,
-        error: /SYS_ADMIN/,
-      },
-      {
-        name: "devices",
-        container: { devices: ["/dev/mem"] },
-        bindMounts: undefined,
-        error: /devices/,
-      },
-      {
-        name: "docker socket",
-        container: {},
-        bindMounts: [{ source: "@docker-socket", target: "/var/run/docker.sock" }],
-        error: /community_bind_mount_forbidden/,
-      },
+      { name: "SYS_ADMIN", container: { capAdd: ["SYS_ADMIN"] }, grant: "capability:SYS_ADMIN" },
+      { name: "devices", container: { devices: ["/dev/mem"] }, grant: "device:/dev/mem" },
     ] as const;
 
     for (const field of privilegedFields) {
-      it(`${field.name}: allows only first-party built-in`, () => {
+      it(`${field.name}: allows first-party built-in, and a community service as a grant`, () => {
         for (const candidate of cases) {
           const result = validateWithProvenance(
             {
               ...validMinimal,
               quality: candidate.quality,
               container: { ...validMinimal.container, ...field.container },
-              ...(field.bindMounts ? { bindMounts: field.bindMounts } : {}),
             },
             candidate.firstParty,
           );
           expect(result.valid, `${candidate.name} / ${field.name}`).toBe(candidate.allowed);
-          if (!candidate.allowed && candidate.firstParty === false) {
-            expect(result.errors.join(" "), `${candidate.name} / ${field.name}`).toMatch(
-              candidate.quality === "built-in" ? /quality/ : field.error,
-            );
-          }
         }
+        const community = {
+          ...validMinimal,
+          quality: "community",
+          container: { ...validMinimal.container, ...field.container },
+        };
+        expect(validateExternal(community)).toEqual({ valid: true, errors: [] });
+        expect(deriveGrants(community as ServiceManifest)).toContain(field.grant);
       });
     }
+
+    it("docker socket: allows only first-party built-in", () => {
+      const bindMounts = [{ source: "@docker-socket", target: "/var/run/docker.sock" }];
+      for (const candidate of [
+        ...cases,
+        { name: "external community", firstParty: false, quality: "community", allowed: false },
+      ] as const) {
+        const result = validateWithProvenance(
+          { ...validMinimal, quality: candidate.quality, bindMounts },
+          candidate.firstParty,
+        );
+        expect(result.valid, candidate.name).toBe(candidate.allowed);
+        if (!candidate.allowed && candidate.firstParty === false) {
+          expect(result.errors.join(" "), candidate.name).toMatch(
+            candidate.quality === "built-in" ? /quality/ : /community_bind_mount_forbidden/,
+          );
+        }
+      }
+    });
   });
 
   describe("provenance gates the container sandbox", () => {

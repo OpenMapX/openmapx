@@ -365,7 +365,19 @@ const containerSchema = z.strictObject({
     .array(z.string())
     .refine((caps) => caps.every((c) => ALLOWED_CAPS.has(c) || c === "ALL"), "unknown capability")
     .optional(),
-  devices: z.array(z.string().max(255).regex(DEVICE_PATH_PATTERN)).optional(),
+  devices: z
+    .array(
+      z
+        .string()
+        .max(255)
+        .regex(DEVICE_PATH_PATTERN)
+        // One device has one grant id, so it has one spelling.
+        .refine(
+          (path) => !path.endsWith("/") && !path.includes("//"),
+          "must be normalized, without '//' or a trailing '/'",
+        ),
+    )
+    .optional(),
   gpu: z
     .object({
       driver: z.string().default("nvidia"),
@@ -491,7 +503,14 @@ const hostPathRequestSchema = z.strictObject({
     .string()
     .max(HOST_PATH_MAX_LENGTH)
     .regex(HOST_PATH_PATTERN, "must be an absolute host path"),
-  target: z.string().regex(ABSOLUTE_PATH_REGEX, "must be absolute"),
+  // A `:` would read as a mount option in Compose's short volume syntax.
+  target: z
+    .string()
+    .regex(ABSOLUTE_PATH_REGEX, "must be absolute")
+    .refine(
+      (path) => !path.includes(":") && !path.endsWith("/") && !path.includes("//"),
+      "must be a normalized path without ':', '//' or a trailing '/'",
+    ),
   readOnly: z.boolean(),
 });
 
@@ -532,10 +551,6 @@ const serviceManifestShape = {
   consumes: z.array(consumesSchema).optional(),
   produces: z.array(producesSchema).optional(),
   selectionDependencies: z
-    .array(componentIdSchema)
-    .refine((ids) => new Set(ids).size === ids.length, "must not contain duplicates")
-    .optional(),
-  communityNetworkAccess: z
     .array(componentIdSchema)
     .refine((ids) => new Set(ids).size === ids.length, "must not contain duplicates")
     .optional(),
@@ -674,7 +689,7 @@ export function validateServiceManifest(
     );
     if (hasCommunityBindMountEntries(raw, provenance)) {
       errors.unshift(
-        "community_bind_mount_forbidden: bindMounts are not allowed for community services",
+        "community_bind_mount_forbidden: bindMounts are not allowed for community services; request host directories with requests.hostPaths",
       );
     }
     return {
@@ -770,9 +785,24 @@ export function validateServiceManifest(
   return { valid: errors.length === 0, errors };
 }
 
+export {
+  databaseRequestProblems,
+  MAX_DATABASE_ROLE_SCHEMAS,
+  MAX_DATABASE_ROLE_SEARCH_PATH,
+  type PlannedDatabaseRole,
+  planDatabaseRoles,
+  USABLE_PLATFORM_SCHEMAS,
+} from "./database-requests";
 export { assertValidSecretKey, isValidSecretKey, SECRET_KEY_RE } from "./secret-key";
+export type { Grant, GrantKind, GrantRisk } from "./service-grants";
 export {
   COMMUNITY_SAFE_CAPS,
+  deriveGrants,
+  describeGrants,
+  hostPathProblems,
+  missingGrants,
+} from "./service-grants";
+export {
   checkManifestSandbox,
   isComposeVarReference,
   RESERVED_NETWORK_NAME_PREFIX,

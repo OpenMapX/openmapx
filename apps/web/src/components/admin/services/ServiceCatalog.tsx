@@ -48,6 +48,7 @@ import { ServiceStatusChip } from "../shared/ServiceStatusChip";
 import { TableEmptyState } from "../shared/TableEmptyState";
 import { useClientPagination } from "../shared/tableHooks";
 import { ServiceBuildAllDialog, ServiceBulkActions } from "./ServiceBulkActions";
+import { ServiceHealthLabel } from "./ServiceHealthLabel";
 
 type QualityFilter = "all" | AdminServiceSummary["quality"];
 
@@ -594,6 +595,7 @@ function ServiceCatalogView() {
                     </TableCell>
                     <TableCell>
                       <ServiceStatusChip status={svc.status} />
+                      <ServiceHealthLabel health={svc.health} />
                       <Typography variant="caption" sx={{ display: "block" }}>
                         {svc.enabled ? t("enabled") : t("disabled")}
                       </Typography>

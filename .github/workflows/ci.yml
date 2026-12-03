@@ -200,12 +200,19 @@ jobs:
   test-node:
     needs: select
     if: needs.select.outputs.code == 'true' && needs.select.outputs['test-node'] == 'true'
-    name: test (node)
+    name: test (node, ${{ matrix.part }}/2)
     concurrency:
-      group: ci-validation-test-node-${{ github.run_attempt == 1 && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref || format('run-{0}-attempt-{1}', github.run_id, github.run_attempt) }}
+      group: ci-validation-test-node-${{ github.run_attempt == 1 && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref || format('run-{0}-attempt-{1}', github.run_id, github.run_attempt) }}-${{ matrix.part }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Vitest assigns each whole test file to one shard by a hash of its
+    # repository path, so the shards are disjoint and together run the full
+    # node project. The gate's `needs` sees one result for the whole matrix.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -217,7 +224,7 @@ jobs:
       # coverage.yml workflow, not the PR gate. No OPENMAPX_SKIP_SLOW_CRYPTO:
       # that flag only compensates for v8 coverage instrumentation, so the
       # gate exercises the real crypto path.
-      - run: pnpm test --project node
+      - run: pnpm test --project node --shard=${{ matrix.part }}/2
 
   # The operations agent's own image with the mounts its manifest declares:
   # only infra/docker (read-only) with its state, data, secrets, backups and

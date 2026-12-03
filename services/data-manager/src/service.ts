@@ -12,6 +12,7 @@ import { createFatalProcessHandler } from "@openmapx/core/server";
 import Fastify from "fastify";
 import { registerApi } from "./api.js";
 import { registerAuth, resolveCallerTokens } from "./auth.js";
+import { consumedEndpoint } from "./capability-endpoints.js";
 import { DATA_MANAGER_CONTROL_SERVICE_IDS } from "./control-targets.js";
 import { awaitInflightSync, type CronHandles, setupCron } from "./cron.js";
 import { API_SCHEMA_WAIT_TIMEOUT_MS, waitForApiSchema } from "./db/api-schema.js";
@@ -85,11 +86,16 @@ const singleFlight = getSingleFlightController();
 const operationsPolicy = resolveOperationsProfileFromEnv();
 
 // Read here rather than inside the post-listen startup block: registerApi must
-// run before app.listen(), and the bake route needs to know whether
-// OpenConditions is configured at registration time.
-const openConditionsUrl = process.env.OPENCONDITIONS_URL?.trim() ?? "";
-// Sent as a bearer token with every OpenConditions read when set.
-const openConditionsToken = process.env.OPENCONDITIONS_OPERATOR_TOKEN?.trim() ?? "";
+// run before app.listen(), and the bake route needs to know whether a
+// road-conditions feed is installed at registration time. The platform renders
+// the endpoint of whichever service provides it; its token, when the
+// provider's extension has one for data-manager, is sent as a bearer token
+// with every read.
+const roadConditionsFeed = consumedEndpoint("road-conditions-feed", {
+  warn: (message) => app.log.warn(message),
+});
+const openConditionsUrl = roadConditionsFeed?.url ?? "";
+const openConditionsToken = roadConditionsFeed?.token ?? "";
 
 // Shared by the build route and the scheduled refresh so the two never overlap.
 const notablePlaces = {
@@ -269,7 +275,10 @@ async function start(): Promise<void> {
           process.exit(1);
         },
         getCoveredWayIds: openConditionsUrl
-          ? () => fetchCoveredWayIds(openConditionsUrl, openConditionsToken)
+          ? () =>
+              fetchCoveredWayIds(openConditionsUrl, openConditionsToken, (message) =>
+                app.log.warn(message),
+              )
           : undefined,
       }),
   });

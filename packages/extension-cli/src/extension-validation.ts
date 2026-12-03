@@ -2,9 +2,12 @@ import {
   extensionManifestSchema,
   validateExtensionManifest,
 } from "@openmapx/extension-contracts/extension";
+import type { GrantId } from "@openmapx/extension-contracts/grants";
 import { PLATFORM_VERSION, satisfiesPlatformVersion } from "@openmapx/extension-contracts/platform";
 import {
   communityServiceManifestSchema,
+  deriveGrants,
+  type ServiceManifest,
   validateServiceManifest,
 } from "@openmapx/extension-contracts/service";
 
@@ -28,9 +31,16 @@ export function validateExtensionAuthoringInput(raw: unknown): AuthoringResult {
   return protocolResult(extensionManifestSchema.parse(raw).platform, result);
 }
 
-/** A community service manifest, checked against this tool's supported extension protocol. */
-export function validateServiceAuthoringInput(raw: unknown): AuthoringResult {
+/**
+ * A community service manifest, checked against this tool's supported extension
+ * protocol, with the grants an administrator approves when installing it.
+ */
+export function validateServiceAuthoringInput(
+  raw: unknown,
+): AuthoringResult & { grants: GrantId[] } {
   const result = validateServiceManifest(raw, { firstParty: false });
-  if (!result.valid) return result;
-  return protocolResult(communityServiceManifestSchema.parse(raw).platform, result);
+  if (!result.valid) return { ...result, grants: [] };
+  const manifest = communityServiceManifestSchema.parse(raw);
+  const checked = protocolResult(manifest.platform, result);
+  return { ...checked, grants: checked.valid ? deriveGrants(manifest as ServiceManifest) : [] };
 }

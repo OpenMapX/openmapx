@@ -6,7 +6,7 @@ import {
 import { itemAt } from "@openmapx/core/item-at";
 import { ACTIVE_JOB_STATUSES, type AdminJobType, type JobStatus } from "@openmapx/core/jobs";
 import { canonicalJson, hardlinkApplySummarySchema } from "@openmapx/core/ops";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, not, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJobStatusIn } from "../db/admin-job-schema";
 import { adminJob } from "../db/schema";
@@ -52,6 +52,7 @@ import {
   restoreConfigurationRejection,
 } from "./configuration-ownership-view";
 import { normalizeExtensionInstallPayload } from "./extension-install-payload";
+import { extensionJobPendingRecovery, isPendingRecoveryRow } from "./extension-rollback-retry";
 import { hasRetainedExtensionWorkflow } from "./extension-workflow";
 import { IntegrationBindingConflict as RetainedBindingConflict } from "./integration-binding-participant";
 import { type JobStatusEvent, jobEventBus, TERMINAL_JOB_STATUSES } from "./job-events";
@@ -261,16 +262,22 @@ class AdminJobRunner {
     this.handlers.set(type, handler);
   }
 
+  /**
+   * Queues a job. Given a caller's transaction, the row is written in it and
+   * no pump is scheduled: a pump before the commit would not see the row, so
+   * the caller calls `wake()` once its transaction has committed.
+   */
   async enqueue(
     type: AdminJobType,
     payload: Record<string, unknown>,
     createdBy?: string | null,
+    transaction?: Pick<typeof db, "insert">,
   ): Promise<string> {
     const durablePayload =
       type === "extension.install" ? normalizeExtensionInstallPayload(payload) : payload;
     let created: { id: string } | undefined;
     try {
-      [created] = await db
+      [created] = await (transaction ?? db)
         .insert(adminJob)
         .values({
           type,
@@ -284,20 +291,27 @@ class AdminJobRunner {
       throw error;
     }
     if (!created) throw new JobPersistenceUnavailable("Administrative job unavailable");
-    this.schedulePump();
+    if (!transaction) this.schedulePump();
     return created.id;
   }
 
+  /** As `enqueue`: given a caller's transaction, the caller calls `wake()` after its commit. */
   async enqueueMaintenance(
     type: RetainedMaintenanceJobType,
     payload: Record<string, unknown>,
     actorId: string,
     key: string,
     intent?: Record<string, unknown>,
+    transaction?: Parameters<typeof retainMaintenanceJob>[5],
   ): Promise<string> {
-    const id = await retainMaintenanceJob(type, payload, actorId, key, intent);
-    this.schedulePump();
+    const id = await retainMaintenanceJob(type, payload, actorId, key, intent, transaction);
+    if (!transaction) this.schedulePump();
     return id;
+  }
+
+  /** Looks for queued work now, for jobs a caller's transaction has just committed. */
+  wake(): void {
+    this.schedulePump();
   }
 
   /** Two fixed standalone producers share actor/key serialization and immutable request identity. */
@@ -908,7 +922,14 @@ class AdminJobRunner {
         status: "cancel_pending",
         protocol: sql`${adminJob.protocol} || jsonb_build_object('cancelRequestedAt', coalesce(${adminJob.protocol}->>'cancelRequestedAt', ${new Date().toISOString()}::text))`,
       })
-      .where(and(eq(adminJob.id, jobId), inArray(adminJob.status, ["running", "cancel_pending"])))
+      .where(
+        and(
+          eq(adminJob.id, jobId),
+          inArray(adminJob.status, ["running", "cancel_pending"]),
+          // Its unfinished rollback holds changes only it can settle.
+          not(extensionJobPendingRecovery()),
+        ),
+      )
       .returning();
     if (!job) return false;
     this.announce(jobId, "cancel_pending");
@@ -1496,6 +1517,14 @@ class AdminJobRunner {
           .where(jobOwnership(jobId, execution, ["running", "cancel_pending"]))
           .limit(1);
         if (!current) return;
+        // A cancellation that reached a job finishing its rollback, before such
+        // a cancellation was refused, is not honoured: ending it would leave the
+        // operations agent's changes it holds unsettled for good. It waits, as
+        // any job pending recovery, for an administrator to retry its recovery.
+        if (current.status === "cancel_pending" && isPendingRecoveryRow(current)) {
+          await pending("recovery_required");
+          return;
+        }
         if (current.status === "cancel_pending" && !retainedStandalone) {
           const original = jobCheckpoint(current.result, current.protocol);
           const artifactObservation =

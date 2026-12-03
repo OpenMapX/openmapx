@@ -6,7 +6,6 @@ import ServicesIcon from "@mui/icons-material/Dns";
 import ExtensionIcon from "@mui/icons-material/Extension";
 import LinkIcon from "@mui/icons-material/Link";
 import RefreshIcon from "@mui/icons-material/Refresh";
-import SecurityIcon from "@mui/icons-material/Security";
 import StarIcon from "@mui/icons-material/Star";
 import VerifiedIcon from "@mui/icons-material/Verified";
 import Alert from "@mui/material/Alert";
@@ -39,14 +38,21 @@ import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import type {
+  AdminActivityJobDetail,
   AdminExtensionCatalogEntry,
   AdminExtensionInstallPreview,
-  AdminExtensionInstallRequest,
-  AdminExtensionSecurityRating,
+  AdminExtensionPreviewRequest,
+  AdminInstalledExtension,
 } from "@openmapx/core/api-contracts";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { useActivityClient } from "@/components/admin/activity/activityQueries";
+import {
+  activityJobQueryOptions,
+  hasUnresolvedJobObservation,
+  useActivityClient,
+} from "@/components/admin/activity/activityQueries";
+import { pendingRecovery } from "@/components/admin/activity/JobRecoveryRetry";
 import Dialog from "@/components/ui/Dialog";
 import {
   useAddExtensionSource,
@@ -73,6 +79,14 @@ import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { useAdminToast } from "../shared/AdminToast";
 import { TableSearchField, TableToolbar } from "../shared/TableToolbar";
 import { useClientPagination } from "../shared/tableHooks";
+import {
+  type ExtensionInstallJobView,
+  ExtensionInstallReviewDialog,
+  ExtensionRefusalDialog,
+  SecurityChip,
+} from "./ExtensionInstallReviewDialog";
+import { settingRefusals } from "./ExtensionSettingsForm";
+import { type ExtensionRefusal, extensionRefusal } from "./extensionRefusal";
 import { StandaloneInstallDialog } from "./StandaloneInstallDialog";
 import { StandaloneIntegrationsPanel } from "./StandaloneIntegrationsPanel";
 
@@ -108,141 +122,6 @@ function ComponentChips({ services, integrations }: { services: number; integrat
         />
       )}
     </Stack>
-  );
-}
-
-function ratingColor(score: number): "success" | "warning" | "error" {
-  if (score >= 6) return "success";
-  if (score >= 4) return "warning";
-  return "error";
-}
-
-function SecurityChip({ rating }: { rating: AdminExtensionSecurityRating }) {
-  const t = useTranslations("adminExtensions");
-  return (
-    <Tooltip title={rating.factors.join(" · ") || t("noSpecialPrivileges")}>
-      <Chip
-        size="small"
-        icon={<SecurityIcon />}
-        label={t("securityScore", { score: rating.score })}
-        color={ratingColor(rating.score)}
-        variant="outlined"
-      />
-    </Tooltip>
-  );
-}
-
-function effectivePortLabel(
-  port: AdminExtensionInstallPreview["services"][number]["hostPorts"][number],
-) {
-  const host = port.bindAddress.includes(":") ? `[${port.bindAddress}]` : port.bindAddress;
-  return `${host}:${port.host} → container ${port.container}/${port.protocol}`;
-}
-
-function ExtensionSecurityPreviewDialog({
-  preview,
-  busy,
-  action,
-  onClose,
-  onConfirm,
-}: {
-  preview: AdminExtensionInstallPreview | null;
-  busy: boolean;
-  action: "install" | "update";
-  onClose: () => void;
-  onConfirm: () => void;
-}) {
-  const t = useTranslations("adminExtensions");
-  const tCommon = useTranslations("common");
-  const hostPorts = preview?.services.flatMap((service) =>
-    service.hostPorts.map((port) => ({ service: service.name, port })),
-  );
-
-  return (
-    <Dialog open={preview !== null} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{t("reviewExtensionSecurity")}</DialogTitle>
-      <DialogContent>
-        {preview && (
-          <Stack sx={{ gap: 2, mt: 0.5 }}>
-            <Box>
-              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                {preview.extension.name} v{preview.extension.version}
-              </Typography>
-              <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                {t("thisPreviewIsBoundTo")}
-              </Typography>
-            </Box>
-
-            {hostPorts && hostPorts.length > 0 ? (
-              <Alert severity="warning">
-                {t("thisExtensionPublishesHostPorts")}
-                <Box component="ul" sx={{ mb: 0, pl: 2.5 }}>
-                  {hostPorts.map(({ service, port }) => (
-                    <li
-                      key={`${service}:${port.bindAddress}:${port.host}:${port.container}:${port.protocol}`}
-                    >
-                      {service}: <code>{effectivePortLabel(port)}</code>
-                    </li>
-                  ))}
-                </Box>
-              </Alert>
-            ) : (
-              <Alert severity="success">{t("noHostPortsWillBe")}</Alert>
-            )}
-
-            {preview.services.length === 0 ? (
-              <Typography variant="body2">{t("thisExtensionContainsNoService")}</Typography>
-            ) : (
-              preview.services.map((service) => (
-                <Paper key={service.id} variant="outlined" sx={{ p: 1.5 }}>
-                  <Stack direction="row" sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}>
-                    <Typography variant="subtitle2" sx={{ flexGrow: 1 }}>
-                      {service.name} v{service.version}
-                    </Typography>
-                    <SecurityChip rating={service.securityRating} />
-                  </Stack>
-                  <Typography
-                    variant="caption"
-                    sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
-                  >
-                    {t("repositoryCommit", { commit: service.repositoryCommit })}
-                  </Typography>
-                  <Typography variant="body2">
-                    {t("securityFacts", {
-                      builtIn: String(service.securityRating.requiresBuiltIn),
-                      hostPorts: service.securityRating.hostPorts,
-                      secretCount: service.securityRating.secretCount,
-                    })}
-                  </Typography>
-                  <Typography variant="body2">
-                    {service.securityRating.deploymentVariables.length
-                      ? t("deploymentVariables", {
-                          variables: service.securityRating.deploymentVariables.join(", "),
-                        })
-                      : t("noDeploymentVariables")}
-                  </Typography>
-                  <Typography variant="body2">
-                    {service.securityRating.factors.join(" · ") || t("noSpecialPrivileges")}
-                  </Typography>
-                </Paper>
-              ))
-            )}
-          </Stack>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose} disabled={busy}>
-          {tCommon("cancel")}
-        </Button>
-        <Button variant="contained" color="warning" onClick={onConfirm} disabled={busy}>
-          {preview?.requiresHostPortConfirmation
-            ? t("confirmPortsAndAction", { action })
-            : action === "update"
-              ? t("updateExtension")
-              : t("installExtension")}
-        </Button>
-      </DialogActions>
-    </Dialog>
   );
 }
 
@@ -283,7 +162,7 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
   const update = useUpdateExtension(ui.binding);
   const showToast = useAdminToast();
   type Bundle = Readonly<{
-    request: Readonly<AdminExtensionInstallRequest>;
+    request: Readonly<AdminExtensionPreviewRequest>;
     preview: AdminExtensionInstallPreview;
     owner: typeof ui.owner;
     action: typeof action;
@@ -292,21 +171,44 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
   const [bundle, setBundle] = useState<Bundle | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<{
+    error: string | ExtensionRefusal | null;
+    fields: Record<string, string>;
+  } | null>(null);
+  // Why the platform refused to review the extension at all.
+  const [previewRefusal, setPreviewRefusal] = useState<ExtensionRefusal | null>(null);
+  const [followed, setFollowed] = useState<{ jobId: string; owner: typeof ui.owner } | null>(null);
   const executing = useRef(false);
   const retire = useCallback(() => {
     ui.retire();
     setBundle(null);
     setPreparing(false);
     setBusy(false);
+    setRefusal(null);
+    setPreviewRefusal(null);
+    setFollowed(null);
   }, [ui.retire]);
+  const followedJob = followed?.owner === ui.owner ? followed.jobId : undefined;
+  const jobQuery = useQuery({
+    ...activityJobQueryOptions(ui.binding.client, ui.binding.apiUrl, followedJob, "application"),
+    refetchInterval: (query) =>
+      query.state.data &&
+      TERMINAL_JOB.has(query.state.data.status) &&
+      !hasUnresolvedJobObservation(query.state.data.result)
+        ? false
+        : 1000,
+  });
+  const job = followedJob ? jobView(jobQuery.data, jobQuery.isError) : null;
   const priorSnapshot = useRef(snapshot);
+  // A changed list retires a review nobody confirmed yet. Once a confirmation
+  // is sent, the dialog belongs to its job: the job's own success refreshes
+  // the list, and its outcome stays until the administrator closes it.
   useLayoutEffect(() => {
-    if (priorSnapshot.current !== snapshot) {
-      priorSnapshot.current = snapshot;
-      retire();
-    }
-  }, [snapshot, retire]);
-  const start = async (input: AdminExtensionInstallRequest) => {
+    if (priorSnapshot.current === snapshot) return;
+    priorSnapshot.current = snapshot;
+    if (!followed && !executing.current) retire();
+  }, [snapshot, retire, followed]);
+  const start = async (input: AdminExtensionPreviewRequest) => {
     if (executing.current) return;
     retire();
     const current = ui.capture();
@@ -316,56 +218,135 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
       const result = await preview.mutateAsync(request);
       if (!current()) return;
       if (request.id && result.extension.id !== request.id)
-        throw new AdminDisplayError(t("thePreviewDoesNotMatch"));
+        throw new AdminDisplayError(t("extensionPreviewFailed"));
       setBundle(Object.freeze({ request, preview: result, owner: ui.owner, action, current }));
     } catch (error) {
-      if (current()) showToast(ui.errorText(error, t("extensionPreviewFailed")), "error");
+      if (!current()) return;
+      const refused = extensionRefusal(error);
+      if (refused) setPreviewRefusal(refused);
+      else showToast(ui.errorText(error, t("extensionPreviewFailed")), "error");
     } finally {
       if (current()) setPreparing(false);
     }
   };
-  const confirm = async (onAccepted?: () => void) => {
+  const confirm = async (
+    input: { confirmation: string; settings: Record<string, string>; backup?: boolean },
+    onAccepted?: () => void,
+  ) => {
     const captured = bundle;
     if (!captured || captured.owner !== ui.owner || !captured.current() || executing.current)
       return;
+    // Only the reviewed snapshot's own fingerprint is ever sent.
+    if (!captured.preview.confirmation || input.confirmation !== captured.preview.confirmation)
+      return;
     executing.current = true;
     setBusy(true);
+    setRefusal(null);
     try {
+      const { confirmation, settings } = input;
+      let accepted: { jobId: string };
       if (captured.action === "update") {
         if (!captured.request.id) throw new AdminDisplayError(t("noExtensionSelectedForUpdate"));
-        await update.mutateAsync({
+        accepted = await update.mutateAsync({
           id: captured.request.id,
-          hostPortConfirmation: captured.preview.confirmation,
+          confirmation,
+          settings,
+          ...(input.backup === undefined ? {} : { backup: input.backup }),
         });
       } else {
-        await install.mutateAsync({
-          ...captured.request,
-          hostPortConfirmation: captured.preview.confirmation,
-        });
+        accepted = await install.mutateAsync({ ...captured.request, confirmation, settings });
       }
       if (!captured.current()) return;
-      showToast(
-        t("actionQueued", { action: captured.action, name: captured.preview.extension.name }),
-        "info",
-      );
-      retire();
+      setFollowed({ jobId: accepted.jobId, owner: captured.owner });
       onAccepted?.();
     } catch (error) {
-      if (captured.current()) showToast(ui.errorText(error), "error");
+      if (captured.current()) {
+        const fields = settingRefusals(error);
+        const refused = extensionRefusal(error);
+        setRefusal({
+          // A refusal the form shows on its fields needs no detail above them.
+          error: refused
+            ? Object.keys(fields).length > 0
+              ? { ...refused, detail: [] }
+              : refused
+            : ui.errorText(error),
+          fields,
+        });
+      }
     } finally {
       executing.current = false;
+      // The settled mutation would keep the entered settings, secrets included,
+      // as its variables; reset lets the cache drop it.
+      install.reset();
+      update.reset();
       if (captured.current()) setBusy(false);
     }
   };
+  const clearRefusal = useCallback(() => setRefusal(null), []);
   return {
     start,
     confirm,
     retire,
+    clearRefusal,
     preparing,
     busy,
     preview: bundle?.owner === ui.owner ? bundle.preview : null,
+    job,
+    refusal,
+    previewRefusal,
     capture: ui.capture,
     errorText: ui.errorText,
+  };
+}
+
+const TERMINAL_JOB = new Set(["succeeded", "failed", "cancelled"]);
+
+/** The installed extensions' display names, by id: a review names other extensions by id. */
+function installedNames(
+  installed: { extensions: AdminInstalledExtension[] } | undefined,
+): ReadonlyMap<string, string> {
+  return new Map((installed?.extensions ?? []).map(({ id, name }) => [id, name]));
+}
+
+/** The followed job in the words the review dialog shows it. */
+function jobView(
+  job: AdminActivityJobDetail | undefined,
+  unreadable: boolean,
+): ExtensionInstallJobView {
+  if (!job) return { status: unreadable ? "unobservable" : "running" };
+  const recovery = pendingRecovery(job);
+  if (recovery)
+    return {
+      status: "recovering",
+      jobId: job.id,
+      recovery,
+      failedStep:
+        typeof (job.result as { failedStep?: unknown } | null)?.failedStep === "string"
+          ? (job.result as { failedStep: string }).failedStep
+          : null,
+    };
+  if (!TERMINAL_JOB.has(job.status) || hasUnresolvedJobObservation(job.result))
+    return { status: "running" };
+  if (job.status === "succeeded") return { status: "succeeded" };
+  const result = (job.result ?? {}) as { failedStep?: unknown; rollback?: unknown };
+  return {
+    status: "failed",
+    failedStep: typeof result.failedStep === "string" ? result.failedStep : null,
+    message: job.error,
+    rollback: rollbackView(result.rollback),
+  };
+}
+
+/** The rollback a job reports; anything but a completed one is not called undone. */
+function rollbackView(value: unknown): ExtensionInstallJobView["rollback"] {
+  const rollback = value as { outcome?: unknown; leftBehind?: unknown } | null | undefined;
+  if (rollback?.outcome === "completed") return { outcome: "completed" };
+  if (rollback?.outcome !== "incomplete") return null;
+  return {
+    outcome: "incomplete",
+    leftBehind: Array.isArray(rollback.leftBehind)
+      ? rollback.leftBehind.filter((item): item is string => typeof item === "string")
+      : [],
   };
 }
 
@@ -380,6 +361,8 @@ function BrowseTab() {
   const [manifestUrl, setManifestUrl] = useState("");
   const { data, isLoading, isError } = useExtensionCatalog({ q, trust, type });
   const flow = useExtensionPreview("install", data);
+  // Only a review names installed extensions on this tab.
+  const installed = useInstalledExtensions({ enabled: flow.preview !== null });
   const refresh = useRefreshExtensionCatalog();
   const doInstall = (entry: AdminExtensionCatalogEntry) => {
     void flow.start({ id: entry.id });
@@ -576,7 +559,12 @@ function BrowseTab() {
         ))}
       </Grid>
 
-      <Dialog open={manifestOpen && !flow.preview} onClose={closeManifest} fullWidth maxWidth="sm">
+      <Dialog
+        open={manifestOpen && !flow.preview && !flow.previewRefusal}
+        onClose={closeManifest}
+        fullWidth
+        maxWidth="sm"
+      >
         <DialogTitle>{t("installFromExtensionJsonUrl")}</DialogTitle>
         <DialogContent>
           <Alert severity="warning" sx={{ mb: 2 }}>
@@ -608,17 +596,27 @@ function BrowseTab() {
         </DialogActions>
       </Dialog>
 
-      <ExtensionSecurityPreviewDialog
+      <ExtensionInstallReviewDialog
         preview={flow.preview}
         action="install"
         busy={flow.busy}
+        job={flow.job}
+        error={flow.refusal?.error}
+        fieldErrors={flow.refusal?.fields}
+        onEdit={flow.clearRefusal}
         onClose={flow.retire}
-        onConfirm={() => {
-          void flow.confirm(() => {
+        extensionNames={installedNames(installed.data)}
+        onConfirm={(input) => {
+          void flow.confirm(input, () => {
             setManifestUrl("");
             setManifestOpen(false);
           });
         }}
+      />
+      <ExtensionRefusalDialog
+        refusal={flow.previewRefusal}
+        action="install"
+        onClose={flow.retire}
       />
     </Stack>
   );
@@ -776,15 +774,21 @@ function InstalledTab() {
           </Table>
         </TableContainer>
       </AdminTableSurface>
-      <ExtensionSecurityPreviewDialog
+      <ExtensionInstallReviewDialog
         preview={flow.preview}
         action="update"
         busy={flow.busy}
+        job={flow.job}
+        error={flow.refusal?.error}
+        fieldErrors={flow.refusal?.fields}
+        onEdit={flow.clearRefusal}
         onClose={flow.retire}
-        onConfirm={() => {
-          void flow.confirm();
+        extensionNames={installedNames(data)}
+        onConfirm={(input) => {
+          void flow.confirm(input);
         }}
       />
+      <ExtensionRefusalDialog refusal={flow.previewRefusal} action="update" onClose={flow.retire} />
     </>
   );
 }

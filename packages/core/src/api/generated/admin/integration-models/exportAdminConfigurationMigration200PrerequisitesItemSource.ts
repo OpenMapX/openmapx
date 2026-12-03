@@ -7,6 +7,7 @@ export type ExportAdminConfigurationMigration200PrerequisitesItemSource =
 export const ExportAdminConfigurationMigration200PrerequisitesItemSource = {
   default: "default",
   database: "database",
+  extension: "extension",
   vault: "vault",
   configjson: "config.json",
   env: "env",

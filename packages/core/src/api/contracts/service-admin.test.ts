@@ -295,6 +295,7 @@ describe("canonical complete service administration contracts", () => {
       isBuiltIn: false,
       enabled: true,
       status: "running",
+      health: "starting",
     };
     expect(response("getAdminService", 200, detail)).toEqual(detail);
     const apiRequire = createRequire(
@@ -367,7 +368,17 @@ describe("canonical complete service administration contracts", () => {
       enabled: true,
       isBuiltIn: false,
       status: "not-running",
+      health: "unknown",
     };
+    const { health: _health, ...withoutHealth } = summary;
+    expect(() => contracts.adminServiceSummarySchema.parse(withoutHealth)).toThrow();
+    expect(
+      contracts.adminServiceSummarySchema.parse({
+        ...summary,
+        status: "running",
+        health: "healthy",
+      }),
+    ).toMatchObject({ health: "healthy" });
     const list = {
       acquisition,
       services: [summary],

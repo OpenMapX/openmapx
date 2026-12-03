@@ -19,6 +19,7 @@ vi.mock("../ops-client.js", () => ({
   }),
 }));
 
+import { withLoopbackServer } from "../../__tests__/helpers/loopback-server.js";
 import {
   type BakePredictedDeps,
   bakePredicted,
@@ -125,6 +126,49 @@ describe("bakePredicted", () => {
     level: 0,
     tile: 3196,
     index,
+  });
+
+  it("never follows a redirect from the profiles feed, so its token reaches no other address", async () => {
+    const reached: Array<string | undefined> = [];
+    await withLoopbackServer(
+      (request, response) => {
+        reached.push(request.headers.authorization);
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end("[]");
+      },
+      async (target) =>
+        withLoopbackServer(
+          (_request, response) => {
+            response.writeHead(302, { location: target });
+            response.end();
+          },
+          async (provider) => {
+            const deps = makeDeps({
+              openConditionsUrl: provider.replace(/\/fixture$/, ""),
+              openConditionsToken: "operator-token",
+            });
+            delete deps.fetchProfiles;
+            await expect(bakePredicted(deps)).rejects.toThrow();
+          },
+        ),
+    );
+    expect(reached).toEqual([]);
+  });
+
+  it("refuses a profiles document that does not match its schema", async () => {
+    await withLoopbackServer(
+      (_request, response) => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify([{ way_id: "3001", dir: "sideways", hourly: [] }]));
+      },
+      async (provider) => {
+        const deps = makeDeps({ openConditionsUrl: provider.replace(/\/fixture$/, "") });
+        delete deps.fetchProfiles;
+        await expect(bakePredicted(deps)).rejects.toThrow(
+          "Predicted traffic inputs are unavailable: road-conditions-feed from 127.0.0.1: profiles feed is malformed",
+        );
+      },
+    );
   });
 
   it("writes one CSV per tile at its tileSuffix path with the forward-matching row only", async () => {

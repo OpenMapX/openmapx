@@ -63,6 +63,14 @@ export const extensionManifestFixture = {
       sha256: "b".repeat(64),
     },
   ],
+  config: [
+    { key: "instanceId", targets: [{ component: "service:synthetic", key: "INSTANCE_ID" }] },
+    {
+      key: "relayToken",
+      secret: true,
+      targets: [{ component: "integration:synthetic-integration", key: "token" }],
+    },
+  ],
 };
 export const extensionServiceFixture = {
   id: "synthetic",
@@ -87,7 +95,7 @@ export const extensionServiceFixture = {
 // Hand-derived from the service fixture: base 5 - one host port - deployment variables.
 export const extensionRatingFixture: AdminExtensionSecurityRating = {
   score: 2,
-  requiresBuiltIn: false,
+  grants: [],
   hostPorts: 1,
   secretCount: 1,
   deploymentVariables: ["SYNTHETIC_LABEL"],
@@ -117,19 +125,28 @@ export const extensionSourcesFixture = [
 export const extensionPreviewFixture: AdminExtensionInstallPreview = {
   extension: { id: extensionCatalogFixture.id, name: extensionCatalogFixture.name, version: "2.0" },
   sourceTrust: "community",
+  sourceUrl: null,
+  changelog: null,
+  code: { backend: true, web: false },
+  integrations: [
+    { id: "synthetic-integration", sha256: "b".repeat(64), backend: true, web: false },
+  ],
   services: [
     {
       id: "synthetic",
       name: "Synthetic service",
       version: "1.0",
+      optional: false,
       repositoryCommit: "a".repeat(40),
+      imageDigest: `sha256:${"d".repeat(64)}`,
+      grants: [],
       hostPorts: [
         { host: 8080, container: 80, protocol: "tcp", bindAddress: "127.0.0.1" },
         { host: 5353, container: 53, protocol: "udp", bindAddress: "::1" },
       ],
       securityRating: {
         score: 3,
-        requiresBuiltIn: false,
+        grants: [],
         hostPorts: 2,
         secretCount: 1,
         deploymentVariables: ["SYNTHETIC_LABEL"],
@@ -140,11 +157,14 @@ export const extensionPreviewFixture: AdminExtensionInstallPreview = {
       id: "second",
       name: "Second service",
       version: "2",
+      optional: true,
       repositoryCommit: "c".repeat(40),
+      imageDigest: `sha256:${"e".repeat(64)}`,
+      grants: [{ id: "gpu", kind: "gpu", risk: "elevated" }],
       hostPorts: [],
       securityRating: {
         score: 7,
-        requiresBuiltIn: false,
+        grants: [],
         hostPorts: 0,
         secretCount: 0,
         deploymentVariables: [],
@@ -152,7 +172,30 @@ export const extensionPreviewFixture: AdminExtensionInstallPreview = {
       },
     },
   ],
-  requiresHostPortConfirmation: true,
+  databaseRoles: [],
+  missingHostPaths: [],
+  providedCapabilities: [],
+  settings: [
+    {
+      key: "instanceId",
+      secret: false,
+      generated: false,
+      required: true,
+      hasValue: false,
+      targets: [{ component: "service:synthetic", key: "INSTANCE_ID" }],
+    },
+    {
+      key: "relayToken",
+      secret: true,
+      generated: false,
+      required: false,
+      hasValue: false,
+      targets: [{ component: "integration:synthetic-integration", key: "token" }],
+    },
+  ],
+  changes: null,
+  warnings: [],
+  problems: [],
   confirmation: "b".repeat(64),
 };
 
@@ -163,10 +206,12 @@ export const extensionOperationInventory = [
   ["GET", "/installed", "listAdminInstalledExtensions", 200],
   ["POST", "/install-preview", "previewAdminExtensionInstall", 200],
   ["POST", "/install", "installAdminExtension", 202],
-  ["POST", "/update/:id", "updateAdminExtension", 202],
+  ["POST", "/:id/update", "updateAdminExtension", 202],
   ["DELETE", "/:id", "removeAdminExtension", 202],
   ["GET", "/sources", "listAdminExtensionSources", 200],
   ["POST", "/sources", "addAdminExtensionSource", 200],
   ["DELETE", "/sources", "removeAdminExtensionSource", 200],
+  ["GET", "/:id/settings", "getAdminExtensionSettings", 200],
+  ["PUT", "/:id/settings", "updateAdminExtensionSettings", 202],
   ["POST", "/refresh-catalog", "refreshAdminExtensionCatalog", 200],
 ] as const;

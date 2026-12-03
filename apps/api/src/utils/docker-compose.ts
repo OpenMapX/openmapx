@@ -12,10 +12,7 @@ import {
   waitForOpsResult,
 } from "../services/ops-client.js";
 
-export interface PsEntry {
-  service: string;
-  state: "running" | "exited" | "restarting" | "created" | "paused" | "not-running" | "unknown";
-}
+export { dockerComposePs, type PsEntry } from "./stack-status";
 
 interface OpsDependencies {
   client?: ApiOpsClient;
@@ -37,28 +34,12 @@ function client(dependencies: OpsDependencies): ApiOpsClient {
   return sharedClient;
 }
 
-function composeState(
-  state: OpsResultFor<"stack.status">["services"][number]["state"],
-): PsEntry["state"] {
-  if (state === "stopped") return "not-running";
-  return state;
-}
-
 export async function dockerStatus(
   dependencies: OpsDependencies = {},
 ): Promise<OpsResultFor<"docker.status">> {
   const submitted = await client(dependencies).execute({ kind: "docker.status" }, {});
   if (submitted.execution !== "sync") throw new ApiOpsError("runtime");
   return submitted.value;
-}
-
-export async function dockerComposePs(dependencies: OpsDependencies = {}): Promise<PsEntry[]> {
-  const submitted = await client(dependencies).execute({ kind: "stack.status" }, {});
-  if (submitted.execution !== "sync") throw new ApiOpsError("runtime");
-  return submitted.value.services.map((service) => ({
-    service: service.serviceId,
-    state: composeState(service.state),
-  }));
 }
 
 export async function inspectDawarichProvisioning(

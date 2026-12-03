@@ -3,6 +3,7 @@ import {
   inspectPreparedConfigurationRecord,
   prepareConfigurationCandidate,
 } from "./configuration-preparation";
+import { missingServiceSettingsSchema } from "./configuration-result-records";
 import { parseOpsRequest } from "./contract";
 import {
   configurationPayloadDigest,
@@ -238,6 +239,52 @@ describe("configuration payload", () => {
         serviceConfigs: [{ serviceId: "../escape", values: {} }],
       }),
     ).toThrow();
+  });
+
+  it("carries 512 settings, secrets and host references of one service and refuses 513", () => {
+    const keys = (count: number) =>
+      Array.from({ length: count }, (_, index) => `OPENCONDITIONS_FEED_SETTING_${index}`);
+    const of = (count: number): TrustedConfigurationPayload => ({
+      ...payload(),
+      serviceConfigs: [
+        {
+          serviceId: "openconditions-ingest",
+          values: Object.fromEntries(
+            keys(count).map((key) => [key, `https://feed.example/${key}`]),
+          ),
+          envKeys: keys(count),
+        },
+      ],
+      serviceSecrets: [
+        {
+          serviceId: "openconditions-ingest",
+          values: Object.fromEntries(keys(count).map((key) => [key, "s".repeat(64)])),
+        },
+      ],
+    });
+    expect(() => parseTrustedConfigurationPayload(of(512))).not.toThrow();
+    const over = of(512);
+    const extra = "OPENCONDITIONS_FEED_SETTING_512";
+    const config = over.serviceConfigs[0];
+    const secrets = over.serviceSecrets[0];
+    assert(config && secrets);
+    for (const refused of [
+      { ...over, serviceConfigs: [{ ...config, values: { ...config.values, [extra]: "x" } }] },
+      { ...over, serviceConfigs: [{ ...config, envKeys: [...(config.envKeys ?? []), extra] }] },
+      { ...over, serviceSecrets: [{ ...secrets, values: { ...secrets.values, [extra]: "x" } }] },
+    ])
+      expect(() => parseTrustedConfigurationPayload(refused)).toThrow();
+  });
+
+  it("names up to 512 missing required settings of one service", () => {
+    const missing = (count: number) => [
+      {
+        serviceId: "openconditions-ingest",
+        keys: Array.from({ length: count }, (_, index) => `SETTING_${index}`),
+      },
+    ];
+    expect(missingServiceSettingsSchema.safeParse(missing(512)).success).toBe(true);
+    expect(missingServiceSettingsSchema.safeParse(missing(513)).success).toBe(false);
   });
 
   it("accepts canonical hyphenated and nested manifest keys but rejects path and prototype keys", () => {

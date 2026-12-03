@@ -1,4 +1,4 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { job } from "@/components/admin/activity/__tests__/fixtures";
@@ -16,6 +16,7 @@ import {
   useRemoveExtension,
   useRemoveExtensionSource,
   useUpdateExtension,
+  useUpdateExtensionSettings,
 } from "./useExtensions";
 
 let apiUrl = "http://admin.test";
@@ -156,7 +157,7 @@ describe("extension browser acquisition through the real generated SDK", () => {
     expect(fetch.mock.calls[0]?.[0]).toBe("http://admin.test/api/admin/extensions/x%2Fy");
   });
   it("refreshes installed badges and inactive catalog data on synchronous refresh, only at the executing origin", async () => {
-    vi.stubGlobal("fetch", () => Response.json({ entries: 0 }));
+    vi.stubGlobal("fetch", () => Response.json({ entries: 0, warnings: [] }));
     const { result, qc } = mount(useRefreshExtensionCatalog);
     const keys = [
       ["admin", "extensions", apiUrl, "catalog", {}],
@@ -196,7 +197,7 @@ describe("extension browser acquisition through the real generated SDK", () => {
         work =
           kind === "refresh"
             ? result.current.refresh.mutateAsync()
-            : result.current[kind].mutateAsync({ id: "demo" });
+            : result.current[kind].mutateAsync({ id: "demo", confirmation: "b".repeat(64) });
         work.catch(() => {});
       });
       await act(async () => {
@@ -232,7 +233,8 @@ describe("extension browser acquisition through the real generated SDK", () => {
       }));
       const run = () =>
         ({
-          install: () => result.current.install.mutateAsync({ id: "x/y" }),
+          install: () =>
+            result.current.install.mutateAsync({ id: "x/y", confirmation: "b".repeat(64) }),
           update: () => result.current.update.mutateAsync({ id: "x/y" }),
           remove: () => result.current.remove.mutateAsync("x/y"),
           preview: () =>
@@ -254,7 +256,7 @@ describe("extension browser acquisition through the real generated SDK", () => {
         expect(JSON.parse(String(nth(calls, 0).init.body))).toEqual({
           url: "https://catalog.test",
         });
-      if (kind === "update") expect(nth(calls, 0).url).toContain("update/x%2Fy");
+      if (kind === "update") expect(nth(calls, 0).url).toContain("x%2Fy/update");
     },
   );
   it.each(["installed", "sources"] as const)(
@@ -288,6 +290,62 @@ describe("extension browser acquisition through the real generated SDK", () => {
         ["admin", "extensions", "http://admin.test", kind],
         ["admin", "extensions", "https://remote.test/", kind],
       ]);
+    },
+  );
+});
+
+describe("requests that carry entered settings", () => {
+  afterEach(() => {
+    onlineManager.setOnline(true);
+  });
+
+  it.each([
+    [
+      "install",
+      () => useInstallExtension(),
+      { id: "demo", confirmation: "a".repeat(64), settings: { relayToken: "typed-secret" } },
+    ],
+    [
+      "update",
+      () => useUpdateExtension(),
+      { id: "demo", confirmation: "a".repeat(64), settings: { relayToken: "typed-secret" } },
+    ],
+    [
+      "settings",
+      () => useUpdateExtensionSettings(),
+      { id: "demo", values: { relayToken: "typed-secret" }, idempotencyKey: "k".repeat(24) },
+    ],
+  ] as const)(
+    "sends a %s request at once while offline and keeps nothing once it settled",
+    async (_name, hook, variables) => {
+      const fetch = vi.fn<typeof globalThis.fetch>((url) => {
+        const path = new URL(String(url)).pathname;
+        if (path.includes("/jobs/")) return Promise.resolve(Response.json(job({ id: "job-1" })));
+        return Promise.resolve(
+          Response.json(path.endsWith("/settings") ? { jobIds: [] } : { jobId: "job-1" }, {
+            status: 202,
+          }),
+        );
+      });
+      vi.stubGlobal("fetch", fetch);
+      onlineManager.setOnline(false);
+      const { result, qc, unmount } = mount(
+        hook as () => { mutateAsync: (v: never) => Promise<unknown> },
+      );
+      await act(async () => {
+        await result.current.mutateAsync(variables as never);
+      });
+      // Not paused until the browser is online again: sent at once.
+      expect(fetch).toHaveBeenCalled();
+      unmount();
+      const variablesLeft = () =>
+        JSON.stringify(
+          qc
+            .getMutationCache()
+            .getAll()
+            .map((mutation) => mutation.state.variables),
+        );
+      await waitFor(() => expect(variablesLeft()).not.toContain("typed-secret"));
     },
   );
 });

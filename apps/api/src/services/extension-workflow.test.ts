@@ -8,7 +8,8 @@ import type { JobContext } from "./job-runner";
 const database = vi.hoisted(() => ({ transaction: vi.fn() }));
 vi.mock("../db", () => ({ db: database }));
 
-import { extensionStep, openExtensionWorkflow } from "./extension-workflow";
+import { ExtensionPreflightError } from "./extension-errors";
+import { extensionDatabaseStep, extensionStep, openExtensionWorkflow } from "./extension-workflow";
 
 let directory: string | undefined;
 afterEach(async () => {
@@ -51,4 +52,17 @@ it("resumes the original completed publication without redispatch and rejects ch
   });
   expect(publish).toHaveBeenCalledTimes(1);
   await expect(openExtensionWorkflow(replacement, { id: "changed" })).rejects.toThrow();
+});
+it("fails a database step whose write refuses, instead of leaving it pending", async () => {
+  const ctx = await context();
+  const workflow = await openExtensionWorkflow(ctx, { id: "original" });
+  const refusal = new ExtensionPreflightError('Service id "demo" belongs to extension "other"');
+  database.transaction.mockRejectedValueOnce(refusal);
+  await expect(extensionDatabaseStep(workflow, "names.claim", {}, async () => [])).rejects.toBe(
+    refusal,
+  );
+  database.transaction.mockRejectedValueOnce(new Error("connection reset"));
+  await expect(
+    extensionDatabaseStep(workflow, "names.claim", {}, async () => []),
+  ).rejects.toMatchObject({ reason: "recovery_required" });
 });

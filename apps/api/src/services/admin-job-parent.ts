@@ -8,6 +8,7 @@ import {
   opsExecutionBudget,
   opsOperationFingerprint,
 } from "@openmapx/core/ops";
+import { HEALTH_WAIT_DEADLINE_MS } from "./extension-health-wait";
 import type { JobContext } from "./job-runner";
 import { createDurableOpsKey } from "./ops-client";
 
@@ -49,11 +50,26 @@ function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
     const integrationBudget =
       opsExecutionBudget("catalogIntegration.publish").processMs +
       opsExecutionBudget("catalogIntegration.settle").processMs;
+    // Once per install: the extension's database roles, the removal of its
+    // volumes and networks on a rollback, the wait for healthy services, and
+    // an update's backup before it changes anything.
+    const extensionBudget =
+      [
+        "backup.create",
+        "extensionDatabase.provision",
+        "extensionDatabase.remove",
+        "extensionVolumes.remove",
+        "extensionNetworks.remove",
+      ].reduce((sum, kind) => sum + opsExecutionBudget(kind).processMs, 0) +
+      HEALTH_WAIT_DEADLINE_MS;
     // Freeze once at the first admission. Child normalization and all recovered
     // attempts still use their original shorter absolute deadlines.
     return Math.min(
       24 * 60 * 60_000,
-      120_000 + Math.max(1, services) * serviceBudget + integrations * integrationBudget,
+      120_000 +
+        extensionBudget +
+        Math.max(1, services) * serviceBudget +
+        integrations * integrationBudget,
     );
   }
   if (ctx.jobType === "system.update") return opsExecutionBudget("system.update").processMs;

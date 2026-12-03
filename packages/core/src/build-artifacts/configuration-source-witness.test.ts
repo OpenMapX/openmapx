@@ -1,7 +1,21 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  configurationSourcesInspectionSchema,
+  MAX_CONFIGURATION_FIELDS_PER_SERVICE,
+} from "../ops/configuration-preparation-records";
+import { serviceConfigEnvName } from "../services/config-env-names";
 import { commitConfigurationGeneration } from "../services/configuration-generation";
 import { writeServiceSelectionFile } from "../services/deployment";
 import type { LoadedService } from "../services/types";
@@ -190,6 +204,101 @@ it("projects only validated non-secret platform ownership under the original rev
   } finally {
     closeControlInstallation(installation);
   }
+});
+
+describe("services with many settings", () => {
+  const builtIns = (): LoadedService[] => {
+    const directory = fileURLToPath(new URL("../../../../services/", import.meta.url));
+    return readdirSync(directory)
+      .filter((entry) => existsSync(join(directory, entry, "service.json")))
+      .map((entry) => ({
+        manifest: JSON.parse(readFileSync(join(directory, entry, "service.json"), "utf8")),
+        directory: join(directory, entry),
+        isBuiltIn: true,
+        enabled: true,
+      }));
+  };
+  // Shaped like OpenConditions' ingest service, whose settings are named this long.
+  const manySettings = (settings: number): LoadedService => ({
+    manifest: {
+      id: "openconditions-ingest",
+      name: "Ingest",
+      version: "1.0.0",
+      platform: "1.0",
+      quality: "community",
+      configSchema: {
+        type: "object",
+        properties: Object.fromEntries(
+          Array.from({ length: settings }, (_, index) => [
+            `OPENCONDITIONS_FEED_SETTING_${String(index).padStart(3, "0")}`,
+            { type: "string", description: "A feed setting the operator may change." },
+          ]),
+        ),
+      },
+      container: { image: "ghcr.io/example/ingest", tag: "1", memory: "256m" },
+    },
+    directory: "/synthetic",
+    isBuiltIn: false,
+    enabled: true,
+    extension: { id: "openconditions", approvedGrants: [] },
+  });
+  // Every field set on the host: the largest witness these services produce.
+  const hostEverything = (services: readonly LoadedService[]) =>
+    Object.fromEntries(
+      configurationHostFields(services, {}).flatMap((service) =>
+        service.fields.map((field) => [serviceConfigEnvName(service.serviceId, field.key), "1"]),
+      ),
+    );
+  const observe = (services: LoadedService[]) => {
+    const installation = openControlInstallation({
+      infraDir: root,
+      role: "ops-agent",
+      serviceIds: services.map((service) => service.manifest.id),
+    });
+    try {
+      return observeConfigurationSources({
+        installation,
+        infraDir: root,
+        services,
+        authorityRevision: "v1",
+        env: hostEverything(services),
+      });
+    } finally {
+      closeControlInstallation(installation);
+    }
+  };
+
+  it("observes a service with 512 fields beside every built-in", () => {
+    const services = [...builtIns(), manySettings(510)];
+    const observed = observe(services);
+    const fields = observed.services.find(
+      (service) => service.serviceId === "openconditions-ingest",
+    )?.fields;
+    expect(fields).toHaveLength(MAX_CONFIGURATION_FIELDS_PER_SERVICE);
+    expect(fields?.every((field) => field.source === "host")).toBe(true);
+    expect(configurationSourcesInspectionSchema.safeParse(observed).success).toBe(true);
+  });
+
+  it("refuses a service with 513 fields, naming it and the limit", () => {
+    expect(() => observe([...builtIns(), manySettings(511)])).toThrow(
+      'Service "openconditions-ingest" has 513 configuration fields; a service may have at most 512',
+    );
+    expect(
+      configurationSourcesInspectionSchema.safeParse({
+        revisionId: null,
+        sourceRevision: "0f2c7b5e-5d0e-4f7b-9a59-5b6a8b0c2d11",
+        services: [
+          {
+            serviceId: "openconditions-ingest",
+            fields: Array.from({ length: 513 }, (_, index) => ({
+              key: `K${index}`,
+              source: "none",
+            })),
+          },
+        ],
+      }).success,
+    ).toBe(false);
+  });
 });
 
 it("does not assign foreign host ownership from community interpolation", () => {

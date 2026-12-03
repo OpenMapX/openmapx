@@ -52,6 +52,9 @@ export const LEASED_KINDS = new Set<OpsOperationKind>([
   "service.recreateIsolated",
   "service.update",
   "serviceRepository.remove",
+  // Must not race a start of the owning service; the other extension
+  // resource kinds touch no container and claim nothing.
+  "extensionVolumes.remove",
   "backup.create",
   "backup.restore",
   "configuration.hardlinks.apply",

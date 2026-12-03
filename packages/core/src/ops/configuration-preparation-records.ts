@@ -1,6 +1,7 @@
 /** Portable bounded candidate records; parsing creates no authority. */
 import { z } from "zod";
 import { COMPONENT_ID_PATTERN } from "../component-id";
+import { MAX_CONFIGURATION_FIELDS_PER_SERVICE } from "../configuration-limits";
 import { platformConfigurationSchema } from "../services/platform-configuration";
 import { strictlyAscending } from "../utils/strictlyAscending";
 import { protectedConfigurationReconcileIdsSchema } from "./configuration-handoff-records";
@@ -12,6 +13,7 @@ const revision = z.string().regex(/^cfg1_[A-Za-z0-9_-]{43}$/);
 const id = z.string().regex(COMPONENT_ID_PATTERN);
 const key = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
 export const coordinatorModeSchema = z.enum(["ensure-running", "require-running"]);
+export { MAX_CONFIGURATION_FIELDS_PER_SERVICE };
 export const configurationSourcesInspectionSchema = z
   .strictObject({
     revisionId: revision.nullable(),
@@ -32,7 +34,7 @@ export const configurationSourcesInspectionSchema = z
                   .optional(),
               }),
             )
-            .max(128),
+            .max(MAX_CONFIGURATION_FIELDS_PER_SERVICE),
         }),
       )
       .max(256),
@@ -135,7 +137,7 @@ export const preparedConfigurationRecordSchema = z.strictObject({
           key,
           z.strictObject({
             value: z.unknown(),
-            source: z.enum(["default", "database", "vault", "config.json", "env"]),
+            source: z.enum(["default", "database", "extension", "vault", "config.json", "env"]),
           }),
         ),
       ),

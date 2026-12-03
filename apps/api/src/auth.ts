@@ -24,6 +24,7 @@ import {
 import { applyPasswordVerificationPolicy } from "./account/password-verification-policy";
 import { shareGenericOAuthProviders } from "./account/shared-oauth-providers";
 import { schemaIndexes } from "./auth/schema-indexes-plugin";
+import { AUTH_CLIENT_ADDRESS_HEADER } from "./auth-client-address";
 import {
   exchangeMapillaryAuthorizationCode,
   fetchMapillaryUserInfo,
@@ -187,6 +188,9 @@ function createPolicyAuth(
     // origin instead of a session, so no app scheme belongs in this list.
     trustedOrigins: configuredTrustedWebOrigins(),
     appName: "OpenMapX",
+    // The bridge sets this header from Fastify's proxy-trust rule; Better
+    // Auth's own reading of `X-Forwarded-For` would trust any direct peer.
+    advanced: { ipAddress: { ipAddressHeaders: [AUTH_CLIENT_ADDRESS_HEADER] } },
     onAPIError: {
       // better-auth answers an error inside an endpoint with a response of its
       // own, a bare 500 for a database error. The account mutation around a

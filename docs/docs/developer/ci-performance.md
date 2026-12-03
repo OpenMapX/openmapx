@@ -246,6 +246,17 @@ The union of actual installed-Vitest selections must equal the unsharded
 selection. Vitest 5 file-only listing ignores its native shard option, so the
 launcher partitions explicit files and verifies each resulting collection. More workers within one runner would reintroduce filesystem contention.
 
+## Node test shards
+
+The node project runs as `test (node, 1/2)` and `test (node, 2/2)`, each with
+`pnpm test --project node --shard=<n>/2` and the 20-minute limit. The single job
+had reached 15 to 18 minutes on main. Vitest's shard option assigns each whole
+test file to one shard by a hash of its repository path, so the shards are
+disjoint, together run the same files as the unsharded command, and no test file
+is split. The aggregate gate's `needs` sees one result for the matrix, and one
+failed shard does not cancel the other. Rerun one shard locally with the same
+command.
+
 ### Control-plane tests on macOS
 
 The agent, CLI and core control-plane files that were slow on macOS were measured
@@ -284,7 +295,7 @@ reference for the control-plane suites.
 The crash-point suite ran in two partitions of about 28 minutes each between
 12 and 15 November 2026, which made it the longest job of every pull request.
 Its 22 scenarios take about 2,970 seconds in total by the recorded durations.
-Four partitions pack to about 750 seconds each, below the `test (node)` job.
+Four partitions pack to about 750 seconds each, below the node test job.
 The scenarios, their clocks and their one-worker execution are unchanged.
 
 `scripts/database-test-shards.json` is the runner inventory. Group membership stays
@@ -353,12 +364,12 @@ The dependency review behind `client`, on revision `f86338349`:
 - No source under `apps/api`, `apps/ops-agent`, `apps/transitous-runner`,
   `services` or `packages/cli` reads a path under `apps/web/src` or
   `apps/mobile/src`. The `packages/core` and `scripts` tests that read web
-  sources run in the `test (node)` job, which every scope keeps.
+  sources run in the `test (node, n/2)` shards, which every scope keeps.
 - The ops-agent, core, CLI and data-manager code does not import the
   translations, so the deployment-user partitions and the ops-agent image do
   not depend on them.
 - The API's privacy module imports the translations. Its unit tests run in
-  `test (node)`, and `pnpm check-translations` runs in lint. The database
+  `test (node, n/2)`, and `pnpm check-translations` runs in lint. The database
   partitions of a translation-only change run on main, before publication,
   instead of on the pull request. This is the one input of a skipped job that
   `client` admits.

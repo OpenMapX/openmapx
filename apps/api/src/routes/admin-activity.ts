@@ -5,6 +5,10 @@ import {
   getActivityJob,
   listActivityJobs,
 } from "../services/activity-jobs";
+import {
+  isExtensionJobPendingRecovery,
+  retryExtensionJobRecovery,
+} from "../services/extension-rollback-retry";
 import { jobRunner } from "../services/job-runner";
 import { writeAuditLog } from "../utils/audit-log";
 import { RateLimiter } from "../utils/rate-limit";
@@ -44,6 +48,16 @@ export async function adminActivityRoute(app: FastifyInstance): Promise<void> {
       // A scheduled task's run ends at its deadline or when the integration is reloaded.
       if (request.query.source === "integration-task")
         return reply.status(409).send({ error: "Integration tasks cannot be canceled" });
+      // Cancelling would leave the operations agent's unfinished changes, which
+      // only this job can settle, behind for good; the runner refuses it too.
+      if (
+        request.query.source !== "data-manager" &&
+        (await isExtensionJobPendingRecovery(request.params.id))
+      )
+        return reply.status(409).send({
+          error: "This job is finishing a rollback; retry its recovery instead",
+          code: "JOB_RECOVERY_PENDING",
+        });
       const canceled =
         request.query.source === "data-manager"
           ? await cancelDataManagerActivityJob(request.params.id)
@@ -56,6 +70,32 @@ export async function adminActivityRoute(app: FastifyInstance): Promise<void> {
         action: request.query.source === "data-manager" ? "data_manager.job.cancel" : "job.cancel",
         request,
       });
+      return { ok: true };
+    },
+    { preHandler: activityCancellationLimit.preHandler() },
+  );
+  registerActivityAdminRoute(
+    app,
+    "retryAdminActivityJobRecovery",
+    async (request, reply) => {
+      const adminSession = getAdminSession(request);
+      const outcome = await retryExtensionJobRecovery(request.params.id);
+      if (outcome === "not-found") return reply.status(404).send({ error: "Job not found" });
+      if (outcome === "not-pending")
+        return reply
+          .status(409)
+          .send({ error: "Job is not an extension change waiting to finish its rollback" });
+      if (outcome === "running")
+        return reply
+          .status(409)
+          .send({ error: "Job is running right now; try again once this run has ended" });
+      await writeAuditLog({
+        actorId: adminSession.user.id,
+        targetId: request.params.id,
+        action: "job.recovery.retry",
+        request,
+      });
+      // The job runner's reconciliation picks the job up within seconds.
       return { ok: true };
     },
     { preHandler: activityCancellationLimit.preHandler() },

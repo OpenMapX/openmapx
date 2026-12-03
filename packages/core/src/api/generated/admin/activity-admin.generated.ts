@@ -40,6 +40,16 @@ import type {
   ListAdminActivityJobs429,
   ListAdminActivityJobs500,
   ListAdminActivityJobsParams,
+  RetryAdminActivityJobRecovery200,
+  RetryAdminActivityJobRecovery400,
+  RetryAdminActivityJobRecovery401,
+  RetryAdminActivityJobRecovery403,
+  RetryAdminActivityJobRecovery404,
+  RetryAdminActivityJobRecovery409,
+  RetryAdminActivityJobRecovery413,
+  RetryAdminActivityJobRecovery415,
+  RetryAdminActivityJobRecovery429,
+  RetryAdminActivityJobRecovery500,
   StreamAdminActivityJobEventsParams,
 } from "./activity-models";
 import {
@@ -47,6 +57,7 @@ import {
   getAdminActivityJobRequest,
   getAdminActivityJobStreamMetricsRequest,
   listAdminActivityJobsRequest,
+  retryAdminActivityJobRecoveryRequest,
   streamAdminActivityJobEventsRequest,
 } from "./operation-bindings.generated";
 export type listAdminActivityJobsResponse200 = {
@@ -430,6 +441,95 @@ export const streamAdminActivityJobEvents = async (
     {
       ...options,
       method: "GET",
+    },
+  );
+};
+
+export type retryAdminActivityJobRecoveryResponse200 = {
+  data: RetryAdminActivityJobRecovery200;
+  status: 200;
+};
+
+export type retryAdminActivityJobRecoveryResponse400 = {
+  data: RetryAdminActivityJobRecovery400;
+  status: 400;
+};
+
+export type retryAdminActivityJobRecoveryResponse401 = {
+  data: RetryAdminActivityJobRecovery401;
+  status: 401;
+};
+
+export type retryAdminActivityJobRecoveryResponse403 = {
+  data: RetryAdminActivityJobRecovery403;
+  status: 403;
+};
+
+export type retryAdminActivityJobRecoveryResponse404 = {
+  data: RetryAdminActivityJobRecovery404;
+  status: 404;
+};
+
+export type retryAdminActivityJobRecoveryResponse409 = {
+  data: RetryAdminActivityJobRecovery409;
+  status: 409;
+};
+
+export type retryAdminActivityJobRecoveryResponse413 = {
+  data: RetryAdminActivityJobRecovery413;
+  status: 413;
+};
+
+export type retryAdminActivityJobRecoveryResponse415 = {
+  data: RetryAdminActivityJobRecovery415;
+  status: 415;
+};
+
+export type retryAdminActivityJobRecoveryResponse429 = {
+  data: RetryAdminActivityJobRecovery429;
+  status: 429;
+};
+
+export type retryAdminActivityJobRecoveryResponse500 = {
+  data: RetryAdminActivityJobRecovery500;
+  status: 500;
+};
+
+export type retryAdminActivityJobRecoveryResponseSuccess =
+  retryAdminActivityJobRecoveryResponse200 & {
+    headers: Headers;
+  };
+export type retryAdminActivityJobRecoveryResponseError = (
+  | retryAdminActivityJobRecoveryResponse400
+  | retryAdminActivityJobRecoveryResponse401
+  | retryAdminActivityJobRecoveryResponse403
+  | retryAdminActivityJobRecoveryResponse404
+  | retryAdminActivityJobRecoveryResponse409
+  | retryAdminActivityJobRecoveryResponse413
+  | retryAdminActivityJobRecoveryResponse415
+  | retryAdminActivityJobRecoveryResponse429
+  | retryAdminActivityJobRecoveryResponse500
+) & {
+  headers: Headers;
+};
+
+export type retryAdminActivityJobRecoveryResponse =
+  | retryAdminActivityJobRecoveryResponseSuccess
+  | retryAdminActivityJobRecoveryResponseError;
+
+export const getRetryAdminActivityJobRecoveryUrl = (id: string) => {
+  return `/api/admin/jobs/${encodeURIComponent(String(id))}/retry-recovery`;
+};
+
+export const retryAdminActivityJobRecovery = async (
+  id: string,
+  options?: Parameters<typeof retryAdminActivityJobRecoveryRequest>[1],
+): Promise<retryAdminActivityJobRecoveryResponse> => {
+  return retryAdminActivityJobRecoveryRequest<retryAdminActivityJobRecoveryResponse>(
+    getRetryAdminActivityJobRecoveryUrl(id),
+    {
+      ...options,
+      method: "POST",
     },
   );
 };

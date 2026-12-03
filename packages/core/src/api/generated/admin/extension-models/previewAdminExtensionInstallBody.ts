@@ -4,5 +4,4 @@
 export type PreviewAdminExtensionInstallBody = {
   id?: string;
   manifestUrl?: string;
-  hostPortConfirmation?: string;
 };

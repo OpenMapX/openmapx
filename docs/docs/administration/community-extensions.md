@@ -76,7 +76,8 @@ the manifest and everything it references at the pinned revisions:
 
 - Each service repository is pinned to a full commit SHA, not a tag, branch or an
   omitted ref, and the reviewer has read the code and `Dockerfile` at that commit.
-- The container image, requested host ports, bind mounts, environment and
+- The container image, requested host ports, grants (host directories,
+  networks, database roles and host-level access), settings, environment and
   credentials, and outbound network access are what the extension's purpose needs.
 - For each integration artifact, the reviewer has read both of its bundles, the
   backend bundle (`dist/backend/index.mjs`) and the browser bundle
@@ -164,12 +165,14 @@ The same operations are available on the CLI:
 ```bash
 SESSION="$HOME/.local/state/openmapx/admin-session"
 pnpm openmapx ext browse --session-file "$SESSION"                 # list the catalog
-pnpm openmapx ext preview openconditions --session-file "$SESSION" # inspect bindings and fingerprint
-pnpm openmapx ext install <catalog-id> --session-file "$SESSION"    # acquire preview, then queue if consent permits
-pnpm openmapx ext install https://example.com/my-ext/extension.json --session-file "$SESSION"
+pnpm openmapx ext preview <catalog-id> --session-file "$SESSION"   # inspect the review and its fingerprint
+pnpm openmapx ext install <catalog-id> --confirmation <fingerprint> --session-file "$SESSION"
+pnpm openmapx ext preview https://example.com/my-ext/extension.json --session-file "$SESSION"
+pnpm openmapx ext install https://example.com/my-ext/extension.json --confirmation <fingerprint> --session-file "$SESSION"
 pnpm openmapx ext list --session-file "$SESSION"                   # what's installed
-pnpm openmapx ext update <id> --session-file "$SESSION"            # update to the currently authorized version
+pnpm openmapx ext update <id> --session-file "$SESSION"            # update when it asks for nothing new
 pnpm openmapx ext remove <id> --session-file "$SESSION"            # uninstall (removes its services + integrations)
+pnpm openmapx extensions recover <jobId> --session-file "$SESSION" # retry a job pending recovery
 ```
 
 The CLI acts as your administrator session, exactly as `pnpm openmapx system
@@ -183,27 +186,54 @@ refused. The API's administrator-access rules apply as in the panel.
 Every accepted install/update/remove is recorded in the audit log under that
 administrator.
 
-Install and update always acquire a fresh preview first, using the same API
-client and selector as the subsequent write. Without host ports they may proceed.
-With host ports, first deliberately inspect the explicit preview:
+An install always acquires a fresh preview first, using the same API client and
+selector as the subsequent write, and proceeds only with the confirmation of the
+review you inspected. Pass each setting the review lists as required. A secret
+setting is refused with `--set`, because the command line ends up in the
+process list and the shell history: give it with `--set-file <key>=<path>`, or
+with `--set-file <key>=-` to read it from standard input. A file may hold at
+most 65,536 bytes, and exactly one trailing newline is removed from it:
 
 ```bash
 pnpm openmapx ext preview <idOrUrl> --session-file "$SESSION"
-pnpm openmapx ext install <idOrUrl> --host-port-confirmation <fingerprint> --session-file "$SESSION"
-# For an update, preview the same catalog ID:
+pnpm openmapx ext install <idOrUrl> --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
+# An update that asks for anything new needs a review of the same catalog ID:
 pnpm openmapx ext preview <id> --session-file "$SESSION"
-pnpm openmapx ext update <id> --host-port-confirmation <fingerprint> --session-file "$SESSION"
+pnpm openmapx ext update <id> --confirmation <fingerprint> --session-file "$SESSION"
 ```
 
+Without `--confirmation`, an update is queued directly, and its job refuses it,
+before anything changes, when it adds a grant, a host port, a required
+setting or an integration, adds code that runs in the API or in the browser to
+an integration that had none, or comes from a source of another trust level;
+the failure names what was added. With `--confirmation`, the update is checked
+against that review before it is queued. By default an update first takes a
+full backup named `pre-extension-update-<job id>`.
+
 Use the `confirmation` fingerprint from the inspected output. Preview shows the
-complete extension identity and source trust, each service's full repository
-commit, all effective host/container ports, bind addresses (including IPv6),
-protocols and full security rating, including deployment variables and factors.
+complete extension identity, source and source trust, each service's full
+repository commit and image digest, its grants, all effective host/container
+ports, bind addresses (including IPv6), protocols and full security rating,
+including deployment variables and factors, the database roles with the
+schemas they create and their search path, the settings, for an update what
+changes against the installed version, and the warnings and problems.
 Preview may fetch and stage repositories. Direct manifest URLs follow the same
-review flow and always have community trust. Because install/update obtain
-another preview, respect the one-preview-per-30-seconds limit after an explicit
-`ext preview` before invoking them. A 429 exits without retrying; wait for its
-`Retry-After` before a deliberate new invocation.
+review flow and always have community trust. Because install, and update with
+`--confirmation` or `--set`, obtain another preview, respect the
+one-preview-per-30-seconds limit after an explicit `ext preview` before
+invoking them. A 429 exits without retrying; wait for its `Retry-After` before
+a deliberate new invocation.
+
+When the platform refuses an extension before there is a review (a reserved
+id, a name or component another extension owns, a service repository or
+integration archive that breaks the rules, a platform that is too old, a
+delisted or critical extension), preview, install and update print its code
+and its reason, for example `HTTP 400 EXTENSION_ID_RESERVED: "Extension id
+\"catalog\" is reserved: …"`; the admin panel shows the same reason under
+**This extension cannot be installed here** (for an update, **This extension
+cannot be updated here**). A value a setting's target field
+refuses is answered `INVALID_EXTENSION_SETTING` with the key and the reason,
+before anything is queued.
 
 Missing or mismatched confirmation fails with a nonzero exit before the write.
 If the snapshot moves between inspection and install/update, run a new explicit
@@ -225,25 +255,79 @@ automatically.
 Install is a queued orchestration with ownership records and recovery journals.
 It attempts rollback on failure; a rollback or cleanup failure still requires
 operator investigation. Do not assume a failed job left every component
-unchanged. The normal sequence is:
+unchanged.
+
+When an undo step of a failed install or update cannot finish, the job does not
+fail: it stays pending recovery, keeps what only it can settle, names what it
+left behind in its result and on the attention list, and tries the failed undo
+steps again 2, 10 and 30 minutes later. Every other extension change is refused
+meanwhile, with a message that names the job. Once the automatic retries have
+ended, resolve what blocks it (the job's log names each undo that failed), then
+choose **Retry recovery** on the job in **Admin → Activity** or run
+`pnpm openmapx extensions recover <jobId>`. Its next run tries at once, with a
+fresh deadline for the operations it sends, and the retry schedule starts
+again. Such a job cannot be cancelled: Activity offers no **Cancel** for it,
+the API answers a cancel with `409 JOB_RECOVERY_PENDING`, also right after the
+API restarts, because cancelling would leave its changes in place with nothing
+to undo them.
+
+A rollback undoes only the job's own change:
+
+- **Service selection.** It works from the selection as it is when it runs,
+  which can be long after the failure, and removes only the services the job
+  added. A change you made in between stays. A service you deselected in
+  between is left stopped instead of restarted; the job's log and result
+  (`rollback.leftStopped`) name it, and selecting it again starts it. When the
+  selection names a service that is no longer installed, the rollback stops
+  without overwriting your choice and leaves
+  `service selection: <id> is selected but no longer installed` behind:
+  deselect it or install it again, then retry the recovery.
+- **Volumes.** A failed first install removes the extension's volumes it
+  created, never the ones kept from an earlier uninstall. A failed update
+  removes the volumes the update created once the installed version runs
+  again, never the installed version's.
+- **Settings.** The rows the job added are removed and the stored rows stay as
+  they were, including those a keep-data uninstall left for a reinstall. A
+  failed update keeps a generated secret of a setting the installed version
+  does not declare: that version never reads it, and the next attempt of the
+  update gets the same value for the data its services set up with it.
+
+The normal sequence is:
 
 1. **Inspect + pin each service repository**: the operations agent
-   shallow-clones the bundle's pinned tag or commit and validates every
-   `service.json` against the [service manifest](../developer/service-manifest.md)
-   schema and the community sandbox. If any manifest fails, or a service id is
-   already taken, the whole install is refused before anything changes. The
+   shallow-clones the bundle's pinned tag or commit and validates the
+   `service.json` of every service the bundle declares against the
+   [service manifest](../developer/service-manifest.md) schema and the
+   community sandbox. Other manifests in the repository are not installed and
+   their contents are not validated, but each must still be a regular file of
+   at most 1 MiB and counts against the repository's size limits; one that is
+   not blocks the install. If a declared manifest fails or is missing, or a service id
+   is already taken, the whole install is refused before anything changes. The
+   job checks that the review is still current and refuses the install when
+   the services ask for anything the confirmed review did not show. The
    security preview describes that exact commit, and only that commit is
    installed, into the agent's community store
-   (`infra/docker/state/ops-agent/community/<url-hash>/`), managed by this extension.
-2. **Enable + render + start** the service(s): `compose render` regenerates the
+   (`infra/docker/state/ops-agent/community/<url-hash>/`), managed by this
+   extension, with the grants the administrator approved. Before the
+   repository is installed, the extension's service ids, integration ids,
+   database roles and schemas are claimed for it, and its settings are stored;
+   a generated secret is created then, once.
+2. **Provision database roles**: the operations agent creates each requested
+   role (see [Database roles](../developer/service-manifest.md#database-roles))
+   and keeps its password in its own state.
+3. **Enable + render + start** the service(s): `compose render` regenerates the
    stack and the container is brought up. Database initialization and migration behavior belongs to the installed service;
    inspect its startup logs.
-3. **Install each integration artifact**: the operations agent downloads the
+4. **Wait for health**: for up to 15 minutes. A service with a health check
+   must be healthy; one without must be seen running, unchanged, for 30
+   seconds. A service that Docker restarts fails the install at once (one with
+   a health check at its third restart), and the install is rolled back.
+5. **Install each integration artifact**: the operations agent downloads the
    `.tar.gz` (HTTPS only), verifies its SHA-256 before extraction, unpacks it
    into its integration store (`infra/docker/state/ops-agent/custom-integrations/<id>/`)
    and records the SHA-256 of every file it
    wrote. The integration host is then hot-reloaded.
-4. **Record** the installed extension and its components.
+6. **Record** the installed extension and its components.
 
 The operations agent owns its community store,
 `infra/docker/state/ops-agent/community/`, the way it owns
@@ -255,12 +339,15 @@ changes on startup. Recovery failures remain operator work.
 
 The agent trusts an installed repository by content, not by file permissions.
 When it installs a commit, its record (`community/.repository-<hash>.json` in that store)
-lists each `service.json` it validated with that file's SHA-256. The agent, and
-the CLI it runs for updates, builds and backups, load exactly those manifests
-and only while their bytes match: a manifest the record does not list, or a
-repository directory without a record, is never loaded. Changed bytes, or a
-record the agent did not write, stop the agent from starting or authorizing
-anything, as an invalid manifest always has. Recover by deleting that
+lists each `service.json` it validated with that file's SHA-256, and the grants
+the administrator approved for each service. The agent, the CLI it runs for
+updates, builds and backups, and `pnpm openmapx` run from the checkout load
+exactly those manifests, with those grants, and only while their bytes match:
+a manifest the record does not list, or a repository directory without a
+record, is never loaded. Changed bytes, or a record the agent did not write,
+stop the agent from starting or authorizing anything, as an invalid manifest
+always has; `pnpm openmapx` run from the checkout reports them and leaves the
+community services out. Recover by deleting that
 repository's directory and record in the community store and installing
 the extension again. Records are the agent's own files: they must be owned by
 its user and writable only by it. Repositories installed before records carried
@@ -299,17 +386,37 @@ and the admin lists them as community. They may **not** use any `bindMounts`
 entry: community service installation and updates reject every host bind mount,
 including read-only mounts, with `community_bind_mount_forbidden`. Use a
 namespaced named volume (`openmapx-<serviceId>-<suffix>`) for persistent service
-state instead. They may not use `networkMode: "host"`,
-`privileged: true`, host device pass-through, escape-class Linux capabilities
-(`SYS_ADMIN`, `SYS_PTRACE`, `NET_ADMIN`, and similar), deployment `envFile`, or
-Compose-variable bind paths. Network aliases may not collide with another
+state instead, or request a host directory with `requests.hostPaths`. They may
+not use a deployment `envFile` or Compose-variable bind paths, and may not
+request a host path that is, lies inside or contains the Docker socket, `/run`,
+`/var/run`, `/var/lib/docker`, `/var/lib/containerd`, `/root/.docker`,
+`/etc/docker`, `/proc`, `/sys`, `/dev` or a `.docker` directory
+(`host_authority_path`). Host networking, `privileged: true`,
+host devices, a GPU, added Linux capabilities, a logging driver and everything
+under `requests` are grants: a community service with any of them is not
+rendered into the stack until its installation has approved each grant. A
+container granted host networking reaches the API from the `openmapx` bridge
+gateway, which the default `TRUST_PROXY_RANGES` (`uniquelocal`) trusts, so it
+counts as a trusted proxy and can choose the client address that rate limits
+and the audit log see; approve it only for software you trust with the host. Network aliases may not collide with another
 service id or alias. Every community service must declare a literal memory limit
 in `container.memory` (for example `"512m"`); installation and updates reject a
 service without one with `community_memory_limit_required`. The platform also
 limits each community container to 512 processes and threads
 (`deploy.resources.limits.pids`, beside the memory limit) and starts it with
 `no-new-privileges`, so a runaway extension cannot take the host down or gain
-privileges through a setuid binary. Operator configuration belongs in
+privileges through a setuid binary. An instance holds at most 192 community
+services (earlier releases allowed 256), so that with the built-ins every
+service fits the operations agent's listings and the default extensions
+subnet. The services granted `reachable-by-platform` share the
+`openmapx-extensions` network, whose subnet `OPENMAPX_EXTENSIONS_SUBNET`
+(default `10.231.0.0/24`) has room for its addresses less the network,
+broadcast and gateway addresses, `api` and `data-manager`: 251 in a `/24`, 11
+in a `/28`. The review refuses an install or update that would pass either
+limit and names it. The platform also drops the `NET_RAW` capability,
+which Docker grants by default, so a container on a network shared with other
+extensions cannot forge packets to intercept their traffic; a service that
+needs raw sockets requests the grant `capability:NET_RAW`. Operator configuration belongs in
 `configSchema`; secret fields are delivered as `/run/secrets/<KEY>` with
 `<KEY>_FILE` set. A community Git URL must also be `https://` on a short
 allowlist of public hosts (`github.com`, `gitlab.com`, `codeberg.org`,
@@ -318,9 +425,12 @@ allowlist of public hosts (`github.com`, `gitlab.com`, `codeberg.org`,
 ### Service security rating
 
 Each service component shows a deterministic **security rating** (1 to 8) computed
-from what its manifest declares: published host ports lower it, auth-in-front
-and an owned (scoped) database schema raise it, while privileged/deployment-variable declarations lower it. The score is clamped
-to the 1 to 8 range. Prohibited community declarations still fail installation
+from its manifest and its grants. It starts at 5. A service that publishes no
+host port gains 1; otherwise each published host port costs 1. At least one
+host-level grant costs 2, at least one other grant costs 1, and referencing
+deployment variables costs 2. The score is clamped to the 1 to 8 range. The
+install review rates the grants a service requests; the list of installed
+extensions rates the grants its installation approved. Prohibited community declarations still fail installation
 regardless of score; the rating does not assess executable code. Integrations get
 no numeric rating: an integration's backend code runs in the API process with
 full access, which no declaration score can express. Their companion services use
@@ -377,9 +487,9 @@ manifest detail may still return an empty component list if resolution fails.
 That fallback does not prove the extension has no components.
 
 The internal operator CLI provides `ext preview <idOrUrl>` and
-`ext install/update --host-port-confirmation <fingerprint>` as described above.
-Host-port approval is bound to the exact inspected snapshot and is never granted
-automatically.
+`ext install/update --confirmation <fingerprint>` as described above. Approval
+of grants, host ports and settings is bound to the exact inspected snapshot and
+is never granted automatically.
 
 ### Browser review and request lifetime
 
@@ -390,9 +500,30 @@ remains readable when optional catalog acquisition fails; update availability
 then becomes unknown (`hasUpdate: null`). Removal remains available. Unknown
 version comparison is not evidence that the installed version is current.
 
-Security review displays the exact repository commit, effective host-port bindings
-(including protocol and bind address), and full service rating, including deployment
-variables. Install and update have distinct confirmation actions. Editing a selector,
+The review dialog says what the extension's code and containers can reach, from
+the facts of the review: code that runs in the API process has full access to
+the instance and its users' data; browser code runs unsandboxed in every
+visitor's page with the page's full access, so for an administrator it has
+full access to the instance; host-level grants reach what they open on the
+host; other services run in their own containers, isolated but for the access
+listed. It claims full access, with a warning and the full acknowledgement, for
+code in the API process, browser code or a host-level grant. It lists each integration with its archive digest and its code. For
+each service it shows the exact repository commit, the image digest, the
+rating with its factors and every grant in words, host-level grants first and
+marked by an icon, with the scope an approval of host networking, a GPU or a
+logging driver covers, a missing host directory and the schemas each database
+role creates. It shows the effective host-port bindings (including protocol
+and bind address), the warnings, the settings with where each value goes,
+and, for an update, what changes and a ticked backup option. A community
+extension needs the acknowledgement that you trust its author before it can be
+installed or updated, whatever access it asks for; a review with problems has
+no confirm action. After the
+confirmation the dialog follows the job: it says when the services are being
+waited for, explains a failure with the step and what its rollback left
+behind, and offers **Retry recovery** for a job pending recovery. Secrets
+typed into the dialog are sent at once or fail while offline, are cleared
+after each request, and are never kept in the browser's offline cache.
+Install and update have distinct confirmation actions. Editing a selector,
 closing/reopening a dialog, switching tabs or API origins, selecting another row,
 or receiving a changed catalog/installed snapshot retires the previous preview.
 Confirmation uses the exact reviewed selector and fingerprint. A changed port
@@ -453,10 +584,22 @@ A storage or refresh error is not evidence that the catalog is empty.
   digest; a moving manifest cannot choose a new verified version by itself.
   Unverified entries can use manifest metadata for version discovery. Inspect
   the resulting preview before consent.
-- **Uninstall** removes exactly what the extension installed: it stops and removes
+- **Uninstall** removes the extension's running parts: it stops and removes
   its service containers, drops the cloned repos and the integrations it placed,
-  re-renders compose, and reloads the integration host. Standalone installs of
-  the same component are left alone.
+  removes its networks, re-renders compose, and reloads the integration host.
+  Standalone installs of the same component are left alone. It keeps the
+  extension's data: its settings (generated secrets included), database roles
+  and their schemas, named volumes and the names it claimed, so installing it
+  again finds them, and no other extension can take those names. This release
+  has no action that removes an extension's data, in the admin panel, the API
+  or the CLI; a later release adds one.
+- **Settings** of an extension are entered in its install or update review.
+  After the install, this release changes them only through
+  `PUT /api/admin/extensions/<id>/settings` (with an `Idempotency-Key` header);
+  the admin panel opens no settings dialog yet and the CLI has no command for
+  it. A component field or credential that an extension setting manages is
+  labelled **extension setting** in the service and integration forms, which
+  refuse to change it.
 - The catalog and a separate **revocation feed** can carry a **kill-switch**. An
   extension listed as `removed` is shown as delisted and cannot be installed or
   updated. One listed as `critical` refuses preview, new installation and update
@@ -546,184 +689,112 @@ road weather, service vehicles and border-crossing data. The companion
 contributions API accepts crowd reports. Which data is usable depends on the
 installed release, feed credentials, source policy and publication state.
 
-Inspect the currently authorized catalog entry and pinned service manifests;
-do not assume that a moving upstream release matches an older deployment.
+:::caution[No OpenConditions release can be installed on this version]
+The published OpenConditions releases rely on per-service network bridges that
+this version of OpenMapX no longer has, and they request none of the grants
+that replace them. No published OpenConditions release can be installed on, or
+keeps working on, this version; an OpenConditions release that requests its
+grants (0.9.0) is needed. Until it is published, do not install the
+OpenConditions entry of the default catalog. The
+manual steps of earlier OpenMapX versions (database roles created by hand, a
+`DATABASE_URL` credential, bridges to built-in services) do not apply to this
+version; they are in the documentation of those versions.
+:::
+
+Once such a release is in the catalog, it is installed like any other
+community extension, and this version of OpenMapX does for it what earlier
+versions left to the operator:
+
+1. Inspect the review. It names each service's grants, for example
+   `platform-service:postgis`, `reachable-by-platform` and the database roles
+   the services ask for with the schemas they create, and the settings the
+   release declares with where each value goes. Confirm only what you
+   reviewed:
+
+   ```bash
+   SESSION="$HOME/.local/state/openmapx/admin-session"   # your administrator session cookie
+   pnpm openmapx ext preview openconditions --session-file "$SESSION"
+   # After reviewing the preview, wait for its preview rate-limit window if needed:
+   pnpm openmapx ext install openconditions --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
+   ```
+
+   In the admin panel, the same review asks for the required settings and the
+   acknowledgement. Secrets the release marks as generated are created once by
+   the platform and kept across updates.
+
+2. The install provisions each requested database role with a password the
+   operations agent generates, hands the service its connection string as a
+   Docker secret, starts the services and waits until they are healthy. Do not
+   create roles or set `DATABASE_URL` yourself.
+3. Data Manager reads live traffic from the installed service that provides
+   `road-conditions-feed` (see below), with the token the release's settings
+   give it.
+4. The API's built-in `openconditions` integration still reads its endpoints
+   and tokens from `infra/docker/.env` (below); set them and recreate the API.
+
+Follow the job in **Activity**. A completed installation does not prove that
+the feed credentials are valid; check each service's health and logs.
+OpenConditions' own rules still apply, for example that an instance id, once
+recorded, must never change; read the release's own documentation before the
+first start.
+
+### What OpenMapX reads from OpenConditions
+
+This describes the current behaviour of this version; it does not depend on an
+OpenConditions release.
+
+The API's built-in `openconditions` integration and its contributions relay
+read their endpoints and tokens from `infra/docker/.env`:
 
 ```bash
-SESSION="$HOME/.local/state/openmapx/admin-session"   # your administrator session cookie
-pnpm openmapx ext preview openconditions --session-file "$SESSION"
-# After reviewing the preview, wait for its preview rate-limit window if needed:
-pnpm openmapx ext install openconditions --host-port-confirmation <fingerprint> --session-file "$SESSION"
+OPENCONDITIONS_URL=http://openmapx-openconditions-ingest:4100
+OPENCONDITIONS_CONTRIBUTIONS_URL=http://openmapx-openconditions-contributions-api:4200
+OPENCONDITIONS_OPERATOR_TOKEN=
+OPENCONDITIONS_RELAY_TOKEN=<the contributions service's relay token>
 ```
 
-Use the exact fingerprint from the reviewed output when host-port consent is
-required. Check **Activity**, then configure the installed services. A completed
-installation does not prove that their database and feed credentials are valid.
-
-### Configuring the OpenConditions services
-
-1. Open **System → Services → openconditions-ingest** and
-   **openconditions-contributions-api**. Read each installed manifest's fields
-   and setup guides.
-2. Set secrets on **Credentials**. The API vault needs the secrets key that
-   `pnpm openmapx compose render` generates; generated containers receive private secret files through
-   `<KEY>_FILE`. The ingest and contributions services need `DATABASE_URL`.
-   Never give a community service the PostgreSQL superuser's URL, even when its
-   own documentation suggests one, nor the `openmapx_api` and
-   `openmapx_data_manager` roles: any of them would let it read and change
-   accounts and the platform's configuration. The superuser is worse still: it
-   can change every role and run commands in the database container. Create a
-   dedicated role for each service with only
-   what it needs, as shown below, and use
-   `postgresql://<role>:<password>@openmapx-postgis:5432/openmapx` with a correctly
-   URL-encoded password. The contributions service also declares
-   `OPENCONDITIONS_GRANT_SECRET` and `OPENCONDITIONS_REVIEWER_TOKEN`; generate
-   separate values with `openssl rand -hex 32`. `OPENCONDITIONS_SECRETS_KEY`
-   encrypts the OAuth grants and private keys OpenConditions stores in the
-   database: generate one value with `openssl rand -hex 32` (64 hexadecimal
-   characters) for **openconditions-ingest**, and copy that same value, never a
-   newly generated one, into the **Credentials** of every other OpenConditions
-   service that declares it: the contributions service and, when enabled, the
-   heavy-feeds process `openconditions-ingest-heavy`. A federation service
-   started from its own compose file gets the copy as a mounted file, as
-   OpenConditions'
-   [federation guide](https://github.com/openconditions/openconditions/blob/main/docs/federation-onboarding.md)
-   shows. The first ingest process to start seals its key in
-   `conditions.secrets_key_check`, and every other service refuses to start
-   with a different key, with an error naming that table; start the ingest
-   service first. A lost key means deleting the sealed rows and logging in to
-   every OAuth feed again; see OpenConditions'
-   [secrets encrypted at rest](https://github.com/openconditions/openconditions#secrets-encrypted-at-rest).
-   OpenMapX's vault stores the key in `public.service_secret`, encrypted with
-   OpenMapX's secrets key file `infra/docker/secrets/secrets-key`, so a full
-   database backup holds it, encrypted, next to the values it protects. Such a
-   backup is safe for them only while that key file stays out of it. Keep both
-   keys, the OpenConditions secrets key and OpenMapX's `secrets-key`, in your
-   recovery set (see
-   [Backup & restore](./backup-and-restore.md#what-gets-skipped-and-why)).
-   A role is created once, as the superuser, in the `postgis` container. A
-   service that creates its own schemas needs `CREATE` on the database; it then
-   owns those schemas. The ingest service checks that right at every start,
-   since it runs `CREATE SCHEMA IF NOT EXISTS conditions` each time, so do not
-   revoke it after installation. Give each role a search path of its own schemas and
-   `extensions`, where PostGIS lives; leave out `public`, which the API's role
-   owns. Create both OpenConditions roles before the ingest service first
-   starts:
-
-   ```bash
-   docker exec -it openmapx-postgis psql -U postgres -d openmapx
-   ```
-
-   ```sql
-   CREATE ROLE openconditions_ingest LOGIN PASSWORD '<openssl rand -hex 32>';
-   ALTER ROLE openconditions_ingest SET search_path = conditions, extensions;
-   GRANT CREATE ON DATABASE openmapx TO openconditions_ingest;
-   CREATE ROLE openconditions_contributions LOGIN PASSWORD '<openssl rand -hex 32>';
-   ALTER ROLE openconditions_contributions SET search_path = conditions, extensions;
-   ```
-
-   Grant nothing in `conditions` yourself. Only the ingest service migrates,
-   with its heavy-feeds process when that is enabled: it creates the
-   `conditions` schema and owns it. At every start, after
-   migrating, it grants `openconditions_contributions` exactly what the
-   contributions service uses, and `openmapx_tiles_owner`, the role Martin's
-   traffic tiles run as, read access to `road_segment`, `segment_speed`,
-   `source` and `public_license_policy` and the use of `segment_flow`,
-   `flow_public_licenses` and `flow_osm_credit`. It grants only roles that
-   exist; create both first, so the contributions service finds its grants on
-   its first start. A role created later, or dropped and created again, gets
-   its grants once the ingest service restarts. The optional heavy-feeds
-   process and federation service connect with the ingest service's role and
-   `DATABASE_URL`, never with a role of their own. The contributions service
-   waits until the ingest service has migrated, for at most
-   `OPENCONDITIONS_SCHEMA_WAIT_TIMEOUT_MS` (five minutes by default), and then
-   stops; after that it waits for the sealed key check. While a first
-   migration takes longer than about three minutes, it reports unhealthy, and
-   it recovers once the migration finishes. No OpenMapX role can read
-   OpenConditions' credentials or crowd reports. The roles live outside the
-   database, so a backup restore keeps their grants only while the roles still
-   exist, and those roles must be able to log in. After restoring into a
-   cluster where you had to create the roles again, restart the ingest
-   service, which grants them again.
-
-   A `conditions` schema created by an OpenConditions build from before its
-   migration baseline is not upgraded: the ingest service's migrations fail
-   with "relation already exists". Drop the `conditions` schema before the
-   first start of a release with the baseline; the old history table
-   `drizzle.__drizzle_migrations_oc` is no longer read and can be dropped too.
-   See OpenConditions'
-   [release note](https://github.com/openconditions/openconditions/blob/main/docs/release-notes/database-baseline.md).
-
-3. Set `OPENCONDITIONS_INSTANCE_ID` before any OpenConditions service first
-   starts. It is required and names this instance in every record id it
-   creates (`oc:<class>:<instanceId>:<localId>`), in crowd reports and in the
-   signatures over them, so set it once and never change it: a later change
-   would orphan or invalidate everything stored. Use a stable name you
-   control, such as the instance's domain (`maps.example.org`). Give every
-   OpenConditions service the same value: the ingest service, the
-   contributions service and, when enabled, the heavy-feeds process and a
-   federation service. The ingest service records it at its first start, and
-   every service refuses to start with a different one.
-
-   If a wrong value was recorded, the shared `openmapx` database cannot simply
-   be started empty. Stop every OpenConditions service, then drop the
-   `conditions` schema (`DROP SCHEMA conditions CASCADE;` as the database
-   owner), set the right value and start the services again; the ingest
-   service recreates the schema and records the new value. This deletes every
-   OpenConditions record, report and vote, so do it before the instance is in
-   use.
-
-4. Set the relay token on both sides. OpenMapX's API relays crowd reports from
-   browsers to the contributions service and never forwards the reporter's
-   address, so the contributions service would otherwise count every report
-   against one address. With the token, it recognises the API's requests and
-   rate-limits them in a relay bucket, while the API rate-limits each client
-   address itself. Generate one value of at least 32 characters
-   (`openssl rand -hex 32`) and set it as `OPENCONDITIONS_RELAY_TOKEN` in the
-   **Credentials** of **openconditions-contributions-api** and, for the API, in
-   `infra/docker/.env` (step 7). Use the same value on both sides; a set but
-   shorter token stops the contributions service from starting. Neither side
-   reports a mismatch: with two different values, the contributions service
-   treats every relayed request as the API's one address, so enrollment for
-   the whole instance stops at that service's per-address limit (ten a minute
-   by default). If reporters see enrollments refused with `429` under ordinary
-   use, compare the two values.
-5. Set non-secret options in **Configuration**, or use
-   `SERVICE_OPENCONDITIONS_INGEST_<KEY>` and
-   `SERVICE_OPENCONDITIONS_CONTRIBUTIONS_API_<KEY>` host overrides. Environment
-   values take precedence. Community manifest `container.environment` values
-   are literal; `${VAR}` there does not grant access to deployment secrets.
-6. Apply changes, follow every returned job and check health and startup logs.
-7. Set the OpenMapX consumers' endpoints and the API's relay token in
-   `infra/docker/.env`:
-
-   ```bash
-   OPENCONDITIONS_URL=http://openmapx-openconditions-ingest:4100
-   OPENCONDITIONS_CONTRIBUTIONS_URL=http://openmapx-openconditions-contributions-api:4200
-   OPENCONDITIONS_OPERATOR_TOKEN=
-   OPENCONDITIONS_RELAY_TOKEN=<the value from step 4>
-   ```
-
-8. Recreate the consumers as described under [Applying a change](#applying-a-change).
-
-The blank operator token above does not enable restricted feeds. Configure it
+The relay token must equal the one the contributions service has: the API
+relays crowd reports from browsers and never forwards the reporter's address,
+and with the token the contributions service counts the API's requests in a
+relay bucket instead of as one address. With two different values, enrollment
+for the whole instance stops at that service's per-address limit. After a
+change, recreate the API as described under [Applying a change](#applying-a-change).
+A blank operator token does not enable restricted feeds; configure it
 deliberately on both sides when your source terms permit operator-scope access.
 
-Each community service has its own network. Built-in manifests explicitly bridge
-`postgis` and `api` to both OpenConditions services; Data Manager and Overpass
-join the ingest network, and `postgis` and Overpass also join the heavy-feeds
-process's network when it is installed. These bridges are bidirectional: an ingest container can
-reach the bridged API, database and Data Manager, including internal endpoints.
-They are granted by service ID, so another extension claiming those IDs receives
-the same network reach. This exception is part of the trust decision; a separate
-network does not isolate those peers. Community services receive no platform
-public proxy route. See the [service manifest contract](../developer/service-manifest.md).
+Data Manager reads none of these. It reads live traffic from whichever
+installed service provides the `road-conditions-feed` capability, at the
+address the platform renders into its `OPENMAPX_CAPABILITY_ENDPOINTS`, with
+the token an extension setting gives it (see
+[Providing a capability to the platform](../developer/service-manifest.md#providing-a-capability-to-the-platform)).
+
+Data Manager treats the feed as input from a community container: it stops
+reading a document that grows past its size limit (32 MiB, 64 MiB for the
+predicted profiles), stalls or takes too long, does not follow redirects, and
+refuses a document of unexpected shape, a conditions document of more than
+10,000 rows or a profiles document of more than 65,536 profiles. Its log
+then names the capability and the providing service, and the live writer keeps
+the last good conditions for a few minutes. A malformed
+`OPENMAPX_CAPABILITY_ENDPOINTS` stops Data Manager at start; applying the
+`data-manager` service again renders it.
+
+Each community service has its own network, and no built-in service joins it.
+An extension reaches platform services only through the fixed extension
+networks, and only with grants an administrator approves when installing it:
+`platform-service:postgis` and `platform-service:overpass` join the service to
+the network of that built-in, `reachable-by-platform` lets the API and Data
+Manager reach it, and `peer-services` joins it to the other services of the
+same extension. Built-in manifests no longer list OpenConditions services by
+ID. Community services receive no platform public proxy route. See
+[Grants and networks](../developer/service-manifest.md#grants-and-networks).
 
 #### The operator token
 
 Set the same `OPENCONDITIONS_OPERATOR_TOKEN` in the ingest service's
-**Credentials** and in OpenMapX's `.env`. The API and Data Manager send it as a
-bearer token. The ingest service requires at least 32 characters when configured;
+**Credentials** and in OpenMapX's `.env`. The API sends it as a bearer token.
+Data Manager does not read `.env` for it: it sends the token an extension's
+settings give it for the feed, and reads in public scope without one. The
+ingest service requires at least 32 characters when configured;
 its credential is separate from the consumers' environment value.
 
 Operator scope includes feeds withheld from public redistribution. The reviewed
@@ -754,11 +825,11 @@ service. Credential changes queue their own apply. Check Activity for completion
 These actions do not recreate every consumer of that service.
 
 After editing `OPENCONDITIONS_URL`, `OPENCONDITIONS_CONTRIBUTIONS_URL` or the
-consumer token in the host `.env`, recreate the API and Data Manager from the
-repository checkout:
+consumer token in the host `.env`, recreate the API from the repository
+checkout:
 
 ```bash
-pnpm openmapx services start api data-manager
+pnpm openmapx services start api
 ```
 
 Host renders preserve settings and service secrets from the last published
@@ -767,7 +838,8 @@ defaults. An unpublished database edit is not available to the CLI. Environment
 overrides come from the host during CLI rendering; an API process cannot see
 new `.env` lines until it is recreated.
 
-For heavier OSM acquisition, point the ingest service at a self-hosted Overpass.
+Once an installable OpenConditions release runs, for heavier OSM acquisition,
+point its ingest service at a self-hosted Overpass.
 OpenMapX's own `OVERPASS_URL` does not configure that service. Set its base URL
 (or full interpreter URL) and allow the private host in the service's egress
 settings:

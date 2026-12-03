@@ -71,6 +71,39 @@ describe("ServiceCredentials", () => {
     expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
   });
 
+  it("says a credential an extension setting manages is set when the extension is installed or updated", () => {
+    query.data = {
+      serviceId: "openconditions-ingest",
+      secretsConfigured: true,
+      credentials: [
+        {
+          key: "RELAY_TOKEN",
+          title: "Relay token",
+          updatedBy: null,
+          source: "extension",
+          ownership: {
+            source: "extension",
+            writable: false,
+            secret: true,
+            adoption: "direct",
+            reason: "managed_workflow",
+          },
+        },
+      ],
+    };
+    render(<ServiceCredentials serviceId="openconditions-ingest" />);
+
+    expect(screen.getByText("extension setting")).toBeInTheDocument();
+    expect(screen.queryByText("Not set")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Set by an extension setting, not in this form: its value is set when the extension is installed or updated.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rotate" })).not.toBeInTheDocument();
+  });
+
   it("preserves generic credential controls for non-managed services", () => {
     query.data = {
       serviceId: "openconditions-ingest",

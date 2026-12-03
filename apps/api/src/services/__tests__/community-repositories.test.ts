@@ -97,22 +97,28 @@ describe("inspectServiceRepository", () => {
       commit: COMMIT,
       valid: true,
       problems: [],
+      missingHostPaths: ["/srv/missing"],
       services: [{ path: "svc-one", manifest: manifest("svc-one") }],
     } as never);
 
     const result = await repositories.inspectServiceRepository(
-      "https://GitHub.com/example//services.git",
-      "v1",
+      { url: "https://GitHub.com/example//services.git", ref: "v1", serviceIds: ["svc-one"] },
       { operationKey: "opk1_key" },
     );
 
     expect(executeMock).toHaveBeenCalledWith(
       {},
-      { kind: "serviceRepository.inspect", url: URL, ref: "v1" },
+      { kind: "serviceRepository.inspect", url: URL, ref: "v1", serviceIds: ["svc-one"] },
       "opk1_key",
       { signal: undefined },
     );
-    expect(result).toMatchObject({ url: URL, repository, commit: COMMIT, valid: true });
+    expect(result).toMatchObject({
+      url: URL,
+      repository,
+      commit: COMMIT,
+      valid: true,
+      missingHostPaths: ["/srv/missing"],
+    });
     expect(result.services.map((service) => service.manifest.id)).toEqual(["svc-one"]);
   });
 
@@ -123,15 +129,17 @@ describe("inspectServiceRepository", () => {
       commit: COMMIT,
       valid: true,
       problems: [],
+      missingHostPaths: [],
       services: [
         { path: "svc-one", manifest: manifest("svc-one") },
         { path: "svc-two", manifest: manifest("svc-two", { quality: "built-in" }) },
       ],
     } as never);
 
-    const result = await repositories.inspectServiceRepository(URL, undefined, {
-      operationKey: "opk1_key",
-    });
+    const result = await repositories.inspectServiceRepository(
+      { url: URL },
+      { operationKey: "opk1_key" },
+    );
 
     expect(result.valid).toBe(false);
     expect(result.services.map((service) => service.manifest.id)).toEqual(["svc-one"]);
@@ -149,15 +157,16 @@ describe("inspectServiceRepository", () => {
     } as never);
 
     await expect(
-      repositories.inspectServiceRepository(URL, undefined, { operationKey: "opk1_key" }),
+      repositories.inspectServiceRepository({ url: URL }, { operationKey: "opk1_key" }),
     ).rejects.toThrow("inspected a different repository");
   });
 
   it("refuses a URL outside the allowed Git hosts before asking the agent", async () => {
     await expect(
-      repositories.inspectServiceRepository("https://intranet.example/repo.git", undefined, {
-        operationKey: "opk1_key",
-      }),
+      repositories.inspectServiceRepository(
+        { url: "https://intranet.example/repo.git" },
+        { operationKey: "opk1_key" },
+      ),
     ).rejects.toThrow();
     expect(executeMock).not.toHaveBeenCalled();
   });
@@ -185,6 +194,8 @@ describe("publishServiceRepository", () => {
       commit: COMMIT,
       extensionId: "bundle-x",
       recovery: { selectionBefore: null, touchedServiceIds: [], previouslyEnabledServiceIds: [] },
+      serviceIds: ["svc-one"],
+      approvedGrants: {},
     };
     await repositories.publishServiceRepository(request, {
       operationKey: "opk1_original_extension_publish",
@@ -217,6 +228,8 @@ describe("publishServiceRepository", () => {
             touchedServiceIds: [],
             previouslyEnabledServiceIds: [],
           },
+          serviceIds: ["svc-one"],
+          approvedGrants: {},
         },
         { operationKey: "opk1_key", ctx: context() },
       ),
@@ -229,11 +242,19 @@ describe("readCommunityServices", () => {
     executeMock.mockResolvedValueOnce({
       ...snapshot([]),
       services: [
-        { repository: "1".repeat(16), directory: "/x/a", manifest: manifest("svc-one") },
+        {
+          repository: "1".repeat(16),
+          directory: "/x/a",
+          manifest: manifest("svc-one"),
+          extensionId: "bundle-x",
+          approvedGrants: ["gpu"],
+        },
         {
           repository: "1".repeat(16),
           directory: "/x/b",
           manifest: manifest("svc-two", { container: { image: "x", tag: "latest" } }),
+          extensionId: "bundle-x",
+          approvedGrants: [],
         },
       ],
     } as never);
@@ -241,6 +262,7 @@ describe("readCommunityServices", () => {
     const result = await repositories.readCommunityServices();
 
     expect(result.services.map((service) => service.manifest.id)).toEqual(["svc-one"]);
+    expect(result.services[0]).toMatchObject({ extensionId: "bundle-x", approvedGrants: ["gpu"] });
     expect(result.problems).toEqual([
       expect.stringContaining(`Community service in repository ${"1".repeat(16)} was rejected`),
     ]);

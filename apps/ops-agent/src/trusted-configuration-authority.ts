@@ -58,12 +58,15 @@ function createCommunityReadBudget(): CommunityReadBudget {
  * every service manifest in it. A directory holding `service.json` is a
  * service; the walk does not descend below it. Problems are collected rather
  * than thrown, so a preview can explain them; the authority loader rejects a
- * checkout with any problem.
+ * checkout with any problem. With `only`, a manifest that does not parse or
+ * names another service is skipped without a problem: an extension answers
+ * only for the services it declares.
  */
 export function readCommunityRepository(
   filesystem: TrustedAuthorityFilesystem,
   repositoryDirectory: string,
   budget: CommunityReadBudget = createCommunityReadBudget(),
+  only?: ReadonlySet<string>,
 ): CommunityRepositoryReading {
   const services: CommunityRepositoryService[] = [];
   const problems: string[] = [];
@@ -107,8 +110,12 @@ export function readCommunityRepository(
       try {
         raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
       } catch {
-        problems.push(`${label} is not valid UTF-8 JSON`);
+        if (!only) problems.push(`${label} is not valid UTF-8 JSON`);
         return true;
+      }
+      if (only) {
+        const id = (raw as { id?: unknown } | null)?.id;
+        if (typeof id !== "string" || !only.has(id)) return true;
       }
       const manifestProblems = coreServices.communityServiceManifestProblems(raw);
       if (manifestProblems.length > 0) {
@@ -213,6 +220,8 @@ export function createTrustedConfigurationAuthorityLoader(options: {
       )) {
         digest.update("service\0").update(service.manifest.id).update("\0");
         digest.update(canonicalJson(service.manifest)).update("\0");
+        // An approval change is a new authority revision.
+        digest.update(canonicalJson(service.extension ?? null)).update("\0");
       }
       for (const [id, schema] of [...integrationSchemas].sort(([left], [right]) =>
         left.localeCompare(right),

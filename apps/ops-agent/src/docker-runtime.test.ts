@@ -1440,6 +1440,22 @@ describe("fixed Docker runtime adapters", () => {
     ).rejects.toThrow("Contained process failed");
   });
 
+  describe("stdin", () => {
+    const options = {
+      signal: new AbortController().signal,
+      timeout: 5_000,
+      maxBuffer: 1_024,
+      killGraceMs: 20,
+    };
+    it("writes stdin to the child and closes it", async () => {
+      const result = await runContainedProcess("cat", [], { ...options, stdin: "secret-line\n" });
+      expect(result.stdout).toBe("secret-line\n");
+    });
+    it("gives the child no stdin when none is passed", async () => {
+      expect((await runContainedProcess("cat", [], options)).stdout).toBe("");
+    });
+  });
+
   it("cancels an extended lifecycle command and contains its process group", async () => {
     const controller = new AbortController();
     const root = mkdtempSync(join(tmpdir(), "openmapx-lifecycle-cancel-"));

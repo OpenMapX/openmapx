@@ -1,9 +1,49 @@
+import {
+  MAX_CONFIGURATION_FIELDS_PER_SERVICE,
+  PLATFORM_CONFIGURATION_FIELDS,
+} from "../configuration-limits";
 import { OPERATOR_STRING_FORMATS, validOperatorString } from "../configuration-values";
+
+export { MAX_CONFIGURATION_FIELDS_PER_SERVICE, PLATFORM_CONFIGURATION_FIELDS };
+
+/**
+ * A service's configuration fields, sorted: each setting its schema declares,
+ * in the nested or the flat form, and the platform's own.
+ */
+export function configurationFieldKeys(
+  configSchema: Record<string, unknown> | undefined,
+): string[] {
+  const schema = ((configSchema?.properties as Record<string, unknown> | undefined) ??
+    configSchema ??
+    {}) as Record<string, unknown>;
+  const declared = Object.entries(schema)
+    .filter(
+      ([key, definition]) =>
+        key !== "type" &&
+        key !== "properties" &&
+        definition !== null &&
+        typeof definition === "object" &&
+        !Array.isArray(definition),
+    )
+    .map(([key]) => key);
+  return [...new Set([...declared, ...PLATFORM_CONFIGURATION_FIELDS])].sort();
+}
+
+/** Why a service has more configuration fields than the platform carries, or undefined. */
+export function configurationFieldLimitProblem(manifest: {
+  id: string;
+  configSchema?: Record<string, unknown>;
+}): string | undefined {
+  const count = configurationFieldKeys(manifest.configSchema).length;
+  return count > MAX_CONFIGURATION_FIELDS_PER_SERVICE
+    ? `Service "${manifest.id}" has ${count} configuration fields; a service may have at most ${MAX_CONFIGURATION_FIELDS_PER_SERVICE}`
+    : undefined;
+}
 
 const FAILED = "Trusted configuration schema rejected";
 const MAX_SCHEMA_DEPTH = 16;
 const MAX_SCHEMA_NODES = 4_096;
-const MAX_SCHEMA_PROPERTIES = 256;
+const MAX_SCHEMA_PROPERTIES = MAX_CONFIGURATION_FIELDS_PER_SERVICE;
 const MAX_SCHEMA_BRANCHES = 64;
 const MAX_PATTERN_LENGTH = 128;
 const CONFIG_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;

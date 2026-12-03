@@ -11,10 +11,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { composePathHost, installedCompose } from "../__fixtures__/compose-path-host";
 import { releaseProvenance } from "../__fixtures__/release-provenance";
+import { agentStatePaths } from "../agent-state";
+import { capabilitySecretKey } from "../capability-endpoints";
+import { GENERATED_SECRETS_DIRNAME } from "../compose-renderer";
 import {
   type ConfigurationInput,
   commitConfigurationGeneration,
@@ -29,8 +32,10 @@ import {
   withConfigurationGenerationWriter,
 } from "../configuration-generation";
 import {
+  CONFIGURATION_GENERATIONS,
   CURRENT_CONFIGURATION,
   configurationGenerationBasePath,
+  GENERATED_COMPOSE_FILE,
   readDesiredSelection,
   readServiceSelectionFile,
   serviceSelectionPath,
@@ -243,6 +248,7 @@ describe("configuration generations", () => {
     const strict = () => {
       const ingest = service("ingest");
       ingest.isBuiltIn = false;
+      ingest.extension = { id: "ingest-ext", approvedGrants: [] };
       ingest.manifest.quality = "community";
       ingest.manifest.container.memory = "512m";
       ingest.manifest.configSchema = {
@@ -533,6 +539,242 @@ it("applied selector and retention follow the current generation and explicit re
   ).toBe(45);
 });
 
+describe("a secret setting value", () => {
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a value that looks like Compose interpolation
+  const value = 'a$b ${HOME} "q"\nnext line ?x=1&y=#%2F@:';
+
+  it("reaches the container as the exact bytes, in its secret file and never in the Compose file", async () => {
+    const { infraDir } = checkout();
+    const committed = await commitConfigurationGeneration({
+      infraDir,
+      services,
+      input: input({
+        serviceSecrets: [{ serviceId: "alpha", values: { PRIVATE_SETTING: value } }],
+      }),
+    });
+    const generation = join(infraDir, CONFIGURATION_GENERATIONS, committed.revisionId);
+    expect(
+      readFileSync(join(generation, GENERATED_SECRETS_DIRNAME, "alpha", "PRIVATE_SETTING"), "utf8"),
+    ).toBe(value);
+    const compose = readFileSync(join(generation, GENERATED_COMPOSE_FILE), "utf8");
+    expect(compose).not.toContain("next line");
+    expect(compose).toContain("PRIVATE_SETTING_FILE: /run/secrets/PRIVATE_SETTING");
+  });
+});
+
+describe("extensions subnet", () => {
+  const renderApi = (infraDir: string, extensionsSubnet?: string) =>
+    renderConfiguration({
+      infraDir,
+      services: [...services, service("api")],
+      input: input({ selectedRoots: ["api"] }),
+      ...(extensionsSubnet ? { extensionsSubnet } : {}),
+    });
+  const rendered = (result: ReturnType<typeof renderApi>) => {
+    const doc = parseYaml(result.rendered.composeYaml) as {
+      services: Record<string, { environment?: Record<string, string> }>;
+      networks: Record<string, { ipam?: { config: Array<{ subnet: string }> } }>;
+    };
+    return {
+      network: doc.networks["openmapx-extensions"]?.ipam?.config[0]?.subnet,
+      api: doc.services.api?.environment?.OPENMAPX_EXTENSIONS_SUBNET,
+    };
+  };
+
+  it("takes the subnet from .env on every render, never from this process's environment", () => {
+    const { infraDir } = checkout();
+    vi.stubEnv("OPENMAPX_EXTENSIONS_SUBNET", "10.77.0.0/24");
+    try {
+      expect(rendered(renderApi(infraDir))).toEqual({
+        network: "10.231.0.0/24",
+        api: "10.231.0.0/24",
+      });
+      writeFileSync(join(infraDir, ".env"), 'OPENMAPX_EXTENSIONS_SUBNET="10.99.0.0/24"\n', {
+        mode: 0o600,
+      });
+      expect(rendered(renderApi(infraDir))).toEqual({
+        network: "10.99.0.0/24",
+        api: "10.99.0.0/24",
+      });
+      writeFileSync(join(infraDir, ".env"), "OPENMAPX_EXTENSIONS_SUBNET=10.98.0.0/24\n", {
+        mode: 0o600,
+      });
+      expect(rendered(renderApi(infraDir))).toEqual({
+        network: "10.98.0.0/24",
+        api: "10.98.0.0/24",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("uses a subnet the caller passes for both", () => {
+    const { infraDir } = checkout();
+    expect(rendered(renderApi(infraDir, "192.168.4.0/24"))).toEqual({
+      network: "192.168.4.0/24",
+      api: "192.168.4.0/24",
+    });
+  });
+});
+
+describe("capability tokens", () => {
+  const key = capabilitySecretKey("road-conditions-feed", "openconditions");
+  const renderWithToken = (serviceId: string) => {
+    const { infraDir } = checkout();
+    return renderConfiguration({
+      infraDir,
+      services: [...services, service(serviceId)],
+      input: input({
+        selectedRoots: [serviceId],
+        serviceSecrets: [{ serviceId, values: { [key]: "token" } }],
+      }),
+    });
+  };
+
+  it("accepts a capability token as a secret of a platform consumer", () => {
+    expect(renderWithToken("data-manager").context.serviceSecretKeys?.get("data-manager")).toEqual([
+      key,
+    ]);
+  });
+
+  it("refuses it for any other service", () => {
+    expect(() => renderWithToken("tileserver")).toThrow("is not a secret field");
+  });
+});
+
+describe("provisioned database credentials", () => {
+  const demo: LoadedService = {
+    manifest: {
+      id: "demo",
+      name: "demo",
+      version: "1.0.0",
+      platform: "1.0",
+      quality: "community",
+      container: {
+        image: "ghcr.io/example/demo",
+        tag: "1.0.0",
+        digest: `sha256:${"a".repeat(64)}`,
+        memory: "256m",
+      },
+      requests: {
+        platformServices: ["postgis"],
+        database: { roles: [{ name: "demo_writer", privileges: ["create-schema:demo"] }] },
+      },
+    } as LoadedService["manifest"],
+    directory: "/community/demo",
+    isBuiltIn: false,
+    enabled: false,
+    extension: {
+      id: "demo-ext",
+      approvedGrants: ["database-role:demo_writer", "platform-service:postgis"],
+    },
+  };
+  const password = "ab".repeat(32);
+  function writeRoleState(infraDir: string): void {
+    const directory = agentStatePaths(infraDir).extensionDatabase;
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    writeFileSync(
+      join(directory, "demo_writer.json"),
+      `${JSON.stringify({
+        version: 1,
+        role: "demo_writer",
+        extensionId: "demo-ext",
+        password,
+        schemas: ["demo"],
+        searchPath: ["demo", "extensions"],
+        provisionedAt: new Date().toISOString(),
+      })}\n`,
+      { mode: 0o600 },
+    );
+  }
+
+  it("mounts a provisioned key although the schema does not declare it", () => {
+    const { infraDir } = checkout();
+    const { context, rendered } = renderConfiguration({
+      infraDir,
+      services: [...services, demo],
+      input: input({ selectedRoots: ["demo"] }),
+    });
+    expect(context.serviceSecretKeys?.get("demo")).toEqual(["DATABASE_URL"]);
+    const compose = parseYaml(rendered.composeYaml) as {
+      services: Record<string, { environment?: Record<string, string> }>;
+    };
+    expect(compose.services.demo?.environment?.DATABASE_URL_FILE).toBe("/run/secrets/DATABASE_URL");
+  });
+
+  it("drops a provisioned key read back from the previous generation instead of refusing it", () => {
+    const { infraDir } = checkout();
+    expect(() =>
+      renderConfiguration({
+        infraDir,
+        services: [...services, demo],
+        input: input({
+          selectedRoots: ["demo"],
+          serviceSecrets: [{ serviceId: "demo", values: { DATABASE_URL: "stale" } }],
+        }),
+      }),
+    ).not.toThrow();
+  });
+
+  it("fails the commit when an enabled service's role has no state", async () => {
+    const { infraDir } = checkout();
+    await expect(
+      commitConfigurationGeneration({
+        infraDir,
+        services: [...services, demo],
+        input: input({ selectedRoots: ["demo"] }),
+      }),
+    ).rejects.toThrow('Database role "demo_writer" of service "demo" is not provisioned');
+  });
+
+  it("writes the connection string into the generation, not into the compose file", async () => {
+    const { infraDir } = checkout();
+    writeRoleState(infraDir);
+    const committed = await commitConfigurationGeneration({
+      infraDir,
+      services: [...services, demo],
+      input: input({ selectedRoots: ["demo"] }),
+    });
+    const generation = join(infraDir, CONFIGURATION_GENERATIONS, committed.revisionId);
+    expect(
+      readFileSync(join(generation, GENERATED_SECRETS_DIRNAME, "demo", "DATABASE_URL"), "utf8"),
+    ).toBe(`postgresql://demo_writer:${password}@openmapx-postgis:5432/openmapx`);
+    expect(readFileSync(join(generation, GENERATED_COMPOSE_FILE), "utf8")).not.toContain(password);
+    // A later render from what the generation holds keeps working.
+    await commitConfigurationGeneration({
+      infraDir,
+      services: [...services, demo],
+      input: input({ ...readAppliedConfiguration(infraDir), selectedRoots: ["demo"] }),
+    });
+  });
+
+  it("commits the other services when one extension's role state cannot be read", async () => {
+    const { infraDir } = checkout();
+    writeRoleState(infraDir);
+    const file = join(agentStatePaths(infraDir).extensionDatabase, "demo_writer.json");
+    chmodSync(file, 0o644);
+    const committed = await commitConfigurationGeneration({
+      infraDir,
+      services: [...services, demo],
+      input: input({ selectedRoots: ["demo"] }),
+    });
+    const generation = join(infraDir, CONFIGURATION_GENERATIONS, committed.revisionId);
+    expect(existsSync(join(generation, GENERATED_SECRETS_DIRNAME, "demo", "DATABASE_URL"))).toBe(
+      false,
+    );
+    expect(committed.warnings).toContainEqual(
+      `The database role state of extension "demo-ext" cannot be read (role demo_writer, ${file}), so service demo is written without its database connection and cannot start; give the file back to the operations agent's user with mode 0600, or provision the extension's roles again`,
+    );
+  });
+
+  it("skips a disabled service's role", async () => {
+    const { infraDir } = checkout();
+    await expect(
+      commitConfigurationGeneration({ infraDir, services: [...services, demo], input: input() }),
+    ).resolves.toBeDefined();
+  });
+});
+
 it("reads only frozen generated service IDs", async () => {
   const { infraDir } = checkout(),
     generation = await commitConfigurationGeneration({
@@ -629,7 +871,9 @@ describe("release pins in the generation", () => {
     await commit(infraDir, null);
     expect(readAppliedRelease(infraDir)).toBeNull();
     expect(compose(infraDir).services.api?.image).toBe("example/api:1");
-    expect(compose(infraDir).services["data-manager"]?.environment).toBeUndefined();
+    expect(compose(infraDir).services["data-manager"]?.environment).toEqual({
+      OPENMAPX_CAPABILITY_ENDPOINTS: "{}",
+    });
   });
 
   it("targets the newest generation applied with another release, and what it was rendered from", async () => {

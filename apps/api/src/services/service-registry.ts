@@ -6,7 +6,7 @@ const {
   APPLIED_SERVICES_ENV,
   expandServiceSelection,
   parseServiceIdList,
-  readAppliedServiceIds,
+  readAppliedServiceSelection,
   readDesiredSelection,
   resolveRequirement,
   ServiceRegistry,
@@ -28,8 +28,16 @@ function appliedServiceIds(
   const baked = parseServiceIdList(process.env[APPLIED_SERVICES_ENV]);
   if (baked) return new Set(baked);
   const infraDir = join(rootDir, "infra", "docker");
-  const applied = readAppliedServiceIds(infraDir, loaded);
-  if (applied) return applied;
+  // A service the generation selected that is no longer installed is left
+  // out with a warning, as a baked list naming it would be: a failed
+  // extension install's rollback removes the service's repository before it
+  // restores the selection, and that restore needs this registry.
+  const applied = readAppliedServiceSelection(infraDir, loaded);
+  if (applied) {
+    if (applied.missingIds.length > 0)
+      warnings.push(`Applied service(s) are not installed: ${applied.missingIds.join(", ")}`);
+    return applied.enabledIds;
+  }
   const desired = readDesiredSelection(infraDir);
   const selection = expandServiceSelection([...loaded], desired.roots, {
     allowMissingSelected: desired.source === "default",
@@ -68,8 +76,8 @@ function scheduleCommunityRetry(): void {
  * store; the API container has no host checkout. While the
  * agent is unreachable the last reported list stays in use and a retry is
  * scheduled, unless `strict` asks for the failure instead. An API run on the
- * host without an agent configured (development) returns null and scans the
- * checkout instead.
+ * host without an agent configured (development) returns null and reads the
+ * agent's repository records from the checkout instead.
  */
 async function readAgentCommunityServices(strict: boolean): Promise<CommunityServices | null> {
   if (!process.env.OPS_AGENT_URL?.trim()) return null;
@@ -89,6 +97,11 @@ async function readAgentCommunityServices(strict: boolean): Promise<CommunitySer
         directory: service.directory,
         isBuiltIn: false,
         enabled: false,
+        ...(service.extensionId === null
+          ? {}
+          : {
+              extension: { id: service.extensionId, approvedGrants: [...service.approvedGrants] },
+            }),
       })),
       repositoryByService: new Map(
         snapshot.services.map((service) => [service.manifest.id, service.repository]),

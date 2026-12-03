@@ -42,6 +42,23 @@ vi.mock("../integration-host", () => ({
   failedIntegrationLoads: () => [],
   heldBackIntegrationLoads: () => [],
 }));
+// The real wait over the real agent's services.inspect, with a settle window
+// and polling interval short enough for a test.
+vi.mock("./extension-health-wait", async (actual) => {
+  const real = await actual<typeof import("./extension-health-wait")>();
+  return {
+    ...real,
+    waitForExtensionServicesHealthy: (
+      services: Parameters<typeof real.waitForExtensionServicesHealthy>[0],
+      options: Parameters<typeof real.waitForExtensionServicesHealthy>[1] = {},
+    ) =>
+      real.waitForExtensionServicesHealthy(services, {
+        ...options,
+        intervalMs: 20,
+        stableRunningMs: 100,
+      }),
+  };
+});
 const enabled = process.env.OPENMAPX_RUN_DATABASE_TESTS === "1";
 let fixture: Awaited<ReturnType<typeof createMigratedPostgresFixture>>;
 let host: Awaited<ReturnType<typeof ownedServiceHost>>;
@@ -134,7 +151,7 @@ it.skipIf(!enabled)(
     const { openExtensionWorkflow } = await import("./extension-workflow");
     const { handleExtensionInstallJob } = await import("./extension-installer");
     const artifact = readFileSync(join(host.root, "workflow.tar.gz"));
-    const payload = {
+    const reviewed = {
       manifest: {
         id: "workflow-bundle",
         name: "Workflow bundle",
@@ -148,8 +165,12 @@ it.skipIf(!enabled)(
           },
         ],
       },
-      sourceTrust: "community",
+      sourceTrust: "community" as const,
     };
+    // The install an administrator confirmed after reviewing it.
+    const { previewExtensionInstall } = await import("./extension-preview");
+    const { confirmation } = await previewExtensionInstall(reviewed);
+    const payload = { ...reviewed, confirmation };
     const execution = { owner: randomUUID(), version: 1 };
     const id = randomUUID();
     await fixture.db.insert(schema.adminJob).values({
@@ -324,16 +345,20 @@ it.skipIf(!enabled)(
     await initServiceRegistry({ strict: true });
     host.setCreatingProcess(async (args) => {
       if (!args.includes("community-live")) return;
+      // Compose records the file it was given and the image reference of the
+      // service, as the container's labels and configuration say.
+      const compose = args[args.indexOf("-f") + 1];
+      if (!compose) throw Error("Compose was started without its generation's file");
       const { services } = await import("@openmapx/core/server");
-      const revision = services.currentConfigurationGeneration(host.infraDir);
-      if (!revision) throw Error("Actual committed configuration generation unavailable");
-      const compose = services.configurationGenerationComposeFile(host.infraDir, revision);
+      const { getServiceRegistry } = await import("./service-registry");
+      const registered = getServiceRegistry().get("community-live");
+      if (!registered) throw Error("community-live is not registered");
       host.setRows([
         host.row,
         {
           ...host.row,
           Id: "c".repeat(64),
-          ConfigImage: `example/community-live@sha256:${"b".repeat(64)}`,
+          ConfigImage: services.serviceContainerImageReference(registered.manifest.container),
           Labels: {
             ...host.row.Labels,
             "com.docker.compose.service": "community-live",
@@ -400,7 +425,7 @@ it.skipIf(!enabled)(
       };
       return ctx;
     }
-    const payload = {
+    const reviewed = {
       manifest: {
         id: "service-workflow",
         name: "Service workflow",
@@ -410,8 +435,11 @@ it.skipIf(!enabled)(
           { repo: "https://github.com/example/community-services", service: "community-live" },
         ],
       },
-      sourceTrust: "community",
+      sourceTrust: "community" as const,
     };
+    const { previewExtensionInstall } = await import("./extension-preview");
+    const { confirmation } = await previewExtensionInstall(reviewed);
+    const payload = { ...reviewed, confirmation };
     const ctx = await context("extension.install", payload);
     await openExtensionWorkflow(ctx, payload);
     async function complete<T>(owner: JobContext, run: () => Promise<T>): Promise<T> {
@@ -476,6 +504,27 @@ it.skipIf(!enabled)(
     expect(await complete(remove, () => handleExtensionRemoveJob(remove))).toEqual({
       id: "service-workflow",
       removed: 1,
+    });
+    expect(
+      await fixture.db
+        .select()
+        .from(schema.installedExtension)
+        .where(eq(schema.installedExtension.id, "service-workflow")),
+    ).toEqual([]);
+
+    // A service that never comes up: the install fails at the health wait,
+    // and its rollback restores the selection after the service's repository
+    // is gone, through an API that reads the applied generation itself.
+    host.setCreatingProcess(async () => {});
+    const { confirmation: again } = await previewExtensionInstall(reviewed);
+    const failing = await context("extension.install", { ...reviewed, confirmation: again });
+    await openExtensionWorkflow(failing, { ...reviewed, confirmation: again });
+    const failure = await complete(failing, () => handleExtensionInstallJob(failing)).catch(
+      (caught: unknown) => caught,
+    );
+    expect(failure).toMatchObject({
+      message: expect.stringContaining('Install failed at step "health.wait"'),
+      result: { failedStep: "health.wait", rollback: { outcome: "completed" } },
     });
     expect(
       await fixture.db

@@ -1,0 +1,124 @@
+import type { services as coreServices } from "@openmapx/core/server";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../../db", () => ({ db: {} }));
+
+const { assertExtensionIdRoutable, extensionNameClaims, publisherKey, RESERVED_EXTENSION_IDS } =
+  await import("../extension-name-claims");
+const { ExtensionPreflightError } = await import("../extension-errors");
+
+type ExtensionManifest = coreServices.ExtensionManifest;
+type ServiceManifest = coreServices.ServiceManifest;
+
+const repo = "https://github.com/someone/openconditions";
+const manifestUrl = "https://raw.githubusercontent.com/someone/thing/v1.2.0/extension.json";
+
+const extension = {
+  id: "openconditions",
+  name: "OpenConditions",
+  version: "0.9.0",
+  platform: "1.0",
+  services: [
+    { repo, service: "openconditions-ingest" },
+    { repo, service: "openconditions-contributions-api" },
+  ],
+  integrations: [
+    { artifact: "https://example.test/oc.tar.gz", sha256: "a".repeat(64), id: "openconditions" },
+    { artifact: "https://example.test/cr.tar.gz", sha256: "b".repeat(64), id: "crowd-reports" },
+  ],
+} as ExtensionManifest;
+
+const openConditionsVerified = { manifest: extension, sourceTrust: "verified" as const };
+
+function service(id: string, role: { name: string; privileges: string[] }): ServiceManifest {
+  return {
+    id,
+    name: id,
+    version: "0.9.0",
+    quality: "community",
+    container: { image: `ghcr.io/example/${id}`, tag: "0.9.0", memory: "256m" },
+    requests: { platformServices: ["postgis"], database: { roles: [role] } },
+  } as ServiceManifest;
+}
+
+const serviceManifests = new Map<string, ServiceManifest>([
+  [
+    "openconditions-ingest",
+    service("openconditions-ingest", {
+      name: "openconditions_ingest",
+      privileges: ["create-schema:conditions"],
+    }),
+  ],
+  [
+    "openconditions-contributions-api",
+    service("openconditions-contributions-api", {
+      name: "openconditions_contributions",
+      privileges: ["use-schema:conditions"],
+    }),
+  ],
+]);
+
+describe("extension name claims", () => {
+  it("derives the claims of a verified extension, all bound to the catalogue", () => {
+    expect(extensionNameClaims(openConditionsVerified, serviceManifests)).toEqual([
+      { kind: "database-role", name: "openconditions_contributions", source: "verified" },
+      { kind: "database-role", name: "openconditions_ingest", source: "verified" },
+      { kind: "database-schema", name: "conditions", source: "verified" },
+      { kind: "integration", name: "crowd-reports", source: "verified" },
+      { kind: "integration", name: "openconditions", source: "verified" },
+      { kind: "service", name: "openconditions-contributions-api", source: "verified" },
+      { kind: "service", name: "openconditions-ingest", source: "verified" },
+    ]);
+  });
+
+  it("binds a community extension's service, role and schema names to the repository", () => {
+    const claims = extensionNameClaims(
+      { ...openConditionsVerified, sourceTrust: "community", sourceUrl: manifestUrl },
+      serviceManifests,
+    );
+    expect(
+      claims.filter((claim) => claim.kind !== "integration").every((c) => c.source === repo),
+    ).toBe(true);
+    expect(claims.find((claim) => claim.kind === "integration")?.source).toBe(
+      "https://raw.githubusercontent.com/someone/thing",
+    );
+  });
+
+  it("claims no role or schema for a service whose manifest it was not given", () => {
+    expect(
+      extensionNameClaims(openConditionsVerified, new Map()).map((claim) => claim.kind),
+    ).toEqual(["integration", "integration", "service", "service"]);
+  });
+
+  it.each([
+    [
+      "verified",
+      "https://raw.githubusercontent.com/OpenMapX/community-extensions/abc/x/extension.json",
+      "verified",
+    ],
+    [
+      "community",
+      "https://raw.githubusercontent.com/someone/thing/v1.2.0/extension.json",
+      "https://raw.githubusercontent.com/someone/thing",
+    ],
+    ["community", undefined, "local"],
+  ] as const)("publisher key of %s %s", (trust, url, key) => {
+    expect(publisherKey(trust, url)).toBe(key);
+  });
+
+  it("reserves the fixed path segments of the admin extension routes as extension ids", () => {
+    expect([...RESERVED_EXTENSION_IDS].sort()).toEqual([
+      "catalog",
+      "install",
+      "install-preview",
+      "installed",
+      "refresh-catalog",
+      "sources",
+    ]);
+    expect(() => assertExtensionIdRoutable("catalog")).toThrow(ExtensionPreflightError);
+    expect(() => assertExtensionIdRoutable("catalog")).toThrow(
+      'Extension id "catalog" is reserved: /api/admin/extensions/catalog is a fixed path of the admin API',
+    );
+    expect(() => assertExtensionIdRoutable("openconditions")).not.toThrow();
+  });
+});

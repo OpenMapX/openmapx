@@ -1,5 +1,6 @@
 import z from "zod/v4";
 import { COMPONENT_ID_PATTERN } from "../../../component-id";
+import { MAX_CONFIGURATION_FIELDS_PER_SERVICE } from "../../../configuration-limits";
 import { standaloneInventoryEntrySchema } from "../../../ops/standalone-integrations";
 import { platformConfigurationSchema } from "../../../services/platform-configuration";
 import { type AdminOperation, adminCommonResponses, adminJson, httpErrorSchema } from "../admin";
@@ -16,14 +17,14 @@ const values = z
   .record(z.string().min(1).max(128), value)
   .refine(
     (v) =>
-      Object.keys(v).length <= 128 &&
+      Object.keys(v).length <= MAX_CONFIGURATION_FIELDS_PER_SERVICE &&
       Object.keys(v).every((k) => !["__proto__", "prototype", "constructor"].includes(k)),
   );
 export const migrationPrerequisiteSchema = z.strictObject({
   scope: z.enum(["integration", "service", "platform", "account"]),
   id: z.string().min(1).max(128),
   key: z.string().max(128).optional(),
-  source: z.enum(["default", "database", "vault", "config.json", "env", "missing"]),
+  source: z.enum(["default", "database", "extension", "vault", "config.json", "env", "missing"]),
   reason: z.enum([
     "host_owned",
     "credential_required",

@@ -1,7 +1,7 @@
 import { type AuditAction, auditEntry } from "@openmapx/core/api-contracts";
 import type { FastifyRequest } from "fastify";
 import { currentAccountMutation } from "../account/account-context";
-import { currentAuthDatabase } from "../account/auth-database";
+import { type AuthDatabase, currentAuthDatabase } from "../account/auth-database";
 import { adminAuditLog } from "../db/schema";
 import { appLogger } from "../services/app-logger.js";
 import { actorUserIdOrNull } from "./actor.js";
@@ -16,28 +16,35 @@ export interface AuditLogEntry {
   request?: FastifyRequest;
 }
 
-export async function writeAuditLog(entry: AuditLogEntry): Promise<void> {
+/**
+ * Writes one audit row. Given a caller's transaction, the row is written in it
+ * and a failure is thrown: the failed insert has aborted that transaction, so
+ * swallowing it would only let the caller commit nothing while it believes
+ * otherwise.
+ */
+export async function writeAuditLog(
+  entry: AuditLogEntry,
+  transaction?: Pick<AuthDatabase, "insert">,
+): Promise<void> {
   const userAgent = entry.request?.headers["user-agent"] ?? null;
   const { action, targetType } = auditEntry(entry.action);
 
   try {
-    await currentAuthDatabase()
-      .insert(adminAuditLog)
-      .values({
-        actorUserId: actorUserIdOrNull(entry.actorId),
-        targetId: entry.targetId ?? null,
-        targetType,
-        targetUserId: targetType === "user" ? actorUserIdOrNull(entry.targetId) : null,
-        action,
-        details:
-          entry.details === null || entry.details === undefined
-            ? null
-            : { ...sanitizeLogMetadata(entry.details) },
-        ipAddress: entry.request?.ip ?? null,
-        userAgent,
-      });
+    await (transaction ?? currentAuthDatabase()).insert(adminAuditLog).values({
+      actorUserId: actorUserIdOrNull(entry.actorId),
+      targetId: entry.targetId ?? null,
+      targetType,
+      targetUserId: targetType === "user" ? actorUserIdOrNull(entry.targetId) : null,
+      action,
+      details:
+        entry.details === null || entry.details === undefined
+          ? null
+          : { ...sanitizeLogMetadata(entry.details) },
+      ipAddress: entry.request?.ip ?? null,
+      userAgent,
+    });
   } catch (err) {
-    if (currentAccountMutation()) throw err;
+    if (transaction || currentAccountMutation()) throw err;
     // Audit log failures must never break the main operation
     appLogger.add({
       level: "error",

@@ -3,7 +3,9 @@ import {
   databaseSettingsQuery,
   databaseSwapSql,
   planOwnerRestore,
+  previousDatabaseRevocationSql,
   restoreDatabaseNames,
+  restoreIntoScratchDatabase,
   restorePassCommand,
   restorePassPreamble,
 } from "../database-roles";
@@ -126,5 +128,49 @@ SELECT format('ALTER DATABASE %I RENAME TO %I', 'openmapx', 'openmapx__previous'
 SELECT format('ALTER DATABASE %I RENAME TO %I', 'openmapx__restore', 'openmapx')
 \\gexec
 `);
+  });
+
+  it("closes a replaced database it could not drop to everyone but the superuser", async () => {
+    const commands: Array<{ command: readonly string[]; input?: string }> = [];
+    const container = {
+      run: async (
+        command: readonly string[],
+        stdin?: { readonly input: string } | { readonly preamble: string },
+      ) => {
+        commands.push({ command, ...(stdin && "input" in stdin ? { input: stdin.input } : {}) });
+        const failed = command[0] === "dropdb" && command.includes("openmapx__previous");
+        return { exitCode: failed ? 1 : 0, stdout: "", stderr: failed ? "in use" : "" };
+      },
+    };
+    await expect(
+      restoreIntoScratchDatabase(container, {
+        superuser: "postgres",
+        db: "openmapx",
+        load: async () => {},
+      }),
+    ).resolves.toBe(true);
+    const last = commands.at(-1);
+    expect(last?.command).toEqual(expect.arrayContaining(["psql", "-d", "postgres"]));
+    expect(last?.input).toBe(previousDatabaseRevocationSql("openmapx"));
+    expect(previousDatabaseRevocationSql("openmapx")).toBe(
+      `SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', 'openmapx__previous')
+  WHERE EXISTS (SELECT FROM pg_database WHERE datname = 'openmapx__previous')
+\\gexec
+`,
+    );
+  });
+
+  it("runs no revocation when the replaced database was dropped", async () => {
+    const commands: string[] = [];
+    await restoreIntoScratchDatabase(
+      {
+        run: async (_command, stdin) => {
+          if (stdin && "input" in stdin) commands.push(stdin.input);
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+      },
+      { superuser: "postgres", db: "openmapx", load: async () => {} },
+    );
+    expect(commands.some((input) => input.includes("REVOKE"))).toBe(false);
   });
 });

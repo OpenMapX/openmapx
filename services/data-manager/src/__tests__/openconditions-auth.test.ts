@@ -10,9 +10,11 @@ vi.mock("../jobs/execution/local.js", () => ({
 }));
 
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The cron module reaches drizzle at import time (module-level pool) and the
 // ops agent from a few handlers. Neither is involved in these reads.
@@ -24,37 +26,47 @@ vi.mock("../ops-client.js", () => ({
 import { setupCron } from "../cron.js";
 import { bakePredicted } from "../jobs/traffic/bake-predicted.js";
 import { fetchCoveredWayIds } from "../jobs/traffic/covered-ways.js";
-import { probeHttp } from "../jobs/transitous/motis-probe.js";
 
-const OPEN_CONDITIONS_URL = "http://openconditions.test:4100";
 const TOKEN = "op-token";
 const HEADER_ONLY_CSV = "way_id,dir,current_kph,free_flow_kph,los\n";
 
 type Seen = { url: string; authorization: string | undefined };
 
-/** Routes the node:http getter through a recorder answering every OpenConditions path. */
+let OPEN_CONDITIONS_URL = "";
+let seen: Seen[] = [];
+/** A real provider answering every OpenConditions path, recording what reached it. */
+const provider = createServer((request, response) => {
+  const url = request.url ?? "";
+  seen.push({ url: `${OPEN_CONDITIONS_URL}${url}`, authorization: request.headers.authorization });
+  if (url.endsWith("/segments/speed.csv")) response.end(HEADER_ONLY_CSV);
+  else if (url.endsWith("/segments/profiles.json")) response.end("[]");
+  else response.end(JSON.stringify({ schema_version: 2, complete: true, conditions: [] }));
+});
+
 function recordProbeRequests(): Seen[] {
-  const seen: Seen[] = [];
-  probeHttp.get = async (url, _timeoutMs, headers) => {
-    seen.push({ url, authorization: headers?.["Authorization"] });
-    if (url.endsWith("/segments/speed.csv")) return new Response(HEADER_ONLY_CSV);
-    if (url.endsWith("/segments/profiles.json")) return new Response("[]");
-    return new Response(JSON.stringify({ schema_version: 2, complete: true, conditions: [] }));
-  };
+  seen = [];
   return seen;
 }
 
 describe("OpenConditions operator token", () => {
-  const originalProbeGet = probeHttp.get;
   let scratch: string;
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => provider.listen(0, "127.0.0.1", resolve));
+    const address = provider.address() as AddressInfo;
+    OPEN_CONDITIONS_URL = `http://127.0.0.1:${address.port}`;
+  });
+
+  afterAll(async () => {
+    provider.closeAllConnections();
+    await new Promise<void>((resolve) => provider.close(() => resolve()));
+  });
 
   beforeEach(() => {
     scratch = mkdtempSync(join(tmpdir(), "openconditions-auth-"));
   });
 
   afterEach(() => {
-    probeHttp.get = originalProbeGet;
-    vi.unstubAllGlobals();
     rmSync(scratch, { recursive: true, force: true });
   });
 
@@ -129,7 +141,7 @@ describe("OpenConditions operator token", () => {
 
   it("the covered-way read sends the operator token to all three feeds", async () => {
     const seen = recordProbeRequests();
-    await fetchCoveredWayIds(OPEN_CONDITIONS_URL, TOKEN);
+    await fetchCoveredWayIds(OPEN_CONDITIONS_URL, TOKEN, () => {});
     expect(seen.map((s) => s.url.slice(OPEN_CONDITIONS_URL.length)).sort()).toEqual([
       "/segments/conditions.json",
       "/segments/profiles.json",
@@ -139,8 +151,7 @@ describe("OpenConditions operator token", () => {
   });
 
   it("the predicted-profile fetch sends the operator token", async () => {
-    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("[]"));
-    vi.stubGlobal("fetch", fetchMock);
+    const seen = recordProbeRequests();
     // Every later step is stubbed: an empty profile feed bakes nothing and
     // stops before the tiles and the operations agent.
     const result = await bakePredicted({
@@ -153,10 +164,8 @@ describe("OpenConditions operator token", () => {
       refreshWaysToEdges: async () => ({ wayCount: 0, edgeCount: 0 }),
     });
     expect(result).toMatchObject({ segments: 0, rows: 0, tiles: 0, built: false });
-    expect(fetchMock).toHaveBeenCalledOnce();
-    expect(fetchMock).toHaveBeenCalledWith(
-      `${OPEN_CONDITIONS_URL}/segments/profiles.json`,
-      expect.objectContaining({ headers: { Authorization: `Bearer ${TOKEN}` } }),
-    );
+    expect(seen).toEqual([
+      { url: `${OPEN_CONDITIONS_URL}/segments/profiles.json`, authorization: `Bearer ${TOKEN}` },
+    ]);
   });
 });

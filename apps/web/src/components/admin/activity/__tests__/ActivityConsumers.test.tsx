@@ -221,6 +221,152 @@ describe("Activity generated SDK consumers", () => {
     expect(screen.getByText("Failed to load job details.")).toBeInTheDocument();
   });
 
+  it("shows an extension job pending recovery with what it left and retries it", async () => {
+    const posts: string[] = [];
+    const jobId = "0193e4a0-0000-7000-8001-000000000001";
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (init.method === "POST") {
+        posts.push(new URL(input).pathname);
+        return Response.json({ ok: true });
+      }
+      return Response.json(
+        job({
+          id: jobId,
+          type: "extension.install",
+          status: "running",
+          result: {
+            failedStep: "health.wait",
+            rollback: {
+              outcome: "incomplete",
+              leftBehind: ["database role demo_writer"],
+              nextAttemptAt: null,
+            },
+            configuration: null,
+            observation: {
+              state: "unknown",
+              reason: "recovery_required",
+              nextCheckAt: "2026-12-01T10:00:00.000Z",
+            },
+          },
+        }),
+      );
+    });
+    mount(<JobDetail jobId={jobId} source="application" />);
+    expect(await screen.findByText("database role demo_writer")).toBeInTheDocument();
+    expect(screen.getByText("Automatic retries have ended.")).toBeInTheDocument();
+    expect(
+      screen.getByText(new RegExp(`openmapx extensions recover ${jobId}`)),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry recovery" }));
+    expect(await screen.findByText("It is tried again within a minute.")).toBeInTheDocument();
+    expect(posts).toEqual([`/api/admin/jobs/${jobId}/retry-recovery`]);
+  });
+
+  it("offers no Cancel for a job pending recovery, even when a status update calls it cancelable", async () => {
+    const jobId = "0193e4a0-0000-7000-8001-000000000002";
+    vi.stubGlobal("fetch", async () =>
+      Response.json(
+        job({
+          id: jobId,
+          type: "extension.install",
+          status: "running",
+          cancelable: true,
+          result: {
+            failedStep: "health.wait",
+            rollback: { outcome: "incomplete", leftBehind: ["service selection"] },
+            configuration: null,
+            observation: {
+              state: "unknown",
+              reason: "recovery_required",
+              nextCheckAt: "2026-12-01T10:00:00.000Z",
+            },
+          },
+        }),
+      ),
+    );
+    mount(<JobDetail jobId={jobId} source="application" />);
+    expect(await screen.findByRole("button", { name: "Retry recovery" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
+  it("offers the recovery of a job whose cancel was asked for before it began recovering", async () => {
+    const jobId = "0193e4a0-0000-7000-8001-000000000004";
+    const posts: string[] = [];
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (init.method === "POST") {
+        posts.push(new URL(input).pathname);
+        return Response.json({ ok: true });
+      }
+      return Response.json(
+        job({
+          id: jobId,
+          type: "extension.install",
+          status: "cancel_pending",
+          cancelable: false,
+          result: {
+            failedStep: "health.wait",
+            rollback: { outcome: "incomplete", leftBehind: ["service selection"] },
+            configuration: null,
+            observation: {
+              state: "unknown",
+              reason: "recovery_required",
+              nextCheckAt: "2026-12-01T10:00:00.000Z",
+            },
+          },
+        }),
+      );
+    });
+    mount(<JobDetail jobId={jobId} source="application" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry recovery" }));
+    await waitFor(() => expect(posts).toEqual([`/api/admin/jobs/${jobId}/retry-recovery`]));
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
+  it("says why a cancel was refused for a job that began recovering meanwhile, and shows its recovery", async () => {
+    const jobId = "0193e4a0-0000-7000-8001-000000000003";
+    let reads = 0;
+    vi.stubGlobal("fetch", async (_input: string, init: RequestInit) => {
+      if (init.method === "POST")
+        return Response.json(
+          {
+            error: "This job is finishing a rollback; retry its recovery instead",
+            code: "JOB_RECOVERY_PENDING",
+          },
+          { status: 409 },
+        );
+      reads += 1;
+      return Response.json(
+        reads === 1
+          ? job({ id: jobId, type: "extension.install", status: "running" })
+          : job({
+              id: jobId,
+              type: "extension.install",
+              status: "running",
+              cancelable: false,
+              result: {
+                failedStep: "health.wait",
+                rollback: { outcome: "incomplete", leftBehind: ["service selection"] },
+                configuration: null,
+                observation: {
+                  state: "unknown",
+                  reason: "recovery_required",
+                  nextCheckAt: "2026-12-01T10:00:00.000Z",
+                },
+              },
+            }),
+      );
+    });
+    mount(<JobDetail jobId={jobId} source="application" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(
+      await screen.findByText(
+        "This job is undoing its changes and cannot be cancelled. Retry its recovery instead.",
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Retry recovery" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
   it("cancels the encoded source-specific job once and invalidates jobs only on success", async () => {
     const requests: string[] = [];
     let cancelSucceeds = false;

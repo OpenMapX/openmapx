@@ -1,3 +1,4 @@
+import type { GrantId } from "@openmapx/extension-contracts/grants";
 import type { ServiceManifest } from "@openmapx/extension-contracts/service";
 
 export * from "@openmapx/extension-contracts/service";
@@ -7,6 +8,8 @@ export interface LoadedService {
   directory: string;
   isBuiltIn: boolean;
   enabled: boolean;
+  /** The installed extension a community service belongs to, and what its install review approved. */
+  extension?: { id: string; approvedGrants: readonly GrantId[] };
 }
 
 export interface IntegrationRequirement {

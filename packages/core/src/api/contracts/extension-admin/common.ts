@@ -9,7 +9,11 @@ export const adminExtensionEmptyMutationSchema = z.strictObject({}).optional();
 /** Application job acceptance, never a terminal install/remove result. */
 export const adminExtensionAcceptedSchema = z.strictObject({ jobId: z.string().min(1) });
 export const adminExtensionOkSchema = z.strictObject({ ok: z.literal(true) });
-export const adminExtensionRefreshSchema = z.strictObject({ entries: adminCountSchema });
+export const adminExtensionRefreshSchema = z.strictObject({
+  entries: adminCountSchema,
+  /** Entries the refresh left out of the store, and why. */
+  warnings: z.array(z.string()),
+});
 export const adminExtensionSourceSchema = z.strictObject({
   url: z.string(),
   label: z.string(),
@@ -30,7 +34,7 @@ export const adminExtensionCriticalAdvisorySchema = z.strictObject({
 });
 export const adminExtensionSecurityRatingSchema = z.strictObject({
   score: z.number().int().min(1).max(8),
-  requiresBuiltIn: z.boolean(),
+  grants: z.array(z.string()),
   hostPorts: adminCountSchema,
   secretCount: adminCountSchema,
   deploymentVariables: z.array(z.string()),

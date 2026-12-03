@@ -6,7 +6,6 @@
   "license": "AGPL-3.0-or-later",
   "quality": "built-in",
   "privateNetworks": ["dawarich-ingress"],
-  "communityNetworkAccess": ["openconditions-ingest", "openconditions-contributions-api"],
   "subjectData": {
     "storesPersonalData": true,
     "strategy": "collector",

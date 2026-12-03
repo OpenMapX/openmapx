@@ -82,6 +82,11 @@
       "data.update",
       "dawarich.provisioning.inspect",
       "docker.status",
+      "extensionDatabase.provision",
+      "extensionDatabase.remove",
+      "extensionNetworks.remove",
+      "extensionVolumes.inspect",
+      "extensionVolumes.remove",
       "integration.inspectInstall",
       "integration.inspectOwnership",
       "integration.install",
@@ -219,7 +224,10 @@
     {
       "id": "api.admin-cli.backup",
       "callSiteIds": [],
-      "semanticSources": ["apps/api/src/services/admin-job-handlers.ts#BackupOperation"],
+      "semanticSources": [
+        "apps/api/src/services/admin-job-handlers.ts#BackupOperation",
+        "apps/api/src/services/extension-installer.ts#installExtension"
+      ],
       "typedKinds": ["backup.create", "backup.restore", "backup.delete", "backup.list"]
     },
     {
@@ -301,15 +309,28 @@
         "apps/api/src/services/community-repositories.ts#settleServiceRepository",
         "apps/api/src/services/community-repositories.ts#removeServiceRepository",
         "apps/api/src/services/community-service-inventory.ts#readCommunityServices",
+        "apps/api/src/services/extension-data-removal.ts#provisionExtensionDatabase",
+        "apps/api/src/services/extension-data-removal.ts#removeExtensionDatabase",
+        "apps/api/src/services/extension-data-removal.ts#readExtensionVolumes",
+        "apps/api/src/services/extension-data-removal.ts#removeExtensionVolumes",
+        "apps/api/src/services/extension-data-removal.ts#removeExtensionNetworks",
+        "apps/api/src/services/extension-data-removal.ts#removeExtensionData",
         "apps/api/src/services/extension-installer.ts#installExtension",
-        "apps/api/src/services/extension-installer.ts#removeExtension"
+        "apps/api/src/services/extension-installer.ts#removeExtension",
+        "apps/api/src/services/extension-preview.ts#inspectExtensionServiceRepos",
+        "apps/api/src/services/extension-preview.ts#previewExtensionInstall"
       ],
       "typedKinds": [
         "serviceRepository.inspect",
         "serviceRepository.publish",
         "serviceRepository.settle",
         "serviceRepository.remove",
-        "communityServices.inspect"
+        "communityServices.inspect",
+        "extensionDatabase.provision",
+        "extensionDatabase.remove",
+        "extensionVolumes.inspect",
+        "extensionVolumes.remove",
+        "extensionNetworks.remove"
       ]
     },
     {
@@ -324,7 +345,9 @@
         "apps/api/src/services/agent-integrations.ts#readLoadableIntegrations",
         "apps/api/src/services/agent-integrations.ts#recoverAgentIntegrations",
         "apps/api/src/services/extension-installer.ts#installExtension",
-        "apps/api/src/services/extension-installer.ts#removeExtension"
+        "apps/api/src/services/extension-installer.ts#removeExtension",
+        "apps/api/src/services/extension-preview.ts#inspectExtensionIntegrations",
+        "apps/api/src/services/extension-preview.ts#previewExtensionInstall"
       ],
       "typedKinds": [
         "catalogIntegration.inspect",

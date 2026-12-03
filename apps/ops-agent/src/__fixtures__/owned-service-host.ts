@@ -123,6 +123,10 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
     Id: "a".repeat(64),
     Image: imageId,
     State: "running",
+    // What the inspect template prints for a container without a health check.
+    Health: "none",
+    StartedAt: "2026-11-30T08:00:00.000000000Z" as string,
+    RestartCount: 0,
     ConfigImage: services.serviceContainerImageReference(motis.manifest.container),
     Labels: {
       "com.docker.compose.project": services.STACK_PROJECT,

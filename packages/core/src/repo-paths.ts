@@ -51,7 +51,6 @@ export function findRepoRoot(start?: string): string {
 export interface RepoPaths {
   root: string;
   servicesDir: string;
-  communityDir: string;
   integrationsDir: string;
   customIntegrationsDir: string;
   infraDir: string;
@@ -64,9 +63,8 @@ export function repoPaths(start?: string): RepoPaths {
   return {
     root,
     servicesDir: join(root, "services"),
-    // The operations agent's stores, in its state directory.
-    communityDir: join(root, "infra", "docker", "state", "ops-agent", "community"),
     integrationsDir: join(root, "integrations"),
+    // The operations agent's store, in its state directory.
     customIntegrationsDir: join(
       root,
       "infra",

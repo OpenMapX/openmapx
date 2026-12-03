@@ -92,6 +92,7 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
       "extension.install",
       "extension.update",
       "extension.remove",
+      "extension.settings.update",
       "extension.catalog.refresh",
       "extension.source.add",
       "extension.source.remove",
@@ -112,7 +113,7 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
       "transit.source.remove",
     ],
   },
-  { group: "jobs", actions: ["job.cancel", "data_manager.job.cancel"] },
+  { group: "jobs", actions: ["job.cancel", "job.recovery.retry", "data_manager.job.cancel"] },
   {
     group: "system",
     actions: [

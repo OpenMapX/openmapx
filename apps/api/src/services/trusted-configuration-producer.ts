@@ -52,6 +52,12 @@ export interface ApplyTrustedConfigurationOptions {
   serviceId?: string;
   integrationId?: string;
   selectedRoots?: string[];
+  /**
+   * With `serviceSelection.apply`: the roots are the default selection and the
+   * operator had chosen none, so the agent removes the selection file instead
+   * of writing one, as a rolled-back install found it.
+   */
+  defaultSelection?: true;
   signal?: AbortSignal;
   ctx?: JobContext;
   actorId?: string;
@@ -140,7 +146,13 @@ export async function applyTrustedConfigurationWithEvidence(
       ? {
           purpose: "selection" as const,
           coordinatorMode,
-          changes: [{ kind: "selection" as const, selectedRoots: options.selectedRoots }],
+          changes: [
+            {
+              kind: "selection" as const,
+              selectedRoots: options.selectedRoots,
+              ...(options.defaultSelection ? { defaultSelection: true as const } : {}),
+            },
+          ],
         }
       : options.kind === "stack.render" && options.selectedRoots === undefined
         ? { purpose: "render" as const, coordinatorMode, changes: [] }
@@ -200,7 +212,8 @@ export async function applyTrustedConfigurationWithEvidence(
             options.integrationId &&
             options.integrationId !== operation.integrationId) ||
           (options.selectedRoots &&
-            canonicalJson(options.selectedRoots) !== canonicalJson(payload.selectedRoots))
+            canonicalJson(options.selectedRoots) !== canonicalJson(payload.selectedRoots)) ||
+          (options.defaultSelection === true) !== (payload.defaultSelection === true)
         )
           throw Error("Configuration candidate intent conflict");
         if (options.followUp && candidateState.record.apiFollowUp !== options.followUp)

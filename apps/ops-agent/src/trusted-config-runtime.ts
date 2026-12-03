@@ -197,11 +197,26 @@ async function commitGeneration(
             [...services],
             payload.selectedRoots,
             {
-              allowMissingSelected: false,
+              // The default selection names services an instance may not have.
+              allowMissingSelected: payload.defaultSelection === true,
             },
           );
           if (expanded.missingIds.length > 0) throw new Error(FAILED);
-          coreServices.writeServiceSelectionFile(options.infraDir, payload.selectedRoots);
+          if (payload.defaultSelection) {
+            // Only the default selection itself can be restored as "no file".
+            const defaults = coreServices.normalizeServiceIds(
+              coreServices.DEFAULT_SELECTED_SERVICE_IDS,
+            );
+            if (
+              JSON.stringify(coreServices.normalizeServiceIds(payload.selectedRoots)) !==
+              JSON.stringify(defaults)
+            )
+              throw new Error(FAILED);
+            coreServices.removeServiceSelectionFile(options.infraDir);
+            allowMissingSelected = true;
+          } else {
+            coreServices.writeServiceSelectionFile(options.infraDir, payload.selectedRoots);
+          }
           selectedRoots = payload.selectedRoots;
         } else {
           if (payload.selectedRoots) throw new Error(FAILED);
@@ -418,7 +433,9 @@ export function installTrustedConfigurationRuntime(
         ...candidate.payload,
         selectedRoots: candidate.payload.selectedRoots ?? desired.roots,
       },
-      allowMissingSelected: !candidate.payload.selectedRoots && desired.source === "default",
+      allowMissingSelected:
+        candidate.payload.defaultSelection === true ||
+        (!candidate.payload.selectedRoots && desired.source === "default"),
     });
     const plan = rendered.rendered.hardlinkPlan;
     if (candidate.record.privateCoordinatorLifecycle)

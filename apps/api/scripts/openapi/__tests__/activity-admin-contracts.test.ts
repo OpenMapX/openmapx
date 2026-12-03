@@ -2,7 +2,7 @@ import { activityAdminOperations } from "@openmapx/core/api-contracts";
 import { expect, it, vi } from "vitest";
 import { generateDocument } from "../document";
 
-it("collects exactly five actual Activity operations with complete media, status and admin auth", async () => {
+it("collects exactly six actual Activity operations with complete media, status and admin auth", async () => {
   const network = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
     throw new Error("Network denied");
   });
@@ -11,7 +11,7 @@ it("collects exactly five actual Activity operations with complete media, status
     const tagged = Object.values(document.paths)
       .flatMap((item) => Object.values(item as object))
       .filter((value) => (value as { tags?: string[] }).tags?.includes("activity-admin"));
-    expect(tagged).toHaveLength(5);
+    expect(tagged).toHaveLength(6);
     for (const [id, contract] of Object.entries(activityAdminOperations)) {
       const actual =
         document.paths[contract.path.replace(/:([A-Za-z_$][\w$]*)/g, "{$1}")]?.[

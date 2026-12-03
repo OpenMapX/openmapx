@@ -2,7 +2,19 @@ import {
   canonicalExtensionLocator,
   extensionLocatorSchema,
 } from "@openmapx/extension-contracts/extension";
-import { serviceImageReferenceSchema } from "@openmapx/extension-contracts/service";
+import {
+  approvedGrantsSchema,
+  DATABASE_ROLE_NAME_PATTERN,
+  DATABASE_SCHEMA_NAME_PATTERN,
+  grantIdSchema,
+  HOST_PATH_MAX_LENGTH,
+  HOST_PATH_PATTERN,
+  MAX_GRANTS_PER_SERVICE,
+} from "@openmapx/extension-contracts/grants";
+import {
+  MAX_DATABASE_ROLE_SCHEMAS,
+  serviceImageReferenceSchema,
+} from "@openmapx/extension-contracts/service";
 import {
   catalogProposalInputSchema,
   catalogProposalSchema,
@@ -14,6 +26,7 @@ import { BACKUP_FORMAT_VERSION } from "../services/backup-format";
 import { CORE_RESTART_SERVICE_IDS, RELEASE_PINNED_SERVICE_IDS } from "../services/core-service-ids";
 import { MAX_RECORDED_FILES } from "../services/integration-records";
 import { platformConfigurationSchema } from "../services/platform-configuration";
+import { MAX_STACK_SERVICES } from "../services/service-limits";
 import {
   artifactTransferOperationSchemas,
   artifactTransferResultSchemas,
@@ -167,6 +180,11 @@ export const OPS_OPERATION_KINDS = [
   "serviceRepository.settle",
   "serviceRepository.remove",
   "communityServices.inspect",
+  "extensionDatabase.provision",
+  "extensionDatabase.remove",
+  "extensionVolumes.inspect",
+  "extensionVolumes.remove",
+  "extensionNetworks.remove",
   "catalogIntegration.inspect",
   "catalogIntegration.publish",
   "catalogIntegration.settle",
@@ -316,6 +334,11 @@ export const OPS_KIND_POLICIES = {
   "serviceRepository.settle": asyncEffect("api", 5 * 60_000),
   "serviceRepository.remove": asyncEffect("api", 5 * 60_000),
   "communityServices.inspect": sync("api", 15_000, 1024 * 1024),
+  "extensionDatabase.provision": asyncEffect("api", 2 * 60_000),
+  "extensionDatabase.remove": asyncEffect("api", 10 * 60_000),
+  "extensionVolumes.inspect": sync("api", 30_000),
+  "extensionVolumes.remove": asyncEffect("api", 10 * 60_000),
+  "extensionNetworks.remove": asyncEffect("api", 2 * 60_000),
   "catalogIntegration.inspect": asyncEffect("api", 5 * 60_000, 256 * 1024),
   "catalogIntegration.publish": asyncEffect("api", 10 * 60_000),
   "catalogIntegration.settle": asyncEffect("api", 5 * 60_000),
@@ -431,6 +454,13 @@ const gitRefSchema = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/);
 const repositoryTransactionIdSchema = z.string().regex(/^txn1_[a-f0-9]{24}$/);
 const serviceIdListSchema = z.array(serviceIdSchema).max(256);
+/** A name Docker gives a volume. */
+const dockerVolumeNameSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/);
+/** The most volumes the agent lists for one extension. */
+const MAX_EXTENSION_VOLUMES = 256;
+// The services an extension declares from one repository, at most as many as
+// one repository may provide.
+const repositoryServiceIdsSchema = z.array(serviceIdSchema).min(1).max(64);
 // What the API needs to undo an interrupted extension change, kept by the agent
 // with the pending repository transaction so it survives an API restart.
 const repositoryRecoverySchema = z.strictObject({
@@ -609,19 +639,34 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     kind: z.literal("serviceRepository.inspect"),
     url: gitRepositoryUrlSchema,
     ref: gitRefSchema.optional(),
+    // Only these services are read and validated; others in the repository
+    // are skipped.
+    serviceIds: repositoryServiceIdsSchema.optional(),
   }),
   // Installs the exact commit as the repository's checkout. The previous
   // checkout is kept until the transaction is settled.
-  z.strictObject({
-    kind: z.literal("serviceRepository.publish"),
-    url: gitRepositoryUrlSchema,
-    commit: gitCommitSchema,
-    // The ref the commit was inspected at, for hosts that refuse to fetch an
-    // unadvertised commit; it must still resolve to `commit`.
-    ref: gitRefSchema.optional(),
-    extensionId: serviceIdSchema,
-    recovery: repositoryRecoverySchema,
-  }),
+  z
+    .strictObject({
+      kind: z.literal("serviceRepository.publish"),
+      url: gitRepositoryUrlSchema,
+      commit: gitCommitSchema,
+      // The ref the commit was inspected at, for hosts that refuse to fetch an
+      // unadvertised commit; it must still resolve to `commit`.
+      ref: gitRefSchema.optional(),
+      extensionId: serviceIdSchema,
+      recovery: repositoryRecoverySchema,
+      // The services the extension declares from this repository; only these
+      // are installed.
+      serviceIds: repositoryServiceIdsSchema,
+      // What the administrator approved, which must equal what each declared
+      // manifest requests.
+      approvedGrants: approvedGrantsSchema,
+    })
+    .refine(
+      ({ serviceIds, approvedGrants }) =>
+        new Set(serviceIds).size === serviceIds.length &&
+        Object.keys(approvedGrants).every((id) => serviceIds.includes(id)),
+    ),
   z.strictObject({
     kind: z.literal("serviceRepository.settle"),
     repository: repositoryIdSchema,
@@ -636,6 +681,31 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     extensionId: serviceIdSchema,
   }),
   kindOnly("communityServices.inspect"),
+  // The resources of one extension. No input names a privilege, a schema, a
+  // volume or a network to act on: the agent reads them from its records and
+  // from Docker labels, so nothing the admin did not approve can be asked for.
+  // A volume name only ever narrows what is removed (`keep`).
+  z.strictObject({ kind: z.literal("extensionDatabase.provision"), extensionId: serviceIdSchema }),
+  z.strictObject({
+    kind: z.literal("extensionDatabase.remove"),
+    extensionId: serviceIdSchema,
+    roles: z.array(z.string().regex(DATABASE_ROLE_NAME_PATTERN)).min(1).max(64).optional(),
+  }),
+  // The extension's labelled volumes, read-only: what exists before a change,
+  // and which of the volumes its services declare (`volumes`, by the name the
+  // manifest gives them) already carry another extension's label.
+  z.strictObject({
+    kind: z.literal("extensionVolumes.inspect"),
+    extensionId: serviceIdSchema,
+    volumes: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("extensionVolumes.remove"),
+    extensionId: serviceIdSchema,
+    /** Labelled volumes to leave in place: those that existed before the change being undone. */
+    keep: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES).optional(),
+  }),
+  z.strictObject({ kind: z.literal("extensionNetworks.remove"), extensionId: serviceIdSchema }),
   // Fetches an integration archive into staging, validates it and discards it.
   // Validation problems are part of the result, not a failure.
   z.strictObject({
@@ -1079,6 +1149,28 @@ const pinnedImageReference = z
   .string()
   .max(512)
   .regex(/^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$/);
+const databaseRoleNameSchema = z.string().regex(DATABASE_ROLE_NAME_PATTERN);
+const refusedDatabaseRolesSchema = z
+  .array(
+    z.strictObject({
+      role: databaseRoleNameSchema,
+      reason: z.enum(["foreign-owner", "invalid"]),
+    }),
+  )
+  .max(64);
+// `busy`: another session held a lock on the role's objects for the helper's
+// whole wait (a backup's dump, say); nothing was changed, and a later
+// removal can succeed. `elsewhere`: the role still owns objects in another
+// database, such as the previous database a restore kept; nothing was
+// changed, and a removal succeeds once that database is dropped.
+const refusedDatabaseRoleRemovalsSchema = z
+  .array(
+    z.strictObject({
+      role: databaseRoleNameSchema,
+      reason: z.enum(["foreign-owner", "invalid", "busy", "elsewhere"]),
+    }),
+  )
+  .max(64);
 
 export const OPS_RESULT_SCHEMAS = {
   ...standaloneIntegrationResultSchemas,
@@ -1094,9 +1186,14 @@ export const OPS_RESULT_SCHEMAS = {
           serviceId: serviceIdSchema,
           state: serviceRuntimeState,
           actions: serviceActionsSchema,
+          health: z.enum(["healthy", "unhealthy", "starting", "none"]).optional(),
+          /** When the container last started, so a reader can tell a restart between two reads. */
+          startedAt: z.iso.datetime().optional(),
+          /** How often Docker restarted the container under its restart policy. */
+          restartCount: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
         }),
       )
-      .max(256),
+      .max(MAX_STACK_SERVICES),
   }),
   "stack.status": z.strictObject({
     services: z
@@ -1107,7 +1204,7 @@ export const OPS_RESULT_SCHEMAS = {
           health: z.enum(["healthy", "unhealthy", "starting", "none", "unknown"]).optional(),
         }),
       )
-      .max(256),
+      .max(MAX_STACK_SERVICES),
   }),
   "configuration.hardlinks.inspect": z.strictObject({
     revisionId: configurationGenerationRevisionSchema,
@@ -1301,6 +1398,12 @@ export const OPS_RESULT_SCHEMAS = {
     commit: gitCommitSchema,
     valid: z.boolean(),
     problems: z.array(z.string().max(1_024)).max(64),
+    // The requested host directories Docker could not find. Compose does not
+    // create the source of a bind mount in its long syntax, so the start
+    // would fail; the install refuses such a service before it changes anything.
+    missingHostPaths: z
+      .array(z.string().regex(HOST_PATH_PATTERN).max(HOST_PATH_MAX_LENGTH))
+      .max(64),
     services: z
       .array(z.strictObject({ path: z.string().max(512), manifest: serviceManifestObjectSchema }))
       .max(64),
@@ -1339,9 +1442,56 @@ export const OPS_RESULT_SCHEMAS = {
           repository: repositoryIdSchema,
           directory: z.string().min(1).max(4_096),
           manifest: serviceManifestObjectSchema,
+          // Reported per service, so a transaction in progress never pairs one
+          // side's services with the other side's approvals.
+          extensionId: serviceIdSchema.nullable(),
+          approvedGrants: z.array(grantIdSchema).max(MAX_GRANTS_PER_SERVICE),
         }),
       )
       .max(256),
+  }),
+  // A refusal an operator must read is a successful result with a non-empty
+  // list: a failed operation reaches the API only as its error class.
+  "extensionDatabase.provision": z.strictObject({
+    roles: z
+      .array(
+        z.strictObject({
+          name: databaseRoleNameSchema,
+          created: z.boolean(),
+          schemas: z
+            .array(z.string().regex(DATABASE_SCHEMA_NAME_PATTERN))
+            .max(MAX_DATABASE_ROLE_SCHEMAS),
+        }),
+      )
+      .max(8),
+    refused: refusedDatabaseRolesSchema,
+  }),
+  "extensionDatabase.remove": z.strictObject({
+    removedRoles: z.array(databaseRoleNameSchema).max(64),
+    removedSchemas: z.array(z.string().regex(DATABASE_SCHEMA_NAME_PATTERN)).max(64),
+    refused: refusedDatabaseRoleRemovalsSchema,
+  }),
+  "extensionVolumes.inspect": z.strictObject({
+    /** Docker's names of the volumes labelled for the extension in the stack's project. */
+    labelled: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES),
+    /**
+     * Declared volumes that exist with another extension's label; a null
+     * `extensionId` is a label that names no extension id.
+     */
+    foreign: z
+      .array(
+        z.strictObject({ volume: dockerVolumeNameSchema, extensionId: serviceIdSchema.nullable() }),
+      )
+      .max(MAX_EXTENSION_VOLUMES),
+  }),
+  "extensionVolumes.remove": z.strictObject({
+    removed: z.array(z.string().max(255)).max(256),
+    inUse: z.array(z.string().max(255)).max(256),
+    platformOwned: z.array(z.string().max(255)).max(256),
+  }),
+  "extensionNetworks.remove": z.strictObject({
+    removed: z.array(z.string().max(255)).max(256),
+    inUse: z.array(z.string().max(255)).max(256),
   }),
   "catalogIntegration.inspect": z.strictObject({
     integrationId: serviceIdSchema.nullable(),

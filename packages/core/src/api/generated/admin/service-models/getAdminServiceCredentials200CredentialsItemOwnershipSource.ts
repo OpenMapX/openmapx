@@ -7,6 +7,7 @@ export type GetAdminServiceCredentials200CredentialsItemOwnershipSource =
 export const GetAdminServiceCredentials200CredentialsItemOwnershipSource = {
   default: "default",
   database: "database",
+  extension: "extension",
   vault: "vault",
   configjson: "config.json",
   env: "env",

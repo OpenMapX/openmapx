@@ -26,6 +26,7 @@ import { useAdminDraft } from "@/lib/admin/useAdminDraft";
 import { useAdminErrorText } from "@/lib/admin/useAdminErrorText";
 import { CredentialSetupGuide } from "../integrations/CredentialSetupGuide";
 import { useConfigSourceLabel } from "./configSourceLabel";
+import { ExtensionManagedChip, ExtensionManagedNote, isExtensionManaged } from "./ExtensionManaged";
 
 // The shared, schema-driven config form used by BOTH the integration and the
 // service admin tabs. It renders non-secret configSchema fields from a resolved
@@ -36,7 +37,13 @@ import { useConfigSourceLabel } from "./configSourceLabel";
 // they live only on the Credentials tab. Each consumer keeps its own save
 // wrapper (integration: PATCH + reload; service: save vs save-and-apply).
 
-export type ConfigFieldSource = "default" | "database" | "vault" | "config.json" | "env";
+export type ConfigFieldSource =
+  | "default"
+  | "database"
+  | "extension"
+  | "vault"
+  | "config.json"
+  | "env";
 
 const SOURCE_COLOR: Record<
   ConfigFieldSource,
@@ -44,6 +51,7 @@ const SOURCE_COLOR: Record<
 > = {
   default: "default",
   database: "primary",
+  extension: "secondary",
   vault: "info",
   "config.json": "secondary",
   env: "success",
@@ -246,6 +254,7 @@ export function SchemaConfigForm({
       if (
         entry?.source !== "env" &&
         entry?.source !== "config.json" &&
+        !isExtensionManaged(entry?.source, ownership?.[field.key]) &&
         ownership?.[field.key]?.writable !== false
       ) {
         initial[field.key] = toFormValue(field, entry?.value ?? field.default ?? "");
@@ -367,9 +376,11 @@ export function SchemaConfigForm({
       {fields.map((field) => {
         const entry = resolvedConfig[field.key];
         const source: ConfigFieldSource = entry?.source ?? "default";
+        const extensionManaged = isExtensionManaged(source, ownership?.[field.key]);
         const isEnvOverridden =
           source === "env" ||
           source === "config.json" ||
+          extensionManaged ||
           ownership?.[field.key]?.writable === false;
         const envVar = ownership?.[field.key]?.envVar;
         const displayValue = isEnvOverridden ? toFormValue(field, entry?.value) : values[field.key];
@@ -389,19 +400,23 @@ export function SchemaConfigForm({
                   sx={{ fontFamily: "monospace", fontSize: "0.7rem" }}
                 />
               </Tooltip>
-              {isEnvOverridden && (
-                <Chip
-                  label={
-                    source === "config.json"
-                      ? t("hostFile")
-                      : source === "env"
-                        ? t("envOverride")
-                        : t("hostOwned")
-                  }
-                  size="small"
-                  color="success"
-                  sx={{ fontSize: "0.7rem" }}
-                />
+              {extensionManaged ? (
+                <ExtensionManagedChip />
+              ) : (
+                isEnvOverridden && (
+                  <Chip
+                    label={
+                      source === "config.json"
+                        ? t("hostFile")
+                        : source === "env"
+                          ? t("envOverride")
+                          : t("hostOwned")
+                    }
+                    size="small"
+                    color="success"
+                    sx={{ fontSize: "0.7rem" }}
+                  />
+                )
               )}
             </Stack>
             {field.description && (
@@ -409,7 +424,8 @@ export function SchemaConfigForm({
                 {field.description}
               </Typography>
             )}
-            {isEnvOverridden && (
+            {extensionManaged && <ExtensionManagedNote />}
+            {isEnvOverridden && !extensionManaged && (
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
                 {source === "config.json"
                   ? t("controlledByTheHostConfig")

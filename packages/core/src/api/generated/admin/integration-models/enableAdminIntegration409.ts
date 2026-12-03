@@ -21,7 +21,7 @@ export type EnableAdminIntegration409 =
         serviceId: string;
         /**
          * @minItems 1
-         * @maxItems 64
+         * @maxItems 512
          * @items.minLength 1
          * @items.maxLength 128
          */
@@ -42,7 +42,7 @@ export type EnableAdminIntegration409 =
       code: "CONFIGURATION_SOURCE_OWNED";
       error: string;
       ownership: {
-        source: "default" | "database" | "vault" | "config.json" | "env";
+        source: "default" | "database" | "extension" | "vault" | "config.json" | "env";
         writable: boolean;
         secret: boolean;
         adoption: "direct" | "host_action_required";

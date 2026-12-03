@@ -7,7 +7,7 @@ export interface SavedCheckSavedPlace400Schema0 {
   serviceId: string;
   /**
    * @minItems 1
-   * @maxItems 64
+   * @maxItems 512
    */
   keys: SavedCheckSavedPlace400Schema1[];
 }

@@ -33,17 +33,25 @@ function maintenanceRequestDigest(type: string, payload: unknown, actorId: strin
     .update(canonicalJson({ type, payload, actorId }))
     .digest("hex");
 }
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Retains one maintenance request. Given a caller's transaction, the request
+ * lock and the row join it: the lock is held until that transaction ends and
+ * the row is visible only once it commits.
+ */
 export async function retainMaintenanceJob(
   type: RetainedMaintenanceJobType,
   payload: Record<string, unknown>,
   actorId: string,
   key: string,
   intent: Record<string, unknown> = payload,
+  transaction?: Transaction,
 ): Promise<string> {
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/.test(key))
     throw new MaintenanceRequestConflict("Invalid mutation key");
   const digest = maintenanceRequestDigest(type, intent, actorId);
-  return db.transaction(async (tx) => {
+  const retain = async (tx: Transaction) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`maintenance:${actorId}:${key}`},0))`,
     );
@@ -79,7 +87,8 @@ export async function retainMaintenanceJob(
       .returning({ id: adminJob.id });
     if (!created) throw new Error("Maintenance job was not retained");
     return created.id;
-  });
+  };
+  return transaction ? retain(transaction) : db.transaction(retain);
 }
 
 /** Replay observes the original request before checking mutable stage state.
@@ -89,11 +98,12 @@ export async function lookupMaintenanceJob(
   payload: Record<string, unknown>,
   actorId: string,
   key: string,
+  database: Pick<typeof db, "select"> = db,
 ): Promise<string | null> {
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/.test(key))
     throw new MaintenanceRequestConflict("Invalid mutation key");
   const digest = maintenanceRequestDigest(type, payload, actorId);
-  const rows = await db
+  const rows = await database
     .select()
     .from(adminJob)
     .where(

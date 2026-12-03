@@ -33,6 +33,8 @@ export interface AgentStatePaths {
   customIntegrations: string;
   /** Traefik's dynamic configuration, which Traefik mounts read-only and watches. */
   traefikDynamic: string;
+  /** One file per provisioned extension database role, holding its password (0700). */
+  extensionDatabase: string;
 }
 
 export function agentStatePaths(infraDir: string): AgentStatePaths {
@@ -44,6 +46,7 @@ export function agentStatePaths(infraDir: string): AgentStatePaths {
     community: join(directory, "community"),
     customIntegrations: join(directory, "custom-integrations"),
     traefikDynamic: join(directory, "traefik", "dynamic"),
+    extensionDatabase: join(directory, "extension-database"),
   };
 }
 

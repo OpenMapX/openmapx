@@ -17,7 +17,9 @@ import type { LoadedService, ServiceManifest } from "../types";
 // limit is written as a literal, which a community service must do because a
 // host variable reference would never be substituted. To refresh it, run
 // `pnpm gen:credentials` in OpenConditions, copy that file over
-// __fixtures__/openconditions-ingest.service.json and restore the literal limit.
+// __fixtures__/openconditions-ingest.service.json, restore the literal limit
+// and drop its `DATABASE_URL` property: the platform provisions a database
+// connection string as a secret, and no setting may take its key.
 const manifest = JSON.parse(
   readFileSync(
     new URL("./__fixtures__/openconditions-ingest.service.json", import.meta.url),
@@ -30,6 +32,7 @@ const service: LoadedService = {
   directory: "/fake/services/openconditions-ingest",
   isBuiltIn: false,
   enabled: true,
+  extension: { id: "openconditions", approvedGrants: [] },
 };
 
 type Property = { default?: unknown; "x-openmapx-secret"?: boolean };
@@ -37,7 +40,7 @@ const properties = (manifest.configSchema?.properties ?? {}) as Record<string, P
 const configKeys = Object.keys(properties).filter(
   (key) => properties[key]?.["x-openmapx-secret"] !== true,
 );
-const secretKeys = ["DATABASE_URL", "OPENCONDITIONS_OPERATOR_TOKEN"];
+const secretKeys = ["OPENCONDITIONS_OPERATOR_TOKEN"];
 
 function renderedEnvironment(env: NodeJS.ProcessEnv): {
   environment: Record<string, string>;
@@ -74,7 +77,7 @@ function rendered(
 }
 
 describe("OpenConditions ingest rendered as a community service", () => {
-  it("is a valid community manifest that declares its database URL and operator token as secrets", () => {
+  it("is a valid community manifest that declares its operator token as a secret", () => {
     expect(validateServiceManifest(manifest, { firstParty: false }).errors).toEqual([]);
     for (const key of secretKeys) expect(properties[key]?.["x-openmapx-secret"], key).toBe(true);
   });
@@ -151,7 +154,9 @@ describe("OpenConditions ingest rendered as a community service", () => {
   });
 
   it("refuses an env reference to a secret or an undeclared key", () => {
-    expect(() => rendered(service, {}, ["DATABASE_URL"])).toThrow(/DATABASE_URL/);
+    expect(() => rendered(service, {}, ["OPENCONDITIONS_OPERATOR_TOKEN"])).toThrow(
+      /OPENCONDITIONS_OPERATOR_TOKEN/,
+    );
     expect(() => rendered(service, {}, ["POSTGRES_PASSWORD"])).toThrow(/POSTGRES_PASSWORD/);
   });
 

@@ -7,7 +7,7 @@ export type PreviewAdminExtensionInstall200ServicesItemSecurityRating = {
    * @maximum 8
    */
   score: number;
-  requiresBuiltIn: boolean;
+  grants: string[];
   /**
    * @minimum 0
    * @maximum 9007199254740991
