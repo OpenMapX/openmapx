@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { ApiClientError, createApiClient, isApiRequestAbortedError } from "@openmapx/core";
 import type { AdminExtensionInstallPreview } from "@openmapx/core/api-admin-sdk";
 import { EXTENSION_SECRET_SETTING_VALUE_MAX_LENGTH } from "@openmapx/core/api-contracts";
@@ -124,23 +124,51 @@ export async function readSettingFromStandardInput(collected: CollectedSettings)
   delete collected.fromStandardInput;
 }
 
+/**
+ * Checks and reads the file through one descriptor, so the checks hold for
+ * the bytes read even when the path is replaced in between.
+ */
 function readSettingFile(key: string, path: string): string {
-  let stats: ReturnType<typeof statSync>;
-  try {
-    stats = statSync(path);
-  } catch {
-    throw new SettingsInputError(`The file for --set-file ${key} cannot be read`);
-  }
-  if (!stats.isFile())
-    throw new SettingsInputError(`The file for --set-file ${key} is not a regular file`);
-  if (stats.size > SETTING_FILE_MAX_BYTES)
-    throw new SettingsInputError(
+  const unreadable = () => new SettingsInputError(`The file for --set-file ${key} cannot be read`);
+  const tooLarge = () =>
+    new SettingsInputError(
       `The file for --set-file ${key} is larger than ${SETTING_FILE_MAX_BYTES} bytes`,
     );
+  let descriptor: number;
   try {
-    return readFileSync(path, "utf8");
+    // Non-blocking, so that opening a FIFO does not wait for a writer before
+    // the check below refuses it.
+    descriptor = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   } catch {
-    throw new SettingsInputError(`The file for --set-file ${key} cannot be read`);
+    throw unreadable();
+  }
+  try {
+    let stats: ReturnType<typeof fstatSync>;
+    try {
+      stats = fstatSync(descriptor);
+    } catch {
+      throw unreadable();
+    }
+    if (!stats.isFile())
+      throw new SettingsInputError(`The file for --set-file ${key} is not a regular file`);
+    if (stats.size > SETTING_FILE_MAX_BYTES) throw tooLarge();
+    // The file can still grow after the check: one byte past the limit is
+    // read at most, which is enough to refuse it.
+    const buffer = Buffer.alloc(SETTING_FILE_MAX_BYTES + 1);
+    let length = 0;
+    try {
+      while (length < buffer.length) {
+        const read = readSync(descriptor, buffer, length, buffer.length - length, null);
+        if (read === 0) break;
+        length += read;
+      }
+    } catch {
+      throw unreadable();
+    }
+    if (length > SETTING_FILE_MAX_BYTES) throw tooLarge();
+    return buffer.toString("utf8", 0, length);
+  } finally {
+    closeSync(descriptor);
   }
 }
 
