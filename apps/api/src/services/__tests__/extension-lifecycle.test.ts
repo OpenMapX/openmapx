@@ -71,6 +71,7 @@ vi.mock("../extension-state", () => ({
     state.order.push("setExtensionEnabled");
     state.enabled.set(id, enabled);
   }),
+  installedExtensionIds: vi.fn(async () => [...state.extensions.keys()].sort()),
   acknowledgeAdvisory: vi.fn(async (_tx: unknown, id: string, key: string) => {
     state.order.push("acknowledgeAdvisory");
     state.acks.set(id, new Set([...(state.acks.get(id) ?? []), key]));
@@ -81,6 +82,15 @@ vi.mock("../extension-compatibility", () => ({
     state.order.push("extensionRequirements");
     return requirements.get(id) ?? [];
   }),
+}));
+vi.mock("../extension-data-removal", () => ({
+  removeExtensionData: vi.fn(async () => {
+    state.order.push("removeExtensionData");
+    return { removed: ["volume:openmapx-maps-data"] };
+  }),
+}));
+vi.mock("../extension-name-claims", () => ({
+  claimedExtensionIds: vi.fn(async () => []),
 }));
 vi.mock("../extension-health-wait", () => ({
   waitForExtensionServicesHealthy: vi.fn(async () => {
@@ -170,6 +180,7 @@ import { JobObservationPending } from "../admin-job-failure";
 import { renderAndPersistCompose, serviceStart } from "../admin-ops";
 import { applyChangedCapabilityConsumers } from "../capability-consumers";
 import { readCommunityServices } from "../community-repositories";
+import { removeExtensionData } from "../extension-data-removal";
 import { waitForExtensionServicesHealthy } from "../extension-health-wait";
 import { recoverBeforeExtensionChange } from "../extension-installer";
 import {
@@ -177,7 +188,11 @@ import {
   enableExtension,
   handleExtensionDisableJob,
   handleExtensionEnableJob,
+  handleExtensionPurgeJob,
+  purgeExtension,
+  retainedExtensionIds,
 } from "../extension-lifecycle";
+import { claimedExtensionIds } from "../extension-name-claims";
 import { withExtensionChangeLock } from "../extension-recovery";
 import { setExtensionEnabled } from "../extension-state";
 import { ApiOpsError } from "../ops-client";
@@ -694,5 +709,51 @@ describe("handleExtensionEnableJob", () => {
       } as JobContext),
     ).rejects.toThrow();
     expect(state.enabled.get("wx")).toBe(false);
+  });
+});
+
+describe("purgeExtension", () => {
+  it("purges only what is no longer installed", async () => {
+    await expect(purgeExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      'Extension "maps" is installed; uninstall it with its data instead',
+    );
+    expect(removeExtensionData).not.toHaveBeenCalled();
+    state.extensions.delete("maps");
+    await expect(purgeExtension(ctx, { id: "maps", actorId: "u1" })).resolves.toEqual({
+      id: "maps",
+      removed: ["volume:openmapx-maps-data"],
+    });
+    expect(removeExtensionData).toHaveBeenCalledWith(ctx, "maps");
+  });
+
+  it("takes the lock, settles an unfinished change of the same extension first, and fails with the removal's own instruction", async () => {
+    state.extensions.delete("maps");
+    vi.mocked(removeExtensionData).mockImplementationOnce(async () => {
+      state.order.push("removeExtensionData");
+      throw new Error('Database role "ext_maps" is busy; try again in a new removal');
+    });
+    await expect(purgeExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      'Database role "ext_maps" is busy',
+    );
+    expect(withExtensionChangeLock).toHaveBeenCalledTimes(1);
+    expect(recoverBeforeExtensionChange).toHaveBeenCalledWith(ctx, {
+      proceedPastOtherExtension: "maps",
+    });
+    expect(state.order.indexOf("recover")).toBeLessThan(state.order.indexOf("removeExtensionData"));
+  });
+
+  it("lists claimed extensions that are not installed", async () => {
+    vi.mocked(claimedExtensionIds).mockResolvedValue(["maps", "gone"]);
+    await expect(retainedExtensionIds()).resolves.toEqual(["gone"]);
+  });
+
+  it("refuses a purge job without an extension", async () => {
+    state.extensions.delete("maps");
+    await expect(handleExtensionPurgeJob({ ...ctx, payload: {} } as JobContext)).rejects.toThrow(
+      "extension purge job is missing id",
+    );
+    await expect(
+      handleExtensionPurgeJob({ ...ctx, payload: { id: "maps", actorId: "u1" } } as JobContext),
+    ).resolves.toEqual({ id: "maps", removed: ["volume:openmapx-maps-data"] });
   });
 });

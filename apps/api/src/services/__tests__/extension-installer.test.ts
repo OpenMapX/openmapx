@@ -112,6 +112,11 @@ vi.mock("../extension-data-removal", async (actual) => ({
   readExtensionVolumes: vi.fn(async () => ({ labelled: [], foreign: [] })),
   removeExtensionVolumes: vi.fn(async () => ({ removed: [] })),
   removeExtensionNetworks: vi.fn(async () => ({ removed: [], inUse: [] })),
+  removeExtensionData: vi.fn(async () => ({ removed: ["volume openmapx-bundle-x-data"] })),
+}));
+const pendingErasures = vi.hoisted(() => new Map<string, number>());
+vi.mock("../extension-state", () => ({
+  extensionPendingErasures: vi.fn(async (id: string) => pendingErasures.get(id) ?? 0),
 }));
 vi.mock("../extension-health-wait", () => ({
   waitForExtensionServicesHealthy: vi.fn(async () => undefined),
@@ -178,7 +183,10 @@ import {
   settleIntegration,
 } from "../agent-integrations";
 import { raiseAttention, resolveAttention } from "../attention";
-import { applyChangedCapabilityConsumers } from "../capability-consumers";
+import {
+  applyChangedCapabilityConsumers,
+  capabilityEndpointSnapshot,
+} from "../capability-consumers";
 import {
   inspectServiceRepository,
   publishServiceRepository,
@@ -189,6 +197,7 @@ import {
 import {
   provisionExtensionDatabase,
   readExtensionVolumes,
+  removeExtensionData,
   removeExtensionDatabase,
   removeExtensionNetworks,
   removeExtensionVolumes,
@@ -221,6 +230,7 @@ let installExtension: (
 ) => ReturnType<typeof import("../extension-installer.js").installExtension>;
 let previewExtensionInstall: typeof import("../extension-installer.js").previewExtensionInstall;
 let removeExtension: typeof import("../extension-installer.js").removeExtension;
+let handleExtensionRemoveJob: typeof import("../extension-installer.js").handleExtensionRemoveJob;
 let ExtensionReviewRequiredError: typeof import("../extension-installer.js").ExtensionReviewRequiredError;
 let confirmationFor: (opts: InstallOptions) => Promise<string | undefined>;
 // A cold full-suite run can spend over 10s transforming this API import graph
@@ -228,7 +238,12 @@ let confirmationFor: (opts: InstallOptions) => Promise<string | undefined>;
 beforeAll(async () => {
   const installer = await import("../extension-installer.js");
   const review = await import("../extension-preview.js");
-  ({ previewExtensionInstall, removeExtension, ExtensionReviewRequiredError } = installer);
+  ({
+    previewExtensionInstall,
+    removeExtension,
+    handleExtensionRemoveJob,
+    ExtensionReviewRequiredError,
+  } = installer);
   // The confirmation the review of these mocked inspections yields, computed
   // without calling the mocks, so call counts stay those of the install.
   confirmationFor = async (opts) => {
@@ -341,6 +356,9 @@ function makeCtx(jobType: JobContext["jobType"] = "extension.install"): JobConte
   currentJob = ctx;
   return ctx;
 }
+
+/** A keep-data uninstall of the test bundle in a new job. */
+const removeBundle = () => removeExtension(makeCtx("extension.remove"), "bundle-x", "keep");
 
 const stepLogs = new WeakMap<JobContext, string[]>();
 function recordSteps(ctx: JobContext, result: Record<string, unknown>): void {
@@ -570,6 +588,7 @@ beforeEach(() => {
     repositories: [],
     services: [],
     problems: ["svc-one was rejected"],
+    incompatible: [],
     reportedServiceIds: ["svc-one"],
   } as never);
   publishIntegrationMock.mockImplementation(async (request) => ({
@@ -1649,7 +1668,7 @@ describe("installExtension", () => {
     ).rejects.toThrow("Another extension change has not finished yet; try again once it has");
     expect(inspectMock).not.toHaveBeenCalled();
     recoverMock.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
-    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).rejects.toThrow(
+    await expect(removeBundle()).rejects.toThrow(
       "Another extension change has not finished yet; try again once it has",
     );
   });
@@ -1670,7 +1689,8 @@ describe("installExtension", () => {
       extensionId: "stuck-ext",
     });
     recoverMock.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
-    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).rejects.toThrow(
+    // Removing the extension whose change is unfinished is refused.
+    await expect(removeExtension(makeCtx("extension.remove"), "stuck-ext", "keep")).rejects.toThrow(
       'retry its recovery in Activity or with "pnpm openmapx extensions recover 11111111-2222-4333-8444-555555555555"',
     );
   });
@@ -2833,6 +2853,248 @@ describe("installExtension", () => {
 });
 
 describe("removeExtension", () => {
+  beforeEach(() => {
+    pendingErasures.clear();
+    vi.mocked(getServiceSelectionSummary).mockResolvedValue({
+      source: "file",
+      selectedRoots: ["api", "svc-one"],
+      effectiveIds: ["api", "svc-one"],
+    } as never);
+  });
+
+  /** The parent row, its one service component and its repository row. */
+  const queueServiceExtension = () => {
+    dbMock.queueSelect([{ id: "bundle-x", manifest: MANIFEST }]);
+    dbMock.queueSelect([{ extensionId: "bundle-x", kind: "service", componentId: "svc-one" }]);
+    dbMock.queueSelect([{ hash: REPO_ONE }]);
+  };
+  /** Each effect of a removal, by name, in the order they ran. */
+  const effectOrder = () =>
+    [
+      ...composeMock.mock.calls.map(([svc, action], i) => ({
+        at: composeMock.mock.invocationCallOrder[i] ?? 0,
+        name: `service.${action}:${svc}`,
+      })),
+      ...removeRepositoryMock.mock.calls.map(([request], i) => ({
+        at: removeRepositoryMock.mock.invocationCallOrder[i] ?? 0,
+        name: `repository.remove:${request.repository}`,
+      })),
+      ...vi.mocked(removeExtensionNetworks).mock.invocationCallOrder.map((at) => ({
+        at,
+        name: "networks.remove",
+      })),
+      ...dbMock.db.delete.mock.calls.flatMap(([table], i) =>
+        table === installedExtension
+          ? [{ at: dbMock.db.delete.mock.invocationCallOrder[i] ?? 0, name: "remove.parent" }]
+          : [],
+      ),
+      ...vi.mocked(resolveAttention).mock.invocationCallOrder.map((at) => ({
+        at,
+        name: "resolveAttention",
+      })),
+      ...vi.mocked(applyChangedCapabilityConsumers).mock.invocationCallOrder.map((at) => ({
+        at,
+        name: "consumers.apply",
+      })),
+      ...vi.mocked(removeExtensionData).mock.invocationCallOrder.map((at) => ({
+        at,
+        name: "remove.data",
+      })),
+    ]
+      .sort((left, right) => left.at - right.at)
+      .map((entry) => entry.name)
+      .filter((name, index, all) => name !== "resolveAttention" || all[index - 1] !== name);
+
+  it("requires the data choice in the job payload", async () => {
+    await expect(
+      handleExtensionRemoveJob({
+        ...makeCtx("extension.remove"),
+        payload: { id: "bundle-x", actorId: "u1" },
+      }),
+    ).rejects.toThrow("extension remove job is missing the data choice");
+    expect(composeMock).not.toHaveBeenCalled();
+  });
+
+  it("resolves the extension's attention items after its record is gone", async () => {
+    queueServiceExtension();
+    await removeBundle();
+    expect(vi.mocked(resolveAttention).mock.calls).toEqual([
+      ["extension-incompatible:bundle-x"],
+      ["extension-advisory:bundle-x"],
+      ["extension-withdrawn:bundle-x"],
+    ]);
+    const order = effectOrder();
+    expect(order.indexOf("remove.parent")).toBeLessThan(order.indexOf("resolveAttention"));
+  });
+
+  it("does not fail an uninstall whose attention items cannot be resolved", async () => {
+    queueServiceExtension();
+    vi.mocked(resolveAttention).mockRejectedValueOnce(new Error("database unavailable"));
+    await expect(removeBundle()).resolves.toMatchObject({ id: "bundle-x" });
+    expect(resolveAttention).toHaveBeenCalledTimes(3);
+  });
+
+  it("refuses keep-data while erasures are pending and changes nothing", async () => {
+    // Refused before the extension's record is even read.
+    pendingErasures.set("bundle-x", 2);
+    await expect(removeBundle()).rejects.toThrow(
+      'Extension "bundle-x" has 2 pending erasure request(s); enable it so they can run, or remove its data',
+    );
+    expect(composeMock).not.toHaveBeenCalled();
+    expect(removeRepositoryMock).not.toHaveBeenCalled();
+    expect(dbMock.db.delete).not.toHaveBeenCalled();
+  });
+
+  it("removes the data only after the extension record is gone, also with erasures owed", async () => {
+    queueServiceExtension();
+    pendingErasures.set("bundle-x", 2);
+    const ctx = makeCtx("extension.remove");
+    await expect(removeExtension(ctx, "bundle-x", "remove")).resolves.toEqual({
+      id: "bundle-x",
+      removed: 1,
+      data: "remove",
+    });
+    expect(effectOrder()).toEqual([
+      "service.remove:svc-one",
+      `repository.remove:${REPO_ONE}`,
+      "networks.remove",
+      "remove.parent",
+      "resolveAttention",
+      "consumers.apply",
+      "remove.data",
+    ]);
+    // The removal discharges what is owed: the owed erasures go with the data.
+    expect(removeExtensionData).toHaveBeenCalledWith(ctx, "bundle-x");
+    expect(vi.mocked(ctx.log).mock.calls.map(([line]) => line)).toContain(
+      "Removed data: volume openmapx-bundle-x-data",
+    );
+  });
+
+  it("says where to finish when the data removal fails after the uninstall", async () => {
+    queueServiceExtension();
+    vi.mocked(removeExtensionData).mockRejectedValueOnce(new Error("volume in use"));
+    await expect(
+      removeExtension(makeCtx("extension.remove"), "bundle-x", "remove"),
+    ).rejects.toThrow(
+      "volume in use. The extension is uninstalled; remove its remaining data under Extensions, Installed.",
+    );
+    expect(effectOrder()).toContain("remove.parent");
+    expect(applyChangedCapabilityConsumers).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps data untouched on a keep-data uninstall, owed erasures included", async () => {
+    queueServiceExtension();
+    await removeBundle();
+    expect(removeExtensionData).not.toHaveBeenCalled();
+    expect(removeExtensionNetworks).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes a disabled extension without asking the agent to remove a deselected service", async () => {
+    queueServiceExtension();
+    vi.mocked(getServiceSelectionSummary).mockResolvedValue({
+      source: "file",
+      selectedRoots: ["api", "web"],
+      effectiveIds: ["api", "web"],
+    } as never);
+    await removeBundle();
+    expect(composeMock).not.toHaveBeenCalled();
+    expect(writeSelectionMock).not.toHaveBeenCalled();
+    expect(removeRepositoryMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes the container of a service this release cannot run before removing its repository", async () => {
+    queueServiceExtension();
+    vi.mocked(getServiceSelectionSummary).mockResolvedValue({
+      source: "file",
+      selectedRoots: ["api"],
+      effectiveIds: ["api"],
+    } as never);
+    readCommunityMock.mockResolvedValueOnce({
+      revisionId: `cfg1_${"d".repeat(43)}`,
+      repositories: [
+        {
+          repository: REPO_ONE,
+          url: REPO_URL,
+          commit: COMMIT,
+          extensionId: "bundle-x",
+          pending: null,
+        },
+      ],
+      services: [],
+      problems: [],
+      incompatible: [
+        {
+          repository: REPO_ONE,
+          serviceId: "svc-one",
+          extensionId: "bundle-x",
+          requiredPlatform: "9.0",
+          reason: "platform",
+          hasContainer: true,
+        },
+      ],
+      reportedServiceIds: ["svc-one"],
+    } as never);
+    await removeBundle();
+    const order = effectOrder();
+    expect(order.indexOf("service.remove:svc-one")).toBeLessThan(
+      order.indexOf(`repository.remove:${REPO_ONE}`),
+    );
+    expect(writeSelectionMock).not.toHaveBeenCalled();
+    expect(dbMock.db.delete.mock.calls.some(([table]) => table === installedExtension)).toBe(true);
+  });
+
+  it("removes one of two incompatible extensions and leaves the other's service alone", async () => {
+    queueServiceExtension();
+    vi.mocked(getServiceSelectionSummary).mockResolvedValue({
+      source: "file",
+      selectedRoots: ["api"],
+      effectiveIds: ["api"],
+    } as never);
+    readCommunityMock.mockResolvedValueOnce({
+      revisionId: `cfg1_${"d".repeat(43)}`,
+      repositories: [
+        {
+          repository: REPO_ONE,
+          url: REPO_URL,
+          commit: COMMIT,
+          extensionId: "bundle-x",
+          pending: null,
+        },
+        { repository: REPO_OTHER, url: null, commit: COMMIT, extensionId: "other", pending: null },
+      ],
+      services: [],
+      problems: [],
+      incompatible: [
+        { repository: REPO_ONE, serviceId: "svc-one", extensionId: "bundle-x" },
+        { repository: REPO_OTHER, serviceId: "other-svc", extensionId: "other" },
+      ].map((entry) => ({
+        ...entry,
+        requiredPlatform: "9.0",
+        reason: "platform",
+        hasContainer: true,
+      })),
+      reportedServiceIds: ["svc-one", "other-svc"],
+    } as never);
+    await expect(removeBundle()).resolves.toMatchObject({ id: "bundle-x" });
+    expect(composeMock.mock.calls.map(([svc]) => svc)).toEqual(["svc-one"]);
+    expect(removeRepositoryMock.mock.calls.map(([request]) => request.repository)).toEqual([
+      REPO_ONE,
+    ]);
+  });
+
+  it("proceeds past another extension's unfinished undo, and snapshots the consumers first", async () => {
+    queueServiceExtension();
+    vi.mocked(findExtensionJobPendingRecovery).mockResolvedValueOnce({
+      id: "11111111-2222-4333-8444-555555555555",
+      extensionId: "stuck-ext",
+    });
+    recoverMock.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
+    await expect(removeBundle()).resolves.toMatchObject({ id: "bundle-x" });
+    expect(vi.mocked(capabilityEndpointSnapshot).mock.invocationCallOrder[0]).toBeLessThan(
+      composeMock.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
   it("removes the extension's networks once, after its containers and repositories", async () => {
     dbMock.queueSelect([{ id: "bundle-x", manifest: MANIFEST }]);
     dbMock.queueSelect([{ extensionId: "bundle-x", kind: "service", componentId: "svc-one" }]);
@@ -2842,7 +3104,11 @@ describe("removeExtension", () => {
       inUse: ["openmapx-peers-bundle-x"],
     });
     const ctx = makeCtx("extension.remove");
-    await expect(removeExtension(ctx, "bundle-x")).resolves.toEqual({ id: "bundle-x", removed: 1 });
+    await expect(removeExtension(ctx, "bundle-x", "keep")).resolves.toEqual({
+      id: "bundle-x",
+      removed: 1,
+      data: "keep",
+    });
     expect(removeExtensionNetworks).toHaveBeenCalledTimes(1);
     expect(removeExtensionNetworks).toHaveBeenCalledWith(
       "bundle-x",
@@ -2861,9 +3127,10 @@ describe("removeExtension", () => {
     dbMock.queueSelect([{ extensionId: "bundle-x", kind: "service", componentId: "svc-one" }]);
     dbMock.queueSelect([{ hash: REPO_ONE }]);
 
-    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).resolves.toEqual({
+    await expect(removeBundle()).resolves.toEqual({
       id: "bundle-x",
       removed: 1,
+      data: "keep",
     });
 
     expect(lockMock).toHaveBeenCalledTimes(1);
@@ -2888,7 +3155,7 @@ describe("removeExtension", () => {
     dbMock.queueSelect([{ hash: REPO_ONE }]);
     removeRepositoryMock.mockRejectedValueOnce(new Error("busy"));
 
-    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).rejects.toThrow("busy");
+    await expect(removeBundle()).rejects.toThrow("busy");
 
     expect(dbMock.db.delete).not.toHaveBeenCalled();
     expect(renderMock).not.toHaveBeenCalled();
@@ -2915,10 +3182,11 @@ describe("removeExtension", () => {
       ],
       services: [],
       problems: [],
+      incompatible: [],
       reportedServiceIds: ["svc-one"],
     } as never);
 
-    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).resolves.toMatchObject({
+    await expect(removeBundle()).resolves.toMatchObject({
       id: "bundle-x",
     });
 
@@ -2945,12 +3213,14 @@ describe("removeExtension", () => {
       ],
       services: [],
       problems: [],
+      incompatible: [],
       reportedServiceIds: [],
     } as never);
 
-    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).resolves.toEqual({
+    await expect(removeBundle()).resolves.toEqual({
       id: "bundle-x",
       removed: 1,
+      data: "keep",
     });
 
     expect(composeMock).not.toHaveBeenCalled();
@@ -2973,11 +3243,12 @@ describe("removeExtension", () => {
       repositories: [],
       services: [],
       problems: [],
+      incompatible: [],
       reportedServiceIds: [],
     } as never);
     removeRepositoryMock.mockResolvedValueOnce({ repository: REPO_ONE, removed: false });
 
-    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).resolves.toMatchObject({
+    await expect(removeBundle()).resolves.toMatchObject({
       id: "bundle-x",
     });
 
@@ -2989,9 +3260,10 @@ describe("removeExtension", () => {
     dbMock.queueSelect([{ id: "bundle-x" }]);
     dbMock.queueSelect([{ extensionId: "bundle-x", kind: "integration", componentId: "intg-one" }]);
 
-    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).resolves.toEqual({
+    await expect(removeBundle()).resolves.toEqual({
       id: "bundle-x",
       removed: 1,
+      data: "keep",
     });
 
     expect(removeIntegrationMock).toHaveBeenCalledWith(
@@ -3011,7 +3283,7 @@ describe("removeExtension", () => {
     dbMock.queueSelect([{ extensionId: "bundle-x", kind: "integration", componentId: "intg-one" }]);
     removeIntegrationMock.mockRejectedValueOnce(new Error("busy"));
 
-    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).rejects.toThrow("busy");
+    await expect(removeBundle()).rejects.toThrow("busy");
 
     expect(dbMock.db.delete).not.toHaveBeenCalled();
   });
@@ -3023,7 +3295,7 @@ describe("removeExtension", () => {
       installedSnapshot([{ integrationId: "intg-one", extensionId: null }]),
     );
 
-    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).resolves.toMatchObject({
+    await expect(removeBundle()).resolves.toMatchObject({
       id: "bundle-x",
     });
 
@@ -3036,7 +3308,7 @@ describe("removeExtension", () => {
     dbMock.queueSelect([{ extensionId: "bundle-x", kind: "service", componentId: "svc-one" }]);
     composeMock.mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "" });
 
-    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).rejects.toThrow(
+    await expect(removeBundle()).rejects.toThrow(
       "Failed to remove community service runtime svc-one",
     );
 

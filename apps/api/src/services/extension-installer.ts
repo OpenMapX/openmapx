@@ -45,6 +45,7 @@ import {
   ExtensionDatabaseRefusedError,
   provisionExtensionDatabase,
   readExtensionVolumes,
+  removeExtensionData,
   removeExtensionDatabase,
   removeExtensionNetworks,
   removeExtensionVolumes,
@@ -89,6 +90,7 @@ import {
   pendingExtensionSettingRows,
   stageExtensionSettings,
 } from "./extension-settings";
+import { extensionPendingErasures } from "./extension-state";
 import {
   completedExtensionStep,
   type ExtensionWorkflow,
@@ -1643,31 +1645,62 @@ async function rollbackInstall(
   return { leftStopped };
 }
 
+/** Whether an uninstall keeps the extension's data for a later reinstall or removes it. */
+export type ExtensionDataChoice = "keep" | "remove";
+
 /**
  * Remove an installed extension — uninstall exactly the components it placed,
- * then delete the parent record (which cascades the component links).
+ * then delete the parent record (which cascades the component links and the
+ * advisory acknowledgements). With `data: "remove"` its volumes, database
+ * roles, settings, stored configuration and name claims go last.
  */
 export function removeExtension(
   ctx: JobContext,
   id: string,
-): Promise<{ id: string; removed: number }> {
+  data: ExtensionDataChoice,
+): Promise<{ id: string; removed: number; data: ExtensionDataChoice }> {
   return withExtensionChangeLock(async () => {
-    await recoverBeforeStarting(ctx);
-    return removeExtensionNow(ctx, id);
+    // An uninstall publishes nothing: another extension's unfinished undo
+    // works from the selection as it then is. One of this extension refuses,
+    // and the agent refuses to remove a repository whose change is pending.
+    if (!ctx.checkpointResult?._extensionWorkflow)
+      await recoverBeforeExtensionChange(ctx, { proceedPastOtherExtension: id });
+    return removeExtensionNow(ctx, id, data);
   });
 }
+
+const EXTENSION_ATTENTION_KEYS = ["incompatible", "advisory", "withdrawn"] as const;
 
 async function removeExtensionNow(
   ctx: JobContext,
   id: string,
-): Promise<{ id: string; removed: number }> {
-  const workflow = await openExtensionWorkflow(ctx, { id });
+  data: ExtensionDataChoice,
+): Promise<{ id: string; removed: number; data: ExtensionDataChoice }> {
+  const workflow = await openExtensionWorkflow(ctx, { id, data });
   const {
     removeServiceRepository,
     removeIntegration,
     dockerComposeAction,
     renderAndPersistCompose,
   } = extensionEffects(workflow, ctx);
+  // Kept data must still answer for its owed erasures, which run only while
+  // the extension's integrations load; nothing has been touched yet.
+  await extensionStep(workflow, "remove.erasures", { id, data }, async () => {
+    if (data !== "keep") return null;
+    const pending = await extensionPendingErasures(id);
+    if (pending > 0)
+      throw new ExtensionPreflightError(
+        `Extension "${id}" has ${pending} pending erasure request(s); enable it so they can run, or remove its data`,
+      );
+    return null;
+  });
+  const capabilitiesBefore = new Map(
+    Object.entries(
+      await extensionStep(workflow, "remove.capabilities", {}, async () =>
+        Object.fromEntries(await capabilityEndpointSnapshot()),
+      ),
+    ),
+  );
   const snapshot = await extensionStep(workflow, "remove.snapshot", { id }, async () => {
     const [ext] = await db
       .select()
@@ -1682,6 +1715,7 @@ async function removeExtensionNow(
     // The recorded manifest holds the canonical repository URLs it installed.
     const manifest = ext.manifest as ExtensionManifest | null;
     return {
+      name: ext.name as string,
       components,
       repositoryUrls: [...new Set((manifest?.services ?? []).map((service) => service.repo))],
     };
@@ -1703,38 +1737,48 @@ async function removeExtensionNow(
   const community = await extensionStep(workflow, "remove.services.before", {}, () =>
     readCommunityServices({ signal: ctx.signal }),
   );
-  const reported = new Set(community.reportedServiceIds);
+  const incompatible = new Set(community.incompatible.map((service) => service.serviceId));
+  const loaded = new Set(community.reportedServiceIds.filter((svc) => !incompatible.has(svc)));
 
-  // Tear down service containers while they're still in the compose file.
-  for (const svc of serviceIds.filter((id) => reported.has(id))) {
-    await ctx.log(`Removing service container ${svc}...`);
-    const removed = await dockerComposeAction(svc, "remove", {
-      ctx,
-      operationKey: createDurableOpsKey("extension.service.remove", `${ctx.jobId}:${svc}`),
-      signal: ctx.signal,
-    });
-    if (removed.exitCode !== 0) {
-      throw new Error(`Failed to remove community service runtime ${svc}`);
-    }
-  }
-  // Drop the services from selection, then remove the repos this extension owns.
   if (serviceIds.length > 0) {
-    try {
-      await extensionStep(workflow, "selection.disable", serviceIds, async () => {
-        const roots = await extensionStep(workflow, "remove.selection.before", {}, async () => [
-          ...(await getServiceSelectionSummary(getServiceRegistry())).selectedRoots,
-        ]);
-        await applySelectionRoots(
-          ctx,
-          roots.filter((root) => !serviceIds.includes(root)),
-          true,
-          createDurableOpsKey("extension.selection.disable", `${ctx.jobId}:${id}`),
-          ctx.signal,
-        );
+    const selection = await extensionStep(workflow, "remove.selection.before", {}, async () => {
+      const summary = await getServiceSelectionSummary(getServiceRegistry());
+      return { selectedRoots: [...summary.selectedRoots], effectiveIds: [...summary.effectiveIds] };
+    });
+    const effective = new Set(selection.effectiveIds);
+    // Tear down service containers while they're still in the compose file. A
+    // deselected service, as all of a disabled extension's are, has no
+    // container, and the agent refuses to remove one it does not run; one this
+    // release cannot run has no selection, and the agent removes it by id.
+    for (const svc of serviceIds) {
+      if (!((loaded.has(svc) && effective.has(svc)) || incompatible.has(svc))) continue;
+      await ctx.log(`Removing service container ${svc}...`);
+      const removed = await dockerComposeAction(svc, "remove", {
+        ctx,
+        operationKey: createDurableOpsKey("extension.service.remove", `${ctx.jobId}:${svc}`),
+        signal: ctx.signal,
       });
-    } catch (e) {
-      await ctx.log(`Failed to disable services: ${(e as Error).message}`, "stderr");
-      throw e;
+      if (removed.exitCode !== 0) {
+        throw new Error(`Failed to remove community service runtime ${svc}`);
+      }
+    }
+    // Drop the services from the selection, then remove the repos this extension owns.
+    const remaining = selection.selectedRoots.filter((root) => !serviceIds.includes(root));
+    if (remaining.length !== selection.selectedRoots.length) {
+      try {
+        await extensionStep(workflow, "selection.disable", serviceIds, () =>
+          applySelectionRoots(
+            ctx,
+            remaining,
+            true,
+            createDurableOpsKey("extension.selection.disable", `${ctx.jobId}:${id}`),
+            ctx.signal,
+          ),
+        );
+      } catch (e) {
+        await ctx.log(`Failed to disable services: ${(e as Error).message}`, "stderr");
+        throw e;
+      }
     }
   }
   // The agent records which extension owns each repository and refuses to
@@ -1867,9 +1911,41 @@ async function removeExtensionNow(
   await extensionDatabaseStep(workflow, "remove.parent", { id }, async (tx) => {
     await tx.delete(installedExtension).where(eq(installedExtension.id, id));
   });
-  await ctx.setProgress(100);
+  // Nothing else clears what was raised for an extension that is gone.
+  for (const kind of EXTENSION_ATTENTION_KEYS)
+    await resolveAttention(`extension-${kind}:${id}`).catch((error) =>
+      ctx
+        .log(`The ${kind} notice could not be cleared: ${safeDiagnostic(error)}`, "stderr")
+        .catch(() => {}),
+    );
+  // The containers are gone; what consumers read from them changes now,
+  // whatever happens to the data below.
+  await applyChangedCapabilityConsumers(ctx, capabilitiesBefore, snapshot.name);
+  await ctx.setProgress(data === "remove" ? 95 : 100);
   await ctx.log(`Extension "${id}" removed (${components.length} component(s)).`);
-  return { id, removed: components.length };
+
+  if (data === "remove") {
+    await extensionStep(workflow, "remove.data", { id }, async () => {
+      try {
+        const { removed } = await removeExtensionData(ctx, id);
+        await ctx.log(
+          removed.length > 0
+            ? `Removed data: ${removed.join(", ")}`
+            : "No data was left to remove.",
+        );
+        return removed;
+      } catch (error) {
+        if (isPending(error)) throw error;
+        // A new removal job would answer "not installed"; the retained data
+        // is finished from where the administrator sees it.
+        throw new Error(
+          `${(error as Error).message}. The extension is uninstalled; remove its remaining data under Extensions, Installed.`,
+        );
+      }
+    });
+    await ctx.setProgress(100);
+  }
+  return { id, removed: components.length, data };
 }
 
 // Job handlers (wired in app.ts).
@@ -1888,7 +1964,9 @@ export async function handleExtensionInstallJob(ctx: JobContext): Promise<Record
 }
 
 export async function handleExtensionRemoveJob(ctx: JobContext): Promise<Record<string, unknown>> {
-  const { id } = ctx.payload as { id: string };
-  if (!id) throw new Error("extension remove job is missing id");
-  return removeExtension(ctx, id);
+  const { id, data } = (ctx.payload ?? {}) as { id?: unknown; data?: unknown };
+  if (typeof id !== "string" || !id) throw new Error("extension remove job is missing id");
+  if (data !== "keep" && data !== "remove")
+    throw new Error("extension remove job is missing the data choice");
+  return removeExtension(ctx, id, data);
 }

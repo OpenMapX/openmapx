@@ -40,6 +40,9 @@ dbDescribe("removing an extension's data on migrated PostgreSQL", () => {
       .insert(schema.extensionSetting)
       .values({ extensionId, key: "relayToken", value: "x", targets: [] });
     await fixture.sql.unsafe(`CREATE SCHEMA "${extensionSchemaName(integration)}"`);
+    await fixture.db
+      .insert(schema.subjectErasurePending)
+      .values({ integrationId: integration, subjectUserId: `${extensionId}-subject` });
     await fixture.db.transaction((tx) =>
       names.claimNames(tx, extensionId, [
         { kind: "integration", name: integration, source: "verified" },
@@ -111,6 +114,12 @@ dbDescribe("removing an extension's data on migrated PostgreSQL", () => {
       expect(await count(table, "other-ext"), table).toBe(1);
     }
     expect(await names.claimedExtensionIds()).toEqual(["other-ext"]);
+    // The removal discharges the erasures owed for the removed data only.
+    expect(
+      (await fixture.db.select().from(schema.subjectErasurePending)).map(
+        (row) => row.integrationId,
+      ),
+    ).toEqual(["other-ext-int"]);
     expect(await schemaExists(extensionSchemaName("demo-ext-int"))).toBe(false);
     expect(await schemaExists(extensionSchemaName("other-ext-int"))).toBe(true);
     // A removal run again, as a resumed job does, finds nothing left and completes.

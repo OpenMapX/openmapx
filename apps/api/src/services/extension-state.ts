@@ -37,6 +37,15 @@ export async function setExtensionEnabled(
   await tx.update(installedExtension).set({ enabled }).where(eq(installedExtension.id, id));
 }
 
+/** The ids of every installed extension, standalone integrations included. */
+export async function installedExtensionIds(): Promise<string[]> {
+  const rows = await db
+    .select({ id: installedExtension.id })
+    .from(installedExtension)
+    .orderBy(installedExtension.id);
+  return rows.map((row) => row.id);
+}
+
 /** The stored `extension.json` of every installed catalogue extension, by id. */
 export async function installedExtensionManifests(): Promise<
   Array<{ id: string; manifest: unknown }>

@@ -20,6 +20,7 @@ import {
 } from "./capability-consumers";
 import { readCommunityServices } from "./community-repositories";
 import { extensionRequirements } from "./extension-compatibility";
+import { removeExtensionData } from "./extension-data-removal";
 import { ExtensionPreflightError } from "./extension-errors";
 import { waitForExtensionServicesHealthy } from "./extension-health-wait";
 import {
@@ -27,9 +28,11 @@ import {
   extensionEffects,
   recoverBeforeExtensionChange,
 } from "./extension-installer";
+import { claimedExtensionIds } from "./extension-name-claims";
 import { withExtensionChangeLock } from "./extension-recovery";
 import {
   acknowledgeAdvisory,
+  installedExtensionIds,
   installedExtensionRecord,
   setExtensionEnabled,
 } from "./extension-state";
@@ -474,4 +477,50 @@ function enablePayload(value: unknown): ExtensionEnablePayload {
 
 export async function handleExtensionEnableJob(ctx: JobContext): Promise<Record<string, unknown>> {
   return enableExtension(ctx, enablePayload(ctx.payload));
+}
+
+/** Extension ids that still own data and are not installed: claimed ids without an `installed_extension` row. */
+export async function retainedExtensionIds(): Promise<string[]> {
+  const [claimed, installed] = await Promise.all([claimedExtensionIds(), installedExtensionIds()]);
+  const present = new Set(installed);
+  return claimed.filter((id) => !present.has(id));
+}
+
+/**
+ * Remove the data an uninstall kept: volumes, database roles, settings, stored
+ * configuration, owed erasures and name claims. A refusal (a busy database, a
+ * volume in use, objects in a kept previous database) leaves what is not yet
+ * removed in place with the operator's instruction; each purge is a new job,
+ * so a later one asks the agent again instead of reading this job's answer.
+ */
+export function purgeExtension(
+  ctx: JobContext,
+  payload: { id: string; actorId: string },
+): Promise<{ id: string; removed: string[] }> {
+  return withExtensionChangeLock(async () => {
+    const { id } = payload;
+    await recoverBeforeExtensionChange(ctx, { proceedPastOtherExtension: id });
+    const workflow = await openExtensionWorkflow(ctx, payload);
+    const removed = await extensionStep(workflow, "purge.data", { id }, async () => {
+      if (await installedExtensionRecord(id))
+        throw new ExtensionPreflightError(
+          `Extension "${id}" is installed; uninstall it with its data instead`,
+        );
+      return (await removeExtensionData(ctx, id)).removed;
+    });
+    await ctx.log(
+      removed.length > 0 ? `Removed data: ${removed.join(", ")}` : "No data was left to remove.",
+    );
+    return { id, removed };
+  });
+}
+
+export async function handleExtensionPurgeJob(ctx: JobContext): Promise<Record<string, unknown>> {
+  const payload = (ctx.payload ?? {}) as Record<string, unknown>;
+  if (typeof payload.id !== "string" || payload.id.length === 0)
+    throw new Error("extension purge job is missing id");
+  return purgeExtension(ctx, {
+    id: payload.id,
+    actorId: typeof payload.actorId === "string" ? payload.actorId : "",
+  });
 }
