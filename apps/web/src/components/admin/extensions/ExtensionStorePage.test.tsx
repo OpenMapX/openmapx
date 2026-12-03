@@ -605,6 +605,36 @@ describe("actual extension forms and SDK ownership", () => {
       ).toBeInTheDocument();
     },
   );
+  it.each(["preview", "install", "update"] as const)(
+    "words an unverified revocation refusal during %s review",
+    async (stage) => {
+      intercept = (u) =>
+        u.pathname.endsWith(stage === "preview" ? "/install-preview" : `/${stage}`)
+          ? Response.json(
+              { code: "EXTENSION_REVOCATION_UNVERIFIED", error: "The feed cannot be read" },
+              { status: 400 },
+            )
+          : undefined;
+      mount();
+      if (stage === "update") fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: stage === "update" ? "Update" : "Install" }),
+      );
+      if (stage !== "preview") {
+        await acknowledge();
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: stage === "update" ? "Update extension" : "Install extension",
+          }),
+        );
+      }
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        await within(dialog).findByText(/Whether this extension was revoked cannot be checked/),
+      ).toBeInTheDocument();
+      expect(within(dialog).getByText("The feed cannot be read")).toBeInTheDocument();
+    },
+  );
   it("words a stale confirmation for the dialog, not for the command line", async () => {
     intercept = (u) =>
       u.pathname.endsWith("/install")
