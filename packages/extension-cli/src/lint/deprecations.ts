@@ -132,32 +132,57 @@ function findInstalledPackageDir(absSource: string, pkg: string): string | null 
   }
 }
 
-function loadSdkReport(absSource: string, pkg: string): LoadedSdk | null {
+type SdkLoadResult =
+  | { status: "loaded"; sdk: LoadedSdk }
+  | { status: "not-installed" }
+  | { status: "missing-report" };
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function loadSdkReport(absSource: string, pkg: string): SdkLoadResult {
   const installedDir = findInstalledPackageDir(absSource, pkg);
-  if (!installedDir) return null;
+  if (!installedDir) return { status: "not-installed" };
 
   const req = createRequire(join(absSource, "package.json"));
   let reportPath: string;
   try {
     reportPath = req.resolve(`${pkg}/api-report.json`);
   } catch {
-    throw new Error(`${pkg} is installed without api-report.json; install a published version.`);
+    return { status: "missing-report" };
   }
   const resolvedPkgDir = dirname(reportPath);
   if (realpathSync(resolvedPkgDir) !== realpathSync(installedDir)) {
-    throw new Error(`${pkg} is installed without api-report.json; install a published version.`);
+    return { status: "missing-report" };
   }
-  const report = JSON.parse(readFileSync(reportPath, "utf8")) as ApiReport;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(reportPath, "utf8"));
+  } catch (err) {
+    throw new Error(
+      `Invalid API report at ${reportPath}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  if (!isPlainRecord(parsed) || parsed.schemaVersion !== 1 || !isPlainRecord(parsed.entries)) {
+    throw new Error(
+      `Invalid API report at ${reportPath}: expected schemaVersion 1 with an entries map.`,
+    );
+  }
+  const report = parsed as unknown as ApiReport;
   const dirPrefixes = [toPosixPath(installedDir).replace(/\/+$/, "")];
   const realInstalled = toPosixPath(realpathSync(installedDir)).replace(/\/+$/, "");
   if (realInstalled !== dirPrefixes[0]) dirPrefixes.push(realInstalled);
   const resolvedPosix = toPosixPath(resolvedPkgDir).replace(/\/+$/, "");
   if (!dirPrefixes.includes(resolvedPosix)) dirPrefixes.push(resolvedPosix);
   return {
-    pkg,
-    report,
-    dirPrefixes,
-    memberDeprecations: indexMemberDeprecations(report),
+    status: "loaded",
+    sdk: {
+      pkg,
+      report,
+      dirPrefixes,
+      memberDeprecations: indexMemberDeprecations(report),
+    },
   };
 }
 
@@ -204,23 +229,119 @@ function ownerSdkForFile(fileName: string, sdks: readonly LoadedSdk[]): LoadedSd
   return null;
 }
 
+function isBlockScope(node: ts.Node): boolean {
+  return (
+    ts.isSourceFile(node) ||
+    ts.isBlock(node) ||
+    ts.isModuleBlock(node) ||
+    ts.isCaseBlock(node) ||
+    ts.isCatchClause(node) ||
+    ts.isForStatement(node) ||
+    ts.isForInStatement(node) ||
+    ts.isForOfStatement(node) ||
+    ts.isFunctionLike(node)
+  );
+}
+
+function scopeOfLocalDeclaration(declaration: ts.Node): ts.Node | undefined {
+  let node: ts.Node = declaration;
+  while (
+    ts.isBindingElement(node) ||
+    ts.isObjectBindingPattern(node) ||
+    ts.isArrayBindingPattern(node)
+  ) {
+    node = node.parent;
+  }
+  if (ts.isParameter(node)) return node.parent;
+  const functionScoped =
+    ts.isVariableDeclaration(node) &&
+    ts.isVariableDeclarationList(node.parent) &&
+    (node.parent.flags & ts.NodeFlags.BlockScoped) === 0;
+  for (let scope: ts.Node | undefined = node.parent; scope; scope = scope.parent) {
+    if (functionScoped ? ts.isFunctionLike(scope) || ts.isSourceFile(scope) : isBlockScope(scope)) {
+      return scope;
+    }
+  }
+  return undefined;
+}
+
+function collectShadowingScopes(
+  sourceFile: ts.SourceFile,
+  names: ReadonlySet<string>,
+): Map<string, Set<ts.Node>> {
+  const shadowed = new Map<string, Set<ts.Node>>();
+  const add = (name: string, scope: ts.Node | undefined) => {
+    if (!scope) return;
+    let set = shadowed.get(name);
+    if (!set) {
+      set = new Set<ts.Node>();
+      shadowed.set(name, set);
+    }
+    set.add(scope);
+  };
+  const visit = (node: ts.Node): void => {
+    if (
+      (ts.isParameter(node) ||
+        ts.isVariableDeclaration(node) ||
+        ts.isFunctionDeclaration(node) ||
+        ts.isBindingElement(node) ||
+        ts.isClassDeclaration(node)) &&
+      node.name &&
+      ts.isIdentifier(node.name) &&
+      names.has(node.name.text)
+    ) {
+      add(node.name.text, scopeOfLocalDeclaration(node));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return shadowed;
+}
+
+function isNameShadowedAt(
+  node: ts.Node,
+  name: string,
+  shadowed: ReadonlyMap<string, ReadonlySet<ts.Node>>,
+): boolean {
+  const scopes = shadowed.get(name);
+  if (!scopes) return false;
+  for (let cur: ts.Node | undefined = node.parent; cur; cur = cur.parent) {
+    if (scopes.has(cur)) return true;
+  }
+  return false;
+}
+
 export function findDeprecatedUse(options: {
   source: string;
   files: readonly string[];
   members: boolean;
-}): { uses: DeprecatedUse[]; skipped: string[] } {
+}): { uses: DeprecatedUse[]; skipped: string[]; warnings: string[] } {
   const absSource = resolve(options.source);
   const skipped: string[] = [];
+  const warnings: string[] = [];
+  const missingReportPkgs: string[] = [];
   const loadedSdks: LoadedSdk[] = [];
 
   for (const pkg of SDK_PACKAGES) {
-    const loaded = loadSdkReport(absSource, pkg);
-    if (loaded) loadedSdks.push(loaded);
-    else skipped.push(pkg);
+    const result = loadSdkReport(absSource, pkg);
+    if (result.status === "loaded") {
+      loadedSdks.push(result.sdk);
+    } else if (result.status === "missing-report") {
+      skipped.push(pkg);
+      missingReportPkgs.push(pkg);
+    } else {
+      skipped.push(pkg);
+    }
+  }
+
+  if (missingReportPkgs.length > 0) {
+    warnings.push(
+      `Deprecated-API checks were skipped for ${missingReportPkgs.join(", ")}: installed without api-report.json (install a published version).`,
+    );
   }
 
   if (loadedSdks.length === 0) {
-    return { uses: [], skipped };
+    return { uses: [], skipped, warnings };
   }
 
   const uses: DeprecatedUse[] = [];
@@ -231,8 +352,6 @@ export function findDeprecatedUse(options: {
     seen.add(key);
     uses.push(use);
   };
-
-  const namespaceBindingsByFile = new Map<string, Set<string>>();
 
   for (const file of options.files) {
     const absFile = resolve(absSource, file);
@@ -291,11 +410,12 @@ export function findDeprecatedUse(options: {
     }
 
     if (namespaces.size > 0) {
-      namespaceBindingsByFile.set(relFile, new Set(namespaces.keys()));
+      const namespaceNames = new Set(namespaces.keys());
+      const shadowed = collectShadowingScopes(sourceFile, namespaceNames);
       const visitNamespace = (node: ts.Node): void => {
         if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
           const bound = namespaces.get(node.expression.text);
-          if (bound) {
+          if (bound && !isNameShadowedAt(node.expression, node.expression.text, shadowed)) {
             const memberName = node.name.text;
             const dep = bound.sdk.report.entries[bound.subpath]?.[memberName]?.deprecated;
             if (dep) {
@@ -363,14 +483,14 @@ export function findDeprecatedUse(options: {
             program.getSourceFile(absFile) ??
             (existsSync(absFile) ? program.getSourceFile(realpathSync(absFile)) : undefined);
           if (!sourceFile) continue;
-          const fileNamespaces = namespaceBindingsByFile.get(relFile);
-
           const visitMember = (node: ts.Node): void => {
             if (ts.isPropertyAccessExpression(node)) {
               const isNamespaceAccess =
-                fileNamespaces !== undefined &&
                 ts.isIdentifier(node.expression) &&
-                fileNamespaces.has(node.expression.text);
+                checker
+                  .getSymbolAtLocation(node.expression)
+                  ?.getDeclarations()
+                  ?.some(ts.isNamespaceImport);
               if (!isNamespaceAccess) {
                 const symbol = checker.getSymbolAtLocation(node.name);
                 if (symbol) {
@@ -413,5 +533,5 @@ export function findDeprecatedUse(options: {
     }
   }
 
-  return { uses, skipped };
+  return { uses, skipped, warnings };
 }

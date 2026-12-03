@@ -1,14 +1,16 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { build } from "esbuild";
+import { backendEsbuildOptions } from "../build/backend.js";
 import {
   findDeprecatedUse,
   formatDeprecationMessage,
   listSrcTypeScriptFiles,
 } from "../lint/deprecations.js";
 import { type CacheWriteException, findDirectCacheWrites } from "../policy/cache-writes.js";
-import { AUTHOR_EXTENSIONS, serverModuleGraph } from "../policy/module-graph.js";
 import {
   findProviderHttpFindings,
+  PROVIDER_HTTP_ADVICE,
   type ProviderHttpException,
   type ProviderHttpExceptions,
   type ProviderHttpRule,
@@ -41,14 +43,11 @@ const PROVIDER_HTTP_RULES: readonly ProviderHttpRule[] = [
   "null-island",
 ];
 
-const PROVIDER_HTTP_ADVICE: Record<ProviderHttpRule, string> = {
-  "raw-fetch":
-    "calls raw fetch. Use ctx.http or an injected HttpClient; see Choosing the HTTP path.",
-  "credentialed-fetch-json":
-    "reads a credential and calls fetchJson. Use ctx.http or an injected HttpClient for credentialed requests.",
-  "null-island":
-    "defaults a coordinate to zero. Reject or omit the record instead of placing it at 0° N 0° E.",
-};
+const SCANNABLE_SOURCE_EXTENSION = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
+
+function isVirtualInput(inputPath: string): boolean {
+  return /^[a-zA-Z0-9_-]{2,}:/.test(inputPath);
+}
 
 interface LintExceptions {
   providerHttp: ProviderHttpExceptions;
@@ -149,13 +148,17 @@ function readLintExceptions(absSource: string): LintExceptions {
 function manifestDeclaresBackendEntry(absSource: string): boolean {
   const manifestPath = join(absSource, "manifest.json");
   if (!existsSync(manifestPath)) return false;
+  let raw: unknown;
   try {
-    const raw: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
-    if (!isPlainRecord(raw) || !isPlainRecord(raw.backend)) return false;
-    return typeof raw.backend.entry === "string" && raw.backend.entry.length > 0;
-  } catch {
-    return false;
+    raw = JSON.parse(readFileSync(manifestPath, "utf8"));
+  } catch (err) {
+    throw new Error(`Invalid manifest.json: ${err instanceof Error ? err.message : String(err)}`);
   }
+  if (!isPlainRecord(raw)) {
+    throw new Error("Invalid manifest.json: root value must be an object.");
+  }
+  if (!isPlainRecord(raw.backend)) return false;
+  return typeof raw.backend.entry === "string" && raw.backend.entry.length > 0;
 }
 
 function resolveBackendEntry(absSource: string, explicitEntry?: string): string | null {
@@ -190,30 +193,60 @@ function compareCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+async function resolveBackendModules(
+  absSource: string,
+  absBackendEntry: string,
+): Promise<Map<string, string>> {
+  const relEntry = toPosixPath(relative(absSource, absBackendEntry));
+  const result = await build(
+    backendEsbuildOptions({
+      absSource,
+      entry: relEntry,
+      write: false,
+    }),
+  );
+  const modules = new Map<string, string>();
+  const inputs = result.metafile?.inputs ?? {};
+  for (const inputPath of Object.keys(inputs).sort(compareCodeUnit)) {
+    if (isVirtualInput(inputPath)) continue;
+    const relPath = toPosixPath(inputPath);
+    if (relPath.split("/").includes("node_modules")) continue;
+    if (!SCANNABLE_SOURCE_EXTENSION.test(relPath)) continue;
+    const absFile = resolve(absSource, inputPath);
+    if (!existsSync(absFile)) continue;
+    modules.set(relPath, readFileSync(absFile, "utf8"));
+  }
+  return modules;
+}
+
 export async function runLint(options: {
   source: string;
   backendEntry?: string;
   strict?: boolean;
 }): Promise<LintResult> {
-  const absSource = resolve(options.source);
+  const resolvedSource = resolve(options.source);
+  if (!existsSync(resolvedSource)) {
+    throw new Error(`Source directory does not exist: ${options.source}`);
+  }
+  if (!statSync(resolvedSource).isDirectory()) {
+    throw new Error(`Source path is not a directory: ${options.source}`);
+  }
+  const absSource = realpathSync(resolvedSource);
   const exceptions = readLintExceptions(absSource);
   const findings: LintFinding[] = [];
 
   const absBackendEntry = resolveBackendEntry(absSource, options.backendEntry);
-  if (absBackendEntry !== null) {
-    const graph = serverModuleGraph(
-      [absBackendEntry],
-      new Set(["node_modules", "dist"]),
-      AUTHOR_EXTENSIONS,
+  const tsFiles = listSrcTypeScriptFiles(absSource);
+  if (absBackendEntry === null && tsFiles.length === 0) {
+    throw new Error(
+      `Nothing to lint in ${options.source}: no backend entry and no TypeScript files under src/.`,
     );
-    if (graph.length === 0) {
-      throw new Error("No backend module was scanned.");
-    }
+  }
 
-    const modules = new Map<string, string>();
-    for (const filePath of graph) {
-      const relKey = toPosixPath(relative(absSource, filePath));
-      modules.set(relKey, readFileSync(filePath, "utf8"));
+  if (absBackendEntry !== null) {
+    const modules = await resolveBackendModules(absSource, absBackendEntry);
+    if (modules.size === 0) {
+      throw new Error("No backend module was scanned.");
     }
 
     const httpSeen = new Set<string>();
@@ -308,12 +341,20 @@ export async function runLint(options: {
     }
   }
 
-  const tsFiles = listSrcTypeScriptFiles(absSource);
-  const { uses } = findDeprecatedUse({
+  const { uses, warnings } = findDeprecatedUse({
     source: absSource,
     files: tsFiles,
     members: true,
   });
+  for (const warning of warnings) {
+    findings.push({
+      file: "package.json",
+      line: 1,
+      rule: "deprecated-api",
+      message: warning,
+      severity: "warning",
+    });
+  }
   for (const use of uses) {
     findings.push({
       file: use.file,

@@ -109,23 +109,27 @@ export async function runBuild(options: BuildOptions): Promise<BuildResult> {
     result.web = report;
   }
 
-  const srcFiles = listSrcTypeScriptFiles(absSource);
-  if (srcFiles.length > 0) {
-    try {
-      const { uses } = findDeprecatedUse({
+  try {
+    const srcFiles = listSrcTypeScriptFiles(absSource);
+    if (srcFiles.length > 0) {
+      const { uses, warnings } = findDeprecatedUse({
         source: absSource,
         files: srcFiles,
         members: false,
       });
+      for (const warning of warnings) {
+        options.onLog?.(`warning: ${warning}`);
+      }
       uses.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
       for (const use of uses) {
         options.onLog?.(
           `warning: ${use.file}:${use.line}  deprecated-api  ${formatDeprecationMessage(use)}`,
         );
       }
-    } catch {
-      // Builds print deprecation warnings on a best-effort basis and never fail on them.
     }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    options.onLog?.(`warning: deprecation check skipped: ${message}`);
   }
 
   return result;

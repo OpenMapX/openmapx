@@ -8,7 +8,7 @@ import {
   INTEGRATION_ARCHIVE_LIMITS,
 } from "@openmapx/extension-contracts/archive";
 import sdkPackage from "@openmapx/integration-sdk/package.json";
-import { build, type Message, type Metafile } from "esbuild";
+import { type BuildOptions, build, type Message, type Metafile } from "esbuild";
 
 const BACKEND_EXTERNALS = [
   "@openmapx/integration-sdk",
@@ -187,20 +187,14 @@ export function undeclaredBundledPackages(options: {
   return [...undeclared].sort();
 }
 
-export async function buildBackend(options: {
-  source: string;
+export function backendEsbuildOptions(options: {
+  absSource: string;
   entry: string;
-  sourcemap: boolean;
-}): Promise<BundleReport> {
-  const absSource = canonicalDir(options.source);
-  const outPath = join(absSource, BACKEND_ENTRY_PATH);
-  const mapPath = `${outPath}.map`;
-
-  rmSync(outPath, { force: true });
-  rmSync(mapPath, { force: true });
-
-  const result = await build({
-    absWorkingDir: absSource,
+  sourcemap?: boolean;
+  write?: boolean;
+}): BuildOptions & { metafile: true } {
+  return {
+    absWorkingDir: options.absSource,
     entryPoints: [options.entry],
     outfile: BACKEND_ENTRY_PATH,
     bundle: true,
@@ -213,6 +207,7 @@ export async function buildBackend(options: {
     legalComments: "none",
     sourcemap: options.sourcemap ? "external" : false,
     metafile: true,
+    write: options.write ?? true,
     logLevel: "silent",
     logOverride: {
       "unsupported-dynamic-import": "warning",
@@ -255,7 +250,29 @@ export async function buildBackend(options: {
         },
       },
     ],
-  });
+  };
+}
+
+export async function buildBackend(options: {
+  source: string;
+  entry: string;
+  sourcemap: boolean;
+}): Promise<BundleReport> {
+  const absSource = canonicalDir(options.source);
+  const outPath = join(absSource, BACKEND_ENTRY_PATH);
+  const mapPath = `${outPath}.map`;
+
+  rmSync(outPath, { force: true });
+  rmSync(mapPath, { force: true });
+
+  const result = await build(
+    backendEsbuildOptions({
+      absSource,
+      entry: options.entry,
+      sourcemap: options.sourcemap,
+      write: true,
+    }),
+  );
 
   if (!options.sourcemap) {
     rmSync(mapPath, { force: true });
