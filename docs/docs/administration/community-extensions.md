@@ -76,7 +76,8 @@ the manifest and everything it references at the pinned revisions:
 
 - Each service repository is pinned to a full commit SHA, not a tag, branch or an
   omitted ref, and the reviewer has read the code and `Dockerfile` at that commit.
-- The container image, requested host ports, bind mounts, environment and
+- The container image, requested host ports, grants (host directories,
+  networks, database roles and host-level access), settings, environment and
   credentials, and outbound network access are what the extension's purpose needs.
 - For each integration artifact, the reviewer has read both of its bundles, the
   backend bundle (`dist/backend/index.mjs`) and the browser bundle
@@ -263,20 +264,32 @@ The normal sequence is:
    their contents are not validated, but each must still be a regular file of
    at most 1 MiB and counts against the repository's size limits; one that is
    not blocks the install. If a declared manifest fails or is missing, or a service id
-   is already taken, the whole install is refused before anything changes. An
-   install is also refused while a declared service requests any grant, until
-   the install review can approve them. The security preview describes that
-   exact commit, and only that commit is installed, into the agent's community store
-   (`infra/docker/state/ops-agent/community/<url-hash>/`), managed by this extension.
-2. **Enable + render + start** the service(s): `compose render` regenerates the
+   is already taken, the whole install is refused before anything changes. The
+   job checks that the review is still current and refuses the install when
+   the services ask for anything the confirmed review did not show. The
+   security preview describes that exact commit, and only that commit is
+   installed, into the agent's community store
+   (`infra/docker/state/ops-agent/community/<url-hash>/`), managed by this
+   extension, with the grants the administrator approved. Before the
+   repository is installed, the extension's service ids, integration ids,
+   database roles and schemas are claimed for it, and its settings are stored;
+   a generated secret is created then, once.
+2. **Provision database roles**: the operations agent creates each requested
+   role (see [Database roles](../developer/service-manifest.md#database-roles))
+   and keeps its password in its own state.
+3. **Enable + render + start** the service(s): `compose render` regenerates the
    stack and the container is brought up. Database initialization and migration behavior belongs to the installed service;
    inspect its startup logs.
-3. **Install each integration artifact**: the operations agent downloads the
+4. **Wait for health**: for up to 15 minutes. A service with a health check
+   must be healthy; one without must be seen running, unchanged, for 30
+   seconds. A service that Docker restarts fails the install at once (one with
+   a health check at its third restart), and the install is rolled back.
+5. **Install each integration artifact**: the operations agent downloads the
    `.tar.gz` (HTTPS only), verifies its SHA-256 before extraction, unpacks it
    into its integration store (`infra/docker/state/ops-agent/custom-integrations/<id>/`)
    and records the SHA-256 of every file it
    wrote. The integration host is then hot-reloaded.
-4. **Record** the installed extension and its components.
+6. **Record** the installed extension and its components.
 
 The operations agent owns its community store,
 `infra/docker/state/ops-agent/community/`, the way it owns
@@ -441,9 +454,24 @@ remains readable when optional catalog acquisition fails; update availability
 then becomes unknown (`hasUpdate: null`). Removal remains available. Unknown
 version comparison is not evidence that the installed version is current.
 
-Security review displays the exact repository commit, effective host-port bindings
-(including protocol and bind address), and full service rating, including deployment
-variables. Install and update have distinct confirmation actions. Editing a selector,
+The review dialog states that the extension gets full access to the instance
+and which code it includes, with a warning for code that runs in the API or in
+visitors' browsers, and lists each integration with its archive digest. For
+each service it shows the exact repository commit, the image digest, the
+rating with its factors and every grant in words, host-level grants first and
+marked by an icon, with the scope an approval of host networking, a GPU or a
+logging driver covers, a missing host directory and the schemas each database
+role creates. It shows the effective host-port bindings (including protocol
+and bind address), the warnings, the settings with where each value goes,
+and, for an update, what changes and a ticked backup option. A community
+extension needs the acknowledgement that you trust its author before it can be
+installed; a review with problems has no confirm action. After the
+confirmation the dialog follows the job: it says when the services are being
+waited for, explains a failure with the step and what its rollback left
+behind, and offers **Retry recovery** for a job pending recovery. Secrets
+typed into the dialog are sent at once or fail while offline, are cleared
+after each request, and are never kept in the browser's offline cache.
+Install and update have distinct confirmation actions. Editing a selector,
 closing/reopening a dialog, switching tabs or API origins, selecting another row,
 or receiving a changed catalog/installed snapshot retires the previous preview.
 Confirmation uses the exact reviewed selector and fingerprint. A changed port
@@ -504,10 +532,14 @@ A storage or refresh error is not evidence that the catalog is empty.
   digest; a moving manifest cannot choose a new verified version by itself.
   Unverified entries can use manifest metadata for version discovery. Inspect
   the resulting preview before consent.
-- **Uninstall** removes exactly what the extension installed: it stops and removes
+- **Uninstall** removes the extension's running parts: it stops and removes
   its service containers, drops the cloned repos and the integrations it placed,
-  re-renders compose, and reloads the integration host. Standalone installs of
-  the same component are left alone.
+  removes its networks, re-renders compose, and reloads the integration host.
+  Standalone installs of the same component are left alone. It keeps the
+  extension's data: its settings (generated secrets included), database roles
+  and their schemas, named volumes and the names it claimed, so installing it
+  again finds them, and no other extension can take those names. No admin
+  action removes them yet.
 - The catalog and a separate **revocation feed** can carry a **kill-switch**. An
   extension listed as `removed` is shown as delisted and cannot be installed or
   updated. One listed as `critical` refuses preview, new installation and update

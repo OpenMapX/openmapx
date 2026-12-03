@@ -306,6 +306,71 @@ The renderer reads the subnet from `infra/docker/.env` on every render and write
 Changing it recreates the network and every container attached to it at the next apply.
 A requested platform service that is not enabled gives a warning and no network. After enabling it, apply the extension's service again.
 
+### `requests`
+
+`requests` is how a third-party service asks for what lies outside the
+sandbox without a host-level container field. A first-party manifest may not
+use it.
+
+| Field                 | Type                                          | Grant                       |
+| :-------------------- | :-------------------------------------------- | :-------------------------- |
+| `hostPaths`           | 1 to 16 `{ source, target, readOnly }`        | `host-path:<source>:ro\|rw` |
+| `platformServices`    | 1 to 16 ids, only `postgis` and `overpass`    | `platform-service:<id>`     |
+| `reachableByPlatform` | boolean                                       | `reachable-by-platform`     |
+| `peerServices`        | boolean                                       | `peer-services`             |
+| `database.roles`      | 1 to 8 `{ name, privileges, connectionKey? }` | `database-role:<name>`      |
+
+A host path's `source` is an absolute path of `[A-Za-z0-9._-]` segments
+without `.` or `..` segments, at most 255 characters, and must already exist
+on the host when the extension is installed; its `target` is a normalized
+absolute path without `:`, `//` or a trailing `/`. Host networking cannot be
+combined with `platformServices`, `reachableByPlatform` or `peerServices`.
+
+### Database roles
+
+Each entry of `requests.database.roles` asks the platform for a PostgreSQL
+login in the `openmapx` database:
+
+| Field           | Meaning                                                                                                                                                                                          |
+| :-------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`          | The login, `[a-z][a-z0-9_]{2,62}`. Not a reserved name (see below) and not a PostgreSQL keyword that only works quoted, such as `user`, or `none`.                                               |
+| `privileges`    | Up to 16 of `create-schema:<schema>`, a schema the role creates and owns, and `use-schema:<schema>`, `extensions` or a schema another role of the same extension creates.                        |
+| `connectionKey` | The Docker secret that carries the connection string; `DATABASE_URL` by default. Each role of a service needs its own, and it may not be a `configSchema` property, since the platform fills it. |
+
+A schema name follows `[a-z][a-z0-9_]{0,62}`, and a `create-schema` target is
+neither reserved nor a keyword that only works quoted. Reserved for roles and
+schemas are `public`, `tiles`, `data_manager`, `drizzle`, `extensions`,
+`information_schema`, `postgres`, every name starting with `pg_`, `ext_` or
+`openmapx_`, and `osm_search`, `notable_places`, `overture_places`,
+`ambient_places` and `overture_embeddings`, each also with `__staging` or
+`__previous`.
+
+Across an extension's services:
+
+- at most 8 roles; a role two services request has the same privileges in both;
+- each schema is created by one role only;
+- a role creates at most 8 schemas and has at most 16 on its search path,
+  `extensions` included;
+- a service that requests a role also requests the platform service `postgis`,
+  where `openmapx-postgis` resolves.
+
+The operations agent provisions each role during the install, through the
+PostGIS role helper, with a password it generates and keeps in its own state,
+never in the API database, a job or a log. The role logs in with at most 20
+connections and has no superuser, database, role, replication or row-security
+bypass rights. Its search path is the schemas it creates, the schemas it uses,
+then `extensions`. It holds `CREATE` on the database only to create its own
+schemas: the database refuses any other schema name and refuses
+`CREATE EXTENSION` and `ALTER EXTENSION`, so use what `extensions` holds
+(PostGIS, `pg_trgm`, `fuzzystrmatch` and `btree_gist`). PostGIS revokes
+connect rights from `PUBLIC` on every database other than `openmapx` at each
+start, so the role connects only there. Names belong to the extension that
+first installed them: another extension that asks for one of its roles or
+schemas is refused before anything changes.
+
+A role an update stops requesting stays, with its schemas. Uninstalling keeps
+roles and schemas too, so a reinstall finds its data again.
+
 ### Private bundle networks
 
 A first-party bundle whose containers act on user-supplied URLs can leave the
@@ -737,10 +802,11 @@ community service are not permitted.
 multiple schemas, it should either consolidate them or be split into separate
 services with separate manifests.
 
-The declaration does not create a database role, isolate its permissions or
-connect an isolated community network to Postgres. Provision those through an
-explicit reviewed deployment path and verify the role's grants. A generic
-community service has no platform database reach by default.
+The declaration does not create a database role or connect the service to
+Postgres. A third-party service gets both by requesting a role with the
+privilege `create-schema:<its schema>` and the platform service `postgis`
+(see [Database roles](#database-roles)); without them it has no platform
+database reach.
 
 ## Personal-data storage declarations
 

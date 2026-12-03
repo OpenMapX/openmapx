@@ -44,14 +44,15 @@ retry mutations.
 The internal operator CLI now previews before install/update. Run
 `pnpm openmapx ext preview <idOrUrl>` to inspect the full commit, effective
 host/container ports, bind addresses/protocols, source trust and security rating
-(including deployment variables and factors). Preview may fetch and stage
-repositories. For host ports, deliberately supply the inspected fingerprint with
-`ext install <idOrUrl> --host-port-confirmation <fingerprint>` or
-`ext update <id> --host-port-confirmation <fingerprint>` after previewing that same
-catalog ID. Without host ports the fresh preview may proceed directly. Because
-install/update obtain another preview, respect the one-preview-per-30-seconds
-limit after `ext preview`; a 429 exits without retrying. Wait for `Retry-After`
-before a deliberate new invocation.
+(including deployment variables and factors), and the grants, settings and
+database roles described in `extension-service-grants.md`. Preview may fetch
+and stage repositories. Deliberately supply the inspected fingerprint with
+`ext install <idOrUrl> --confirmation <fingerprint>`, which every install needs,
+or `ext update <id> --confirmation <fingerprint>` after previewing that same
+catalog ID, which an update needs when it asks for anything new. Because
+install, and update with `--confirmation`, obtain another preview, respect the
+one-preview-per-30-seconds limit after `ext preview`; a 429 exits without
+retrying. Wait for `Retry-After` before a deliberate new invocation.
 
 Missing or mismatched confirmation exits nonzero before the write. A moving
 snapshot requires a new explicit preview and deliberate review. There is no

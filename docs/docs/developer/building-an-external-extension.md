@@ -586,16 +586,28 @@ and data backfills. Use a migration ledger and appropriate locking;
 Each service declares one owned schema. Cross-schema writes by a community
 service are outside the contract. `ownsSchema` creates no database role, grants
 or network access. Community services run on isolated networks and cannot reach
-platform Postgres by default. Provision an explicit reviewed database connection
-and a restricted role before using this SQL. The OpenConditions network bridge
-is a specific built-in exception, not a capability every extension receives.
+platform Postgres by default. To run this SQL, request a role with the
+privilege `create-schema:conditions` and the platform service `postgis`:
 
-Where a bridge exists, reach a built-in service by its project-unique name
-`openmapx-<service-id>`, for example
-`postgresql://<role>:<password>@openmapx-postgis:5432/openmapx`, never by its
-bare ID: installation refuses a community service whose environment, command,
-healthcheck or configuration defaults name a built-in service such as `postgis`
-as a host.
+```json
+"requests": {
+  "platformServices": ["postgis"],
+  "database": { "roles": [{ "name": "conditions_ingest", "privileges": ["create-schema:conditions"] }] }
+}
+```
+
+The administrator approves both grants in the install review, and the platform
+creates the role and hands your container its connection string as the Docker
+secret `/run/secrets/DATABASE_URL` (with `DATABASE_URL_FILE` set). The role may
+create only the schemas it names and cannot run `CREATE EXTENSION`; PostGIS
+is already in `extensions`, on its search path. See
+[Database roles](./service-manifest.md#database-roles) for the limits.
+
+Reach a built-in service by its project-unique name `openmapx-<service-id>`,
+for example `openmapx-postgis` on the network the grant
+`platform-service:postgis` joins, never by its bare ID: installation refuses a
+community service whose environment, command, healthcheck or configuration
+defaults name a built-in service such as `postgis` as a host.
 Service IDs and network aliases may not start with `openmapx-`; see
 [Network names](./service-manifest.md#network-names).
 
@@ -664,8 +676,9 @@ action in the admin panel, offered once the store sees your newer release); it
 applies the new component set as one job. The companion service remains
 responsible for schema compatibility and migration recovery. Something installed directly by URL (not via a
 catalog) is updated by re-running `pnpm openmapx ext install <newer extension.json url>`.
-For a catalog update that asks for a new grant, host port or required setting,
-run `pnpm openmapx ext preview <id>` first, review its changes, commits, grants,
+For a catalog update that asks for a new grant, host port, required setting or
+integration, adds code that runs in the API or the browser to an integration
+that had none, or comes from a source of another trust level, run `pnpm openmapx ext preview <id>` first, review its changes, commits, grants,
 source trust and full security rating, then use
 `pnpm openmapx ext update <id> --confirmation <fingerprint>`. Without a
 confirmation, the update job refuses such an update before it changes anything
