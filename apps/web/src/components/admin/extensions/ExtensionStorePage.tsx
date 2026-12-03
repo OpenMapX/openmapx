@@ -46,6 +46,7 @@ import Tabs from "@mui/material/Tabs";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import { safeHref } from "@openmapx/core";
 import type {
   AdminActivityJobDetail,
   AdminExtensionCatalogEntry,
@@ -168,12 +169,12 @@ function TrustChip({ trust }: { trust?: Trust }) {
 }
 
 /** Release notes as a link that opens in a new tab; only an https link becomes one. */
-function WhatsNewLink({ href }: { href: string | null | undefined }) {
+function WhatsNewLink({ changelog }: { changelog: string | null | undefined }) {
   const t = useTranslations("adminExtensions");
-  if (!href?.startsWith("https://")) return null;
+  if (!changelog?.startsWith("https://")) return null;
   return (
     <Link
-      href={href}
+      href={safeHref(changelog)}
       target="_blank"
       rel="noopener noreferrer"
       variant="caption"
@@ -674,7 +675,7 @@ function BrowseTab() {
                   {[e.version ? `v${e.version}` : t("versionUnknown"), e.author]
                     .filter(Boolean)
                     .join(" · ")}
-                  <WhatsNewLink href={e.changelog} />
+                  <WhatsNewLink changelog={e.changelog} />
                 </Typography>
                 {e.summary && (
                   <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -1280,7 +1281,7 @@ function InstalledTab() {
                         sx={{ ml: 1 }}
                       />
                     )}
-                    <WhatsNewLink href={ext.changelog} />
+                    <WhatsNewLink changelog={ext.changelog} />
                     {!isError && (ext.prereleaseAvailable || ext.showPrereleases) && (
                       <Box>
                         <PrereleaseSwitch
