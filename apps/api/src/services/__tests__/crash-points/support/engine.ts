@@ -77,6 +77,8 @@ export interface ContainerRecord {
   Name: string;
   Created: string;
   Image: string;
+  /** Restarts under the restart policy; the engine never restarts on its own. */
+  RestartCount: number;
   Config: {
     Image: string;
     Labels: Record<string, string>;
@@ -716,6 +718,7 @@ export class FakeDockerEngine {
       Name: `/${input.name}`,
       Created: now(),
       Image: input.imageId,
+      RestartCount: 0,
       Config: {
         Image: input.imageReference,
         Labels: { ...(image?.Labels ?? {}), ...input.labels },

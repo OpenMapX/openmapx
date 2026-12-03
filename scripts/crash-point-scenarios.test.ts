@@ -2,6 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import {
+  parseGoTemplate,
+  renderGoTemplate,
+} from "../apps/api/src/services/__tests__/crash-points/support/go-template";
 
 // The suite's import bans are Biome rules (biome.json, the crash-points
 // overrides); this test keeps the known-failures registry honest.
@@ -72,5 +76,61 @@ describe("crash-point known failures", () => {
       expect(fails.trim().length, `${name}: failure signature`).toBeGreaterThan(0);
       expect(() => new RegExp(fails), `${name}: failure signature`).not.toThrow();
     }
+  });
+});
+
+// The suite's fake engine answers Docker `--format` arguments with its own
+// interpreter, which refuses what it does not know. A template the roles start
+// sending that it cannot read fails every scenario, and that suite runs only in
+// the merge queue; this keeps the two in step on every pull request.
+describe("crash-point engine templates", () => {
+  /** Where the agent, the host CLI and the shared service code call Docker. */
+  const templateRoots = ["apps/ops-agent/src", "packages/cli/src", "packages/core/src/services"];
+  const templates = templateRoots.flatMap((directory) =>
+    readdirSync(resolve(root, directory), { recursive: true, encoding: "utf8" })
+      .filter(
+        (name) =>
+          name.endsWith(".ts") &&
+          !name.endsWith(".test.ts") &&
+          !name.endsWith(".d.ts") &&
+          !/(^|\/)__(tests|fixtures)__\//.test(name),
+      )
+      .flatMap((name) => {
+        const file = `${directory}/${name}`;
+        const source = ts.createSourceFile(
+          file,
+          readFileSync(resolve(root, file), "utf8"),
+          ts.ScriptTarget.Latest,
+          true,
+        );
+        const found: { file: string; template: string }[] = [];
+        const visit = (node: ts.Node) => {
+          const text =
+            ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)
+              ? node.text
+              : ts.isTemplateExpression(node)
+                ? node.head.text +
+                  node.templateSpans.map((span) => `x${span.literal.text}`).join("")
+                : undefined;
+          if (text?.includes("{{")) found.push({ file, template: text });
+          ts.forEachChild(node, visit);
+        };
+        visit(source);
+        return found;
+      }),
+  );
+
+  it("reads every Docker format template the roles send", () => {
+    expect(templates.length).toBeGreaterThan(0);
+    for (const { file, template } of templates)
+      expect(() => parseGoTemplate(template), `${file}: ${template}`).not.toThrow();
+  });
+
+  it("renders with and else as Docker does, for a value present and absent", () => {
+    const template = '{{with index .State "Health"}}{{json .Status}}{{else}}"none"{{end}}';
+    expect(renderGoTemplate(template, { State: { Health: { Status: "healthy" } } })).toBe(
+      '"healthy"',
+    );
+    expect(renderGoTemplate(template, { State: { Status: "running" } })).toBe('"none"');
   });
 });
