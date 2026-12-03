@@ -122,10 +122,9 @@ dbDescribe("removing an extension's data on migrated PostgreSQL", () => {
     ).toEqual(["other-ext-int"]);
     expect(await schemaExists(extensionSchemaName("demo-ext-int"))).toBe(false);
     expect(await schemaExists(extensionSchemaName("other-ext-int"))).toBe(true);
-    // A removal run again, as a resumed job does, finds nothing left and completes.
-    await expect(removal.removeExtensionData(ctx, "demo-ext")).resolves.toEqual({
-      removed: ["settings and stored configuration"],
-    });
+    // A removal run again, as a resumed job does, finds nothing left, says so
+    // and completes.
+    await expect(removal.removeExtensionData(ctx, "demo-ext")).resolves.toEqual({ removed: [] });
   });
 
   it("refuses an extension whose bookkeeping row is still there, and removes nothing", async () => {

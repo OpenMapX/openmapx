@@ -46,7 +46,7 @@ vi.mock("../utils/docker-compose", () => ({
   dockerComposePs: async () => [{ service: "postgis", state: "running", health: "healthy" }],
 }));
 vi.mock("./admin-cli", () => ({
-  getServiceSelectionSummary: async () => ({ source: "file", selectedRoots: [] }),
+  getServiceSelectionSummary: async () => ({ source: "file", selectedRoots: [], effectiveIds: [] }),
 }));
 vi.mock("./trusted-config-operations", () => ({
   applyTrustedConfiguration: async () => ({ revisionId: "revision_1", enabledServiceIds: [] }),
@@ -134,7 +134,12 @@ vi.mock("./community-repositories", () => ({
     outcome: request.outcome,
     changed: true,
   }),
-  readCommunityServices: async () => ({ services: [], repositories: [], reportedServiceIds: [] }),
+  readCommunityServices: async () => ({
+    services: [],
+    repositories: [],
+    reportedServiceIds: [],
+    incompatible: [],
+  }),
   removeServiceRepository: async () => ({ removed: true }),
 }));
 vi.mock("./service-registry", () => ({
@@ -194,7 +199,11 @@ describe.skipIf(!enabled)("the install job on migrated PostgreSQL", () => {
   });
 
   /** A job row and its context, whose checkpoint persists like the job runner's. */
-  async function job(payload: Record<string, unknown>, existing?: JobContext): Promise<JobContext> {
+  async function job(
+    payload: Record<string, unknown>,
+    existing?: JobContext,
+    type: "extension.install" | "extension.remove" = "extension.install",
+  ): Promise<JobContext> {
     const fixture = state.fixture;
     if (!fixture) throw Error("no fixture");
     const id = existing?.jobId ?? randomUUID();
@@ -207,7 +216,7 @@ describe.skipIf(!enabled)("the install job on migrated PostgreSQL", () => {
     else
       await fixture.db.insert(schema.adminJob).values({
         id,
-        type: "extension.install",
+        type,
         payload,
         status: "running",
         protocol: { execution },
@@ -215,7 +224,7 @@ describe.skipIf(!enabled)("the install job on migrated PostgreSQL", () => {
     const { jobCheckpoint, replaceJobCheckpoint } = await import("./admin-job-state");
     const ctx: JobContext = {
       jobId: id,
-      jobType: "extension.install",
+      jobType: type,
       execution,
       payload,
       signal: new AbortController().signal,
@@ -576,6 +585,77 @@ describe.skipIf(!enabled)("the install job on migrated PostgreSQL", () => {
     );
     expect(rendered[0]).toBe("new.example.org");
     expect(await stored()).toEqual(before);
+  }, 60_000);
+
+  it("reinstalls over the data a keep-data uninstall left, reusing it", async () => {
+    const fixture = state.fixture;
+    if (!fixture) throw Error("no fixture");
+    await fixture.db.delete(schema.installedExtension);
+    await fixture.db.delete(schema.extensionNameClaim);
+    state.onStart = () => state.volumes.set("openmapx_openmapx-demo-data", "reuse-ext");
+    await installer.handleExtensionInstallJob(await job(await confirmed(extension("reuse-ext"))));
+    // A database role's password, as the role provisioning stores it.
+    await fixture.db.insert(schema.serviceSecret).values({
+      serviceId: "demo",
+      key: "DEMO_DATABASE_PASSWORD",
+      ciphertext: "role-password-ciphertext",
+      iv: "iv",
+      tag: "tag",
+      keyVersion: 1,
+      ownerExtensionId: "reuse-ext",
+    });
+    const kept = async () => ({
+      settings: (
+        await fixture.db
+          .select()
+          .from(schema.extensionSetting)
+          .where(eq(schema.extensionSetting.extensionId, "reuse-ext"))
+      ).map(({ key, ciphertext, iv, tag, generated }) => ({ key, ciphertext, iv, tag, generated })),
+      claims: (
+        await fixture.db
+          .select({ kind: schema.extensionNameClaim.kind, name: schema.extensionNameClaim.name })
+          .from(schema.extensionNameClaim)
+          .where(eq(schema.extensionNameClaim.extensionId, "reuse-ext"))
+      ).sort((a, b) => `${a.kind}:${a.name}`.localeCompare(`${b.kind}:${b.name}`)),
+      rolePasswords: (
+        await fixture.db
+          .select({ key: schema.serviceSecret.key, ciphertext: schema.serviceSecret.ciphertext })
+          .from(schema.serviceSecret)
+          .where(eq(schema.serviceSecret.ownerExtensionId, "reuse-ext"))
+      ).sort((a, b) => a.key.localeCompare(b.key)),
+      volumes: [...state.volumes].filter(([, owner]) => owner === "reuse-ext").map(([n]) => n),
+    });
+    const installed = await kept();
+    expect(installed.settings).toEqual([
+      expect.objectContaining({
+        key: "secretsKey",
+        generated: true,
+        ciphertext: expect.any(String),
+      }),
+    ]);
+    expect(installed.claims).not.toEqual([]);
+    expect(installed.rolePasswords).toEqual([
+      { key: "DEMO_DATABASE_PASSWORD", ciphertext: "role-password-ciphertext" },
+    ]);
+
+    await expect(
+      installer.handleExtensionRemoveJob(
+        await job({ id: "reuse-ext", data: "keep" }, undefined, "extension.remove"),
+      ),
+    ).resolves.toMatchObject({ id: "reuse-ext", data: "keep" });
+    expect((await rows("reuse-ext")).installed).toEqual([]);
+    expect(await kept()).toEqual(installed);
+
+    state.onStart = () => {
+      if (![...state.volumes.values()].includes("reuse-ext"))
+        state.volumes.set("openmapx_openmapx-demo-fresh", "reuse-ext");
+    };
+    await expect(
+      installer.handleExtensionInstallJob(await job(await confirmed(extension("reuse-ext")))),
+    ).resolves.toMatchObject({ id: "reuse-ext" });
+    expect((await rows("reuse-ext")).installed).toEqual([{ id: "reuse-ext" }]);
+    // The same generated value, the same names and role password, and no new volume.
+    expect(await kept()).toEqual(installed);
   }, 60_000);
 
   it("refuses a second extension that asks for a retained name, before any mutation", async () => {
