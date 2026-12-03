@@ -160689,6 +160689,7 @@
                               "kind": {
                                 "type": "string",
                                 "enum": [
+                                  "extension",
                                   "service",
                                   "integration"
                                 ]

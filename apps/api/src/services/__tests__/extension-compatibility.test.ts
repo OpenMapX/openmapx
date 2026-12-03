@@ -1,5 +1,59 @@
-import { describe, expect, it } from "vitest";
-import { integrationIncompatibility } from "../extension-compatibility";
+import { describe, expect, it, vi } from "vitest";
+
+const manifests = vi.hoisted(() => [] as Array<{ id: string; manifest: unknown }>);
+vi.mock("../extension-state", () => ({
+  installedExtensionManifests: async () => manifests,
+}));
+
+const {
+  extensionManifestIncompatibilities,
+  extensionManifestRequirement,
+  integrationIncompatibility,
+} = await import("../extension-compatibility");
+
+describe("extension manifest requirements", () => {
+  it("compares the web protocol only when the manifest declares one", () => {
+    expect(extensionManifestRequirement("maps", { platform: "1.0" })).toEqual({
+      kind: "extension",
+      id: "maps",
+      platform: "1.0",
+    });
+    expect(extensionManifestRequirement("maps", { platform: "1.0", webPlatform: "1.2" })).toEqual({
+      kind: "extension",
+      id: "maps",
+      platform: "1.0",
+      webPlatform: "1.2",
+    });
+    expect(extensionManifestRequirement("broken", null)).toEqual({
+      kind: "extension",
+      id: "broken",
+      platform: "",
+    });
+  });
+
+  it("lists each installed extension whose own manifest the protocols do not meet", async () => {
+    manifests.splice(
+      0,
+      manifests.length,
+      { id: "maps", manifest: { platform: "1.0" } },
+      { id: "newer", manifest: { platform: "1.4", webPlatform: "3.0" } },
+      { id: "broken", manifest: {} },
+    );
+    await expect(
+      extensionManifestIncompatibilities({ platform: "1.2", webPlatform: "2.0" }),
+    ).resolves.toEqual([
+      { extensionId: "newer", kind: "extension", id: "newer", reason: "platform", required: "1.4" },
+      {
+        extensionId: "newer",
+        kind: "extension",
+        id: "newer",
+        reason: "webPlatform",
+        required: "3.0",
+      },
+      { extensionId: "broken", kind: "extension", id: "broken", reason: "platform", required: "" },
+    ]);
+  });
+});
 
 describe("integrationIncompatibility", () => {
   it("refuses an integration whose web protocol this release lacks, and only when it ships web code", () => {

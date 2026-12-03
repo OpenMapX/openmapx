@@ -41,12 +41,16 @@ export const adminSystemStatusSchema = z.strictObject({
     availableExtensionProtocols: z
       .strictObject({ platform: z.string(), webPlatform: z.string() })
       .optional(),
-    /** Installed components the checked release cannot run; disabled after the update. */
+    /**
+     * Installed extensions, or components of them, the checked release cannot
+     * run; disabled after the update. `kind` "extension" is the extension's own
+     * manifest.
+     */
     availableIncompatibleExtensions: z
       .array(
         z.strictObject({
           extensionId: z.string().nullable(),
-          kind: z.enum(["service", "integration"]),
+          kind: z.enum(["extension", "service", "integration"]),
           id: z.string(),
           reason: z.enum(["platform", "webPlatform"]),
           required: z.string(),

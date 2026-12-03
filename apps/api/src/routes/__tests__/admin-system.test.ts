@@ -52,6 +52,10 @@ vi.mock("../../services/ops-client", () => ({
   executeAndWait: (client: unknown, operation: { kind: string }) =>
     executeAndWait(client, operation),
 }));
+const installedManifests = vi.fn(async (): Promise<Array<{ id: string; manifest: unknown }>> => []);
+vi.mock("../../services/extension-state", () => ({
+  installedExtensionManifests: () => installedManifests(),
+}));
 vi.mock("../../services/job-runner", () => ({
   jobRunner: {
     enqueue: (...args: unknown[]) => enqueue(...args),
@@ -109,6 +113,70 @@ describe("admin system routes", () => {
     expect(executeAndWait.mock.calls.map((call) => (call[1] as { kind: string }).kind)).toEqual([
       "system.inspect",
     ]);
+  });
+
+  it("adds the installed extensions' own requirements the checked release does not meet", async () => {
+    const agentEntry = {
+      extensionId: "maps",
+      kind: "service",
+      id: "maps-tiles",
+      reason: "platform",
+      required: "2.0",
+    };
+    installedManifests.mockResolvedValue([
+      { id: "maps", manifest: { id: "maps", platform: "1.0" } },
+      { id: "weather", manifest: { id: "weather", platform: "1.3", webPlatform: "2.0" } },
+      { id: "radar", manifest: { id: "radar", platform: "1.0", webPlatform: "2.1" } },
+    ]);
+    executeAndWait.mockResolvedValueOnce({
+      ...systemInspection,
+      release: {
+        ...systemInspection.release,
+        availableExtensionProtocols: { platform: "1.2", webPlatform: "2.0" },
+        availableIncompatibleExtensions: [agentEntry],
+      } as typeof systemInspection.release,
+    });
+    const response = await app.inject({ method: "GET", url: "/admin/system" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().release.availableIncompatibleExtensions).toEqual([
+      agentEntry,
+      {
+        extensionId: "weather",
+        kind: "extension",
+        id: "weather",
+        reason: "platform",
+        required: "1.3",
+      },
+      {
+        extensionId: "radar",
+        kind: "extension",
+        id: "radar",
+        reason: "webPlatform",
+        required: "2.1",
+      },
+    ]);
+  });
+
+  it("leaves a release without protocol numbers unknown and reads no extension", async () => {
+    installedManifests.mockClear();
+    const response = await app.inject({ method: "GET", url: "/admin/system" });
+    expect(response.json().release).toEqual(systemInspection.release);
+    expect(installedManifests).not.toHaveBeenCalled();
+  });
+
+  it("answers unknown, never compatible, when the installed extensions cannot be read", async () => {
+    installedManifests.mockRejectedValueOnce(new Error("database unavailable"));
+    executeAndWait.mockResolvedValueOnce({
+      ...systemInspection,
+      release: {
+        ...systemInspection.release,
+        availableExtensionProtocols: { platform: "1.2", webPlatform: "2.0" },
+        availableIncompatibleExtensions: [],
+      } as typeof systemInspection.release,
+    });
+    const response = await app.inject({ method: "GET", url: "/admin/system" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().release).toEqual(systemInspection.release);
   });
 
   it.each([

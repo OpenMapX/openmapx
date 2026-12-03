@@ -1,8 +1,10 @@
 import { HOST_MUTATING_JOB_TYPES } from "@openmapx/core/api-contracts";
 import type { SYSTEM_MAINTENANCE_JOB_TYPES } from "@openmapx/core/jobs";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { ReceivedOpsResultFor } from "@openmapx/core/ops";
+import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
 import { ActiveMaintenanceConflict } from "../services/active-maintenance-conflict";
 import { hostControlConfigured } from "../services/deployment-mode";
+import { extensionManifestIncompatibilities } from "../services/extension-compatibility";
 import { jobRunner } from "../services/job-runner";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
 import { writeAuditLog } from "../utils/audit-log";
@@ -36,8 +38,47 @@ async function deploymentState(durableIdentity: string) {
         hostControlConfigured: hostControlConfigured(),
         maintenanceReady: false,
       },
-      inspection: { release: {}, services: [] },
+      inspection: { release: {} as CheckedRelease, services: [] },
     };
+  }
+}
+
+type CheckedRelease = ReceivedOpsResultFor<"system.inspect">["release"];
+
+/**
+ * The checked release's compatibility with the extensions' own manifests
+ * added to what the agent found in their components. When those manifests
+ * cannot be read, the answer becomes unknown rather than "compatible".
+ */
+async function withExtensionManifestRequirements(
+  release: CheckedRelease,
+  log: FastifyBaseLogger,
+): Promise<
+  Omit<CheckedRelease, "availableIncompatibleExtensions"> & {
+    availableIncompatibleExtensions?: Array<
+      | NonNullable<CheckedRelease["availableIncompatibleExtensions"]>[number]
+      | Awaited<ReturnType<typeof extensionManifestIncompatibilities>>[number]
+    >;
+  }
+> {
+  const protocols = release.availableExtensionProtocols;
+  if (!protocols) return release;
+  try {
+    return {
+      ...release,
+      availableIncompatibleExtensions: [
+        ...(release.availableIncompatibleExtensions ?? []),
+        ...(await extensionManifestIncompatibilities(protocols)),
+      ],
+    };
+  } catch (error) {
+    log.warn({ err: error }, "installed extension manifests could not be read");
+    const {
+      availableExtensionProtocols: _protocols,
+      availableIncompatibleExtensions: _incompatible,
+      ...unknown
+    } = release;
+    return unknown;
   }
 }
 
@@ -121,7 +162,11 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
 
   registerServiceAdminRoute(app, "getAdminSystemStatus", async (request) => {
     const { deployment, inspection } = await deploymentState(requestIdentity(request));
-    return { deployment, images: coreImages(inspection.services), release: inspection.release };
+    return {
+      deployment,
+      images: coreImages(inspection.services),
+      release: await withExtensionManifestRequirements(inspection.release, request.log),
+    };
   });
 
   registerServiceAdminRoute(

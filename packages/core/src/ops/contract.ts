@@ -1174,10 +1174,17 @@ const refusedDatabaseRoleRemovalsSchema = z
   .max(64);
 // The checked release's extension protocols and the installed components it
 // could not run. Both are absent when no release is checked or it publishes no
-// protocol numbers (a channel build): unknown, never "compatible".
+// protocol numbers (a channel build): unknown, never "compatible". A release
+// manifest's numbers are read only when both components are safe integers
+// without leading zeros, so none is longer than two 16-digit numbers and a dot;
+// any other value reads as no protocol numbers.
+const MAX_PROTOCOL_NUMBER_LENGTH = `${Number.MAX_SAFE_INTEGER}.${Number.MAX_SAFE_INTEGER}`.length;
 const availableExtensionCompatibilityShape = {
   availableExtensionProtocols: z
-    .strictObject({ platform: z.string().max(16), webPlatform: z.string().max(16) })
+    .strictObject({
+      platform: z.string().max(MAX_PROTOCOL_NUMBER_LENGTH),
+      webPlatform: z.string().max(MAX_PROTOCOL_NUMBER_LENGTH),
+    })
     .optional(),
   availableIncompatibleExtensions: z
     .array(

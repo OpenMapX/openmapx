@@ -270,7 +270,11 @@ export async function runSystemUpdate(options: SystemUpdateOptions): Promise<{ j
     } catch {
       release = undefined;
     }
-    const known = release?.availableReleaseId === options.releaseId ? release : undefined;
+    const known =
+      release?.availableReleaseId === options.releaseId &&
+      release.availableDigest === options.manifestDigest
+        ? release
+        : undefined;
     if (!known?.availableExtensionProtocols) {
       print(EXTENSION_COMPATIBILITY_UNKNOWN);
       return;

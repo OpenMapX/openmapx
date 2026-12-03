@@ -5,6 +5,7 @@ export type GetAdminSystemStatus200ReleaseAvailableIncompatibleExtensionsItemKin
   (typeof GetAdminSystemStatus200ReleaseAvailableIncompatibleExtensionsItemKind)[keyof typeof GetAdminSystemStatus200ReleaseAvailableIncompatibleExtensionsItemKind];
 
 export const GetAdminSystemStatus200ReleaseAvailableIncompatibleExtensionsItemKind = {
+  extension: "extension",
   service: "service",
   integration: "integration",
 } as const;

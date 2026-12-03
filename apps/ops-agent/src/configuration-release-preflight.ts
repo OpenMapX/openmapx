@@ -221,16 +221,17 @@ export function inspectReleaseExtensionCompatibility(input: {
 }): ReleaseExtensionCompatibility | null {
   const protocols = services.releaseExtensionProtocols(input.manifest);
   if (!protocols) return null;
-  const incompatible = services
-    .incompatibleRequirements(installedComponentRequirements(input.rootDir), protocols)
-    .slice(0, MAX_LISTED_INCOMPATIBILITIES)
-    .map((entry) => ({
-      extensionId: (entry as unknown as InstalledRequirement).extensionId,
-      kind: entry.kind === "integration" ? ("integration" as const) : ("service" as const),
-      id: entry.id,
-      reason: entry.reason,
-      // A malformed declaration is never met; only its start is shown.
-      required: entry.required.slice(0, MAX_LISTED_REQUIREMENT_LENGTH),
-    }));
+  const incompatible = installedComponentRequirements(input.rootDir)
+    .flatMap(({ extensionId, ...requirement }) =>
+      services.incompatibleRequirements([requirement], protocols).map((entry) => ({
+        extensionId,
+        kind: entry.kind === "integration" ? ("integration" as const) : ("service" as const),
+        id: entry.id,
+        reason: entry.reason,
+        // A malformed declaration is never met; only its start is shown.
+        required: entry.required.slice(0, MAX_LISTED_REQUIREMENT_LENGTH),
+      })),
+    )
+    .slice(0, MAX_LISTED_INCOMPATIBILITIES);
   return { protocols, incompatible };
 }

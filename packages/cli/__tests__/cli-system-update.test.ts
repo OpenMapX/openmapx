@@ -132,7 +132,7 @@ async function fixture(mode = "success") {
         release: {
           configuredSelector: "main",
           availableReleaseId: checked.releaseId,
-          availableDigest: checked.manifestDigest,
+          availableDigest: mode === "republished" ? "e".repeat(64) : checked.manifestDigest,
           ...(mode === "unknown"
             ? {}
             : {
@@ -153,6 +153,13 @@ async function fixture(mode = "success") {
                           id: "tiles",
                           reason: "platform",
                           required: "1.0",
+                        },
+                        {
+                          extensionId: "weather",
+                          kind: "extension",
+                          id: "weather",
+                          reason: "platform",
+                          required: "1.3",
                         },
                       ]
                     : [],
@@ -278,9 +285,10 @@ it("prints the extensions the checked release cannot run before it sends the pre
     },
   });
   expect(printed).toEqual([
-    "After this update, OpenMapX will disable 1 extension that this release cannot run: maps. Update or remove them first, or continue and re-enable them once compatible versions exist.",
+    "After this update, OpenMapX will disable 2 extensions that this release cannot run: maps, weather. Update or remove them first, or continue and re-enable them once compatible versions exist.",
     "maps integration overlay needs webPlatform 1.0",
     "maps service tiles needs platform 1.0",
+    "weather extension weather needs platform 1.3",
   ]);
   expect(f.counts()).toEqual({ backupPosts: 1, previewPosts: 1, applyPosts: 1 });
 });
@@ -292,6 +300,14 @@ it("says a checked release without extension versions cannot be checked in advan
     "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.",
   ]);
   expect(f.counts().applyPosts).toBe(1);
+});
+it("treats a checked release published again under the same id as unknown", async () => {
+  const f = await fixture("republished");
+  const printed: string[] = [];
+  await runSystemUpdate({ ...f.options, print: (line) => printed.push(line) });
+  expect(printed).toEqual([
+    "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.",
+  ]);
 });
 it("prints nothing about extensions when the checked release can run all of them", async () => {
   const f = await fixture();
