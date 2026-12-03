@@ -602,6 +602,9 @@ export function loadRecordedCommunityState(
             requiredPlatform: error.platform,
             reason: error.reason,
           });
+          // Set-aside ids are taken ids, lease targets and inventory
+          // candidates like loaded ones, so they share the limit.
+          if (ids.size > MAX_MANIFESTS) throw new CommunityServiceRecordsError();
           continue;
         }
         if (error instanceof BuiltInServiceIdTaken)
@@ -618,7 +621,7 @@ export function loadRecordedCommunityState(
         totalBytes += entry.bytes.byteLength;
         services.push(entry);
       }
-      if (services.length > MAX_MANIFESTS || totalBytes > MAX_TOTAL_MANIFEST_BYTES) {
+      if (ids.size > MAX_MANIFESTS || totalBytes > MAX_TOTAL_MANIFEST_BYTES) {
         throw new CommunityServiceRecordsError();
       }
     }

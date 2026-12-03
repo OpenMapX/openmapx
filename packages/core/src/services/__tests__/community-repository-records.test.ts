@@ -345,6 +345,31 @@ describe("community repository records", () => {
     );
   });
 
+  it("counts set-aside services against the manifest limit", () => {
+    const root = mkdtempSync(join(tmpdir(), "openmapx-community-records-"));
+    roots.push(root);
+    const services = (prefix: string, count: number, platform: string) =>
+      Array.from({ length: count }, (_, index) => {
+        const id = `${prefix}-${index}`;
+        return { id, manifest: JSON.parse(manifest(id, undefined, { platform })) };
+      });
+    for (const name of ["a", "b", "c", "d"])
+      writeRecordedRepository(root, {
+        extensionId: `retired-${name}`,
+        services: services(`retired-${name}`, 52, "9.0"),
+      });
+    writeRecordedRepository(root, {
+      extensionId: "loaded",
+      services: services("loaded", 48, "1.0"),
+    });
+    const state = loadRecordedCommunityState(root);
+    expect(state.services.length + state.incompatible.flatMap((r) => r.serviceIds).length).toBe(
+      256,
+    );
+    writeRecordedRepository(root, { extensionId: "more", services: services("more", 1, "9.0") });
+    expect(() => loadRecordedCommunityState(root)).toThrow("Community service records rejected");
+  });
+
   it("judges a repository in a transaction on the side its checkout holds", () => {
     const { root, checkout, record, write } = fixture();
     const old = manifest("community-one", undefined, { platform: "9.0" });
