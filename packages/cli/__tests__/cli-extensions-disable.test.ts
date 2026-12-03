@@ -159,11 +159,13 @@ describe("openmapx extensions disable", () => {
     expect(output.join("\n")).not.toContain("Disabled acme-places");
   });
 
-  it("asks for --offline when it is not given", async () => {
+  it("asks for a session file or --offline when neither is given", async () => {
     await run("extensions", "disable", "acme-places");
 
     expect(process.exitCode).toBe(1);
-    expect(output.join("\n")).toContain("Pass --offline to disable an extension without the API");
+    expect(output.join("\n")).toContain(
+      "Pass --session-file to disable the extension through the API, or --offline to disable it without the API.",
+    );
     expect(execa).not.toHaveBeenCalled();
   });
 

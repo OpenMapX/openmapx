@@ -44,13 +44,13 @@ export async function runExtensionAction(action: () => Promise<void>): Promise<v
         "Extension request ended without a confirmed result. Work may still be running; this does not cancel a host job. Check Admin → Activity before deliberately retrying. No automatic retry was made.",
       );
     } else if (error instanceof ApiClientError) {
-      const coded = error.status === 400 ? codedRefusal(error.payload) : null;
+      const coded = [400, 404, 409].includes(error.status) ? codedRefusal(error.payload) : null;
       const refusal = error.status === 400 ? settingRefusal(error.payload) : null;
       log.err(
         error.status === 429
           ? `HTTP 429: Extension request rate limited. Respect Retry-After${error.retryAfterSeconds === null ? "" : ` (${error.retryAfterSeconds}s)`}; review before a deliberate retry. No automatic retry was made.`
           : coded
-            ? `HTTP 400 ${coded}`
+            ? `HTTP ${error.status} ${coded}`
             : refusal
               ? `HTTP 400: ${refusal}`
               : `HTTP ${error.status}: Extension request rejected. Check administrator access, extension policy and the requested action.`,
@@ -282,6 +282,11 @@ const NAMED_REFUSALS = new Set([
   "EXTENSION_REVIEW_PROBLEMS",
   "EXTENSION_REVIEW_STALE",
   "INVALID_EXTENSION_SETTING",
+  "EXTENSION_NOT_INSTALLED",
+  "EXTENSION_ALREADY_ENABLED",
+  "EXTENSION_ALREADY_DISABLED",
+  "EXTENSION_RECOVERY_PENDING",
+  "EXTENSION_INSTALLED",
 ]);
 
 function codedRefusal(payload: unknown): string | null {

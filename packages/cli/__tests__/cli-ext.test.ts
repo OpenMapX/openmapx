@@ -144,7 +144,9 @@ const withSession = (args: string[]) =>
 const reviewed = (args: string[]) =>
   ["install", "update"].includes(args[0] ?? "") && !args.includes("--confirmation")
     ? [...args, "--confirmation", fingerprint]
-    : args;
+    : args[0] === "remove" && !args.some((arg) => arg.endsWith("-data"))
+      ? [...args, "--keep-data"]
+      : args;
 const run = (...args: string[]) =>
   makeProgram().parseAsync(["ext", ...withSession(reviewed(args))], { from: "user" });
 const runUnreviewed = (...args: string[]) =>

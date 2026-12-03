@@ -171,11 +171,12 @@ database container is down.
 The extension id is the one **Admin → Extensions** and
 `pnpm openmapx extensions list` show, not an integration id. `ext` remains an
 alias of the `extensions` command group. Without `--offline`, the command
-currently prints `Pass --offline to disable an extension without the API`.
+disables the extension through the API, which needs a running API and
+`--session-file`.
 
-Enabling a disabled extension again is not offered yet: an update keeps it
-disabled, while removing it and installing it again starts it enabled and keeps
-its data.
+Once the API runs again, enable the extension with
+`pnpm openmapx extensions enable <id>` or with **Enable** under
+**Admin → Extensions → Installed**.
 
 ## When the API does not start because of an extension
 
