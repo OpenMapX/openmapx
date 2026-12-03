@@ -51,7 +51,10 @@ export {
   validateDataSource,
   validateManifest,
 } from "./integration";
+export type { ComponentRequirement, HostPlatformVersions, Incompatibility } from "./platform";
 export {
+  HOST_PLATFORM_VERSIONS,
+  incompatibleRequirements,
   PLATFORM_VERSION,
   satisfiesPlatformVersion,
   satisfiesWebPlatformVersion,

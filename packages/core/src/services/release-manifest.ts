@@ -25,6 +25,10 @@ export {
  */
 
 import { createHash } from "node:crypto";
+import {
+  type HostPlatformVersions,
+  platformVersionSchema,
+} from "@openmapx/extension-contracts/platform";
 import z from "zod/v4";
 import { CORE_SERVICE_ID, type ReleasePinnedServiceId } from "./core-service-ids";
 
@@ -256,6 +260,21 @@ export function parseReleaseManifest(
     ...candidate,
     images: Object.fromEntries(RELEASE_IMAGE_NAMES.map((name) => [name, images[name]])),
   } as ReleaseManifest;
+}
+
+/**
+ * The extension protocols a named release provides, from
+ * `product.compatibility`. A channel build has no `product`, and a value that
+ * is absent or not `major.minor` gives no answer rather than a guess: null.
+ */
+export function releaseExtensionProtocols(manifest: ReleaseManifest): HostPlatformVersions | null {
+  const compatibility = manifest.product?.compatibility;
+  if (!compatibility || typeof compatibility !== "object") return null;
+  const { extensionProtocol, webExtensionProtocol } = compatibility as Record<string, unknown>;
+  const platform = platformVersionSchema.safeParse(extensionProtocol);
+  const webPlatform = platformVersionSchema.safeParse(webExtensionProtocol);
+  if (!platform.success || !webPlatform.success) return null;
+  return { platform: platform.data, webPlatform: webPlatform.data };
 }
 
 /**

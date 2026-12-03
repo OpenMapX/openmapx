@@ -375,6 +375,7 @@ export {
   ReleaseStateEpochError,
   releaseChannel,
   releaseDigestFromPull,
+  releaseExtensionProtocols,
   releaseManifestDigest,
   releaseManifestImage,
   releaseSelection,

@@ -33,3 +33,49 @@ export function satisfiesWebPlatformVersion(
 ): boolean {
   return satisfiesPlatformVersion(required, current);
 }
+
+/** The two protocol versions a host provides. */
+export interface HostPlatformVersions {
+  platform: string;
+  webPlatform: string;
+}
+export const HOST_PLATFORM_VERSIONS: HostPlatformVersions = Object.freeze({
+  platform: PLATFORM_VERSION,
+  webPlatform: WEB_PLATFORM_VERSION,
+});
+export interface ComponentRequirement {
+  kind: "extension" | "service" | "integration";
+  id: string;
+  /** Declared `platform`; "" when the manifest states none. */
+  platform: string;
+  /** Declared `webPlatform`. Present only for a component that ships web code; "" when it ships web code and states none. */
+  webPlatform?: string;
+}
+export interface Incompatibility extends ComponentRequirement {
+  reason: "platform" | "webPlatform";
+  required: string;
+}
+
+/**
+ * The requirements `host` does not meet, in input order, the backend protocol
+ * before the web protocol of the same component. A requirement that is not
+ * `major.minor` is never met. The web protocol is compared only for a
+ * component that ships web code, so a backend-only component is untouched
+ * when only the web protocol moves.
+ */
+export function incompatibleRequirements(
+  requirements: readonly ComponentRequirement[],
+  host: HostPlatformVersions = HOST_PLATFORM_VERSIONS,
+): Incompatibility[] {
+  const found: Incompatibility[] = [];
+  for (const requirement of requirements) {
+    if (!satisfiesPlatformVersion(requirement.platform, host.platform))
+      found.push({ ...requirement, reason: "platform", required: requirement.platform });
+    if (
+      requirement.webPlatform !== undefined &&
+      !satisfiesWebPlatformVersion(requirement.webPlatform, host.webPlatform)
+    )
+      found.push({ ...requirement, reason: "webPlatform", required: requirement.webPlatform });
+  }
+  return found;
+}
