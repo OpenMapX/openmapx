@@ -113,6 +113,7 @@ describe("extension name claims", () => {
       "install-preview",
       "installed",
       "refresh-catalog",
+      "retained",
       "sources",
     ]);
     expect(() => assertExtensionIdRoutable("catalog")).toThrow(ExtensionPreflightError);

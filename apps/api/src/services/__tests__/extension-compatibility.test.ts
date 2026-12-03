@@ -72,6 +72,7 @@ const {
   extensionManifestRequirement,
   extensionRequirements,
   findIncompatibleExtensions,
+  installedExtensionRequirements,
   integrationIncompatibility,
   reconcileExtensionState,
   startExtensionReconciliation,
@@ -214,6 +215,26 @@ describe("extensionRequirements", () => {
       { kind: "integration", id: "maps-api", platform: "1.0" },
     ]);
     await expect(extensionRequirements("gone")).resolves.toEqual([]);
+  });
+
+  it("leaves the services out of a list's comparison when the agent cannot be asked", async () => {
+    records.set("maps", {
+      manifest: { id: "maps", platform: "1.0" },
+      components: [{ kind: "service", componentId: "maps-retired" }],
+    });
+    records.set("wx", {
+      manifest: { id: "wx", platform: "9.0" },
+      components: [{ kind: "service", componentId: "wx-feed" }],
+    });
+    readCommunityServices.mockRejectedValue(new Error("agent unreachable"));
+    const requirements = await installedExtensionRequirements(["maps", "wx", "gone"]);
+    expect(requirements).toEqual(
+      new Map([
+        ["maps", [{ kind: "extension", id: "maps", platform: "1.0" }]],
+        ["wx", [{ kind: "extension", id: "wx", platform: "9.0" }]],
+      ]),
+    );
+    expect(readCommunityServices).toHaveBeenCalledTimes(1);
   });
 
   it("agrees with the update check about the extension's own manifest", async () => {

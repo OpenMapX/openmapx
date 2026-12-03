@@ -1,3 +1,4 @@
+import z from "zod/v4";
 import { type AdminOperation, adminCommonResponses, adminJson, httpErrorSchema } from "../admin";
 import {
   adminExtensionCatalogDetailSchema,
@@ -7,12 +8,18 @@ import {
 import {
   adminExtensionAcceptedSchema,
   adminExtensionEmptyMutationSchema,
+  adminExtensionEnableRequestSchema,
   adminExtensionOkSchema,
   adminExtensionParamsSchema,
+  adminExtensionPrereleasesRequestSchema,
   adminExtensionRefreshSchema,
+  adminExtensionRemoveRequestSchema,
+  adminExtensionRetainedSchema,
   adminExtensionSourceAddSchema,
   adminExtensionSourceRemoveSchema,
   adminExtensionSourcesSchema,
+  enableConflictSchema,
+  removeConflictSchema,
 } from "./common";
 import { adminExtensionInstalledListSchema } from "./installed";
 import {
@@ -98,8 +105,61 @@ export const extensionAdminOperations = {
     method: "DELETE",
     path: "/api/admin/extensions/:id",
     auth: "admin",
+    request: { params: adminExtensionParamsSchema, body: adminExtensionRemoveRequestSchema },
+    responses: {
+      ...adminCommonResponses,
+      202: adminJson(adminExtensionAcceptedSchema),
+      404: adminJson(httpErrorSchema),
+      409: adminJson(z.union([removeConflictSchema, httpErrorSchema])),
+    },
+  },
+  enableAdminExtension: {
+    method: "POST",
+    path: "/api/admin/extensions/:id/enable",
+    auth: "admin",
+    request: { params: adminExtensionParamsSchema, body: adminExtensionEnableRequestSchema },
+    responses: {
+      ...adminCommonResponses,
+      202: adminJson(adminExtensionAcceptedSchema),
+      404: adminJson(httpErrorSchema),
+      409: adminJson(enableConflictSchema),
+    },
+  },
+  disableAdminExtension: {
+    method: "POST",
+    path: "/api/admin/extensions/:id/disable",
+    auth: "admin",
     request: { params: adminExtensionParamsSchema, body: adminExtensionEmptyMutationSchema },
-    responses: { ...adminCommonResponses, 202: adminJson(adminExtensionAcceptedSchema) },
+    responses: {
+      ...adminCommonResponses,
+      202: adminJson(adminExtensionAcceptedSchema),
+      404: adminJson(httpErrorSchema),
+      409: adminJson(httpErrorSchema),
+    },
+  },
+  purgeAdminExtension: {
+    method: "POST",
+    path: "/api/admin/extensions/:id/purge",
+    auth: "admin",
+    request: { params: adminExtensionParamsSchema, body: adminExtensionEmptyMutationSchema },
+    responses: {
+      ...adminCommonResponses,
+      202: adminJson(adminExtensionAcceptedSchema),
+      409: adminJson(httpErrorSchema),
+    },
+  },
+  listAdminRetainedExtensions: {
+    method: "GET",
+    path: "/api/admin/extensions/retained",
+    auth: "admin",
+    responses: { ...adminCommonResponses, 200: adminJson(adminExtensionRetainedSchema) },
+  },
+  setAdminExtensionPrereleases: {
+    method: "PUT",
+    path: "/api/admin/extensions/:id/prereleases",
+    auth: "admin",
+    request: { params: adminExtensionParamsSchema, body: adminExtensionPrereleasesRequestSchema },
+    responses: { ...adminCommonResponses, 200: adminJson(adminExtensionOkSchema) },
   },
   listAdminExtensionSources: {
     method: "GET",

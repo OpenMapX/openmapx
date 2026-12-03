@@ -55,6 +55,8 @@ describe("extension browser acquisition through the real generated SDK", () => {
           total: 0,
           revocationDataStale: true,
           catalogSource: { mode: "latest", read: "latest" },
+          revocationCheckedAt: null,
+          revocationCheckEnabled: true,
         });
       });
       const { result, qc } = mount(() =>
@@ -253,10 +255,12 @@ describe("extension browser acquisition through the real generated SDK", () => {
         await expect(run()).rejects.toThrow("Try deliberately later");
       });
       expect(calls).toHaveLength(1);
-      if (["update", "remove", "refresh"].includes(kind)) {
+      if (["update", "refresh"].includes(kind)) {
         expect(nth(calls, 0).init.body).toBeUndefined();
         expect(new Headers(nth(calls, 0).init.headers).has("content-type")).toBe(false);
       }
+      if (kind === "remove")
+        expect(JSON.parse(String(nth(calls, 0).init.body))).toEqual({ data: "keep" });
       if (kind === "removeSource")
         expect(JSON.parse(String(nth(calls, 0).init.body))).toEqual({
           url: "https://catalog.test",

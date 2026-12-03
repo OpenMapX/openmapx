@@ -29,6 +29,9 @@ export function catalogEntry(
     critical: null,
     prereleaseAvailable: false,
     status: "verified",
+    prerelease: false,
+    showPrereleases: false,
+    changelog: null,
     ...overrides,
   };
 }
@@ -86,6 +89,15 @@ export function installed(
     hasUpdate: true,
     latestVersion: "2",
     critical: null,
+    enabled: true,
+    disabledReason: null,
+    advisoryKey: null,
+    advisoryAcknowledged: false,
+    pendingErasures: 0,
+    showPrereleases: false,
+    prereleaseAvailable: false,
+    changelog: null,
+    hasSettings: false,
     ...overrides,
   };
 }

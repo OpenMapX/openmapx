@@ -11,5 +11,7 @@ export type ListAdminExtensionCatalog200 = {
    */
   total: number;
   revocationDataStale: boolean;
+  revocationCheckedAt: string | null;
+  revocationCheckEnabled: boolean;
   catalogSource: ListAdminExtensionCatalog200CatalogSource;
 };

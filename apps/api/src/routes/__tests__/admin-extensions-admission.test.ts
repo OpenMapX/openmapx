@@ -66,6 +66,11 @@ vi.mock("../../services/extension-settings", async (original) => ({
   ...(await original<typeof import("../../services/extension-settings")>()),
   installedExtensionManifest: async (id: string) => ({ id }),
 }));
+// An uninstall is never refused by the revocation feed; its own checks are tested with the routes.
+vi.mock("../../services/extension-admin-state", async (original) => ({
+  ...(await original<typeof import("../../services/extension-admin-state")>()),
+  admitRemove: async () => null,
+}));
 vi.mock("../../services/extension-catalog-sources", async (original) =>
   (await import("../../services/__tests__/support/in-memory-catalog-sources")).withInMemorySources(
     await original(),
@@ -265,7 +270,10 @@ describe("real resolver through extension routes and final SDK", () => {
       expect((await sdk.updateAdminExtension(manifest.id, undefined, opts)).status).toBe(400);
       expect(ports.enqueue).not.toHaveBeenCalled();
       expect(ports.preview).not.toHaveBeenCalled();
-      expect((await sdk.removeAdminExtension(manifest.id, undefined, opts)).status).toBe(202);
+      await resetLimits();
+      expect((await sdk.removeAdminExtension(manifest.id, { data: "remove" }, opts)).status).toBe(
+        202,
+      );
       advisory = {};
       await resetLimits();
       expect((await sdk.updateAdminExtension(manifest.id, undefined, opts)).status).toBe(202);

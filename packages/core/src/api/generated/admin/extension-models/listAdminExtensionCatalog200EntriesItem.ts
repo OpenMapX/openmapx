@@ -29,8 +29,9 @@ export type ListAdminExtensionCatalog200EntriesItem = {
   services?: ListAdminExtensionCatalog200EntriesItemServicesItem[];
   integrations?: ListAdminExtensionCatalog200EntriesItemIntegrationsItem[];
   featured?: boolean;
-  prerelease?: boolean;
-  changelog?: string;
+  prerelease: boolean;
+  /** @nullable */
+  changelog: string | null;
   trust?: ListAdminExtensionCatalog200EntriesItemTrust;
   compatible: boolean;
   platformVersion: string;
@@ -45,5 +46,6 @@ export type ListAdminExtensionCatalog200EntriesItem = {
   installedCritical: ListAdminExtensionCatalog200EntriesItemInstalledCritical;
   hasUpdate: boolean;
   status: ListAdminExtensionCatalog200EntriesItemStatus;
+  showPrereleases: boolean;
   [key: string]: unknown;
 };

@@ -66,6 +66,22 @@ vi.mock("../../utils/audit-log", () => ({
 vi.mock("../../services/app-logger", () => ({
   appLogger: { add: (...args: unknown[]) => ports.log(...args) },
 }));
+// The lifecycle state of installed extensions is tested with the routes.
+vi.mock("../../services/extension-admin-state", () => ({
+  admitRemove: async () => null,
+  installedExtensionStates: async (rows: { id: string }[]) =>
+    new Map(
+      rows.map(({ id }) => [
+        id,
+        {
+          disabledReason: null,
+          advisoryKey: null,
+          advisoryAcknowledged: false,
+          pendingErasures: 0,
+        },
+      ]),
+    ),
+}));
 vi.mock("../../services/extension-catalog-sources", async (original) =>
   (await import("../../services/__tests__/support/in-memory-catalog-sources")).withInMemorySources(
     await original(),
@@ -187,9 +203,11 @@ describe("authoritative inventory through real store, route and generated SDK", 
       });
       expect(ports.audit).not.toHaveBeenCalled();
       expect(ports.eval).not.toHaveBeenCalled();
-      expect(await sdk.removeAdminExtension(installed.id, undefined, options)).toMatchObject({
-        status: 202,
-      });
+      expect(await sdk.removeAdminExtension(installed.id, { data: "keep" }, options)).toMatchObject(
+        {
+          status: 202,
+        },
+      );
     },
   );
   it.each(["unavailable", "source-read", "catalog-read", "publication", "conflict"])(
@@ -216,9 +234,11 @@ describe("authoritative inventory through real store, route and generated SDK", 
       expect(ports.values.has(catalogKey)).toBe(false);
       expect(ports.audit).not.toHaveBeenCalled();
       expect(JSON.stringify(ports.warning.mock.calls)).not.toContain("SECRET_SENTINEL");
-      expect(await sdk.removeAdminExtension(installed.id, undefined, options)).toMatchObject({
-        status: 202,
-      });
+      expect(await sdk.removeAdminExtension(installed.id, { data: "keep" }, options)).toMatchObject(
+        {
+          status: 202,
+        },
+      );
     },
   );
   it.each([

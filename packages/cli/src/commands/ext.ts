@@ -227,15 +227,20 @@ export function registerExtCommands(program: Command): void {
     );
 
   withAdminSessionOptions(ext.command("remove <id>"))
-    .description("Uninstall an extension (removes its services and integrations)")
+    .description("Uninstall an extension (removes its services and integrations, keeps its data)")
     .action((id: string, opts: AdminSessionOptions) =>
       runExtensionAction(async () => {
         const client = createExtensionAdminClient(opts);
+        // Keeping the data is the choice that can still be undone: a purge removes it later.
         const { jobId } = unwrapAdminResponse(
-          await removeAdminExtension(id, undefined, {
-            client,
-            timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS,
-          }),
+          await removeAdminExtension(
+            id,
+            { data: "keep" },
+            {
+              client,
+              timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS,
+            },
+          ),
         );
         log.ok(`Remove queued (job ${jobId}).`);
       }),

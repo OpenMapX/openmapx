@@ -221,8 +221,9 @@ function useExtensionRemoval<T extends object>(
   };
 }
 export function useRemoveExtension() {
+  // Keeping the data is the choice that can still be undone: a purge removes it later.
   return useExtensionRemoval("extension", (client, id) =>
-    extensionOrThrow(sdk.removeAdminExtension(id, undefined, options(client))),
+    extensionOrThrow(sdk.removeAdminExtension(id, { data: "keep" }, options(client))),
   );
 }
 export function useRefreshExtensionCatalog() {

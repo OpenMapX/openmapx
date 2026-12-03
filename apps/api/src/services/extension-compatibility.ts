@@ -85,6 +85,28 @@ export async function extensionRequirements(extensionId: string): Promise<Compon
   return requirementsOf(extension, readCommunityServices);
 }
 
+/**
+ * The requirements of the named installed extensions, from one inventory read
+ * at most. When the operations agent cannot be asked, their service
+ * components are left out of the comparison, so a list still answers; the
+ * enable job asks the agent again before it changes anything.
+ */
+export async function installedExtensionRequirements(
+  ids: readonly string[],
+): Promise<Map<string, ComponentRequirement[]>> {
+  let inventory: Promise<CommunityInventory> | undefined;
+  const community = () => {
+    inventory ??= readCommunityServices().catch(() => ({ services: [], incompatible: [] }));
+    return inventory;
+  };
+  const requirements = new Map<string, ComponentRequirement[]>();
+  for (const id of ids) {
+    const extension = await installedExtensionRecord(id);
+    if (extension) requirements.set(id, await requirementsOf(extension, community));
+  }
+  return requirements;
+}
+
 type InstalledExtension = NonNullable<Awaited<ReturnType<typeof installedExtensionRecord>>>;
 type CommunityInventory = Pick<CommunityServicesSnapshot, "services" | "incompatible">;
 

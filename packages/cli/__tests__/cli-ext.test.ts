@@ -69,7 +69,11 @@ const noPorts: AdminExtensionInstallPreview = {
   ...preview,
   services: [],
 };
-const catalogSource = { mode: "latest", read: "latest" } as const;
+const catalogStatus = {
+  catalogSource: { mode: "latest", read: "latest" },
+  revocationCheckedAt: null,
+  revocationCheckEnabled: true,
+} as const;
 const catalogEntry = {
   id: "synthetic",
   name: "Synthetic bundle",
@@ -85,6 +89,9 @@ const catalogEntry = {
   critical: null,
   prereleaseAvailable: false,
   status: "community",
+  prerelease: false,
+  showPrereleases: false,
+  changelog: null,
 };
 const installed = {
   id: "synthetic",
@@ -101,6 +108,15 @@ const installed = {
   hasUpdate: true,
   latestVersion: "2",
   critical: null,
+  enabled: true,
+  disabledReason: null,
+  advisoryKey: null,
+  advisoryAcknowledged: false,
+  pendingErasures: 0,
+  showPrereleases: false,
+  prereleaseAvailable: false,
+  changelog: null,
+  hasSettings: false,
 };
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 let savedExitCode: typeof process.exitCode;
@@ -193,7 +209,7 @@ describe("extension CLI through the final generated SDK", () => {
   });
   it("uses generated query encoding and preserves the catalog table and unknown version", async () => {
     fetchMock.mockResolvedValueOnce(
-      respond({ entries: [catalogEntry], total: 1, revocationDataStale: false, catalogSource }),
+      respond({ entries: [catalogEntry], total: 1, revocationDataStale: false, ...catalogStatus }),
     );
     await run("browse", "-q", "map / %?#雪", "--trust", "community", "--type", "service");
     expect(request().url).toBe(
@@ -217,7 +233,7 @@ describe("extension CLI through the final generated SDK", () => {
   });
   it("preserves browse and installed empty states", async () => {
     fetchMock.mockResolvedValueOnce(
-      respond({ entries: [], total: 0, revocationDataStale: false, catalogSource }),
+      respond({ entries: [], total: 0, revocationDataStale: false, ...catalogStatus }),
     );
     await run("browse");
     await run("list");
@@ -605,15 +621,15 @@ describe("extension CLI through the final generated SDK", () => {
       "Update queued (job job-synthetic-1). Track it under Admin → Activity.",
     );
   });
-  it("removes with an absent optional body, single encoded ID, and validated queued ID", async () => {
+  it("removes keeping the data, with a single encoded ID and a validated queued ID", async () => {
     fetchMock.mockResolvedValueOnce(respond({ jobId: "job-synthetic-1" }, 202));
     await run("remove", "space % / ? # 雪");
     expect(request().url).toBe(
       "https://maps.example.test/api/admin/extensions/space%20%25%20%2F%20%3F%20%23%20%E9%9B%AA",
     );
     expect(request().init.method).toBe("DELETE");
-    expect(request().init.body).toBeUndefined();
-    expect(new Headers(request().init.headers).has("content-type")).toBe(false);
+    expect(JSON.parse(String(request().init.body))).toEqual({ data: "keep" });
+    expect(new Headers(request().init.headers).get("content-type")).toBe("application/json");
     expect(stdout()).toContain("Remove queued (job job-synthetic-1).");
   });
   it("retries the recovery of a stuck extension job", async () => {
@@ -645,7 +661,7 @@ describe("extension CLI through the final generated SDK", () => {
     async (action) => {
       if (action === "browse")
         fetchMock.mockResolvedValueOnce(
-          respond({ entries: [], total: 0, revocationDataStale: false, catalogSource }),
+          respond({ entries: [], total: 0, revocationDataStale: false, ...catalogStatus }),
         );
       else if (action === "preview") fetchMock.mockResolvedValueOnce(respond(preview));
       else if (["install", "update"].includes(action)) acceptedAfter();

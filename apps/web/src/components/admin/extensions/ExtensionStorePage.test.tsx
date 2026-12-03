@@ -53,6 +53,8 @@ beforeEach(() => {
         total: 1,
         revocationDataStale: false,
         catalogSource: { mode: "latest", read: "latest" },
+        revocationCheckedAt: null,
+        revocationCheckEnabled: true,
       });
     if (path.endsWith("/installed")) return Response.json({ extensions: [installed()] });
     if (path.endsWith("/sources"))
@@ -116,6 +118,8 @@ describe("actual extension forms and SDK ownership", () => {
           total: 1,
           revocationDataStale: false,
           catalogSource: { mode: "latest", read: "latest" },
+          revocationCheckedAt: null,
+          revocationCheckEnabled: true,
         });
       return undefined;
     };
@@ -220,6 +224,8 @@ describe("actual extension forms and SDK ownership", () => {
             total: 1,
             revocationDataStale: true,
             catalogSource: { mode: "latest", read: "latest" },
+            revocationCheckedAt: null,
+            revocationCheckEnabled: true,
           })
         : undefined;
     mount();
@@ -354,6 +360,8 @@ describe("actual extension forms and SDK ownership", () => {
           total: 1,
           revocationDataStale: false,
           catalogSource: { mode: "latest", read: "latest" },
+          revocationCheckedAt: null,
+          revocationCheckEnabled: true,
         });
       if (u.pathname.endsWith("/install"))
         return Response.json({ jobId: "job-install" }, { status: 202 });
@@ -800,6 +808,8 @@ describe("actual extension forms and SDK ownership", () => {
         total: 1,
         revocationDataStale: false,
         catalogSource: { mode: "latest", read: "latest" },
+        revocationCheckedAt: null,
+        revocationCheckEnabled: true,
       }),
     );
     await waitFor(() => expect(screen.queryByText(REVIEW)).toBeNull());

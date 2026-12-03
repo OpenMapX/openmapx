@@ -39,6 +39,7 @@ const selection = vi.hoisted(() => ({
 // and completed steps then answer from the journal as the real workflow does.
 const journal = vi.hoisted(() => ({ on: false, steps: new Map<string, unknown>() }));
 vi.mock("../../db", () => ({ db: {} }));
+vi.mock("../../utils/audit-log", () => ({ writeAuditLog: vi.fn(async () => undefined) }));
 vi.mock("../extension-workflow", () => {
   const run = async (name: string, effect: () => Promise<unknown>) => {
     if (journal.on && journal.steps.has(name)) return structuredClone(journal.steps.get(name));
@@ -215,6 +216,7 @@ vi.mock("../capability-consumers", () => ({
 }));
 
 import { reloadIntegrations } from "../../integration-host";
+import { writeAuditLog } from "../../utils/audit-log";
 import { dockerComposeAction } from "../../utils/docker-compose";
 import { JobObservationPending } from "../admin-job-failure";
 import { renderAndPersistCompose, serviceStart } from "../admin-ops";
@@ -510,6 +512,28 @@ describe("handleExtensionDisableJob", () => {
       } as JobContext),
     ).resolves.toEqual({ id: "wx", services: 0, integrations: 1 });
     expect(state.enabled.get("wx")).toBe(false);
+  });
+
+  it("records a disable the system started in the audit log, with its reason and advisory", async () => {
+    const advisory = "c".repeat(64);
+    await handleExtensionDisableJob({
+      ...ctx,
+      payload: { id: "wx", actorId: null, reason: "advisory", advisoryKey: advisory },
+    } as JobContext);
+    expect(writeAuditLog).toHaveBeenCalledWith({
+      actorId: null,
+      action: "extension.disable",
+      targetId: "wx",
+      details: { jobId: ctx.jobId, reason: "advisory", advisoryKey: advisory },
+    });
+  });
+
+  it("leaves the audit row of an administrator's disable to the route that queued it", async () => {
+    await handleExtensionDisableJob({
+      ...ctx,
+      payload: { id: "wx", actorId: "u1", reason: "admin" },
+    } as JobContext);
+    expect(writeAuditLog).not.toHaveBeenCalled();
   });
 
   it("refuses a payload without an extension or with an unknown reason", async () => {

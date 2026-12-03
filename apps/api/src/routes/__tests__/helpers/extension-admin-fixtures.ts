@@ -117,6 +117,7 @@ export const extensionInstalledFixture = {
     { kind: "service" as const, componentId: "synthetic" },
     { kind: "integration" as const, componentId: "synthetic" },
   ],
+  enabled: true,
   manifest: { privateDatabaseField: true },
 };
 export const extensionSourcesFixture = [
@@ -215,4 +216,9 @@ export const extensionOperationInventory = [
   ["GET", "/:id/settings", "getAdminExtensionSettings", 200],
   ["PUT", "/:id/settings", "updateAdminExtensionSettings", 202],
   ["POST", "/refresh-catalog", "refreshAdminExtensionCatalog", 200],
+  ["POST", "/:id/enable", "enableAdminExtension", 202],
+  ["POST", "/:id/disable", "disableAdminExtension", 202],
+  ["POST", "/:id/purge", "purgeAdminExtension", 202],
+  ["GET", "/retained", "listAdminRetainedExtensions", 200],
+  ["PUT", "/:id/prereleases", "setAdminExtensionPrereleases", 200],
 ] as const;

@@ -10,6 +10,7 @@ import {
   incompatibleRequirements,
 } from "@openmapx/extension-contracts/platform";
 import { reloadIntegrations } from "../integration-host";
+import { writeAuditLog } from "../utils/audit-log";
 import { sanitizeExtensionOutputString } from "../utils/safe-log-fields";
 import { getServiceSelectionSummary } from "./admin-cli";
 import { JobObservationPending } from "./admin-job-failure";
@@ -213,7 +214,22 @@ function disablePayload(value: unknown): ExtensionDisablePayload {
 }
 
 export async function handleExtensionDisableJob(ctx: JobContext): Promise<Record<string, unknown>> {
-  return disableExtension(ctx, disablePayload(ctx.payload));
+  const payload = disablePayload(ctx.payload);
+  const result = await disableExtension(ctx, payload);
+  // An administrator's disable is recorded by the route that queued it; one
+  // the reconciliation or the revocation check started is recorded here.
+  if (payload.actorId === null)
+    await writeAuditLog({
+      actorId: null,
+      action: "extension.disable",
+      targetId: payload.id,
+      details: {
+        jobId: ctx.jobId,
+        reason: payload.reason,
+        ...(payload.advisoryKey ? { advisoryKey: payload.advisoryKey } : {}),
+      },
+    });
+  return result;
 }
 
 export interface ExtensionEnablePayload {

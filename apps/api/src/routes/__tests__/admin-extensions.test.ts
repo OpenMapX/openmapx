@@ -231,6 +231,72 @@ vi.mock("../../services/extension-store.js", () => ({
   PLATFORM_VERSION: "1.0",
 }));
 
+/** Installed extensions as the state module sees them. */
+const lifecycle = vi.hoisted(() => ({
+  records: new Map<
+    string,
+    { installedVersion: string; enabled: boolean; installationKind?: "catalog" | "standalone" }
+  >(),
+  acks: new Map<string, Set<string>>(),
+  pendingErasures: new Map<string, number>(),
+  requirements: new Map<string, Array<{ kind: string; id: string; platform: string }>>(),
+  feedCritical: [] as [string, { reason: string; maxVersion?: string }][],
+  stuck: null as { id: string; extensionId: string | null } | null,
+  retained: [] as string[],
+  revocationCheck: true,
+  optIns: [] as string[],
+}));
+vi.mock("../../services/extension-state.js", () => ({
+  installedExtensionRecord: async (id: string) => {
+    const record = lifecycle.records.get(id);
+    return record
+      ? {
+          id,
+          name: id,
+          installationKind: "catalog",
+          manifest: null,
+          components: [],
+          ...record,
+        }
+      : null;
+  },
+  acknowledgedAdvisoryKeys: async (id: string) => new Set(lifecycle.acks.get(id) ?? []),
+  extensionPendingErasures: async (id: string) => lifecycle.pendingErasures.get(id) ?? 0,
+}));
+vi.mock("../../services/extension-compatibility.js", () => ({
+  installedExtensionRequirements: async (ids: string[]) =>
+    new Map(ids.map((id) => [id, lifecycle.requirements.get(id) ?? []])),
+}));
+vi.mock("../../services/extension-revocations.js", async (original) => ({
+  ...(await original<typeof import("../../services/extension-revocations.js")>()),
+  readRevocations: async () => ({
+    document: { removed: [], critical: lifecycle.feedCritical },
+    fetchedAtMs: Date.parse("2026-12-01T00:00:00Z"),
+    lastAttemptAtMs: null,
+    stale: false,
+    changed: false,
+  }),
+}));
+vi.mock("../../services/extension-rollback-retry.js", () => ({
+  findExtensionJobPendingRecovery: async () => lifecycle.stuck,
+}));
+vi.mock("../../services/extension-lifecycle.js", () => ({
+  retainedExtensionIds: async () => lifecycle.retained,
+}));
+const mockSetPrereleaseOptIn = vi.fn().mockResolvedValue(undefined);
+vi.mock("../../services/extension-catalog-select.js", async (original) => ({
+  ...(await original<typeof import("../../services/extension-catalog-select.js")>()),
+  setPrereleaseOptIn: (...a: unknown[]) => mockSetPrereleaseOptIn(...a),
+}));
+vi.mock("../../services/extension-policy.js", () => ({
+  readExtensionPolicy: async () => ({
+    catalogSource: "latest",
+    revocationCheck: lifecycle.revocationCheck,
+    remoteDisable: true,
+    prereleaseOptIn: lifecycle.optIns,
+  }),
+}));
+
 let app: FastifyInstance;
 beforeAll(async () => {
   const { adminExtensionsRoute } = await import("../admin-extensions.js");
@@ -239,7 +305,18 @@ beforeAll(async () => {
   await app.ready();
 });
 afterAll(() => app?.close());
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.clearAllMocks();
+  lifecycle.records.clear();
+  lifecycle.acks.clear();
+  lifecycle.pendingErasures.clear();
+  lifecycle.requirements.clear();
+  lifecycle.feedCritical = [];
+  lifecycle.stuck = null;
+  lifecycle.retained = [];
+  lifecycle.revocationCheck = true;
+  lifecycle.optIns = [];
+});
 
 describe("GET /admin/extensions/catalog", () => {
   it("returns entries with trust + compatibility", async () => {
@@ -285,6 +362,34 @@ describe("GET /admin/extensions/catalog", () => {
     expect(res.json().catalogSource).toEqual({ mode: "latest", read: "pinned-fallback" });
   });
 
+  it("says when the feed was last read, whether the daily read is on, and each entry's release choice", async () => {
+    mockKillSwitch.mockResolvedValueOnce({
+      ...emptyKill,
+      checkedAtMs: Date.parse("2026-12-01T00:00:00Z"),
+    });
+    mockGetCatalog.mockResolvedValueOnce([
+      { ...ENTRY, prerelease: true, changelog: "https://example.test/notes" },
+    ]);
+    lifecycle.revocationCheck = false;
+    lifecycle.optIns = ["openconditions"];
+    const body = (await app.inject({ method: "GET", url: "/admin/extensions/catalog" })).json();
+    expect(body.revocationCheckedAt).toBe("2026-12-01T00:00:00.000Z");
+    expect(body.revocationCheckEnabled).toBe(false);
+    expect(body.entries[0]).toMatchObject({
+      prerelease: true,
+      showPrereleases: true,
+      changelog: "https://example.test/notes",
+    });
+    lifecycle.optIns = [];
+    const plain = (await app.inject({ method: "GET", url: "/admin/extensions/catalog" })).json();
+    expect(plain.revocationCheckedAt).toBeNull();
+    expect(plain.entries[0]).toMatchObject({
+      prerelease: false,
+      showPrereleases: false,
+      changelog: null,
+    });
+  });
+
   it("says when no default catalogue could be read and only other sources are listed", async () => {
     mockCatalogStatus.mockResolvedValueOnce({ mode: "latest", read: "unavailable" });
     const res = await app.inject({ method: "GET", url: "/admin/extensions/catalog" });
@@ -323,6 +428,8 @@ describe("GET /admin/extensions/catalog", () => {
       sourceUrl: null,
       installedAt: new Date("2026-11-01T00:00:00Z"),
       updatedAt: new Date("2026-11-01T00:00:00Z"),
+      enabled: true,
+      manifest: null,
       components: [],
     };
 
@@ -900,15 +1007,315 @@ describe("extension source audit details", () => {
   });
 });
 
-describe("DELETE /admin/extensions/:id", () => {
-  it("enqueues extension.remove", async () => {
-    const res = await app.inject({ method: "DELETE", url: "/admin/extensions/openconditions" });
-    expect(res.statusCode).toBe(202);
+describe("enabling, disabling, removing and purging", () => {
+  const ADMIN_ID = fakeSession.user.id;
+  const disabled = (id: string, installedVersion = "1.0.0") =>
+    lifecycle.records.set(id, { installedVersion, enabled: false });
+
+  it("refuses to enable under an advisory until that advisory is acknowledged", async () => {
+    disabled("bad-ext");
+    lifecycle.feedCritical = [["bad-ext", { reason: "advisory" }]];
+    const refused = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/bad-ext/enable",
+      payload: {},
+    });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error).toBe("Extension is under a security advisory");
+    const { advisory } = refused.json();
+    expect(advisory).toEqual({
+      key: expect.stringMatching(/^[a-f0-9]{64}$/),
+      reason: "advisory",
+      maxVersion: null,
+    });
+    expect(mockEnqueue).not.toHaveBeenCalled();
+    const accepted = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/bad-ext/enable",
+      payload: { acknowledgeAdvisory: advisory.key },
+    });
+    expect(accepted.statusCode).toBe(202);
+    expect(mockEnqueue).toHaveBeenCalledWith(
+      "extension.enable",
+      { id: "bad-ext", actorId: ADMIN_ID, acknowledgedAdvisoryKey: advisory.key },
+      ADMIN_ID,
+    );
+    expect(mockWriteAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "extension.enable",
+        targetId: "bad-ext",
+        details: { jobId: "job-ext-1", advisoryKey: advisory.key },
+      }),
+    );
+  });
+
+  it("refuses an acknowledgement of another advisory than the current one", async () => {
+    disabled("bad-ext");
+    lifecycle.feedCritical = [["bad-ext", { reason: "advisory" }]];
+    const response = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/bad-ext/enable",
+      payload: { acknowledgeAdvisory: "0".repeat(64) },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().advisory.reason).toBe("advisory");
+  });
+
+  it("enables without asking again when the advisory was acknowledged before", async () => {
+    disabled("bad-ext");
+    lifecycle.feedCritical = [["bad-ext", { reason: "advisory" }]];
+    const { advisoryKey } = await import("../../services/extension-revocations.js");
+    lifecycle.acks.set(
+      "bad-ext",
+      new Set([advisoryKey("critical", "bad-ext", { reason: "advisory" })]),
+    );
+    const response = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/bad-ext/enable",
+      payload: {},
+    });
+    expect(response.statusCode).toBe(202);
+    expect(mockEnqueue).toHaveBeenCalledWith(
+      "extension.enable",
+      { id: "bad-ext", actorId: ADMIN_ID },
+      ADMIN_ID,
+    );
+  });
+
+  it("does not let a catalogue's own critical block stop an enable", async () => {
+    disabled("maps");
+    mockKillSwitch.mockResolvedValue({
+      removed: new Map(),
+      critical: new Map([["maps", { reason: "catalogue only" }]]),
+      stale: false,
+    });
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/admin/extensions/maps/enable",
+        payload: {},
+      });
+      expect(response.statusCode).toBe(202);
+    } finally {
+      mockKillSwitch.mockResolvedValue(emptyKill);
+    }
+  });
+
+  it("names each refusal of an enable with its reason", async () => {
+    const enable = (id: string) =>
+      app.inject({ method: "POST", url: `/admin/extensions/${id}/enable` });
+    expect((await enable("missing")).statusCode).toBe(404);
+    lifecycle.records.set("on", { installedVersion: "1.0.0", enabled: true });
+    expect((await enable("on")).json()).toEqual({
+      code: "EXTENSION_ALREADY_ENABLED",
+      error: "Extension is already enabled",
+    });
+    disabled("old");
+    lifecycle.requirements.set("old", [{ kind: "extension", id: "old", platform: "9.0" }]);
+    const incompatible = await enable("old");
+    expect(incompatible.statusCode).toBe(409);
+    expect(incompatible.json()).toEqual({
+      code: "EXTENSION_PLATFORM_UNSUPPORTED",
+      error: "This OpenMapX version cannot run the extension",
+    });
+    disabled("stuck");
+    lifecycle.stuck = { id: "job-9", extensionId: "stuck" };
+    const pending = await enable("stuck");
+    expect(pending.statusCode).toBe(409);
+    expect(pending.json()).toMatchObject({ code: "EXTENSION_RECOVERY_PENDING" });
+    expect(pending.json().error).toContain("Job job-9 has not finished undoing");
+    expect(mockEnqueue).not.toHaveBeenCalled();
+  });
+
+  it("disables an enabled extension by the administrator's hand, and refuses otherwise", async () => {
+    lifecycle.records.set("maps", { installedVersion: "1.0.0", enabled: true });
+    const accepted = await app.inject({ method: "POST", url: "/admin/extensions/maps/disable" });
+    expect(accepted.statusCode).toBe(202);
+    expect(mockEnqueue).toHaveBeenCalledWith(
+      "extension.disable",
+      { id: "maps", actorId: ADMIN_ID, reason: "admin" },
+      ADMIN_ID,
+    );
+    expect(mockWriteAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "extension.disable",
+        targetId: "maps",
+        details: { jobId: "job-ext-1", reason: "admin" },
+      }),
+    );
+    disabled("off");
+    const again = await app.inject({ method: "POST", url: "/admin/extensions/off/disable" });
+    expect(again.statusCode).toBe(409);
+    expect(again.json()).toEqual({
+      code: "EXTENSION_ALREADY_DISABLED",
+      error: "Extension is already disabled",
+    });
+    expect(
+      (await app.inject({ method: "POST", url: "/admin/extensions/missing/disable" })).statusCode,
+    ).toBe(404);
+  });
+
+  it("requires the data choice on uninstall", async () => {
+    lifecycle.records.set("maps", { installedVersion: "1.0.0", enabled: true });
+    expect(
+      (await app.inject({ method: "DELETE", url: "/admin/extensions/maps", payload: {} }))
+        .statusCode,
+    ).toBe(400);
+    const kept = await app.inject({
+      method: "DELETE",
+      url: "/admin/extensions/maps",
+      payload: { data: "keep" },
+    });
+    expect(kept.statusCode).toBe(202);
     expect(mockEnqueue).toHaveBeenCalledWith(
       "extension.remove",
-      expect.objectContaining({ id: "openconditions" }),
-      fakeSession.user.id,
+      { id: "maps", actorId: ADMIN_ID, data: "keep" },
+      ADMIN_ID,
     );
+    expect(mockWriteAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "extension.remove",
+        targetId: "maps",
+        details: { jobId: "job-ext-1", data: "keep" },
+      }),
+    );
+  });
+
+  it("refuses keep-data while erasures are pending", async () => {
+    lifecycle.records.set("maps", { installedVersion: "1.0.0", enabled: true });
+    lifecycle.pendingErasures.set("maps", 3);
+    const response = await app.inject({
+      method: "DELETE",
+      url: "/admin/extensions/maps",
+      payload: { data: "keep" },
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({
+      error: "Erasure requests for this extension's data are pending",
+      pendingErasures: 3,
+    });
+    const removed = await app.inject({
+      method: "DELETE",
+      url: "/admin/extensions/maps",
+      payload: { data: "remove" },
+    });
+    expect(removed.statusCode).toBe(202);
+  });
+
+  it("purges the data of an uninstalled extension, never of an installed one", async () => {
+    lifecycle.records.set("maps", { installedVersion: "1.0.0", enabled: false });
+    const refused = await app.inject({ method: "POST", url: "/admin/extensions/maps/purge" });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toEqual({
+      code: "EXTENSION_INSTALLED",
+      error: 'Extension "maps" is installed; uninstall it with its data instead',
+    });
+    const accepted = await app.inject({ method: "POST", url: "/admin/extensions/gone/purge" });
+    expect(accepted.statusCode).toBe(202);
+    expect(mockEnqueue).toHaveBeenCalledWith(
+      "extension.purge",
+      { id: "gone", actorId: ADMIN_ID },
+      ADMIN_ID,
+    );
+    expect(mockWriteAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "extension.purge",
+        targetId: "gone",
+        details: { jobId: "job-ext-1" },
+      }),
+    );
+  });
+
+  it("lists the extensions whose data an uninstall kept", async () => {
+    lifecycle.retained = ["gone", "left"];
+    const response = await app.inject({ method: "GET", url: "/admin/extensions/retained" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      retained: [{ extensionId: "gone" }, { extensionId: "left" }],
+    });
+  });
+
+  it("sets the pre-release choice for any extension id, installed or not", async () => {
+    const response = await app.inject({
+      method: "PUT",
+      url: "/admin/extensions/not-installed/prereleases",
+      payload: { show: true },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ok: true });
+    expect(mockSetPrereleaseOptIn).toHaveBeenCalledWith("not-installed", true, ADMIN_ID);
+    expect(mockWriteAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "extension.prereleases.set",
+        targetId: "not-installed",
+        details: { show: true },
+      }),
+    );
+    expect(
+      (
+        await app.inject({
+          method: "PUT",
+          url: "/admin/extensions/x/prereleases",
+          payload: { show: "yes" },
+        })
+      ).statusCode,
+    ).toBe(400);
+  });
+
+  it("reports why an extension is disabled", async () => {
+    const row = (id: string, enabled: boolean) => ({
+      id,
+      name: id,
+      sourceTrust: "verified",
+      installedVersion: "1.0.0",
+      sourceUrl: null,
+      installedAt: new Date("2026-11-01T00:00:00Z"),
+      updatedAt: new Date("2026-11-01T00:00:00Z"),
+      enabled,
+      manifest: id === "advised" ? { config: [{ key: "token", targets: [] }] } : null,
+      components: [],
+    });
+    mockListInstalled.mockResolvedValueOnce([
+      row("old", false),
+      row("advised", false),
+      row("handoff", false),
+      row("running", true),
+    ]);
+    lifecycle.requirements.set("old", [{ kind: "extension", id: "old", platform: "9.0" }]);
+    lifecycle.feedCritical = [["advised", { reason: "credential theft", maxVersion: "1.0.0" }]];
+    lifecycle.pendingErasures.set("handoff", 2);
+    lifecycle.optIns = ["running"];
+    const { advisoryKey } = await import("../../services/extension-revocations.js");
+    const key = advisoryKey("critical", "advised", {
+      reason: "credential theft",
+      maxVersion: "1.0.0",
+    });
+    const response = await app.inject({ method: "GET", url: "/admin/extensions/installed" });
+    expect(response.statusCode).toBe(200);
+    const byId = Object.fromEntries(
+      response.json().extensions.map((extension: { id: string }) => [extension.id, extension]),
+    );
+    expect(byId.old).toMatchObject({ enabled: false, disabledReason: "incompatible" });
+    expect(byId.advised).toMatchObject({
+      enabled: false,
+      disabledReason: "advisory",
+      advisoryKey: key,
+      advisoryAcknowledged: false,
+      hasSettings: true,
+    });
+    expect(byId.handoff).toMatchObject({
+      disabledReason: "admin",
+      advisoryKey: null,
+      pendingErasures: 2,
+      hasSettings: false,
+    });
+    expect(byId.running).toMatchObject({
+      enabled: true,
+      disabledReason: null,
+      showPrereleases: true,
+      prereleaseAvailable: false,
+      changelog: null,
+    });
   });
 });
 

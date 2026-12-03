@@ -1,6 +1,6 @@
 import { extensionManifestSchema } from "@openmapx/extension-contracts/extension";
 import z from "zod/v4";
-import { adminCountSchema, adminJsonValueSchema } from "../admin";
+import { adminCountSchema, adminJsonValueSchema, adminTimestampSchema } from "../admin";
 import { adminJsonWire, preserveManifestJson } from "../manifest-json";
 import {
   adminExtensionComponentKindSchema,
@@ -80,6 +80,11 @@ export const adminExtensionCatalogEntrySchema = adminJsonWire(
     installedCritical: adminExtensionCriticalAdvisorySchema.nullable(),
     hasUpdate: z.boolean(),
     status: adminExtensionCatalogStatusSchema,
+    /** The entry shown is a pre-release. */
+    prerelease: z.boolean(),
+    /** The administrator opted in to this extension's pre-releases. */
+    showPrereleases: z.boolean(),
+    changelog: z.string().nullable(),
   }),
 );
 export const adminExtensionCatalogDetailSchema = adminJsonWire(
@@ -94,6 +99,10 @@ export const adminExtensionCatalogSchema = z.strictObject({
   entries: z.array(adminExtensionCatalogEntrySchema),
   total: adminCountSchema,
   revocationDataStale: z.boolean(),
+  /** When the revocation feed was last read successfully; null when it never was. */
+  revocationCheckedAt: adminTimestampSchema.nullable(),
+  /** The daily read of the revocation feed is on (`extensions.revocationCheck`). */
+  revocationCheckEnabled: z.boolean(),
   /**
    * Which default catalogue the store reads (`mode`, the `extensions.catalogSource`
    * setting or `override` for `EXTENSION_CATALOG_URL`) and which address the
