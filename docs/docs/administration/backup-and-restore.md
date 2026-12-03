@@ -196,7 +196,7 @@ admin settings.
 When OpenConditions is installed, the vault holds its secrets key
 `OPENCONDITIONS_SECRETS_KEY` encrypted under this key file, so both keys
 belong in the recovery set (see
-[Community extensions](./community-extensions.md#configuring-the-openconditions-services)).
+[Community extensions](./community-extensions.md#example-openconditions)).
 
 For erasure-safe restore, retain both
 `infra/docker/data/erasure/journal.jsonl` and
