@@ -147,7 +147,7 @@ function isPending(error: unknown): boolean {
  * running API follows the applied generation without a restart. With
  * `defaultSelection`, `roots` are the defaults and the agent removes the file.
  */
-async function applySelectionRoots(
+export async function applySelectionRoots(
   ctx: JobContext,
   roots: string[],
   allowMissing: boolean,
@@ -174,7 +174,11 @@ async function applySelectionRoots(
 }
 
 /** `extensionVersion` is the version being installed, which revocation is checked against. */
-function extensionEffects(workflow: ExtensionWorkflow, ctx: JobContext, extensionVersion?: string) {
+export function extensionEffects(
+  workflow: ExtensionWorkflow,
+  ctx: JobContext,
+  extensionVersion?: string,
+) {
   return {
     publishServiceRepository: (
       request: Parameters<typeof publishServiceRepository>[0],
@@ -395,12 +399,33 @@ export function installExtension(
  */
 async function recoverBeforeStarting(ctx: JobContext): Promise<void> {
   if (ctx.checkpointResult?._extensionWorkflow) return;
+  await recoverBeforeExtensionChange(ctx);
+}
+
+/**
+ * Settle an interrupted extension change before this one, as
+ * `recoverBeforeStarting` does, also when the job already opened its own
+ * workflow. With `proceedPastOtherExtension`, the extension a job changes
+ * without publishing anything, a rollback still being retried by another
+ * extension's job does not refuse it; one of the same extension, or of an
+ * extension the job row does not name, still does.
+ */
+export async function recoverBeforeExtensionChange(
+  ctx: JobContext,
+  options: { proceedPastOtherExtension?: string } = {},
+): Promise<void> {
   try {
     await recoverInterruptedExtensionChanges(ctx.signal, { ctx });
   } catch (error) {
     if (!(error instanceof JobObservationPending) || error.reason !== "recovery_required")
       throw error;
     const stuck = await findExtensionJobPendingRecovery().catch(() => null);
+    if (
+      stuck?.extensionId &&
+      options.proceedPastOtherExtension &&
+      stuck.extensionId !== options.proceedPastOtherExtension
+    )
+      return;
     if (stuck)
       throw new ExtensionPreflightError(
         `Job ${stuck.id} has not finished undoing a change of extension "${stuck.extensionId ?? "unknown"}"; resolve what blocks it and retry its recovery in Activity or with "pnpm openmapx extensions recover ${stuck.id}", then try again`,

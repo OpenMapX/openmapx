@@ -14,4 +14,7 @@ export const HOST_MUTATING_JOB_TYPES = [
   "backup.operation.run",
   "extension.install",
   "extension.remove",
+  "extension.enable",
+  "extension.disable",
+  "extension.purge",
 ] as const satisfies readonly AdminJobType[];

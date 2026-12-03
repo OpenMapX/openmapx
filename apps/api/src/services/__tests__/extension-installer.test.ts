@@ -1675,6 +1675,45 @@ describe("installExtension", () => {
     );
   });
 
+  it("lets a change of one extension proceed past another extension's unfinished undo only when it asks to", async () => {
+    const { recoverBeforeExtensionChange } = await import("../extension-installer.js");
+    const stuck = { id: "11111111-2222-4333-8444-555555555555", extensionId: "stuck-ext" };
+    vi.mocked(findExtensionJobPendingRecovery).mockResolvedValue(stuck);
+    recoverMock.mockRejectedValue(new JobObservationPending("recovery_required"));
+    try {
+      await expect(
+        recoverBeforeExtensionChange(makeCtx("extension.disable"), {
+          proceedPastOtherExtension: "bundle-x",
+        }),
+      ).resolves.toBeUndefined();
+      // The same extension, an unknown one, or a caller that did not ask: refused.
+      await expect(
+        recoverBeforeExtensionChange(makeCtx("extension.disable"), {
+          proceedPastOtherExtension: "stuck-ext",
+        }),
+      ).rejects.toThrow('has not finished undoing a change of extension "stuck-ext"');
+      await expect(recoverBeforeExtensionChange(makeCtx("extension.disable"))).rejects.toThrow(
+        "has not finished undoing",
+      );
+      vi.mocked(findExtensionJobPendingRecovery).mockResolvedValue({ ...stuck, extensionId: null });
+      await expect(
+        recoverBeforeExtensionChange(makeCtx("extension.disable"), {
+          proceedPastOtherExtension: "bundle-x",
+        }),
+      ).rejects.toThrow('of extension "unknown"');
+      // Without a stuck job, the unfinished change is a running one: wait for it.
+      vi.mocked(findExtensionJobPendingRecovery).mockResolvedValue(null);
+      await expect(
+        recoverBeforeExtensionChange(makeCtx("extension.disable"), {
+          proceedPastOtherExtension: "bundle-x",
+        }),
+      ).rejects.toThrow("Another extension change has not finished yet");
+    } finally {
+      vi.mocked(findExtensionJobPendingRecovery).mockResolvedValue(null);
+      recoverMock.mockResolvedValue(undefined);
+    }
+  });
+
   it("fails and rolls back when a database step refuses, instead of waiting for ever", async () => {
     vi.mocked(stageExtensionSettings).mockResolvedValue(["secretsKey"]);
     vi.mocked(claimNames).mockRejectedValueOnce(

@@ -9,7 +9,12 @@ const database = vi.hoisted(() => ({ transaction: vi.fn() }));
 vi.mock("../db", () => ({ db: database }));
 
 import { ExtensionPreflightError } from "./extension-errors";
-import { extensionDatabaseStep, extensionStep, openExtensionWorkflow } from "./extension-workflow";
+import {
+  extensionDatabaseStep,
+  extensionStep,
+  hasRetainedExtensionWorkflow,
+  openExtensionWorkflow,
+} from "./extension-workflow";
 
 let directory: string | undefined;
 afterEach(async () => {
@@ -52,6 +57,26 @@ it("resumes the original completed publication without redispatch and rejects ch
   });
   expect(publish).toHaveBeenCalledTimes(1);
   await expect(openExtensionWorkflow(replacement, { id: "changed" })).rejects.toThrow();
+});
+it("opens the workflow of every extension job type and of no other job", async () => {
+  for (const jobType of ["extension.disable", "extension.enable", "extension.purge"] as const) {
+    const ctx = { ...(await context()), jobType };
+    ctx.checkpoint = async (value) => {
+      ctx.checkpointResult = value;
+    };
+    const workflow = await openExtensionWorkflow(ctx, { id: "maps" });
+    expect(workflow.jobId).toBe(ctx.jobId);
+    expect(hasRetainedExtensionWorkflow({ type: jobType, result: ctx.checkpointResult })).toBe(
+      true,
+    );
+  }
+  const other = { ...(await context()), jobType: "service.start" as const };
+  await expect(openExtensionWorkflow(other, { id: "maps" })).rejects.toMatchObject({
+    reason: "recovery_required",
+  });
+  expect(
+    hasRetainedExtensionWorkflow({ type: "service.start", result: { _extensionWorkflow: {} } }),
+  ).toBe(false);
 });
 it("fails a database step whose write refuses, instead of leaving it pending", async () => {
   const ctx = await context();

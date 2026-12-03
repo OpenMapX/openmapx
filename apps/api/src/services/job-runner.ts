@@ -53,7 +53,7 @@ import {
 } from "./configuration-ownership-view";
 import { normalizeExtensionInstallPayload } from "./extension-install-payload";
 import { extensionJobPendingRecovery, isPendingRecoveryRow } from "./extension-rollback-retry";
-import { hasRetainedExtensionWorkflow } from "./extension-workflow";
+import { EXTENSION_WORKFLOW_JOB_TYPES, hasRetainedExtensionWorkflow } from "./extension-workflow";
 import { IntegrationBindingConflict as RetainedBindingConflict } from "./integration-binding-participant";
 import { type JobStatusEvent, jobEventBus, TERMINAL_JOB_STATUSES } from "./job-events";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
@@ -161,6 +161,9 @@ const IMMEDIATE_CONFIGURATION_JOB_TYPES = [
 export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "extension.install",
   "extension.remove",
+  "extension.enable",
+  "extension.disable",
+  "extension.purge",
   "standalone.remove",
   "standalone.preview",
   "standalone.install",
@@ -1277,7 +1280,7 @@ class AdminJobRunner {
             retainedExtension
           ? this.handlers.get(type)
           : observe
-            ? ["extension.install", "extension.remove"].includes(type)
+            ? (EXTENSION_WORKFLOW_JOB_TYPES as readonly string[]).includes(type)
               ? observeExtensionJob
               : resumeAdminJobObservation
             : (immediateHandler ?? this.handlers.get(type));
