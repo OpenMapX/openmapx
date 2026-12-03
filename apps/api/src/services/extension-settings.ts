@@ -11,7 +11,7 @@ import {
   getProvidedCapabilityNames,
 } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { db } from "../db";
 import { type ExtensionSettingRow, extensionSetting, installedExtension } from "../db/schema";
 import { validateConfigBody } from "../utils/validate-config-body";
@@ -331,7 +331,8 @@ function valueColumns(
  * reaches nothing: opening it into clear storage is not done silently, so an
  * administrator enters the value again. Returns the keys it inserted.
  *
- * With `reconcile: false` (an update staging values before its commit point)
+ * With `reconcile: false` (an install or update staging values before its
+ * commit point, over rows an installed version or a kept-data uninstall left)
  * it only inserts rows: missing generated and default values, and the
  * supplied values of keys that have no row. It changes and deletes nothing,
  * so deleting the keys it returns undoes it; the caller holds back the other
@@ -467,18 +468,34 @@ export async function pendingExtensionSettingRows(
   return rows;
 }
 
+/**
+ * Deletes the extension's rows of `keys` (every row when omitted). With
+ * `keepGeneratedExcept`, the rule for a failed update: a generated row stays
+ * unless its key is one of those, the keys the installed version declares.
+ * The installed version never reads a key it does not declare, and a later
+ * attempt of the update finds the same value for the data its services set up
+ * with it, as the volumes they made are removed with the update's rollback.
+ */
 export async function deleteExtensionSettings(
   tx: Pick<Transaction, "delete">,
   extensionId: string,
   keys?: readonly string[],
+  options: { keepGeneratedExcept?: readonly string[] } = {},
 ): Promise<void> {
   if (keys?.length === 0) return;
+  const declared = options.keepGeneratedExcept;
   await tx
     .delete(extensionSetting)
     .where(
       and(
         eq(extensionSetting.extensionId, extensionId),
         keys ? inArray(extensionSetting.key, [...keys]) : undefined,
+        declared
+          ? or(
+              eq(extensionSetting.generated, false),
+              declared.length > 0 ? inArray(extensionSetting.key, [...declared]) : undefined,
+            )
+          : undefined,
       ),
     );
 }

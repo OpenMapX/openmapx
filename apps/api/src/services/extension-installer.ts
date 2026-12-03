@@ -258,6 +258,12 @@ interface InstallLedger {
   installedBefore: boolean;
   /** Setting keys this run inserted. */
   stagedSettingKeys: string[];
+  /**
+   * The setting keys the installed version declares, for an update's
+   * rollback. Absent in a job that started before it was recorded, whose
+   * rollback then deletes every row it inserted.
+   */
+  installedSettingKeys?: string[];
   /** Name claims this run inserted. */
   claimedNames: NameClaim[];
   /** Database roles this run created. */
@@ -280,6 +286,15 @@ class RollbackIncomplete extends Error {
   constructor(readonly leftBehind: string[]) {
     super(`The rollback left behind: ${leftBehind.join("; ")}`);
   }
+}
+
+/**
+ * A rollback that finished. `leftStopped` names services it did not restart
+ * because the administrator deselected them since the run: nothing of the
+ * run is left behind, the selection decides.
+ */
+interface RollbackDone {
+  leftStopped: string[];
 }
 
 /** An undo that would overwrite a change made since the run; `leftBehind` names what stays. */
@@ -332,7 +347,9 @@ async function selectionWithoutThisRun(
 
 function failedInstall(
   failure: InstallFailure,
-  rollback: { outcome: "completed" } | { outcome: "incomplete"; leftBehind: string[] },
+  rollback:
+    | { outcome: "completed"; leftStopped?: string[] }
+    | { outcome: "incomplete"; leftBehind: string[] },
 ): AdminJobFailure {
   return new AdminJobFailure(`Install failed at step "${failure.step}": ${failure.message}`, {
     failedStep: failure.step,
@@ -443,6 +460,7 @@ async function installExtensionNow(
     selectionWasDefault: false,
     installedBefore,
     stagedSettingKeys: [],
+    installedSettingKeys,
     claimedNames: [],
     createdRoles: [],
     volumesBefore: null,
@@ -624,10 +642,11 @@ async function installExtensionNow(
 
     // Settings first: generated values exist once, before any service could
     // start with them, and a resumed job finds the same ones.
-    // An update only inserts rows before its commit point and holds back every
-    // value that would change a stored row, so its rollback deletes what it
-    // inserted and leaves the rows exactly as they were; the job's own reads
-    // see the held-back values through `install`.
+    // Before its commit point a job only inserts rows and holds back every
+    // value that would change a stored row, the installed version's or one a
+    // kept-data uninstall left, so its rollback deletes what it inserted and
+    // leaves the rows exactly as they were; the job's own reads see the
+    // held-back values through `install`. The commit point writes them.
     step = "settings.stage";
     rollbackRequired = true;
     const supplied = opts.settings ?? [];
@@ -638,11 +657,9 @@ async function installExtensionNow(
       workflow,
       "settings.stage",
       { keys: stagedNow.map((setting) => setting.key) },
-      (tx) => stageExtensionSettings(tx, manifest, stagedNow, { reconcile: !installedBefore }),
+      (tx) => stageExtensionSettings(tx, manifest, stagedNow, { reconcile: false }),
     );
-    const heldBack = installedBefore
-      ? supplied.filter((setting) => !ledger.stagedSettingKeys.includes(setting.key))
-      : [];
+    const heldBack = supplied.filter((setting) => !ledger.stagedSettingKeys.includes(setting.key));
     install.pendingRows = await pendingExtensionSettingRows(manifest, heldBack);
 
     // Names before anything that carries them: a purge of an interrupted
@@ -1172,8 +1189,9 @@ async function finishRollback(
     if (next === null || Date.now() < Date.parse(next))
       throw new JobObservationPending("recovery_required");
   }
+  let done: Partial<RollbackDone> | null;
   try {
-    await extensionStep(workflow, "rollback", ledger, () =>
+    done = await extensionStep(workflow, "rollback", ledger, () =>
       rollbackInstall(ctx, ledger, workflow, stopped.length),
     );
   } catch (error) {
@@ -1201,7 +1219,18 @@ async function finishRollback(
       );
     });
   await ctx.log("Rollback complete: nothing of this install remains.").catch(() => {});
-  throw failedInstall(failure, { outcome: "completed" });
+  // A rollback recorded before it reported this returns nothing.
+  const leftStopped = done?.leftStopped ?? [];
+  if (leftStopped.length > 0)
+    await ctx
+      .log(
+        `Left stopped because they are no longer selected: ${leftStopped.join(", ")}. Select them again to start them.`,
+      )
+      .catch(() => {});
+  throw failedInstall(failure, {
+    outcome: "completed",
+    ...(leftStopped.length > 0 ? { leftStopped } : {}),
+  });
 }
 
 async function reportUnfinishedRollback(
@@ -1262,7 +1291,7 @@ async function rollbackInstall(
   ledger: InstallLedger,
   workflow: ExtensionWorkflow,
   attempt: number,
-): Promise<void> {
+): Promise<RollbackDone> {
   const { extensionId } = ledger;
   const firstInstall = !ledger.installedBefore;
   const selectionChanged =
@@ -1294,6 +1323,7 @@ async function rollbackInstall(
     ...roles.map((role) => `database role ${role}`),
     ...(ledger.installedBefore ? ["previous database role definitions"] : []),
     ...(restoresSelection ? ["service selection"] : []),
+    ...(!firstInstall && selectionChanged ? ["volumes"] : []),
     ...ledger.publishedRepositories.map(({ repository }) => recoveryNote(repository)),
     ...(ledger.claimedNames.length > 0 ? ["name claims"] : []),
     ...(firstInstall && ledger.stagedSettingKeys.length > 0 ? ["settings"] : []),
@@ -1307,12 +1337,15 @@ async function rollbackInstall(
     labels: string[],
     effect: () => Promise<unknown>,
     options: { blocking: boolean } = { blocking: true },
-  ): Promise<void> => {
+  ): Promise<unknown> => {
+    let recorded: unknown;
     try {
-      await extensionStep(workflow, `rollback.undo:${name}`, {}, async () => {
-        await effect();
-        return null;
-      });
+      recorded = await extensionStep(
+        workflow,
+        `rollback.undo:${name}`,
+        {},
+        async () => (await effect()) ?? null,
+      );
     } catch (error) {
       if (isPending(error) || ctx.signal.aborted) throw error;
       if (options.blocking) blocked = true;
@@ -1325,12 +1358,13 @@ async function rollbackInstall(
       await ctx
         .log(`Rollback: could not undo ${labels.join(", ")}: ${failureMessage(error)}`, "stderr")
         .catch(() => {});
-      return;
+      return undefined;
     }
     for (const label of labels) {
       const index = remaining.indexOf(label);
       if (index !== -1) remaining.splice(index, 1);
     }
+    return recorded;
   };
   const stopIfBlocked = () => {
     if (blocked) throw new RollbackIncomplete([...remaining]);
@@ -1338,8 +1372,11 @@ async function rollbackInstall(
   const stopIfUnfinished = () => {
     if (unfinished) throw new RollbackIncomplete([...remaining]);
   };
-  // Every row this run inserted, a generated value included: the version that
-  // stays never had it, and a later attempt generates its own.
+  // Every row this run inserted. A first install's generated values go with
+  // the volumes it made. An update keeps a generated value of a key the
+  // installed version does not declare, which that version never reads, so
+  // its next attempt meets the same value; it removes the volumes it made too.
+  const declaredBefore = firstInstall ? undefined : ledger.installedSettingKeys;
   const undoSettings = async () => {
     if (ledger.stagedSettingKeys.length > 0)
       await undo("settings", ["settings"], () =>
@@ -1347,7 +1384,12 @@ async function rollbackInstall(
           workflow,
           "rollback.settings",
           { keys: ledger.stagedSettingKeys },
-          (tx) => deleteExtensionSettings(tx, extensionId, ledger.stagedSettingKeys),
+          (tx) =>
+            declaredBefore
+              ? deleteExtensionSettings(tx, extensionId, ledger.stagedSettingKeys, {
+                  keepGeneratedExcept: declaredBefore,
+                })
+              : deleteExtensionSettings(tx, extensionId, ledger.stagedSettingKeys),
         ),
       );
   };
@@ -1383,30 +1425,35 @@ async function rollbackInstall(
     });
   stopIfBlocked();
 
-  // A first install takes away the volumes and networks it created. Volumes
-  // that existed before it, such as the data an uninstall kept, stay: only
+  // The volumes this run created go. Volumes that existed before it, such as
+  // the data an uninstall kept or the installed version's, stay: only
   // labelled volumes missing from the record taken before the first mutation
-  // go, and none when there is no record. Nothing below depends on them, so a
-  // failure here does not stop the rest.
+  // go, and none when there is no record.
+  const removeVolumesThisRunMade = async () => {
+    const before = ledger.volumesBefore ?? null;
+    if (before === null)
+      await ctx
+        .log(
+          "Rollback: the volumes that existed before this run are not recorded; every volume is kept",
+          "stderr",
+        )
+        .catch(() => {});
+    else
+      await removeExtensionVolumes(extensionId, {
+        ctx,
+        operationKey: key("extension.volumes.rollback", ctx.jobId),
+        keep: before,
+      });
+  };
+
+  // A first install takes away the volumes and networks it created. Nothing
+  // below depends on them, so a failure here does not stop the rest.
   if (firstInstall && selectionChanged)
     await undo(
       "volumes",
       ["volumes and networks"],
       async () => {
-        const before = ledger.volumesBefore ?? null;
-        if (before === null)
-          await ctx
-            .log(
-              "Rollback: the volumes that existed before this install are not recorded; every volume is kept",
-              "stderr",
-            )
-            .catch(() => {});
-        else
-          await removeExtensionVolumes(extensionId, {
-            ctx,
-            operationKey: key("extension.volumes.rollback", ctx.jobId),
-            keep: before,
-          });
+        await removeVolumesThisRunMade();
         const networks = await removeExtensionNetworks(extensionId, {
           ctx,
           operationKey: key("extension.networks.rollback", ctx.jobId),
@@ -1482,8 +1529,9 @@ async function rollbackInstall(
   // With the previous checkouts back, undo this run's change of the selection
   // and restore the runtimes. The agent keeps the recovery notes until that
   // succeeds.
-  if (restoresSelection && ledger.selectedRootsBefore)
-    await undo("selection", ["service selection"], async () => {
+  let leftStopped: string[] = [];
+  if (restoresSelection && ledger.selectedRootsBefore) {
+    const selectionUndo = (await undo("selection", ["service selection"], async () => {
       await initServiceRegistry({ strict: true });
       const restored = await selectionWithoutThisRun(ledger, getServiceRegistry());
       await applySelectionRoots(
@@ -1499,9 +1547,35 @@ async function rollbackInstall(
         operationKey: key("extension.rollback.render", ctx.jobId),
         signal: ctx.signal,
       });
-      for (const serviceId of ledger.previouslyEnabledServiceIds)
+      // A service deselected since the run stays stopped: the agent refuses
+      // to start a service the selection does not enable, and the
+      // administrator's choice is not this rollback's to undo.
+      await initServiceRegistry({ strict: true });
+      const registry = getServiceRegistry();
+      const deselected: string[] = [];
+      for (const serviceId of ledger.previouslyEnabledServiceIds) {
+        if (registry.get(serviceId)?.enabled !== true) {
+          deselected.push(serviceId);
+          await ctx
+            .log(
+              `Rollback: ${serviceId} is no longer selected, so it is left stopped instead of restarted`,
+            )
+            .catch(() => {});
+          continue;
+        }
         await serviceStart(serviceId, ctx, "extension-restore", attempt);
-    });
+      }
+      return { leftStopped: deselected };
+    })) as { leftStopped?: string[] } | null | undefined;
+    leftStopped = selectionUndo?.leftStopped ?? [];
+  }
+
+  // An update's own volumes go once the installed version runs again, which
+  // released them; that version's volumes stay. Nothing below depends on
+  // them, so a failure here does not stop the rest. Until the selection is
+  // restored the update's containers may still hold them: a later attempt.
+  if (!firstInstall && selectionChanged && !blocked)
+    await undo("update-volumes", ["volumes"], removeVolumesThisRunMade, { blocking: false });
   stopIfUnfinished();
 
   for (const transaction of [...ledger.publishedRepositories].reverse())
@@ -1527,6 +1601,7 @@ async function rollbackInstall(
     );
   if (firstInstall) await undoSettings();
   stopIfUnfinished();
+  return { leftStopped };
 }
 
 /**

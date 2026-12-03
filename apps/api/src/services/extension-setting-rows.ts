@@ -40,9 +40,10 @@ export interface ExtensionBeingInstalled {
   manifest: ExtensionManifest;
   /**
    * The rows the job writes at its commit point, standing in for the stored
-   * ones of the same key: an update's values for entries the installed version
-   * declares, which stay unwritten until then so a rollback leaves that
-   * version's rows as they were.
+   * ones of the same key: values for keys that already have a row, the
+   * installed version's or one a kept-data uninstall left, and an update's
+   * values for entries the installed version declares. They stay unwritten
+   * until then so a rollback leaves those rows as they were.
    */
   pendingRows: ExtensionSettingRow[];
 }
