@@ -6769,6 +6769,8 @@
     "hostFile": "host file",
     "envOverride": "env override",
     "hostOwned": "host owned",
+    "extensionSettingChip": "extension setting",
+    "managedByExtensionSetting": "Managed by the extension's settings. Change it in the extension's settings, not in this form.",
     "controlledByTheHostConfig": "Controlled by the host config file. Remove the host override, refresh, then save.",
     "controlledByTheHostEnvironment": "Controlled by the host environment. Remove the override, refresh, then save.",
     "controlledByHostVariable": "Controlled by the host environment ({envVar}). Remove the override, refresh, then save.",

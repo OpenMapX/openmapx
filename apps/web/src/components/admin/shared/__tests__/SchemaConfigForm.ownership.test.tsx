@@ -29,6 +29,34 @@ it("locks config.json winners and never sends them in a save alongside an editab
   expect(await screen.findByText(/Controlled by the host config file/i)).toBeInTheDocument();
 });
 
+it("labels a field an extension setting manages as that, not as the host's", () => {
+  render(
+    <SchemaConfigForm
+      schema={{ properties: { INSTANCE_ID: { type: "string", title: "Instance" } } }}
+      resolvedConfig={{ INSTANCE_ID: { value: "maps.example.org", source: "extension" } }}
+      ownership={{
+        INSTANCE_ID: {
+          source: "extension",
+          writable: false,
+          secret: false,
+          adoption: "direct",
+          reason: "managed_workflow",
+        },
+      }}
+      onSave={async () => {}}
+    />,
+  );
+  expect(screen.getByRole("textbox")).toBeDisabled();
+  expect(screen.getByText("extension setting")).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      "Managed by the extension's settings. Change it in the extension's settings, not in this form.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("host owned")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Controlled by the host/)).not.toBeInTheDocument();
+});
+
 it("shows legacy host memory units and false booleans honestly in locked controls", () => {
   render(
     <SchemaConfigForm

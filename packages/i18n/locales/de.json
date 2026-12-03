@@ -6769,6 +6769,8 @@
     "hostFile": "Host-Datei",
     "envOverride": "Umgebungsvariable",
     "hostOwned": "vom Host verwaltet",
+    "extensionSettingChip": "Erweiterungseinstellung",
+    "managedByExtensionSetting": "Wird über die Einstellungen der Erweiterung verwaltet. Ändern Sie den Wert in den Einstellungen der Erweiterung, nicht in diesem Formular.",
     "controlledByTheHostConfig": "Wird durch die Host-Konfigurationsdatei gesteuert. Entfernen Sie die Überschreibung auf dem Host, aktualisieren Sie und speichern Sie dann.",
     "controlledByTheHostEnvironment": "Wird durch die Host-Umgebung gesteuert. Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",
     "controlledByHostVariable": "Wird durch die Host-Umgebung gesteuert ({envVar}). Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",

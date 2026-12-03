@@ -33,6 +33,11 @@ import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useActivityClient } from "../activity/activityQueries";
 import { CredentialSetupGuide } from "../integrations/CredentialSetupGuide";
 import { useAdminToast } from "../shared/AdminToast";
+import {
+  ExtensionManagedChip,
+  ExtensionManagedNote,
+  isExtensionManaged,
+} from "../shared/ExtensionManaged";
 
 function applyToast(
   result: AdminServiceCredentialChanged,
@@ -48,6 +53,31 @@ function applyToast(
     };
   }
   return { message: t("credentialSavedQueued"), severity: "success" };
+}
+
+/** Where a credential's value comes from; one an extension setting manages says so. */
+function CredentialChip({ cred }: { cred: AdminServiceCredential }) {
+  const t = useAdminTranslations("adminServices");
+  if (isExtensionManaged(cred.source, cred.ownership)) return <ExtensionManagedChip />;
+  const managed = cred.managedBy === "dawarich-provisioning";
+  return (
+    <Chip
+      size="small"
+      label={
+        cred.source === "env"
+          ? t("hostEnvironment")
+          : cred.source === "config.json"
+            ? t("hostFile")
+            : managed
+              ? t("managed")
+              : cred.source === "vault"
+                ? t("set")
+                : t("notSet")
+      }
+      color={managed ? "info" : cred.source === "vault" ? "success" : "default"}
+      variant={managed || cred.source === "vault" ? "filled" : "outlined"}
+    />
+  );
 }
 
 export function ServiceCredentials({ serviceId }: { serviceId: string }) {
@@ -150,37 +180,15 @@ function ServiceCredentialsView({ serviceId }: { serviceId: string }) {
               <Box>
                 <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
                   <Typography variant="subtitle2">{cred.title}</Typography>
-                  <Chip
-                    size="small"
-                    label={
-                      cred.source === "env"
-                        ? t("hostEnvironment")
-                        : cred.source === "config.json"
-                          ? t("hostFile")
-                          : cred.managedBy === "dawarich-provisioning"
-                            ? t("managed")
-                            : cred.source === "vault"
-                              ? t("set")
-                              : t("notSet")
-                    }
-                    color={
-                      cred.managedBy === "dawarich-provisioning"
-                        ? "info"
-                        : cred.source === "vault"
-                          ? "success"
-                          : "default"
-                    }
-                    variant={
-                      cred.managedBy === "dawarich-provisioning" || cred.source === "vault"
-                        ? "filled"
-                        : "outlined"
-                    }
-                  />
+                  <CredentialChip cred={cred} />
                 </Stack>
                 {cred.description && (
                   <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.5 }}>
                     {cred.description}
                   </Typography>
+                )}
+                {isExtensionManaged(cred.source, cred.ownership) && (
+                  <ExtensionManagedNote variant="body2" />
                 )}
                 {(cred.source === "env" || cred.source === "config.json") && (
                   <Typography variant="body2">
@@ -210,7 +218,7 @@ function ServiceCredentialsView({ serviceId }: { serviceId: string }) {
                   </Typography>
                 )}
               </Box>
-              {!cred.managedBy && (
+              {!cred.managedBy && !isExtensionManaged(cred.source, cred.ownership) && (
                 <Stack direction="row" spacing={1}>
                   <Button
                     size="small"
