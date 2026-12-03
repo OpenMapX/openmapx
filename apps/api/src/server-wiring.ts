@@ -16,6 +16,7 @@ import type {
 } from "fastify";
 import { LogController } from "fastify";
 import { configuredTrustedWebOrigins } from "./utils/csrf.js";
+import { extensionsNetworkPeer } from "./utils/extensions-network.js";
 import type { RateLimiter } from "./utils/rate-limit.js";
 import { safeErrorClass } from "./utils/safe-log-fields.js";
 
@@ -394,13 +395,12 @@ export function trustProxyConfig(
   }
   const trusted = new BlockList();
   for (const range of ranges) addRange(trusted, range);
-  const untrusted = new BlockList();
-  untrusted.addSubnet(subnetText.split("/")[0] ?? "", subnet.prefix, "ipv4");
+  const fromExtensions = extensionsNetworkPeer(env);
   return (address: string) => {
     const family = isIP(address);
     if (family === 0) return false;
     const type: AddressFamily = family === 6 ? "ipv6" : "ipv4";
-    return trusted.check(address, type) && !untrusted.check(address, type);
+    return trusted.check(address, type) && !fromExtensions(address);
   };
 }
 

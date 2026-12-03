@@ -1,6 +1,7 @@
 import Fastify from "fastify";
-import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { internalMetricsRoute } from "../../../routes/internal-metrics.js";
+import { extensionsNetworkPeer } from "../../../utils/extensions-network.js";
 import {
   getMetrics,
   recordAirQuality,
@@ -278,6 +279,51 @@ describe("internal-metrics route", () => {
     } finally {
       await app.close();
     }
+  });
+
+  it("answers 404 to a peer in the extensions network, which community containers share", async () => {
+    vi.stubEnv("OPENMAPX_EXTENSIONS_SUBNET", "10.240.8.0/24");
+    const app = Fastify();
+    try {
+      await app.register(internalMetricsRoute, { prefix: "/api" });
+      await app.ready();
+      for (const remoteAddress of ["10.240.8.17", "::ffff:10.240.8.17"]) {
+        const res = await app.inject({
+          method: "GET",
+          url: "/api/internal/metrics",
+          remoteAddress,
+        });
+        expect(res.statusCode, remoteAddress).toBe(404);
+        expect(res.body).not.toContain("transit_provider_calls_total");
+      }
+      for (const remoteAddress of ["172.18.0.4", "10.231.0.5", "127.0.0.1"]) {
+        const res = await app.inject({
+          method: "GET",
+          url: "/api/internal/metrics",
+          remoteAddress,
+        });
+        expect(res.statusCode, remoteAddress).toBe(200);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      await app.close();
+    }
+  });
+});
+
+describe("extensionsNetworkPeer", () => {
+  it("matches the rendered extensions subnet, IPv4-mapped addresses included", () => {
+    const inDefault = extensionsNetworkPeer({});
+    expect(inDefault("10.231.0.5")).toBe(true);
+    expect(inDefault("::ffff:10.231.0.5")).toBe(true);
+    expect(inDefault("10.231.1.5")).toBe(false);
+    expect(inDefault("172.18.0.4")).toBe(false);
+    expect(inDefault("fd00::1")).toBe(false);
+    expect(inDefault(undefined)).toBe(false);
+    expect(inDefault("not an address")).toBe(false);
+    const moved = extensionsNetworkPeer({ OPENMAPX_EXTENSIONS_SUBNET: "10.240.8.0/24" });
+    expect(moved("10.240.8.17")).toBe(true);
+    expect(moved("10.231.0.5")).toBe(false);
   });
 });
 
