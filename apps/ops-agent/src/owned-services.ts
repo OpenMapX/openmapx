@@ -36,10 +36,11 @@ export interface OwnedServiceResolver {
 const FAILED = "Owned service inventory unavailable";
 const ID = /^[a-f0-9]{64}$/;
 const IMAGE = /^sha256:[a-f0-9]{64}$/;
-// `.State.Health` is absent for a container without a health check, and a
-// template that reads a field of it would fail.
+// `.Id` exists only in the container's raw JSON, so Docker runs this template
+// there, where a missing key fails the whole inspect. `State.Health` is absent
+// for a container without a health check: `index` reads it without failing.
 const FORMAT =
-  '{"Id":{{json .Id}},"Image":{{json .Image}},"State":{{json .State.Status}},"Health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}"none"{{end}},"StartedAt":{{json .State.StartedAt}},"RestartCount":{{json .RestartCount}},"ConfigImage":{{json .Config.Image}},"Labels":{{json .Config.Labels}}}';
+  '{"Id":{{json .Id}},"Image":{{json .Image}},"State":{{json .State.Status}},"Health":{{with index .State "Health"}}{{json .Status}}{{else}}"none"{{end}},"StartedAt":{{json .State.StartedAt}},"RestartCount":{{json .RestartCount}},"ConfigImage":{{json .Config.Image}},"Labels":{{json .Config.Labels}}}';
 const HEALTH = ["healthy", "unhealthy", "starting", "none"] as const;
 
 /**
