@@ -313,7 +313,9 @@ A timeout leaves the outcome uncertain and does not cancel host work. Check
 **Admin → Activity** before deliberately retrying. HTTP 202 and the printed job
 ID mean queued acceptance, not completion. The CLI exits after acceptance without
 watching the job. Failed or invalid responses produce safe stderr and a nonzero
-exit, without dumping API payloads. Respect 429 `Retry-After`; no command retries
+exit, without dumping API payloads. Lifecycle commands (`install`, `update`,
+`remove`, `enable`, `disable`, `purge`) honour a `429` `Retry-After` once
+(capped at 60 seconds) and retry once; other commands do not retry
 automatically.
 
 ## What happens on install
@@ -326,8 +328,10 @@ unchanged.
 When an undo step of a failed install or update cannot finish, the job does not
 fail: it stays pending recovery, keeps what only it can settle, names what it
 left behind in its result and on the attention list, and tries the failed undo
-steps again 2, 10 and 30 minutes later. Every other extension change is refused
-meanwhile, with a message that names the job. Once the automatic retries have
+steps again 2, 10 and 30 minutes later. Every install and update, and every
+change of the same extension, is refused meanwhile, with a message that names
+the job; another extension can still be disabled, enabled or uninstalled. Once
+the automatic retries have
 ended, resolve what blocks it (the job's log names each undo that failed), then
 choose **Retry recovery** on the job in **Admin → Activity** or run
 `pnpm openmapx extensions recover <jobId>`. Its next run tries at once, with a
@@ -511,8 +515,8 @@ gzip-compressed tar; tar extraction accepts
 only regular files and directories, so it refuses path escapes (zip-slip),
 absolute paths and every symbolic or hard link; and an artifact shipping a
 `node_modules/` directory is rejected. A backend bundle is accepted only at
-`dist/backend/index.mjs`, together with `migrations/*.sql` (stored with the
-integration; a later release applies them) and `assets/**`, within the archive
+`dist/backend/index.mjs`, together with `migrations/*.sql` (the host applies
+them when the integration loads) and `assets/**`, within the archive
 limits, and runs in the API process with full access. Browser code is accepted
 only as one bundled file at `dist/web/index.mjs`, which the manifest declares as
 `frontend.entry`, together with `messages/<locale>.json`, within the archive
@@ -627,18 +631,26 @@ Extension, service and integration ids are lowercase slugs of at most 48
 characters (`^[a-z0-9]+(-[a-z0-9]+)*$`), and a verified entry's `version` is a
 semantic version.
 
-An entry may carry two more fields:
+An entry may also carry:
 
-- `"prerelease": true` marks a pre-release. A catalog may list one stable entry
-  and one pre-release entry for the same id; further entries for that id are
-  ignored, and so are a later source's entries for an id an earlier source
-  lists. The pre-release is offered only for an extension whose **Show
-  pre-releases** switch you turned on, and only while its version is higher
-  than the stable entry's. An extension with only a pre-release entry is not
-  listed until you turn its switch on.
+- `"prerelease": true` marks a pre-release. Whether an entry is a pre-release
+  is decided by this flag, not by the version string: an entry with version
+  `3.0.0-beta.2` and no `"prerelease"` flag is offered to everyone as a regular
+  entry, and any value other than `false` hides it behind the opt-in. A catalog
+  may list one stable entry and one pre-release entry for the same id; further
+  entries for that id are ignored, and so are a later source's entries for an
+  id an earlier source lists. The pre-release is offered only for an extension
+  whose **Show pre-releases** switch you turned on, and only while its version
+  is higher than the stable entry's. An extension with only a pre-release entry
+  is not listed. Turn its pre-releases on with
+  `pnpm openmapx ext prereleases <id> on`; the store shows the switch only for
+  extensions it lists or that are installed.
 - `"changelog"` is an HTTPS link to release notes, shown as **What's new** and in
   the review. A link that is not HTTPS is dropped. A manifest's own `changelog`
   takes precedence in the review.
+- `"platform"` and `"webPlatform"` on a verified entry declare the extension
+  and browser protocol versions it requires; the host reads them to mark an
+  entry incompatible in the catalogue before fetching its manifest.
 
 ### Catalog source changes and refresh
 

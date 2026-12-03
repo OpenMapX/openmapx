@@ -161,7 +161,8 @@ pnpm openmapx services restart api
 ```
 
 `--offline` runs on the host, needs neither the API nor an administrator
-session, and only marks the extension disabled; it stops no container. At the
+session, and only marks the extension disabled; it stops no container; the API
+removes its service containers once it runs again. At the
 next start the API leaves its integrations out, and they show the chip
 **Extension disabled** in **Admin → Integrations**. The command exits non-zero
 with `No installed extension <id>` for an id that is not installed, and with

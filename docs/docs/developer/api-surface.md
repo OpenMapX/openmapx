@@ -657,12 +657,15 @@ While a job of an extension is queued or running, each of them answers
 routes refuse with a `code` and a readable `error`: `EXTENSION_NOT_INSTALLED`
 (404), `EXTENSION_NOT_RETAINED` (404, purge of an id without kept data),
 `EXTENSION_ALREADY_ENABLED`, `EXTENSION_ALREADY_DISABLED`,
-`EXTENSION_PLATFORM_UNSUPPORTED`, `EXTENSION_RECOVERY_PENDING` and
+`EXTENSION_PLATFORM_UNSUPPORTED`, `EXTENSION_RECOVERY_PENDING`,
+`EXTENSION_REVOCATION_UNVERIFIED` and
 `EXTENSION_INSTALLED` (409). Enable under a critical advisory of the revocation
-feed answers `409 { error, advisory: { key, reason, maxVersion } }`; send the
+feed answers `409 { code: "EXTENSION_ADVISORY_UNACKNOWLEDGED", error, advisory: { key, reason, maxVersion } }`; send the
 `key` back as `acknowledgeAdvisory` to enable despite it. `reason` is display
 text, at most 500 characters. Remove with `data: "keep"` while erasures are owed
-answers `409 { error, pendingErasures }`.
+answers `409 { code: "EXTENSION_ERASURES_PENDING", error, pendingErasures }`.
+When no catalogue source can be read, `GET /api/admin/extensions/catalog`
+answers `400 { code: "EXTENSION_CATALOG_UNAVAILABLE", error }`.
 
 Requests reject unknown keys, wrong types and explicit JSON null. Update may
 omit its body; remove requires `{ "data": "keep" | "remove" }`; enable, disable,

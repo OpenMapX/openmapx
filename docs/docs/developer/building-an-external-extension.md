@@ -352,7 +352,13 @@ label. A capability or data type that is not one of the host's well-known names
 must be namespaced as `<vendor>/<name>` (for example `acme/routing-engine`); any
 other name is a validation error.
 
-The host requires the same extension-protocol major and a host minor at least as high as the declared requirement. Product versions, npm package versions, protocol versions and archive schema versions are separate identities. Protocol `1.0` does not imply a supported OpenMapX product release.
+The host requires the same extension-protocol major and a host minor at least as high as the declared requirement. Product versions, npm package versions, protocol versions and archive schema versions are separate identities. Protocol `1.0` does not imply a supported OpenMapX product release. An `extension.json` may also declare `webPlatform` when the extension requires a minimum browser protocol version; the host compares both `platform` and `webPlatform` at install and on upgrades alongside each component's requirements.
+
+#### Protocol versions and upgrades
+
+When a new OpenMapX release stops providing the `platform` or `webPlatform` version that an extension, companion service, or integration declares, the host names that extension in the update check before the upgrade and disables the installed copy automatically after the upgrade (without deleting its data). It stays disabled until you publish a version that declares the new protocol and the operator updates it.
+
+An `extension.json` may also carry a `changelog` field: an HTTPS URL without credentials and at most 2,048 characters pointing to release notes. A manifest with an invalid `changelog` fails validation (unlike a catalogue entry's `changelog`, which is simply dropped when it is not HTTPS).
 
 ### Install through the Extensions store or the CLI
 
