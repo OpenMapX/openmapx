@@ -28,9 +28,9 @@ export function useExtensionCatalog(params: AdminExtensionCatalogQuery) {
   const { client, apiUrl } = useActivityClient();
   return useQuery(extensionAdminQueries(client, apiUrl).catalog(params));
 }
-export function useInstalledExtensions() {
+export function useInstalledExtensions({ enabled = true }: { enabled?: boolean } = {}) {
   const { client, apiUrl } = useActivityClient();
-  return useQuery(extensionAdminQueries(client, apiUrl).installed());
+  return useQuery({ ...extensionAdminQueries(client, apiUrl).installed(), enabled });
 }
 export function useExtensionSources() {
   const { client, apiUrl } = useActivityClient();

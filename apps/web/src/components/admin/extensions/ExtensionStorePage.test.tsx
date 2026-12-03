@@ -261,6 +261,32 @@ describe("actual extension forms and SDK ownership", () => {
     });
     expect(nth(installCalls(), 0).url.origin).toBe(nth(previewCalls(), 0).url.origin);
   });
+  it("names another provider of a capability by its installed name in the install review", async () => {
+    intercept = (u) => {
+      if (u.pathname.endsWith("/installed"))
+        return Response.json({ extensions: [installed({ id: "oc", name: "OpenConditions" })] });
+      if (u.pathname.endsWith("/install-preview"))
+        return Response.json(
+          preview({
+            providedCapabilities: [
+              {
+                capability: "road-conditions-feed",
+                serviceIds: ["service-demo"],
+                otherProviders: [{ extensionId: "oc", serviceId: "oc-ingest" }],
+              },
+            ],
+          }),
+        );
+      return undefined;
+    };
+    mount();
+    await reviewUrl();
+    expect(
+      await screen.findByText(
+        "Another installed extension already provides road-conditions-feed: OpenConditions. The platform reads one provider of a capability.",
+      ),
+    ).toBeInTheDocument();
+  });
   it("installs a catalog entry with its id, fingerprint and settings, then follows the job", async () => {
     let status = "running";
     intercept = (u) => {

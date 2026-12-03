@@ -780,33 +780,57 @@ describe("following the job", () => {
 });
 
 describe("what the review shows beside the grants", () => {
-  it("warns when another installed extension already provides a capability this one provides", () => {
+  it("warns when other installed extensions already provide a capability this one provides", () => {
     render(
       <ExtensionInstallReviewDialog
-        preview={
-          {
-            ...previewWith(),
-            capabilityProviders: [
-              {
-                capability: "road-conditions-feed",
-                extensions: [
-                  { id: "oc", name: "OpenConditions" },
-                  { id: "feed", name: "Feed relay" },
-                ],
-              },
-              { capability: "other-capability", extensions: [] },
-            ],
-          } as Preview
-        }
+        preview={previewWith({
+          providedCapabilities: [
+            {
+              capability: "road-conditions-feed",
+              serviceIds: ["service-demo"],
+              otherProviders: [
+                { extensionId: "oc", serviceId: "oc-ingest" },
+                { extensionId: "oc", serviceId: "oc-replica" },
+                { extensionId: "feed", serviceId: "feed-relay" },
+              ],
+            },
+            { capability: "other-capability", serviceIds: ["service-demo"], otherProviders: [] },
+          ],
+        })}
+        // An extension missing from the installed list is named by its id.
+        extensionNames={new Map([["oc", "OpenConditions"]])}
         {...props}
       />,
     );
     expect(
       screen.getByText(
-        "Another installed extension already provides road-conditions-feed: OpenConditions, Feed relay",
+        "Other installed extensions already provide road-conditions-feed: OpenConditions, feed. The platform reads one provider of a capability.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/already provides other-capability/)).toBeNull();
+    expect(screen.queryByText(/other-capability/)).toBeNull();
+  });
+
+  it("names a single other provider in the singular", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({
+          providedCapabilities: [
+            {
+              capability: "road-conditions-feed",
+              serviceIds: ["service-demo"],
+              otherProviders: [{ extensionId: "oc", serviceId: "oc-ingest" }],
+            },
+          ],
+        })}
+        extensionNames={new Map([["oc", "OpenConditions"]])}
+        {...props}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Another installed extension already provides road-conditions-feed: OpenConditions. The platform reads one provider of a capability.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("says nothing about other providers when the review names none", () => {

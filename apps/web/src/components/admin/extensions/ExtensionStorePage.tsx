@@ -42,6 +42,7 @@ import type {
   AdminExtensionCatalogEntry,
   AdminExtensionInstallPreview,
   AdminExtensionPreviewRequest,
+  AdminInstalledExtension,
 } from "@openmapx/core/api-contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -300,6 +301,13 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
 
 const TERMINAL_JOB = new Set(["succeeded", "failed", "cancelled"]);
 
+/** The installed extensions' display names, by id: a review names other extensions by id. */
+function installedNames(
+  installed: { extensions: AdminInstalledExtension[] } | undefined,
+): ReadonlyMap<string, string> {
+  return new Map((installed?.extensions ?? []).map(({ id, name }) => [id, name]));
+}
+
 /** The followed job in the words the review dialog shows it. */
 function jobView(
   job: AdminActivityJobDetail | undefined,
@@ -353,6 +361,8 @@ function BrowseTab() {
   const [manifestUrl, setManifestUrl] = useState("");
   const { data, isLoading, isError } = useExtensionCatalog({ q, trust, type });
   const flow = useExtensionPreview("install", data);
+  // Only a review names installed extensions on this tab.
+  const installed = useInstalledExtensions({ enabled: flow.preview !== null });
   const refresh = useRefreshExtensionCatalog();
   const doInstall = (entry: AdminExtensionCatalogEntry) => {
     void flow.start({ id: entry.id });
@@ -595,6 +605,7 @@ function BrowseTab() {
         fieldErrors={flow.refusal?.fields}
         onEdit={flow.clearRefusal}
         onClose={flow.retire}
+        extensionNames={installedNames(installed.data)}
         onConfirm={(input) => {
           void flow.confirm(input, () => {
             setManifestUrl("");
@@ -768,6 +779,7 @@ function InstalledTab() {
         fieldErrors={flow.refusal?.fields}
         onEdit={flow.clearRefusal}
         onClose={flow.retire}
+        extensionNames={installedNames(data)}
         onConfirm={(input) => {
           void flow.confirm(input);
         }}

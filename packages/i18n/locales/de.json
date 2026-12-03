@@ -5322,7 +5322,7 @@
     "grantLoggingScope": "Logs: Die Freigabe gilt für jeden Logging-Treiber und alle Optionen, die dieser Dienst verlangt.",
     "noGrants": "Läuft in einem Standard-Container ohne zusätzlichen Zugriff.",
     "sharedNetworkNotice": "Dienste verschiedener Erweiterungen in einem gemeinsamen Netzwerk können einander erreichen.",
-    "capabilityAlreadyProvided": "Eine andere installierte Erweiterung stellt {capability} bereits bereit: {names}",
+    "capabilityAlreadyProvided": "{count, plural, one {Eine andere installierte Erweiterung stellt} other {Andere installierte Erweiterungen stellen}} {capability} bereits bereit: {names}. Die Plattform liest nur einen Anbieter einer Fähigkeit.",
     "reviewWarningsTitle": "Vor {action, select, update {der Aktualisierung} other {der Installation}}",
     "thisExtensionPublishesHostPorts": "Diese Erweiterung veröffentlicht Host-Ports. Bestätigen Sie diese tatsächlichen Bindungen, bevor der Dienst startet:",
     "noHostPortsWillBe": "Es werden keine Host-Ports veröffentlicht.",

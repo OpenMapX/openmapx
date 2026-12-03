@@ -583,21 +583,17 @@ function RollbackOutcome({ rollback }: { rollback: ExtensionInstallJobView["roll
 
 /**
  * Per capability the extension provides, the other installed extensions that
- * already provide it. A review without the field names none.
+ * already provide it, by display name where the installed list has one. An
+ * extension providing it with several services is named once.
  */
-function otherCapabilityProviders(preview: Preview): { capability: string; names: string[] }[] {
-  const field = (preview as { capabilityProviders?: unknown }).capabilityProviders;
-  if (!Array.isArray(field)) return [];
-  return field.flatMap((entry) => {
-    const { capability, extensions } = (entry ?? {}) as {
-      capability?: unknown;
-      extensions?: unknown;
-    };
-    if (typeof capability !== "string" || !Array.isArray(extensions)) return [];
-    const names = extensions.flatMap((extension) => {
-      const { id, name } = (extension ?? {}) as { id?: unknown; name?: unknown };
-      return typeof name === "string" ? [name] : typeof id === "string" ? [id] : [];
-    });
+function otherCapabilityProviders(
+  preview: Preview,
+  extensionNames: ReadonlyMap<string, string> | undefined,
+): { capability: string; names: string[] }[] {
+  return preview.providedCapabilities.flatMap(({ capability, otherProviders }) => {
+    const names = [...new Set(otherProviders.map(({ extensionId }) => extensionId))].map(
+      (id) => extensionNames?.get(id) ?? id,
+    );
     return names.length > 0 ? [{ capability, names }] : [];
   });
 }
@@ -662,6 +658,7 @@ function ReviewContent({
   error,
   fieldErrors,
   onEdit,
+  extensionNames,
 }: {
   preview: Preview;
   busy: boolean;
@@ -676,6 +673,7 @@ function ReviewContent({
   error?: string | ExtensionRefusal | null;
   fieldErrors?: Readonly<Record<string, string>>;
   onEdit?: () => void;
+  extensionNames?: ReadonlyMap<string, string>;
 }) {
   const t = useTranslations("adminExtensions");
   const tCommon = useTranslations("common");
@@ -836,9 +834,13 @@ function ReviewContent({
             </Alert>
           )}
           {shared && <Alert severity="info">{t("sharedNetworkNotice")}</Alert>}
-          {otherCapabilityProviders(preview).map(({ capability, names }) => (
+          {otherCapabilityProviders(preview, extensionNames).map(({ capability, names }) => (
             <Alert key={capability} severity="warning" sx={{ overflowWrap: "anywhere" }}>
-              {t("capabilityAlreadyProvided", { capability, names: names.join(", ") })}
+              {t("capabilityAlreadyProvided", {
+                capability,
+                names: names.join(", "),
+                count: names.length,
+              })}
             </Alert>
           ))}
 
@@ -903,6 +905,7 @@ export function ExtensionInstallReviewDialog({
   error = null,
   fieldErrors,
   onEdit,
+  extensionNames,
 }: {
   preview: AdminExtensionInstallPreview | null;
   busy: boolean;
@@ -922,6 +925,8 @@ export function ExtensionInstallReviewDialog({
   fieldErrors?: Readonly<Record<string, string>>;
   /** Called when a setting is edited: the last refusal no longer describes what is entered. */
   onEdit?: () => void;
+  /** Display names of the installed extensions, by id; the review itself carries only ids. */
+  extensionNames?: ReadonlyMap<string, string>;
 }) {
   const t = useTranslations("adminExtensions");
   // The last review stays rendered while the dialog fades out after it closes.
@@ -956,6 +961,7 @@ export function ExtensionInstallReviewDialog({
             error={error}
             fieldErrors={fieldErrors}
             onEdit={onEdit}
+            extensionNames={extensionNames}
           />
         </>
       )}

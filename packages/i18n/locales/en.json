@@ -5322,7 +5322,7 @@
     "grantLoggingScope": "Logs: the approval covers any logging driver and options this service asks for.",
     "noGrants": "Runs in a default container with no additional access.",
     "sharedNetworkNotice": "Services of different extensions on a shared network can reach each other.",
-    "capabilityAlreadyProvided": "Another installed extension already provides {capability}: {names}",
+    "capabilityAlreadyProvided": "{count, plural, one {Another installed extension already provides} other {Other installed extensions already provide}} {capability}: {names}. The platform reads one provider of a capability.",
     "reviewWarningsTitle": "Before you {action, select, update {update} other {install}}",
     "thisExtensionPublishesHostPorts": "This extension publishes host ports. Confirm these effective bindings before the service starts:",
     "noHostPortsWillBe": "No host ports will be published.",
