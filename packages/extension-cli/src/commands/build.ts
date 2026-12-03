@@ -4,6 +4,11 @@ import { BACKEND_ENTRY_PATH, WEB_ENTRY_PATH } from "@openmapx/extension-contract
 import { type BundleReport, buildBackend } from "../build/backend.js";
 import { type BuildManifest, readBuildManifest } from "../build/manifest.js";
 import { buildWeb } from "../build/web.js";
+import {
+  findDeprecatedUse,
+  formatDeprecationMessage,
+  listSrcTypeScriptFiles,
+} from "../lint/deprecations.js";
 
 const DEFAULT_BACKEND_ENTRY = "src/backend/index.ts";
 const DEFAULT_WEB_ENTRY = "src/web/index.tsx";
@@ -102,6 +107,25 @@ export async function runBuild(options: BuildOptions): Promise<BuildResult> {
     for (const warning of report.warnings) options.onLog?.(`warning: ${warning}`);
     options.onLog?.(formatSummary(report));
     result.web = report;
+  }
+
+  const srcFiles = listSrcTypeScriptFiles(absSource);
+  if (srcFiles.length > 0) {
+    try {
+      const { uses } = findDeprecatedUse({
+        source: absSource,
+        files: srcFiles,
+        members: false,
+      });
+      uses.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
+      for (const use of uses) {
+        options.onLog?.(
+          `warning: ${use.file}:${use.line}  deprecated-api  ${formatDeprecationMessage(use)}`,
+        );
+      }
+    } catch {
+      // Builds print deprecation warnings on a best-effort basis and never fail on them.
+    }
   }
 
   return result;

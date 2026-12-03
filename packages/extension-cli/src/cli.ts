@@ -3,6 +3,7 @@ import { Command } from "commander";
 import packageInfo from "../package.json";
 import { runBuild } from "./commands/build.js";
 import { type BundleCommandOptions, runBundle } from "./commands/bundle.js";
+import { runLint } from "./commands/lint.js";
 import { runPackage } from "./commands/package.js";
 import { scaffoldIntegration, scaffoldService } from "./commands/scaffold.js";
 import { type AuthoringKind, runValidate } from "./commands/validate.js";
@@ -111,6 +112,31 @@ program
         });
       } catch (err) {
         console.error(`build failed: ${(err as Error).message}`);
+        process.exit(1);
+      }
+    },
+  );
+
+program
+  .command("lint [source]")
+  .description("Lint an extension for HTTP, cache-write and deprecated API use")
+  .option("--backend-entry <file>", "Backend source entry file")
+  .option("--strict", "Treat deprecation warnings as errors")
+  .action(
+    async (source: string | undefined, options: { backendEntry?: string; strict?: boolean }) => {
+      try {
+        const result = await runLint({
+          source: source ?? ".",
+          backendEntry: options.backendEntry,
+          strict: options.strict,
+        });
+        for (const finding of result.findings) {
+          console.log(`${finding.file}:${finding.line}  ${finding.rule}  ${finding.message}`);
+        }
+        console.log(`${result.errorCount} errors, ${result.warningCount} warnings`);
+        if (result.errorCount > 0) process.exit(1);
+      } catch (err) {
+        console.error(`lint failed: ${(err as Error).message}`);
         process.exit(1);
       }
     },
