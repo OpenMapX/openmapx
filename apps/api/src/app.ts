@@ -116,7 +116,11 @@ import {
   stopDataUsePolicyRefresh,
 } from "./services/data-use-policy";
 import { pruneDeclaredRetention } from "./services/declared-retention";
-import { integrationIncompatibility } from "./services/extension-compatibility";
+import {
+  integrationIncompatibility,
+  startExtensionReconciliation,
+  stopExtensionReconciliation,
+} from "./services/extension-compatibility";
 import {
   handleExtensionInstallJob,
   handleExtensionRemoveJob,
@@ -712,6 +716,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // process is running the exact image pulled by the update job.
     await jobRunner.initialize();
     startAdminJobReconciliation();
+    // After a self-update completed above: extensions this release cannot run
+    // are disabled. It waits while a system update is still active.
+    startExtensionReconciliation();
   }
 
   let stopping: Promise<void> | undefined;
@@ -728,6 +735,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       privacyOperationsMonitor.stop();
       privacyNotificationWorker.stop();
       for (const interval of intervals) clearInterval(interval);
+      stopExtensionReconciliation();
       stopMigrationStagePruning();
       stopIntegrationHealthRefresh();
       stopDataUsePolicyRefresh();
