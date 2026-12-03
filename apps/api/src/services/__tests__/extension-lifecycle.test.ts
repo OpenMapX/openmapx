@@ -522,6 +522,24 @@ describe("disableExtension", () => {
     expect(reloadIntegrations).toHaveBeenCalledTimes(1);
   });
 
+  it("retries the integration reload at the end for an integration-only extension when the early reload throws, and fails if it still throws", async () => {
+    vi.mocked(reloadIntegrations).mockRejectedValueOnce(new Error("first reload failed"));
+    await expect(
+      disableExtension(ctx, { id: "wx", actorId: "u1", reason: "admin" }),
+    ).resolves.toEqual({ id: "wx", services: 0, integrations: 1 });
+    expect(reloadIntegrations).toHaveBeenCalledTimes(2);
+
+    vi.clearAllMocks();
+    state.enabled.set("wx", true);
+    vi.mocked(reloadIntegrations)
+      .mockRejectedValueOnce(new Error("still broken"))
+      .mockRejectedValueOnce(new Error("still broken"));
+    await expect(
+      disableExtension(ctx, { id: "wx", actorId: "u1", reason: "admin" }),
+    ).rejects.toThrow("still broken");
+    expect(reloadIntegrations).toHaveBeenCalledTimes(2);
+  });
+
   it("snapshots the capability endpoints first and applies changed consumers last", async () => {
     await disableExtension(ctx, { id: "maps", actorId: "u1", reason: "admin" });
     expect(state.order[0]).toBe("capabilityEndpointSnapshot");

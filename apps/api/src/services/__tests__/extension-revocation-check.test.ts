@@ -313,7 +313,9 @@ describe("enforcing the revocation feed on installed copies", () => {
   });
 
   it("raises items but queues no disable while another job of the extension is active", async () => {
-    activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
+    activeExtensionJobIds.mockImplementation(async (options?: { types?: string[] }) =>
+      options?.types?.includes("extension.install") ? new Set(["maps"]) : new Set(),
+    );
     feed({ critical: [["maps", advisory]] });
     await expect(enforceRevocations()).resolves.toEqual({
       disabled: [],

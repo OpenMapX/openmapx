@@ -29,6 +29,7 @@ const selection = vi.hoisted(() => ({
 }));
 const activeJobList = vi.hoisted(() => [] as Array<{ type: string; status: string }>);
 const feedCritical = vi.hoisted(() => [] as [string, { reason: string; maxVersion?: string }][]);
+const feedState = vi.hoisted(() => ({ unverified: false }));
 const readCommunityServices = vi.hoisted(() => vi.fn());
 const activeExtensionJobIds = vi.hoisted(() => vi.fn());
 const raiseAttention = vi.hoisted(() => vi.fn());
@@ -71,7 +72,7 @@ vi.mock("../extension-revocations", async (importOriginal) => ({
     lastAttemptAtMs: null,
     stale: false,
     changed: false,
-    unverified: false,
+    unverified: feedState.unverified,
   })),
 }));
 vi.mock("../../process-logger", () => ({
@@ -102,6 +103,7 @@ function resetState(): void {
   selection.roots = [];
   activeJobList.splice(0, activeJobList.length);
   feedCritical.splice(0, feedCritical.length);
+  feedState.unverified = false;
   for (const mock of [
     readCommunityServices,
     activeExtensionJobIds,
@@ -617,6 +619,26 @@ describe("reconcileExtensionState", () => {
     expect(enqueue).toHaveBeenCalledWith(
       "extension.disable",
       { id: "maps", actorId: null, reason: "advisory", advisoryKey: key },
+      null,
+    );
+  });
+
+  it("falls back to reason admin when resuming a disabled extension with an unverified revocation snapshot", async () => {
+    const advisory = { reason: "credential theft", maxVersion: "1.2.0" };
+    installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
+    const rec = records.get("maps");
+    if (rec) (rec as { installedVersion?: string }).installedVersion = "1.2.0";
+    selectionRoots(["api", "maps-tiles"]);
+    feedCritical.push(["maps", advisory]);
+    feedState.unverified = true;
+    await expect(reconcileExtensionState()).resolves.toEqual({
+      disabled: [],
+      resumed: ["maps"],
+      retry: false,
+    });
+    expect(enqueue).toHaveBeenCalledWith(
+      "extension.disable",
+      { id: "maps", actorId: null, reason: "admin" },
       null,
     );
   });
