@@ -155,7 +155,7 @@ describe("extension browser acquisition through the real generated SDK", () => {
     vi.stubGlobal("fetch", fetch);
     const { result } = mount(useRemoveExtension);
     await act(async () => {
-      await expect(result.current.mutateAsync("x/y")).rejects.toMatchObject({
+      await expect(result.current.mutateAsync({ id: "x/y", data: "keep" })).rejects.toMatchObject({
         unconfirmed: false,
         detail: null,
       });
@@ -243,7 +243,7 @@ describe("extension browser acquisition through the real generated SDK", () => {
           install: () =>
             result.current.install.mutateAsync({ id: "x/y", confirmation: "b".repeat(64) }),
           update: () => result.current.update.mutateAsync({ id: "x/y" }),
-          remove: () => result.current.remove.mutateAsync("x/y"),
+          remove: () => result.current.remove.mutateAsync({ id: "x/y", data: "keep" }),
           preview: () =>
             result.current.preview.mutateAsync({ manifestUrl: "https://manifest.test/ext.json" }),
           add: () =>
@@ -359,8 +359,13 @@ describe("requests that carry entered settings", () => {
   );
 });
 
+/** The uninstall hook as the cases shared with source removal drive it: by id, keeping the data. */
+function useRemoveExtensionById() {
+  const removal = useRemoveExtension();
+  return { ...removal, mutateAsync: (id: string) => removal.mutateAsync({ id, data: "keep" }) };
+}
 type RemovalHook =
-  | ReturnType<typeof useRemoveExtension>
+  | ReturnType<typeof useRemoveExtensionById>
   | ReturnType<typeof useRemoveExtensionSource>;
 
 let removalJobSequence = 0;
@@ -389,7 +394,7 @@ describe("removal execution ownership beyond a view observer", () => {
           return Response.json({ error: "Duplicate reached transport" }, { status: 400 });
         return removalReply(kind);
       });
-      const useRemoval = kind === "extension" ? useRemoveExtension : useRemoveExtensionSource;
+      const useRemoval = kind === "extension" ? useRemoveExtensionById : useRemoveExtensionSource;
       const { result } = mount(() => ({ first: useRemoval(), second: useRemoval() }));
       let work!: Promise<unknown>;
       let duplicate!: Promise<unknown>;
@@ -439,7 +444,7 @@ describe("removal execution ownership beyond a view observer", () => {
               : removalReply(kind)
           : Response.json(job({ id: new URL(url).pathname.split("/").at(-1) ?? "missing" })),
       );
-      const useRemoval = kind === "extension" ? useRemoveExtension : useRemoveExtensionSource;
+      const useRemoval = kind === "extension" ? useRemoveExtensionById : useRemoveExtensionSource;
       const { result } = mount<RemovalHook>(useRemoval);
       let work!: Promise<unknown>;
       act(() => {
@@ -473,7 +478,7 @@ describe("removal execution ownership beyond a view observer", () => {
           ? nth(responses, attempts++).promise
           : Response.json(job({ id: new URL(url).pathname.split("/").at(-1) ?? "missing" })),
       );
-      const useRemoval = kind === "extension" ? useRemoveExtension : useRemoveExtensionSource;
+      const useRemoval = kind === "extension" ? useRemoveExtensionById : useRemoveExtensionSource;
       const a = mount<RemovalHook>(useRemoval);
       const b = mount<RemovalHook>(useRemoval);
       let workA!: Promise<unknown>;
@@ -503,7 +508,7 @@ describe("removal execution ownership beyond a view observer", () => {
           ? nth(responses, origins.length - 1).promise
           : Response.json({ error: "Duplicate reached transport" }, { status: 400 });
       });
-      const useRemoval = kind === "extension" ? useRemoveExtension : useRemoveExtensionSource;
+      const useRemoval = kind === "extension" ? useRemoveExtensionById : useRemoveExtensionSource;
       const { result, rerender } = mount<RemovalHook>(useRemoval);
       let workA!: Promise<unknown>;
       let workB!: Promise<unknown>;
@@ -548,7 +553,7 @@ describe("removal execution ownership beyond a view observer", () => {
       return nth(replies, paths.length - 1).promise;
     });
     const { result } = mount(() => ({
-      extension: useRemoveExtension(),
+      extension: useRemoveExtensionById(),
       source: useRemoveExtensionSource(),
     }));
     let a!: Promise<unknown>;
@@ -583,7 +588,7 @@ describe("removal execution ownership beyond a view observer", () => {
           ),
         );
       });
-      const useRemoval = kind === "extension" ? useRemoveExtension : useRemoveExtensionSource;
+      const useRemoval = kind === "extension" ? useRemoveExtensionById : useRemoveExtensionSource;
       const { result } = mount<RemovalHook>(useRemoval);
       let work!: Promise<unknown>;
       act(() => {

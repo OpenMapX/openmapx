@@ -18,6 +18,21 @@ import { AdminToastProvider } from "../shared/AdminToast";
 import { ExtensionStorePage } from "./ExtensionStorePage";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
+const settingsDialog = vi.hoisted(() => ({
+  props: [] as { extensionId: string; extensionName: string; open: boolean }[],
+}));
+vi.mock("./ExtensionSettingsDialog", () => ({
+  ExtensionSettingsDialog: (props: {
+    extensionId: string;
+    extensionName: string;
+    open: boolean;
+  }) => {
+    settingsDialog.props.push(props);
+    return props.open ? (
+      <div role="dialog" aria-label={`Settings dialog ${props.extensionId}`} />
+    ) : null;
+  },
+}));
 
 let apiUrl = "http://admin.test";
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({ useEnv: () => ({ apiUrl }) }));
@@ -57,6 +72,7 @@ beforeEach(() => {
         revocationCheckEnabled: true,
       });
     if (path.endsWith("/installed")) return Response.json({ extensions: [installed()] });
+    if (path.endsWith("/retained")) return Response.json({ retained: [] });
     if (path.endsWith("/sources"))
       return Response.json(
         init.method && init.method !== "GET"
@@ -93,6 +109,24 @@ const installCalls = () => calls.filter((c) => c.url.pathname.endsWith("/install
 const updateCalls = () => calls.filter((c) => c.url.pathname.endsWith("/update"));
 /** The review dialog's title for the default preview. */
 const REVIEW = "Review Demo extension v2";
+/** Uninstalls through the dialog with the given data choice. */
+async function uninstall(button: HTMLElement, choice: "keep" | "remove" = "keep") {
+  fireEvent.click(button);
+  const dialog = await screen.findByRole("dialog", { name: /^Uninstall / });
+  fireEvent.click(
+    within(dialog).getByRole("radio", { name: choice === "keep" ? /^Keep data/ : /^Remove data/ }),
+  );
+  if (choice === "remove")
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /^I understand/ }));
+  fireEvent.click(
+    within(dialog).getByRole("button", {
+      name: choice === "keep" ? /^Uninstall$/ : /^Uninstall and delete data$/,
+    }),
+  );
+  // The page behind a dialog is hidden from the accessibility tree until it has closed.
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: /^Uninstall / })).toBeNull());
+}
+const deleteCalls = () => calls.filter((c) => c.init.method === "DELETE");
 /** The default preview is a community extension: its review needs the acknowledgement. */
 async function acknowledge() {
   fireEvent.click(
@@ -135,13 +169,13 @@ describe("actual extension forms and SDK ownership", () => {
       u.pathname.endsWith("/installed")
         ? Response.json({ extensions: [installed({ hasUpdate: null, latestVersion: null })] })
         : undefined;
-    vi.stubGlobal("confirm", () => true);
     mount();
     fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
     await screen.findByText("Update status unavailable");
     expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Uninstall" }));
-    await waitFor(() => expect(calls.filter((c) => c.init.method === "DELETE")).toHaveLength(1));
+    await uninstall(screen.getByRole("button", { name: "Uninstall" }));
+    await waitFor(() => expect(deleteCalls()).toHaveLength(1));
+    expect(JSON.parse(String(nth(deleteCalls(), 0).init.body))).toEqual({ data: "keep" });
   });
   it.each(["displayed", "pending"])(
     "keeps stale inventory/removal and retires a %s update preview after failed refetch",
@@ -174,9 +208,8 @@ describe("actual extension forms and SDK ownership", () => {
       expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
       expect(screen.queryByText(/→ 2/)).toBeNull();
       expect(screen.getByText("Update status unavailable")).toBeInTheDocument();
-      vi.stubGlobal("confirm", () => true);
-      fireEvent.click(screen.getByRole("button", { name: "Uninstall" }));
-      await waitFor(() => expect(calls.filter((c) => c.init.method === "DELETE")).toHaveLength(1));
+      await uninstall(screen.getByRole("button", { name: "Uninstall" }));
+      await waitFor(() => expect(deleteCalls()).toHaveLength(1));
       expect(calls.filter((c) => c.url.pathname.endsWith("/update"))).toHaveLength(0);
     },
   );
@@ -232,7 +265,7 @@ describe("actual extension forms and SDK ownership", () => {
     await screen.findByText("Version unknown");
     expect(screen.getByText("Verified")).toBeInTheDocument();
     expect(screen.getByText(/Revoked/)).toBeInTheDocument();
-    expect(screen.getByText(/Revocation data is stale/)).toBeInTheDocument();
+    expect(screen.getByText(/The revocation list has never been read/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Install" })).toBeDisabled();
   });
   it.each(["Installed", "Sources"])("shows %s read errors before empty/success UI", async (tab) => {
@@ -912,7 +945,6 @@ describe("destructive target exclusion survives tab disposal", () => {
   it.each(["success", "error"] as const)(
     "retains an uninstall guard through Installed→Browse→Installed until %s, without blocking another ID",
     async (outcome) => {
-      vi.stubGlobal("confirm", () => true);
       const pending = deferred<Response>();
       const deletes: string[] = [];
       intercept = (u, i) => {
@@ -940,18 +972,19 @@ describe("destructive target exclusion survives tab disposal", () => {
           name: "Uninstall",
         });
       await screen.findByText("Demo extension");
-      fireEvent.click(button("Demo extension"));
-      fireEvent.click(button("Demo extension"));
+      await uninstall(button("Demo extension"));
       await waitFor(() => expect(deletes).toEqual(["demo"]));
+      expect(button("Demo extension")).toBeDisabled();
       fireEvent.click(screen.getByRole("tab", { name: "Browse" }));
       fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
       await screen.findByText("Demo extension");
       fireEvent.click(button("Demo extension"));
       await act(async () => {});
+      expect(screen.queryByRole("dialog", { name: /^Uninstall / })).toBeNull();
       expect(deletes).toEqual(["demo"]);
       expect(button("Demo extension")).toBeDisabled();
       expect(button("Other extension")).not.toBeDisabled();
-      fireEvent.click(button("Other extension"));
+      await uninstall(button("Other extension"));
       await waitFor(() => expect(deletes).toEqual(["demo", "other"]));
       await screen.findByText("Removal queued for Other extension. Check Activity for completion.");
       expect(button("Demo extension")).toBeDisabled();
@@ -1037,6 +1070,439 @@ describe("destructive target exclusion survives tab disposal", () => {
       expect(deletes).toEqual([first, second]);
     },
   );
+});
+
+function catalogList(overrides: Record<string, unknown> = {}) {
+  return {
+    entries: [catalogEntry()],
+    total: 1,
+    revocationDataStale: false,
+    catalogSource: { mode: "latest", read: "latest" },
+    revocationCheckedAt: null,
+    revocationCheckEnabled: true,
+    ...overrides,
+  };
+}
+const KEY = "a".repeat(64);
+const ADVISED = installed({
+  id: "maps",
+  name: "Maps",
+  enabled: false,
+  disabledReason: "advisory",
+  advisoryKey: KEY,
+  critical: { reason: "credential theft", maxVersion: "1.2.0" },
+  hasUpdate: false,
+});
+const callsTo = (suffix: string, method = "POST") =>
+  calls.filter((c) => c.url.pathname.endsWith(suffix) && c.init.method === method);
+const bodyOf = (call: { init: RequestInit }) => JSON.parse(String(call.init.body));
+const row = (name: string) => screen.getByRole("row", { name: new RegExp(name) });
+async function rowButton(rowName: string, name: string) {
+  const found = await screen.findByRole("row", { name: new RegExp(rowName) });
+  return within(found).findByRole("button", { name });
+}
+async function openInstalled(extensions: unknown[]) {
+  const previous = intercept;
+  intercept = (u, i) =>
+    u.pathname.endsWith("/installed") ? Response.json({ extensions }) : previous(u, i);
+  mount();
+  fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
+}
+
+describe("extension state, data choices and notices", () => {
+  beforeEach(() => {
+    settingsDialog.props = [];
+  });
+
+  it("shows one row per state and keeps Update available for a disabled row", async () => {
+    await openInstalled([
+      installed({ id: "on", name: "Enabled one", hasUpdate: false }),
+      installed({ id: "off", name: "Admin off", enabled: false, disabledReason: "admin" }),
+      { ...ADVISED, id: "adv", name: "Advised one" },
+      installed({
+        id: "old",
+        name: "Old one",
+        enabled: false,
+        disabledReason: "incompatible",
+        hasUpdate: true,
+      }),
+      installed({
+        id: "ack",
+        name: "Acknowledged one",
+        hasUpdate: false,
+        advisoryKey: KEY,
+        advisoryAcknowledged: true,
+        critical: { reason: "weak crypto" },
+      }),
+    ]);
+    await screen.findByText("Enabled one");
+    expect(within(row("Enabled one")).getByText("Enabled")).toBeInTheDocument();
+    expect(within(row("Enabled one")).getByRole("button", { name: "Disable" })).toBeEnabled();
+    expect(within(row("Admin off")).getByText("Disabled")).toBeInTheDocument();
+    expect(within(row("Admin off")).getByRole("button", { name: "Enable" })).toBeEnabled();
+    expect(within(row("Admin off")).getByRole("button", { name: "Update" })).toBeEnabled();
+    expect(
+      within(row("Advised one")).getByText("Disabled by a security advisory"),
+    ).toBeInTheDocument();
+    expect(within(row("Advised one")).getByText(/credential theft/)).toBeInTheDocument();
+    expect(within(row("Advised one")).getByRole("button", { name: "Enable" })).toBeEnabled();
+    expect(
+      within(row("Old one")).getByText("Disabled: not compatible with this OpenMapX version"),
+    ).toBeInTheDocument();
+    expect(within(row("Old one")).getByText(/Update it to a compatible version/)).toBeVisible();
+    expect(within(row("Old one")).queryByRole("button", { name: "Enable" })).toBeNull();
+    expect(within(row("Old one")).getByRole("button", { name: "Update" })).toBeEnabled();
+    expect(within(row("Old one")).getByRole("button", { name: "Uninstall" })).toBeEnabled();
+    expect(
+      within(row("Acknowledged one")).getByText("Enabled despite a security advisory"),
+    ).toBeInTheDocument();
+    expect(
+      within(row("Acknowledged one")).getByText(
+        "An administrator read this advisory and enabled it again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/This OpenMapX version cannot run Old one/)).toBeInTheDocument();
+    expect(screen.getByText(/A security advisory covers Advised one\./)).toBeInTheDocument();
+  });
+
+  it("opens the settings of an installed extension in its own dialog", async () => {
+    await openInstalled([
+      installed({ id: "maps", name: "Maps", hasSettings: true }),
+      installed({ id: "plain", name: "Plain" }),
+    ]);
+    await screen.findByText("Maps");
+    expect(within(row("Plain")).queryByRole("button", { name: /^Settings/ })).toBeNull();
+    fireEvent.click(within(row("Maps")).getByRole("button", { name: "Settings of Maps" }));
+    expect(await screen.findByRole("dialog", { name: "Settings dialog maps" })).toBeVisible();
+    expect(settingsDialog.props.at(-1)).toMatchObject({
+      extensionId: "maps",
+      extensionName: "Maps",
+      open: true,
+    });
+  });
+
+  it("says the catalogue could not be read and still lists what is installed", async () => {
+    intercept = (u) =>
+      u.pathname.endsWith("/catalog")
+        ? Response.json({ error: "Unavailable" }, { status: 502 })
+        : undefined;
+    mount();
+    expect(
+      await screen.findByText(
+        "The catalogue could not be read. Check this server's internet connection. Installed extensions are listed under Installed.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
+    expect(await screen.findByText("Demo extension")).toBeInTheDocument();
+  });
+
+  it("labels a verified entry read from the latest catalogue as verified", async () => {
+    mount();
+    const chip = await screen.findByText("Verified");
+    fireEvent.mouseOver(chip);
+    expect(
+      await screen.findByRole("tooltip", { name: /A maintainer reviewed exactly this version/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers the pre-release switch only where a pre-release exists and saves it", async () => {
+    intercept = (u) => {
+      if (u.pathname.endsWith("/catalog"))
+        return Response.json(
+          catalogList({
+            entries: [
+              catalogEntry({ id: "maps", name: "Maps", prereleaseAvailable: true }),
+              catalogEntry({ id: "plain", name: "Plain" }),
+            ],
+            total: 2,
+          }),
+        );
+      if (u.pathname.endsWith("/prereleases")) return Response.json({ ok: true });
+      return undefined;
+    };
+    mount();
+    const switches = await screen.findAllByRole("switch", { name: "Show pre-releases" });
+    expect(switches).toHaveLength(1);
+    fireEvent.click(nth(switches, 0));
+    await waitFor(() => expect(callsTo("/maps/prereleases", "PUT")).toHaveLength(1));
+    expect(bodyOf(nth(callsTo("/maps/prereleases", "PUT"), 0))).toEqual({ show: true });
+  });
+
+  it("marks a pre-release entry and links its release notes", async () => {
+    intercept = (u) =>
+      u.pathname.endsWith("/catalog")
+        ? Response.json(
+            catalogList({
+              entries: [
+                catalogEntry({
+                  prerelease: true,
+                  prereleaseAvailable: true,
+                  showPrereleases: true,
+                  changelog: "https://example.test/notes",
+                }),
+              ],
+            }),
+          )
+        : undefined;
+    mount();
+    expect(await screen.findByText("Pre-release")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "What's new" })).toHaveAttribute(
+      "href",
+      "https://example.test/notes",
+    );
+    expect(screen.getByRole("switch", { name: "Show pre-releases" })).toBeChecked();
+  });
+
+  it("asks for the acknowledgement when enabling under an advisory", async () => {
+    let enables = 0;
+    intercept = (u) => {
+      if (!u.pathname.endsWith("/maps/enable")) return undefined;
+      enables++;
+      return enables === 1
+        ? Response.json(
+            {
+              error: "Extension is under a security advisory",
+              advisory: { key: KEY, reason: "credential theft", maxVersion: "1.2.0" },
+            },
+            { status: 409 },
+          )
+        : Response.json({ jobId: "job-enable" }, { status: 202 });
+    };
+    await openInstalled([ADVISED]);
+    fireEvent.click(await rowButton("Maps", "Enable"));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Enable Maps despite a security advisory?",
+    });
+    expect(within(dialog).getByText(/credential theft/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Affects version 1\.2\.0 and earlier/)).toBeInTheDocument();
+    const confirm = within(dialog).getByRole("button", { name: "Enable anyway" });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /I have read this advisory/ }));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(callsTo("/maps/enable")).toHaveLength(2));
+    expect(
+      calls
+        .filter((c) => c.url.pathname.endsWith("/maps/enable"))
+        .map((c) => (c.init.body ? bodyOf(c) : null)),
+    ).toEqual([null, { acknowledgeAdvisory: KEY }]);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /despite a security advisory/ })).toBeNull(),
+    );
+  });
+
+  it("shows the current advisory when the one acknowledged has changed", async () => {
+    const wider = "b".repeat(64);
+    let enables = 0;
+    intercept = (u) => {
+      if (!u.pathname.endsWith("/maps/enable")) return undefined;
+      enables++;
+      const advisory =
+        enables === 1
+          ? { key: KEY, reason: "credential theft", maxVersion: "1.2.0" }
+          : { key: wider, reason: "credential theft in every version", maxVersion: null };
+      return enables <= 2
+        ? Response.json({ error: "advisory", advisory }, { status: 409 })
+        : Response.json({ jobId: "job-enable" }, { status: 202 });
+    };
+    await openInstalled([ADVISED]);
+    fireEvent.click(await rowButton("Maps", "Enable"));
+    const dialog = await screen.findByRole("dialog", { name: /despite a security advisory/ });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /I have read this advisory/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Enable anyway" }));
+    expect(
+      await within(dialog).findByText(/The advisory changed while this dialog was open/),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/credential theft in every version/)).toBeInTheDocument();
+    expect(within(dialog).getByText("Affects every version.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("checkbox", { name: /I have read/ })).not.toBeChecked();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /I have read this advisory/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Enable anyway" }));
+    await waitFor(() => expect(callsTo("/maps/enable")).toHaveLength(3));
+    expect(bodyOf(nth(callsTo("/maps/enable"), 2))).toEqual({ acknowledgeAdvisory: wider });
+  });
+
+  it("disables an extension and reports the job's outcome where screen readers hear it", async () => {
+    let status = "running";
+    intercept = (u) => {
+      if (u.pathname.endsWith("/maps/disable"))
+        return Response.json({ jobId: "job-disable" }, { status: 202 });
+      if (u.pathname.endsWith("/jobs/job-disable"))
+        return Response.json(
+          job({ id: "job-disable", type: "extension.disable", status } as never),
+        );
+      return undefined;
+    };
+    await openInstalled([installed({ id: "maps", name: "Maps", hasUpdate: false })]);
+    fireEvent.click(await rowButton("Maps", "Disable"));
+    await waitFor(() => expect(callsTo("/maps/disable")).toHaveLength(1));
+    const region = screen.getByRole("region", { name: "Extension changes" });
+    expect(region).toHaveAttribute("aria-live", "polite");
+    expect(await within(region).findByText("Disabling Maps…")).toBeInTheDocument();
+    expect(within(row("Maps")).getByText("Change in progress")).toBeInTheDocument();
+    status = "succeeded";
+    expect(
+      await within(region).findByText("Maps is disabled.", {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["EXTENSION_RECOVERY_PENDING", 409, /An earlier change to this extension failed/],
+    ["EXTENSION_ALREADY_DISABLED", 409, /This extension is already disabled\./],
+    ["EXTENSION_NOT_INSTALLED", 404, /This extension is no longer installed/],
+  ])("words the refusal %s for the reader", async (code, status, message) => {
+    intercept = (u) =>
+      u.pathname.endsWith("/maps/disable")
+        ? Response.json({ code, error: "server text" }, { status })
+        : undefined;
+    await openInstalled([installed({ id: "maps", name: "Maps", hasUpdate: false })]);
+    fireEvent.click(await rowButton("Maps", "Disable"));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByText("Maps could not be disabled")).toBeInTheDocument();
+  });
+
+  it("shows the server's text under a localised title for a refusal it has no words for", async () => {
+    intercept = (u) =>
+      u.pathname.endsWith("/maps/disable")
+        ? Response.json({ code: "SOMETHING_NEW", error: "A new reason" }, { status: 409 })
+        : undefined;
+    await openInstalled([installed({ id: "maps", name: "Maps", hasUpdate: false })]);
+    fireEvent.click(await rowButton("Maps", "Disable"));
+    expect(await screen.findByText("Maps could not be disabled")).toBeInTheDocument();
+    expect(screen.getByText("A new reason")).toBeInTheDocument();
+  });
+
+  it("sends the chosen data option and explains a failed data removal", async () => {
+    intercept = (u, i) => {
+      if (i.method === "DELETE" && u.pathname.endsWith("/maps"))
+        return Response.json({ jobId: "job-remove" }, { status: 202 });
+      if (u.pathname.endsWith("/jobs/job-remove"))
+        return Response.json(
+          job({
+            id: "job-remove",
+            type: "extension.remove",
+            status: "failed",
+            error:
+              'Database role "maps" is in use: another session, such as a running backup, held a lock on its data',
+          } as never),
+        );
+      if (u.pathname.endsWith("/retained"))
+        return Response.json({ retained: [{ extensionId: "maps" }] });
+      return undefined;
+    };
+    await openInstalled([installed({ id: "maps", name: "Maps", hasUpdate: false })]);
+    await uninstall(await rowButton("Maps", "Uninstall"), "remove");
+    await waitFor(() => expect(deleteCalls()).toHaveLength(1));
+    expect(bodyOf(nth(deleteCalls(), 0))).toEqual({ data: "remove" });
+    const region = screen.getByRole("region", { name: "Extension changes" });
+    expect(await within(region).findByText("Uninstalling Maps failed")).toBeInTheDocument();
+    expect(within(region).getByText(/Database role "maps" is in use/)).toBeInTheDocument();
+    expect(
+      await within(region).findByText(/stays listed under “Data kept from uninstalled extensions”/),
+    ).toBeInTheDocument();
+  });
+
+  it("refuses keep-data while erasures are pending and offers removal instead", async () => {
+    await openInstalled([installed({ id: "maps", name: "Maps", pendingErasures: 1 })]);
+    fireEvent.click(await rowButton("Maps", "Uninstall"));
+    const dialog = await screen.findByRole("dialog", { name: "Uninstall Maps" });
+    expect(within(dialog).getByRole("radio", { name: /^Keep data/ })).toBeDisabled();
+    expect(within(dialog).getByText(/1 erasure request for this extension's data/)).toBeVisible();
+  });
+
+  it("lists kept data and removes it only after the confirmation", async () => {
+    intercept = (u) => {
+      if (u.pathname.endsWith("/retained"))
+        return Response.json({ retained: [{ extensionId: "weather" }] });
+      if (u.pathname.endsWith("/weather/purge"))
+        return Response.json({ jobId: "job-purge" }, { status: 202 });
+      return undefined;
+    };
+    mount();
+    fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
+    const section = await screen.findByRole("region", {
+      name: "Data kept from uninstalled extensions",
+    });
+    fireEvent.click(await within(section).findByRole("button", { name: "Remove data" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete the kept data of weather" });
+    const confirm = within(dialog).getByRole("button", { name: "Delete data" });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(callsTo("/weather/purge")).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /^I understand/ }));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(callsTo("/weather/purge")).toHaveLength(1));
+  });
+
+  it("says the pinned catalogue is shown when the latest one could not be read", async () => {
+    intercept = (u) =>
+      u.pathname.endsWith("/catalog")
+        ? Response.json(catalogList({ catalogSource: { mode: "latest", read: "pinned-fallback" } }))
+        : undefined;
+    mount();
+    expect(
+      await screen.findByText(
+        "The latest catalogue could not be read. This is the catalogue as it was when your OpenMapX version was released.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says when no catalogue of OpenMapX could be read and only added sources are listed", async () => {
+    intercept = (u) =>
+      u.pathname.endsWith("/catalog")
+        ? Response.json(catalogList({ catalogSource: { mode: "pinned", read: "unavailable" } }))
+        : undefined;
+    mount();
+    expect(await screen.findByText(/The OpenMapX catalogue could not be read/)).toBeVisible();
+  });
+
+  it("says how old stale revocation data is and that the daily check is off", async () => {
+    intercept = (u) =>
+      u.pathname.endsWith("/catalog")
+        ? Response.json(
+            catalogList({
+              revocationDataStale: true,
+              revocationCheckedAt: "2026-11-20T08:00:00.000Z",
+              revocationCheckEnabled: false,
+            }),
+          )
+        : undefined;
+    mount();
+    expect(await screen.findByText(/The copy read .*2026.* still applies/)).toBeVisible();
+    expect(
+      screen.getByText(/The daily revocation check is turned off\. Last read: .*2026/),
+    ).toBeVisible();
+  });
+
+  it("saves the catalogue source through the settings and locks it when the environment sets it", async () => {
+    intercept = (u, i) =>
+      u.pathname.endsWith("/api/admin/settings") && i.method === "PATCH"
+        ? Response.json({ ok: true, groups: [] })
+        : undefined;
+    const { unmount } = mount();
+    fireEvent.click(screen.getByRole("tab", { name: "Sources" }));
+    const select = await screen.findByRole("combobox", { name: "Catalogue" });
+    expect(select).toHaveTextContent("Latest (main branch)");
+    fireEvent.mouseDown(select);
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Pinned (as released with this version)" }),
+    );
+    await waitFor(() => expect(callsTo("/api/admin/settings", "PATCH")).toHaveLength(1));
+    expect(bodyOf(nth(callsTo("/api/admin/settings", "PATCH"), 0))).toEqual({
+      "extensions.catalogSource": "pinned",
+    });
+    unmount();
+    intercept = (u) =>
+      u.pathname.endsWith("/catalog")
+        ? Response.json(catalogList({ catalogSource: { mode: "override", read: "override" } }))
+        : undefined;
+    mount();
+    fireEvent.click(screen.getByRole("tab", { name: "Sources" }));
+    expect(await screen.findByText("Set by EXTENSION_CATALOG_URL")).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Catalogue" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
 });
 
 vi.mock(
