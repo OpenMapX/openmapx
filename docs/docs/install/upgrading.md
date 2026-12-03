@@ -585,6 +585,58 @@ confirmation workflow.
 An accepted request queues work; check admin activity for completion before
 retrying an interrupted request.
 
+### Extensions a new release cannot run
+
+An extension and each of its services and integrations states the extension
+protocol it needs. A later OpenMapX release can stop providing a protocol
+number, or refuse a manifest its rules accepted before; it then cannot run that
+extension.
+
+**Before the update.** The update check (**Admin → System → Updates**, or
+`pnpm openmapx system update`) lists the installed extensions the checked
+release cannot run; the CLI also names the component and the protocol it needs.
+The update is not blocked. The listing exists for named releases only. A channel build
+publishes no protocol numbers, so for it the check reports the compatibility of
+installed extensions as unknown.
+
+**After the update.** In both cases the new release disables the extensions it
+cannot run: their integrations are not loaded and their service containers are
+removed, within minutes of the update completing, once the API can reach the
+operations agent. Each one is listed under attention on the admin overview
+(**… is disabled: this OpenMapX version cannot run it**) and marked on
+**Admin → Extensions → Installed**. Nothing is deleted: the extension stays
+installed, with its data, settings and repositories.
+
+**What to do.** Update the extension to a version the release can run, which
+enables it again, or uninstall it. **Enable** is refused while the release
+cannot run it.
+
+**Rolling back.** `openmapx control rollback` still works. An extension the
+newer release disabled stays disabled after the rollback until an administrator
+enables it.
+
+**`OPENMAPX_ENABLED_SERVICES`.** If that variable in `infra/docker/.env` names
+a service the new release cannot run, every configuration change is refused, an
+extension's disable included, and the attention item
+**OPENMAPX_ENABLED_SERVICES names services this release cannot run** says which
+ids. Remove them from the variable in `infra/docker/.env` (or remove the
+variable, so the selection saved on the Services page applies), then run
+`pnpm openmapx compose up` on the host. That recreates the operations agent with
+the edited value; restarting it keeps the old one. The item clears within five
+minutes. A service selection saved on the Services page needs no such step: the
+operations agent takes the retired services out of it when it starts.
+
+Two things to know about a rollback from a later release to this one:
+
+- This release reads the answers of a newer operations agent and ignores what
+  it does not know in them, so its API keeps working while the newer agent is
+  still running during the rollback.
+- Known limitation: this release does not know audit actions a later release
+  adds. When the database keeps rows a later release wrote, this release's
+  audit log (**Admin → Activity**) can fail to load until those rows are older
+  than the audit retention or the later release runs again. Restoring the
+  backup taken before the update avoids it.
+
 ### After an interrupted extension update
 
 The operations agent installs each service repository as a transaction: it

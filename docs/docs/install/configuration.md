@@ -705,8 +705,8 @@ Lower-level toggles, retention, and legal-page metadata. All optional.
 | `RETENTION_ADMIN_JOB_DAYS`                              | Days to keep finished admin jobs, 1 to 36500. In-flight jobs are never pruned. Finished data-manager jobs are kept a fixed 90 days.                                                                 | Optional. Commented `30`                                                                          |
 | `RETENTION_BACKUP_DAYS`                                 | Days to keep local backups, 1 to 36500. Expired backups are pruned and refused by restore; apply the same lifecycle to off-host copies. Only the environment or the platform configuration sets it. | Optional. Default `30`                                                                            |
 | `GITHUB_TOKEN`                                          | GitHub API token for catalog requests. Access and rate limits depend on the token and GitHub policy.                                                                                                | Optional. Commented                                                                               |
-| `EXTENSION_CATALOG_URL`                                 | Default catalog URL for the **Extensions** store. Only a URL naming an exact 40-character commit can carry verified trust.                                                                          | Optional. The `community-extensions` `catalog.json` at the commit the release pins                |
-| `EXTENSION_REVOCATION_URL`                              | Deny-only revocation feed for the **Extensions** store. See [Publishing a revocation](../administration/community-extensions.md#publishing-a-revocation).                                           | Optional. `https://raw.githubusercontent.com/openmapx/community-extensions/main/revocations.json` |
+| `EXTENSION_CATALOG_URL`                                 | Replaces the default catalog of the **Extensions** store in both source modes, with no fallback. Entries of the catalogue at this address are shown as verified when they are hash-pinned.          | Optional. Unset: the address the setting `extensions.catalogSource` chooses                       |
+| `EXTENSION_REVOCATION_URL`                              | Deny-only revocation feed. After a change, the earlier feed's denials apply until the first good read. See [Revocations](../administration/community-extensions.md#publishing-a-revocation).        | Optional. `https://raw.githubusercontent.com/openmapx/community-extensions/main/revocations.json` |
 | `OFFLINE_PACKAGE_WORKERS`                               | Concurrent worker jobs for offline map package preparation.                                                                                                                                         | Default `1`                                                                                       |
 | `OFFLINE_PACKAGE_MAX_BYTES`                             | Maximum byte size for a single offline package archive.                                                                                                                                             | Default `2000000000` (2 GB)                                                                       |
 | `OFFLINE_PACKAGE_MAX_COUNT`                             | Maximum number of offline packages a single user may hold simultaneously.                                                                                                                           | Default `32`                                                                                      |
@@ -744,6 +744,19 @@ The legal fields are optional but required for complete production
 corresponding rows. The API serves them to the legal pages; when the API cannot
 be reached, those pages show an error instead of the facts.
 :::
+
+### Extension store settings
+
+Three settings under **Admin → Settings** (group **Extensions**) decide what the
+store reads and what a revocation does. They are stored in the database and have
+no environment variable. [Community extensions](../administration/community-extensions.md)
+describes each.
+
+| Setting                      | Default  | Meaning                                                                                                                                            |
+| ---------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `extensions.catalogSource`   | `latest` | `latest` reads the default catalog from the catalog repository's `main` branch, `pinned` at the commit this release records.                       |
+| `extensions.revocationCheck` | `true`   | Read the revocation feed once a day. `false` makes no scheduled request; the feed is still read when you preview, install or update an extension.  |
+| `extensions.remoteDisable`   | `true`   | Disable an installed extension when the revocation feed marks its version as critical. `false` only reports it. Nothing is uninstalled or deleted. |
 
 ### Settings and their variables
 

@@ -55,5 +55,9 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
+      # The extension case is skipped while its switch is empty: no extension
+      # with a service can be installed from this source yet.
       - name: Install, start and check the stack
+        env:
+          INSTALL_SMOKE_LIFECYCLE_EXTENSION: ""
         run: bash scripts/ci/install-smoke.sh

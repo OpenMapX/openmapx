@@ -16,9 +16,10 @@ bucket at the same limit. Unknown dependency failures use bounded public message
 and safe diagnostics.
 
 Administration requests now reject unknown keys, wrong types, explicit JSON null
-and empty effective install selectors. Optional update/remove/refresh bodies may
-be absent; remove/refresh accept only an empty object when supplied. ID keeps
-precedence over a second manifest URL selector.
+and empty effective install selectors. Optional update/refresh bodies may be
+absent; refresh accepts only an empty object when supplied. Remove requires the
+data choice (see `extension-store-lifecycle.md`). ID keeps precedence over a
+second manifest URL selector.
 
 Installed inventory remains available when optional catalog enrichment fails.
 Its `hasUpdate` field is now nullable: null means update comparison is unavailable,

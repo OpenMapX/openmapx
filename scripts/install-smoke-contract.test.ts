@@ -218,6 +218,125 @@ describe("shared smoke helpers", () => {
   });
 });
 
+describe("extension cases behind their switches", () => {
+  const cases = [
+    {
+      script: "install-smoke",
+      name: "case_extension_lifecycle",
+      variable: "INSTALL_SMOKE_LIFECYCLE_EXTENSION",
+    },
+    {
+      script: "update-smoke",
+      name: "case_upgrade_with_incompatible_extension",
+      variable: "UPDATE_SMOKE_INCOMPATIBLE_EXTENSION",
+    },
+  ];
+
+  it.each(cases)("calls $name only when $variable is set", ({ script: file, name, variable }) => {
+    const source = readFileSync(resolve(root, `scripts/ci/${file}.sh`), "utf8");
+    expect(source).toContain(`${name}() {`);
+    // Every line that names the function, other than its definition and comments.
+    const calls = source
+      .split("\n")
+      .map((line, index) => ({ line, index }))
+      .filter(({ line }) => new RegExp(`(^|[^a-z_"$])${name}\\b`).test(line))
+      .filter(({ line }) => !line.includes(`${name}() {`) && !line.trimStart().startsWith("#"));
+    expect(calls).toHaveLength(1);
+    const lines = source.split("\n");
+    const at = calls[0]?.index ?? -1;
+    expect(lines[at - 1]?.trim()).toBe(`if [[ -n "\${${variable}:-}" ]]; then`);
+    expect(lines[at + 1]?.trim()).toBe("fi");
+  });
+
+  it.each(cases)(
+    "declares $variable, empty, on the step that runs $script",
+    ({ script: file, variable }) => {
+      const text = readFileSync(resolve(root, `.github/workflows/${file}.yml`), "utf8");
+      const parsed = parse(text) as {
+        jobs: Record<string, { steps: (Step & { env?: Record<string, unknown> })[] }>;
+      };
+      const steps = Object.values(parsed.jobs).flatMap((job) => job.steps);
+      const run = steps.filter((step) => step.run === `bash scripts/ci/${file}.sh`);
+      expect(run).toHaveLength(1);
+      expect(run[0]?.env).toHaveProperty(variable, "");
+      // No other step, and no workflow-wide value, turns the case on.
+      expect(text.split(variable)).toHaveLength(2);
+    },
+  );
+
+  it("skips the lifecycle case without its switch and runs it after the fresh install with it", () => {
+    // Every step that touches Docker or the checkout is replaced, the exit
+    // trap included: the real one removes generated files under infra/docker.
+    const stubs = `case_install() { echo install; }; case_retry_after_failed_start() { echo retry; };
+       case_extension_lifecycle() { echo lifecycle; }; build_images() { :; }; pull_third_party_images() { :; };
+       docker() { :; }; trap() { :; }; env_file=/nonexistent/.env; main; rm -rf "$work"`;
+    const install = sourced(stubs, { INSTALL_SMOKE_LIFECYCLE_EXTENSION: "" });
+    expect(install.stdout).toContain("Install smoke check passed");
+    expect(install.stdout).not.toContain("lifecycle");
+    const withSwitch = sourced(stubs, { INSTALL_SMOKE_LIFECYCLE_EXTENSION: "demo" });
+    expect(withSwitch.stdout.match(/^(install|lifecycle|retry)$/gm)).toEqual([
+      "install",
+      "lifecycle",
+      "retry",
+    ]);
+  });
+
+  it("reads the queued job of a lifecycle command and waits for it", () => {
+    const run = sourced(
+      `admin_cli() { echo "args: $*"; echo "Disable queued (job j7)."; }; wait_for_job() { echo "waited $1"; }; extension_job extensions disable demo`,
+    );
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain("args: extensions disable demo");
+    expect(run.stdout).toContain("waited j7");
+    const silent = sourced(`admin_cli() { echo "nothing"; }; extension_job extensions enable demo`);
+    expect(silent.status).not.toBe(0);
+    expect(silent.stderr).toContain("extensions enable printed no job id");
+  });
+
+  it("reads an installed extension's state and the kept data from the API's answers", () => {
+    const installed = JSON.stringify({
+      extensions: [
+        {
+          id: "demo",
+          enabled: false,
+          disabledReason: "incompatible",
+          components: [
+            { kind: "service", componentId: "demo-tiles" },
+            { kind: "integration", componentId: "demo-overlay" },
+          ],
+        },
+      ],
+    });
+    const state = sourced(
+      `admin_api() { cat <<'JSON'\n${installed}\nJSON\n}; installed_extension_field demo enabled; installed_extension_field demo disabledReason; installed_extension_field other enabled; extension_service_ids demo; installed_extension_ids`,
+    );
+    expect(state.stdout.trim().split("\n")).toEqual([
+      "false",
+      '"incompatible"',
+      "absent",
+      "demo-tiles",
+      "demo",
+    ]);
+    const kept = sourced(
+      `admin_api() { echo '{"retained":[{"extensionId":"demo"}]}'; }; retains_extension_data demo && echo kept; retains_extension_data other || echo none`,
+    );
+    expect(kept.stdout.trim().split("\n")).toEqual(["kept", "none"]);
+    const attention = sourced(
+      `admin_api() { echo '{"items":[{"key":"extension-incompatible:demo"}]}'; }; attention_has extension-incompatible:demo && echo raised; attention_has extension-incompatible:other || echo clear`,
+    );
+    expect(attention.stdout.trim().split("\n")).toEqual(["raised", "clear"]);
+  });
+
+  it("sends the data choice and the confirmation the commands require", () => {
+    const install = readFileSync(resolve(root, "scripts/ci/install-smoke.sh"), "utf8");
+    const update = readFileSync(resolve(root, "scripts/ci/update-smoke.sh"), "utf8");
+    expect(install).toContain('extension_job extensions remove "$extension_id" --keep-data');
+    expect(install).toContain('extension_job extensions purge "$extension_id" --yes');
+    expect(update).toContain('extension_job extensions remove "$extension_id" --remove-data --yes');
+    expect(install).toContain('install_extension "$ext" --confirmation "$confirmation"');
+  });
+});
+
 describe("shared smoke helpers against a stub curl", () => {
   const password = "0123456789abcdef0123456789abcdef0123456789abcdef";
   const cookie = "stubSessionCookieValue.signature";

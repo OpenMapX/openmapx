@@ -23,8 +23,8 @@ The admin job vocabulary gains `extension.enable`, `extension.disable` and
 `extension.purge`, the personal-data source vocabulary gains `extension`, and
 four settings join a new `extensions` group: `extensions.catalogSource`,
 `extensions.revocationCheck`, `extensions.remoteDisable` and
-`extensions.prereleaseOptIn`. They are listed by the settings API, but nothing
-reads them yet and the admin interface does not show them.
+`extensions.prereleaseOptIn`. What they do is described in
+`extension-store-lifecycle.md`.
 
 Deleting an account, however it is deleted, records a pending erasure for each
 integration that has registered a personal-data handler. No integration can

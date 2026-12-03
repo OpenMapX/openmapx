@@ -117,25 +117,25 @@ changed in the service or integration forms (`409 MANAGED_BY_EXTENSION_SETTING`,
 with the extension id and the setting key). `GET` and
 `PUT /api/admin/extensions/:id/settings` read and change them; a change is
 checked against the fields it reaches (`400 INVALID_EXTENSION_SETTING`) and
-applies every enabled service it reaches. After the install, that route is the
-only way to change a setting in this release: the admin panel opens no
-settings dialog yet, and the CLI has no command for it. The service and
-integration forms label a field an extension setting manages as such.
+applies every enabled service it reaches. After the install, settings are
+changed with **Settings** on the extension's row under **Admin → Extensions →
+Installed**, or through that route; the CLI has no command for it. The service
+and integration forms label a field an extension setting manages as such.
 
 Service ids, integration ids, database roles and schemas now belong to the
 extension that first installed them, and another extension that asks for one
 is refused before anything changes. The extension ids `catalog`, `install`,
-`install-preview`, `installed`, `refresh-catalog`, `sources` and `update` are
-reserved.
+`install-preview`, `installed`, `refresh-catalog`, `retained`, `sources` and
+`update` are reserved.
 
 Uninstalling an extension still removes its containers, repositories,
-integrations and networks, and keeps its settings, database roles and
-schemas, volumes and name claims, so a reinstall finds them again. This
-release has no action that removes them: the internal function
-`removeExtensionData`, which a later release calls for a "remove data"
-choice, is not reachable from the admin panel, the API or the CLI. When it
-is, a database that a restore kept beside `openmapx` (`openmapx__previous`)
-must be dropped first if an extension's role still owns anything in it.
+integrations and networks. Whether its settings, database roles and schemas,
+volumes and name claims are kept, so a reinstall finds them again, or deleted
+is the administrator's choice at uninstall; see the note "Extension store,
+trust and lifecycle" (`extension-store-lifecycle.md`). Before an extension's
+data can be removed, a database that a restore kept beside `openmapx`
+(`openmapx__previous`) must be dropped if an extension's role still owns
+anything in it.
 
 ### Health and failures
 

@@ -649,7 +649,7 @@ openmapx-ext validate extension.json --kind extension
 The input can include `config`, the extension's settings (see
 [below](#extension-settings-config)). Do not combine `--input` with metadata or component flags. Validation finishes before the output file is written.
 
-Publish `extension.json` at an HTTPS URL after the artifacts and service revision it references are available. Catalog verification binds the exact manifest bytes to a SHA-256 pin; a moving URL or catalog inclusion alone does not establish verified trust. Updates to verified content require reviewed pins for the new version. Direct-URL installs remain community trust. See [Community extensions](../administration/community-extensions.md) for the current catalog and update rules.
+Publish `extension.json` at an HTTPS URL after the artifacts and service revision it references are available. Catalog verification binds the exact manifest bytes to a SHA-256 pin; a moving URL or catalog inclusion alone does not establish verified trust. A manifest that is to be listed as verified must give every service a `ref` that is a full 40-character commit; a host refuses to install a verified entry whose manifest names a tag or a branch. Updates to verified content require reviewed pins for the new version, and a host offers an update only when the new `version` is higher by semantic-version order. A catalog may list one pre-release entry (`"prerelease": true`) beside the stable one; hosts offer it only to administrators who turned pre-releases on for that extension. Direct-URL installs remain community trust. See [Community extensions](../administration/community-extensions.md) for the current catalog and update rules.
 
 Manifest, integration-artifact, service-repository, and custom-catalog URLs must use HTTPS and must not contain a username, password, query, or fragment. Put authentication in a reviewed runtime credential flow instead of a signed or credential-bearing acquisition URL; OpenMapX persists extension provenance and does not support request-only secrets for extension downloads. Service repositories are also limited to the supported public Git hosts and default HTTPS port. The authoring CLI applies the same locator contract when validating or emitting a bundle.
 
@@ -751,16 +751,16 @@ What an update does to stored values:
   next attempt of the update gets the same value; the volumes the update
   created are removed.
 
-After the install, this release changes settings only through
-`PUT /api/admin/extensions/<id>/settings`; the admin panel opens no settings
-dialog yet and the CLI has no command for it.
+After the install, an administrator changes settings with **Settings** on the
+extension's row under **Admin → Extensions → Installed**, or through
+`PUT /api/admin/extensions/<id>/settings`; the CLI has no command for it.
 
 Names an extension uses are claimed for it. Its service ids, integration ids,
 database roles and schemas belong to the extension that first installed them,
 also after an uninstall that keeps its data, and another extension that asks
 for one is refused before anything changes. The extension ids `catalog`,
-`install`, `install-preview`, `installed`, `refresh-catalog`, `sources` and
-`update` are reserved for the admin API's own paths.
+`install`, `install-preview`, `installed`, `refresh-catalog`, `retained`,
+`sources` and `update` are reserved for the admin API's own paths.
 
 ### End-to-end install
 
