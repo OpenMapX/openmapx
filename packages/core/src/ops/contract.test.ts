@@ -10,17 +10,22 @@ import { prepareConfigurationCandidate } from "./configuration-preparation";
 import {
   authorizeOpsOperation,
   isTrustedConfigurationApplyOperation,
+  MAX_PROTOCOL_NUMBER_LENGTH,
   OPS_KIND_POLICIES,
   OPS_MAX_BACKUP_ID_LENGTH,
   OPS_OPERATION_KINDS,
   OPS_RECEIVED_RESULT_SCHEMAS,
+  OPS_RECEIVED_STATUS_SCHEMAS,
   OPS_RESULT_SCHEMAS,
+  OPS_STATUS_SCHEMAS,
   OpsContractError,
   type OpsOperation,
   type OpsRole,
   opsResourceId,
   parseBoundedOpsResult,
   parseBoundedReceivedOpsResult,
+  parseOpsAdmission,
+  parseOpsEventBatch,
   parseOpsJobStatus,
   parseOpsJobStatusForKind,
   parseOpsRequest,
@@ -28,7 +33,14 @@ import {
   parseReceivedOpsResult,
   redactedOpsError,
 } from "./contract";
+import { controlTerminalReceiptDigest } from "./control-terminal-receipt";
 import { configurationProjectionFingerprint } from "./fingerprint";
+import {
+  opsFailureResultSchema,
+  processDiagnosticsSchema,
+  receivedOpsFailureResultSchema,
+  receivedProcessDiagnosticsSchema,
+} from "./job-evidence";
 
 const issuedAt = "2026-08-23T18:00:00.000Z";
 const expiresAt = "2026-08-23T18:00:20.000Z";
@@ -1366,7 +1378,7 @@ describe("ops contract", () => {
       { ...retired, reason: "webPlatform" },
       { ...retired, hasContainer: undefined },
       { ...retired, serviceId: "Bad_Id" },
-      { ...retired, requiredPlatform: "9".repeat(33) },
+      { ...retired, requiredPlatform: "9".repeat(34) },
       { ...retired, directory: "/srv" },
     ])
       expect(
@@ -1469,7 +1481,7 @@ describe("ops contract", () => {
           kind: "service",
           id: "x",
           reason: "platform",
-          required: "1".repeat(33),
+          required: "1".repeat(34),
         },
       ])
         expect(() =>
@@ -1799,8 +1811,7 @@ describe("ops contract", () => {
   });
 });
 
-it("reads only an exact current-version admission with its execution identity", async () => {
-  const { parseOpsAdmission } = await import("./contract");
+it("reads only a current-version admission with its execution identity", () => {
   const admission = {
     version: 1,
     execution: "async",
@@ -1818,10 +1829,194 @@ it("reads only an exact current-version admission with its execution identity", 
     withoutIdentity,
     { ...admission, version: 2 },
     { ...admission, deadlineAt: 1 },
-    { ...admission, parent: {} },
-    { ...admission, unexpected: true },
+    { ...admission, execution: "sync" },
   ])
     expect(() => parseOpsAdmission(candidate)).toThrow();
+});
+
+describe("reading what an agent of a later release sends", () => {
+  const LATER = "addedByALaterRelease";
+  type Def = Record<string, unknown> & { type: string };
+  const isSchema = (value: unknown): value is { _zod: { def: Def } } =>
+    typeof value === "object" && value !== null && "_zod" in value;
+  // Every object below a schema, at any depth and through any node type, that
+  // refuses keys it does not declare. The walk is generic on purpose: a node
+  // type the reading derivation does not know still has its children visited.
+  function strictObjects(root: unknown): number {
+    const seen = new Set<unknown>();
+    let count = 0;
+    const visit = (value: unknown): void => {
+      if (Array.isArray(value)) {
+        for (const item of value) visit(item);
+        return;
+      }
+      if (!isSchema(value) || seen.has(value)) return;
+      seen.add(value);
+      const def = value._zod.def;
+      if (def.type === "object") {
+        const catchall = def.catchall;
+        if (isSchema(catchall) && catchall._zod.def.type === "never") count += 1;
+        for (const field of Object.values(def.shape as Record<string, unknown>)) visit(field);
+      }
+      if (def.type === "lazy") visit((def.getter as () => unknown)());
+      for (const [key, child] of Object.entries(def)) {
+        if (key === "checks" || key === "shape" || key === "getter") continue;
+        visit(child);
+      }
+    };
+    visit(root);
+    return count;
+  }
+  const received = {
+    ...OPS_RECEIVED_RESULT_SCHEMAS,
+    ...OPS_RECEIVED_STATUS_SCHEMAS,
+    failureResult: receivedOpsFailureResultSchema,
+    diagnostics: receivedProcessDiagnosticsSchema,
+  };
+  const strict = {
+    ...OPS_RESULT_SCHEMAS,
+    ...OPS_STATUS_SCHEMAS,
+    failureResult: opsFailureResultSchema,
+    diagnostics: processDiagnosticsSchema,
+  };
+
+  it("leaves no object that refuses an unknown key in any schema a caller reads with", () => {
+    for (const [name, schema] of Object.entries(received)) {
+      expect(strictObjects(schema), name).toBe(0);
+    }
+    // The walk does find them where they are kept: the agent's own checks.
+    for (const [name, schema] of Object.entries(strict)) {
+      expect(strictObjects(schema), name).toBeGreaterThan(0);
+    }
+  });
+
+  const failed = {
+    version: 1,
+    admittedAt: 1,
+    deadlineAt: 2,
+    fingerprint: "f".repeat(64),
+    operationId: `job1_${"a".repeat(16)}`,
+    operationKey: `opk1_${"b".repeat(16)}`,
+    kind: "service.pull",
+    resourceId: "redis",
+    state: "failed",
+    submittedAt: "2026-08-23T18:00:00.000Z",
+    updatedAt: "2026-08-23T18:00:01.000Z",
+    errorClass: "runtime",
+    diagnostics: { tail: [{ stream: "stderr", message: "pull failed" }], truncated: false },
+    failureResult: {
+      diagnostics: { tail: [{ stream: "stdout", message: "layer" }], truncated: true },
+    },
+  };
+  const withLaterKeys = {
+    ...failed,
+    [LATER]: { progress: 0.5 },
+    diagnostics: {
+      ...failed.diagnostics,
+      tail: [{ ...failed.diagnostics.tail[0], [LATER]: 1 }],
+      [LATER]: true,
+    },
+    failureResult: {
+      [LATER]: "x",
+      diagnostics: {
+        ...failed.failureResult.diagnostics,
+        tail: [{ ...failed.failureResult.diagnostics.tail[0], [LATER]: [1] }],
+        [LATER]: null,
+      },
+    },
+  };
+
+  it("reads a status with later keys in the envelope, its diagnostics and its failure result as the status without them", () => {
+    expect(parseOpsJobStatus(withLaterKeys)).toEqual(parseOpsJobStatus(failed));
+    expect(parseOpsJobStatusForKind("service.pull", withLaterKeys)).toEqual(
+      parseOpsJobStatus(failed),
+    );
+    expect(controlTerminalReceiptDigest(parseOpsJobStatus(withLaterKeys) as never)).toBe(
+      controlTerminalReceiptDigest(parseOpsJobStatus(failed) as never),
+    );
+  });
+
+  it("still refuses a status of another protocol version or with a known key out of range", () => {
+    expect(() => parseOpsJobStatus({ ...withLaterKeys, version: 2 })).toThrow();
+    expect(() => parseOpsJobStatus({ ...withLaterKeys, state: "exploded" })).toThrow();
+    expect(() =>
+      parseOpsJobStatus({
+        ...withLaterKeys,
+        failureResult: { diagnostics: { tail: [], truncated: "yes" } },
+      }),
+    ).toThrow();
+    expect(() => parseOpsJobStatus({ ...withLaterKeys, state: "running" })).toThrow(
+      "Invalid failure evidence",
+    );
+  });
+
+  it("reads an event page with later keys in the page and in an event", () => {
+    const page = {
+      version: 1,
+      operationId: failed.operationId,
+      nextCursor: 2,
+      terminal: true,
+      truncated: false,
+      events: [
+        { cursor: 1, type: "state", state: "running" },
+        { cursor: 2, type: "log", stream: "stdout", message: "done" },
+      ],
+    };
+    const later = {
+      ...page,
+      [LATER]: 1,
+      events: page.events.map((event) => ({ ...event, [LATER]: { any: true } })),
+    };
+    expect(parseOpsEventBatch(later, { operationId: failed.operationId })).toEqual(page);
+    expect(() =>
+      parseOpsEventBatch({ ...later, events: [{ cursor: 1, type: "progress", [LATER]: 1 }] }),
+    ).toThrow();
+  });
+
+  it("reads an admission with a later key as the admission without it", () => {
+    const admission = {
+      version: 1,
+      execution: "async",
+      operationId: failed.operationId,
+      operationKey: failed.operationKey,
+      kind: "service.build",
+      state: "queued",
+      admittedAt: 1,
+      deadlineAt: 2,
+      fingerprint: "a".repeat(64),
+    };
+    expect(parseOpsAdmission({ ...admission, [LATER]: { parent: {} } })).toEqual(admission);
+  });
+});
+
+it("bounds every protocol number an agent reports by the length of the longest valid one", () => {
+  expect(MAX_PROTOCOL_NUMBER_LENGTH).toBe(33);
+  const longest = `${Number.MAX_SAFE_INTEGER}.${Number.MAX_SAFE_INTEGER}`;
+  const release = (required: string) => ({
+    availableExtensionProtocols: { platform: required, webPlatform: required },
+    availableIncompatibleExtensions: [
+      { extensionId: "maps", kind: "service", id: "maps-tiles", reason: "platform", required },
+    ],
+  });
+  const community = (requiredPlatform: string) => ({
+    revisionId: `authority1_${"a".repeat(43)}`,
+    repositories: [],
+    services: [],
+    incompatible: [
+      {
+        repository: "0123456789abcdef",
+        serviceId: "maps-tiles",
+        extensionId: "maps",
+        requiredPlatform,
+        reason: "platform",
+        hasContainer: true,
+      },
+    ],
+  });
+  expect(() => parseOpsResult("release.inspect", release(longest))).not.toThrow();
+  expect(() => parseOpsResult("communityServices.inspect", community(longest))).not.toThrow();
+  expect(() => parseOpsResult("release.inspect", release(`${longest}0`))).toThrow();
+  expect(() => parseOpsResult("communityServices.inspect", community(`${longest}0`))).toThrow();
 });
 
 it("refuses a request body of another protocol version", () => {

@@ -614,11 +614,9 @@ export class OpsClient {
       }
       const submit = result as Record<string, unknown>;
       if (OPS_KIND_POLICIES[operation.kind].execution === "sync") {
-        if (
-          !exactKeys(submit, ["execution", "kind", "value"]) ||
-          submit.execution !== "sync" ||
-          submit.kind !== operation.kind
-        ) {
+        // Only the three keys of a synchronous answer are read; one a later
+        // agent adds is dropped, as in every result (`OPS_RECEIVED_RESULT_SCHEMAS`).
+        if (!("value" in submit) || submit.execution !== "sync" || submit.kind !== operation.kind) {
           throw new OpsClientError("runtime", response.status);
         }
         return {

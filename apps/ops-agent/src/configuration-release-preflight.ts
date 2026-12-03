@@ -2,6 +2,7 @@
  * read-only preflight, not target ownership or permission to pull. */
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { MAX_PROTOCOL_NUMBER_LENGTH } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import {
   type ConfigurationReleaseSnapshot,
@@ -85,7 +86,6 @@ export interface ReleaseExtensionCompatibility {
 type InstalledRequirement = services.ComponentRequirement & { extensionId: string | null };
 
 const MAX_LISTED_INCOMPATIBILITIES = 512;
-const MAX_LISTED_REQUIREMENT_LENGTH = 32;
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 
 /** A regular file's bytes, or null when it is anything else or cannot be read. */
@@ -229,7 +229,7 @@ export function inspectReleaseExtensionCompatibility(input: {
         id: entry.id,
         reason: entry.reason,
         // A malformed declaration is never met; only its start is shown.
-        required: entry.required.slice(0, MAX_LISTED_REQUIREMENT_LENGTH),
+        required: entry.required.slice(0, MAX_PROTOCOL_NUMBER_LENGTH),
       })),
     )
     .slice(0, MAX_LISTED_INCOMPATIBILITIES);

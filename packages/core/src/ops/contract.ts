@@ -1174,11 +1174,14 @@ const refusedDatabaseRoleRemovalsSchema = z
   .max(64);
 // The checked release's extension protocols and the installed components it
 // could not run. Both are absent when no release is checked or it publishes no
-// protocol numbers (a channel build): unknown, never "compatible". A release
-// manifest's numbers are read only when both components are safe integers
-// without leading zeros, so none is longer than two 16-digit numbers and a dot;
-// any other value reads as no protocol numbers.
-const MAX_PROTOCOL_NUMBER_LENGTH = `${Number.MAX_SAFE_INTEGER}.${Number.MAX_SAFE_INTEGER}`.length;
+// protocol numbers (a channel build): unknown, never "compatible".
+/**
+ * The bound of every protocol number an agent reports. A protocol number is
+ * read only when both components are safe integers without leading zeros, so
+ * none is longer than two 16-digit numbers and a dot.
+ */
+export const MAX_PROTOCOL_NUMBER_LENGTH = `${Number.MAX_SAFE_INTEGER}.${Number.MAX_SAFE_INTEGER}`
+  .length;
 const availableExtensionCompatibilityShape = {
   availableExtensionProtocols: z
     .strictObject({
@@ -1193,7 +1196,7 @@ const availableExtensionCompatibilityShape = {
         kind: z.enum(["service", "integration"]),
         id: serviceIdSchema,
         reason: z.enum(["platform", "webPlatform"]),
-        required: z.string().max(32),
+        required: z.string().max(MAX_PROTOCOL_NUMBER_LENGTH),
       }),
     )
     .max(512)
@@ -1245,7 +1248,7 @@ const communityServicesInspectResultSchema = z.strictObject({
         repository: repositoryIdSchema,
         serviceId: serviceIdSchema,
         extensionId: serviceIdSchema.nullable(),
-        requiredPlatform: z.string().max(32),
+        requiredPlatform: z.string().max(MAX_PROTOCOL_NUMBER_LENGTH),
         reason: z.enum(["platform", "rules"]),
         hasContainer: z.boolean(),
       }),
@@ -1713,6 +1716,15 @@ export function parseOpsResult<K extends OpsOperationKind>(
  *   value of a closed set (an enum) is still refused, so a later release that
  *   needs one adds a new field instead, or makes the field optional.
  *
+ * The same holds for the job status, the admission, the event pages and the
+ * failure evidence (`OPS_RECEIVED_STATUS_SCHEMAS`, `receivedOpsFailureResultSchema`).
+ *
+ * The rule for every later release: a refusal, denial or restriction is never
+ * moved into a new field while the old field still reads as permissive, because
+ * an older reader does not see the new field. It reuses the existing field, or a
+ * new value of a closed set, which an older reader refuses. A new field only
+ * adds information whose absence reads as the safer case.
+ *
  * The agent's own output check and its journal keep the strict schemas.
  */
 const receivedResultSchemas = {
@@ -1811,9 +1823,10 @@ const jobStatus = z.strictObject({
   result: z.unknown().optional(),
   errorClass: errorClass.optional(),
 });
+const receivedJobStatus = ignoringUnknownKeys(jobStatus);
 export type OpsJobStatus = z.infer<typeof jobStatus>;
 export function parseOpsJobStatus(input: unknown): OpsJobStatus {
-  const status = jobStatus.parse(input);
+  const status = receivedJobStatus.parse(input);
   if (status.deadlineAt <= status.admittedAt) throw new Error("Invalid execution identity");
   if (status.failureResult !== undefined && !["failed", "timed_out"].includes(status.state))
     throw new Error("Invalid failure evidence");
@@ -1896,12 +1909,13 @@ const eventBatch = z.strictObject({
   truncated: z.boolean(),
   events: z.array(z.discriminatedUnion("type", [stateEvent, logEvent])).max(OPS_MAX_EVENT_BATCH),
 });
+const receivedEventBatch = ignoringUnknownKeys(eventBatch);
 export type OpsEventBatch = z.infer<typeof eventBatch>;
 export function parseOpsEventBatch(
   input: unknown,
   options: { operationId?: string; after?: number } = {},
 ): OpsEventBatch {
-  const batch = eventBatch.parse(input);
+  const batch = receivedEventBatch.parse(input);
   if (options.operationId !== undefined && batch.operationId !== options.operationId) {
     throw new Error("Operation event ID mismatch");
   }
@@ -1942,9 +1956,22 @@ const admission = z
     fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .refine((value) => value.deadlineAt > value.admittedAt);
+const receivedAdmission = ignoringUnknownKeys(admission);
 export function parseOpsAdmission(input: unknown): OpsAdmission {
-  return admission.parse(input);
+  return receivedAdmission.parse(input);
 }
+/**
+ * The envelopes of an asynchronous operation as the agent forms them, and as a
+ * caller reads them: unknown keys dropped, for the reasons given at
+ * `OPS_RECEIVED_RESULT_SCHEMAS`. The protocol version stays a literal, so an
+ * incompatible envelope is still a protocol change.
+ */
+export const OPS_STATUS_SCHEMAS = { jobStatus, admission, eventBatch } as const;
+export const OPS_RECEIVED_STATUS_SCHEMAS = {
+  jobStatus: receivedJobStatus,
+  admission: receivedAdmission,
+  eventBatch: receivedEventBatch,
+} as const;
 export interface OpsSyncResult<K extends OpsOperationKind = OpsOperationKind> {
   execution: "sync";
   kind: K;

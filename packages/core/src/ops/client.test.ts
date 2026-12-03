@@ -296,6 +296,33 @@ describe("ops client", () => {
     });
   });
 
+  it("reads a synchronous answer with keys a later agent added as the answer without them", async () => {
+    const later = "addedByALaterRelease";
+    const client = new ProtocolTestClient({
+      baseUrl: "http://openmapx-ops-agent:4300",
+      tokenFile: tokenFile(),
+      fetch: async (_input, init) =>
+        new Response(
+          JSON.stringify({
+            version: 1,
+            requestId: JSON.parse(String(init?.body)).requestId,
+            ok: true,
+            result: {
+              execution: "sync",
+              kind: "docker.status",
+              value: { reachable: true, version: "29.0.0", [later]: 1 },
+              [later]: { anything: true },
+            },
+          }),
+        ),
+    });
+    await expect(client.execute({ kind: "docker.status" })).resolves.toEqual({
+      execution: "sync",
+      kind: "docker.status",
+      value: { reachable: true, version: "29.0.0" },
+    });
+  });
+
   it("requires an observable reusable operation key before an async request is sent", async () => {
     const requests: Array<{ operationKey: string; requestId: string }> = [];
     const fetch = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {

@@ -15,7 +15,11 @@ import {
 } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { normalizeGrants } from "@openmapx/core/api-contracts";
-import type { OpsOperation, OpsResultFor } from "@openmapx/core/ops";
+import {
+  MAX_PROTOCOL_NUMBER_LENGTH,
+  type OpsOperation,
+  type OpsResultFor,
+} from "@openmapx/core/ops";
 import {
   assertAllowedGitUrl,
   services as coreServices,
@@ -683,7 +687,7 @@ export class CommunityRepositoryStore {
       repository: service.repository,
       serviceId: service.serviceId,
       extensionId: service.extensionId,
-      requiredPlatform: service.requiredPlatform,
+      requiredPlatform: service.requiredPlatform.slice(0, MAX_PROTOCOL_NUMBER_LENGTH),
       reason: service.reason,
       hasContainer: containers?.has(service.serviceId) ?? true,
     }));
