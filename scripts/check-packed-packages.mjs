@@ -52,7 +52,10 @@ function checkTarball(file, name) {
   assert(paths.includes("package/README.md"), `${name}: missing consumer README`);
   assert(paths.includes("package/LICENSE"), `${name}: missing licence`);
   assert(
-    !paths.some((p) => /(?:^|\/)(?:src|node_modules|\.env[^/]*)(?:\/|$)/.test(p)),
+    !paths.some(
+      (p) =>
+        /^package\/src(?:\/|$)/.test(p) || /(?:^|\/)(?:node_modules|\.env[^/]*)(?:\/|$)/.test(p),
+    ),
     `${name}: source/private files leaked`,
   );
   const manifest = JSON.parse(capture("tar", ["-xOf", file, "package/package.json"]));

@@ -1,0 +1,83 @@
+import {
+  EMPTY_FEATURE_COLLECTION,
+  type GeoJsonSourceData,
+  type MapLayerGroup,
+  PRIMARY_BLUE_HEX,
+  useIntegrationFetch,
+  useIntegrationId,
+  useMapIds,
+  useMapLayerGroup,
+  useMapOverlayInteraction,
+  useOverlayLayerVisible,
+  usePanel,
+  useRenderedMapAttributions,
+} from "@openmapx/web-sdk";
+import { useEffect, useMemo, useState } from "react";
+
+export function OverlayMapLayer() {
+  const integrationId = useIntegrationId();
+  const visible = useOverlayLayerVisible(integrationId);
+  const fetchIntegration = useIntegrationFetch();
+  const mapIds = useMapIds();
+  const panel = usePanel();
+  const [data, setData] = useState<GeoJsonSourceData>(EMPTY_FEATURE_COLLECTION);
+
+  const sourceId = mapIds.source("items");
+  const layerId = mapIds.layer("points");
+  const layerIds = useMemo(() => [layerId], [layerId]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const controller = new AbortController();
+    void fetchIntegration("/items", { signal: controller.signal })
+      .then((res) => (res.ok ? (res.json() as Promise<GeoJsonSourceData>) : null))
+      .then((payload) => {
+        if (payload && !controller.signal.aborted) setData(payload);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [fetchIntegration, visible]);
+
+  const group = useMemo<MapLayerGroup | null>(() => {
+    if (!visible) return null;
+    return {
+      sources: {
+        [sourceId]: {
+          type: "geojson",
+          data,
+        },
+      },
+      layers: [
+        {
+          id: layerId,
+          type: "circle",
+          source: sourceId,
+          slot: "overlay-points",
+          paint: {
+            "circle-radius": 6,
+            "circle-color": PRIMARY_BLUE_HEX,
+            "circle-stroke-width": 1.5,
+            "circle-stroke-color": "#ffffff",
+          },
+        },
+      ],
+    };
+  }, [data, layerId, sourceId, visible]);
+
+  useMapLayerGroup(group);
+
+  useMapOverlayInteraction({
+    id: `${mapIds.prefix}interaction`,
+    layerIds,
+    priority: 10,
+    enabled: visible,
+    onClick: ({ features }) => {
+      const clicked = features[0]?.properties;
+      if (clicked) panel.open(clicked);
+    },
+  });
+
+  useRenderedMapAttributions(integrationId, layerIds, visible);
+
+  return null;
+}

@@ -25,8 +25,6 @@ describe("scaffold integration", () => {
 
     expect(existsSync(destDir)).toBe(true);
     expect(existsSync(join(destDir, "manifest.json"))).toBe(true);
-    expect(existsSync(join(destDir, "map-layer.tsx"))).toBe(false);
-    expect(existsSync(join(destDir, "index.ts"))).toBe(false);
     expect(existsSync(join(destDir, "package.json"))).toBe(true);
     expect(existsSync(join(destDir, "package.json.template"))).toBe(false);
     expect(existsSync(join(destDir, "strings", "en.json"))).toBe(true);
@@ -50,7 +48,7 @@ describe("scaffold integration", () => {
     expect(JSON.stringify(pkg)).not.toContain("workspace:");
   });
 
-  it("scaffolds a portable companion receipt example without executable presentation code", () => {
+  it("scaffolds a portable companion receipt example", () => {
     const destDir = scaffoldIntegration({ id: "observations", domain: "knowledge", outDir: tmp });
     const examplePath = join(destDir, "companion-response.example.json");
     expect(existsSync(examplePath)).toBe(true);
@@ -91,8 +89,6 @@ describe("scaffold integration", () => {
     expect(example.records[0].fieldContributors["details.website"]).toEqual([]);
     expect(example.records[1].contributors).toEqual([]);
     expect(JSON.stringify(example)).not.toContain("__ID__");
-    expect(existsSync(join(destDir, "index.ts"))).toBe(false);
-    expect(existsSync(join(destDir, "map-layer.tsx"))).toBe(false);
   });
 
   it("rejects an invalid id", () => {
@@ -169,15 +165,6 @@ describe("CLI binary (integration + validate + package)", () => {
       cwd: resolve(__dirname, "../.."),
       encoding: "utf-8",
     });
-  });
-
-  it("package help does not offer forbidden pre-built runtime bundles", () => {
-    const output = execFileSync("node", [CLI, "package", "--help"], {
-      encoding: "utf-8",
-    });
-
-    expect(output).not.toContain("--no-build");
-    expect(output).not.toContain("dist/");
   });
 
   it("builds from the current directory with an explicit backend entry and source map", () => {
@@ -272,7 +259,7 @@ describe("CLI binary (integration + validate + package)", () => {
     expect(output).toContain("valid");
   });
 
-  it("package produces a declarative .tar.gz artifact without runtime bundles", () => {
+  it("package produces an archive of a declarative integration", () => {
     execFileSync(
       "node",
       [CLI, "scaffold", "integration", "pack-demo", "--domain", "knowledge", "--out", tmp],
@@ -288,8 +275,6 @@ describe("CLI binary (integration + validate + package)", () => {
     expect(existsSync(outFile)).toBe(true);
 
     const tarContents = execFileSync("tar", ["-tzf", outFile], { encoding: "utf-8" });
-    expect(tarContents).not.toContain("dist/frontend/index.js");
-    expect(tarContents).not.toContain("dist/backend/index.mjs");
     expect(tarContents).not.toContain("companion-response.example.json");
     expect(tarContents).not.toContain("CONTRIBUTOR-CONTRACT.md");
   });

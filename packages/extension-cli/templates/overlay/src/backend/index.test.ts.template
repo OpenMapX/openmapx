@@ -1,0 +1,67 @@
+import {
+  createMockIntegrationContext,
+  createRecordingReply,
+  fakeDatabaseClient,
+} from "@openmapx/integration-sdk/testing";
+import { describe, expect, it } from "vitest";
+import { setup } from "./index.js";
+
+describe("__ID__ overlay backend", () => {
+  it("registers the items route and scheduled refresh task", async () => {
+    const queries: string[] = [];
+    const db = fakeDatabaseClient(
+      async (query) => {
+        queries.push(query);
+        if (query.startsWith("select ")) {
+          return [
+            {
+              id: "sample-1",
+              title: "Sample item",
+              lng: 13.405,
+              lat: 52.52,
+              updated_at: "2026-06-01T12:00:00Z",
+            },
+          ];
+        }
+        return [];
+      },
+      { schema: "__SCHEMA__" },
+    );
+
+    const ctx = createMockIntegrationContext({ id: "__ID__", db });
+    setup(ctx);
+
+    expect(ctx.registered.routes).toHaveLength(1);
+    expect(ctx.registered.tasks).toHaveLength(1);
+
+    const route = ctx.registered.routes[0];
+    expect(route?.method).toBe("GET");
+    expect(route?.path).toBe("/items");
+    if (!route) return;
+
+    const { reply, result } = createRecordingReply();
+    await route.handler(
+      { params: {}, query: {}, body: undefined, headers: {}, clientKey: "test-client" },
+      reply,
+    );
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          id: "sample-1",
+          geometry: { type: "Point", coordinates: [13.405, 52.52] },
+          properties: {
+            id: "sample-1",
+            title: "Sample item",
+            updatedAt: "2026-06-01T12:00:00Z",
+          },
+        },
+      ],
+    });
+
+    await ctx.runScheduledTask("refresh-items");
+    expect(queries.some((query) => query.includes("__SCHEMA__.item"))).toBe(true);
+  });
+});

@@ -1,0 +1,13 @@
+import type { IntegrationContext } from "@openmapx/integration-sdk";
+import { createEngineRoutingProvider } from "./provider.js";
+
+const ENGINE_SERVICE_ID = "__ID__-engine";
+
+export function setup(ctx: IntegrationContext): void {
+  ctx.registerRoutingProvider(
+    createEngineRoutingProvider({
+      http: ctx.http,
+      resolveBaseUrl: () => ctx.getRequiredService(ENGINE_SERVICE_ID)?.url ?? null,
+    }),
+  );
+}

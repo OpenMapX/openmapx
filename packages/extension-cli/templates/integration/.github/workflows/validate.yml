@@ -22,7 +22,7 @@ jobs:
           node-version: "24.22.2"
       - name: Install locked authoring tools
         run: npm ci --ignore-scripts
-      - name: Validate declarative integration
+      - name: Validate integration
         run: npm run validate
       - name: Package integration
         run: npm run package

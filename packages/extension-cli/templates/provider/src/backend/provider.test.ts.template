@@ -1,0 +1,45 @@
+import { createMockIntegrationContext, fakeHttpClient } from "@openmapx/integration-sdk/testing";
+import { describe, expect, it } from "vitest";
+import { setup } from "./index.js";
+import type { UpstreamWeatherPayload } from "./provider.js";
+
+const FIXTURE: UpstreamWeatherPayload = {
+  current: {
+    time: "2026-06-01T12:00:00Z",
+    temperatureC: 20,
+    weatherCode: 1,
+    isDay: true,
+    humidity: 55,
+    windSpeedKmh: 12,
+  },
+};
+
+describe("__ID__ provider", () => {
+  it("registers a weather provider and maps a recorded upstream fixture", async () => {
+    const http = fakeHttpClient({
+      "api.example.com/v1/weather": FIXTURE,
+    });
+    const ctx = createMockIntegrationContext({ id: "__ID__", http });
+    setup(ctx);
+
+    expect(ctx.registered.weather).toHaveLength(1);
+    const provider = ctx.registered.weather[0];
+    expect(provider).toBeDefined();
+    if (!provider) return;
+
+    const result = await provider.getCurrentWeather([13.405, 52.52]);
+    expect(result).toEqual({
+      location: [13.405, 52.52],
+      current: {
+        temperature: 20,
+        humidity: 55,
+        windSpeed: 12,
+        weatherCode: 1,
+        isDay: true,
+        time: "2026-06-01T12:00:00Z",
+      },
+      source: "__ID__",
+    });
+    expect(http.calls).toHaveLength(1);
+  });
+});

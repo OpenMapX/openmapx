@@ -1,0 +1,23 @@
+{
+  "id": "__ID__",
+  "version": "1.0.0",
+  "platform": "1.0",
+  "author": "Your Name",
+  "license": "MIT",
+  "documentation": "https://example.com/__ID__",
+  "domains": ["__DOMAIN__"],
+  "quality": "community",
+  "requires": [
+    {
+      "service": "__ID__-engine"
+    }
+  ],
+  "backend": {
+    "entry": "dist/backend/index.mjs"
+  },
+  "healthCheck": {
+    "type": "http",
+    "urlTemplate": "${service:__ID__-engine}/health"
+  },
+  "dataSources": []
+}

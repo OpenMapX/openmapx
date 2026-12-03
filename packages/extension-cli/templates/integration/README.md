@@ -1,6 +1,6 @@
 # `__ID__`
 
-Declarative OpenMapX integration for the `__DOMAIN__` domain. Fill in `manifest.json`, localized strings and any declared static assets. Keep executable behavior in a separate companion service connected through a supported host protocol or reviewed adapter.
+Declarative OpenMapX integration for the `__DOMAIN__` domain. Fill in `manifest.json`, localized strings and any declared static assets. If you want to ship backend or browser bundles instead, scaffold with `openmapx-ext scaffold provider`, `engine` or `overlay`.
 
 ## Install the authoring tools
 
@@ -38,4 +38,4 @@ If this integration is nested in a larger repository, move the workflow into tha
 
 ## Try it in OpenMapX
 
-Use a separate development host and install the packaged artifact, not this authoring directory. Follow the [external extension guide](https://docs.openmapx.org/developer/building-an-external-extension/#test-in-a-local-development-host) for host setup, installation, reload, update and removal. A declarative manifest alone does not register a runtime provider or add executable UI.
+Use a separate development host and install the packaged artifact, not this authoring directory. Follow the [external extension guide](https://docs.openmapx.org/developer/building-an-external-extension/#test-in-a-local-development-host) for host setup, installation, reload, update and removal.

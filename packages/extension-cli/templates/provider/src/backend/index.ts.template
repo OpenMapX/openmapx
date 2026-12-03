@@ -1,0 +1,11 @@
+import type { IntegrationContext } from "@openmapx/integration-sdk";
+import { createWeatherProvider } from "./provider.js";
+
+export function setup(ctx: IntegrationContext): void {
+  const endpoint =
+    typeof ctx.config.endpoint === "string" && ctx.config.endpoint.length > 0
+      ? ctx.config.endpoint
+      : "https://api.example.com/v1/weather";
+
+  ctx.registerWeatherProvider(createWeatherProvider({ http: ctx.http, endpoint }));
+}

@@ -1,11 +1,15 @@
-import { join } from "node:path";
 import { Command } from "commander";
 import packageInfo from "../package.json";
 import { runBuild } from "./commands/build.js";
 import { type BundleCommandOptions, runBundle } from "./commands/bundle.js";
 import { runLint } from "./commands/lint.js";
 import { runPackage } from "./commands/package.js";
-import { scaffoldIntegration, scaffoldService } from "./commands/scaffold.js";
+import {
+  type ExtensionShape,
+  scaffoldExtension,
+  scaffoldIntegration,
+  scaffoldService,
+} from "./commands/scaffold.js";
 import { type AuthoringKind, runValidate } from "./commands/validate.js";
 
 function collect(value: string, previous: string[]): string[] {
@@ -25,9 +29,68 @@ const scaffold = program
   .command("scaffold")
   .description("Scaffold a new integration or service from a template");
 
+function printExtensionNextSteps(shape: ExtensionShape, id: string, destDir: string): void {
+  console.log(`Scaffolded ${shape} extension "${id}" at ${destDir}`);
+  console.log("");
+  console.log("Next steps:");
+  console.log(`  1. cd ${destDir}`);
+  console.log("  2. npm install");
+  console.log("  3. npm run lint");
+  console.log("  4. npm run build");
+  console.log("  5. npm run package");
+}
+
+scaffold
+  .command("provider <id>")
+  .description("Scaffold a provider extension repository (backend bundle)")
+  .requiredOption("--domain <domain>", "Primary domain (e.g. weather, geocoding)")
+  .option("--out <dir>", "Output directory (defaults to current working directory)", process.cwd())
+  .action((id: string, options: { domain: string; out: string }) => {
+    try {
+      const destDir = scaffoldExtension({
+        shape: "provider",
+        id,
+        domain: options.domain,
+        outDir: options.out,
+      });
+      printExtensionNextSteps("provider", id, destDir);
+    } catch (err) {
+      console.error(`scaffold provider failed: ${(err as Error).message}`);
+      process.exit(1);
+    }
+  });
+
+scaffold
+  .command("engine <id>")
+  .description("Scaffold an engine adapter extension with a companion service")
+  .option("--out <dir>", "Output directory (defaults to current working directory)", process.cwd())
+  .action((id: string, options: { out: string }) => {
+    try {
+      const destDir = scaffoldExtension({ shape: "engine", id, outDir: options.out });
+      printExtensionNextSteps("engine", id, destDir);
+    } catch (err) {
+      console.error(`scaffold engine failed: ${(err as Error).message}`);
+      process.exit(1);
+    }
+  });
+
+scaffold
+  .command("overlay <id>")
+  .description("Scaffold a map overlay extension (backend, web UI, migrations and messages)")
+  .option("--out <dir>", "Output directory (defaults to current working directory)", process.cwd())
+  .action((id: string, options: { out: string }) => {
+    try {
+      const destDir = scaffoldExtension({ shape: "overlay", id, outDir: options.out });
+      printExtensionNextSteps("overlay", id, destDir);
+    } catch (err) {
+      console.error(`scaffold overlay failed: ${(err as Error).message}`);
+      process.exit(1);
+    }
+  });
+
 scaffold
   .command("integration <id>")
-  .description("Scaffold a new integration directory from the built-in template")
+  .description("Scaffold a declarative integration directory from the built-in template")
   .option("--domain <domain>", "Primary domain (e.g. knowledge, weather)")
   .option("--out <dir>", "Output directory (defaults to current working directory)", process.cwd())
   .action((id: string, options: { domain?: string; out: string }) => {
@@ -36,10 +99,11 @@ scaffold
       console.log(`Scaffolded integration "${id}" at ${destDir}`);
       console.log("");
       console.log("Next steps:");
-      console.log("  1. Fill in manifest.json and update healthCheck.url.");
-      console.log("  2. Put executable behavior in a separately sandboxed service component.");
-      console.log(`  3. Run: openmapx-ext validate ${join(options.out, id)}`);
-      console.log(`  4. Run: openmapx-ext package ${join(options.out, id)} --out artifact.tar.gz`);
+      console.log(`  1. cd ${destDir}`);
+      console.log("  2. npm install");
+      console.log("  3. npm run lint");
+      console.log("  4. npm run build");
+      console.log("  5. npm run package");
     } catch (err) {
       console.error(`scaffold integration failed: ${(err as Error).message}`);
       process.exit(1);

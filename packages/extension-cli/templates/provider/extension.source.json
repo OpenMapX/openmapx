@@ -1,0 +1,15 @@
+{
+  "id": "__ID__",
+  "name": "__ID__",
+  "version": "1.0.0",
+  "platform": "1.0",
+  "description": "Community __DOMAIN__ provider extension for OpenMapX",
+  "license": "MIT",
+  "integrations": [
+    {
+      "id": "__ID__",
+      "artifact": "https://example.com/releases/__ID__-1.0.0.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}

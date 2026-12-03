@@ -2,12 +2,9 @@
 
 <a id="id-companion-response-contract"></a>
 
-This integration artifact is declarative. Keep executable behavior in a
-companion service and connect it through an existing versioned host protocol or
-a reviewed built-in adapter. The host does not automatically consume
-`companion-response.example.json`; it is a service-response example excluded
-from the packaged artifact. No remote scripts, callbacks or host imports belong
-in this artifact.
+This template starts without executable code. The host does not automatically
+consume `companion-response.example.json`; it is a service-response example
+excluded from the packaged artifact.
 
 Replace the example publisher and notices with real metadata. Declare the
 actual upstreams in `manifest.json` and source-ID-keyed localized privacy
@@ -41,9 +38,9 @@ successful retained raster content. A toggle, service health or registered
 provider is not contribution proof. Malformed metadata cannot authorize code or
 whole-domain fallback.
 
-Use the portable helpers from `@openmapx/mobility-core/contributors` if useful;
-they are not a same-origin presentation SDK. Built-in authors use the focused
-host integration API. Installed community artifacts cannot execute its hooks.
+Use the contributor helpers from `@openmapx/integration-sdk/attribution` in
+backend bundles and `@openmapx/web-sdk` in browser bundles to attach, snapshot
+and render captured receipts.
 
 See the OpenMapX developer guides: Integration system, Writing an integration,
 and Building an external extension. Test malformed and explicit empty payloads,

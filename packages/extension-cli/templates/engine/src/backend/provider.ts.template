@@ -1,0 +1,93 @@
+import type { HttpClient } from "@openmapx/integration-sdk";
+import type { LngLat } from "@openmapx/integration-sdk/geo";
+import type {
+  DirectionsResult,
+  Route,
+  RoutingOptions,
+  RoutingProvider,
+  TravelMode,
+} from "@openmapx/integration-sdk/routing";
+
+export interface EngineRouteResponse {
+  routes: Array<{
+    distance: number;
+    duration: number;
+    geometry: LngLat[];
+    summary?: string;
+    steps: Array<{
+      instruction: string;
+      distance: number;
+      duration: number;
+      coordinates: LngLat[];
+    }>;
+  }>;
+}
+
+export function mapDirectionsResult(
+  payload: EngineRouteResponse,
+  waypoints: LngLat[],
+  mode: TravelMode,
+): DirectionsResult {
+  const routes: Route[] = payload.routes.map((route) => {
+    const steps = route.steps.map((step) => ({
+      instruction: step.instruction,
+      distance: step.distance,
+      duration: step.duration,
+      coordinates: step.coordinates,
+    }));
+    return {
+      distance: route.distance,
+      duration: route.duration,
+      geometry: route.geometry,
+      steps,
+      legs: [
+        {
+          distance: route.distance,
+          duration: route.duration,
+          geometry: route.geometry,
+          steps,
+          ...(route.summary ? { summary: route.summary } : {}),
+        },
+      ],
+      mode,
+      ...(route.summary ? { summary: route.summary } : {}),
+    };
+  });
+
+  return {
+    waypoints,
+    routes,
+    activeRouteIndex: 0,
+    provider: "__ID__",
+  };
+}
+
+export function createEngineRoutingProvider(options: {
+  http: HttpClient;
+  resolveBaseUrl: () => string | null;
+}): RoutingProvider {
+  const { http, resolveBaseUrl } = options;
+
+  return {
+    id: "__ID__",
+    supportedModes: ["driving", "cycling", "walking"],
+    priority: 50,
+
+    async getRoute(
+      waypoints: LngLat[],
+      mode: TravelMode,
+      routingOptions?: RoutingOptions,
+    ): Promise<DirectionsResult> {
+      const baseUrl = resolveBaseUrl();
+      if (!baseUrl) {
+        throw new Error("__ID__-engine service is not running or not reachable.");
+      }
+      const payload = await http.post<EngineRouteResponse>(`${baseUrl.replace(/\/$/, "")}/route`, {
+        waypoints,
+        mode,
+        alternatives: routingOptions?.alternatives ?? false,
+      });
+      return mapDirectionsResult(payload, waypoints, mode);
+    },
+  };
+}
