@@ -1,10 +1,12 @@
 import { existsSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
-import { BACKEND_ENTRY_PATH } from "@openmapx/extension-contracts/archive";
+import { BACKEND_ENTRY_PATH, WEB_ENTRY_PATH } from "@openmapx/extension-contracts/archive";
 import { type BundleReport, buildBackend } from "../build/backend.js";
 import { type BuildManifest, readBuildManifest } from "../build/manifest.js";
+import { buildWeb } from "../build/web.js";
 
 const DEFAULT_BACKEND_ENTRY = "src/backend/index.ts";
+const DEFAULT_WEB_ENTRY = "src/web/index.tsx";
 
 export interface BuildOptions {
   source: string;
@@ -46,9 +48,27 @@ export async function runBuild(options: BuildOptions): Promise<BuildResult> {
   const absSource = resolve(options.source);
   rmSync(resolve(absSource, BACKEND_ENTRY_PATH), { force: true });
   rmSync(resolve(absSource, `${BACKEND_ENTRY_PATH}.map`), { force: true });
+  rmSync(resolve(absSource, WEB_ENTRY_PATH), { force: true });
+  rmSync(resolve(absSource, `${WEB_ENTRY_PATH}.map`), { force: true });
   const manifest = readBuildManifest(absSource);
   const backendEntry = options.backendEntry ?? DEFAULT_BACKEND_ENTRY;
   const shouldBuildBackend = checkBackendPlan(absSource, manifest, backendEntry);
+  const webEntry =
+    options.webEntry ??
+    (existsSync(resolve(absSource, DEFAULT_WEB_ENTRY))
+      ? DEFAULT_WEB_ENTRY
+      : existsSync(resolve(absSource, "src/web/index.ts"))
+        ? "src/web/index.ts"
+        : DEFAULT_WEB_ENTRY);
+  const webSourceExists = existsSync(resolve(absSource, webEntry));
+  if (manifest.webEntry && !webSourceExists) {
+    throw new Error(`manifest.json declares frontend.entry but ${webEntry} does not exist.`);
+  }
+  if (!manifest.webEntry && webSourceExists) {
+    throw new Error(
+      `${webEntry} exists but manifest.json does not declare "frontend": { "entry": "${WEB_ENTRY_PATH}" }.`,
+    );
+  }
 
   if (!manifest.backendEntry && !manifest.webEntry) {
     throw new Error(
@@ -69,6 +89,19 @@ export async function runBuild(options: BuildOptions): Promise<BuildResult> {
     }
     options.onLog?.(formatSummary(report));
     result.backend = report;
+  }
+
+  if (manifest.webEntry) {
+    const report = await buildWeb({
+      source: absSource,
+      entry: webEntry,
+      integrationId: manifest.id,
+      minify: options.minify ?? true,
+      sourcemap: options.sourcemap ?? false,
+    });
+    for (const warning of report.warnings) options.onLog?.(`warning: ${warning}`);
+    options.onLog?.(formatSummary(report));
+    result.web = report;
   }
 
   return result;

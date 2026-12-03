@@ -3251,6 +3251,9 @@ importers:
       '@openmapx/integration-sdk':
         specifier: workspace:^
         version: link:../integration-sdk
+      '@openmapx/web-sdk':
+        specifier: workspace:^
+        version: link:../web-sdk
       '@types/node':
         specifier: ^26.6.6
         version: 26.6.6

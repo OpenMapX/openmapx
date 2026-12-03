@@ -45,6 +45,11 @@ export const toolingFiles = [
     reason:
       "the SDK declaration bundler runs from its package script; no CLI entry imports this configuration",
   },
+  {
+    path: "packages/web-sdk/tsup.config.ts",
+    reason:
+      "the web SDK build runs from its package script; the CLI bundles only its shared module contract",
+  },
 ];
 /**
  * Non-literal dynamic imports and requires that may stay, matched by file and

@@ -49,7 +49,7 @@ function hasNodeModulesSegment(filePath: string): boolean {
   return filePath.replaceAll("\\", "/").split("/").includes("node_modules");
 }
 
-function packageNameFromNodeModulesPath(filePath: string): string | null {
+export function packageNameFromNodeModulesPath(filePath: string): string | null {
   const segments = filePath.replaceAll("\\", "/").split("/");
   const lastIndex = segments.lastIndexOf("node_modules");
   if (lastIndex === -1 || lastIndex + 1 >= segments.length) return null;
