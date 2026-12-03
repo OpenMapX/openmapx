@@ -29,6 +29,7 @@ import {
 import { installationState } from "../../../packages/core/src/build-artifacts/private-records";
 import type { DataConfigurationFenceReceipt } from "../../../packages/core/src/services/data-manager/contracts/configuration-maintenance";
 import type { PersistedOpsJob } from "./journal";
+import type { OwnedServiceSnapshot } from "./owned-services";
 
 export type { MaintenanceFile };
 
@@ -201,10 +202,16 @@ export function writeHandoffProgress(installation: ControlInstallation, progress
   );
 }
 
-/** The new record of an admitted preparation, before any child is recorded. */
+/**
+ * The new record of an admitted preparation, before any child is recorded.
+ * The containers are recorded by what identifies them: Docker's health, start
+ * time and restart count of a container are observations of the moment, which
+ * the record's versioned schema does not hold.
+ */
 export function createMaintenance(
   installation: ControlInstallation,
-  input: Omit<MaintenanceFile, "version" | "record"> & {
+  input: Omit<MaintenanceFile, "version" | "record" | "originalContainers"> & {
+    originalContainers: readonly OwnedServiceSnapshot[];
     apiJobId: string;
     leaseId: string;
     now: Date;
@@ -215,7 +222,14 @@ export function createMaintenance(
   const file = maintenanceFileSchema.parse({
     version: 1,
     plan,
-    originalContainers: input.originalContainers,
+    originalContainers: input.originalContainers.map(
+      ({ serviceId, containerId, state, provenance }) => ({
+        serviceId,
+        containerId,
+        state,
+        provenance,
+      }),
+    ),
     record: {
       version: 1,
       maintenanceId: plan.operation.maintenanceId,

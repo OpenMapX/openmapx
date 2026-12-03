@@ -1100,6 +1100,33 @@ describe("maintenance records the agent keeps", () => {
     expect(pendingHandoffs(installation).size).toBe(0);
   });
 
+  it("admits a preparation whose containers report their health and starts, and records them without", () => {
+    const snapshot = {
+      serviceId: "data-manager",
+      containerId: "c".repeat(64),
+      state: "running" as const,
+      provenance: {
+        project: "openmapx",
+        composeWorkingDirectory: `/srv/openmapx/infra/docker/state/configurations/${revisionId}`,
+        composeConfigFiles: [
+          `/srv/openmapx/infra/docker/state/configurations/${revisionId}/docker-compose.generated.yml`,
+        ],
+        imageId: `sha256:${"d".repeat(64)}`,
+      },
+    };
+    const file = createMaintenance(installation, {
+      plan: plan(),
+      originalContainers: [
+        { ...snapshot, health: "healthy", startedAt: "2026-12-01T10:00:00.000Z", restartCount: 2 },
+      ],
+      apiJobId,
+      leaseId: "88888888-8888-4888-8888-888888888888",
+      now: new Date(),
+    });
+    expect(file.originalContainers).toEqual([snapshot]);
+    expect(readMaintenance(installation, maintenanceId).originalContainers).toEqual([snapshot]);
+  });
+
   it("fails a refused transition with its own class, distinct from a crash", () => {
     const failure = (reason: ConstructorParameters<typeof MaintenanceTransitionRefused>[0]) =>
       maintenanceFailure(new MaintenanceTransitionRefused(reason));
