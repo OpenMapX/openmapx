@@ -18,25 +18,35 @@ export const ROAD_CONDITIONS_CAPABILITY = "road-conditions-feed";
  * profiles of about 1 KiB fill the profiles limit, five times today's feed.
  *
  * Parsing JSON made of empty objects costs about twenty times its size in
- * heap, so the byte limit alone does not bound a parse. The text is checked
- * before it is parsed instead: the row count, the fields a conditions
- * snapshot may have, and the number of objects and arrays in the whole
- * document. A contract row holds about 30 of them, a geometry point one per
- * 20 bytes, so 1,000,000 leaves room for every legitimate snapshot; a profile
- * holds exactly two. What a parse can then cost is bounded by those counts
- * and the byte limit: about 60 bytes per object or array and 8 per number,
- * plus the text. The worst document either reader accepts grows the heap by
- * about 180 MiB (a conditions snapshot of a million empty objects and 15
- * million numbers) and 255 MiB (a profiles document of 32 million numbers),
- * measured on Node 24. The bound below is what a read stays under, so the
- * reads allowed in flight at once stay under twice that.
+ * heap, and an object of unique field names about thirty times, so the byte
+ * limit alone does not bound a parse. The text is checked before it is parsed
+ * instead: the row count, the fields a conditions snapshot may have, and in
+ * the whole document the number of objects and arrays, of object fields and,
+ * for profiles, of array values. A contract row holds about 30 objects and
+ * arrays and at most 111 fields, a geometry point one array per 20 bytes, so
+ * 1,000,000 and 2,000,000 leave room for every legitimate snapshot; a profile
+ * holds exactly two objects or arrays, five fields and 168 hourly speeds.
+ * What a parse can then cost is bounded by those counts and the byte limit.
+ * Measured on Node 24, the costliest documents that pass the text check grow
+ * the heap by 178 MiB (a snapshot of a million empty objects and 15 million
+ * numbers, accepted), 142 MiB (a snapshot row of two million unique fields),
+ * 173 MiB (profiles of 1,000 hours of `null` and `0.5` up to the value cap,
+ * accepted) and 264 MiB (a profiles document of eleven million unique short
+ * strings, refused by the schema after the parse). The bound below is what a
+ * read stays under, so the reads allowed in flight at once stay under twice
+ * that.
  */
 export const SPEED_CSV_MAX_BYTES = 32 * 1024 * 1024;
 export const CONDITIONS_JSON_MAX_BYTES = 32 * 1024 * 1024;
 export const PROFILES_JSON_MAX_BYTES = 64 * 1024 * 1024;
 export const CONDITIONS_MAX_ROWS = 10_000;
 export const CONDITIONS_MAX_CONTAINERS = 1_000_000;
+export const CONDITIONS_MAX_MEMBERS = 2_000_000;
 export const PROFILES_MAX_ROWS = 65_536;
+/** The five fields of each profile. */
+export const PROFILES_MAX_MEMBERS = 5 * PROFILES_MAX_ROWS;
+/** Each profile in the list, and its 168 hourly speeds. */
+export const PROFILES_MAX_ARRAY_VALUES = PROFILES_MAX_ROWS * (1 + 168);
 export const FEED_READ_MAX_HEAP_BYTES = 384 * 1024 * 1024;
 
 /** The fields of a conditions snapshot; the text is refused with any other. */
@@ -84,6 +94,10 @@ interface DocumentShape {
   maxRows: number;
   /** Objects and arrays in the whole document, the top level included. */
   maxContainers: number;
+  /** Fields of all objects in the whole document. */
+  maxMembers: number;
+  /** Values of all arrays in the whole document; unlimited when absent. */
+  maxArrayValues?: number;
   /** The fields a top-level object may have; any other is refused. */
   fields?: readonly string[];
 }
@@ -102,11 +116,24 @@ export function documentShapeProblem(text: string, shape: DocumentShape): string
   let lastString: string | null = null;
   let currentField: string | null = null;
   let containers = 0;
+  let members = 0;
+  let arrayValues = 0;
+  // Per open container, whether it is an array; and whether the array just
+  // opened has yet to show its first value.
+  const arrays: boolean[] = [];
+  let firstValuePending = false;
+  const tooManyArrayValues = () =>
+    shape.maxArrayValues !== undefined && ++arrayValues > shape.maxArrayValues;
+  const arrayValuesProblem = `has more than ${shape.maxArrayValues} array values`;
   let counting = false;
   let rows = 0;
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
     if (code === 0x22) {
+      if (firstValuePending) {
+        firstValuePending = false;
+        if (tooManyArrayValues()) return arrayValuesProblem;
+      }
       const start = i + 1;
       let escaped = false;
       for (i = start; i < text.length; i++) {
@@ -124,7 +151,13 @@ export function documentShapeProblem(text: string, shape: DocumentShape): string
       continue;
     }
     if (code === 0x20 || code === 0x0a || code === 0x0d || code === 0x09) continue;
+    if (firstValuePending) {
+      firstValuePending = false;
+      if (code !== 0x5d && tooManyArrayValues()) return arrayValuesProblem;
+    }
     if (code === 0x3a) {
+      members += 1;
+      if (members > shape.maxMembers) return `has more than ${shape.maxMembers} object fields`;
       if (depth === 1 && topIsObject) {
         currentField = lastString;
         if (shape.fields && (currentField === null || !shape.fields.includes(currentField)))
@@ -139,6 +172,8 @@ export function documentShapeProblem(text: string, shape: DocumentShape): string
         return `has more than ${shape.maxContainers} objects and arrays`;
       if (depth === 0) topIsObject = code === 0x7b;
       depth += 1;
+      arrays.push(code === 0x5b);
+      firstValuePending = code === 0x5b;
       if (
         code === 0x5b &&
         depth === rowDepth &&
@@ -150,8 +185,10 @@ export function documentShapeProblem(text: string, shape: DocumentShape): string
     } else if (code === 0x7d || code === 0x5d) {
       if (depth === rowDepth && counting) counting = false;
       depth -= 1;
+      arrays.pop();
       if (depth === 1) currentField = null;
     } else if (code === 0x2c) {
+      if (arrays.at(-1) && tooManyArrayValues()) return arrayValuesProblem;
       if (depth === 1 && topIsObject) currentField = null;
       else if (counting && depth === rowDepth) {
         rows += 1;
@@ -305,6 +342,7 @@ export async function readConditionsDocument({
           rowLabel: "conditions",
           maxRows: CONDITIONS_MAX_ROWS,
           maxContainers: CONDITIONS_MAX_CONTAINERS,
+          maxMembers: CONDITIONS_MAX_MEMBERS,
           fields: CONDITIONS_FIELDS,
         }),
       schema: conditionsDocumentSchema,
@@ -336,6 +374,8 @@ export async function readProfiles({
           maxRows: PROFILES_MAX_ROWS,
           // The list, and per profile itself and its hourly speeds.
           maxContainers: 1 + 2 * PROFILES_MAX_ROWS,
+          maxMembers: PROFILES_MAX_MEMBERS,
+          maxArrayValues: PROFILES_MAX_ARRAY_VALUES,
         }),
       schema: profilesDocumentSchema,
     }),

@@ -7,11 +7,14 @@ import {
   CONDITION_STRING_MAX_LENGTH,
   CONDITIONS_JSON_MAX_BYTES,
   CONDITIONS_MAX_CONTAINERS,
+  CONDITIONS_MAX_MEMBERS,
   CONDITIONS_MAX_ROWS,
   CONDITIONS_MAX_SPANS,
   FEED_READ_MAX_HEAP_BYTES,
   FEED_READS_IN_FLIGHT,
   PROFILES_JSON_MAX_BYTES,
+  PROFILES_MAX_ARRAY_VALUES,
+  PROFILES_MAX_MEMBERS,
   PROFILES_MAX_ROWS,
   readConditionsDocument,
   readProfiles,
@@ -159,6 +162,46 @@ describe("the conditions document", () => {
     expect(parse.mock.calls.filter(([text]) => text === body)).toHaveLength(0);
   });
 
+  it("holds the field cap of the largest contract row at the row cap", () => {
+    const fields = (largestRow.match(/":/g) ?? []).length;
+    expect(fields * CONDITIONS_MAX_ROWS).toBeLessThanOrEqual(CONDITIONS_MAX_MEMBERS);
+  });
+
+  it("refuses a row of more fields than a snapshot may hold, before it parses the text", async () => {
+    const keys: string[] = [];
+    let length = 64;
+    for (let key = 0; length < CONDITIONS_JSON_MAX_BYTES - 64; key += 1) {
+      const member = `"${key.toString(36)}":0`;
+      keys.push(member);
+      length += member.length + 1;
+    }
+    const body = documentOf(`{${keys.join(",")}}`, 1);
+    expect(body.length).toBeLessThanOrEqual(CONDITIONS_JSON_MAX_BYTES);
+    const parse = vi.spyOn(JSON, "parse");
+    const growth = await withServer(
+      (_request, response) => response.end(body),
+      (base) =>
+        peakHeapGrowth(() =>
+          expect(read(base)).rejects.toThrow(
+            `conditions feed has more than ${CONDITIONS_MAX_MEMBERS} object fields`,
+          ),
+        ),
+    );
+    expect(parse.mock.calls.filter(([text]) => text === body)).toHaveLength(0);
+    expect(growth).toBeLessThan(FEED_READ_MAX_HEAP_BYTES);
+  }, 60_000);
+
+  it("reads a byte-limit snapshot of numbers V8 keeps as heap objects within the stated heap bound", async () => {
+    const numbers = Math.floor((CONDITIONS_JSON_MAX_BYTES - 128) / 4);
+    const body = documentOf(`[${Array.from({ length: numbers }, () => "0.5").join(",")}]`, 1);
+    expect(body.length).toBeLessThanOrEqual(CONDITIONS_JSON_MAX_BYTES);
+    const growth = await withServer(
+      (_request, response) => response.end(body),
+      (base) => peakHeapGrowth(() => read(base)),
+    );
+    expect(growth).toBeLessThan(FEED_READ_MAX_HEAP_BYTES);
+  }, 60_000);
+
   it("reads the worst snapshot it accepts within the stated heap bound", async () => {
     // Every row as many empty objects as the cap allows, the rest of the byte
     // limit numbers: the most heap a document that passes the checks costs.
@@ -239,14 +282,101 @@ describe("the profiles document", () => {
   }, 60_000);
 
   it("reads the worst document it accepts within the stated heap bound", async () => {
+    // Profiles of 1,000 hours, as many as the value cap allows, the hours
+    // alternating null and a number V8 keeps as a heap object.
     const hours = 1_000;
-    const row = `{"way_id":"1","dir":"f","free_flow_kph":0,"constrained_kph":0,"hourly":[${Array.from({ length: hours }, () => "0").join(",")}]}`;
-    const rows = Math.floor((PROFILES_JSON_MAX_BYTES - 2) / (row.length + 1));
+    const row = `{"way_id":"1","dir":"f","free_flow_kph":0.5,"constrained_kph":0.5,"hourly":[${Array.from({ length: hours }, (_, hour) => (hour % 2 ? "null" : "0.5")).join(",")}]}`;
+    const rows = Math.floor(PROFILES_MAX_ARRAY_VALUES / (hours + 1));
+    const body = `[${Array.from({ length: rows }, () => row).join(",")}]`;
+    expect(body.length).toBeLessThanOrEqual(PROFILES_JSON_MAX_BYTES);
+    const document = await withServer(
+      (_request, response) => response.end(body),
+      async (base) => {
+        let parsed: unknown;
+        const growth = await peakHeapGrowth(async () => {
+          parsed = await readProfilesFrom(base);
+        });
+        expect(growth).toBeLessThan(FEED_READ_MAX_HEAP_BYTES);
+        return parsed;
+      },
+    );
+    expect(document).toHaveLength(rows);
+  }, 60_000);
+
+  it("reads a byte-limit document of profiles with every hour a number within the stated heap bound", async () => {
+    const row = `{"way_id":"1","dir":"f","free_flow_kph":0.5,"constrained_kph":0.5,"hourly":[${Array.from({ length: 168 }, () => "0.5").join(",")}]}`;
+    const rows = Math.min(
+      PROFILES_MAX_ROWS,
+      Math.floor((PROFILES_JSON_MAX_BYTES - 2) / (row.length + 1)),
+    );
     const body = `[${Array.from({ length: rows }, () => row).join(",")}]`;
     const growth = await withServer(
       (_request, response) => response.end(body),
       (base) => peakHeapGrowth(() => readProfilesFrom(base)),
     );
+    expect(growth).toBeLessThan(FEED_READ_MAX_HEAP_BYTES);
+  }, 60_000);
+
+  it("parses a byte-limit document of unique strings within the stated heap bound", async () => {
+    const strings: string[] = [];
+    let length = 32;
+    for (let i = 0; length < PROFILES_JSON_MAX_BYTES - 32; i += 1) {
+      const value = `"${i.toString(36)}"`;
+      strings.push(value);
+      length += value.length + 1;
+    }
+    expect(strings.length).toBeLessThan(PROFILES_MAX_ARRAY_VALUES);
+    const body = `[{"hourly":[${strings.join(",")}]}]`;
+    const growth = await withServer(
+      (_request, response) => response.end(body),
+      (base) =>
+        peakHeapGrowth(() =>
+          expect(readProfilesFrom(base)).rejects.toThrow("not a predicted profile at 0"),
+        ),
+    );
+    expect(growth).toBeLessThan(FEED_READ_MAX_HEAP_BYTES);
+  }, 60_000);
+
+  it("refuses a profile of more fields than the document may hold, before it parses the text", async () => {
+    // Unique keys make V8 build a dictionary per object: the costliest shape
+    // per byte the text check would otherwise let through.
+    const keys: string[] = [];
+    let length = 2;
+    for (let key = 0; length < PROFILES_JSON_MAX_BYTES - 32; key += 1) {
+      const member = `"${key.toString(36)}":0`;
+      keys.push(member);
+      length += member.length + 1;
+    }
+    const body = `[{${keys.join(",")}}]`;
+    const parse = vi.spyOn(JSON, "parse");
+    const growth = await withServer(
+      (_request, response) => response.end(body),
+      (base) =>
+        peakHeapGrowth(() =>
+          expect(readProfilesFrom(base)).rejects.toThrow(
+            `profiles feed has more than ${PROFILES_MAX_MEMBERS} object fields`,
+          ),
+        ),
+    );
+    expect(parse.mock.calls.filter(([text]) => text === body)).toHaveLength(0);
+    expect(growth).toBeLessThan(FEED_READ_MAX_HEAP_BYTES);
+  }, 60_000);
+
+  it("refuses more hourly speeds than the document may hold, before it parses the text", async () => {
+    const speeds = Math.floor((PROFILES_JSON_MAX_BYTES - 128) / 4);
+    const body = `[{"way_id":"1","dir":"f","free_flow_kph":0,"constrained_kph":0,"hourly":[${Array.from({ length: speeds }, () => "0.5").join(",")}]}]`;
+    expect(body.length).toBeLessThanOrEqual(PROFILES_JSON_MAX_BYTES);
+    const parse = vi.spyOn(JSON, "parse");
+    const growth = await withServer(
+      (_request, response) => response.end(body),
+      (base) =>
+        peakHeapGrowth(() =>
+          expect(readProfilesFrom(base)).rejects.toThrow(
+            `profiles feed has more than ${PROFILES_MAX_ARRAY_VALUES} array values`,
+          ),
+        ),
+    );
+    expect(parse.mock.calls.filter(([text]) => text === body)).toHaveLength(0);
     expect(growth).toBeLessThan(FEED_READ_MAX_HEAP_BYTES);
   }, 60_000);
 });
