@@ -14,6 +14,7 @@ export class OpaqueCursorError extends Error {
   }
 }
 
+/** @hostImplemented */
 export interface OpaqueCursorCodec {
   encode<T>(purpose: string, value: T, ttlMs: number): string;
   decode<T>(token: string, purpose: string): T;

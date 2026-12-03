@@ -2,6 +2,7 @@
   "entries": {
     ".": {
       "AttributionIndexHandle": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "dedupAndOrder": {
@@ -66,7 +67,10 @@
             "signature": "<T = unknown>(query: string, params?: undefined | unknown[], options?: undefined | { signal?: AbortSignal | undefined; }) => Promise<T>"
           },
           "schema?": {
-            "signature": "readonly string | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string | undefined"
           },
           "transaction": {
             "signature": "<T>(fn: (tx: DatabaseTransaction) => Promise<T>, options?: undefined | { timeoutMs?: number | undefined; }) => Promise<T>"
@@ -172,22 +176,38 @@
         "signature": "<T>"
       },
       "IntegrationContext": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "attributionIndex?": {
-            "signature": "readonly AttributionIndexHandle | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "AttributionIndexHandle | undefined"
           },
           "cache": {
-            "signature": "readonly CacheClient"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "CacheClient"
           },
           "config": {
-            "signature": "readonly Record<string, unknown>"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "Record<string, unknown>"
           },
           "cursorCodec?": {
-            "signature": "readonly OpaqueCursorCodec | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "OpaqueCursorCodec | undefined"
           },
           "db?": {
-            "signature": "readonly DatabaseClient | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "DatabaseClient | undefined"
           },
           "emit": {
             "signature": "(event: string, data: unknown) => void"
@@ -214,19 +234,34 @@
             "signature": "(() => Promise<{ authoritative: boolean; revision: string; validUntil: null | string; disallowedSourceIds: string[]; allowGreyArea?: boolean | undefined; allowNonCommercial?: boolean | undefined; }>) | undefined"
           },
           "http": {
-            "signature": "readonly HttpClient"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "HttpClient"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "log": {
-            "signature": "readonly Logger"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "Logger"
           },
           "manifest": {
-            "signature": "readonly { id: string; domains: string[]; name?: string | undefined; version?: string | undefined; description?: string | undefined; author?: string | undefined; license?: string | undefined; documentation?: string | undefined; platform?: string | undefined; webPlatform?: string | undefined; dependencies?: string[] | undefined; requires?: undefined | { service?: string | undefined; capability?: string | undefined; optional?: boolean | undefined; }[]; frontend?: undefined | { entry?: \"dist/web/index.mjs\" | undefined; mapLayer?: boolean | undefined; sharedMapLayer?: string | undefined; legend?: boolean | undefined; legendKind?: \"card\" | \"toolbar\" | undefined; panel?: undefined | { detents?: \"list\" | \"place\" | undefined; }; mapControl?: boolean | undefined; searchCategory?: undefined | { id: string; label?: string | undefined; showInChipBar?: boolean | undefined; iconPath?: string | undefined; }; layerSelector?: undefined | { group: \"map-details\" | \"map-tools\" | \"map-types\"; labelKey: string; icon?: string | undefined; preview?: null | string | undefined; quickSelector?: boolean | undefined; section?: \"outdoors\" | \"transport\" | \"weatherEnvironment\" | undefined; }; overlay?: undefined | { id?: string | undefined; excludes?: string[] | undefined; minZoom?: number | undefined; legend?: undefined | { kind: \"categorical\" | \"ramp\"; title?: string | undefined; titleKey?: string | undefined; items?: undefined | { color: string; label?: string | undefined; labelKey?: string | undefined; }[]; stops?: undefined | { value: number; color: string; }[]; }; }; }; backend?: undefined | { routes?: boolean | undefined; entry?: \"dist/backend/index.mjs\" | undefined; }; database?: undefined | { migrations: true; }; configSchema?: Record<string, unknown> | undefined; endpointConfigKeys?: Record<string, string> | undefined; healthCheck?: undefined | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; } | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; }[]; healthCheckIntervalMs?: number | undefined; quality?: \"built-in\" | \"community\" | undefined; dataSources?: undefined | { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]; runtimeDataSources?: true | undefined; infrastructure?: undefined | { dataRequirements?: string[] | undefined; planetScale?: boolean | undefined; }; subjectData?: undefined | { storesPersonalData: boolean; strategy: \"collector\" | \"not_personal\" | \"operator_task\"; registrationIds: string[]; operatorInstructions: null | string; registrations?: Record<string, unknown>[] | undefined; }; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "{ id: string; domains: string[]; name?: string | undefined; version?: string | undefined; description?: string | undefined; author?: string | undefined; license?: string | undefined; documentation?: string | undefined; platform?: string | undefined; webPlatform?: string | undefined; dependencies?: string[] | undefined; requires?: undefined | { service?: string | undefined; capability?: string | undefined; optional?: boolean | undefined; }[]; frontend?: undefined | { entry?: \"dist/web/index.mjs\" | undefined; mapLayer?: boolean | undefined; sharedMapLayer?: string | undefined; legend?: boolean | undefined; legendKind?: \"card\" | \"toolbar\" | undefined; panel?: undefined | { detents?: \"list\" | \"place\" | undefined; }; mapControl?: boolean | undefined; searchCategory?: undefined | { id: string; label?: string | undefined; showInChipBar?: boolean | undefined; iconPath?: string | undefined; }; layerSelector?: undefined | { group: \"map-details\" | \"map-tools\" | \"map-types\"; labelKey: string; icon?: string | undefined; preview?: null | string | undefined; quickSelector?: boolean | undefined; section?: \"outdoors\" | \"transport\" | \"weatherEnvironment\" | undefined; }; overlay?: undefined | { id?: string | undefined; excludes?: string[] | undefined; minZoom?: number | undefined; legend?: undefined | { kind: \"categorical\" | \"ramp\"; title?: string | undefined; titleKey?: string | undefined; items?: undefined | { color: string; label?: string | undefined; labelKey?: string | undefined; }[]; stops?: undefined | { value: number; color: string; }[]; }; }; }; backend?: undefined | { routes?: boolean | undefined; entry?: \"dist/backend/index.mjs\" | undefined; }; database?: undefined | { migrations: true; }; configSchema?: Record<string, unknown> | undefined; endpointConfigKeys?: Record<string, string> | undefined; healthCheck?: undefined | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; } | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; }[]; healthCheckIntervalMs?: number | undefined; quality?: \"built-in\" | \"community\" | undefined; dataSources?: undefined | { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]; runtimeDataSources?: true | undefined; infrastructure?: undefined | { dataRequirements?: string[] | undefined; planetScale?: boolean | undefined; }; subjectData?: undefined | { storesPersonalData: boolean; strategy: \"collector\" | \"not_personal\" | \"operator_task\"; registrationIds: string[]; operatorInstructions: null | string; registrations?: Record<string, unknown>[] | undefined; }; }"
           },
           "metricsRecorder?": {
-            "signature": "readonly MetricsRecorder | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "MetricsRecorder | undefined"
           },
           "on": {
             "signature": "(event: string, handler: (data: unknown) => void) => () => void"
@@ -238,7 +273,10 @@
             "signature": "(cleanup: () => Promise<void>) => void"
           },
           "providerHealth?": {
-            "signature": "readonly ProviderHealthHandle | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "ProviderHealthHandle | undefined"
           },
           "registerAirQualityProvider": {
             "signature": "(provider: AirQualityProvider) => void"
@@ -337,13 +375,19 @@
             "signature": "(name: string, options: ScheduleOptions, handler: (run: { signal: AbortSignal; }) => Promise<void>) => void"
           },
           "secrets": {
-            "signature": "readonly SecretsClient"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "SecretsClient"
           },
           "setDataSources": {
             "signature": "(list: { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]) => { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]"
           },
           "upstreamRuntime?": {
-            "signature": "readonly UpstreamRuntime | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "UpstreamRuntime | undefined"
           }
         },
         "signature": ""
@@ -585,6 +629,7 @@
         "signature": ""
       },
       "UpstreamRuntime": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "acquireLease": {
@@ -775,10 +820,16 @@
         "kind": "interface",
         "members": {
           "capabilities": {
-            "signature": "readonly ReadonlySet<AirQualityCapability>"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "ReadonlySet<AirQualityCapability>"
           },
           "coverage": {
-            "signature": "readonly { countries?: readonly string[] | undefined; bbox?: readonly [number, number, number, number] | undefined; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "{ countries?: readonly string[] | undefined; bbox?: readonly [number, number, number, number] | undefined; }"
           },
           "getCurrent?": {
             "signature": "((query: PointAirQualityQuery, call: ProviderCallContext) => Promise<ProviderEvidence[]>) | undefined"
@@ -796,16 +847,28 @@
             "signature": "((query: StationViewportQuery, call: ProviderCallContext) => Promise<StationEvidencePage>) | undefined"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "priority": {
-            "signature": "readonly number"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number"
           },
           "sourceIds": {
-            "signature": "readonly readonly string[]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "readonly string[]"
           },
           "timeoutMs?": {
-            "signature": "readonly number | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number | undefined"
           }
         },
         "signature": ""
@@ -1776,13 +1839,22 @@
         "kind": "interface",
         "members": {
           "attribution": {
-            "signature": "readonly Attribution[]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "Attribution[]"
           },
           "coverage?": {
-            "signature": "readonly { countries?: string[] | undefined; bbox?: [number, number, number, number] | undefined; } | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "undefined | { countries?: string[] | undefined; bbox?: [number, number, number, number] | undefined; }"
           },
           "detailCacheTtl?": {
-            "signature": "readonly number | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number | undefined"
           },
           "getDetail": {
             "signature": "(itemId: string) => Promise<MobilityResult<DataSourceDetail | null>>"
@@ -1794,25 +1866,40 @@
             "signature": "((bbox: BoundingBox, filters?: Record<string, unknown> | undefined, options?: DataSourceMapContextSelection | undefined) => Promise<MobilityResult<DataSourceMapContext | null>>) | undefined"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "isAvailable?": {
             "signature": "(() => boolean) | undefined"
           },
           "mapContextCacheTtl?": {
-            "signature": "readonly number | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number | undefined"
           },
           "meta": {
-            "signature": "readonly DataSourceMeta"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "DataSourceMeta"
           },
           "search": {
             "signature": "(bbox: BoundingBox, filters?: Record<string, unknown> | undefined) => Promise<DataSourceSearchResult>"
           },
           "searchCacheTtl?": {
-            "signature": "readonly number | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number | undefined"
           },
           "serviceIds?": {
-            "signature": "readonly string[] | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string[] | undefined"
           }
         },
         "signature": ""
@@ -1890,10 +1977,16 @@
         "kind": "class",
         "members": {
           "retryAfterMs?": {
-            "signature": "readonly number | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number | undefined"
           },
           "status": {
-            "signature": "readonly number"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number"
           }
         },
         "signature": "(message: string, status: number, retryAfterMs?: number | undefined): FetchJsonHttpError"
@@ -1902,7 +1995,10 @@
         "kind": "class",
         "members": {
           "code": {
-            "signature": "readonly OpaqueCursorErrorCode"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "OpaqueCursorErrorCode"
           }
         },
         "signature": "(code: OpaqueCursorErrorCode, message: string): OpaqueCursorError"
@@ -1920,7 +2016,10 @@
         "kind": "class",
         "members": {
           "reason": {
-            "signature": "readonly ProviderDeclineReason"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "ProviderDeclineReason"
           }
         },
         "signature": "(reason: ProviderDeclineReason, message?: string | undefined): ProviderDeclinedError"
@@ -1929,7 +2028,10 @@
         "kind": "class",
         "members": {
           "code": {
-            "signature": "readonly \"invalid_request\""
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "\"invalid_request\""
           }
         },
         "signature": "(message: string, options?: undefined | { cause?: unknown; }): ProviderInputError"
@@ -1938,7 +2040,10 @@
         "kind": "class",
         "members": {
           "code": {
-            "signature": "readonly \"invalid_payload\""
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "\"invalid_payload\""
           }
         },
         "signature": "(message: string, options?: undefined | { cause?: unknown; }): ProviderPayloadError"
@@ -1957,7 +2062,10 @@
         "kind": "class",
         "members": {
           "key": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           }
         },
         "signature": "(key: string, message: string): QueryValidationError"
@@ -1966,10 +2074,16 @@
         "kind": "class",
         "members": {
           "code": {
-            "signature": "readonly \"unsupported-exclusions\""
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "\"unsupported-exclusions\""
           },
           "status": {
-            "signature": "readonly 503"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "503"
           }
         },
         "signature": "(code: \"unsupported-exclusions\", message: string): RoutingProviderError"
@@ -1978,13 +2092,22 @@
         "kind": "class",
         "members": {
           "finalUrl": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "retryAfterSeconds": {
-            "signature": "null | readonly number"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "null | number"
           },
           "status": {
-            "signature": "readonly number"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number"
           }
         },
         "signature": "(status: number, finalUrl: string, retryAfterSeconds: null | number): SafeFetchHttpError"
@@ -2418,7 +2541,10 @@
         "kind": "interface",
         "members": {
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "searchSuggestions": {
             "signature": "(query: SearchSuggestionQuery, context: ProviderCallContext) => Promise<SearchSuggestionProviderResult>"
@@ -2646,7 +2772,10 @@
         "kind": "interface",
         "members": {
           "coverage?": {
-            "signature": "readonly { bbox: BBox; } | undefined | { all: true; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "undefined | { all: true; } | { bbox: BBox; }"
           },
           "getAlerts": {
             "signature": "(bbox: BBox, q?: (HazardsQuery & { simplifyDeg?: number | undefined; }) | undefined) => Promise<{ alerts: HazardAlert[]; partial?: DataSourcePartialReason | undefined; }>"
@@ -2664,7 +2793,10 @@
             "signature": "(() => Promise<OperationalEvidence>) | undefined"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           }
         },
         "signature": ""
@@ -2932,7 +3064,10 @@
             "signature": "(osmTags: Record<string, string>, lang?: string | undefined, context?: KnowledgeContext | undefined) => Promise<KnowledgeResult | null>"
           },
           "name": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           }
         },
         "signature": ""
@@ -3131,13 +3266,22 @@
             "signature": "(bbox: PhotoBbox, query: PhotoQuery) => string"
           },
           "deltaDeg?": {
-            "signature": "readonly number | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number | undefined"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "name": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "parse": {
             "signature": "(data: T, query: PhotoQuery) => PlacePhoto[]"
@@ -3149,58 +3293,112 @@
         "kind": "interface",
         "members": {
           "anchor": {
-            "signature": "readonly readonly [number, number]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "readonly [number, number]"
           },
           "bounds": {
-            "signature": "readonly readonly [number, number, number, number]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "readonly [number, number, number, number]"
           },
           "contributors": {
-            "signature": "readonly readonly Attribution[]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "readonly Attribution[]"
           },
           "derivedFootprintAllowed": {
-            "signature": "readonly boolean"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "boolean"
           },
           "detailZoom?": {
-            "signature": "readonly number | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number | undefined"
           },
           "elevationM": {
-            "signature": "readonly number"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number"
           },
           "footprint?": {
-            "signature": "MultiPolygon | readonly Polygon | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "MultiPolygon | Polygon | undefined"
           },
           "grounding": {
-            "signature": "\"footprint-minimum\" | readonly \"anchor\""
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "\"anchor\" | \"footprint-minimum\""
           },
           "heightM?": {
-            "signature": "readonly number | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number | undefined"
           },
           "lods": {
-            "signature": "readonly { readonly low: LandmarkModelFile; readonly detail?: LandmarkModelFile | undefined; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "{ readonly low: LandmarkModelFile; readonly detail?: LandmarkModelFile | undefined; }"
           },
           "minZoom": {
-            "signature": "readonly number"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number"
           },
           "name": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "providerAssetId": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "replaces": {
-            "signature": "readonly readonly (`node/${number}` | `relation/${number}` | `way/${number}`)[]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "readonly (`node/${number}` | `relation/${number}` | `way/${number}`)[]"
           },
           "reviewTier": {
-            "signature": "readonly LandmarkReviewTier"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "LandmarkReviewTier"
           },
           "revision": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "sourceId": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "wikidata?": {
-            "signature": "readonly string | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string | undefined"
           }
         },
         "signature": ""
@@ -3209,13 +3407,22 @@
         "kind": "interface",
         "members": {
           "assets": {
-            "signature": "readonly readonly LandmarkAsset[]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "readonly LandmarkAsset[]"
           },
           "fetchedAt": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "release": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           }
         },
         "signature": ""
@@ -3227,13 +3434,19 @@
             "signature": "(sha256: string, signal: AbortSignal) => Promise<LandmarkModelFetchResult>"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "snapshot": {
             "signature": "() => LandmarkCatalogueSnapshot | null"
           },
           "sourceIds": {
-            "signature": "readonly readonly string[]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "readonly string[]"
           }
         },
         "signature": ""
@@ -3260,10 +3473,16 @@
         "kind": "interface",
         "members": {
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "name": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "search": {
             "signature": "(query: PhotoQuery) => Promise<PlacePhoto[]>"
@@ -3422,10 +3641,16 @@
             "signature": "(id: string) => Promise<StreetLevelLink[]>"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "name": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "searchImages": {
             "signature": "(query: StreetLevelSearchQuery) => Promise<StreetLevelImage[]>"
@@ -3942,16 +4167,25 @@
         "kind": "interface",
         "members": {
           "categories": {
-            "signature": "readonly string[]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string[]"
           },
           "fusionRole?": {
-            "signature": "\"augment\" | readonly \"base\" | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "\"augment\" | \"base\" | undefined"
           },
           "getDetail?": {
             "signature": "((poiId: string) => Promise<Place | null>) | undefined"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "search": {
             "signature": "(category: string, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; filters?: Record<string, unknown> | undefined; osmTags?: Record<string, string> | undefined; }) => Promise<PoiSearchReturn>"
@@ -4255,7 +4489,10 @@
         "kind": "interface",
         "members": {
           "aggregateComputed?": {
-            "signature": "readonly boolean | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "boolean | undefined"
           },
           "getAggregate": {
             "signature": "(subject: ReviewSubject, options?: undefined | { signal?: AbortSignal | undefined; strict?: boolean | undefined; }) => Promise<ReviewAggregate>"
@@ -4264,10 +4501,16 @@
             "signature": "(subject: ReviewSubject, options?: undefined | { signal?: AbortSignal | undefined; strict?: boolean | undefined; }) => Promise<Review[]>"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "name": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "submit?": {
             "signature": "((signedJwt: string) => Promise<{ id: string; }>) | undefined"
@@ -4415,7 +4658,10 @@
         "kind": "interface",
         "members": {
           "attribution": {
-            "signature": "readonly Attribution[]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "Attribution[]"
           },
           "book?": {
             "signature": "((request: RideBookingRequest) => Promise<RideBooking>) | undefined"
@@ -4424,10 +4670,16 @@
             "signature": "((bookingId: string) => Promise<RideBooking>) | undefined"
           },
           "capabilities": {
-            "signature": "readonly Record<RideCapability, boolean>"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "Record<RideCapability, boolean>"
           },
           "coverage?": {
-            "signature": "readonly { countries?: string[] | undefined; bbox?: [number, number, number, number] | undefined; } | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "undefined | { countries?: string[] | undefined; bbox?: [number, number, number, number] | undefined; }"
           },
           "createHandoff": {
             "signature": "(request: RideQuoteRequest) => Promise<RideHandoff> | RideHandoff"
@@ -4442,16 +4694,28 @@
             "signature": "((request: RideQuoteRequest) => Promise<MobilityResult<RideQuote[]>>) | undefined"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "meta": {
-            "signature": "readonly RideProviderMeta"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "RideProviderMeta"
           },
           "permitsComparison": {
-            "signature": "readonly boolean"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "boolean"
           },
           "quoteTtlSeconds?": {
-            "signature": "readonly number | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number | undefined"
           }
         },
         "signature": ""
@@ -4609,13 +4873,19 @@
         "kind": "interface",
         "members": {
           "coverage?": {
-            "signature": "readonly { bbox: BBox; } | undefined | { all: true; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "undefined | { all: true; } | { bbox: BBox; }"
           },
           "getCrossing": {
             "signature": "(id: string, q?: BorderCrossingQuery | undefined) => Promise<BorderCrossing | null>"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "searchCrossings": {
             "signature": "(bbox: BBox, q?: BorderCrossingQuery | undefined) => Promise<{ crossings: BorderCrossing[]; partial?: DataSourcePartialReason | undefined; }>"
@@ -4718,7 +4988,10 @@
         "kind": "interface",
         "members": {
           "coverage?": {
-            "signature": "readonly { bbox: BBox; } | undefined | { all: true; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "undefined | { all: true; } | { bbox: BBox; }"
           },
           "getCamera": {
             "signature": "(id: string, q?: Pick<CameraQuery, \"excludedSourceIds\"> | undefined) => Promise<Camera | null>"
@@ -4727,7 +5000,10 @@
             "signature": "(() => Promise<OperationalEvidence>) | undefined"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "searchCameras": {
             "signature": "(bbox: BBox, q?: CameraQuery | undefined) => Promise<{ cameras: Camera[]; partial?: DataSourcePartialReason | undefined; }>"
@@ -4861,7 +5137,10 @@
         "kind": "interface",
         "members": {
           "coverage?": {
-            "signature": "readonly { bbox: BBox; } | undefined | { all: true; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "undefined | { all: true; } | { bbox: BBox; }"
           },
           "getOperationalEvidence?": {
             "signature": "(() => Promise<OperationalEvidence>) | undefined"
@@ -4870,7 +5149,10 @@
             "signature": "(id: string, q?: MessageSignQuery | undefined) => Promise<MessageSign | null>"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "searchSigns": {
             "signature": "(bbox: BBox, q?: MessageSignQuery | undefined) => Promise<{ signs: MessageSign[]; partial?: DataSourcePartialReason | undefined; }>"
@@ -5280,10 +5562,16 @@
         "kind": "interface",
         "members": {
           "attribution?": {
-            "signature": "readonly RoadConditionAttribution[] | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "RoadConditionAttribution[] | undefined"
           },
           "coverage?": {
-            "signature": "readonly { bbox: BBox; } | undefined | { all: true; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "undefined | { all: true; } | { bbox: BBox; }"
           },
           "getBindings?": {
             "signature": "((eventId: string, opts?: undefined | { excludedSourceIds?: string[] | undefined; }) => Promise<RoadConditionBindingDetail | null>) | undefined"
@@ -5301,7 +5589,10 @@
             "signature": "((bbox: BBox) => Promise<{ complete: true; events: RoadConditionEvent[]; }>) | undefined"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           }
         },
         "signature": ""
@@ -5458,13 +5749,19 @@
         "kind": "interface",
         "members": {
           "coverage?": {
-            "signature": "readonly { bbox: BBox; } | undefined | { all: true; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "undefined | { all: true; } | { bbox: BBox; }"
           },
           "getStation": {
             "signature": "(id: string, q?: RoadWeatherQuery | undefined) => Promise<RoadWeatherStation | null>"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "searchStations": {
             "signature": "(bbox: BBox, q?: RoadWeatherQuery | undefined) => Promise<{ stations: RoadWeatherStation[]; partial?: DataSourcePartialReason | undefined; }>"
@@ -5591,13 +5888,19 @@
         "kind": "interface",
         "members": {
           "coverage?": {
-            "signature": "readonly { bbox: BBox; } | undefined | { all: true; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "undefined | { all: true; } | { bbox: BBox; }"
           },
           "getVehicle": {
             "signature": "(id: string, q?: ServiceVehicleQuery | undefined) => Promise<ServiceVehicle | null>"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "searchVehicles": {
             "signature": "(bbox: BBox, q?: ServiceVehicleQuery | undefined) => Promise<{ vehicles: ServiceVehicle[]; partial?: DataSourcePartialReason | undefined; }>"
@@ -6122,31 +6425,55 @@
             "signature": "(waypoints: LngLat[], mode: TravelMode, options?: RoutingOptions | undefined) => Promise<DirectionsResult>"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "optimizeRoute?": {
             "signature": "((waypoints: LngLat[], mode: TravelMode, options?: RoutingOptions | undefined) => Promise<DirectionsResult>) | undefined"
           },
           "priority?": {
-            "signature": "readonly number | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number | undefined"
           },
           "supportedModes": {
-            "signature": "readonly TravelMode[]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "TravelMode[]"
           },
           "supportsDirectedExclusions?": {
-            "signature": "readonly boolean | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "boolean | undefined"
           },
           "supportsExclusions?": {
-            "signature": "readonly boolean | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "boolean | undefined"
           },
           "supportsTimeAware?": {
-            "signature": "readonly boolean | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "boolean | undefined"
           },
           "supportsTrafficProof?": {
-            "signature": "readonly boolean | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "boolean | undefined"
           },
           "temporal?": {
-            "signature": "readonly TemporalCapabilities | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "TemporalCapabilities | undefined"
           }
         },
         "signature": ""
@@ -6450,7 +6777,10 @@
         "kind": "interface",
         "members": {
           "coverage?": {
-            "signature": "readonly { bbox: BBox; } | undefined | { all: true; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "undefined | { all: true; } | { bbox: BBox; }"
           },
           "getOperationalEvidence?": {
             "signature": "(() => Promise<OperationalEvidence>) | undefined"
@@ -6459,7 +6789,10 @@
             "signature": "(id: string, q?: ChargingSiteQuery | undefined) => Promise<ChargingSite | null>"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "searchSites": {
             "signature": "(bbox: BBox, q?: ChargingSiteQuery | undefined) => Promise<{ sites: ChargingSite[]; partial?: DataSourcePartialReason | undefined; }>"
@@ -6707,7 +7040,10 @@
         "kind": "interface",
         "members": {
           "coverage?": {
-            "signature": "readonly { bbox: BBox; } | undefined | { all: true; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "undefined | { all: true; } | { bbox: BBox; }"
           },
           "getOperationalEvidence?": {
             "signature": "(() => Promise<OperationalEvidence>) | undefined"
@@ -6716,7 +7052,10 @@
             "signature": "(id: string, q?: Pick<FuelStationQuery, \"excludedSourceIds\"> | undefined) => Promise<FuelStation | null>"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "searchStations": {
             "signature": "(bbox: BBox, q?: FuelStationQuery | undefined) => Promise<{ stations: FuelStation[]; partial?: DataSourcePartialReason | undefined; }>"
@@ -6933,7 +7272,10 @@
         "kind": "interface",
         "members": {
           "coverage?": {
-            "signature": "readonly { bbox: BBox; } | undefined | { all: true; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "undefined | { all: true; } | { bbox: BBox; }"
           },
           "getOperationalEvidence?": {
             "signature": "(() => Promise<OperationalEvidence>) | undefined"
@@ -6942,7 +7284,10 @@
             "signature": "(id: string, q?: ParkingSiteQuery | undefined) => Promise<ParkingSite | null>"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "searchSites": {
             "signature": "(bbox: BBox, q?: ParkingSiteQuery | undefined) => Promise<{ sites: ParkingSite[]; partial?: DataSourcePartialReason | undefined; }>"
@@ -7055,6 +7400,7 @@
     },
     "./testing": {
       "CapturedRegistrations": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "airQuality": {
@@ -7157,10 +7503,14 @@
         "signature": ""
       },
       "FakeHttpClient": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "calls": {
-            "signature": "readonly FakeHttpRequest[]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "FakeHttpRequest[]"
           },
           "get": {
             "signature": "<T = unknown>(url: string, options?: HttpClientOptions | undefined) => Promise<T>"
@@ -7227,10 +7577,14 @@
         "signature": ""
       },
       "FakeMobilityHttpTransport": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "calls": {
-            "signature": "readonly FakeMobilityHttpRequest[]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "FakeMobilityHttpRequest[]"
           },
           "fetchJson": {
             "signature": "<T>(url: string, options?: MobilityHttpRequestOptions | undefined) => Promise<T>"
@@ -7251,6 +7605,7 @@
         "signature": "extends MobilityHttpTransport"
       },
       "FencedMemoryCache": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "captureWriter?": {
@@ -7272,10 +7627,16 @@
             "signature": "(key: string, value: unknown, ttlSeconds?: number | undefined) => Promise<void>"
           },
           "ttls": {
-            "signature": "readonly Map<string, number | undefined>"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "Map<string, number | undefined>"
           },
           "values": {
-            "signature": "readonly Map<string, unknown>"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "Map<string, unknown>"
           },
           "withCache": {
             "signature": "<T>(key: string, ttlSeconds: number, fn: (operationSignal: AbortSignal) => Promise<T>, callerSignal?: AbortSignal | undefined, shouldCache?: ((value: T) => boolean) | undefined) => Promise<T>"
@@ -7324,22 +7685,38 @@
         "signature": ""
       },
       "MockIntegrationContext": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "attributionIndex?": {
-            "signature": "readonly AttributionIndexHandle | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "AttributionIndexHandle | undefined"
           },
           "cache": {
-            "signature": "readonly CacheClient"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "CacheClient"
           },
           "config": {
-            "signature": "readonly Record<string, unknown>"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "Record<string, unknown>"
           },
           "cursorCodec?": {
-            "signature": "readonly OpaqueCursorCodec | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "OpaqueCursorCodec | undefined"
           },
           "db?": {
-            "signature": "readonly DatabaseClient | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "DatabaseClient | undefined"
           },
           "emit": {
             "signature": "(event: string, data: unknown) => void"
@@ -7372,19 +7749,34 @@
             "signature": "(() => Promise<{ authoritative: boolean; revision: string; validUntil: null | string; disallowedSourceIds: string[]; allowGreyArea?: boolean | undefined; allowNonCommercial?: boolean | undefined; }>) | undefined"
           },
           "http": {
-            "signature": "readonly HttpClient"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "HttpClient"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "log": {
-            "signature": "readonly Logger"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "Logger"
           },
           "manifest": {
-            "signature": "readonly { id: string; domains: string[]; name?: string | undefined; version?: string | undefined; description?: string | undefined; author?: string | undefined; license?: string | undefined; documentation?: string | undefined; platform?: string | undefined; webPlatform?: string | undefined; dependencies?: string[] | undefined; requires?: undefined | { service?: string | undefined; capability?: string | undefined; optional?: boolean | undefined; }[]; frontend?: undefined | { entry?: \"dist/web/index.mjs\" | undefined; mapLayer?: boolean | undefined; sharedMapLayer?: string | undefined; legend?: boolean | undefined; legendKind?: \"card\" | \"toolbar\" | undefined; panel?: undefined | { detents?: \"list\" | \"place\" | undefined; }; mapControl?: boolean | undefined; searchCategory?: undefined | { id: string; label?: string | undefined; showInChipBar?: boolean | undefined; iconPath?: string | undefined; }; layerSelector?: undefined | { group: \"map-details\" | \"map-tools\" | \"map-types\"; labelKey: string; icon?: string | undefined; preview?: null | string | undefined; quickSelector?: boolean | undefined; section?: \"outdoors\" | \"transport\" | \"weatherEnvironment\" | undefined; }; overlay?: undefined | { id?: string | undefined; excludes?: string[] | undefined; minZoom?: number | undefined; legend?: undefined | { kind: \"categorical\" | \"ramp\"; title?: string | undefined; titleKey?: string | undefined; items?: undefined | { color: string; label?: string | undefined; labelKey?: string | undefined; }[]; stops?: undefined | { value: number; color: string; }[]; }; }; }; backend?: undefined | { routes?: boolean | undefined; entry?: \"dist/backend/index.mjs\" | undefined; }; database?: undefined | { migrations: true; }; configSchema?: Record<string, unknown> | undefined; endpointConfigKeys?: Record<string, string> | undefined; healthCheck?: undefined | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; } | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; }[]; healthCheckIntervalMs?: number | undefined; quality?: \"built-in\" | \"community\" | undefined; dataSources?: undefined | { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]; runtimeDataSources?: true | undefined; infrastructure?: undefined | { dataRequirements?: string[] | undefined; planetScale?: boolean | undefined; }; subjectData?: undefined | { storesPersonalData: boolean; strategy: \"collector\" | \"not_personal\" | \"operator_task\"; registrationIds: string[]; operatorInstructions: null | string; registrations?: Record<string, unknown>[] | undefined; }; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "{ id: string; domains: string[]; name?: string | undefined; version?: string | undefined; description?: string | undefined; author?: string | undefined; license?: string | undefined; documentation?: string | undefined; platform?: string | undefined; webPlatform?: string | undefined; dependencies?: string[] | undefined; requires?: undefined | { service?: string | undefined; capability?: string | undefined; optional?: boolean | undefined; }[]; frontend?: undefined | { entry?: \"dist/web/index.mjs\" | undefined; mapLayer?: boolean | undefined; sharedMapLayer?: string | undefined; legend?: boolean | undefined; legendKind?: \"card\" | \"toolbar\" | undefined; panel?: undefined | { detents?: \"list\" | \"place\" | undefined; }; mapControl?: boolean | undefined; searchCategory?: undefined | { id: string; label?: string | undefined; showInChipBar?: boolean | undefined; iconPath?: string | undefined; }; layerSelector?: undefined | { group: \"map-details\" | \"map-tools\" | \"map-types\"; labelKey: string; icon?: string | undefined; preview?: null | string | undefined; quickSelector?: boolean | undefined; section?: \"outdoors\" | \"transport\" | \"weatherEnvironment\" | undefined; }; overlay?: undefined | { id?: string | undefined; excludes?: string[] | undefined; minZoom?: number | undefined; legend?: undefined | { kind: \"categorical\" | \"ramp\"; title?: string | undefined; titleKey?: string | undefined; items?: undefined | { color: string; label?: string | undefined; labelKey?: string | undefined; }[]; stops?: undefined | { value: number; color: string; }[]; }; }; }; backend?: undefined | { routes?: boolean | undefined; entry?: \"dist/backend/index.mjs\" | undefined; }; database?: undefined | { migrations: true; }; configSchema?: Record<string, unknown> | undefined; endpointConfigKeys?: Record<string, string> | undefined; healthCheck?: undefined | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; } | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; }[]; healthCheckIntervalMs?: number | undefined; quality?: \"built-in\" | \"community\" | undefined; dataSources?: undefined | { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]; runtimeDataSources?: true | undefined; infrastructure?: undefined | { dataRequirements?: string[] | undefined; planetScale?: boolean | undefined; }; subjectData?: undefined | { storesPersonalData: boolean; strategy: \"collector\" | \"not_personal\" | \"operator_task\"; registrationIds: string[]; operatorInstructions: null | string; registrations?: Record<string, unknown>[] | undefined; }; }"
           },
           "metricsRecorder?": {
-            "signature": "readonly MetricsRecorder | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "MetricsRecorder | undefined"
           },
           "on": {
             "signature": "(event: string, handler: (data: unknown) => void) => () => void"
@@ -7396,7 +7788,10 @@
             "signature": "(cleanup: () => Promise<void>) => void"
           },
           "providerHealth?": {
-            "signature": "readonly ProviderHealthHandle | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "ProviderHealthHandle | undefined"
           },
           "registerAirQualityProvider": {
             "signature": "(provider: AirQualityProvider) => void"
@@ -7489,7 +7884,10 @@
             "signature": "(provider: WeatherProvider) => void"
           },
           "registered": {
-            "signature": "readonly CapturedRegistrations"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "CapturedRegistrations"
           },
           "resolvePlatformEndpoint": {
             "signature": "(id: \"motis\" | \"nominatim\" | \"osrm\" | \"overpass\" | \"pelias\" | \"photon\" | \"transitous\" | \"valhalla\") => ResolvedPlatformEndpoint | null"
@@ -7501,13 +7899,19 @@
             "signature": "(name: string, options: ScheduleOptions, handler: (run: { signal: AbortSignal; }) => Promise<void>) => void"
           },
           "secrets": {
-            "signature": "readonly SecretsClient"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "SecretsClient"
           },
           "setDataSources": {
             "signature": "(list: { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]) => { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]"
           },
           "upstreamRuntime?": {
-            "signature": "readonly UpstreamRuntime | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "UpstreamRuntime | undefined"
           }
         },
         "signature": "extends IntegrationContext"
@@ -7792,7 +8196,10 @@
         "kind": "interface",
         "members": {
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "listFeeds": {
             "signature": "() => Promise<GtfsCatalogFeed[]>"
@@ -8000,13 +8407,22 @@
         "kind": "interface",
         "members": {
           "attribution": {
-            "signature": "readonly Attribution[]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "Attribution[]"
           },
           "capabilities": {
-            "signature": "readonly RealtimeCapabilities"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "RealtimeCapabilities"
           },
           "coverage": {
-            "signature": "readonly { bbox: BBox; } | { all: true; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "{ all: true; } | { bbox: BBox; }"
           },
           "getAlertsForBbox?": {
             "signature": "((bbox: BBox) => Promise<MobilityResult<ServiceAlert[]>>) | undefined"
@@ -8033,10 +8449,16 @@
             "signature": "(() => Promise<HealthCheckResult>) | undefined"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "priority": {
-            "signature": "readonly number"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number"
           }
         },
         "signature": ""
@@ -8408,16 +8830,25 @@
         "kind": "interface",
         "members": {
           "attribution": {
-            "signature": "readonly Attribution[]"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "Attribution[]"
           },
           "capabilities": {
-            "signature": "readonly TransitCapabilities"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "TransitCapabilities"
           },
           "checkReachabilityDestinations?": {
             "signature": "((request: TransitReachabilityCheckRequest, signal?: AbortSignal | undefined) => Promise<MobilityResult<TransitReachabilityCheckResult>>) | undefined"
           },
           "coverage": {
-            "signature": "readonly { bbox: BBox; home?: BBox | undefined; } | { all: true; }"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "{ all: true; } | { bbox: BBox; home?: BBox | undefined; }"
           },
           "getAlertsForBbox?": {
             "signature": "((bbox: BBox) => Promise<MobilityResult<ServiceAlert[]>>) | undefined"
@@ -8501,19 +8932,31 @@
             "signature": "(() => Promise<HealthCheckResult>) | undefined"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "planTrip?": {
             "signature": "((opts: TripPlanRequest) => Promise<MobilityResult<TripPlan[]>>) | undefined"
           },
           "planningMetadata?": {
-            "signature": "readonly TransitPlanningMetadata | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "TransitPlanningMetadata | undefined"
           },
           "prefix": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "priority": {
-            "signature": "readonly number"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number"
           },
           "refreshTrip?": {
             "signature": "((opts: TripRefreshRequest) => Promise<MobilityResult<TripItinerary | null>>) | undefined"
@@ -8522,7 +8965,10 @@
             "signature": "((opts: TransitTripResolveRequest) => Promise<MobilityResult<TripPlan | null>>) | undefined"
           },
           "role": {
-            "signature": "readonly TransitProviderRole"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "TransitProviderRole"
           },
           "searchStopsByName?": {
             "signature": "((q: string, limit?: number | undefined, context?: ProviderCallContext | undefined) => Promise<MobilityResult<TransitStop[]>>) | undefined"
@@ -9870,7 +10316,10 @@
         "kind": "interface",
         "members": {
           "changesSourceData?": {
-            "signature": "readonly boolean | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "boolean | undefined"
           },
           "getCurrentWeather": {
             "signature": "(coords: LngLat, options?: WeatherOptions | undefined) => Promise<WeatherResponse>"
@@ -9882,13 +10331,22 @@
             "signature": "((coords: LngLat, hours: number, options?: WeatherOptions | undefined) => Promise<WeatherForecastResponse<HourlyForecastPoint>>) | undefined"
           },
           "id": {
-            "signature": "readonly string"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "string"
           },
           "priority": {
-            "signature": "readonly number"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number"
           },
           "sourceIds?": {
-            "signature": "readonly readonly string[] | undefined"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "readonly string[] | undefined"
           }
         },
         "signature": ""
@@ -10569,10 +11027,16 @@
       "kind": "class",
       "members": {
         "headers": {
-          "signature": "readonly Readonly<Record<string, string>>"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "Readonly<Record<string, string>>"
         },
         "status": {
-          "signature": "readonly number"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "number"
         }
       },
       "signature": "(status: number, headers?: Record<string, string>): FakeHttpStatus"
@@ -11158,16 +11622,28 @@
       "kind": "interface",
       "members": {
         "bytes": {
-          "signature": "readonly number"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "number"
         },
         "gzipBytes": {
-          "signature": "readonly number"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "number"
         },
         "sha256": {
-          "signature": "readonly string"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "string"
         },
         "triangles?": {
-          "signature": "readonly number | undefined"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "number | undefined"
         }
       },
       "signature": ""
@@ -11468,6 +11944,7 @@
       "signature": ""
     },
     "OpaqueCursorCodec": {
+      "hostImplemented": true,
       "kind": "interface",
       "members": {
         "decode": {
@@ -12072,7 +12549,10 @@
           "signature": "<T>(url: string, options?: RequestJsonOptions | undefined) => Promise<T>"
         },
         "signal?": {
-          "signature": "readonly AbortSignal | undefined"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "AbortSignal | undefined"
         }
       },
       "signature": ""
@@ -12814,7 +13294,10 @@
           "signature": "(bbox: BoundingBox, options?: undefined | { systemIds?: string[] | undefined; vehicleTypeIds?: string[] | undefined; resolveContributors?: ((sourceIds: readonly string[]) => Attribution[]) | undefined; }) => Promise<SharedMobilityMapContext | null>"
         },
         "cache": {
-          "signature": "readonly CacheClient"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "CacheClient"
         },
         "dispose": {
           "signature": "() => void"
@@ -12844,7 +13327,10 @@
           "signature": "(lat: number, lng: number, lang?: string | undefined) => Promise<null | string>"
         },
         "transport": {
-          "signature": "readonly MobilityHttpTransport"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "MobilityHttpTransport"
         }
       },
       "signature": ""
@@ -13210,31 +13696,55 @@
           "signature": "((input: StandardCalculationInput) => StandardCalculationResult) | undefined"
         },
         "categories": {
-          "signature": "readonly readonly { id: string; labelKey: string; minimum: number; maximum: null | number; color: string; rasterValue?: number | undefined; }[]"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "readonly { id: string; labelKey: string; minimum: number; maximum: null | number; color: string; rasterValue?: number | undefined; }[]"
         },
         "effectiveFrom": {
-          "signature": "readonly string"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "string"
         },
         "effectiveUntil": {
-          "signature": "null | readonly string"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "null | string"
         },
         "methodId": {
-          "signature": "readonly string"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "string"
         },
         "revision": {
-          "signature": "readonly string"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "string"
         },
         "sourceManifest": {
-          "signature": "readonly { standardId: string; resolvedRevision: string; retrievedAt: string; effectiveFrom: string; effectiveUntil: null | string; sources: { url: string; title: string; anchors: string[]; }[]; transcriptionChecksum: string; independentDerivation: { reviewer: string; reviewedAt: string; note: string; }; }"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "{ standardId: string; resolvedRevision: string; retrievedAt: string; effectiveFrom: string; effectiveUntil: null | string; sources: { url: string; title: string; anchors: string[]; }[]; transcriptionChecksum: string; independentDerivation: { reviewer: string; reviewedAt: string; note: string; }; }"
         },
         "standardId": {
-          "signature": "readonly AirQualityStandardId"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "AirQualityStandardId"
         },
         "summarizeCompleteness": {
           "signature": "(input: StandardCalculationInput) => CompletenessSummary"
         },
         "supportedModes": {
-          "signature": "readonly ReadonlySet<StandardMode>"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "ReadonlySet<StandardMode>"
         },
         "validatePublished?": {
           "signature": "((input: PublishedIndexInput, context: PublishedValidationContext) => StandardCalculationResult) | undefined"
@@ -13506,7 +14016,10 @@
           "signature": "(ctx: IntegrationContext, station: S) => Promise<TideStationResponse | null>"
         },
         "cacheControlMaxAge": {
-          "signature": "readonly number"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "number"
         },
         "createPlace": {
           "signature": "(station: S, resolveCtx: PlaceResolverContext) => unknown"
@@ -13521,25 +14034,43 @@
           "signature": "(ctx: IntegrationContext) => Promise<S[]>"
         },
         "maxStationDistanceKm": {
-          "signature": "readonly number"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "number"
         },
         "nearestCacheGeneration?": {
-          "signature": "readonly string | undefined"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "string | undefined"
         },
         "nearestCacheTtl": {
-          "signature": "readonly number"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "number"
         },
         "onWarmNearestHit?": {
           "signature": "((ctx: IntegrationContext, cached: TidesPayload) => Promise<void> | void) | undefined"
         },
         "scheme": {
-          "signature": "readonly string"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "string"
         },
         "sourceId": {
-          "signature": "readonly string"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "string"
         },
         "unavailableMessage": {
-          "signature": "readonly string"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "string"
         }
       },
       "signature": "<S extends TideStationBase>"
@@ -13959,7 +14490,10 @@
       "kind": "interface",
       "members": {
         "attribution": {
-          "signature": "readonly Pick<ManifestAttributionStore, \"all\" | \"bySource\" | \"forResults\">"
+          "modifiers": [
+            "readonly"
+          ],
+          "signature": "Pick<ManifestAttributionStore, \"all\" | \"bySource\" | \"forResults\">"
         },
         "wrap": {
           "signature": "<T>(data: T, sourceIds?: readonly string[] | undefined) => MobilityResult<T>"
@@ -14452,66 +14986,6 @@
     "Wgs84Point": {
       "kind": "type",
       "signature": "[longitude: number, latitude: number]"
-    },
-    "__function@packages/integration-framework/src/shared-mobility-provider-factory.ts": {
-      "kind": "function",
-      "signature": "(sourceIds: readonly string[]): Attribution[]"
-    },
-    "__function@packages/integration-framework/src/site-orchestrator.ts": {
-      "kind": "function",
-      "signature": "<T>(data: T, attributions: Attribution[]): MobilityResult<T>"
-    },
-    "airQualityApiErrorSchema": {
-      "kind": "const",
-      "signature": "ZodObject<{ error: ZodString; code: ZodEnum<{ INVALID_QUERY: \"INVALID_QUERY\"; DOMAIN_DISABLED: \"DOMAIN_DISABLED\"; CURSOR_EXPIRED: \"CURSOR_EXPIRED\"; FRAME_UNAVAILABLE: \"FRAME_UNAVAILABLE\"; UPSTREAM_INVALID_RESPONSE: \"UPSTREAM_INVALID_RESPONSE\"; NORMALIZED_RESPONSE_TOO_LARGE: \"NORMALIZED_RESPONSE_TOO_LARGE\"; }>; details: ZodOptional<ZodRecord<ZodString, ZodUnion<readonly [ZodString, ZodNumber, ZodBoolean]>>>; }, $strict>"
-    },
-    "airQualityProviderFailureCodeSchema": {
-      "kind": "const",
-      "signature": "ZodEnum<{ unknown: \"unknown\"; invalid_schema: \"invalid_schema\"; invalid_time: \"invalid_time\"; provider_unhealthy: \"provider_unhealthy\"; provider_timeout: \"provider_timeout\"; quota_exhausted: \"quota_exhausted\"; upstream_failure: \"upstream_failure\"; unauthorized: \"unauthorized\"; forbidden: \"forbidden\"; cancelled: \"cancelled\"; }>"
-    },
-    "categoryDefinitionSchema": {
-      "kind": "const",
-      "signature": "ZodObject<{ id: ZodString; labelKey: ZodString; minimum: ZodNumber; maximum: ZodNullable<ZodNumber>; color: ZodString; rasterValue: ZodOptional<ZodNumber>; }, $strip>"
-    },
-    "dataSourceSchema": {
-      "kind": "const",
-      "signature": "ZodObject<{ sourceId: ZodString; domain: ZodOptional<ZodString>; name: ZodString; url: ZodString; owner: ZodOptional<ZodString>; termsUrl: ZodOptional<ZodURL>; methodologyUrl: ZodOptional<ZodURL>; dataUseClass: ZodOptional<ZodEnum<{ unknown: \"unknown\"; open: \"open\"; attribution: \"attribution\"; \"share-alike\": \"share-alike\"; \"non-commercial\": \"non-commercial\"; restricted: \"restricted\"; }>>; credentialOwner: ZodOptional<ZodEnum<{ none: \"none\"; \"instance-operator\": \"instance-operator\"; \"openmapx-project\": \"openmapx-project\"; \"end-user\": \"end-user\"; }>>; reviewedAt: ZodOptional<ZodISODate>; apiHosts: ZodOptional<ZodArray<ZodString>>; mediaHosts: ZodOptional<ZodArray<ZodString>>; licensing: ZodPipe<ZodUnknown, ZodTransform<{ version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }, unknown>>; attribution: ZodOptional<ZodString>; logoAsset: ZodOptional<ZodString>; notes: ZodOptional<ZodString>; commercialUse: ZodOptional<ZodEnum<{ unknown: \"unknown\"; yes: \"yes\"; no: \"no\"; conditional: \"conditional\"; }>>; redistribution: ZodOptional<ZodObject<{ sourceData: ZodEnum<{ unknown: \"unknown\"; yes: \"yes\"; no: \"no\"; conditional: \"conditional\"; }>; derivedData: ZodEnum<{ unknown: \"unknown\"; yes: \"yes\"; no: \"no\"; conditional: \"conditional\"; }>; }, $strip>>; usageConditions: ZodOptional<ZodArray<ZodString>>; providerCountry: ZodString; providerPrivacyUrl: ZodString; endUserExposure: ZodOptional<ZodEnum<{ direct: \"direct\"; mixed: \"mixed\"; proxied: \"proxied\"; \"server-only\": \"server-only\"; \"build-time\": \"build-time\"; }>>; personalData: ZodOptional<ZodBoolean>; cookies: ZodOptional<ZodBoolean>; dpaAvailable: ZodOptional<ZodBoolean>; dpaUrl: ZodOptional<ZodString>; }, $strip>"
-    },
-    "disclosureSchema": {
-      "kind": "const",
-      "signature": "ZodDiscriminatedUnion<[ZodObject<{ type: ZodLiteral<\"ai-search\">; integrationId: ZodString; aiActive: ZodBoolean; localActive: ZodBoolean; cloudActive: ZodBoolean; cloudProcessors: ZodArray<ZodObject<{ id: ZodString; name: ZodString; countryCode: ZodString; privacyUrl: ZodString; }, $strict>>; cloudAvailable: ZodBoolean; cloudConsentRequired: ZodBoolean; cloudRequiresSignIn: ZodOptional<ZodBoolean>; cloudProviderLabels: ZodArray<ZodString>; }, $strict>, ZodObject<{ type: ZodLiteral<\"email\">; provider: ZodEnum<{ emaillabs: \"emaillabs\"; lettermint: \"lettermint\"; smtp: \"smtp\"; }>; vendorName: ZodString; countryCode: ZodString; privacyUrl: ZodOptional<ZodString>; transfer: ZodEnum<{ eea: \"eea\"; adequacy: \"adequacy\"; dpf: \"dpf\"; scc: \"scc\"; none: \"none\"; }>; }, $strict>], \"type\">"
-    },
-    "integrationFilesSchema": {
-      "kind": "const",
-      "signature": "ZodObject<{ digest: ZodString; webEntry: ZodOptional<ZodLiteral<\"dist/web/index.mjs\">>; messageLocales: ZodArray<ZodString>; }, $strict>"
-    },
-    "integrationManifestSchema": {
-      "kind": "const",
-      "signature": "ZodObject<{ id: ZodString; name: ZodOptional<ZodString>; version: ZodOptional<ZodString>; description: ZodOptional<ZodString>; author: ZodOptional<ZodString>; license: ZodOptional<ZodString>; documentation: ZodOptional<ZodString>; platform: ZodOptional<ZodString>; webPlatform: ZodOptional<ZodString>; domains: ZodArray<ZodString>; dependencies: ZodOptional<ZodArray<ZodString>>; requires: ZodOptional<ZodArray<ZodObject<{ service: ZodOptional<ZodString>; capability: ZodOptional<ZodString>; optional: ZodOptional<ZodBoolean>; }, $strip>>>; frontend: ZodOptional<ZodObject<{ entry: ZodOptional<ZodLiteral<\"dist/web/index.mjs\">>; mapLayer: ZodOptional<ZodBoolean>; sharedMapLayer: ZodOptional<ZodString>; legend: ZodOptional<ZodBoolean>; legendKind: ZodOptional<ZodEnum<{ card: \"card\"; toolbar: \"toolbar\"; }>>; panel: ZodOptional<ZodObject<{ detents: ZodOptional<ZodEnum<{ list: \"list\"; place: \"place\"; }>>; }, $strict>>; mapControl: ZodOptional<ZodBoolean>; searchCategory: ZodOptional<ZodObject<{ id: ZodString; label: ZodOptional<ZodString>; showInChipBar: ZodOptional<ZodBoolean>; iconPath: ZodOptional<ZodString>; }, $strip>>; layerSelector: ZodOptional<ZodObject<{ group: ZodEnum<{ \"map-details\": \"map-details\"; \"map-tools\": \"map-tools\"; \"map-types\": \"map-types\"; }>; labelKey: ZodString; icon: ZodOptional<ZodString>; preview: ZodOptional<ZodNullable<ZodString>>; quickSelector: ZodOptional<ZodBoolean>; section: ZodOptional<ZodEnum<{ transport: \"transport\"; outdoors: \"outdoors\"; weatherEnvironment: \"weatherEnvironment\"; }>>; }, $strip>>; overlay: ZodOptional<ZodObject<{ id: ZodOptional<ZodString>; excludes: ZodOptional<ZodArray<ZodString>>; minZoom: ZodOptional<ZodNumber>; legend: ZodOptional<ZodObject<{ kind: ZodEnum<{ categorical: \"categorical\"; ramp: \"ramp\"; }>; title: ZodOptional<ZodString>; titleKey: ZodOptional<ZodString>; items: ZodOptional<ZodArray<ZodObject<{ color: ZodString; label: ZodOptional<ZodString>; labelKey: ZodOptional<ZodString>; }, $strip>>>; stops: ZodOptional<ZodArray<ZodObject<{ value: ZodNumber; color: ZodString; }, $strip>>>; }, $strip>>; }, $strip>>; }, $strip>>; backend: ZodOptional<ZodObject<{ routes: ZodOptional<ZodBoolean>; entry: ZodOptional<ZodLiteral<\"dist/backend/index.mjs\">>; }, $strict>>; database: ZodOptional<ZodObject<{ migrations: ZodLiteral<true>; }, $strict>>; configSchema: ZodOptional<ZodRecord<ZodString, ZodUnknown>>; endpointConfigKeys: ZodOptional<ZodRecord<ZodString, ZodString>>; healthCheck: ZodOptional<ZodUnion<readonly [ZodObject<{ name: ZodOptional<ZodString>; type: ZodEnum<{ custom: \"custom\"; http: \"http\"; ping: \"ping\"; tcp: \"tcp\"; }>; url: ZodOptional<ZodString>; urlTemplate: ZodOptional<ZodString>; headers: ZodOptional<ZodRecord<ZodString, ZodString>>; requiredConfigKeys: ZodOptional<ZodArray<ZodString>>; category: ZodOptional<ZodString>; }, $strip>, ZodArray<ZodObject<{ name: ZodOptional<ZodString>; type: ZodEnum<{ custom: \"custom\"; http: \"http\"; ping: \"ping\"; tcp: \"tcp\"; }>; url: ZodOptional<ZodString>; urlTemplate: ZodOptional<ZodString>; headers: ZodOptional<ZodRecord<ZodString, ZodString>>; requiredConfigKeys: ZodOptional<ZodArray<ZodString>>; category: ZodOptional<ZodString>; }, $strip>>]>>; healthCheckIntervalMs: ZodOptional<ZodNumber>; quality: ZodOptional<ZodEnum<{ \"built-in\": \"built-in\"; community: \"community\"; }>>; dataSources: ZodOptional<ZodArray<ZodObject<{ sourceId: ZodString; domain: ZodOptional<ZodString>; name: ZodString; url: ZodString; owner: ZodOptional<ZodString>; termsUrl: ZodOptional<ZodURL>; methodologyUrl: ZodOptional<ZodURL>; dataUseClass: ZodOptional<ZodEnum<{ unknown: \"unknown\"; open: \"open\"; attribution: \"attribution\"; \"share-alike\": \"share-alike\"; \"non-commercial\": \"non-commercial\"; restricted: \"restricted\"; }>>; credentialOwner: ZodOptional<ZodEnum<{ none: \"none\"; \"instance-operator\": \"instance-operator\"; \"openmapx-project\": \"openmapx-project\"; \"end-user\": \"end-user\"; }>>; reviewedAt: ZodOptional<ZodISODate>; apiHosts: ZodOptional<ZodArray<ZodString>>; mediaHosts: ZodOptional<ZodArray<ZodString>>; licensing: ZodPipe<ZodUnknown, ZodTransform<{ version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }, unknown>>; attribution: ZodOptional<ZodString>; logoAsset: ZodOptional<ZodString>; notes: ZodOptional<ZodString>; commercialUse: ZodOptional<ZodEnum<{ unknown: \"unknown\"; yes: \"yes\"; no: \"no\"; conditional: \"conditional\"; }>>; redistribution: ZodOptional<ZodObject<{ sourceData: ZodEnum<{ unknown: \"unknown\"; yes: \"yes\"; no: \"no\"; conditional: \"conditional\"; }>; derivedData: ZodEnum<{ unknown: \"unknown\"; yes: \"yes\"; no: \"no\"; conditional: \"conditional\"; }>; }, $strip>>; usageConditions: ZodOptional<ZodArray<ZodString>>; providerCountry: ZodString; providerPrivacyUrl: ZodString; endUserExposure: ZodOptional<ZodEnum<{ direct: \"direct\"; mixed: \"mixed\"; proxied: \"proxied\"; \"server-only\": \"server-only\"; \"build-time\": \"build-time\"; }>>; personalData: ZodOptional<ZodBoolean>; cookies: ZodOptional<ZodBoolean>; dpaAvailable: ZodOptional<ZodBoolean>; dpaUrl: ZodOptional<ZodString>; }, $strict>>>; runtimeDataSources: ZodOptional<ZodLiteral<true>>; infrastructure: ZodOptional<ZodObject<{ dataRequirements: ZodOptional<ZodArray<ZodString>>; planetScale: ZodOptional<ZodBoolean>; }, $strip>>; subjectData: ZodOptional<ZodObject<{ storesPersonalData: ZodBoolean; strategy: ZodEnum<{ collector: \"collector\"; operator_task: \"operator_task\"; not_personal: \"not_personal\"; }>; registrationIds: ZodArray<ZodString>; registrations: ZodOptional<ZodArray<ZodRecord<ZodString, ZodUnknown>>>; operatorInstructions: ZodNullable<ZodString>; }, $strict>>; }, $strict>"
-    },
-    "licenseDescriptorSchema": {
-      "kind": "const",
-      "signature": "ZodDiscriminatedUnion<[ZodObject<{ kind: ZodLiteral<\"spdx\">; expression: ZodString; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"custom\">; id: ZodString; namespace: ZodString; name: ZodString; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; version: ZodOptional<ZodString>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"unknown\">; raw: ZodOptional<ZodString>; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"per-item\">; raw: ZodOptional<ZodString>; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"public-domain\">; name: ZodString; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"status\">; id: ZodLiteral<\"CC-PDM-1.0\">; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>], \"kind\">"
-    },
-    "licensingSchema": {
-      "kind": "const",
-      "signature": "ZodObject<{ version: ZodLiteral<1>; bindings: ZodReadonly<ZodArray<ZodObject<{ scope: ZodEnum<{ service: \"service\"; data: \"data\"; imagery: \"imagery\"; style: \"style\"; software: \"software\"; }>; subject: ZodString; license: ZodDiscriminatedUnion<[ZodObject<{ kind: ZodLiteral<\"spdx\">; expression: ZodString; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"custom\">; id: ZodString; namespace: ZodString; name: ZodString; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; version: ZodOptional<ZodString>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"unknown\">; raw: ZodOptional<ZodString>; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"per-item\">; raw: ZodOptional<ZodString>; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"public-domain\">; name: ZodString; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"status\">; id: ZodLiteral<\"CC-PDM-1.0\">; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>], \"kind\">; notice: ZodOptional<ZodString>; conditions: ZodOptional<ZodReadonly<ZodArray<ZodString>>>; attribution: ZodOptional<ZodObject<{ placement: ZodEnum<{ visible: \"visible\"; details: \"details\"; }>; surfaces: ZodReadonly<ZodArray<ZodEnum<{ map: \"map\"; content: \"content\"; image: \"image\"; }>>>; basis: ZodEnum<{ licence: \"licence\"; \"provider-terms\": \"provider-terms\"; recommendation: \"recommendation\"; unresolved: \"unresolved\"; }>; reviewedAt: ZodISODate; evidenceUrls: ZodReadonly<ZodArray<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>>; reason: ZodString; compactText: ZodOptional<ZodString>; logo: ZodOptional<ZodEnum<{ openweather: \"openweather\"; mapillary: \"mapillary\"; maptiler: \"maptiler\"; tdx: \"tdx\"; }>>; prominence: ZodOptional<ZodLiteral<\"normal\">>; includePublisher: ZodOptional<ZodLiteral<true>>; }, $strict>>; }, $strict>>>; declarations: ZodOptional<ZodReadonly<ZodArray<ZodObject<{ text: ZodOptional<ZodString>; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>>>>; }, $strict>"
-    },
-    "localeStringsSchema": {
-      "kind": "const",
-      "signature": "ZodRecord<ZodString, ZodRecord<ZodString, ZodJSONSchema>>"
-    },
-    "roadConditionEffectSchema": {
-      "kind": "const",
-      "signature": "ZodDiscriminatedUnion<[ZodObject<{ kind: ZodLiteral<\"closure\">; scope: ZodEnum<{ ramp: \"ramp\"; road: \"road\"; carriageway: \"carriageway\"; junction: \"junction\"; bridge: \"bridge\"; tunnel: \"tunnel\"; sidewalk: \"sidewalk\"; cycleway: \"cycleway\"; rest_area: \"rest_area\"; facility: \"facility\"; }>; id: ZodString; v: ZodNumber; sourceRecordRef: ZodOptional<ZodString>; location: ZodOptional<ZodObject<{ geometry: ZodOptional<ZodUnknown>; areaDescription: ZodOptional<ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>>; }, $strip>>; applicability: ZodObject<{ kind: ZodEnum<{ unknown: \"unknown\"; all: \"all\"; classes: \"classes\"; }>; include: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; except: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>; direction: ZodOptional<ZodObject<{ value: ZodString; basis: ZodOptional<ZodString>; compass: ZodOptional<ZodString>; bearingDeg: ZodOptional<ZodNumber>; loop: ZodOptional<ZodString>; toward: ZodOptional<ZodString>; text: ZodOptional<ZodString>; }, $strip>>; laneScope: ZodOptional<ZodArray<ZodObject<{ index: ZodNumber; type: ZodOptional<ZodString>; }, $strip>>>; validity: ZodOptional<ZodObject<{ status: ZodEnum<{ unknown: \"unknown\"; cancelled: \"cancelled\"; planned: \"planned\"; active: \"active\"; suspended: \"suspended\"; ended: \"ended\"; }>; start: ZodOptional<ZodString>; end: ZodOptional<ZodString>; estimatedEnd: ZodOptional<ZodString>; periods: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; exceptions: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; endedReason: ZodOptional<ZodString>; }, $strip>>; compliance: ZodEnum<{ unknown: \"unknown\"; mandatory: \"mandatory\"; advisory: \"advisory\"; }>; normalization: ZodEnum<{ partial: \"partial\"; unsupported: \"unsupported\"; complete: \"complete\"; }>; actionStatus: ZodOptional<ZodString>; issues: ZodOptional<ZodArray<ZodObject<{ code: ZodString; sourcePath: ZodString; sourceText: ZodOptional<ZodString>; }, $strip>>>; }, $strip>, ZodObject<{ kind: ZodLiteral<\"lane_restriction\">; lanesTotal: ZodOptional<ZodNumber>; lanesClosed: ZodOptional<ZodNumber>; lanesRestricted: ZodOptional<ZodNumber>; lanesOperational: ZodOptional<ZodNumber>; lanes: ZodOptional<ZodArray<ZodObject<{ index: ZodNumber; type: ZodOptional<ZodString>; status: ZodEnum<{ open: \"open\"; closed: \"closed\"; alternating: \"alternating\"; shift_left: \"shift_left\"; shift_right: \"shift_right\"; merge_left: \"merge_left\"; merge_right: \"merge_right\"; narrowed: \"narrowed\"; contraflow: \"contraflow\"; }>; }, $strip>>>; vehicleImpact: ZodString; id: ZodString; v: ZodNumber; sourceRecordRef: ZodOptional<ZodString>; location: ZodOptional<ZodObject<{ geometry: ZodOptional<ZodUnknown>; areaDescription: ZodOptional<ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>>; }, $strip>>; applicability: ZodObject<{ kind: ZodEnum<{ unknown: \"unknown\"; all: \"all\"; classes: \"classes\"; }>; include: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; except: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>; direction: ZodOptional<ZodObject<{ value: ZodString; basis: ZodOptional<ZodString>; compass: ZodOptional<ZodString>; bearingDeg: ZodOptional<ZodNumber>; loop: ZodOptional<ZodString>; toward: ZodOptional<ZodString>; text: ZodOptional<ZodString>; }, $strip>>; laneScope: ZodOptional<ZodArray<ZodObject<{ index: ZodNumber; type: ZodOptional<ZodString>; }, $strip>>>; validity: ZodOptional<ZodObject<{ status: ZodEnum<{ unknown: \"unknown\"; cancelled: \"cancelled\"; planned: \"planned\"; active: \"active\"; suspended: \"suspended\"; ended: \"ended\"; }>; start: ZodOptional<ZodString>; end: ZodOptional<ZodString>; estimatedEnd: ZodOptional<ZodString>; periods: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; exceptions: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; endedReason: ZodOptional<ZodString>; }, $strip>>; compliance: ZodEnum<{ unknown: \"unknown\"; mandatory: \"mandatory\"; advisory: \"advisory\"; }>; normalization: ZodEnum<{ partial: \"partial\"; unsupported: \"unsupported\"; complete: \"complete\"; }>; actionStatus: ZodOptional<ZodString>; issues: ZodOptional<ZodArray<ZodObject<{ code: ZodString; sourcePath: ZodString; sourceText: ZodOptional<ZodString>; }, $strip>>>; }, $strip>, ZodObject<{ kind: ZodLiteral<\"speed_limit\">; limit: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; advisory: ZodOptional<ZodBoolean>; displayed: ZodOptional<ZodBoolean>; id: ZodString; v: ZodNumber; sourceRecordRef: ZodOptional<ZodString>; location: ZodOptional<ZodObject<{ geometry: ZodOptional<ZodUnknown>; areaDescription: ZodOptional<ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>>; }, $strip>>; applicability: ZodObject<{ kind: ZodEnum<{ unknown: \"unknown\"; all: \"all\"; classes: \"classes\"; }>; include: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; except: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>; direction: ZodOptional<ZodObject<{ value: ZodString; basis: ZodOptional<ZodString>; compass: ZodOptional<ZodString>; bearingDeg: ZodOptional<ZodNumber>; loop: ZodOptional<ZodString>; toward: ZodOptional<ZodString>; text: ZodOptional<ZodString>; }, $strip>>; laneScope: ZodOptional<ZodArray<ZodObject<{ index: ZodNumber; type: ZodOptional<ZodString>; }, $strip>>>; validity: ZodOptional<ZodObject<{ status: ZodEnum<{ unknown: \"unknown\"; cancelled: \"cancelled\"; planned: \"planned\"; active: \"active\"; suspended: \"suspended\"; ended: \"ended\"; }>; start: ZodOptional<ZodString>; end: ZodOptional<ZodString>; estimatedEnd: ZodOptional<ZodString>; periods: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; exceptions: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; endedReason: ZodOptional<ZodString>; }, $strip>>; compliance: ZodEnum<{ unknown: \"unknown\"; mandatory: \"mandatory\"; advisory: \"advisory\"; }>; normalization: ZodEnum<{ partial: \"partial\"; unsupported: \"unsupported\"; complete: \"complete\"; }>; actionStatus: ZodOptional<ZodString>; issues: ZodOptional<ZodArray<ZodObject<{ code: ZodString; sourcePath: ZodString; sourceText: ZodOptional<ZodString>; }, $strip>>>; }, $strip>, ZodObject<{ kind: ZodLiteral<\"delay\">; delay: ZodOptional<ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>>; delayBand: ZodOptional<ZodString>; delayType: ZodOptional<ZodString>; queueLength: ZodOptional<ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>>; los: ZodOptional<ZodString>; capacityRemainingPct: ZodOptional<ZodNumber>; id: ZodString; v: ZodNumber; sourceRecordRef: ZodOptional<ZodString>; location: ZodOptional<ZodObject<{ geometry: ZodOptional<ZodUnknown>; areaDescription: ZodOptional<ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>>; }, $strip>>; applicability: ZodObject<{ kind: ZodEnum<{ unknown: \"unknown\"; all: \"all\"; classes: \"classes\"; }>; include: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; except: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>; direction: ZodOptional<ZodObject<{ value: ZodString; basis: ZodOptional<ZodString>; compass: ZodOptional<ZodString>; bearingDeg: ZodOptional<ZodNumber>; loop: ZodOptional<ZodString>; toward: ZodOptional<ZodString>; text: ZodOptional<ZodString>; }, $strip>>; laneScope: ZodOptional<ZodArray<ZodObject<{ index: ZodNumber; type: ZodOptional<ZodString>; }, $strip>>>; validity: ZodOptional<ZodObject<{ status: ZodEnum<{ unknown: \"unknown\"; cancelled: \"cancelled\"; planned: \"planned\"; active: \"active\"; suspended: \"suspended\"; ended: \"ended\"; }>; start: ZodOptional<ZodString>; end: ZodOptional<ZodString>; estimatedEnd: ZodOptional<ZodString>; periods: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; exceptions: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; endedReason: ZodOptional<ZodString>; }, $strip>>; compliance: ZodEnum<{ unknown: \"unknown\"; mandatory: \"mandatory\"; advisory: \"advisory\"; }>; normalization: ZodEnum<{ partial: \"partial\"; unsupported: \"unsupported\"; complete: \"complete\"; }>; actionStatus: ZodOptional<ZodString>; issues: ZodOptional<ZodArray<ZodObject<{ code: ZodString; sourcePath: ZodString; sourceText: ZodOptional<ZodString>; }, $strip>>>; }, $strip>, ZodObject<{ kind: ZodLiteral<\"access\">; mode: ZodString; chainLevel: ZodOptional<ZodEnum<{ R1: \"R1\"; R2: \"R2\"; R3: \"R3\"; }>>; id: ZodString; v: ZodNumber; sourceRecordRef: ZodOptional<ZodString>; location: ZodOptional<ZodObject<{ geometry: ZodOptional<ZodUnknown>; areaDescription: ZodOptional<ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>>; }, $strip>>; applicability: ZodObject<{ kind: ZodEnum<{ unknown: \"unknown\"; all: \"all\"; classes: \"classes\"; }>; include: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; except: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>; direction: ZodOptional<ZodObject<{ value: ZodString; basis: ZodOptional<ZodString>; compass: ZodOptional<ZodString>; bearingDeg: ZodOptional<ZodNumber>; loop: ZodOptional<ZodString>; toward: ZodOptional<ZodString>; text: ZodOptional<ZodString>; }, $strip>>; laneScope: ZodOptional<ZodArray<ZodObject<{ index: ZodNumber; type: ZodOptional<ZodString>; }, $strip>>>; validity: ZodOptional<ZodObject<{ status: ZodEnum<{ unknown: \"unknown\"; cancelled: \"cancelled\"; planned: \"planned\"; active: \"active\"; suspended: \"suspended\"; ended: \"ended\"; }>; start: ZodOptional<ZodString>; end: ZodOptional<ZodString>; estimatedEnd: ZodOptional<ZodString>; periods: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; exceptions: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; endedReason: ZodOptional<ZodString>; }, $strip>>; compliance: ZodEnum<{ unknown: \"unknown\"; mandatory: \"mandatory\"; advisory: \"advisory\"; }>; normalization: ZodEnum<{ partial: \"partial\"; unsupported: \"unsupported\"; complete: \"complete\"; }>; actionStatus: ZodOptional<ZodString>; issues: ZodOptional<ZodArray<ZodObject<{ code: ZodString; sourcePath: ZodString; sourceText: ZodOptional<ZodString>; }, $strip>>>; }, $strip>, ZodObject<{ kind: ZodLiteral<\"dimension_limit\">; dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; }>; meaning: ZodEnum<{ maximum_permitted: \"maximum_permitted\"; physical_limit: \"physical_limit\"; }>; id: ZodString; v: ZodNumber; sourceRecordRef: ZodOptional<ZodString>; location: ZodOptional<ZodObject<{ geometry: ZodOptional<ZodUnknown>; areaDescription: ZodOptional<ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>>; }, $strip>>; applicability: ZodObject<{ kind: ZodEnum<{ unknown: \"unknown\"; all: \"all\"; classes: \"classes\"; }>; include: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; except: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>; direction: ZodOptional<ZodObject<{ value: ZodString; basis: ZodOptional<ZodString>; compass: ZodOptional<ZodString>; bearingDeg: ZodOptional<ZodNumber>; loop: ZodOptional<ZodString>; toward: ZodOptional<ZodString>; text: ZodOptional<ZodString>; }, $strip>>; laneScope: ZodOptional<ZodArray<ZodObject<{ index: ZodNumber; type: ZodOptional<ZodString>; }, $strip>>>; validity: ZodOptional<ZodObject<{ status: ZodEnum<{ unknown: \"unknown\"; cancelled: \"cancelled\"; planned: \"planned\"; active: \"active\"; suspended: \"suspended\"; ended: \"ended\"; }>; start: ZodOptional<ZodString>; end: ZodOptional<ZodString>; estimatedEnd: ZodOptional<ZodString>; periods: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; exceptions: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; endedReason: ZodOptional<ZodString>; }, $strip>>; compliance: ZodEnum<{ unknown: \"unknown\"; mandatory: \"mandatory\"; advisory: \"advisory\"; }>; normalization: ZodEnum<{ partial: \"partial\"; unsupported: \"unsupported\"; complete: \"complete\"; }>; actionStatus: ZodOptional<ZodString>; issues: ZodOptional<ZodArray<ZodObject<{ code: ZodString; sourcePath: ZodString; sourceText: ZodOptional<ZodString>; }, $strip>>>; }, $strip>, ZodObject<{ kind: ZodLiteral<\"hazmat\">; mode: ZodEnum<{ restricted: \"restricted\"; prohibited: \"prohibited\"; }>; adrTunnelCategory: ZodOptional<ZodEnum<{ E: \"E\"; B: \"B\"; C: \"C\"; D: \"D\"; }>>; unClasses: ZodOptional<ZodArray<ZodString>>; id: ZodString; v: ZodNumber; sourceRecordRef: ZodOptional<ZodString>; location: ZodOptional<ZodObject<{ geometry: ZodOptional<ZodUnknown>; areaDescription: ZodOptional<ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>>; }, $strip>>; applicability: ZodObject<{ kind: ZodEnum<{ unknown: \"unknown\"; all: \"all\"; classes: \"classes\"; }>; include: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; except: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>; direction: ZodOptional<ZodObject<{ value: ZodString; basis: ZodOptional<ZodString>; compass: ZodOptional<ZodString>; bearingDeg: ZodOptional<ZodNumber>; loop: ZodOptional<ZodString>; toward: ZodOptional<ZodString>; text: ZodOptional<ZodString>; }, $strip>>; laneScope: ZodOptional<ZodArray<ZodObject<{ index: ZodNumber; type: ZodOptional<ZodString>; }, $strip>>>; validity: ZodOptional<ZodObject<{ status: ZodEnum<{ unknown: \"unknown\"; cancelled: \"cancelled\"; planned: \"planned\"; active: \"active\"; suspended: \"suspended\"; ended: \"ended\"; }>; start: ZodOptional<ZodString>; end: ZodOptional<ZodString>; estimatedEnd: ZodOptional<ZodString>; periods: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; exceptions: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; endedReason: ZodOptional<ZodString>; }, $strip>>; compliance: ZodEnum<{ unknown: \"unknown\"; mandatory: \"mandatory\"; advisory: \"advisory\"; }>; normalization: ZodEnum<{ partial: \"partial\"; unsupported: \"unsupported\"; complete: \"complete\"; }>; actionStatus: ZodOptional<ZodString>; issues: ZodOptional<ZodArray<ZodObject<{ code: ZodString; sourcePath: ZodString; sourceText: ZodOptional<ZodString>; }, $strip>>>; }, $strip>, ZodObject<{ kind: ZodLiteral<\"detour\">; description: ZodOptional<ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>>; geometry: ZodOptional<ZodUnknown>; signed: ZodOptional<ZodBoolean>; via: ZodOptional<ZodArray<ZodObject<{ ref: ZodOptional<ZodString>; name: ZodOptional<ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>>; }, $strip>>>; id: ZodString; v: ZodNumber; sourceRecordRef: ZodOptional<ZodString>; location: ZodOptional<ZodObject<{ geometry: ZodOptional<ZodUnknown>; areaDescription: ZodOptional<ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>>; }, $strip>>; applicability: ZodObject<{ kind: ZodEnum<{ unknown: \"unknown\"; all: \"all\"; classes: \"classes\"; }>; include: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; except: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>; direction: ZodOptional<ZodObject<{ value: ZodString; basis: ZodOptional<ZodString>; compass: ZodOptional<ZodString>; bearingDeg: ZodOptional<ZodNumber>; loop: ZodOptional<ZodString>; toward: ZodOptional<ZodString>; text: ZodOptional<ZodString>; }, $strip>>; laneScope: ZodOptional<ZodArray<ZodObject<{ index: ZodNumber; type: ZodOptional<ZodString>; }, $strip>>>; validity: ZodOptional<ZodObject<{ status: ZodEnum<{ unknown: \"unknown\"; cancelled: \"cancelled\"; planned: \"planned\"; active: \"active\"; suspended: \"suspended\"; ended: \"ended\"; }>; start: ZodOptional<ZodString>; end: ZodOptional<ZodString>; estimatedEnd: ZodOptional<ZodString>; periods: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; exceptions: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; endedReason: ZodOptional<ZodString>; }, $strip>>; compliance: ZodEnum<{ unknown: \"unknown\"; mandatory: \"mandatory\"; advisory: \"advisory\"; }>; normalization: ZodEnum<{ partial: \"partial\"; unsupported: \"unsupported\"; complete: \"complete\"; }>; actionStatus: ZodOptional<ZodString>; issues: ZodOptional<ZodArray<ZodObject<{ code: ZodString; sourcePath: ZodString; sourceText: ZodOptional<ZodString>; }, $strip>>>; }, $strip>, ZodObject<{ kind: ZodLiteral<\"contraflow\">; id: ZodString; v: ZodNumber; sourceRecordRef: ZodOptional<ZodString>; location: ZodOptional<ZodObject<{ geometry: ZodOptional<ZodUnknown>; areaDescription: ZodOptional<ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>>; }, $strip>>; applicability: ZodObject<{ kind: ZodEnum<{ unknown: \"unknown\"; all: \"all\"; classes: \"classes\"; }>; include: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; except: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>; direction: ZodOptional<ZodObject<{ value: ZodString; basis: ZodOptional<ZodString>; compass: ZodOptional<ZodString>; bearingDeg: ZodOptional<ZodNumber>; loop: ZodOptional<ZodString>; toward: ZodOptional<ZodString>; text: ZodOptional<ZodString>; }, $strip>>; laneScope: ZodOptional<ZodArray<ZodObject<{ index: ZodNumber; type: ZodOptional<ZodString>; }, $strip>>>; validity: ZodOptional<ZodObject<{ status: ZodEnum<{ unknown: \"unknown\"; cancelled: \"cancelled\"; planned: \"planned\"; active: \"active\"; suspended: \"suspended\"; ended: \"ended\"; }>; start: ZodOptional<ZodString>; end: ZodOptional<ZodString>; estimatedEnd: ZodOptional<ZodString>; periods: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; exceptions: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; endedReason: ZodOptional<ZodString>; }, $strip>>; compliance: ZodEnum<{ unknown: \"unknown\"; mandatory: \"mandatory\"; advisory: \"advisory\"; }>; normalization: ZodEnum<{ partial: \"partial\"; unsupported: \"unsupported\"; complete: \"complete\"; }>; actionStatus: ZodOptional<ZodString>; issues: ZodOptional<ZodArray<ZodObject<{ code: ZodString; sourcePath: ZodString; sourceText: ZodOptional<ZodString>; }, $strip>>>; }, $strip>, ZodObject<{ kind: ZodLiteral<\"advisory\">; text: ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>; id: ZodString; v: ZodNumber; sourceRecordRef: ZodOptional<ZodString>; location: ZodOptional<ZodObject<{ geometry: ZodOptional<ZodUnknown>; areaDescription: ZodOptional<ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>>; }, $strip>>; applicability: ZodObject<{ kind: ZodEnum<{ unknown: \"unknown\"; all: \"all\"; classes: \"classes\"; }>; include: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; except: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>; direction: ZodOptional<ZodObject<{ value: ZodString; basis: ZodOptional<ZodString>; compass: ZodOptional<ZodString>; bearingDeg: ZodOptional<ZodNumber>; loop: ZodOptional<ZodString>; toward: ZodOptional<ZodString>; text: ZodOptional<ZodString>; }, $strip>>; laneScope: ZodOptional<ZodArray<ZodObject<{ index: ZodNumber; type: ZodOptional<ZodString>; }, $strip>>>; validity: ZodOptional<ZodObject<{ status: ZodEnum<{ unknown: \"unknown\"; cancelled: \"cancelled\"; planned: \"planned\"; active: \"active\"; suspended: \"suspended\"; ended: \"ended\"; }>; start: ZodOptional<ZodString>; end: ZodOptional<ZodString>; estimatedEnd: ZodOptional<ZodString>; periods: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; exceptions: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; endedReason: ZodOptional<ZodString>; }, $strip>>; compliance: ZodEnum<{ unknown: \"unknown\"; mandatory: \"mandatory\"; advisory: \"advisory\"; }>; normalization: ZodEnum<{ partial: \"partial\"; unsupported: \"unsupported\"; complete: \"complete\"; }>; actionStatus: ZodOptional<ZodString>; issues: ZodOptional<ZodArray<ZodObject<{ code: ZodString; sourcePath: ZodString; sourceText: ZodOptional<ZodString>; }, $strip>>>; }, $strip>, ZodObject<{ kind: ZodLiteral<\"unsupported\">; summary: ZodOptional<ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>>; id: ZodString; v: ZodNumber; sourceRecordRef: ZodOptional<ZodString>; location: ZodOptional<ZodObject<{ geometry: ZodOptional<ZodUnknown>; areaDescription: ZodOptional<ZodArray<ZodObject<{ lang: ZodString; text: ZodString; }, $strip>>>; }, $strip>>; applicability: ZodObject<{ kind: ZodEnum<{ unknown: \"unknown\"; all: \"all\"; classes: \"classes\"; }>; include: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; except: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>; direction: ZodOptional<ZodObject<{ value: ZodString; basis: ZodOptional<ZodString>; compass: ZodOptional<ZodString>; bearingDeg: ZodOptional<ZodNumber>; loop: ZodOptional<ZodString>; toward: ZodOptional<ZodString>; text: ZodOptional<ZodString>; }, $strip>>; laneScope: ZodOptional<ZodArray<ZodObject<{ index: ZodNumber; type: ZodOptional<ZodString>; }, $strip>>>; validity: ZodOptional<ZodObject<{ status: ZodEnum<{ unknown: \"unknown\"; cancelled: \"cancelled\"; planned: \"planned\"; active: \"active\"; suspended: \"suspended\"; ended: \"ended\"; }>; start: ZodOptional<ZodString>; end: ZodOptional<ZodString>; estimatedEnd: ZodOptional<ZodString>; periods: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; exceptions: ZodOptional<ZodArray<ZodObject<{ repeatFrequency: ZodOptional<ZodString>; repeatCount: ZodOptional<ZodNumber>; startDate: ZodOptional<ZodString>; endDate: ZodOptional<ZodString>; startTime: ZodOptional<ZodString>; endTime: ZodOptional<ZodString>; duration: ZodOptional<ZodString>; byDay: ZodOptional<ZodArray<ZodString>>; byMonth: ZodOptional<ZodArray<ZodNumber>>; byMonthDay: ZodOptional<ZodArray<ZodNumber>>; exceptDate: ZodOptional<ZodArray<ZodString>>; scheduleTimezone: ZodString; }, $strip>>>; endedReason: ZodOptional<ZodString>; }, $strip>>; compliance: ZodEnum<{ unknown: \"unknown\"; mandatory: \"mandatory\"; advisory: \"advisory\"; }>; normalization: ZodEnum<{ partial: \"partial\"; unsupported: \"unsupported\"; complete: \"complete\"; }>; actionStatus: ZodOptional<ZodString>; issues: ZodOptional<ZodArray<ZodObject<{ code: ZodString; sourcePath: ZodString; sourceText: ZodOptional<ZodString>; }, $strip>>>; }, $strip>], \"kind\">"
-    },
-    "standardSourceManifestSchema": {
-      "kind": "const",
-      "signature": "ZodObject<{ standardId: ZodString; resolvedRevision: ZodString; retrievedAt: ZodISODate; effectiveFrom: ZodISODateTime; effectiveUntil: ZodNullable<ZodISODateTime>; sources: ZodArray<ZodObject<{ url: ZodURL; title: ZodString; anchors: ZodArray<ZodString>; }, $strip>>; transcriptionChecksum: ZodString; independentDerivation: ZodObject<{ reviewer: ZodString; reviewedAt: ZodISODate; note: ZodString; }, $strip>; }, $strip>"
-    },
-    "vehicleApplicabilitySchema": {
-      "kind": "const",
-      "signature": "ZodObject<{ kind: ZodEnum<{ unknown: \"unknown\"; all: \"all\"; classes: \"classes\"; }>; include: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; except: ZodOptional<ZodArray<ZodObject<{ class: ZodOptional<ZodEnum<{ pedestrian: \"pedestrian\"; bus: \"bus\"; motor_vehicle: \"motor_vehicle\"; car: \"car\"; van: \"van\"; truck: \"truck\"; hgv: \"hgv\"; coach: \"coach\"; motorcycle: \"motorcycle\"; moped: \"moped\"; bicycle: \"bicycle\"; trailer: \"trailer\"; caravan: \"caravan\"; agricultural: \"agricultural\"; emergency: \"emergency\"; taxi: \"taxi\"; oversize: \"oversize\"; abnormal_load: \"abnormal_load\"; }>>; usage: ZodOptional<ZodString>; fuel: ZodOptional<ZodString>; emission: ZodOptional<ZodObject<{ scheme: ZodString; values: ZodArray<ZodString>; }, $strip>>; when: ZodOptional<ZodArray<ZodObject<{ dimension: ZodEnum<{ length: \"length\"; height: \"height\"; width: \"width\"; gross_weight: \"gross_weight\"; laden_weight: \"laden_weight\"; axle_load: \"axle_load\"; axle_count: \"axle_count\"; trailer_count: \"trailer_count\"; }>; operator: ZodEnum<{ lt: \"lt\"; lte: \"lte\"; eq: \"eq\"; gte: \"gte\"; gt: \"gt\"; }>; value: ZodObject<{ value: ZodNumber; unit: ZodString; }, $strip>; }, $strip>>>; hazmat: ZodOptional<ZodObject<{ adrTunnelCategory: ZodOptional<ZodString>; unClasses: ZodOptional<ZodArray<ZodString>>; placarded: ZodOptional<ZodBoolean>; }, $strip>>; hovMin: ZodOptional<ZodNumber>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>>>; raw: ZodOptional<ZodArray<ZodString>>; }, $strip>"
     }
   },
   "schemaVersion": 1,

@@ -49,6 +49,7 @@ export type SharedRequestDecision =
       retryAfterMs: number | null;
     };
 
+/** @hostImplemented */
 export interface UpstreamRuntime {
   admitSharedRequest?(
     input: SharedRequestIdentity & { policy?: SharedRequestPolicy; signal?: AbortSignal },

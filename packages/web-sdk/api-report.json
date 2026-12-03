@@ -17,6 +17,7 @@
         "signature": ""
       },
       "ApiClient": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "delete": {
@@ -44,16 +45,26 @@
         "signature": ""
       },
       "ApiClientError": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "payload": {
-            "signature": "readonly unknown"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "unknown"
           },
           "retryAfterSeconds": {
-            "signature": "null | readonly number"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "null | number"
           },
           "status": {
-            "signature": "readonly number"
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number"
           }
         },
         "signature": "extends Error"
@@ -309,6 +320,7 @@
         "signature": ""
       },
       "DateTimeFormatters": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "date": {
@@ -330,6 +342,7 @@
         "signature": ""
       },
       "DeviceCapabilities": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "pageGeolocation": {
@@ -413,6 +426,7 @@
         "signature": "{ status: \"applied\"; } | { status: \"incompatible\"; incompatibleSources: { sourceId: string; sourceType: string; }[]; missingSourceIds: string[]; } | { status: \"waiting\"; missingSourceIds: string[]; }"
       },
       "GeoJsonSourceDataBridgeHandle": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "apply": {
@@ -449,6 +463,7 @@
         "signature": ""
       },
       "GeoJsonSourceDataRequest": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "cancel": {
@@ -525,6 +540,7 @@
         "signature": "PaddingOptions | number"
       },
       "IntegrationStorage": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "get": {
@@ -564,6 +580,7 @@
         "signature": "[[number, number], [number, number]]"
       },
       "MapContextValue": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "fitBounds": {
@@ -604,6 +621,7 @@
         "signature": "(props: { label: string; onClick(): void; children: ReactNode; }) => ReactNode"
       },
       "MapIds": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "image": {
@@ -704,6 +722,7 @@
         "signature": ""
       },
       "MapView": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "bearing": {
@@ -731,6 +750,7 @@
         "signature": ""
       },
       "NavigationProgress": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "alongMeters": {
@@ -805,6 +825,7 @@
         "signature": ""
       },
       "OverlayStore": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "()": {
@@ -826,6 +847,7 @@
         "signature": "<T>"
       },
       "OverlayStoreBase": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "closePanel": {
@@ -897,6 +919,7 @@
         "signature": "string"
       },
       "PanelControls": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "close": {
@@ -1081,6 +1104,7 @@
         "signature": "\"critical\" | \"major\" | \"minor\" | \"moderate\" | \"none\" | \"unknown\""
       },
       "SelectedPlace": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "address": {
@@ -1145,6 +1169,7 @@
         "signature": "{ [x: string]: Date | number | string; }"
       },
       "Translator": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "()": {
@@ -1164,6 +1189,7 @@
         "signature": "\"imperial\" | \"metric\""
       },
       "Units": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "temperatureUnit": {
@@ -1191,6 +1217,7 @@
         "signature": ""
       },
       "VoiceInput": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "cancel": {
@@ -1246,6 +1273,7 @@
         "signature": ""
       },
       "WebSdk": {
+        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "AttributionStrip": {
@@ -1986,10 +2014,6 @@
     "dataSourceToAttribution@packages/extension-contracts/src/contributors.ts": {
       "kind": "function",
       "signature": "<T extends SourceCreditMetadata>(ds: T): Attribution"
-    },
-    "licensingSchema": {
-      "kind": "const",
-      "signature": "ZodObject<{ version: ZodLiteral<1>; bindings: ZodReadonly<ZodArray<ZodObject<{ scope: ZodEnum<{ data: \"data\"; imagery: \"imagery\"; style: \"style\"; software: \"software\"; service: \"service\"; }>; subject: ZodString; license: ZodDiscriminatedUnion<[ZodObject<{ kind: ZodLiteral<\"spdx\">; expression: ZodString; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"custom\">; id: ZodString; namespace: ZodString; name: ZodString; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; version: ZodOptional<ZodString>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"unknown\">; raw: ZodOptional<ZodString>; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"per-item\">; raw: ZodOptional<ZodString>; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"public-domain\">; name: ZodString; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"status\">; id: ZodLiteral<\"CC-PDM-1.0\">; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>], \"kind\">; notice: ZodOptional<ZodString>; conditions: ZodOptional<ZodReadonly<ZodArray<ZodString>>>; attribution: ZodOptional<ZodObject<{ placement: ZodEnum<{ visible: \"visible\"; details: \"details\"; }>; surfaces: ZodReadonly<ZodArray<ZodEnum<{ map: \"map\"; content: \"content\"; image: \"image\"; }>>>; basis: ZodEnum<{ licence: \"licence\"; \"provider-terms\": \"provider-terms\"; recommendation: \"recommendation\"; unresolved: \"unresolved\"; }>; reviewedAt: ZodISODate; evidenceUrls: ZodReadonly<ZodArray<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>>; reason: ZodString; compactText: ZodOptional<ZodString>; logo: ZodOptional<ZodEnum<{ openweather: \"openweather\"; mapillary: \"mapillary\"; maptiler: \"maptiler\"; tdx: \"tdx\"; }>>; prominence: ZodOptional<ZodLiteral<\"normal\">>; includePublisher: ZodOptional<ZodLiteral<true>>; }, $strict>>; }, $strict>>>; declarations: ZodOptional<ZodReadonly<ZodArray<ZodObject<{ text: ZodOptional<ZodString>; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>>>>; }, $strict>"
     },
     "parseContributors@packages/extension-contracts/src/contributors.ts": {
       "kind": "function",

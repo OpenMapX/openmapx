@@ -75,6 +75,7 @@ export interface FakeMobilityHttpRequest {
   options?: MobilityHttpRequestOptions;
 }
 
+/** @hostImplemented */
 export interface FakeMobilityHttpTransport extends MobilityHttpTransport {
   readonly calls: FakeMobilityHttpRequest[];
 }
@@ -139,6 +140,7 @@ export interface FakeHttpRequest {
  */
 export type FakeHttpResponder = ((req: FakeHttpRequest) => unknown) | Record<string, unknown>;
 
+/** @hostImplemented */
 export interface FakeHttpClient extends HttpClient {
   /** Every request seen, in order — assert against this. */
   readonly calls: FakeHttpRequest[];
@@ -450,7 +452,11 @@ export function createPassthroughCache(): CacheClient {
   };
 }
 
-/** An in-memory `CacheClient` that models the host's administrative clear fence. */
+/**
+ * An in-memory `CacheClient` that models the host's administrative clear fence.
+ *
+ * @hostImplemented
+ */
 export interface FencedMemoryCache extends CacheClient {
   /** Stored values by key. Reads return copies. */
   readonly values: Map<string, unknown>;
@@ -514,7 +520,11 @@ export function createFencedMemoryCache(): FencedMemoryCache {
   };
 }
 
-/** Every provider/route/source an integration registered during `setup()`. */
+/**
+ * Every provider/route/source an integration registered during `setup()`.
+ *
+ * @hostImplemented
+ */
 export interface CapturedRegistrations {
   transit: TransitProvider[];
   realtime: RealtimeProvider[];
@@ -578,6 +588,8 @@ export interface MockContextOverrides {
  * that it is a nickname such as `@daily` or has five fields. An expression
  * with a value out of range, such as `0 25 * * *`, or one that never matches,
  * such as `0 0 31 2 *`, passes here and fails the load in the host.
+ *
+ * @hostImplemented
  */
 export interface MockIntegrationContext extends IntegrationContext {
   /** Captured registrations from `setup()` — drives contract conformance. */

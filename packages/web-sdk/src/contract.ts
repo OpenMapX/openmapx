@@ -53,6 +53,8 @@ export interface WebIntegrationModule {
  * Small values an integration keeps in this browser, under its own key
  * prefix: per browser, shared by every account that signs in there, kept
  * across sign-out and cleared when an account is deleted in this browser.
+ *
+ * @hostImplemented
  */
 export interface IntegrationStorage {
   get: (name: string) => string | null;
@@ -68,7 +70,11 @@ export interface PanelProps {
   close: () => void;
 }
 
-/** Opens and closes the panel of the integration whose slot component asks. */
+/**
+ * Opens and closes the panel of the integration whose slot component asks.
+ *
+ * @hostImplemented
+ */
 export interface PanelControls {
   /** False while the user navigates, whatever was opened before. */
   isOpen: boolean;
@@ -86,6 +92,7 @@ export type UnitSystem = "metric" | "imperial";
 export type TemperatureUnit = "celsius" | "fahrenheit";
 export type WindSpeedUnit = "kmh" | "mph" | "ms" | "knots";
 
+/** @hostImplemented */
 export interface Units {
   unitSystem: UnitSystem;
   temperatureUnit: TemperatureUnit;
@@ -108,6 +115,8 @@ export type RichTranslationValues = Record<
  * Resolves keys of the integration's `messages/<locale>.json` (the current
  * locale when shipped, otherwise English), relative to the namespace it was
  * created for.
+ *
+ * @hostImplemented
  */
 export interface Translator {
   (key: string, values?: TranslationValues): string;
@@ -131,6 +140,7 @@ interface ClockTimeFormatOptions extends DateTimeFormatOptions {
   seconds?: boolean;
 }
 
+/** @hostImplemented */
 export interface DateTimeFormatters {
   /** Short wall-clock time (hour + minute) per the user's time-format preference. */
   time: (value: string | number | Date, opts?: ClockTimeFormatOptions) => string;
@@ -175,7 +185,11 @@ export interface ApiResponseOptions extends ApiRequestOptions {
   expectedRequestMediaType?: "application/octet-stream";
 }
 
-/** The OpenMapX API client, bound to the instance's API origin and session. */
+/**
+ * The OpenMapX API client, bound to the instance's API origin and session.
+ *
+ * @hostImplemented
+ */
 export interface ApiClient {
   request: <T>(
     path: string,
@@ -199,6 +213,8 @@ export interface ApiClient {
 /**
  * A failed API request. The parsed error body is in the non-enumerable
  * `payload`, so logging or spreading the error never carries it along.
+ *
+ * @hostImplemented
  */
 export interface ApiClientError extends Error {
   readonly status: number;
@@ -218,6 +234,7 @@ export interface FitBoundsOptions {
   pitch?: number;
 }
 
+/** @hostImplemented */
 export interface MapContextValue {
   mapRef: RefObject<maplibregl.Map | null>;
   mapReady: boolean;
@@ -236,6 +253,7 @@ export interface MapContextValue {
   resetBearing: () => void;
 }
 
+/** @hostImplemented */
 export interface MapView {
   center: LngLat;
   zoom: number;
@@ -297,6 +315,7 @@ export type GeoJsonSourceDataApplyResult =
       missingSourceIds: string[];
     };
 
+/** @hostImplemented */
 export interface GeoJsonSourceDataRequest {
   signal: AbortSignal;
   /** True only while this request may publish data to the visible overlay. */
@@ -306,6 +325,7 @@ export interface GeoJsonSourceDataRequest {
   cancel: () => void;
 }
 
+/** @hostImplemented */
 export interface GeoJsonSourceDataBridgeHandle {
   publish: (entries: readonly GeoJsonSourceDataEntry[]) => GeoJsonSourceDataApplyResult | undefined;
   apply: () => GeoJsonSourceDataApplyResult | undefined;
@@ -342,6 +362,8 @@ export interface MapLayerGroup {
  * The integration's MapLibre ids. Source, layer and image ids are shared by
  * everything on the map, so an installed integration's ids start with
  * `ext:<integration id>:`; each method returns the prefix followed by `name`.
+ *
+ * @hostImplemented
  */
 export interface MapIds {
   prefix: string;
@@ -458,7 +480,11 @@ export interface AttributionLogoAsset {
   href: string;
 }
 
-/** The state every overlay store holds, whatever it adds. */
+/**
+ * The state every overlay store holds, whatever it adds.
+ *
+ * @hostImplemented
+ */
 export interface OverlayStoreBase {
   panelOpen: boolean;
   layerVisible: boolean;
@@ -469,7 +495,11 @@ export interface OverlayStoreBase {
   setLayerVisible: (visible: boolean) => void;
 }
 
-/** A store hook: call it with a selector inside components, or use its methods outside. */
+/**
+ * A store hook: call it with a selector inside components, or use its methods outside.
+ *
+ * @hostImplemented
+ */
 export interface OverlayStore<T> {
   (): T;
   <U>(selector: (state: T) => U): U;
@@ -682,12 +712,17 @@ export interface IncidentAlert extends RoadAlert, ContributingRecord {
   approach: { leadSec: number; minM: number; maxM: number };
 }
 
+/** @hostImplemented */
 export interface NavigationProgress {
   alongMeters: number;
   speedMps: number;
 }
 
-/** A structural subset of the host's selected place. */
+/**
+ * A structural subset of the host's selected place.
+ *
+ * @hostImplemented
+ */
 export interface SelectedPlace {
   id: string;
   name: string;
@@ -696,6 +731,7 @@ export interface SelectedPlace {
   category?: string;
 }
 
+/** @hostImplemented */
 export interface DeviceCapabilities {
   /** Inside the installed mobile app. */
   shell: boolean;
@@ -735,6 +771,7 @@ export interface VoiceInputCallbacks {
   onError: (error: VoiceInputError) => void;
 }
 
+/** @hostImplemented */
 export interface VoiceInput {
   start: (locale: string, callbacks: VoiceInputCallbacks) => void;
   /** Ends listening and keeps the results that are still to arrive. */
@@ -747,6 +784,8 @@ export interface VoiceInput {
  * Everything `@openmapx/web-sdk` exports at run time. The OpenMapX web app
  * provides one object of this type; inside an installed bundle every import of
  * the package reads it.
+ *
+ * @hostImplemented
  */
 export interface WebSdk {
   defineWebIntegration: <T extends WebIntegrationModule>(module: T) => T;

@@ -569,6 +569,8 @@ export interface MetricsRecorder {
  * `apps/api/src/services/attribution/`. Declared here as a structural
  * interface so the integration framework doesn't depend on apps/api at
  * compile time.
+ *
+ * @hostImplemented
  */
 export interface AttributionIndexHandle {
   /** Capture named source metadata before an acquisition; never display the whole catalogue. */
@@ -590,6 +592,8 @@ export interface AttributionIndexHandle {
  * the registering, emitting and subscribing methods do nothing and log one
  * warning per method, so late work the integration scheduled cannot reach the
  * next generation.
+ *
+ * @hostImplemented
  */
 export interface IntegrationContext {
   readonly id: string;

@@ -9,6 +9,7 @@ export interface Callable {
   new (value: Hidden): Leaf;
   readonly [key: string]: unknown;
   readonly id: string;
+  readonly list: string[] | null;
 }
 export type Generic<T extends string = "x"> = { value: T; hidden: Hidden };
 export abstract class Base extends Error {
