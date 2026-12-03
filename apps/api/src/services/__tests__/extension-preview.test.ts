@@ -221,6 +221,22 @@ describe("previewExtensionInstall", () => {
     expect(optional.confirmation).not.toBe(required.confirmation);
   });
 
+  it("shows the manifest's changelog, else the catalogue entry's, outside the confirmation", async () => {
+    const fromEntry = "https://example.test/catalogue/changelog";
+    const fromManifest = "https://example.test/manifest/changelog";
+    const without = await previewExtensionInstall(options());
+    expect(without.changelog).toBeNull();
+    const fallback = await previewExtensionInstall({ ...options(), catalogChangelog: fromEntry });
+    expect(fallback.changelog).toBe(fromEntry);
+    expect(fallback.confirmation).toBe(without.confirmation);
+    const preferred = await previewExtensionInstall({
+      manifest: manifest({ changelog: fromManifest }),
+      sourceTrust: "community",
+      catalogChangelog: fromEntry,
+    });
+    expect(preferred.changelog).toBe(fromManifest);
+  });
+
   it("does not let what the instance has stored change the confirmation", async () => {
     const first = await previewExtensionInstall(options());
     state.storedKeys = ["instanceId"];

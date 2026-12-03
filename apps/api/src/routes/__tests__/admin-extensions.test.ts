@@ -178,6 +178,7 @@ const ENTRY = {
   name: "OpenConditions",
   version: "1.0.0",
   trust: "verified" as const,
+  prereleaseAvailable: false,
   minPlatform: "1.0",
   manifest: "https://extensions.example.test/private/extension.json",
   services: [{ repo: "https://github.com/openconditions/openconditions", service: "oc-ingest" }],
@@ -348,6 +349,34 @@ describe("GET /admin/extensions/catalog", () => {
       });
     });
 
+    it("does not offer an older catalogue version as an update in either list", async () => {
+      const newer = { ...installedRow, installedVersion: "2.0.0" };
+      mockGetCatalog.mockResolvedValue([{ ...ENTRY, version: "1.9.0" }]);
+      mockListInstalled.mockResolvedValue([newer]);
+      try {
+        const catalog = await app.inject({ method: "GET", url: "/admin/extensions/catalog" });
+        expect(catalog.json().entries[0]).toMatchObject({
+          installedVersion: "2.0.0",
+          hasUpdate: false,
+        });
+        const installed = await app.inject({ method: "GET", url: "/admin/extensions/installed" });
+        expect(installed.json().extensions[0]).toMatchObject({
+          latestVersion: "1.9.0",
+          hasUpdate: false,
+        });
+      } finally {
+        mockGetCatalog.mockResolvedValue([ENTRY]);
+        mockListInstalled.mockResolvedValue([]);
+      }
+    });
+
+    it("answers an unknown comparison on the installed list when a version is not semantic", async () => {
+      mockGetCatalog.mockResolvedValueOnce([{ ...ENTRY, version: "latest" }]);
+      mockListInstalled.mockResolvedValueOnce([installedRow]);
+      const installed = await app.inject({ method: "GET", url: "/admin/extensions/installed" });
+      expect(installed.json().extensions[0]).toMatchObject({ hasUpdate: null });
+    });
+
     it("leaves an installed version above the bound unflagged", async () => {
       mockListInstalled.mockResolvedValueOnce([{ ...installedRow, installedVersion: "1.1.0" }]);
       mockKillSwitch.mockResolvedValueOnce({
@@ -364,6 +393,25 @@ describe("GET /admin/extensions/catalog", () => {
 });
 
 describe("POST /admin/extensions/install", () => {
+  it("gives the review the catalogue entry's changelog as the fallback for the manifest's", async () => {
+    const changelog = "https://example.test/releases/1.0.0";
+    mockGetEntry.mockResolvedValueOnce({ ...ENTRY, changelog });
+    mockResolveManifest.mockResolvedValueOnce({
+      ...MANIFEST,
+      changelog: "https://example.test/manifest-changelog",
+    });
+    const res = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/install-preview",
+      payload: { id: "openconditions" },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(callArg(mockPreviewExtensionInstall, 0, 0)).toMatchObject({
+      manifest: { changelog: "https://example.test/manifest-changelog" },
+      catalogChangelog: changelog,
+    });
+  });
+
   it("previews the exact resolved extension before installation", async () => {
     const res = await app.inject({
       method: "POST",

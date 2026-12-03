@@ -215,8 +215,10 @@ describe("authoritative inventory through real store, route and generated SDK", 
     },
   );
   it.each([
-    ["2.0", true],
-    ["1.0", false],
+    ["2.0.0", true],
+    ["1.0.0", false],
+    ["0.9.0", false],
+    ["2.0", null],
     [undefined, null],
   ] as const)("compares matching version %s truthfully", async (version, expected) => {
     ports.fetch.mockResolvedValue({

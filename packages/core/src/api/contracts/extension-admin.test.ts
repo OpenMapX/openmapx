@@ -73,6 +73,7 @@ const entry = {
   hasUpdate: false,
   removed: null,
   critical: null,
+  prereleaseAvailable: false,
   status: "stale-revocation-data",
 };
 const previewHostPort = { host: 8080, container: 80, protocol: "tcp", bindAddress: "127.0.0.1" };
@@ -212,6 +213,7 @@ describe("complete extension administration contracts", () => {
       hasUpdate: false,
       removed: null,
       critical: null,
+      prereleaseAvailable: false,
       status: "community",
     };
     expect(contracts.adminExtensionCatalogEntrySchema.parse(sparse)).toEqual(sparse);
@@ -254,6 +256,7 @@ describe("complete extension administration contracts", () => {
       platformVersion: "1",
       removed: null,
       critical: null,
+      prereleaseAvailable: false,
     };
     expect(contracts.adminExtensionCatalogDetailSchema.parse(detail)).toEqual(detail);
     expect(contracts.adminExtensionCatalogDetailSchema.parse(detail)).not.toHaveProperty("status");

@@ -81336,6 +81336,12 @@
                           "featured": {
                             "type": "boolean"
                           },
+                          "prerelease": {
+                            "type": "boolean"
+                          },
+                          "changelog": {
+                            "type": "string"
+                          },
                           "trust": {
                             "type": "string",
                             "enum": [
@@ -81377,6 +81383,9 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "prereleaseAvailable": {
+                            "type": "boolean"
                           },
                           "components": {
                             "type": "object",
@@ -81449,6 +81458,7 @@
                           "platformVersion",
                           "removed",
                           "critical",
+                          "prereleaseAvailable",
                           "components",
                           "installed",
                           "installedVersion",
@@ -82352,6 +82362,12 @@
                     "featured": {
                       "type": "boolean"
                     },
+                    "prerelease": {
+                      "type": "boolean"
+                    },
+                    "changelog": {
+                      "type": "string"
+                    },
                     "trust": {
                       "type": "string",
                       "enum": [
@@ -82394,6 +82410,9 @@
                         }
                       ]
                     },
+                    "prereleaseAvailable": {
+                      "type": "boolean"
+                    },
                     "componentList": {
                       "type": "array",
                       "items": {
@@ -82425,6 +82444,7 @@
                     "platformVersion",
                     "removed",
                     "critical",
+                    "prereleaseAvailable",
                     "componentList"
                   ],
                   "additionalProperties": {

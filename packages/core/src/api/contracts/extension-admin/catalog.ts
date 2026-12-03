@@ -48,6 +48,10 @@ const base = z
     services: z.array(service).optional(),
     integrations: z.array(integration).optional(),
     featured: z.boolean().optional(),
+    /** The entry shown is a pre-release; listed only for an extension the administrator opted in. */
+    prerelease: z.boolean().optional(),
+    /** Release notes as an https link; any other link is dropped by the host. */
+    changelog: z.string().optional(),
     trust: adminExtensionTrustSchema.optional(),
   })
   .catchall(adminJsonValueSchema);
@@ -57,6 +61,8 @@ const projection = {
   removed: z.string().nullable(),
   /** The advisory that covers the version the catalog offers. */
   critical: adminExtensionCriticalAdvisorySchema.nullable(),
+  /** A pre-release entry exists for the extension, whether or not it is the one shown. */
+  prereleaseAvailable: z.boolean(),
 };
 export const adminExtensionCatalogStatusSchema = z.enum([
   "verified",

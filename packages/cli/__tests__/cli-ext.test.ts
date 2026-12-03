@@ -83,6 +83,7 @@ const catalogEntry = {
   hasUpdate: true,
   removed: null,
   critical: null,
+  prereleaseAvailable: false,
   status: "community",
 };
 const installed = {

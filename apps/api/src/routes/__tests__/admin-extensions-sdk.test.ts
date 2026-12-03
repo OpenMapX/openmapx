@@ -192,7 +192,7 @@ describe("actual extension producers", () => {
       id: entry.id,
       name: entry.name,
       sourceTrust: "community",
-      installedVersion: "1.0",
+      installedVersion: "1.0.0",
       sourceUrl: null,
       installedAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-02-01T00:00:00.000Z",
@@ -206,7 +206,7 @@ describe("actual extension producers", () => {
         { kind: "integration", componentId: "synthetic" },
       ],
       hasUpdate: true,
-      latestVersion: "2.0",
+      latestVersion: "2.0.0",
       critical: null,
     });
     getSession.mockResolvedValue(null);
@@ -236,7 +236,7 @@ describe("actual extension producers", () => {
       compatible: true,
       platformVersion: "1.0",
       installed: true,
-      installedVersion: "1.0",
+      installedVersion: "1.0.0",
       installedCritical: null,
       hasUpdate: true,
       removed: null,
@@ -477,7 +477,7 @@ describe("extension contract boundaries", () => {
   it("retains sparse unknown versions, unenriched components and detail fallback", async () => {
     const sdk = await import("@openmapx/core/api-admin-sdk");
     const options = { client: client() };
-    const sparse = { id: entry.id, name: "Sparse" };
+    const sparse = { id: entry.id, name: "Sparse", prereleaseAvailable: false };
     catalog.mockResolvedValue([sparse]);
     detail.mockResolvedValue(sparse);
     registry.mockImplementation(() => {

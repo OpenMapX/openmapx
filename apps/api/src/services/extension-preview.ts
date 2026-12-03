@@ -68,6 +68,11 @@ export interface InstallExtensionOptions {
   settings?: ExtensionSettingValue[];
   /** For an update; absent means true: back up before the update changes anything. */
   backup?: boolean;
+  /**
+   * The catalogue entry's changelog link, shown when the manifest has none.
+   * Display data only: it is neither confirmed nor carried into the job.
+   */
+  catalogChangelog?: string;
 }
 
 export type ExtensionInstallPreview = AdminExtensionInstallPreview;
@@ -834,7 +839,7 @@ export async function reviewExtensionInstall(
     },
     sourceTrust: opts.sourceTrust,
     sourceUrl,
-    changelog: opts.manifest.changelog ?? null,
+    changelog: opts.manifest.changelog ?? opts.catalogChangelog ?? null,
     code,
     integrations: integrationList,
     services,
@@ -891,7 +896,8 @@ export async function reviewExtensionInstallRequest(opts: InstallExtensionOption
     identity,
   });
   const preview = await reviewExtensionInstall(
-    normalized,
+    // The normalized options are the job's; the changelog fallback is shown only.
+    opts.catalogChangelog ? { ...normalized, catalogChangelog: opts.catalogChangelog } : normalized,
     inspections,
     integrations,
     await readReviewState(normalized.manifest),

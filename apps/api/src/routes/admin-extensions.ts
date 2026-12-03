@@ -10,6 +10,7 @@ import {
   DIRECT_OPS_IDEMPOTENCY_HEADER,
   parseDirectOpsIdempotency,
 } from "../services/direct-ops-idempotency";
+import { hasNewerVersion } from "../services/extension-catalog-select";
 import { criticalAdvisoryFor } from "../services/extension-critical-advisory";
 import { ExtensionPreflightError, type ExtensionRefusalCode } from "../services/extension-errors";
 import { normalizeExtensionInstallPayload } from "../services/extension-install-payload";
@@ -246,6 +247,7 @@ async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promis
   manifest: coreServices.ExtensionManifest;
   sourceUrl?: string;
   sourceTrust: "verified" | "community";
+  catalogChangelog?: string;
 }> {
   if (body.id) {
     const kill = await getKillSwitch();
@@ -256,6 +258,7 @@ async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promis
       manifest: await resolveExtensionManifest(entry),
       sourceUrl: entry.manifest ? normalizeExtensionLocator(entry.manifest) : undefined,
       sourceTrust: entry.trust === "verified" ? "verified" : "community",
+      ...(entry.changelog ? { catalogChangelog: entry.changelog } : {}),
     };
   }
   if (body.manifestUrl) {
@@ -370,8 +373,9 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           platformVersion: PLATFORM_VERSION,
           installed: !!inst,
           installedVersion: inst?.installedVersion ?? null,
-          // No spurious update when the live version is unknown (manifest fetch failed).
-          hasUpdate: !!inst && e.version != null && inst.installedVersion !== e.version,
+          // Only a newer semantic version is an update: an unknown or unreadable
+          // version is none, and an older one is never offered as an update.
+          hasUpdate: !!inst && hasNewerVersion(e.version, inst.installedVersion) === true,
           removed: kill.removed.has(e.id) ? kill.removed.get(e.id) : null,
           critical: criticalAdvisoryFor(kill, e.id, e.version) ?? null,
           installedCritical: inst
@@ -469,7 +473,8 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           installedAt: ext.installedAt.toISOString(),
           updatedAt: ext.updatedAt.toISOString(),
           components,
-          hasUpdate: entry?.version != null ? entry.version !== ext.installedVersion : null,
+          // null when either version is unknown or not a semantic version.
+          hasUpdate: hasNewerVersion(entry?.version, ext.installedVersion),
           latestVersion: entry?.version ?? null,
           // The advisory that covers the version this instance runs, whatever
           // version the catalog offers now.
@@ -580,6 +585,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           manifest: await resolveExtensionManifest(entry),
           sourceUrl: entry.manifest ? normalizeExtensionLocator(entry.manifest) : undefined,
           sourceTrust: entry.trust === "verified" ? "verified" : "community",
+          ...(entry.changelog ? { catalogChangelog: entry.changelog } : {}),
         };
       } catch (error) {
         const failure = installFailure(request, error, "Unable to resolve extension update");

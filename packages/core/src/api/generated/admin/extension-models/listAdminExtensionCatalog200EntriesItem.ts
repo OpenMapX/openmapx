@@ -29,12 +29,15 @@ export type ListAdminExtensionCatalog200EntriesItem = {
   services?: ListAdminExtensionCatalog200EntriesItemServicesItem[];
   integrations?: ListAdminExtensionCatalog200EntriesItemIntegrationsItem[];
   featured?: boolean;
+  prerelease?: boolean;
+  changelog?: string;
   trust?: ListAdminExtensionCatalog200EntriesItemTrust;
   compatible: boolean;
   platformVersion: string;
   /** @nullable */
   removed: string | null;
   critical: ListAdminExtensionCatalog200EntriesItemCritical;
+  prereleaseAvailable: boolean;
   components: ListAdminExtensionCatalog200EntriesItemComponents;
   installed: boolean;
   /** @nullable */

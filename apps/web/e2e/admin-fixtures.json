@@ -403,6 +403,7 @@
         "installed": true,
         "installedVersion": "1.1.0",
         "installedCritical": null,
+        "prereleaseAvailable": false,
         "hasUpdate": true,
         "status": "verified",
         "featured": true
@@ -426,6 +427,7 @@
         "installed": false,
         "installedVersion": null,
         "installedCritical": null,
+        "prereleaseAvailable": false,
         "hasUpdate": false,
         "status": "verified"
       },
@@ -448,6 +450,7 @@
         "installed": false,
         "installedVersion": null,
         "installedCritical": null,
+        "prereleaseAvailable": false,
         "hasUpdate": false,
         "status": "community"
       },
@@ -470,6 +473,7 @@
         "installed": false,
         "installedVersion": null,
         "installedCritical": null,
+        "prereleaseAvailable": false,
         "hasUpdate": false,
         "status": "community"
       }

@@ -19,6 +19,7 @@ describe("extension administration query graph", () => {
         platformVersion: "1",
         removed: null,
         critical: null,
+        prereleaseAvailable: false,
         componentList: [{ kind: "service", id: "svc" }],
         future: { inert: [null, 1, true] },
       });

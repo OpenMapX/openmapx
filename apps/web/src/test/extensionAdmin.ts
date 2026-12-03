@@ -27,6 +27,7 @@ export function catalogEntry(
     hasUpdate: false,
     removed: null,
     critical: null,
+    prereleaseAvailable: false,
     status: "verified",
     ...overrides,
   };

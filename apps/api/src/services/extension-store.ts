@@ -19,6 +19,11 @@ import { redis } from "../redis";
 import { safeErrorClass, summarizeExternalUrl } from "../utils/safe-log-fields.js";
 import { appLogger } from "./app-logger.js";
 import {
+  prereleaseOptIns,
+  type SelectedCatalogEntry,
+  selectCatalogEntries,
+} from "./extension-catalog-select";
+import {
   addOperatorSource,
   type CatalogSourceMode,
   type DefaultCatalogSource,
@@ -94,6 +99,10 @@ export interface ExtensionCatalogEntry {
   integrations?: ExtensionManifest["integrations"];
   /** Editorial highlight, orthogonal to the trust tier. */
   featured?: boolean;
+  /** A pre-release, offered only to an administrator who opted in for this extension. */
+  prerelease?: boolean;
+  /** Release notes, shown as a link; kept only when it is an https URL, dropped otherwise. */
+  changelog?: string;
   /** Filled in by the resolver — never trusted from the document itself. */
   trust?: ExtensionTrust;
   /**
@@ -321,8 +330,28 @@ function isCatalogEntryList(value: unknown): value is ExtensionCatalogEntry[] {
   );
 }
 
+const MAX_CHANGELOG_LENGTH = 2048;
+
+/** The rule the manifest's own `changelog` follows: https, no credentials, bounded length. */
+function isHttpsLink(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > MAX_CHANGELOG_LENGTH) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.username === "" && url.password === "";
+  } catch {
+    return false;
+  }
+}
+
 function normalizeCatalogEntry(entry: ExtensionCatalogEntry): ExtensionCatalogEntry {
   const normalized: ExtensionCatalogEntry = { ...entry };
+  // A changelog is display data; a link the store would not render is dropped
+  // rather than refusing the entry.
+  if (!isHttpsLink(entry.changelog)) delete normalized.changelog;
+  // Any marker other than an explicit `false` hides the entry behind the
+  // opt-in, so a malformed marker cannot offer a pre-release to everyone.
+  if (entry.prerelease === undefined || entry.prerelease === false) delete normalized.prerelease;
+  else normalized.prerelease = true;
   if (entry.manifest !== undefined) {
     if (typeof entry.manifest !== "string")
       throw new ExtensionStoreError("catalog_acquisition_failed");
@@ -534,6 +563,9 @@ async function buildCatalog(
 ): Promise<CachedCatalog> {
   let acquisitionFailed = false;
   const entries: ExtensionCatalogEntry[] = [];
+  // The first source to list an id owns it; it may list one stable and one
+  // pre-release entry for it, and later sources' entries for it are ignored.
+  const owners = new Map<string, ExtensionCatalogSource>();
   const seen = new Set<string>();
   const removed: [string, string][] = [];
   const critical: [string, { reason: string; maxVersion?: string }][] = [];
@@ -541,7 +573,10 @@ async function buildCatalog(
 
   const add = (source: ExtensionCatalogSource, { entries: fetched, control }: FetchedCatalog) => {
     for (const entry of fetched) {
-      if (seen.has(entry.id)) continue;
+      const owner = owners.get(entry.id);
+      if (owner !== undefined && owner !== source) continue;
+      const slot = `${entry.prerelease === true ? "prerelease" : "stable"}:${entry.id}`;
+      if (seen.has(slot)) continue;
       // Such an extension could never reach its own admin routes; the
       // install refuses it too, but the store should not offer it.
       if (RESERVED_EXTENSION_IDS.has(entry.id)) {
@@ -550,7 +585,8 @@ async function buildCatalog(
         );
         continue;
       }
-      seen.add(entry.id);
+      owners.set(entry.id, source);
+      seen.add(slot);
       const resolved = resolveEntryTrust(source, entry);
       entries.push({
         ...entry,
@@ -618,17 +654,22 @@ async function buildCatalog(
   };
 }
 
-export async function getExtensionCatalog(forceRefresh = false): Promise<ExtensionCatalogEntry[]> {
-  return (await getCatalogCached(forceRefresh)).entries;
+/**
+ * One entry per extension, as the administrator's pre-release choices select
+ * it. The cache holds every entry, so changing a choice needs no refetch.
+ */
+export async function getExtensionCatalog(forceRefresh = false): Promise<SelectedCatalogEntry[]> {
+  const catalog = await getCatalogCached(forceRefresh);
+  return selectCatalogEntries(catalog.entries, await prereleaseOptIns());
 }
 
 /** The catalog with the warnings of the build that produced it, for a refresh to report. */
 export async function getExtensionCatalogWithWarnings(
   forceRefresh = false,
-): Promise<{ entries: ExtensionCatalogEntry[]; warnings: string[] }> {
+): Promise<{ entries: SelectedCatalogEntry[]; warnings: string[] }> {
   const catalog = await getCatalogCached(forceRefresh);
   return {
-    entries: catalog.entries,
+    entries: selectCatalogEntries(catalog.entries, await prereleaseOptIns()),
     warnings: Array.isArray(catalog.warnings)
       ? catalog.warnings.filter((warning) => typeof warning === "string")
       : [],
@@ -736,7 +777,7 @@ export async function getCatalogStatus(): Promise<{
   return { mode: (await defaultCatalogSource()).mode, read: catalog.defaultSourceRead };
 }
 
-export async function getExtensionCatalogEntry(id: string): Promise<ExtensionCatalogEntry | null> {
+export async function getExtensionCatalogEntry(id: string): Promise<SelectedCatalogEntry | null> {
   return (await getExtensionCatalog()).find((e) => e.id === id) ?? null;
 }
 

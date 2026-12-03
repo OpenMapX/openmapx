@@ -48,11 +48,17 @@ import {
   removeExtensionSource,
 } from "../extension-store";
 import { PUBLISH_EXTENSION_CATALOG } from "../extension-store-cache";
-import { operatorSources, resetCatalogSources } from "./support/in-memory-catalog-sources";
+import {
+  extensionSettings,
+  operatorSources,
+  resetCatalogSources,
+} from "./support/in-memory-catalog-sources";
 
 const catalogKey = "extstore:catalog";
 const extraUrl = "https://extra.example.test/catalog.json";
 const entry = { id: "extra", name: "Extra" };
+/** `entry` as the store lists it from an operator's source. */
+const listedEntry = { ...entry, trust: "community", prereleaseAvailable: false };
 /** A catalog document in the format this host reads. */
 const doc = (body: Record<string, unknown>) => ({ schemaVersion: 1, ...body });
 const listing = (extensions: unknown[]) => doc({ extensions });
@@ -194,15 +200,16 @@ describe("extension source and catalog coherence", () => {
           },
         ],
         trust: "community",
+        prereleaseAvailable: false,
       },
-      { ...emptyItem, version: "3.0.0", trust: "community" },
+      { ...emptyItem, version: "3.0.0", trust: "community", prereleaseAvailable: false },
     ]);
   });
 
   it("add then ordinary read includes the added source instead of the old cache", async () => {
     ports.values.set(catalogKey, await old());
     await addExtensionSource(extraUrl, "Extra");
-    expect(await getExtensionCatalog()).toEqual([{ ...entry, trust: "community" }]);
+    expect(await getExtensionCatalog()).toEqual([listedEntry]);
   });
   it("remove then ordinary read excludes the removed source", async () => {
     operatorSources.push({ url: extraUrl, label: "Extra" });
@@ -218,7 +225,7 @@ describe("extension source and catalog coherence", () => {
       { url: LATEST_CATALOG_URL, label: "OpenMapX Community", isDefault: true },
       { url: extraUrl, label: "Extra", isDefault: false },
     ]);
-    expect(await getExtensionCatalog()).toEqual([{ ...entry, trust: "community" }]);
+    expect(await getExtensionCatalog()).toEqual([listedEntry]);
     await removeExtensionSource(extraUrl);
     await removeExtensionSource(extraUrl);
     expect(await listExtensionSources()).toHaveLength(1);
@@ -251,7 +258,7 @@ describe("extension source and catalog coherence", () => {
       release.resolve();
     }
     await pending;
-    expect(await getExtensionCatalog()).toEqual([{ ...entry, trust: "community" }]);
+    expect(await getExtensionCatalog()).toEqual([listedEntry]);
   });
   it("rejects a slow old build after a later empty refresh with identical sources", async () => {
     ports.values.set(catalogKey, await old());
@@ -345,7 +352,7 @@ describe("extension source and catalog coherence", () => {
       if (url === extraUrl) return listing([entry]);
       throw new Error("synthetic provider failure");
     });
-    expect(await getExtensionCatalog(true)).toEqual([{ ...entry, trust: "community" }]);
+    expect(await getExtensionCatalog(true)).toEqual([listedEntry]);
     ports.available = false;
     ports.fetch.mockResolvedValue(listing([entry]));
     expect(await listExtensionSources()).toHaveLength(2);
@@ -465,7 +472,7 @@ describe("extension source and catalog coherence", () => {
         [PINNED_CATALOG_URL]: status(503),
         [extraUrl]: () => listing([entry]),
       });
-      expect(await getExtensionCatalog()).toEqual([{ ...entry, trust: "community" }]);
+      expect(await getExtensionCatalog()).toEqual([listedEntry]);
     });
     it("grants verified trust to a hash-pinned entry read from main, never to the source alone", async () => {
       const { manifestSha256: _digest, ...unpinned } = pinnedEntry;
@@ -476,6 +483,63 @@ describe("extension source and catalog coherence", () => {
         ["openconditions", "verified"],
         ["unpinned", "community"],
       ]);
+    });
+  });
+
+  describe("pre-release entries and changelog links", () => {
+    const stable = { id: "maps", name: "Maps", version: "1.2.0" };
+    const pre = { id: "maps", name: "Maps", version: "1.3.0-rc.1", prerelease: true };
+
+    it("caches the stable and the pre-release entry of one id and lists one of them", async () => {
+      serve({ [LATEST_CATALOG_URL]: () => catalogWith(stable, pre) });
+      const listed = await getExtensionCatalog();
+      expect(cached().entries.map((e: { version: string }) => e.version)).toEqual([
+        "1.2.0",
+        "1.3.0-rc.1",
+      ]);
+      expect(listed.map((e) => [e.version, e.prereleaseAvailable])).toEqual([["1.2.0", true]]);
+    });
+
+    it("lists the newer pre-release once the administrator opts in, without fetching again", async () => {
+      serve({ [LATEST_CATALOG_URL]: () => catalogWith(stable, pre) });
+      await getExtensionCatalog();
+      extensionSettings.set("extensions.prereleaseOptIn", ["maps"]);
+      expect((await getExtensionCatalog()).map((e) => e.version)).toEqual(["1.3.0-rc.1"]);
+      expect(fetchCount(LATEST_CATALOG_URL)).toBe(1);
+    });
+
+    it("keeps one stable and one pre-release entry per id, from the first source to list it", async () => {
+      operatorSources.push({ url: extraUrl, label: "Extra" });
+      serve({
+        [LATEST_CATALOG_URL]: () => catalogWith(stable, { ...stable, version: "9.0.0" }),
+        [extraUrl]: () => listing([{ ...pre, version: "9.9.9-rc.1" }]),
+      });
+      await getExtensionCatalog();
+      expect(cached().entries.map((e: { version: string }) => e.version)).toEqual(["1.2.0"]);
+    });
+
+    it("keeps an https changelog link and drops any other", async () => {
+      serve({
+        [LATEST_CATALOG_URL]: () =>
+          catalogWith(
+            { id: "a", name: "A", changelog: "https://example.test/a/changelog" },
+            { id: "b", name: "B", changelog: "http://example.test/b/changelog" },
+            { id: "c", name: "C", changelog: "javascript:alert(1)" },
+            { id: "d", name: "D", changelog: `https://example.test/${"x".repeat(2100)}` },
+            { id: "e", name: "E", changelog: "https://user:pw@example.test/e" },
+            { id: "f", name: "F", changelog: 42 },
+          ),
+      });
+      expect(
+        Object.fromEntries((await getExtensionCatalog()).map((e) => [e.id, e.changelog ?? null])),
+      ).toEqual({
+        a: "https://example.test/a/changelog",
+        b: null,
+        c: null,
+        d: null,
+        e: null,
+        f: null,
+      });
     });
   });
 
@@ -605,16 +669,17 @@ describe("extension source and catalog coherence", () => {
         inert: { nested: [1, false, null, { arbitrary: "value" }] },
       };
       ports.fetch.mockResolvedValue(doc({ extensions: [item], editorial: { arbitrary: true } }));
-      expect(await getExtensionCatalog(true)).toEqual([{ ...item, trust: "community" }]);
-      expect(await getExtensionCatalog()).toEqual([{ ...item, trust: "community" }]);
+      const listed = { ...item, trust: "community", prereleaseAvailable: false };
+      expect(await getExtensionCatalog(true)).toEqual([listed]);
+      expect(await getExtensionCatalog()).toEqual([listed]);
     });
     it("retains the intentional nonempty partial-source policy when another source is malformed", async () => {
       operatorSources.push({ url: extraUrl, label: "Extra" });
       ports.fetch.mockImplementation(async (url: string) =>
         url === extraUrl ? listing([entry]) : doc({ extensions: "invalid" }),
       );
-      expect(await getExtensionCatalog(true)).toEqual([{ ...entry, trust: "community" }]);
-      expect(await getExtensionCatalog()).toEqual([{ ...entry, trust: "community" }]);
+      expect(await getExtensionCatalog(true)).toEqual([listedEntry]);
+      expect(await getExtensionCatalog()).toEqual([listedEntry]);
     });
     it("does not change the independent moving-feed failure/stale behavior", async () => {
       const warm = await denied();
