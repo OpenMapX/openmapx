@@ -181,6 +181,7 @@ export const OPS_OPERATION_KINDS = [
   "communityServices.inspect",
   "extensionDatabase.provision",
   "extensionDatabase.remove",
+  "extensionVolumes.inspect",
   "extensionVolumes.remove",
   "extensionNetworks.remove",
   "catalogIntegration.inspect",
@@ -334,6 +335,7 @@ export const OPS_KIND_POLICIES = {
   "communityServices.inspect": sync("api", 15_000, 1024 * 1024),
   "extensionDatabase.provision": asyncEffect("api", 2 * 60_000),
   "extensionDatabase.remove": asyncEffect("api", 10 * 60_000),
+  "extensionVolumes.inspect": sync("api", 30_000),
   "extensionVolumes.remove": asyncEffect("api", 10 * 60_000),
   "extensionNetworks.remove": asyncEffect("api", 2 * 60_000),
   "catalogIntegration.inspect": asyncEffect("api", 5 * 60_000, 256 * 1024),
@@ -451,6 +453,10 @@ const gitRefSchema = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/);
 const repositoryTransactionIdSchema = z.string().regex(/^txn1_[a-f0-9]{24}$/);
 const serviceIdListSchema = z.array(serviceIdSchema).max(256);
+/** A name Docker gives a volume. */
+const dockerVolumeNameSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/);
+/** The most volumes the agent lists for one extension. */
+const MAX_EXTENSION_VOLUMES = 256;
 // The services an extension declares from one repository, at most as many as
 // one repository may provide.
 const repositoryServiceIdsSchema = z.array(serviceIdSchema).min(1).max(64);
@@ -675,15 +681,23 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   }),
   kindOnly("communityServices.inspect"),
   // The resources of one extension. No input names a privilege, a schema, a
-  // volume or a network: the agent reads them from its records and from Docker
-  // labels, so nothing the admin did not approve can be asked for.
+  // volume or a network to act on: the agent reads them from its records and
+  // from Docker labels, so nothing the admin did not approve can be asked for.
+  // A volume name only ever narrows what is removed (`keep`).
   z.strictObject({ kind: z.literal("extensionDatabase.provision"), extensionId: serviceIdSchema }),
   z.strictObject({
     kind: z.literal("extensionDatabase.remove"),
     extensionId: serviceIdSchema,
     roles: z.array(z.string().regex(DATABASE_ROLE_NAME_PATTERN)).min(1).max(64).optional(),
   }),
-  z.strictObject({ kind: z.literal("extensionVolumes.remove"), extensionId: serviceIdSchema }),
+  // The extension's labelled volumes, read-only: what exists before a change.
+  z.strictObject({ kind: z.literal("extensionVolumes.inspect"), extensionId: serviceIdSchema }),
+  z.strictObject({
+    kind: z.literal("extensionVolumes.remove"),
+    extensionId: serviceIdSchema,
+    /** Labelled volumes to leave in place: those that existed before the change being undone. */
+    keep: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES).optional(),
+  }),
   z.strictObject({ kind: z.literal("extensionNetworks.remove"), extensionId: serviceIdSchema }),
   // Fetches an integration archive into staging, validates it and discards it.
   // Validation problems are part of the result, not a failure.
@@ -1449,6 +1463,10 @@ export const OPS_RESULT_SCHEMAS = {
     removedRoles: z.array(databaseRoleNameSchema).max(64),
     removedSchemas: z.array(z.string().regex(DATABASE_SCHEMA_NAME_PATTERN)).max(64),
     refused: refusedDatabaseRoleRemovalsSchema,
+  }),
+  "extensionVolumes.inspect": z.strictObject({
+    /** Docker's names of the volumes labelled for the extension in the stack's project. */
+    labelled: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES),
   }),
   "extensionVolumes.remove": z.strictObject({
     removed: z.array(z.string().max(255)).max(256),

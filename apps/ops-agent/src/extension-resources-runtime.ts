@@ -140,7 +140,10 @@ export function dockerHostPathProbe(
   };
 }
 
-/** `extensionVolumes.remove` and `extensionNetworks.remove`, found by the extension's Docker label. */
+/**
+ * `extensionVolumes.inspect`, `extensionVolumes.remove` and
+ * `extensionNetworks.remove`, found by the extension's Docker label.
+ */
 export function installExtensionResourcesRuntime(
   runtime: OpsRuntime,
   options: ExtensionResourcesRuntimeOptions,
@@ -172,6 +175,23 @@ export function installExtensionResourcesRuntime(
     return [...new Set(names)].sort();
   };
 
+  /** The listed volumes whose own labels name the extension in the stack's project. */
+  const ownedVolumes = async (extensionId: string, signal: AbortSignal) => {
+    const owned: string[] = [];
+    for (const name of await labelled("volume", extensionId, signal)) {
+      const labels = await docker(
+        ["volume", "inspect", "--format", "{{json .Labels}}", name],
+        signal,
+      );
+      if (ownedLabels(labels.trim(), extensionId)) owned.push(name);
+    }
+    return owned;
+  };
+
+  runtime["extensionVolumes.inspect"] = async (operation, context) => ({
+    labelled: await ownedVolumes(operation.extensionId, context.signal),
+  });
+
   runtime["extensionVolumes.remove"] = async (operation, context) => {
     const { signal } = context;
     const result = {
@@ -183,12 +203,9 @@ export function installExtensionResourcesRuntime(
     const builtInVolumes = authority.services
       .filter((service) => service.isBuiltIn)
       .flatMap((service) => (service.manifest.volumes ?? []).map((volume) => volume.name));
-    for (const name of await labelled("volume", operation.extensionId, signal)) {
-      const labels = await docker(
-        ["volume", "inspect", "--format", "{{json .Labels}}", name],
-        signal,
-      );
-      if (!ownedLabels(labels.trim(), operation.extensionId)) continue;
+    const keep = new Set(operation.keep ?? []);
+    for (const name of await ownedVolumes(operation.extensionId, signal)) {
+      if (keep.has(name)) continue;
       // A label is only a claim; a built-in's volume is never an extension's.
       if (builtInVolumes.some((volume) => name.endsWith(volume))) {
         result.platformOwned.push(name);

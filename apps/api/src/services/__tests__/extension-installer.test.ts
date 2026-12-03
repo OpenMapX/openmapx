@@ -109,6 +109,7 @@ vi.mock("../extension-data-removal", async (actual) => ({
   ...(await actual<typeof import("../extension-data-removal")>()),
   provisionExtensionDatabase: vi.fn(async () => []),
   removeExtensionDatabase: vi.fn(async () => ({ removedRoles: [], removedSchemas: [] })),
+  readExtensionVolumes: vi.fn(async () => []),
   removeExtensionVolumes: vi.fn(async () => ({ removed: [] })),
   removeExtensionNetworks: vi.fn(async () => ({ removed: [], inUse: [] })),
 }));
@@ -187,6 +188,7 @@ import {
 } from "../community-repositories";
 import {
   provisionExtensionDatabase,
+  readExtensionVolumes,
   removeExtensionDatabase,
   removeExtensionNetworks,
   removeExtensionVolumes,
@@ -591,6 +593,7 @@ beforeEach(() => {
   vi.mocked(stageExtensionSettings).mockResolvedValue([]);
   vi.mocked(claimNames).mockResolvedValue([]);
   vi.mocked(removeExtensionNetworks).mockResolvedValue({ removed: [], inUse: [] });
+  vi.mocked(readExtensionVolumes).mockResolvedValue([]);
   vi.mocked(getServiceSelectionSummary).mockReturnValue({ selectedRoots: [] } as never);
 });
 
@@ -900,6 +903,7 @@ describe("installExtension", () => {
       "selection.before",
       "inspections",
       "review",
+      "volumes.before",
       "settings.stage",
       "names.claim",
       "repository.publish",
@@ -1102,6 +1106,50 @@ describe("installExtension", () => {
     // The selection is restored as the default, which no file holds.
     expect(writeSelectionMock).toHaveBeenLastCalledWith(
       expect.objectContaining({ selectedRoots: [] }),
+    );
+  });
+
+  it("keeps the volumes an earlier installation left when a reinstall fails", async () => {
+    // An uninstall keeps the data; the reinstall's rollback removes only what it created.
+    vi.mocked(readExtensionVolumes).mockResolvedValue(["openmapx_openmapx-svc-one-data"]);
+    vi.mocked(waitForExtensionServicesHealthy).mockRejectedValue(new Error("unhealthy"));
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow('Install failed at step "health.wait"');
+    expect(readExtensionVolumes).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(readExtensionVolumes).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(stageExtensionSettings).mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(removeExtensionVolumes).toHaveBeenCalledWith(
+      "bundle-x",
+      expect.objectContaining({ keep: ["openmapx_openmapx-svc-one-data"] }),
+    );
+  });
+
+  it("keeps the first attempt's record of existing volumes when a resumed job rolls back", async () => {
+    vi.mocked(readExtensionVolumes).mockResolvedValueOnce(["openmapx_openmapx-svc-one-data"]);
+    vi.mocked(waitForExtensionServicesHealthy).mockRejectedValueOnce(
+      new JobObservationPending("recovery_required"),
+    );
+    const ctx = makeCtx();
+    await expect(
+      installExtension(ctx, { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toBeInstanceOf(JobObservationPending);
+    // By the resumed run, the failed install's new volume carries the label too.
+    vi.mocked(readExtensionVolumes).mockResolvedValue([
+      "openmapx_openmapx-svc-one-data",
+      "openmapx_openmapx-svc-one-cache",
+    ]);
+    vi.mocked(waitForExtensionServicesHealthy).mockRejectedValue(new Error("unhealthy"));
+    const resumed = makeCtx();
+    resumed.checkpointResult = ctx.checkpointResult;
+    await expect(
+      installExtension(resumed, { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow('Install failed at step "health.wait"');
+    expect(readExtensionVolumes).toHaveBeenCalledTimes(1);
+    expect(removeExtensionVolumes).toHaveBeenCalledWith(
+      "bundle-x",
+      expect.objectContaining({ keep: ["openmapx_openmapx-svc-one-data"] }),
     );
   });
 
@@ -1636,11 +1684,12 @@ describe("installExtension", () => {
       { kind: "backup.create", backupId: `pre-extension-update-${update.jobId}` },
       "extension.update.backup",
     );
-    expect(stepOrder(update).slice(0, 6)).toEqual([
+    expect(stepOrder(update).slice(0, 7)).toEqual([
       "preflight",
       "selection.before",
       "inspections",
       "review",
+      "volumes.before",
       "backup",
       "settings.stage",
     ]);

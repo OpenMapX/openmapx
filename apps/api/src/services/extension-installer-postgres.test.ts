@@ -15,7 +15,10 @@ const state = vi.hoisted(() => ({
   fixture: null as Awaited<ReturnType<typeof createMigratedPostgresFixture>> | null,
   healthFailure: null as Error | null,
   onRender: null as (() => Promise<void>) | null,
+  onStart: null as (() => void) | null,
   published: [] as unknown[],
+  /** Docker's volumes, by name, with the extension their label names. */
+  volumes: new Map<string, string>(),
   repository: "https://github.com/example/demo.git",
 }));
 
@@ -53,7 +56,9 @@ vi.mock("./admin-ops", () => ({
     await state.onRender?.();
     return { revisionId: `cfg1_${"a".repeat(43)}` };
   },
-  serviceStart: async () => undefined,
+  serviceStart: async () => {
+    state.onStart?.();
+  },
 }));
 vi.mock("./extension-recovery", () => ({
   withExtensionChangeLock: (work: () => Promise<unknown>) => work(),
@@ -72,7 +77,15 @@ vi.mock("./extension-data-removal", async (actual) => ({
   ...(await actual<typeof import("./extension-data-removal")>()),
   provisionExtensionDatabase: async () => [],
   removeExtensionDatabase: async () => ({ removedRoles: [], removedSchemas: [] }),
-  removeExtensionVolumes: async () => ({ removed: [] }),
+  readExtensionVolumes: async (extensionId: string) =>
+    [...state.volumes].filter(([, owner]) => owner === extensionId).map(([name]) => name),
+  removeExtensionVolumes: async (extensionId: string, options: { keep?: readonly string[] }) => {
+    const removed = [...state.volumes]
+      .filter(([name, owner]) => owner === extensionId && !options.keep?.includes(name))
+      .map(([name]) => name);
+    for (const name of removed) state.volumes.delete(name);
+    return { removed };
+  },
   removeExtensionNetworks: async () => ({ removed: [], inUse: [] }),
 }));
 const demoManifest = (id: string) => ({
@@ -173,7 +186,9 @@ describe.skipIf(!enabled)("the install job on migrated PostgreSQL", () => {
   beforeEach(() => {
     state.healthFailure = null;
     state.onRender = null;
+    state.onStart = null;
     state.published = [];
+    state.volumes.clear();
   });
 
   /** A job row and its context, whose checkpoint persists like the job runner's. */
@@ -399,6 +414,41 @@ describe.skipIf(!enabled)("the install job on migrated PostgreSQL", () => {
     expect(await stored()).toEqual(before);
     // The update's start saw its default; the installed version renders without it.
     expect(rendered).toEqual(["eu.example.org", undefined]);
+  }, 60_000);
+
+  it("keeps the data an uninstall kept when a reinstall fails, and removes what the reinstall made", async () => {
+    const fixture = state.fixture;
+    if (!fixture) throw Error("no fixture");
+    await fixture.db.delete(schema.installedExtension);
+    await fixture.db.delete(schema.extensionNameClaim);
+    state.onStart = () => state.volumes.set("openmapx_openmapx-demo-data", "kept-ext");
+    await installer.handleExtensionInstallJob(await job(await confirmed(extension("kept-ext"))));
+    // What an uninstall that keeps the data leaves: the volume, claims and settings, no record.
+    await fixture.db
+      .delete(schema.installedExtension)
+      .where(eq(schema.installedExtension.id, "kept-ext"));
+    expect((await rows("kept-ext")).claims).not.toEqual([]);
+
+    state.onStart = () => state.volumes.set("openmapx_openmapx-demo-cache", "kept-ext");
+    state.healthFailure = new Error("Services did not become healthy within 15 minutes: demo");
+    const reinstall = await job(await confirmed(extension("kept-ext")));
+    await expect(installer.handleExtensionInstallJob(reinstall)).rejects.toThrow(
+      'Install failed at step "health.wait"',
+    );
+    expect([...state.volumes.keys()]).toEqual(["openmapx_openmapx-demo-data"]);
+    // The record taken before the first mutation is in the job's durable checkpoint.
+    const [saved] = await fixture.db
+      .select({ result: schema.adminJob.result, protocol: schema.adminJob.protocol })
+      .from(schema.adminJob)
+      .where(eq(schema.adminJob.id, reinstall.jobId));
+    const { jobCheckpoint } = await import("./admin-job-state");
+    const checkpoint = jobCheckpoint(saved?.result, saved?.protocol) as {
+      _extensionWorkflow: { body: string };
+    };
+    const workflow = JSON.parse(checkpoint._extensionWorkflow.body) as {
+      steps: Record<string, { result?: unknown }>;
+    };
+    expect(workflow.steps["volumes.before"]?.result).toEqual(["openmapx_openmapx-demo-data"]);
   }, 60_000);
 
   it("refuses a second extension that asks for a retained name, before any mutation", async () => {

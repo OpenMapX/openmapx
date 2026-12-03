@@ -95,9 +95,9 @@ function runtime() {
   return instance;
 }
 
-function run<K extends "extensionVolumes.remove" | "extensionNetworks.remove">(
-  operation: Extract<OpsOperation, { kind: K }>,
-) {
+function run<
+  K extends "extensionVolumes.inspect" | "extensionVolumes.remove" | "extensionNetworks.remove",
+>(operation: Extract<OpsOperation, { kind: K }>) {
   return dispatchOpsOperation(runtime(), operation, {
     execution: testExecution(),
     signal: new AbortController().signal,
@@ -148,6 +148,39 @@ describe("extension resources runtime", () => {
         .map((call) => call.args[2]),
     ).toEqual(["openmapx_openmapx-demo-data"]);
     expect(calls.every((call) => call.file === "docker")).toBe(true);
+  });
+
+  it("lists the labelled volumes of an extension without removing any", async () => {
+    docker.ignoreFilters = true;
+    docker.volumes = [
+      { name: "openmapx_openmapx-demo-b", labels: labelled("demo-ext") },
+      { name: "openmapx_openmapx-demo-a", labels: labelled("demo-ext") },
+      { name: "openmapx_openmapx-other-data", labels: labelled("demo-ext-2") },
+      { name: "docker_openmapx-pgdata", labels: {} },
+    ];
+    await expect(
+      run({ kind: "extensionVolumes.inspect", extensionId: "demo-ext" }),
+    ).resolves.toEqual({ labelled: ["openmapx_openmapx-demo-a", "openmapx_openmapx-demo-b"] });
+    expect(calls.some((call) => call.args[1] === "rm")).toBe(false);
+  });
+
+  it("leaves the volumes it is told to keep", async () => {
+    docker.volumes = [
+      { name: "openmapx_openmapx-demo-kept", labels: labelled("demo-ext") },
+      { name: "openmapx_openmapx-demo-new", labels: labelled("demo-ext") },
+    ];
+    await expect(
+      run({
+        kind: "extensionVolumes.remove",
+        extensionId: "demo-ext",
+        keep: ["openmapx_openmapx-demo-kept"],
+      }),
+    ).resolves.toEqual({ removed: ["openmapx_openmapx-demo-new"], inUse: [], platformOwned: [] });
+    expect(
+      calls
+        .filter((call) => call.args[0] === "volume" && call.args[1] === "rm")
+        .map((call) => call.args[2]),
+    ).toEqual(["openmapx_openmapx-demo-new"]);
   });
 
   it("reports a volume a container still uses and removes nothing of it", async () => {

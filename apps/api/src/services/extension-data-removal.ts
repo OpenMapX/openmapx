@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { OpsResultFor } from "@openmapx/core/ops";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -21,7 +22,7 @@ import { ExtensionPreflightError } from "./extension-errors";
 import { claimsOf, releaseNameClaims } from "./extension-name-claims";
 import { deleteExtensionSettings } from "./extension-settings";
 import type { JobContext } from "./job-runner";
-import { createDurableOpsKey } from "./ops-client";
+import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
 
 /**
  * The typed operations that provision and remove what an extension's services
@@ -113,14 +114,35 @@ export async function removeExtensionDatabase(
   return { removedRoles: result.removedRoles, removedSchemas: result.removedSchemas };
 }
 
-/** Removes the extension's labelled volumes; refuses one still in use or one the platform owns. */
+/** Docker's names of the volumes that carry the extension's label now. Changes nothing. */
+export async function readExtensionVolumes(
+  extensionId: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<string[]> {
+  const result = await executeAndWait(
+    createApiOpsClient(),
+    { kind: "extensionVolumes.inspect", extensionId },
+    createDurableOpsKey("extension.volumes.inspect", randomUUID()),
+    { signal: options.signal },
+  );
+  return [...result.labelled];
+}
+
+/**
+ * Removes the extension's labelled volumes, except those named in `keep`;
+ * refuses one still in use or one the platform owns.
+ */
 export async function removeExtensionVolumes(
   extensionId: string,
-  options: OpsStepOptions,
+  options: OpsStepOptions & { keep?: readonly string[] },
 ): Promise<{ removed: string[] }> {
   const result = await executeAdminJobOperation(
     options.ctx,
-    { kind: "extensionVolumes.remove", extensionId },
+    {
+      kind: "extensionVolumes.remove",
+      extensionId,
+      ...(options.keep && options.keep.length > 0 ? { keep: [...options.keep] } : {}),
+    },
     "extension.volumes.remove",
     { operationKey: options.operationKey },
   );

@@ -44,6 +44,7 @@ import { assertComponentOwnership } from "./extension-component-ownership";
 import {
   ExtensionDatabaseRefusedError,
   provisionExtensionDatabase,
+  readExtensionVolumes,
   removeExtensionDatabase,
   removeExtensionNetworks,
   removeExtensionVolumes,
@@ -261,6 +262,12 @@ interface InstallLedger {
   claimedNames: NameClaim[];
   /** Database roles this run created. */
   createdRoles: string[];
+  /**
+   * The extension's labelled volumes before this run changed anything, such
+   * as the data an uninstall kept. Null when not recorded: a job that started
+   * before the record existed, whose rollback then removes no volume.
+   */
+  volumesBefore?: string[] | null;
 }
 
 interface InstallFailure {
@@ -390,6 +397,7 @@ async function installExtensionNow(
     stagedSettingKeys: [],
     claimedNames: [],
     createdRoles: [],
+    volumesBefore: null,
   };
   let rollbackRequired = false;
   let step = "preflight";
@@ -519,6 +527,16 @@ async function installExtensionNow(
         throw new ExtensionPreflightError(`Required settings are missing: ${missing.join(", ")}`);
       return { confirmation: review.confirmation };
     });
+
+    // The volumes the extension already has, such as the data an uninstall
+    // kept, belong to no run: a rollback removes only the ones this run made.
+    // Recorded once, so a resumed job keeps what its first attempt found.
+    if (serviceComponents.length > 0) {
+      step = "volumes.before";
+      ledger.volumesBefore = await extensionStep(workflow, "volumes.before", {}, () =>
+        readExtensionVolumes(manifest.id, { signal: ctx.signal }),
+      );
+    }
 
     // The update's safety net: today's full backup, before anything changes.
     if (installedBefore && opts.backup !== false) {
@@ -1296,18 +1314,30 @@ async function rollbackInstall(
     });
   stopIfBlocked();
 
-  // A first install leaves nothing for the next claimant of its service ids
-  // to start with: its labelled volumes and networks go with it. Nothing
-  // below depends on them, so a failure here does not stop the rest.
+  // A first install takes away the volumes and networks it created. Volumes
+  // that existed before it, such as the data an uninstall kept, stay: only
+  // labelled volumes missing from the record taken before the first mutation
+  // go, and none when there is no record. Nothing below depends on them, so a
+  // failure here does not stop the rest.
   if (firstInstall && selectionChanged)
     await undo(
       "volumes",
       ["volumes and networks"],
       async () => {
-        await removeExtensionVolumes(extensionId, {
-          ctx,
-          operationKey: key("extension.volumes.rollback", ctx.jobId),
-        });
+        const before = ledger.volumesBefore ?? null;
+        if (before === null)
+          await ctx
+            .log(
+              "Rollback: the volumes that existed before this install are not recorded; every volume is kept",
+              "stderr",
+            )
+            .catch(() => {});
+        else
+          await removeExtensionVolumes(extensionId, {
+            ctx,
+            operationKey: key("extension.volumes.rollback", ctx.jobId),
+            keep: before,
+          });
         const networks = await removeExtensionNetworks(extensionId, {
           ctx,
           operationKey: key("extension.networks.rollback", ctx.jobId),

@@ -390,6 +390,7 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     extensionId: "demo-ext",
     roles: ["demo_writer"],
   },
+  "extensionVolumes.inspect": { kind: "extensionVolumes.inspect", extensionId: "demo-ext" },
   "extensionVolumes.remove": { kind: "extensionVolumes.remove", extensionId: "demo-ext" },
   "extensionNetworks.remove": { kind: "extensionNetworks.remove", extensionId: "demo-ext" },
   "catalogIntegration.inspect": {
@@ -1170,6 +1171,7 @@ describe("ops contract", () => {
     for (const kind of [
       "extensionDatabase.provision",
       "extensionDatabase.remove",
+      "extensionVolumes.inspect",
       "extensionVolumes.remove",
       "extensionNetworks.remove",
     ] as const) {
@@ -1202,6 +1204,16 @@ describe("ops contract", () => {
         JSON.stringify(roles),
       ).toThrow(OpsContractError);
     }
+    const keep = { kind: "extensionVolumes.remove", extensionId: "demo-ext" } as const;
+    expect(
+      parseOpsRequest(request({ ...keep, keep: ["openmapx_openmapx-demo-data"] }), { role: "api" })
+        .operation,
+    ).toEqual({ ...keep, keep: ["openmapx_openmapx-demo-data"] });
+    for (const names of [["../data"], ["a b"], Array.from({ length: 257 }, (_, i) => `v${i}`)])
+      expect(
+        () => parseOpsRequest(request({ ...keep, keep: names }), { role: "api" }),
+        JSON.stringify(names),
+      ).toThrow(OpsContractError);
   });
 
   it("returns refusals an operator reads as results of the extension resource operations", () => {
@@ -1228,6 +1240,9 @@ describe("ops contract", () => {
       removed: [],
       inUse: ["b"],
     });
+    expect(
+      parseOpsResult("extensionVolumes.inspect", { labelled: ["openmapx_openmapx-demo-data"] }),
+    ).toEqual({ labelled: ["openmapx_openmapx-demo-data"] });
     for (const [kind, result] of [
       ["extensionDatabase.provision", { roles: [], refused: [{ role: "x", reason: "taken" }] }],
       ["extensionDatabase.provision", { roles: [], refused: [], password: "a".repeat(64) }],
@@ -1236,6 +1251,7 @@ describe("ops contract", () => {
         { removedRoles: ["Robert'); DROP"], removedSchemas: [], refused: [] },
       ],
       ["extensionVolumes.remove", { removed: [], inUse: [] }],
+      ["extensionVolumes.inspect", { labelled: ["../escape"] }],
     ] as const) {
       expect(() => parseOpsResult(kind, result), JSON.stringify(result)).toThrow();
     }

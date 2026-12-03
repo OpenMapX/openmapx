@@ -85,6 +85,7 @@
       "extensionDatabase.provision",
       "extensionDatabase.remove",
       "extensionNetworks.remove",
+      "extensionVolumes.inspect",
       "extensionVolumes.remove",
       "integration.inspectInstall",
       "integration.inspectOwnership",
@@ -310,6 +311,7 @@
         "apps/api/src/services/community-service-inventory.ts#readCommunityServices",
         "apps/api/src/services/extension-data-removal.ts#provisionExtensionDatabase",
         "apps/api/src/services/extension-data-removal.ts#removeExtensionDatabase",
+        "apps/api/src/services/extension-data-removal.ts#readExtensionVolumes",
         "apps/api/src/services/extension-data-removal.ts#removeExtensionVolumes",
         "apps/api/src/services/extension-data-removal.ts#removeExtensionNetworks",
         "apps/api/src/services/extension-data-removal.ts#removeExtensionData",
@@ -326,6 +328,7 @@
         "communityServices.inspect",
         "extensionDatabase.provision",
         "extensionDatabase.remove",
+        "extensionVolumes.inspect",
         "extensionVolumes.remove",
         "extensionNetworks.remove"
       ]
