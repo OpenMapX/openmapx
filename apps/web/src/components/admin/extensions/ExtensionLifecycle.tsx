@@ -246,6 +246,7 @@ export function AdvisoryAcknowledgementDialog({
   name,
   advisory,
   changed,
+  acknowledgedEarlier = false,
   busy,
   onConfirm,
   onClose,
@@ -253,6 +254,7 @@ export function AdvisoryAcknowledgementDialog({
   name: string;
   advisory: RefusedAdvisory | null;
   changed: boolean;
+  acknowledgedEarlier?: boolean;
   busy: boolean;
   onConfirm: (key: string) => void;
   onClose: () => void;
@@ -279,17 +281,23 @@ export function AdvisoryAcknowledgementDialog({
             <Alert severity="error" variant="outlined">
               <AdvisoryText reason={shown.reason} maxVersion={shown.maxVersion} />
             </Alert>
-            <FormControlLabel
-              sx={{ alignItems: "flex-start" }}
-              control={
-                <Checkbox
-                  checked={acknowledged}
-                  onChange={(event) => setAcknowledgedKey(event.target.checked ? shown.key : null)}
-                  sx={{ pt: 0.25 }}
-                />
-              }
-              label={<Typography variant="body2">{t("acknowledgeAdvisory")}</Typography>}
-            />
+            {acknowledgedEarlier ? (
+              <Typography variant="body2">{t("advisoryEarlierConfirmation", { name })}</Typography>
+            ) : (
+              <FormControlLabel
+                sx={{ alignItems: "flex-start" }}
+                control={
+                  <Checkbox
+                    checked={acknowledged}
+                    onChange={(event) =>
+                      setAcknowledgedKey(event.target.checked ? shown.key : null)
+                    }
+                    sx={{ pt: 0.25 }}
+                  />
+                }
+                label={<Typography variant="body2">{t("acknowledgeAdvisory")}</Typography>}
+              />
+            )}
           </Stack>
         )}
       </DialogContent>
@@ -300,9 +308,9 @@ export function AdvisoryAcknowledgementDialog({
         <Button
           variant="contained"
           color="warning"
-          disabled={!acknowledged || busy}
+          disabled={(!acknowledgedEarlier && !acknowledged) || busy}
           onClick={() => {
-            if (shown && acknowledged && !busy) onConfirm(shown.key);
+            if (shown && (acknowledgedEarlier || acknowledged) && !busy) onConfirm(shown.key);
           }}
         >
           {t("enableAnyway")}

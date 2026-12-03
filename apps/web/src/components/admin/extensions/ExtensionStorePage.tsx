@@ -824,8 +824,13 @@ function ExtensionStateChip({ ext, working }: { ext: AdminInstalledExtension; wo
       />
     );
   if (ext.enabled)
-    return ext.advisoryKey && ext.advisoryAcknowledged ? (
-      <Chip size="small" color="warning" icon={<WarningIcon />} label={t("stateEnabledAdvisory")} />
+    return ext.advisoryKey || ext.critical ? (
+      <Chip
+        size="small"
+        color={ext.advisoryAcknowledged ? "warning" : "error"}
+        icon={<WarningIcon />}
+        label={t(ext.advisoryAcknowledged ? "stateEnabledAdvisory" : "stateEnabledUnacknowledged")}
+      />
     ) : (
       <Chip
         size="small"
@@ -844,7 +849,7 @@ function ExtensionStateChip({ ext, working }: { ext: AdminInstalledExtension; wo
         label={t("stateDisabledIncompatible")}
       />
     );
-  if (ext.disabledReason === "advisory")
+  if (ext.disabledReason === "advisory" && !ext.advisoryAcknowledged)
     return (
       <Chip size="small" color="error" icon={<GppBadIcon />} label={t("stateDisabledAdvisory")} />
     );
@@ -856,14 +861,13 @@ function ExtensionStateChip({ ext, working }: { ext: AdminInstalledExtension; wo
 /** Why a row is in its state and what the administrator can do about it. */
 function ExtensionStateDetail({ ext }: { ext: AdminInstalledExtension }) {
   const t = useTranslations("adminExtensions");
-  if (!ext.enabled && ext.disabledReason === "incompatible")
+  if (!ext.enabled && ext.disabledReason === "incompatible" && !ext.advisoryKey && !ext.critical)
     return (
       <Typography variant="caption" component="p" sx={{ mt: 0.5, color: "text.secondary" }}>
         {t("incompatibleHint")}
       </Typography>
     );
-  if (!ext.advisoryKey) return null;
-  if (ext.enabled && !ext.advisoryAcknowledged) return null;
+  if (!ext.advisoryKey && !ext.critical) return null;
   return (
     <Box sx={{ mt: 0.5, maxWidth: 360 }}>
       {ext.critical ? (
@@ -871,9 +875,20 @@ function ExtensionStateDetail({ ext }: { ext: AdminInstalledExtension }) {
       ) : (
         <Typography variant="body2">{t("advisoryReasonUnavailable")}</Typography>
       )}
-      {ext.enabled && ext.advisoryAcknowledged && (
-        <Typography variant="caption" component="p" sx={{ color: "text.secondary" }}>
-          {t("advisoryAcknowledgedHint")}
+      <Typography variant="caption" component="p" sx={{ color: "text.secondary" }}>
+        {t(
+          ext.advisoryAcknowledged
+            ? ext.enabled
+              ? "advisoryAcknowledgedHint"
+              : "advisoryPreviouslyAcknowledgedHint"
+            : ext.enabled
+              ? "advisoryRunningHint"
+              : "advisoryUnacknowledgedHint",
+        )}
+      </Typography>
+      {!ext.enabled && ext.disabledReason === "incompatible" && (
+        <Typography variant="caption" component="p">
+          {t("incompatibleHint")}
         </Typography>
       )}
     </Box>
@@ -972,7 +987,12 @@ function namesIn(
   list: (names: string[]) => string,
 ) {
   const names = rows
-    .filter((row) => !row.enabled && row.disabledReason === reason)
+    .filter(
+      (row) =>
+        !row.enabled &&
+        row.disabledReason === reason &&
+        (reason !== "advisory" || !row.advisoryAcknowledged),
+    )
     .map((row) => row.name);
   return { count: names.length, names: list(names) };
 }
@@ -1052,6 +1072,7 @@ function InstalledTab() {
     ext: AdminInstalledExtension;
     advisory: RefusedAdvisory;
     changed: boolean;
+    acknowledgedEarlier?: boolean;
   } | null>(null);
   // The last target stays named while its dialog fades out.
   const lastUninstall = useRef(uninstalling);
@@ -1064,6 +1085,9 @@ function InstalledTab() {
   const list = (names: string[]) => format.list(names, { type: "conjunction" });
   const incompatible = namesIn(rows, "incompatible", list);
   const advised = namesIn(rows, "advisory", list);
+  const runningAdvised = rows.filter(
+    (ext) => ext.enabled && (ext.advisoryKey || ext.critical) && !ext.advisoryAcknowledged,
+  );
 
   const refused = (kind: LifecycleKind | "prereleases", name: string, error: unknown) => {
     const refusal = lifecycleRefusal(error);
@@ -1217,6 +1241,11 @@ function InstalledTab() {
           {t("autoDisabledAdvisory", advised)}
         </Alert>
       )}
+      {!isError && runningAdvised.length > 0 && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {t("runningAdvisory", { names: list(runningAdvised.map((ext) => ext.name)) })}
+        </Alert>
+      )}
       <AdminTableSurface
         pagination={<AdminTablePagination {...paginationProps} count={rows.length} />}
       >
@@ -1259,11 +1288,6 @@ function InstalledTab() {
                   </TableCell>
                   <TableCell>
                     {ext.installedVersion}
-                    {!isError && ext.critical && !ext.advisoryKey && (
-                      <Alert severity="error" sx={{ mt: 0.5, py: 0 }}>
-                        {t("installedVersionSecurityAdvisory", { advisory: ext.critical.reason })}
-                      </Alert>
-                    )}
                     {(isError || ext.hasUpdate === null) && (
                       <Typography
                         variant="caption"
@@ -1324,7 +1348,21 @@ function InstalledTab() {
                       onUpdate={() => {
                         void flow.start({ id: ext.id });
                       }}
-                      onEnable={() => requestEnable(ext)}
+                      onEnable={() => {
+                        if (ext.advisoryKey && ext.advisoryAcknowledged) {
+                          flow.retire();
+                          setAdvisory({
+                            ext,
+                            advisory: {
+                              key: ext.advisoryKey,
+                              reason: ext.critical?.reason ?? t("advisoryReasonUnavailable"),
+                              maxVersion: ext.critical?.maxVersion ?? null,
+                            },
+                            changed: false,
+                            acknowledgedEarlier: true,
+                          });
+                        } else requestEnable(ext);
+                      }}
                       onDisable={() => requestDisable(ext)}
                       onSettings={() => {
                         flow.retire();
@@ -1374,9 +1412,10 @@ function InstalledTab() {
         name={(advisory ?? lastAdvisory.current)?.ext.name ?? ""}
         advisory={advisory?.advisory ?? null}
         changed={advisory?.changed ?? false}
+        acknowledgedEarlier={advisory?.acknowledgedEarlier ?? false}
         busy={enable.isPending}
         onConfirm={(key) => {
-          if (advisory) requestEnable(advisory.ext, key);
+          if (advisory) requestEnable(advisory.ext, advisory.acknowledgedEarlier ? undefined : key);
         }}
         onClose={() => setAdvisory(null)}
       />
