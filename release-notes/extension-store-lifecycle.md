@@ -51,7 +51,9 @@ since when. On an instance that has never read the feed and cannot reach it, no
 revocation is known and installs are not refused for that reason; the store
 says so. When the stored copy itself cannot be read and the feed cannot be
 reached, installs, updates and previews are refused
-(`EXTENSION_REVOCATION_UNVERIFIED`).
+(`EXTENSION_REVOCATION_UNVERIFIED`); enabling an extension is refused
+(409 `EXTENSION_REVOCATION_UNVERIFIED`) whenever the stored copy cannot
+be read.
 
 **The default catalog is read from the catalog repository's `main` branch.**
 Earlier each release read the catalog at one recorded commit. The new setting
@@ -97,12 +99,16 @@ attention item says so.
 
 - New: `openmapx extensions enable <id> [--acknowledge-advisory <key>]`,
   `extensions disable <id>` (through the API; `--offline` is unchanged),
-  `extensions purge <id>` and `extensions prereleases <id> <on|off>`.
+  `extensions purge <id>`, `extensions retained` (lists kept data) and
+  `extensions prereleases <id> <on|off>`.
 - Changed: `extensions remove <id>` requires exactly one of `--keep-data` and
   `--remove-data`. `--remove-data` and `purge` ask for a typed `y` or `--yes`.
   A script that ran `ext remove <id>` now exits 1 without a request.
-- `extensions list` shows each extension's state, and `system update` prints
-  the extensions the release cannot run.
+- `install`, `update`, `remove`, `enable`, `disable` and `purge` wait once
+  for a 429's `Retry-After` (at most 60 seconds) and try once more.
+- `extensions list` shows each extension's state (including advisory states),
+  `extensions browse` shows revoked entries and stale revocation data, and
+  `system update` prints the extensions the release cannot run.
 
 ### For extension authors and catalog maintainers
 
@@ -141,9 +147,14 @@ attention item says so.
 - `POST …/install` and `POST …/:id/update` can answer 409.
 - New refusal codes: `EXTENSION_NOT_INSTALLED`, `EXTENSION_NOT_RETAINED`,
   `EXTENSION_ALREADY_ENABLED`, `EXTENSION_ALREADY_DISABLED`,
-  `EXTENSION_INSTALLED`, `EXTENSION_RECOVERY_PENDING`, `EXTENSION_JOB_ACTIVE`
-  and `EXTENSION_REVOCATION_UNVERIFIED`. An enable under an advisory answers
-  409 with `advisory { key, reason, maxVersion }`.
+  `EXTENSION_INSTALLED`, `EXTENSION_RECOVERY_PENDING`, `EXTENSION_JOB_ACTIVE`,
+  `EXTENSION_REVOCATION_UNVERIFIED`, `EXTENSION_ADVISORY_UNACKNOWLEDGED`,
+  `EXTENSION_ERASURES_PENDING` and `EXTENSION_CATALOG_UNAVAILABLE`. An enable
+  under an advisory answers 409 with required `code`
+  (`EXTENSION_ADVISORY_UNACKNOWLEDGED`) and
+  `advisory { key, reason, maxVersion }`; a keep-data remove while erasures
+  are pending answers 409 with required `code` (`EXTENSION_ERASURES_PENDING`)
+  and `pendingErasures`.
 - The audit log gains the actions `extension.enable`, `extension.disable`,
   `extension.purge` and `extension.prereleases.set`; the remove entry records
   the data choice.

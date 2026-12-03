@@ -833,10 +833,12 @@ The copy of the feed is kept in the database and never expires:
   known, and installs and updates are not refused for that reason. Browse says
   that the revocation list has never been read. Only the catalogs' own blocks
   deny in this state.
-- **The stored copy itself cannot be read and the feed cannot be reached** (a
-  database fault): installs, updates and previews are refused with
-  `EXTENSION_REVOCATION_UNVERIFIED` until one of the two can be read, because
-  the unreadable copy may hold denials.
+- **The stored copy itself cannot be read** (a database fault): enabling an
+  extension is refused (409 `EXTENSION_REVOCATION_UNVERIFIED`) until the stored
+  copy can be read again, because enable reads only the stored copy and it may
+  hold denials. When the feed also cannot be reached, installs, updates and
+  previews are refused with `EXTENSION_REVOCATION_UNVERIFIED` until one of the
+  two can be read.
 
 A reason is shown at most 500 characters long and without control characters;
 which advisory an acknowledgement belongs to is always decided from the feed's
