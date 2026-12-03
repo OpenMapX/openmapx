@@ -5282,6 +5282,8 @@
     "changesHostPorts": "New host ports",
     "changesRequiredSettings": "New required settings",
     "changesAddedIntegrations": "New integrations",
+    "changesAddedCodeApi": "This update adds code that runs in the API.",
+    "changesAddedCodeBrowser": "This update adds code that runs in the browser.",
     "changesTrust": "The source's trust changes from {from, select, verified {verified} community {community} other {built-in}} to {to, select, verified {verified} community {community} other {built-in}}.",
     "hostPathMissing": "This directory does not exist on the host.",
     "databaseRoleSchemas": "It creates the schemas {schemas}. Search path: {searchPath}.",

@@ -318,10 +318,10 @@ function UpdateChanges({ preview }: { preview: Preview }) {
             </Box>
           )}
           {changes.addedCode.backend && (
-            <Alert severity="warning">{t("communityIntegrationCodeRunsInApi")}</Alert>
+            <Alert severity="warning">{t("changesAddedCodeApi")}</Alert>
           )}
           {changes.addedCode.web && (
-            <Alert severity="warning">{t("communityIntegrationCodeRunsInBrowser")}</Alert>
+            <Alert severity="warning">{t("changesAddedCodeBrowser")}</Alert>
           )}
           {changes.trustChange && (
             <Alert severity="warning">

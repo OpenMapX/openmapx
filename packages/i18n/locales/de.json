@@ -5282,6 +5282,8 @@
     "changesHostPorts": "Neue Host-Ports",
     "changesRequiredSettings": "Neue erforderliche Einstellungen",
     "changesAddedIntegrations": "Neue Integrationen",
+    "changesAddedCodeApi": "Dieses Update fügt Code hinzu, der in der API läuft.",
+    "changesAddedCodeBrowser": "Dieses Update fügt Code hinzu, der im Browser läuft.",
     "changesTrust": "Die Vertrauensstufe der Quelle ändert sich von {from, select, verified {geprüft} community {Community} other {mitgeliefert}} zu {to, select, verified {geprüft} community {Community} other {mitgeliefert}}.",
     "hostPathMissing": "Dieses Verzeichnis gibt es auf dem Host nicht.",
     "databaseRoleSchemas": "Sie legt die Schemas {schemas} an. Suchpfad: {searchPath}.",

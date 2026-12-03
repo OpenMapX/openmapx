@@ -1288,22 +1288,31 @@ describe("installExtension", () => {
         stderr: "",
       }));
       let ctx = makeCtx();
-      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
-        reason: "recovery_required",
-      });
-      for (let attempt = 0; attempt < 5; attempt += 1) {
-        vi.setSystemTime(Date.now() + 60 * 60_000);
-        ctx = resumedFrom(ctx);
+      const logs: string[] = [];
+      const run = async () => {
         await expect(installExtension(ctx, opts)).rejects.toMatchObject({
           reason: "recovery_required",
         });
+        logs.push(...vi.mocked(ctx.log).mock.calls.map(([line]) => line));
+      };
+      await run();
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        vi.setSystemTime(Date.now() + 60 * 60_000);
+        ctx = resumedFrom(ctx);
+        await run();
       }
       expect(
         composeMock.mock.calls.filter(([, action]) => action === "remove").length,
       ).toBeLessThanOrEqual(4);
-      expect(vi.mocked(raiseAttention).mock.calls.at(-1)?.[0].detail).toContain(
-        "Automatic retries have ended",
+      const whatNow =
+        "Automatic retries have ended: this job does not try again on its own. " +
+        "Once what blocks it is resolved, an administrator retries its recovery from the job in Activity " +
+        `or with "openmapx extensions recover ${JOB_ID}". Until then, other extension changes are refused.`;
+      expect(vi.mocked(raiseAttention).mock.calls.at(-1)?.[0].detail).toContain(whatNow);
+      expect(logs.filter((line) => line.startsWith("Rollback did not finish")).at(-1)).toContain(
+        whatNow,
       );
+      expect(logs.join("\n")).not.toContain("next time it runs");
       expect(ctx.checkpointResult).toMatchObject({
         rollback: { outcome: "incomplete", nextAttemptAt: null },
       });
@@ -1330,7 +1339,11 @@ describe("installExtension", () => {
           label: "Open the job",
           href: `/admin/activity?tab=jobs&job=${JOB_ID}&source=application`,
         },
-        detail: expect.stringContaining(`openmapx extensions recover ${JOB_ID}`),
+        detail: expect.stringContaining(
+          `It is tried again at ${new Date(Date.now() + 2 * 60_000).toISOString()}. ` +
+            "To try sooner once what blocks it is resolved, retry its recovery from the job in Activity " +
+            `or with "openmapx extensions recover ${JOB_ID}". Until it has finished, other extension changes are refused.`,
+        ),
       });
     });
 
@@ -1482,6 +1495,14 @@ describe("installExtension", () => {
       installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
     ).rejects.toThrow(
       'Job 11111111-2222-4333-8444-555555555555 has not finished undoing a change of extension "stuck-ext"',
+    );
+    vi.mocked(findExtensionJobPendingRecovery).mockResolvedValueOnce({
+      id: "11111111-2222-4333-8444-555555555555",
+      extensionId: "stuck-ext",
+    });
+    recoverMock.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
+    await expect(removeExtension(makeCtx("extension.remove"), "bundle-x")).rejects.toThrow(
+      'retry its recovery in Activity or with "openmapx extensions recover 11111111-2222-4333-8444-555555555555"',
     );
   });
 

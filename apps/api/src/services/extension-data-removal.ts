@@ -213,8 +213,10 @@ async function removeExtensionDataLocked(
   removed.push(...networks.removed.map((name) => `network ${name}`));
 
   // The roles before the volumes: the agent refuses a busy role, or one that
-  // still owns objects in another database, before it drops anything, so such
-  // a refusal arrives while every volume is still there.
+  // still owns objects in another database, before it drops that role, so such
+  // a refusal arrives while every volume is still there. With several roles an
+  // earlier one may already be gone; its claim stays, and a later removal
+  // finds it absent and finishes.
   const roles = claims.filter((claim) => claim.kind === "database-role").map((c) => c.name);
   if (roles.length > 0) {
     const database = await removeExtensionDatabase({ extensionId, roles }, step("database"));

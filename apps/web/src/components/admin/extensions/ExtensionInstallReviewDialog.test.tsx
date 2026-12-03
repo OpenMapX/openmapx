@@ -515,19 +515,27 @@ describe("the install review", () => {
       <ExtensionInstallReviewDialog
         {...props}
         action="update"
-        preview={previewWithChanges({
-          addedIntegrations: ["demo-int"],
-          addedCode: { backend: true, web: true },
-          trustChange: { from: "verified", to: "community" },
-          reviewRequired: true,
-        })}
+        preview={{
+          ...previewWithChanges({
+            addedIntegrations: ["demo-int"],
+            addedCode: { backend: true, web: true },
+            trustChange: { from: "verified", to: "community" },
+            reviewRequired: true,
+          }),
+          code: { backend: true, web: true },
+        }}
       />,
     );
     const changes = within(screen.getByRole("region", { name: "What this update changes" }));
     expect(changes.getByText("New integrations")).toBeInTheDocument();
     expect(changes.getByText("demo-int")).toBeInTheDocument();
-    expect(changes.getByText(/The OpenMapX API loads it into its own process/)).toBeInTheDocument();
-    expect(changes.getByText(/load it into the page for every visitor/)).toBeInTheDocument();
+    expect(changes.getByText("This update adds code that runs in the API.")).toBeInTheDocument();
+    expect(
+      changes.getByText("This update adds code that runs in the browser."),
+    ).toBeInTheDocument();
+    // Each code warning once in the dialog, where the code is described.
+    expect(screen.getAllByText(/The OpenMapX API loads it into its own process/)).toHaveLength(1);
+    expect(screen.getAllByText(/load it into the page for every visitor/)).toHaveLength(1);
     expect(
       changes.getByText("The source's trust changes from verified to community."),
     ).toBeInTheDocument();

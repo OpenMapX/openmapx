@@ -1129,11 +1129,11 @@ async function reportUnfinishedRollback(
   leftBehind: string[],
   nextAttemptAt: string | null,
 ): Promise<void> {
-  const retry = `once what blocks it is resolved, retry its recovery from the job in Activity or with "openmapx extensions recover ${ctx.jobId}".`;
+  const where = `from the job in Activity or with "openmapx extensions recover ${ctx.jobId}"`;
   const next =
     nextAttemptAt === null
-      ? `Automatic retries have ended; ${retry}`
-      : `It is tried again at ${nextAttemptAt}; to try sooner, ${retry}`;
+      ? `Automatic retries have ended: this job does not try again on its own. Once what blocks it is resolved, an administrator retries its recovery ${where}. Until then, other extension changes are refused.`
+      : `It is tried again at ${nextAttemptAt}. To try sooner once what blocks it is resolved, retry its recovery ${where}. Until it has finished, other extension changes are refused.`;
   await ctx
     .checkpoint({
       ...ctx.checkpointResult,
@@ -1150,7 +1150,7 @@ async function reportUnfinishedRollback(
     severity: "critical",
     source: "extensions",
     title: `The failed install of extension "${ledger.extensionId}" is not undone yet`,
-    detail: `Install failed at step "${failure.step}": ${failure.message}. Left behind: ${leftBehind.join("; ")}. ${next} Other extension changes are refused until it has finished.`,
+    detail: `Install failed at step "${failure.step}": ${failure.message}. Left behind: ${leftBehind.join("; ")}. ${next}`,
     action: {
       label: "Open the job",
       href: `/admin/activity?tab=jobs&job=${ctx.jobId}&source=application`,
