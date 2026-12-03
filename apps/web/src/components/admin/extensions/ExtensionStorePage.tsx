@@ -104,6 +104,7 @@ import {
 } from "./ExtensionInstallReviewDialog";
 import {
   AdvisoryAcknowledgementDialog,
+  type AdvisoryDialogState,
   AdvisoryText,
   type LifecycleKind,
   LifecycleNotices,
@@ -111,12 +112,7 @@ import {
 } from "./ExtensionLifecycle";
 import { ExtensionSettingsDialog } from "./ExtensionSettingsDialog";
 import { settingRefusals } from "./ExtensionSettingsForm";
-import {
-  type ExtensionRefusal,
-  extensionRefusal,
-  lifecycleRefusal,
-  type RefusedAdvisory,
-} from "./extensionRefusal";
+import { type ExtensionRefusal, extensionRefusal, lifecycleRefusal } from "./extensionRefusal";
 import { StandaloneInstallDialog } from "./StandaloneInstallDialog";
 import { StandaloneIntegrationsPanel } from "./StandaloneIntegrationsPanel";
 import {
@@ -867,13 +863,26 @@ function ExtensionStateChip({ ext, working }: { ext: AdminInstalledExtension; wo
 /** Why a row is in its state and what the administrator can do about it. */
 function ExtensionStateDetail({ ext }: { ext: AdminInstalledExtension }) {
   const t = useTranslations("adminExtensions");
-  if (!ext.enabled && ext.disabledReason === "incompatible" && !ext.advisoryKey && !ext.critical)
-    return (
+  const incompatible = !ext.enabled && ext.disabledReason === "incompatible";
+  if (!ext.advisoryKey && !ext.critical)
+    return incompatible ? (
       <Typography variant="caption" component="p" sx={{ mt: 0.5, color: "text.secondary" }}>
         {t("incompatibleHint")}
       </Typography>
-    );
-  if (!ext.advisoryKey && !ext.critical) return null;
+    ) : null;
+  const hint = incompatible
+    ? "incompatibleHint"
+    : !ext.advisoryKey
+      ? ext.enabled
+        ? "advisoryCatalogRunningHint"
+        : "advisoryCatalogDisabledHint"
+      : ext.advisoryAcknowledged
+        ? ext.enabled
+          ? "advisoryAcknowledgedHint"
+          : "advisoryPreviouslyAcknowledgedHint"
+        : ext.enabled
+          ? "advisoryRunningHint"
+          : "advisoryUnacknowledgedHint";
   return (
     <Box sx={{ mt: 0.5, maxWidth: 360 }}>
       {ext.critical ? (
@@ -882,21 +891,8 @@ function ExtensionStateDetail({ ext }: { ext: AdminInstalledExtension }) {
         <Typography variant="body2">{t("advisoryReasonUnavailable")}</Typography>
       )}
       <Typography variant="caption" component="p" sx={{ color: "text.secondary" }}>
-        {t(
-          ext.advisoryAcknowledged
-            ? ext.enabled
-              ? "advisoryAcknowledgedHint"
-              : "advisoryPreviouslyAcknowledgedHint"
-            : ext.enabled
-              ? "advisoryRunningHint"
-              : "advisoryUnacknowledgedHint",
-        )}
+        {t(hint)}
       </Typography>
-      {!ext.enabled && ext.disabledReason === "incompatible" && (
-        <Typography variant="caption" component="p">
-          {t("incompatibleHint")}
-        </Typography>
-      )}
     </Box>
   );
 }
@@ -1075,9 +1071,7 @@ function InstalledTab({ lifecycle }: { lifecycle: ReturnType<typeof useLifecycle
   const [settingsOf, setSettingsOf] = useState<AdminInstalledExtension | null>(null);
   const [advisory, setAdvisory] = useState<{
     ext: AdminInstalledExtension;
-    advisory: RefusedAdvisory;
-    changed: boolean;
-    acknowledgedEarlier?: boolean;
+    dialog: AdvisoryDialogState;
   } | null>(null);
   // The last target stays named while its dialog fades out.
   const lastUninstall = useRef(uninstalling);
@@ -1091,7 +1085,10 @@ function InstalledTab({ lifecycle }: { lifecycle: ReturnType<typeof useLifecycle
   const incompatible = namesIn(rows, "incompatible", list);
   const advised = namesIn(rows, "advisory", list);
   const runningAdvised = rows.filter(
-    (ext) => ext.enabled && (ext.advisoryKey || ext.critical) && !ext.advisoryAcknowledged,
+    (ext) => ext.enabled && ext.advisoryKey && !ext.advisoryAcknowledged,
+  );
+  const runningCatalogAdvised = rows.filter(
+    (ext) => ext.enabled && !ext.advisoryKey && ext.critical,
   );
 
   const refused = (
@@ -1104,7 +1101,11 @@ function InstalledTab({ lifecycle }: { lifecycle: ReturnType<typeof useLifecycle
     if (refusal && refusal.kind !== "advisory") lifecycle.refuse(kind, id, name, refusal);
     else showToast(flow.errorText(error), "error");
   };
-  const requestEnable = (ext: AdminInstalledExtension, acknowledgeAdvisory?: string) => {
+  const requestEnable = (
+    ext: AdminInstalledExtension,
+    acknowledgeAdvisory?: string,
+    fromDialog = false,
+  ) => {
     flow.retire();
     const current = flow.capture();
     void enable.mutateAsync({ id: ext.id, acknowledgeAdvisory }).then(
@@ -1117,13 +1118,16 @@ function InstalledTab({ lifecycle }: { lifecycle: ReturnType<typeof useLifecycle
         if (!current()) return;
         const refusal = lifecycleRefusal(error);
         if (refusal?.kind === "advisory") {
-          // A key the platform no longer accepts means the advisory changed:
-          // the one it names now is shown and needs its own acknowledgement.
+          // A key the platform no longer accepts — or a feed advisory that
+          // superseded an earlier confirmation — shows the current advisory
+          // with a warning and asks for its own acknowledgement.
           setAdvisory({
             ext,
-            advisory: refusal.advisory,
-            changed:
-              acknowledgeAdvisory !== undefined && acknowledgeAdvisory !== refusal.advisory.key,
+            dialog: {
+              mode: "acknowledge",
+              advisory: refusal.advisory,
+              changed: fromDialog && acknowledgeAdvisory !== refusal.advisory.key,
+            },
           });
           return;
         }
@@ -1253,11 +1257,28 @@ function InstalledTab({ lifecycle }: { lifecycle: ReturnType<typeof useLifecycle
       )}
       {!isError && runningAdvised.length > 0 && (
         <Alert severity="error" sx={{ mb: 2 }}>
-          {t("runningAdvisory", { names: list(runningAdvised.map((ext) => ext.name)) })}
+          {t("runningAdvisory", {
+            count: runningAdvised.length,
+            names: list(runningAdvised.map((ext) => ext.name)),
+          })}
         </Alert>
       )}
+      {!isError && runningCatalogAdvised.length > 0 && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {t("runningCatalogAdvisory", {
+            count: runningCatalogAdvised.length,
+            names: list(runningCatalogAdvised.map((ext) => ext.name)),
+          })}
+        </Alert>
+      )}
+      <Typography
+        variant="caption"
+        component="p"
+        sx={{ color: "text.secondary", mb: 1, display: { xs: "block", lg: "none" } }}
+      >
+        {t("installedScrollHint")}
+      </Typography>
       <AdminTableSurface
-        description={t("installedScrollHint")}
         pagination={<AdminTablePagination {...paginationProps} count={rows.length} />}
       >
         <TableContainer>
@@ -1364,13 +1385,27 @@ function InstalledTab({ lifecycle }: { lifecycle: ReturnType<typeof useLifecycle
                           flow.retire();
                           setAdvisory({
                             ext,
-                            advisory: {
-                              key: ext.advisoryKey,
-                              reason: ext.critical?.reason ?? t("advisoryReasonUnavailable"),
-                              maxVersion: ext.critical?.maxVersion ?? null,
+                            dialog: {
+                              mode: "earlier",
+                              advisory: ext.critical
+                                ? {
+                                    reason: ext.critical.reason,
+                                    maxVersion: ext.critical.maxVersion ?? null,
+                                  }
+                                : null,
                             },
-                            changed: false,
-                            acknowledgedEarlier: true,
+                          });
+                        } else if (ext.critical && !ext.advisoryKey) {
+                          flow.retire();
+                          setAdvisory({
+                            ext,
+                            dialog: {
+                              mode: "catalog",
+                              advisory: {
+                                reason: ext.critical.reason,
+                                maxVersion: ext.critical.maxVersion ?? null,
+                              },
+                            },
                           });
                         } else requestEnable(ext);
                       }}
@@ -1421,12 +1456,10 @@ function InstalledTab({ lifecycle }: { lifecycle: ReturnType<typeof useLifecycle
       {purgeDialog}
       <AdvisoryAcknowledgementDialog
         name={(advisory ?? lastAdvisory.current)?.ext.name ?? ""}
-        advisory={advisory?.advisory ?? null}
-        changed={advisory?.changed ?? false}
-        acknowledgedEarlier={advisory?.acknowledgedEarlier ?? false}
+        state={advisory?.dialog ?? null}
         busy={enable.isPending}
         onConfirm={(key) => {
-          if (advisory) requestEnable(advisory.ext, advisory.acknowledgedEarlier ? undefined : key);
+          if (advisory) requestEnable(advisory.ext, key, true);
         }}
         onClose={() => setAdvisory(null)}
       />

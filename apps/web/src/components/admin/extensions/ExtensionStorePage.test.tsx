@@ -1206,6 +1206,35 @@ describe("extension state, data choices and notices", () => {
         advisoryAcknowledged: true,
         critical: { reason: "leaked tokens", maxVersion: "1.5.0" },
       }),
+      installed({
+        id: "cat-run",
+        name: "Catalogue running",
+        enabled: true,
+        hasUpdate: false,
+        advisoryKey: null,
+        advisoryAcknowledged: false,
+        critical: { reason: "catalogue warning", maxVersion: "1.0.0" },
+      }),
+      installed({
+        id: "cat-off",
+        name: "Catalogue disabled",
+        enabled: false,
+        disabledReason: "admin",
+        hasUpdate: false,
+        advisoryKey: null,
+        advisoryAcknowledged: false,
+        critical: { reason: "catalogue block" },
+      }),
+      installed({
+        id: "incompat-adv",
+        name: "Incompatible advised",
+        enabled: false,
+        disabledReason: "incompatible",
+        hasUpdate: true,
+        advisoryKey: KEY,
+        advisoryAcknowledged: false,
+        critical: { reason: "unsafe parser", maxVersion: "1.2.0" },
+      }),
     ]);
     await screen.findByText("Enabled one");
     expect(within(row("Enabled one")).getByText("Enabled")).toBeInTheDocument();
@@ -1258,13 +1287,71 @@ describe("extension state, data choices and notices", () => {
       ),
     ).toBeInTheDocument();
     expect(within(row("Manual advised")).getByRole("button", { name: "Enable" })).toBeEnabled();
-    expect(screen.getByText(/This OpenMapX version cannot run Old one/)).toBeInTheDocument();
+    expect(
+      within(row("Catalogue running")).getByText("Enabled, under a security advisory"),
+    ).toBeInTheDocument();
+    expect(within(row("Catalogue running")).getByText(/catalogue warning/)).toBeInTheDocument();
+    expect(
+      within(row("Catalogue running")).getByText(/Affects version 1\.0\.0 and earlier/),
+    ).toBeInTheDocument();
+    expect(
+      within(row("Catalogue running")).getByText(
+        "This advisory covers the installed version. Disable, update or uninstall it.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(row("Catalogue running")).queryByText(/Not acknowledged/)).toBeNull();
+    expect(within(row("Catalogue disabled")).getByText("Disabled")).toBeInTheDocument();
+    expect(
+      within(row("Catalogue disabled")).queryByText("Disabled by a security advisory"),
+    ).toBeNull();
+    expect(within(row("Catalogue disabled")).getByText(/catalogue block/)).toBeInTheDocument();
+    expect(
+      within(row("Catalogue disabled")).getByText("Affects every version."),
+    ).toBeInTheDocument();
+    expect(
+      within(row("Catalogue disabled")).getByText(
+        "Enable asks you to confirm before it turns the extension on.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(row("Catalogue disabled")).queryByText(/Not acknowledged|acknowledge/),
+    ).toBeNull();
+    expect(within(row("Catalogue disabled")).getByRole("button", { name: "Enable" })).toBeEnabled();
+    expect(
+      within(row("Incompatible advised")).getByText(
+        "Disabled: not compatible with this OpenMapX version",
+      ),
+    ).toBeInTheDocument();
+    expect(within(row("Incompatible advised")).getByText(/unsafe parser/)).toBeInTheDocument();
+    expect(
+      within(row("Incompatible advised")).getByText(/Affects version 1\.2\.0 and earlier/),
+    ).toBeInTheDocument();
+    expect(
+      within(row("Incompatible advised")).getByText(/Update it to a compatible version/),
+    ).toBeInTheDocument();
+    expect(
+      within(row("Incompatible advised")).queryByText(
+        /Not acknowledged|Choose Enable|Disabled by an administrator/,
+      ),
+    ).toBeNull();
+    expect(
+      within(row("Incompatible advised")).queryByRole("button", { name: "Enable" }),
+    ).toBeNull();
+    expect(
+      screen.getByText(/This OpenMapX version cannot run Old one, Incompatible advised/),
+    ).toBeInTheDocument();
     const disabledAlert = screen.getByText(/A security advisory covers Advised one\./);
     expect(disabledAlert).toBeInTheDocument();
     expect(disabledAlert.textContent).not.toContain("Manual advised");
+    expect(disabledAlert.textContent).not.toContain("Incompatible advised");
+    const runningAlert = screen.getByText(
+      /A security advisory covers Running advised, and it is still running without an administrator's acknowledgement\./,
+    );
+    expect(runningAlert).toBeInTheDocument();
+    expect(runningAlert.textContent).not.toContain("Catalogue running");
     expect(
       screen.getByText(
-        /A security advisory covers Running advised, and it is still running without an administrator's acknowledgement\./,
+        "A security advisory covers Catalogue running, and it is still running. Disable, update or uninstall it.",
       ),
     ).toBeInTheDocument();
   });
@@ -1464,6 +1551,172 @@ describe("extension state, data choices and notices", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: /despite a security advisory/ })).toBeNull(),
     );
+  });
+
+  it("asks for confirmation before enabling an extension under a catalogue-only advisory", async () => {
+    intercept = (u) => {
+      if (u.pathname.endsWith("/maps/enable"))
+        return Response.json({ jobId: "job-cat-enable" }, { status: 202 });
+      if (u.pathname.endsWith("/jobs/job-cat-enable"))
+        return Response.json(
+          job({ id: "job-cat-enable", type: "extension.enable", status: "succeeded" } as never),
+        );
+      return undefined;
+    };
+    await openInstalled([
+      installed({
+        id: "maps",
+        name: "Maps",
+        enabled: false,
+        disabledReason: "admin",
+        advisoryKey: null,
+        advisoryAcknowledged: false,
+        critical: { reason: "catalogue block", maxVersion: "1.4.0" },
+        hasUpdate: false,
+      }),
+    ]);
+    fireEvent.click(await rowButton("Maps", "Enable"));
+    expect(callsTo("/maps/enable")).toHaveLength(0);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Enable Maps despite a security advisory?",
+    });
+    expect(within(dialog).getByText(/catalogue block/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Affects version 1\.4\.0 and earlier/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "The platform does not ask for an acknowledgement of this advisory. Enable anyway turns the extension on.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(
+      within(dialog).getByText(
+        "The platform does not ask for an acknowledgement of this advisory. Enable anyway turns the extension on.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /despite a security advisory/ })).toBeNull(),
+    );
+    expect(callsTo("/maps/enable")).toHaveLength(0);
+    fireEvent.click(await rowButton("Maps", "Enable"));
+    const reopened = await screen.findByRole("dialog", {
+      name: "Enable Maps despite a security advisory?",
+    });
+    fireEvent.click(within(reopened).getByRole("button", { name: "Enable anyway" }));
+    await waitFor(() => expect(callsTo("/maps/enable")).toHaveLength(1));
+    expect(nth(callsTo("/maps/enable"), 0).init.body).toBeUndefined();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /despite a security advisory/ })).toBeNull(),
+    );
+  });
+
+  it("shows unavailable advisory text alone, warns when an earlier acknowledgement is superseded, and keeps confirmation text while closing", async () => {
+    const wider = "c".repeat(64);
+    intercept = (u) => {
+      if (u.pathname.endsWith("/maps/enable"))
+        return Response.json(
+          {
+            code: "EXTENSION_ADVISORY_UNACKNOWLEDGED",
+            error: "advisory",
+            advisory: { key: wider, reason: "newer flaw", maxVersion: null },
+          },
+          { status: 409 },
+        );
+      return undefined;
+    };
+    await openInstalled([
+      installed({
+        id: "maps",
+        name: "Maps",
+        enabled: false,
+        disabledReason: "advisory",
+        advisoryKey: KEY,
+        advisoryAcknowledged: true,
+        critical: null,
+        hasUpdate: false,
+      }),
+    ]);
+    fireEvent.click(await rowButton("Maps", "Enable"));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Enable Maps despite a security advisory?",
+    });
+    expect(
+      within(dialog).getByText(
+        "A security advisory covers the installed version; its text is unavailable right now.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Security advisory:/)).toBeNull();
+    expect(within(dialog).queryByText(/Affects every version\./)).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(
+      within(dialog).getByText(
+        "An administrator acknowledged this advisory earlier. Enabling Maps applies that earlier acknowledgement.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /despite a security advisory/ })).toBeNull(),
+    );
+    fireEvent.click(await rowButton("Maps", "Enable"));
+    const reopened = await screen.findByRole("dialog", {
+      name: "Enable Maps despite a security advisory?",
+    });
+    fireEvent.click(within(reopened).getByRole("button", { name: "Enable anyway" }));
+    expect(
+      await within(reopened).findByText(/The advisory changed while this dialog was open/),
+    ).toBeInTheDocument();
+    expect(within(reopened).getByText(/newer flaw/)).toBeInTheDocument();
+    expect(within(reopened).getByRole("checkbox", { name: /I have read/ })).not.toBeChecked();
+    expect(within(reopened).getByRole("button", { name: "Enable anyway" })).toBeDisabled();
+  });
+
+  it("pluralises running advisory notices when several extensions are covered", async () => {
+    await openInstalled([
+      installed({
+        id: "alpha",
+        name: "Alpha",
+        enabled: true,
+        advisoryKey: KEY,
+        advisoryAcknowledged: false,
+        critical: { reason: "flaw a" },
+      }),
+      installed({
+        id: "beta",
+        name: "Beta",
+        enabled: true,
+        advisoryKey: KEY,
+        advisoryAcknowledged: false,
+        critical: { reason: "flaw b" },
+      }),
+      installed({
+        id: "gamma",
+        name: "Gamma",
+        enabled: true,
+        advisoryKey: null,
+        advisoryAcknowledged: false,
+        critical: { reason: "cat c" },
+      }),
+      installed({
+        id: "delta",
+        name: "Delta",
+        enabled: true,
+        advisoryKey: null,
+        advisoryAcknowledged: false,
+        critical: { reason: "cat d" },
+      }),
+    ]);
+    await screen.findByText("Alpha");
+    expect(
+      screen.getByText(
+        "A security advisory covers Alpha, Beta, and they are still running without an administrator's acknowledgement. Disable, update or uninstall them.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "A security advisory covers Gamma, Delta, and they are still running. Disable, update or uninstall them.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("shows the current advisory when the one acknowledged has changed", async () => {

@@ -240,51 +240,69 @@ export function AdvisoryText({
 }
 
 /**
- * Enabling under a critical advisory: the advisory the platform named, and an
- * acknowledgement of exactly it. A changed advisory replaces the one shown
- * and needs its own acknowledgement.
+ * What the enable dialog asks the administrator to confirm: a feed advisory
+ * that needs a fresh acknowledgement key, a feed advisory acknowledged earlier
+ * (whose text may be unavailable), or a catalogue-only advisory that the
+ * server does not require a key for.
+ */
+export type AdvisoryDialogState =
+  | { mode: "acknowledge"; advisory: RefusedAdvisory; changed: boolean }
+  | { mode: "earlier"; advisory: { reason: string; maxVersion: string | null } | null }
+  | { mode: "catalog"; advisory: { reason: string; maxVersion: string | null } };
+
+/**
+ * Enabling under a critical advisory: the advisory the platform named, and
+ * either a fresh acknowledgement of that exact advisory or an explicit
+ * confirmation when no new key is asked for. Keeping the whole state in `last`
+ * keeps the dialog body stable while it fades out.
  */
 export function AdvisoryAcknowledgementDialog({
   name,
-  advisory,
-  changed,
-  acknowledgedEarlier = false,
+  state,
   busy,
   onConfirm,
   onClose,
 }: {
   name: string;
-  advisory: RefusedAdvisory | null;
-  changed: boolean;
-  acknowledgedEarlier?: boolean;
+  state: AdvisoryDialogState | null;
   busy: boolean;
-  onConfirm: (key: string) => void;
+  onConfirm: (key?: string) => void;
   onClose: () => void;
 }) {
   const t = useTranslations("adminExtensions");
   const tCommon = useTranslations("common");
-  // The last advisory stays rendered while the dialog fades out.
-  const last = useRef(advisory);
-  if (advisory) last.current = advisory;
-  const shown = advisory ?? last.current;
+  // The last dialog state stays rendered while the dialog fades out.
+  const last = useRef(state);
+  if (state) last.current = state;
+  const shown = state ?? last.current;
   const [acknowledgedKey, setAcknowledgedKey] = useState<string | null>(null);
-  const acknowledged = shown !== null && acknowledgedKey === shown.key;
+  const needsAck = shown?.mode === "acknowledge";
+  const acknowledged = needsAck && acknowledgedKey === shown.advisory.key;
   return (
-    <Dialog open={advisory !== null} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
+    <Dialog open={state !== null} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
       <DialogTitle>{t("advisoryDialogTitle", { name })}</DialogTitle>
       <DialogContent>
         {shown && (
           <Stack sx={{ gap: 2 }}>
-            {changed && (
+            {shown.mode === "acknowledge" && shown.changed && (
               <Alert severity="warning" role="alert">
                 {t("advisoryChanged")}
               </Alert>
             )}
             <Alert severity="error" variant="outlined">
-              <AdvisoryText reason={shown.reason} maxVersion={shown.maxVersion} />
+              {shown.advisory ? (
+                <AdvisoryText
+                  reason={shown.advisory.reason}
+                  maxVersion={shown.advisory.maxVersion}
+                />
+              ) : (
+                <Typography variant="body2">{t("advisoryReasonUnavailable")}</Typography>
+              )}
             </Alert>
-            {acknowledgedEarlier ? (
+            {shown.mode === "earlier" ? (
               <Typography variant="body2">{t("advisoryEarlierConfirmation", { name })}</Typography>
+            ) : shown.mode === "catalog" ? (
+              <Typography variant="body2">{t("advisoryCatalogConfirmation")}</Typography>
             ) : (
               <FormControlLabel
                 sx={{ alignItems: "flex-start" }}
@@ -292,7 +310,7 @@ export function AdvisoryAcknowledgementDialog({
                   <Checkbox
                     checked={acknowledged}
                     onChange={(event) =>
-                      setAcknowledgedKey(event.target.checked ? shown.key : null)
+                      setAcknowledgedKey(event.target.checked ? shown.advisory.key : null)
                     }
                     sx={{ pt: 0.25 }}
                   />
@@ -310,9 +328,12 @@ export function AdvisoryAcknowledgementDialog({
         <Button
           variant="contained"
           color="warning"
-          disabled={(!acknowledgedEarlier && !acknowledged) || busy}
+          disabled={!shown || (needsAck && !acknowledged) || busy}
           onClick={() => {
-            if (shown && (acknowledgedEarlier || acknowledged) && !busy) onConfirm(shown.key);
+            if (!shown || busy) return;
+            if (shown.mode === "acknowledge") {
+              if (acknowledged) onConfirm(shown.advisory.key);
+            } else onConfirm();
           }}
         >
           {t("enableAnyway")}
