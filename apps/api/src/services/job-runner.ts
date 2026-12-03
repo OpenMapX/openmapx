@@ -6,7 +6,7 @@ import {
 import { itemAt } from "@openmapx/core/item-at";
 import { ACTIVE_JOB_STATUSES, type AdminJobType, type JobStatus } from "@openmapx/core/jobs";
 import { canonicalJson, hardlinkApplySummarySchema } from "@openmapx/core/ops";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, not, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJobStatusIn } from "../db/admin-job-schema";
 import { adminJob } from "../db/schema";
@@ -52,6 +52,7 @@ import {
   restoreConfigurationRejection,
 } from "./configuration-ownership-view";
 import { normalizeExtensionInstallPayload } from "./extension-install-payload";
+import { extensionJobPendingRecovery, isPendingRecoveryRow } from "./extension-rollback-retry";
 import { hasRetainedExtensionWorkflow } from "./extension-workflow";
 import { IntegrationBindingConflict as RetainedBindingConflict } from "./integration-binding-participant";
 import { type JobStatusEvent, jobEventBus, TERMINAL_JOB_STATUSES } from "./job-events";
@@ -921,7 +922,14 @@ class AdminJobRunner {
         status: "cancel_pending",
         protocol: sql`${adminJob.protocol} || jsonb_build_object('cancelRequestedAt', coalesce(${adminJob.protocol}->>'cancelRequestedAt', ${new Date().toISOString()}::text))`,
       })
-      .where(and(eq(adminJob.id, jobId), inArray(adminJob.status, ["running", "cancel_pending"])))
+      .where(
+        and(
+          eq(adminJob.id, jobId),
+          inArray(adminJob.status, ["running", "cancel_pending"]),
+          // Its unfinished rollback holds changes only it can settle.
+          not(extensionJobPendingRecovery()),
+        ),
+      )
       .returning();
     if (!job) return false;
     this.announce(jobId, "cancel_pending");
@@ -1509,6 +1517,14 @@ class AdminJobRunner {
           .where(jobOwnership(jobId, execution, ["running", "cancel_pending"]))
           .limit(1);
         if (!current) return;
+        // A cancellation that reached a job finishing its rollback, before such
+        // a cancellation was refused, is not honoured: ending it would leave the
+        // operations agent's changes it holds unsettled for good. It waits, as
+        // any job pending recovery, for an administrator to retry its recovery.
+        if (current.status === "cancel_pending" && isPendingRecoveryRow(current)) {
+          await pending("recovery_required");
+          return;
+        }
         if (current.status === "cancel_pending" && !retainedStandalone) {
           const original = jobCheckpoint(current.result, current.protocol);
           const artifactObservation =

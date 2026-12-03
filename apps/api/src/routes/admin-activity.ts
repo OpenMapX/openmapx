@@ -5,7 +5,10 @@ import {
   getActivityJob,
   listActivityJobs,
 } from "../services/activity-jobs";
-import { retryExtensionJobRecovery } from "../services/extension-rollback-retry";
+import {
+  isExtensionJobPendingRecovery,
+  retryExtensionJobRecovery,
+} from "../services/extension-rollback-retry";
 import { jobRunner } from "../services/job-runner";
 import { writeAuditLog } from "../utils/audit-log";
 import { RateLimiter } from "../utils/rate-limit";
@@ -45,6 +48,16 @@ export async function adminActivityRoute(app: FastifyInstance): Promise<void> {
       // A scheduled task's run ends at its deadline or when the integration is reloaded.
       if (request.query.source === "integration-task")
         return reply.status(409).send({ error: "Integration tasks cannot be canceled" });
+      // Cancelling would leave the operations agent's unfinished changes, which
+      // only this job can settle, behind for good; the runner refuses it too.
+      if (
+        request.query.source !== "data-manager" &&
+        (await isExtensionJobPendingRecovery(request.params.id))
+      )
+        return reply.status(409).send({
+          error: "This job is finishing a rollback; retry its recovery instead",
+          code: "JOB_RECOVERY_PENDING",
+        });
       const canceled =
         request.query.source === "data-manager"
           ? await cancelDataManagerActivityJob(request.params.id)

@@ -27,6 +27,7 @@ import {
 } from "../db/schema";
 import { type ActorSummary, resolveActors } from "../utils/resolve-actor";
 import { publicAdminJobPayload } from "./admin-job-failure";
+import { extensionJobPendingRecovery, isPendingRecoveryRow } from "./extension-rollback-retry";
 
 export type ActivityJobSource = "application" | "data-manager" | "integration-task";
 export type ActivityJobFilter = "active" | "completed" | "failed";
@@ -151,7 +152,9 @@ function applicationSelect(filter?: ActivityJobFilter) {
       createdAt: adminJob.createdAt,
       startedAt: adminJob.startedAt,
       finishedAt: adminJob.finishedAt,
-      cancelable: sql<boolean>`true`.as("cancelable"),
+      cancelable: sql<boolean>`NOT coalesce(${extensionJobPendingRecovery()}, false)`.as(
+        "cancelable",
+      ),
     })
     .from(adminJob)
     .where(applicationWhere(filter));
@@ -333,7 +336,9 @@ export async function getActivityJob(id: string, source: ActivityJobSource) {
       payload: publicAdminJobPayload(job.type, job.payload),
       source,
       actorLabel: createdBy ? "Administrator" : "System",
-      cancelable: job.status === "queued" || job.status === "running",
+      // A job finishing its rollback is recovered, never cancelled.
+      cancelable:
+        (job.status === "queued" || job.status === "running") && !isPendingRecoveryRow(job),
       logs,
       stages: [],
     };

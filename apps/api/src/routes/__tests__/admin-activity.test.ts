@@ -21,8 +21,10 @@ vi.mock("../../services/job-runner", () => ({
   jobRunner: { cancel: (...args: unknown[]) => cancel(...args) },
 }));
 const retryRecovery = vi.fn();
+const pendingRecovery = vi.fn();
 vi.mock("../../services/extension-rollback-retry", () => ({
   retryExtensionJobRecovery: (...args: unknown[]) => retryRecovery(...args),
+  isExtensionJobPendingRecovery: (...args: unknown[]) => pendingRecovery(...args),
 }));
 const { adminActivityRoute } = await import("../admin-activity");
 
@@ -81,6 +83,7 @@ beforeEach(() => {
   cancel.mockReset().mockResolvedValue(true);
   cancelData.mockReset().mockResolvedValue(false);
   retryRecovery.mockReset().mockResolvedValue("retried");
+  pendingRecovery.mockReset().mockResolvedValue(false);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -219,6 +222,26 @@ describe("Activity canonical producer", () => {
       expect(
         (await app.inject({ method: "POST", url: "/admin/jobs/x/retry-recovery" })).statusCode,
       ).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+  it("refuses to cancel a job that is finishing a rollback and points to its recovery", async () => {
+    pendingRecovery.mockResolvedValue(true);
+    const app = await createAdminTestApp(adminActivityRoute);
+    try {
+      const res = await app.inject({
+        method: "POST",
+        url: "/admin/jobs/0193e4a0-0000-7000-8001-000000000001/cancel",
+      });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toEqual({
+        error: "This job is finishing a rollback; retry its recovery instead",
+        code: "JOB_RECOVERY_PENDING",
+      });
+      expect(pendingRecovery).toHaveBeenCalledWith("0193e4a0-0000-7000-8001-000000000001");
+      expect(cancel).not.toHaveBeenCalled();
+      expect(mocks.writeAuditLog).not.toHaveBeenCalled();
     } finally {
       await app.close();
     }
