@@ -38,7 +38,25 @@ dbDescribe("the pre-release opt-in", () => {
     await state.fixture?.db.delete(systemSetting).where(eq(systemSetting.key, KEY));
   });
 
-  it("keeps both ids when two administrators opt in to different extensions at once", async () => {
+  it("keeps every id when administrators opt in to different extensions at once", async () => {
+    if (!state.fixture) throw Error("The Postgres fixture is not started");
+    // With the row already present, only the row lock orders the read-modify-writes.
+    await state.fixture.db.insert(systemSetting).values({ key: KEY, value: [] });
+    const ids = [
+      "maps",
+      "weather",
+      "transit",
+      "traffic",
+      "parking",
+      "charging",
+      "bikes",
+      "ferries",
+    ];
+    await Promise.all(ids.map((id) => setPrereleaseOptIn(id, true, adminId)));
+    expect([...(await prereleaseOptIns())].sort()).toEqual([...ids].sort());
+  });
+
+  it("keeps both ids when the first two opt-ins create the setting at once", async () => {
     await Promise.all([
       setPrereleaseOptIn("maps", true, adminId),
       setPrereleaseOptIn("weather", true, adminId),

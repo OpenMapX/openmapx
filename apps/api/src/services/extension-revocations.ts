@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { canonicalJson } from "@openmapx/core/ops";
 import { services as coreServices, safeFetchJson } from "@openmapx/core/server";
 import { envString } from "@openmapx/core/server-env";
-import { eq } from "drizzle-orm";
+import { eq, lte } from "drizzle-orm";
 import { db } from "../db";
 import { extensionRevocationSnapshot } from "../db/schema";
 import { safeErrorClass, summarizeExternalUrl } from "../utils/safe-log-fields.js";
@@ -139,12 +139,14 @@ export const databaseRevocationStore: RevocationStore = {
   },
   async write(document, fetchedAtMs) {
     const fetchedAt = new Date(fetchedAtMs);
+    // A slower request that started earlier must not replace what a later one stored.
     await db
       .insert(extensionRevocationSnapshot)
       .values({ id: SNAPSHOT_ID, snapshot: document, fetchedAt })
       .onConflictDoUpdate({
         target: extensionRevocationSnapshot.id,
         set: { snapshot: document, fetchedAt },
+        setWhere: lte(extensionRevocationSnapshot.fetchedAt, fetchedAt),
       });
   },
 };
@@ -156,6 +158,12 @@ export interface RevocationRead {
   lastAttemptAtMs: number | null;
   stale: boolean;
   changed: boolean;
+  /**
+   * Neither the stored copy nor the feed could be read, so `document` says
+   * nothing about what is denied. Unlike a feed that was never read, an
+   * unreadable database may hide denials, and admission refuses for now.
+   */
+  unverified: boolean;
 }
 
 const EMPTY: RevocationDocument = { removed: [], critical: [] };
@@ -163,7 +171,10 @@ let lastAttemptAtMs: number | null = null;
 let lastAttemptFailed = false;
 let inflight: Promise<RevocationDocument | null> | null = null;
 
-function logFeedFailure(message: string, err: unknown): void {
+function logFeedFailure(
+  message: string,
+  cause: { err: unknown } | { refusalReason: string },
+): void {
   appLogger.add({
     level: "warn",
     source: "extension-store",
@@ -171,7 +182,9 @@ function logFeedFailure(message: string, err: unknown): void {
     time: Date.now(),
     metadata: {
       revocationSource: summarizeExternalUrl(EXTENSION_REVOCATION_FEED_URL),
-      errorClass: safeErrorClass(err),
+      ...("err" in cause
+        ? { errorClass: safeErrorClass(cause.err) }
+        : { refusalReason: cause.refusalReason }),
     },
   });
 }
@@ -188,11 +201,11 @@ async function fetchFeed(): Promise<RevocationDocument | null> {
     if (parsed.ok) return parsed.document;
     logFeedFailure(
       "Extension revocation feed is not a document this host reads; keeping the stored copy",
-      new Error(parsed.reason),
+      { refusalReason: parsed.reason },
     );
     return null;
   } catch (err) {
-    logFeedFailure("Extension revocation feed refresh failed; keeping the stored copy", err);
+    logFeedFailure("Extension revocation feed refresh failed; keeping the stored copy", { err });
     return null;
   }
 }
@@ -218,14 +231,19 @@ export async function readRevocations(options: {
     stored = await store.read();
   } catch (err) {
     storeReadable = false;
-    logFeedFailure("The stored revocation snapshot could not be read", err);
+    logFeedFailure("The stored revocation snapshot could not be read", { err });
   }
-  const answer = (document: RevocationDocument, fetchedAtMs: number | null, stale: boolean) => ({
+  const answer = (
+    document: RevocationDocument,
+    fetchedAtMs: number | null,
+    stale: boolean,
+  ): RevocationRead => ({
     document,
     fetchedAtMs,
     lastAttemptAtMs,
     stale,
     changed: false,
+    unverified: !storeReadable,
   });
   const due =
     maxAgeMs !== Number.POSITIVE_INFINITY &&
@@ -253,7 +271,7 @@ export async function readRevocations(options: {
     await store.write(fetched, nowMs);
     written = true;
   } catch (err) {
-    logFeedFailure("The revocation snapshot could not be stored", err);
+    logFeedFailure("The revocation snapshot could not be stored", { err });
   }
   return {
     document: fetched,
@@ -264,6 +282,7 @@ export async function readRevocations(options: {
       written &&
       storeReadable &&
       (!stored || canonicalJson(stored.document) !== canonicalJson(fetched)),
+    unverified: false,
   };
 }
 

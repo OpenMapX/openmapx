@@ -28,7 +28,7 @@ import { inspectIntegration } from "./agent-integrations";
 import { inspectServiceRepository, type RepositoryInspection } from "./community-repositories";
 import { assertComponentOwnership } from "./extension-component-ownership";
 import { criticalAdvisoryFor } from "./extension-critical-advisory";
-import { ExtensionPreflightError } from "./extension-errors";
+import { ExtensionPreflightError, REVOCATION_UNVERIFIED_MESSAGE } from "./extension-errors";
 import { normalizeExtensionInstallPayload } from "./extension-install-payload";
 import {
   assertExtensionIdRoutable,
@@ -182,6 +182,12 @@ export async function assertNotRevoked(
 ): Promise<void> {
   // Asks the feed now; when it cannot be read, the stored copy still denies.
   const kill = await getKillSwitch({ maxAgeMs: 0 });
+  // An unreadable database is not the "never fetched" case: it may hold denials.
+  if (kill.unverified)
+    throw new ExtensionPreflightError(
+      REVOCATION_UNVERIFIED_MESSAGE,
+      "EXTENSION_REVOCATION_UNVERIFIED",
+    );
   const removed = kill.removed.get(extensionId);
   if (removed !== undefined) {
     throw new ExtensionPreflightError(

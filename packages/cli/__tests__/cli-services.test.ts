@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { services as coreServices } from "@openmapx/core/server";
 import { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { writeRecordedRepository } from "../../core/src/services/__tests__/__fixtures__/recorded-repository";
 import {
   formatServicesTable,
@@ -194,16 +194,19 @@ describe("service selection persistence", () => {
     const registry = new coreServices.ServiceRegistry({ rootDir: tmp });
     await registry.load();
     const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    process.env.OPENMAPX_ENABLED_SERVICES = "motis,old-svc";
+    onTestFinished(() => {
+      warn.mockRestore();
+      vi.unstubAllEnvs();
+    });
+    vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "motis,old-svc");
     expect(applyServiceSelection(registry, { rootDir: tmp })).toMatchObject({
       source: "env",
       requestedIds: ["motis"],
     });
-    process.env.OPENMAPX_ENABLED_SERVICES = "motis";
+    vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "motis");
     expect(applyServiceSelection(registry, { rootDir: tmp })).toMatchObject({
       source: "env",
       requestedIds: ["motis"],
     });
-    warn.mockRestore();
   });
 });

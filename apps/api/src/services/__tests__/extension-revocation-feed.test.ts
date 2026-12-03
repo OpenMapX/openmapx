@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => {
@@ -37,6 +38,7 @@ vi.mock("@openmapx/core/server", async (importOriginal) => {
   };
 });
 
+import { appLogger } from "../app-logger.js";
 import { advisoryKey, parseRevocationFeed, readRevocations } from "../extension-revocations.js";
 import { getKillSwitch } from "../extension-store.js";
 import { revocationStore as store } from "./support/in-memory-revocation-store";
@@ -360,12 +362,43 @@ describe("revocation feed", () => {
     expect(feedRequests()).toBe(0);
   });
 
-  it("answers the stored copy as stale, without throwing, when the database cannot be read", async () => {
+  it("says nothing could be verified, without throwing, when neither the database nor the feed can be read", async () => {
     store.failure = new Error("database gone");
     serveFeed(() => jsonResponse(503, "unavailable"));
     const read = await readRevocations({ maxAgeMs: 0, store });
-    expect(read).toMatchObject({ stale: true, fetchedAtMs: null });
+    expect(read).toMatchObject({ stale: true, fetchedAtMs: null, unverified: true });
     expect(read.document).toEqual({ removed: [], critical: [] });
+  });
+
+  it("takes a readable feed answer when only the database cannot be read", async () => {
+    store.failure = new Error("database gone");
+    serveFeed(() =>
+      jsonResponse(200, feedJson({ removed: [{ id: "gone-ext", reason: "abandoned" }] })),
+    );
+    const read = await readRevocations({ maxAgeMs: 0, store });
+    expect(read).toMatchObject({ stale: false, unverified: false });
+    expect(read.document.removed).toEqual([["gone-ext", "abandoned"]]);
+  });
+
+  it("tells a feed that was never read apart from a database that cannot be read", async () => {
+    serveFeed(() => jsonResponse(503, "unavailable"));
+    expect(await freshKillSwitch()).toMatchObject({ stale: true, unverified: false });
+    store.failure = new Error("database gone");
+    expect(await freshKillSwitch()).toMatchObject({ stale: true, unverified: true });
+  });
+
+  it("logs once per check why a feed answer was refused, without its content", async () => {
+    const logged = vi.spyOn(appLogger, "add");
+    serveFeed(() =>
+      jsonResponse(200, JSON.stringify({ schemaVersion: 2, secret: "body-content" })),
+    );
+    await readRevocations({ maxAgeMs: 0, store });
+    const refusals = logged.mock.calls.filter(([entry]) =>
+      entry.message.startsWith("Extension revocation feed is not a document"),
+    );
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]?.[0].metadata).toMatchObject({ refusalReason: "schema_version" });
+    expect(JSON.stringify(refusals[0]?.[0])).not.toContain("body-content");
   });
 
   it("gives a changed reason or bound a different advisory key", () => {
@@ -375,9 +408,21 @@ describe("revocation feed", () => {
       advisoryKey("critical", "bad-ext", { reason: "advisory", maxVersion: "1.3.0" }),
     ).not.toBe(a);
     expect(advisoryKey("critical", "bad-ext", { reason: "advisory" })).not.toBe(a);
+    expect(advisoryKey("critical", "bad-ext", { reason: "other", maxVersion: "1.2.0" })).not.toBe(
+      a,
+    );
     expect(advisoryKey("removed", "bad-ext", { reason: "advisory", maxVersion: "1.2.0" })).not.toBe(
       a,
     );
-    expect(a).toMatch(/^[a-f0-9]{64}$/);
+    expect(a).toBe(
+      createHash("sha256")
+        .update(JSON.stringify(["critical", "bad-ext", "1.2.0", "advisory"]))
+        .digest("hex"),
+    );
+    expect(advisoryKey("critical", "bad-ext", { reason: "advisory" })).toBe(
+      createHash("sha256")
+        .update(JSON.stringify(["critical", "bad-ext", null, "advisory"]))
+        .digest("hex"),
+    );
   });
 });

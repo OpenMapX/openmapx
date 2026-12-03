@@ -56,6 +56,16 @@ dbDescribe("the durable revocation snapshot", () => {
     });
   });
 
+  it("keeps a newer copy when an answer fetched earlier is written after it", async () => {
+    const newer = { removed: [["gone-ext", "abandoned"]] as [string, string][], critical: [] };
+    await databaseRevocationStore.write(newer, Date.UTC(2026, 5, 1));
+    await databaseRevocationStore.write({ removed: [], critical: [] }, Date.UTC(2026, 0, 1));
+    expect(await databaseRevocationStore.read()).toEqual({
+      document: newer,
+      fetchedAtMs: Date.UTC(2026, 5, 1),
+    });
+  });
+
   it("is refused by the table for any other id", async () => {
     if (!state.fixture) throw Error("The Postgres fixture is not started");
     await expect(

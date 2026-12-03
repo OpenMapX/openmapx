@@ -549,6 +549,7 @@ describe("extension source and catalog coherence", () => {
             { id: "d", name: "D", changelog: `https://example.test/${"x".repeat(2100)}` },
             { id: "e", name: "E", changelog: "https://user:pw@example.test/e" },
             { id: "f", name: "F", changelog: 42 },
+            { id: "g", name: "G", changelog: " HTTPS://Example.TEST/g/notes" },
           ),
       });
       expect(
@@ -560,6 +561,7 @@ describe("extension source and catalog coherence", () => {
         d: null,
         e: null,
         f: null,
+        g: "https://example.test/g/notes",
       });
     });
   });

@@ -121,6 +121,11 @@ export interface KillSwitch {
   stale: boolean;
   /** When the stored feed copy was fetched; null when none was ever stored. */
   checkedAtMs: number | null;
+  /**
+   * Neither the stored feed copy nor the feed could be read, so the feed's
+   * denials are unknown rather than absent. Admission refuses while it holds.
+   */
+  unverified?: boolean;
 }
 
 /** How old the stored feed copy may be for the store's lists; admission asks with 0. */
@@ -240,22 +245,28 @@ function isCatalogEntryList(value: unknown): value is ExtensionCatalogEntry[] {
 
 const MAX_CHANGELOG_LENGTH = 2048;
 
-/** The rule the manifest's own `changelog` follows: https, no credentials, bounded length. */
-function isHttpsLink(value: unknown): value is string {
-  if (typeof value !== "string" || value.length > MAX_CHANGELOG_LENGTH) return false;
+/**
+ * The link in its normalised form when it follows the rule the manifest's own
+ * `changelog` follows (https, no credentials, bounded length), else null.
+ */
+function normalizedHttpsLink(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > MAX_CHANGELOG_LENGTH) return null;
   try {
     const url = new URL(value);
-    return url.protocol === "https:" && url.username === "" && url.password === "";
+    if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return null;
+    return url.href.length > MAX_CHANGELOG_LENGTH ? null : url.href;
   } catch {
-    return false;
+    return null;
   }
 }
 
 function normalizeCatalogEntry(entry: ExtensionCatalogEntry): ExtensionCatalogEntry {
   const normalized: ExtensionCatalogEntry = { ...entry };
   // A changelog is display data; a link the store would not render is dropped
-  // rather than refusing the entry.
-  if (!isHttpsLink(entry.changelog)) delete normalized.changelog;
+  // rather than refusing the entry. Clients get the parsed form, never the raw text.
+  const changelog = normalizedHttpsLink(entry.changelog);
+  if (changelog === null) delete normalized.changelog;
+  else normalized.changelog = changelog;
   // Any marker other than an explicit `false` hides the entry behind the
   // opt-in, so a malformed marker cannot offer a pre-release to everyone.
   if (entry.prerelease === undefined || entry.prerelease === false) delete normalized.prerelease;
@@ -593,7 +604,8 @@ export async function getExtensionCatalogWithWarnings(
  * from its durable copy, fresh or stale, so a revoked extension stays refused
  * while the feed cannot be read and without Redis. With no copy ever stored
  * and the feed unreadable, only the catalogues' own blocks deny, and `stale`
- * says the feed was not checked.
+ * says the feed was not checked. When the database holding the copy cannot
+ * be read and the feed cannot be read either, `unverified` says so.
  */
 export async function getKillSwitch(options: { maxAgeMs?: number } = {}): Promise<KillSwitch> {
   return killSwitchOf(await getCatalogCached(false), options);
@@ -632,7 +644,13 @@ async function killSwitchOf(
     ...cached.killSwitch.critical,
     ...revocations.document.critical,
   ]);
-  return { removed, critical, stale: revocations.stale, checkedAtMs: revocations.fetchedAtMs };
+  return {
+    removed,
+    critical,
+    stale: revocations.stale,
+    checkedAtMs: revocations.fetchedAtMs,
+    unverified: revocations.unverified,
+  };
 }
 
 /**

@@ -9,6 +9,8 @@ export type ExtensionRefusalCode =
   | "EXTENSION_PLATFORM_UNSUPPORTED"
   /** The extension is delisted or flagged critical. */
   | "EXTENSION_REVOKED"
+  /** Whether the extension is revoked cannot be checked right now; trying again later may succeed. */
+  | "EXTENSION_REVOCATION_UNVERIFIED"
   /** The manifest contradicts itself or the repositories it names. */
   | "EXTENSION_MANIFEST_INVALID"
   /** A component, name or stored setting belongs to another extension. */
@@ -19,6 +21,10 @@ export type ExtensionRefusalCode =
   | "EXTENSION_INTEGRATION_REJECTED"
   /** Any other refusal; its message says why. */
   | "EXTENSION_REFUSED";
+
+/** The reason given with `EXTENSION_REVOCATION_UNVERIFIED`. */
+export const REVOCATION_UNVERIFIED_MESSAGE =
+  "The revocation list could not be checked: neither its stored copy nor the feed could be read. Try again in a few minutes.";
 
 /** A refusal of an extension change the admin reads as it is: its message is the reason. */
 export class ExtensionPreflightError extends Error {

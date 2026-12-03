@@ -23,7 +23,11 @@ import {
   setPrereleaseOptIn,
 } from "../services/extension-catalog-select";
 import { criticalAdvisoryFor } from "../services/extension-critical-advisory";
-import { ExtensionPreflightError, type ExtensionRefusalCode } from "../services/extension-errors";
+import {
+  ExtensionPreflightError,
+  type ExtensionRefusalCode,
+  REVOCATION_UNVERIFIED_MESSAGE,
+} from "../services/extension-errors";
 import { normalizeExtensionInstallPayload } from "../services/extension-install-payload";
 import { readExtensionPolicy } from "../services/extension-policy";
 import { reviewExtensionInstallRequest } from "../services/extension-preview";
@@ -158,6 +162,12 @@ function installFailure(
 const ADMISSION_READ = { maxAgeMs: 0 };
 
 function assertAdmission(entry: ExtensionCatalogEntry, kill: KillSwitch): void {
+  if (kill.unverified)
+    throw new ExtensionInstallRequestError(
+      REVOCATION_UNVERIFIED_MESSAGE,
+      400,
+      "EXTENSION_REVOCATION_UNVERIFIED",
+    );
   if (kill.removed.has(entry.id))
     throw new ExtensionInstallRequestError("Extension delisted", 400, "EXTENSION_REVOKED");
   if (criticalAdvisoryFor(kill, entry.id, entry.version))

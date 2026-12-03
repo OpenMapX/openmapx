@@ -789,6 +789,27 @@ describe("POST /admin/extensions/install", () => {
       });
       expect(res.json()).toEqual({ code: "EXTENSION_REVOKED", error: "Extension delisted" });
     });
+
+    it("refuses for now when neither the stored revocation copy nor the feed could be read", async () => {
+      mockKillSwitch.mockResolvedValueOnce({
+        removed: new Map(),
+        critical: new Map(),
+        stale: true,
+        checkedAtMs: null,
+        unverified: true,
+      });
+      const res = await app.inject({
+        method: "POST",
+        url: "/admin/extensions/install-preview",
+        payload: { id: "openconditions" },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({
+        code: "EXTENSION_REVOCATION_UNVERIFIED",
+        error:
+          "The revocation list could not be checked: neither its stored copy nor the feed could be read. Try again in a few minutes.",
+      });
+    });
   });
 
   describe("a value its target field refuses", () => {
