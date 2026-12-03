@@ -173,9 +173,16 @@ release can be installed on, or keeps working on, this version of OpenMapX.
 
 ### Other changes
 
-- The four operations-agent kinds `extensionDatabase.provision`,
-  `extensionDatabase.remove`, `extensionVolumes.remove` and
-  `extensionNetworks.remove` are new.
+- The five operations-agent kinds `extensionDatabase.provision`,
+  `extensionDatabase.remove`, `extensionVolumes.inspect`,
+  `extensionVolumes.remove` and `extensionNetworks.remove` are new. A failed
+  first install removes only the volumes it created, never ones kept from an
+  earlier uninstall.
+- The review refuses a volume name that another extension's service declares
+  or that falls in the names of a service id another extension claims, and an
+  install refuses before any change when such a volume already belongs to
+  another extension.
+- `/api/internal/metrics` answers 404 to a peer on the extensions network.
 - The `postgis` service mounts a new script, the extension role helper, and is
   recreated once at the update.
 - A service may now have 512 configuration fields instead of 128.
