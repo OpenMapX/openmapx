@@ -629,7 +629,6 @@
         "signature": ""
       },
       "UpstreamRuntime": {
-        "hostImplemented": true,
         "kind": "interface",
         "members": {
           "acquireLease": {
@@ -11944,7 +11943,6 @@
       "signature": ""
     },
     "OpaqueCursorCodec": {
-      "hostImplemented": true,
       "kind": "interface",
       "members": {
         "decode": {

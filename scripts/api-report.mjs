@@ -7,11 +7,14 @@ import ts from "typescript";
 // Workspace references are closed transitively. External dependency and library types
 // stay by name; their compatibility is governed by the package dependency ranges.
 //
-// Tag an interface declaration with `@hostImplemented` when the OpenMapX host constructs
-// the object and extension authors only consume it (for example `IntegrationContext` or
-// `WebSdk`). Once a report is frozen, adding a required member to a `@hostImplemented`
-// interface requires a minor bump; untagged interfaces default to author-implemented,
-// where adding a required member is breaking and requires a major bump.
+// Tag an interface declaration with `@hostImplemented` only when an author never writes
+// an object of that type (the OpenMapX host constructs it and tests use an SDK factory
+// or a `Partial` seam, for example `IntegrationContext` or `WebSdk`). Once a report is
+// frozen, adding a required member to a `@hostImplemented` interface requires a minor
+// bump unless an untagged type alias intersects that interface; untagged interfaces
+// default to author-implemented, where adding a required member requires a major bump.
+// Adding or removing `@hostImplemented` on a frozen interface counts as a changed entry
+// and requires a major bump.
 /**
  * @typedef {object} Deprecation
  * @property {string} since
@@ -227,6 +230,104 @@ function modifiersEqual(a, b) {
   return true;
 }
 
+function parseTypeAliasSignature(signature) {
+  let code;
+  if (signature.startsWith("<")) {
+    let depth = 0;
+    let closeIndex = -1;
+    for (let i = 0; i < signature.length; i += 1) {
+      const ch = signature[i];
+      if (ch === "<") depth += 1;
+      else if (ch === ">") {
+        depth -= 1;
+        if (depth === 0) {
+          closeIndex = i;
+          break;
+        }
+      }
+    }
+    code =
+      closeIndex !== -1
+        ? `type Report${signature.slice(0, closeIndex + 1)} = ${signature.slice(closeIndex + 1)}`
+        : `type Report = ${signature}`;
+  } else {
+    code = `type Report = ${signature}`;
+  }
+  const source = ts.createSourceFile("alias.ts", code, ts.ScriptTarget.Latest);
+  const stmt = source.statements[0];
+  return stmt && ts.isTypeAliasDeclaration(stmt) ? stmt.type : null;
+}
+
+function typeReferenceName(typeName) {
+  if (ts.isIdentifier(typeName)) return typeName.text;
+  if (ts.isQualifiedName(typeName)) return typeName.right.text;
+  return null;
+}
+
+function unwrapParens(node) {
+  let current = node;
+  while (ts.isParenthesizedTypeNode(current)) current = current.type;
+  return current;
+}
+
+function collectIntersectedByUntaggedAlias(report) {
+  const intersected = new Set();
+  const directAliases = new Map();
+  const inspectRecord = (name, record) => {
+    if (record.kind !== "type" || !record.signature) return;
+    const typeNode = parseTypeAliasSignature(record.signature);
+    if (!typeNode) return;
+    const unwrappedRoot = unwrapParens(typeNode);
+    if (ts.isTypeReferenceNode(unwrappedRoot)) {
+      const target = typeReferenceName(unwrappedRoot.typeName);
+      if (target) {
+        const declName = referencedDeclarationName(name);
+        let targets = directAliases.get(declName);
+        if (!targets) {
+          targets = new Set();
+          directAliases.set(declName, targets);
+        }
+        targets.add(target);
+      }
+    }
+    const collectConstituents = (node) => {
+      const unwrapped = unwrapParens(node);
+      if (ts.isIntersectionTypeNode(unwrapped)) {
+        for (const item of unwrapped.types) collectConstituents(item);
+      } else if (ts.isTypeReferenceNode(unwrapped)) {
+        const target = typeReferenceName(unwrapped.typeName);
+        if (target) intersected.add(target);
+      }
+    };
+    const visit = (node) => {
+      if (ts.isIntersectionTypeNode(node)) {
+        collectConstituents(node);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(typeNode);
+  };
+  for (const entryMap of Object.values(report.entries ?? {})) {
+    for (const [name, record] of Object.entries(entryMap)) {
+      inspectRecord(name, record);
+    }
+  }
+  for (const [key, record] of Object.entries(report.referenced ?? {})) {
+    inspectRecord(key, record);
+  }
+  const queue = [...intersected];
+  while (queue.length > 0) {
+    const current = queue.pop();
+    for (const target of directAliases.get(current) ?? []) {
+      if (!intersected.has(target)) {
+        intersected.add(target);
+        queue.push(target);
+      }
+    }
+  }
+  return intersected;
+}
+
 /**
  * @param {{ base: ApiReport | null; head: ApiReport; today: string }} options
  * @returns {string[]}
@@ -267,6 +368,7 @@ export function compareReports({ base, head, today }) {
 
   const failures = [];
   let additions = 0;
+  const intersectedByUntaggedAlias = collectIntersectedByUntaggedAlias(base);
   const pushChanged = (target, subpath, label) => {
     if (headMajor > baseMajor) return;
     target.push(
@@ -283,17 +385,19 @@ export function compareReports({ base, head, today }) {
     if (
       before.signature !== after.signature ||
       before.kind !== after.kind ||
-      !modifiersEqual(before.modifiers, after.modifiers)
+      !modifiersEqual(before.modifiers, after.modifiers) ||
+      Boolean(before.hostImplemented) !== Boolean(after.hostImplemented)
     ) {
       pushChanged(outFailures, subpath, label);
     }
+    const baseDeclName = referencedDeclarationName(label.split(".").pop() ?? label);
     compareMap(
       before.members ?? {},
       after.members ?? {},
       subpath,
       `${label}.`,
       true,
-      Boolean(before.hostImplemented),
+      Boolean(before.hostImplemented) && !intersectedByUntaggedAlias.has(baseDeclName),
       outFailures,
       outAdditions,
     );

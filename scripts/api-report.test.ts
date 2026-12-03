@@ -433,8 +433,163 @@ describe("compareReports", () => {
       );
       const headSneaky = buildReport({ ...options, root: tempRoot, frozen: true, version: "1.1" });
       expect(compareReports({ base, head: headSneaky, today: "2027-07-01" })).toEqual([
+        expect.stringMatching(/AuthorIface changed.*breaking.*major/),
         expect.stringMatching(/AuthorIface\.extra.*required member.*breaking.*major/),
       ]);
+      // Adding @hostImplemented alone on a frozen interface counts as a changed entry (major).
+      writeFileSync(
+        join(tempRoot, "pkg/src/index.ts"),
+        [
+          "/** @hostImplemented */",
+          "export interface HostCtx { id: string; }",
+          "/** @hostImplemented */",
+          "export interface AuthorIface { id: string; }",
+        ].join("\n"),
+      );
+      const headTagAdded10 = buildReport({
+        ...options,
+        root: tempRoot,
+        frozen: true,
+        version: "1.0",
+      });
+      const headTagAdded11 = buildReport({
+        ...options,
+        root: tempRoot,
+        frozen: true,
+        version: "1.1",
+      });
+      const headTagAdded20 = buildReport({
+        ...options,
+        root: tempRoot,
+        frozen: true,
+        version: "2.0",
+      });
+      expect(compareReports({ base, head: headTagAdded10, today: "2027-07-01" })).toEqual([
+        expect.stringMatching(/AuthorIface.*breaking.*PLATFORM_VERSION.*major/),
+      ]);
+      expect(compareReports({ base, head: headTagAdded11, today: "2027-07-01" })).toEqual([
+        expect.stringMatching(/AuthorIface.*breaking.*PLATFORM_VERSION.*major/),
+      ]);
+      expect(compareReports({ base, head: headTagAdded20, today: "2027-07-01" })).toEqual([]);
+      // Removing @hostImplemented alone on a frozen interface also counts as a changed entry (major).
+      writeFileSync(
+        join(tempRoot, "pkg/src/index.ts"),
+        [
+          "export interface HostCtx { id: string; }",
+          "export interface AuthorIface { id: string; }",
+        ].join("\n"),
+      );
+      const headTagRemoved11 = buildReport({
+        ...options,
+        root: tempRoot,
+        frozen: true,
+        version: "1.1",
+      });
+      const headTagRemoved20 = buildReport({
+        ...options,
+        root: tempRoot,
+        frozen: true,
+        version: "2.0",
+      });
+      expect(compareReports({ base, head: headTagRemoved11, today: "2027-07-01" })).toEqual([
+        expect.stringMatching(/HostCtx.*breaking.*PLATFORM_VERSION.*major/),
+      ]);
+      expect(compareReports({ base, head: headTagRemoved20, today: "2027-07-01" })).toEqual([]);
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+  it("does not extend host-implemented leniency through an untagged intersecting type alias", () => {
+    const tempRoot = createTempPackage({
+      "src/index.ts": [
+        "/** @hostImplemented */",
+        "export interface Tagged { id: string; }",
+        "export type Intersected = Tagged & { x: number };",
+        "/** @hostImplemented */",
+        "export interface Indirect { id: string; }",
+        "export type DirectAlias = Indirect;",
+        "export type IndirectIntersected = DirectAlias & { y: string };",
+        "/** @hostImplemented */",
+        "export interface PureHost { id: string; }",
+        "export type PureFn = (ctx: PureHost) => void;",
+      ].join("\n"),
+    });
+    try {
+      const base = buildReport({ ...options, root: tempRoot, frozen: true, version: "1.0" });
+      writeFileSync(
+        join(tempRoot, "pkg/src/index.ts"),
+        [
+          "/** @hostImplemented */",
+          "export interface Tagged { id: string; extra: boolean; }",
+          "export type Intersected = Tagged & { x: number };",
+          "/** @hostImplemented */",
+          "export interface Indirect { id: string; }",
+          "export type DirectAlias = Indirect;",
+          "export type IndirectIntersected = DirectAlias & { y: string };",
+          "/** @hostImplemented */",
+          "export interface PureHost { id: string; }",
+          "export type PureFn = (ctx: PureHost) => void;",
+        ].join("\n"),
+      );
+      const headTagged11 = buildReport({
+        ...options,
+        root: tempRoot,
+        frozen: true,
+        version: "1.1",
+      });
+      const headTagged20 = buildReport({
+        ...options,
+        root: tempRoot,
+        frozen: true,
+        version: "2.0",
+      });
+      expect(compareReports({ base, head: headTagged11, today: "2027-07-01" })).toEqual([
+        expect.stringMatching(/Tagged\.extra.*required member.*breaking.*major/),
+      ]);
+      expect(compareReports({ base, head: headTagged20, today: "2027-07-01" })).toEqual([]);
+
+      writeFileSync(
+        join(tempRoot, "pkg/src/index.ts"),
+        [
+          "/** @hostImplemented */",
+          "export interface Tagged { id: string; }",
+          "export type Intersected = Tagged & { x: number };",
+          "/** @hostImplemented */",
+          "export interface Indirect { id: string; extra: boolean; }",
+          "export type DirectAlias = Indirect;",
+          "export type IndirectIntersected = DirectAlias & { y: string };",
+          "/** @hostImplemented */",
+          "export interface PureHost { id: string; }",
+          "export type PureFn = (ctx: PureHost) => void;",
+        ].join("\n"),
+      );
+      const headIndirect11 = buildReport({
+        ...options,
+        root: tempRoot,
+        frozen: true,
+        version: "1.1",
+      });
+      expect(compareReports({ base, head: headIndirect11, today: "2027-07-01" })).toEqual([
+        expect.stringMatching(/Indirect\.extra.*required member.*breaking.*major/),
+      ]);
+
+      writeFileSync(
+        join(tempRoot, "pkg/src/index.ts"),
+        [
+          "/** @hostImplemented */",
+          "export interface Tagged { id: string; }",
+          "export type Intersected = Tagged & { x: number };",
+          "/** @hostImplemented */",
+          "export interface Indirect { id: string; }",
+          "export type DirectAlias = Indirect;",
+          "export type IndirectIntersected = DirectAlias & { y: string };",
+          "/** @hostImplemented */",
+          "export interface PureHost { id: string; extra: boolean; }",
+          "export type PureFn = (ctx: PureHost) => void;",
+        ].join("\n"),
+      );
+      const headPure11 = buildReport({ ...options, root: tempRoot, frozen: true, version: "1.1" });
+      expect(compareReports({ base, head: headPure11, today: "2027-07-01" })).toEqual([]);
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
@@ -864,6 +1019,7 @@ describe("checkReports", () => {
       const drift = checkReports(args);
       expect(drift.failures.join("\n")).toMatch(/out of date.*api-report:generate.*~value/);
       expect(drift.failures.join("\n").match(/api-report:generate/g)).toHaveLength(1);
+      expect(drift.failures.join("\n")).toContain("This report is unfrozen;");
       expect(drift.failures.join("\n")).toMatch(/PLATFORM_VERSION/);
       expect(drift.failures.join("\n")).toMatch(/minor/);
       writeFileSync(
@@ -936,10 +1092,46 @@ describe("checkReports", () => {
       writeFileSync(join(tempRoot, "pkg/src/index.ts"), changed22);
       const manyDrift = checkReports(args);
       expect(manyDrift.failures[0]).toContain("and 2 more");
+      expect(manyDrift.failures[0]).not.toContain("~v8");
+      expect(manyDrift.failures[0]).not.toContain("~v9");
       expect(manyDrift.failures.join("\n")).toMatch(
         /Removed or changed \(-, ~\).*major.*WEB_PLATFORM_VERSION/,
       );
       expect(manyDrift.failures.join("\n").match(/api-report:generate/g)).toHaveLength(1);
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+  it("requires a minor for optional additions on referenced types and counts host-implemented additions in notices", () => {
+    const tempRoot = createTempPackage({
+      "src/index.ts": [
+        "interface Hidden { a: string; }",
+        "/** @hostImplemented */",
+        "export interface HostCtx { id: string; }",
+        "export function run(h: Hidden): void {}",
+      ].join("\n"),
+    });
+    const args = { root: tempRoot, packages, versions, today: "2027-07-01" };
+    try {
+      const base = buildReport({ ...options, root: tempRoot, frozen: true, version: "1.0" });
+      writeFileSync(
+        join(tempRoot, "pkg/src/index.ts"),
+        [
+          "interface Hidden { a: string; extra?: number; }",
+          "/** @hostImplemented */",
+          "export interface HostCtx { id: string; nextMethod(): void; }",
+          "export function run(h: Hidden): void {}",
+        ].join("\n"),
+      );
+      const headSame = buildReport({ ...options, root: tempRoot, frozen: true, version: "1.0" });
+      expect(compareReports({ base, head: headSame, today: "2027-07-01" })).toEqual([
+        expect.stringMatching(/2 entries or optional members added.*PLATFORM_VERSION.*minor/),
+      ]);
+      writeFileSync(join(tempRoot, "pkg/api-report.json"), serializeReport(headSame));
+      const checked = checkReports({ ...args, base: () => base });
+      expect(checked.notices).toEqual([
+        expect.stringMatching(/2 entries or optional members added/),
+      ]);
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
