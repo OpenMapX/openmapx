@@ -324,6 +324,61 @@ describe("extension CLI through the final generated SDK", () => {
     expect(stdout()).toContain(`Confirmation: ${fingerprint}`);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+  it("states in plain words when an extension runs API or browser code or is unreviewed", async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond({
+        ...preview,
+        sourceTrust: "community",
+        code: { backend: true, web: true },
+        integrations: [
+          {
+            id: "synthetic-ui",
+            sha256: "d".repeat(64),
+            backend: true,
+            web: true,
+          },
+        ],
+      }),
+    );
+    await run("preview", "synthetic");
+    expect(stdout()).toContain(
+      "Integration synthetic-ui runs code in the API process with full access to this instance, its database, its credentials and its users' data.",
+    );
+    expect(stdout()).toContain(
+      "Integration synthetic-ui runs code in every visitor's browser (and the mobile app's web view) with the page's full access to the visitor's session, account and data.",
+    );
+    expect(stdout()).toContain("Nobody at OpenMapX has reviewed Synthetic bundle.");
+
+    vi.mocked(console.log).mockClear();
+    fetchMock.mockResolvedValueOnce(
+      respond({
+        ...preview,
+        sourceTrust: "verified",
+        code: { backend: false, web: false },
+        integrations: [
+          {
+            id: "synthetic-static",
+            sha256: "e".repeat(64),
+            backend: false,
+            web: false,
+          },
+        ],
+      }),
+    );
+    await run("preview", "synthetic");
+    expect(stdout()).not.toContain("runs code in the API process");
+    expect(stdout()).not.toContain("runs code in every visitor's browser");
+    expect(stdout()).not.toContain("Nobody at OpenMapX has reviewed");
+  });
+  it("reports EXTENSION_CATALOG_UNAVAILABLE by code when browse cannot read any catalogue", async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond({ code: "EXTENSION_CATALOG_UNAVAILABLE", error: "Catalog acquisition failed" }, 400),
+    );
+    await expectFailure(["browse"]);
+    expect(stderr()).toContain(
+      'HTTP 400 EXTENSION_CATALOG_UNAVAILABLE: "Catalog acquisition failed"',
+    );
+  });
   it("names the integrations, code and trust change an update brings", async () => {
     fetchMock.mockResolvedValueOnce(
       respond({
@@ -743,17 +798,58 @@ describe("safe finite CLI failures without retry", () => {
       expect(stderr()).toContain("HTTP 400");
     },
   );
-  it.each(["preview", "install", "update", "remove"])(
-    "%s reports declared 429 Retry-After safely and never retries",
+  it("preview reports declared 429 Retry-After safely and never retries", async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond({ error: "SECRET_SENTINEL", retryAfter: 30 }, 429, { "Retry-After": "30" }),
+    );
+    await expectFailure(["preview", "synthetic"], 1);
+    expect(stderr()).toContain("429");
+    expect(stderr()).toContain("30");
+    expect(stderr()).toMatch(/Retry-After/);
+  });
+  it.each(["install", "update", "remove"])(
+    "%s honours 429 Retry-After once (capped at 60s) and stops safely if the retry is also 429",
     async (action) => {
-      if (["install", "update"].includes(action)) fetchMock.mockResolvedValueOnce(respond(noPorts));
-      fetchMock.mockResolvedValueOnce(
-        respond({ error: "SECRET_SENTINEL", retryAfter: 30 }, 429, { "Retry-After": "30" }),
-      );
-      await expectFailure([action, "synthetic"], ["install", "update"].includes(action) ? 2 : 1);
-      expect(stderr()).toContain("429");
-      expect(stderr()).toContain("30");
-      expect(stderr()).toMatch(/Retry-After/);
+      vi.useFakeTimers();
+      try {
+        if (["install", "update"].includes(action))
+          fetchMock.mockResolvedValueOnce(respond(noPorts));
+        fetchMock
+          .mockResolvedValueOnce(
+            respond({ error: "SECRET_SENTINEL", retryAfter: 120 }, 429, { "Retry-After": "120" }),
+          )
+          .mockResolvedValueOnce(respond({ jobId: "job-retry-1" }, 202));
+        const okRun = run(action, "synthetic");
+        await vi.advanceTimersByTimeAsync(60_000);
+        await okRun;
+        expect(process.exitCode).toBe(0);
+        expect(stdout()).toContain("job-retry-1");
+        expect(fetchMock).toHaveBeenCalledTimes(["install", "update"].includes(action) ? 3 : 2);
+
+        fetchMock.mockClear();
+        vi.mocked(console.log).mockClear();
+        vi.mocked(console.error).mockClear();
+        if (["install", "update"].includes(action))
+          fetchMock.mockResolvedValueOnce(respond(noPorts));
+        fetchMock
+          .mockResolvedValueOnce(
+            respond({ error: "SECRET_SENTINEL", retryAfter: 10 }, 429, { "Retry-After": "10" }),
+          )
+          .mockResolvedValueOnce(
+            respond({ error: "SECRET_SENTINEL", retryAfter: 30 }, 429, { "Retry-After": "30" }),
+          );
+        const failRun = expectFailure(
+          [action, "synthetic"],
+          ["install", "update"].includes(action) ? 3 : 2,
+        );
+        await vi.advanceTimersByTimeAsync(10_000);
+        await failRun;
+        expect(stderr()).toContain("429");
+        expect(stderr()).toContain("30");
+        expect(stderr()).toMatch(/Retry-After/);
+      } finally {
+        vi.useRealTimers();
+      }
     },
   );
   it.each([

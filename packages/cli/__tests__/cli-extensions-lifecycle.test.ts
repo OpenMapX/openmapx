@@ -13,6 +13,7 @@ const sdk = vi.hoisted(() => ({
   setAdminExtensionPrereleases: vi.fn(),
   listAdminInstalledExtensions: vi.fn(),
   listAdminExtensionCatalog: vi.fn(),
+  listAdminRetainedExtensions: vi.fn(),
 }));
 vi.mock("@openmapx/core/api-admin-sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core/api-admin-sdk")>()),
@@ -42,6 +43,7 @@ const {
   setAdminExtensionPrereleases,
   listAdminInstalledExtensions,
   listAdminExtensionCatalog,
+  listAdminRetainedExtensions,
 } = sdk;
 
 let sessionDir: string;
@@ -319,10 +321,54 @@ describe("extension lifecycle commands", () => {
       headers: new Headers(),
       data: {
         extensions: [
-          { ...row, id: "on", enabled: true, disabledReason: null },
-          { ...row, id: "off", enabled: false, disabledReason: "admin" },
-          { ...row, id: "adv", enabled: false, disabledReason: "advisory" },
-          { ...row, id: "old", enabled: false, disabledReason: "incompatible" },
+          {
+            ...row,
+            id: "on",
+            enabled: true,
+            disabledReason: null,
+            advisoryKey: null,
+            advisoryAcknowledged: false,
+          },
+          {
+            ...row,
+            id: "on-adv",
+            enabled: true,
+            disabledReason: null,
+            advisoryKey: "a".repeat(64),
+            advisoryAcknowledged: false,
+          },
+          {
+            ...row,
+            id: "on-ack",
+            enabled: true,
+            disabledReason: null,
+            advisoryKey: "b".repeat(64),
+            advisoryAcknowledged: true,
+          },
+          {
+            ...row,
+            id: "off",
+            enabled: false,
+            disabledReason: "admin",
+            advisoryKey: null,
+            advisoryAcknowledged: false,
+          },
+          {
+            ...row,
+            id: "adv",
+            enabled: false,
+            disabledReason: "advisory",
+            advisoryKey: "c".repeat(64),
+            advisoryAcknowledged: false,
+          },
+          {
+            ...row,
+            id: "old",
+            enabled: false,
+            disabledReason: "incompatible",
+            advisoryKey: null,
+            advisoryAcknowledged: false,
+          },
         ],
       },
     });
@@ -330,6 +376,8 @@ describe("extension lifecycle commands", () => {
     for (const state of [
       "State",
       "enabled",
+      "enabled (advisory)",
+      "enabled (advisory acknowledged)",
       "disabled",
       "disabled (advisory)",
       "disabled (incompatible)",
@@ -337,11 +385,12 @@ describe("extension lifecycle commands", () => {
       expect(stdout()).toContain(state);
   });
 
-  it("marks a pre-release in the catalogue", async () => {
+  it("marks a pre-release, revoked status and stale revocation data in the catalogue", async () => {
     listAdminExtensionCatalog.mockResolvedValue({
       status: 200,
       headers: new Headers(),
       data: {
+        revocationDataStale: true,
         entries: [
           {
             id: "maps",
@@ -349,6 +398,18 @@ describe("extension lifecycle commands", () => {
             version: "2.0.0-beta.1",
             prerelease: true,
             trust: "verified",
+            status: "verified",
+            components: { services: 0, integrations: 1 },
+            installed: false,
+            hasUpdate: false,
+          },
+          {
+            id: "bad",
+            name: "Bad",
+            version: "1.0.0",
+            prerelease: false,
+            trust: "community",
+            status: "revoked",
             components: { services: 0, integrations: 1 },
             installed: false,
             hasUpdate: false,
@@ -358,5 +419,50 @@ describe("extension lifecycle commands", () => {
     });
     await run(["extensions", "browse"]);
     expect(stdout()).toContain("2.0.0-beta.1 (pre-release)");
+    expect(stdout()).toContain("revoked");
+    expect(stdout()).toContain("revocation data is stale");
+  });
+
+  it("lists kept data from uninstalled extensions", async () => {
+    listAdminRetainedExtensions.mockResolvedValueOnce({
+      status: 200,
+      headers: new Headers(),
+      data: { retained: [{ extensionId: "old-ext" }, { extensionId: "other-ext" }] },
+    });
+    await run(["extensions", "retained"]);
+    expect(stdout()).toContain("old-ext");
+    expect(stdout()).toContain("other-ext");
+    expect(process.exitCode).toBe(0);
+
+    vi.mocked(console.log).mockClear();
+    listAdminRetainedExtensions.mockResolvedValueOnce({
+      status: 200,
+      headers: new Headers(),
+      data: { retained: [] },
+    });
+    await run(["extensions", "retained"]);
+    expect(stdout()).toContain("(no kept data from uninstalled extensions)");
+  });
+
+  it.each([
+    ["disable", [], disableAdminExtension],
+    ["enable", [], enableAdminExtension],
+    ["remove", ["--keep-data"], removeAdminExtension],
+    ["purge", ["--yes"], purgeAdminExtension],
+  ])("honours 429 Retry-After once for %s using fake timers", async (command, flags, fn) => {
+    vi.useFakeTimers();
+    try {
+      fn.mockRejectedValueOnce(
+        new ApiClientError(429, { error: "limit" }, 15),
+      ).mockResolvedValueOnce(accepted("job-after-wait"));
+      const pending = run(["extensions", command as string, "maps", ...(flags as string[])]);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await pending;
+      expect(fn).toHaveBeenCalledTimes(2);
+      expect(stdout()).toContain("job-after-wait");
+      expect(process.exitCode).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -283,7 +283,7 @@ export async function runSystemUpdate(options: SystemUpdateOptions): Promise<{ j
     if (incompatible.length === 0) return;
     const names = [...new Set(incompatible.map((entry) => entry.extensionId ?? entry.id))];
     print(
-      `After this update, OpenMapX will disable ${names.length === 1 ? "1 extension" : `${names.length} extensions`} that this release cannot run: ${names.join(", ")}. Update or remove them first, or continue and re-enable them once compatible versions exist.`,
+      `After this update, OpenMapX will disable ${names.length === 1 ? "1 extension" : `${names.length} extensions`} that this release cannot run: ${names.join(", ")}. Update or remove them first, or continue and update them once compatible versions exist.`,
     );
     for (const entry of incompatible)
       print(

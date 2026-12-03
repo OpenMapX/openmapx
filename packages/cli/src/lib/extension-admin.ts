@@ -7,6 +7,32 @@ import { log } from "./output";
 
 export const EXTENSION_READ_TIMEOUT_MS = 30_000;
 export const EXTENSION_RESOLUTION_TIMEOUT_MS = 180_000;
+const MAX_RATE_LIMIT_WAIT_SECONDS = 60;
+
+/**
+ * Honours a 429 `Retry-After` once for extension lifecycle mutations, capped
+ * at 60 seconds, then retries once. Without a valid wait, or if the retry also
+ * fails, rethrows so the caller reports it safely.
+ */
+export async function retryLifecycleOnRateLimit<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (
+      !(error instanceof ApiClientError) ||
+      error.status !== 429 ||
+      error.retryAfterSeconds === null ||
+      error.retryAfterSeconds < 0
+    )
+      throw error;
+    const waitSeconds = Math.min(error.retryAfterSeconds, MAX_RATE_LIMIT_WAIT_SECONDS);
+    log.info(`Rate limited; waiting ${waitSeconds}s before retrying once...`);
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, waitSeconds * 1_000);
+    });
+    return call();
+  }
+}
 
 /**
  * A client that acts as the operator's administrator session at the API
@@ -289,6 +315,9 @@ const NAMED_REFUSALS = new Set([
   "EXTENSION_INSTALLED",
   "EXTENSION_JOB_ACTIVE",
   "EXTENSION_NOT_RETAINED",
+  "EXTENSION_CATALOG_UNAVAILABLE",
+  "EXTENSION_ADVISORY_UNACKNOWLEDGED",
+  "EXTENSION_ERASURES_PENDING",
 ]);
 
 function codedRefusal(payload: unknown): string | null {
@@ -311,6 +340,31 @@ export function printExtensionPreview(preview: AdminExtensionInstallPreview): vo
     log.info(
       `Service ${service.id}${service.optional ? " (optional)" : ""}: grants ${service.grants.map((grant) => grant.id).join(", ") || "none"}; host ports ${service.hostPorts.map((port) => `${port.host}/${port.protocol}/${port.bindAddress}`).join(", ") || "none"}`,
     );
+  }
+  for (const integration of preview.integrations) {
+    if (integration.backend) {
+      log.info(
+        `Integration ${integration.id} runs code in the API process with full access to this instance, its database, its credentials and its users' data.`,
+      );
+    }
+    if (integration.web) {
+      log.info(
+        `Integration ${integration.id} runs code in every visitor's browser (and the mobile app's web view) with the page's full access to the visitor's session, account and data.`,
+      );
+    }
+  }
+  if (preview.code.backend && !preview.integrations.some((integration) => integration.backend)) {
+    log.info(
+      "Code in this extension runs in the API process with full access to this instance, its database, its credentials and its users' data.",
+    );
+  }
+  if (preview.code.web && !preview.integrations.some((integration) => integration.web)) {
+    log.info(
+      "Code in this extension runs in every visitor's browser (and the mobile app's web view) with the page's full access to the visitor's session, account and data.",
+    );
+  }
+  if (preview.sourceTrust === "community") {
+    log.info(`Nobody at OpenMapX has reviewed ${preview.extension.name}.`);
   }
   const required = preview.settings.filter((setting) => setting.required && !setting.hasValue);
   log.info(

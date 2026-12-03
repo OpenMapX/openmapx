@@ -285,7 +285,7 @@ it("prints the extensions the checked release cannot run before it sends the pre
     },
   });
   expect(printed).toEqual([
-    "After this update, OpenMapX will disable 2 extensions that this release cannot run: maps, weather. Update or remove them first, or continue and re-enable them once compatible versions exist.",
+    "After this update, OpenMapX will disable 2 extensions that this release cannot run: maps, weather. Update or remove them first, or continue and update them once compatible versions exist.",
     "maps integration overlay needs webPlatform 1.0",
     "maps service tiles needs platform 1.0",
     "weather extension weather needs platform 1.3",

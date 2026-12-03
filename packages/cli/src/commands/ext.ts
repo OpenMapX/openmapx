@@ -6,6 +6,7 @@ import {
   installAdminExtension,
   listAdminExtensionCatalog,
   listAdminInstalledExtensions,
+  listAdminRetainedExtensions,
   previewAdminExtensionInstall,
   purgeAdminExtension,
   removeAdminExtension,
@@ -14,6 +15,7 @@ import {
   unwrapAdminResponse,
   updateAdminExtension,
 } from "@openmapx/core/api-admin-sdk";
+import { ADVISORY_KEY_PATTERN } from "@openmapx/core/api-contracts";
 import type { Command } from "commander";
 import { type AdminSessionOptions, withAdminSessionOptions } from "../lib/admin-session";
 import {
@@ -26,6 +28,7 @@ import {
   refuseSecretsOnCommandLine,
   repeatable,
   requireReviewedConfirmation,
+  retryLifecycleOnRateLimit,
   runExtensionAction,
 } from "../lib/extension-admin";
 import { log, table } from "../lib/output";
@@ -60,19 +63,21 @@ export async function disableExtensionOnline(
   let jobId: string | undefined;
   await runExtensionAction(async () => {
     const client = createExtensionAdminClient(sessionOptions);
-    jobId = unwrapAdminResponse(
-      await disableAdminExtension(id, undefined, {
-        client,
-        timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS,
-      }),
+    jobId = (
+      await retryLifecycleOnRateLimit(async () =>
+        unwrapAdminResponse(
+          await disableAdminExtension(id, undefined, {
+            client,
+            timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS,
+          }),
+        ),
+      )
     ).jobId;
   });
   if (jobId === undefined) return 1;
   printQueuedJob("Disable", jobId);
   return 0;
 }
-
-const ADVISORY_KEY = /^[a-f0-9]{64}$/;
 
 function printQueuedJob(action: string, jobId: string): void {
   log.ok(`${action} queued (job ${jobId}).`);
@@ -97,7 +102,7 @@ function conflictPayload(error: unknown): {
   if (
     advisory &&
     typeof advisory.key === "string" &&
-    ADVISORY_KEY.test(advisory.key) &&
+    ADVISORY_KEY_PATTERN.test(advisory.key) &&
     typeof advisory.reason === "string" &&
     (advisory.maxVersion === null || typeof advisory.maxVersion === "string")
   )
@@ -141,8 +146,20 @@ async function confirmDeletion(question: string, yes: boolean | undefined): Prom
 }
 
 /** The state column of `extensions list`. */
-function stateOf(extension: { enabled: boolean; disabledReason: string | null }): string {
-  if (extension.enabled) return "enabled";
+function stateOf(extension: {
+  enabled: boolean;
+  disabledReason: string | null;
+  advisoryKey?: string | null;
+  advisoryAcknowledged?: boolean;
+}): string {
+  if (extension.enabled) {
+    if (extension.advisoryKey !== null && extension.advisoryKey !== undefined) {
+      return extension.advisoryAcknowledged
+        ? "enabled (advisory acknowledged)"
+        : "enabled (advisory)";
+    }
+    return "enabled";
+  }
   if (extension.disabledReason === "advisory") return "disabled (advisory)";
   if (extension.disabledReason === "incompatible") return "disabled (incompatible)";
   return "disabled";
@@ -188,7 +205,7 @@ export function registerExtCommands(program: Command): void {
     .action((id: string, opts: AdminSessionOptions & { acknowledgeAdvisory?: string }) =>
       runExtensionAction(async () => {
         const key = opts.acknowledgeAdvisory;
-        if (key !== undefined && !ADVISORY_KEY.test(key)) {
+        if (key !== undefined && !ADVISORY_KEY_PATTERN.test(key)) {
           log.err(
             "An advisory key is 64 lower-case hexadecimal characters, as a refused enable prints it.",
           );
@@ -198,11 +215,15 @@ export function registerExtCommands(program: Command): void {
         const client = createExtensionAdminClient(opts);
         let jobId: string;
         try {
-          jobId = unwrapAdminResponse(
-            await enableAdminExtension(id, key ? { acknowledgeAdvisory: key } : undefined, {
-              client,
-              timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS,
-            }),
+          jobId = (
+            await retryLifecycleOnRateLimit(async () =>
+              unwrapAdminResponse(
+                await enableAdminExtension(id, key ? { acknowledgeAdvisory: key } : undefined, {
+                  client,
+                  timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS,
+                }),
+              ),
+            )
           ).jobId;
         } catch (error) {
           const { advisory } = conflictPayload(error);
@@ -226,12 +247,17 @@ export function registerExtCommands(program: Command): void {
     .action((opts: AdminSessionOptions & { query?: string; trust?: string; type?: string }) =>
       runExtensionAction(async () => {
         const client = createExtensionAdminClient(opts);
-        const { entries } = unwrapAdminResponse(
+        const { entries, revocationDataStale } = unwrapAdminResponse(
           await listAdminExtensionCatalog(
             { q: opts.query, trust: opts.trust, type: opts.type },
             { client, timeoutMs: EXTENSION_READ_TIMEOUT_MS },
           ),
         );
+        if (revocationDataStale) {
+          log.info(
+            "Warning: revocation data is stale; advisories published recently may be missing.",
+          );
+        }
         if (entries.length === 0) return log.info("(catalog is empty)");
         console.log(
           table(
@@ -254,7 +280,14 @@ export function registerExtCommands(program: Command): void {
                     : e.version,
               trust: e.trust ?? "—",
               parts: `${e.components.services}s/${e.components.integrations}i`,
-              state: e.installed ? (e.hasUpdate ? "update" : "installed") : "—",
+              state:
+                e.status === "revoked"
+                  ? "revoked"
+                  : e.installed
+                    ? e.hasUpdate
+                      ? "update"
+                      : "installed"
+                    : "—",
             })),
           ),
         );
@@ -293,6 +326,24 @@ export function registerExtCommands(program: Command): void {
                     ? `→ ${e.latestVersion ?? "Version unknown"}`
                     : "—",
             })),
+          ),
+        );
+      }),
+    );
+
+  withAdminSessionOptions(ext.command("retained"))
+    .description("List uninstalled extensions whose data was kept on this server")
+    .action((opts: AdminSessionOptions) =>
+      runExtensionAction(async () => {
+        const client = createExtensionAdminClient(opts);
+        const { retained } = unwrapAdminResponse(
+          await listAdminRetainedExtensions({ client, timeoutMs: EXTENSION_READ_TIMEOUT_MS }),
+        );
+        if (retained.length === 0) return log.info("(no kept data from uninstalled extensions)");
+        console.log(
+          table(
+            [{ key: "extensionId", header: "ID" }],
+            retained.map((entry) => ({ extensionId: entry.extensionId })),
           ),
         );
       }),
@@ -338,10 +389,12 @@ export function registerExtCommands(program: Command): void {
           const preview = unwrapAdminResponse(await previewAdminExtensionInstall(target, options));
           const confirmation = requireReviewedConfirmation(preview, opts.confirmation);
           refuseSecretsOnCommandLine(preview, collected);
-          const { jobId } = unwrapAdminResponse(
-            await installAdminExtension(
-              { ...target, confirmation, ...(settings ? { settings } : {}) },
-              options,
+          const { jobId } = await retryLifecycleOnRateLimit(async () =>
+            unwrapAdminResponse(
+              await installAdminExtension(
+                { ...target, confirmation, ...(settings ? { settings } : {}) },
+                options,
+              ),
             ),
           );
           printQueuedJob("Install", jobId);
@@ -381,8 +434,14 @@ export function registerExtCommands(program: Command): void {
           ...(confirmation ? { confirmation } : {}),
           ...(settings ? { settings } : {}),
         };
-        const { jobId } = unwrapAdminResponse(
-          await updateAdminExtension(id, Object.keys(body).length > 0 ? body : undefined, options),
+        const { jobId } = await retryLifecycleOnRateLimit(async () =>
+          unwrapAdminResponse(
+            await updateAdminExtension(
+              id,
+              Object.keys(body).length > 0 ? body : undefined,
+              options,
+            ),
+          ),
         );
         printQueuedJob("Update", jobId);
       }),
@@ -420,12 +479,16 @@ export function registerExtCommands(program: Command): void {
           const client = createExtensionAdminClient(opts);
           let jobId: string;
           try {
-            jobId = unwrapAdminResponse(
-              await removeAdminExtension(
-                id,
-                { data },
-                { client, timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS },
-              ),
+            jobId = (
+              await retryLifecycleOnRateLimit(async () =>
+                unwrapAdminResponse(
+                  await removeAdminExtension(
+                    id,
+                    { data },
+                    { client, timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS },
+                  ),
+                ),
+              )
             ).jobId;
           } catch (error) {
             const { pendingErasures } = conflictPayload(error);
@@ -452,11 +515,13 @@ export function registerExtCommands(program: Command): void {
           return;
         }
         const client = createExtensionAdminClient(opts);
-        const { jobId } = unwrapAdminResponse(
-          await purgeAdminExtension(id, undefined, {
-            client,
-            timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS,
-          }),
+        const { jobId } = await retryLifecycleOnRateLimit(async () =>
+          unwrapAdminResponse(
+            await purgeAdminExtension(id, undefined, {
+              client,
+              timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS,
+            }),
+          ),
         );
         printQueuedJob("Data removal", jobId);
       }),
