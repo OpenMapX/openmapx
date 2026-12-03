@@ -201,7 +201,10 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
         >
           {t("duration", { duration: formatDuration(data.startedAt, data.finishedAt, format) })}
         </Typography>
-        {data.cancelable && data.status !== "cancel_pending" && (
+        {/* A job pending recovery must finish its rollback: cancelling it would
+            drop the recovery and leave its changes in place. A live status
+            update recomputes `cancelable` from the status alone. */}
+        {data.cancelable && data.status !== "cancel_pending" && !recovery && (
           <Button
             size="small"
             color="error"

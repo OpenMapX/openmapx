@@ -103,6 +103,9 @@ const withoutTrailingNewline = (text: string) => text.replace(/\r?\n$/, "");
 export async function readSettingFromStandardInput(collected: CollectedSettings): Promise<void> {
   const key = collected.fromStandardInput;
   if (!key) return;
+  // On a terminal the read would otherwise wait without a word; stderr keeps
+  // standard output for the command's result.
+  if (process.stdin.isTTY) console.error(`Reading ${key} from standard input; end it with Ctrl-D.`);
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of process.stdin) {

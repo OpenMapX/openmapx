@@ -580,6 +580,27 @@ function RollbackOutcome({ rollback }: { rollback: ExtensionInstallJobView["roll
   );
 }
 
+/**
+ * Per capability the extension provides, the other installed extensions that
+ * already provide it. A review without the field names none.
+ */
+function otherCapabilityProviders(preview: Preview): { capability: string; names: string[] }[] {
+  const field = (preview as { capabilityProviders?: unknown }).capabilityProviders;
+  if (!Array.isArray(field)) return [];
+  return field.flatMap((entry) => {
+    const { capability, extensions } = (entry ?? {}) as {
+      capability?: unknown;
+      extensions?: unknown;
+    };
+    if (typeof capability !== "string" || !Array.isArray(extensions)) return [];
+    const names = extensions.flatMap((extension) => {
+      const { id, name } = (extension ?? {}) as { id?: unknown; name?: unknown };
+      return typeof name === "string" ? [name] : typeof id === "string" ? [id] : [];
+    });
+    return names.length > 0 ? [{ capability, names }] : [];
+  });
+}
+
 /** Whether a container gets access that reaches the host. */
 function hasHostGrants(preview: Preview): boolean {
   return preview.services.some((service) => service.grants.some((grant) => grant.risk === "host"));
@@ -789,11 +810,13 @@ function ReviewContent({
               {t("thisExtensionPublishesHostPorts")}
               <Box component="ul" sx={{ mb: 0, pl: 2.5 }}>
                 {hostPorts.map(({ service, port }) => (
-                  <li
+                  <Box
+                    component="li"
                     key={`${service}:${port.bindAddress}:${port.host}:${port.container}:${port.protocol}`}
+                    sx={{ overflowWrap: "anywhere" }}
                   >
                     {service}: <code>{effectivePortLabel(port)}</code>
-                  </li>
+                  </Box>
                 ))}
               </Box>
             </Alert>
@@ -803,12 +826,20 @@ function ReviewContent({
             )
           )}
 
-          {preview.warnings.map((warning) => (
-            <Alert key={warning} severity="info">
-              {warning}
+          {preview.warnings.length > 0 && (
+            // The review's notes are the platform's English text: a title in
+            // the reader's words, the notes as its detail.
+            <Alert severity="info">
+              <AlertTitle>{t("reviewWarningsTitle", { action })}</AlertTitle>
+              {plainList(preview.warnings)}
+            </Alert>
+          )}
+          {shared && <Alert severity="info">{t("sharedNetworkNotice")}</Alert>}
+          {otherCapabilityProviders(preview).map(({ capability, names }) => (
+            <Alert key={capability} severity="warning" sx={{ overflowWrap: "anywhere" }}>
+              {t("capabilityAlreadyProvided", { capability, names: names.join(", ") })}
             </Alert>
           ))}
-          {shared && <Alert severity="info">{t("sharedNetworkNotice")}</Alert>}
 
           {preview.settings.length > 0 && (
             <Box>

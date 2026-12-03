@@ -308,7 +308,10 @@ describe("the install review", () => {
         {...props}
       />,
     );
-    expect(screen.getByText(/Get a database login named demo_writer/)).toBeInTheDocument();
+    // The grant line claims no schemas; the note under it names the ones the role creates.
+    expect(
+      screen.getByText("Get a database login named demo_writer in the platform database"),
+    ).toBeInTheDocument();
     expect(screen.getByText("Connect to the platform service postgis")).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -407,7 +410,12 @@ describe("the install review", () => {
       />,
     );
     expect(screen.getByText("Read and write the host directory /srv/media")).toBeInTheDocument();
-    expect(screen.getByText(/which must exist on the host before the install/)).toBeInTheDocument();
+    // The platform's notes in English, under a title in the reader's words.
+    const notes = screen.getByText("Before you install").closest("[role=alert]");
+    if (!(notes instanceof HTMLElement)) throw new Error("no notes");
+    expect(
+      within(notes).getByText(/which must exist on the host before the install/),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         "Host path /srv/media does not exist on the host; create it before installing",
@@ -621,7 +629,7 @@ describe("the install review", () => {
       />,
     );
     const backup = screen.getByRole("checkbox", {
-      name: "Back up the database and this extension's volumes first",
+      name: "Take a full backup first (the database and every volume marked for backup)",
     });
     expect(backup).toBeChecked();
     await userEvent.click(backup);
@@ -772,6 +780,40 @@ describe("following the job", () => {
 });
 
 describe("what the review shows beside the grants", () => {
+  it("warns when another installed extension already provides a capability this one provides", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={
+          {
+            ...previewWith(),
+            capabilityProviders: [
+              {
+                capability: "road-conditions-feed",
+                extensions: [
+                  { id: "oc", name: "OpenConditions" },
+                  { id: "feed", name: "Feed relay" },
+                ],
+              },
+              { capability: "other-capability", extensions: [] },
+            ],
+          } as Preview
+        }
+        {...props}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Another installed extension already provides road-conditions-feed: OpenConditions, Feed relay",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/already provides other-capability/)).toBeNull();
+  });
+
+  it("says nothing about other providers when the review names none", () => {
+    render(<ExtensionInstallReviewDialog preview={previewWith()} {...props} />);
+    expect(screen.queryByText(/already provides/)).toBeNull();
+  });
+
   it("lists each integration with its id, its archive digest and its code", () => {
     render(
       <ExtensionInstallReviewDialog

@@ -744,7 +744,7 @@ describe("actual extension forms and SDK ownership", () => {
     await acknowledge();
     expect(
       screen.getByRole("checkbox", {
-        name: "Back up the database and this extension's volumes first",
+        name: "Take a full backup first (the database and every volume marked for backup)",
       }),
     ).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Update extension" }));

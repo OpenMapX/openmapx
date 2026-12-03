@@ -262,6 +262,33 @@ describe("Activity generated SDK consumers", () => {
     expect(posts).toEqual([`/api/admin/jobs/${jobId}/retry-recovery`]);
   });
 
+  it("offers no Cancel for a job pending recovery, even when a status update calls it cancelable", async () => {
+    const jobId = "0193e4a0-0000-7000-8001-000000000002";
+    vi.stubGlobal("fetch", async () =>
+      Response.json(
+        job({
+          id: jobId,
+          type: "extension.install",
+          status: "running",
+          cancelable: true,
+          result: {
+            failedStep: "health.wait",
+            rollback: { outcome: "incomplete", leftBehind: ["service selection"] },
+            configuration: null,
+            observation: {
+              state: "unknown",
+              reason: "recovery_required",
+              nextCheckAt: "2026-12-01T10:00:00.000Z",
+            },
+          },
+        }),
+      ),
+    );
+    mount(<JobDetail jobId={jobId} source="application" />);
+    expect(await screen.findByRole("button", { name: "Retry recovery" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
   it("cancels the encoded source-specific job once and invalidates jobs only on success", async () => {
     const requests: string[] = [];
     let cancelSucceeds = false;

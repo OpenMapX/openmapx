@@ -59,6 +59,11 @@ function SettingsEditor({
   // One key per submission of the same values: a retry after an unconfirmed
   // answer reuses it, an edit starts a new one.
   const key = useRef(requestKey());
+  // The secrets the last request sent, which the dialog then cleared. Typing
+  // them again is a retry of that request, not an edit: it keeps the key. A
+  // different value under the kept key is refused as a reuse, and the next
+  // save sends a new key.
+  const refill = useRef<ReadonlySet<string>>(new Set());
   const changed = Object.fromEntries(
     settings
       .filter((setting) => !setting.generated)
@@ -72,7 +77,13 @@ function SettingsEditor({
   const missing = missingRequiredSettings(settings, values, { prefilled: true }).length > 0;
   const nothing = Object.keys(changed).length === 0;
   const edit = (next: Record<string, string>) => {
-    key.current = requestKey();
+    const edited = Object.keys({ ...values, ...next }).filter(
+      (name) => (values[name] ?? "") !== (next[name] ?? ""),
+    );
+    if (!edited.every((name) => refill.current.has(name))) {
+      key.current = requestKey();
+      refill.current = new Set();
+    }
     setValues(next);
     setError(null);
     setFieldErrors({});
@@ -81,6 +92,7 @@ function SettingsEditor({
     if (save.isPending || nothing || missing) return;
     setError(null);
     setFieldErrors({});
+    const sentSecrets = new Set(Object.keys(changed).filter((name) => secretKeys.has(name)));
     try {
       await save.mutateAsync({ id: extensionId, values: changed, idempotencyKey: key.current });
       onClose();
@@ -88,9 +100,11 @@ function SettingsEditor({
       const code = errorCode(caught);
       if (code === "IDEMPOTENCY_KEY_REUSED") {
         key.current = requestKey();
+        refill.current = new Set();
         setError(t("settingsRequestConflict"));
         return;
       }
+      refill.current = sentSecrets;
       const refusals = settingRefusals(caught);
       if (Object.keys(refusals).length > 0) {
         setFieldErrors(refusals);

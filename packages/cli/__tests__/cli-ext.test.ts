@@ -416,6 +416,23 @@ describe("extension CLI through the final generated SDK", () => {
       expect(JSON.parse(String(request(1).init.body))).toMatchObject({
         settings: { relayToken: "SECRET_SENTINEL-stdin" },
       });
+      expect(stderr()).not.toContain("Reading relayToken");
+    });
+
+    it("says it waits for standard input when that is a terminal", async () => {
+      const stdin = Object.getOwnPropertyDescriptor(process, "stdin");
+      const terminal = Object.assign(Readable.from([Buffer.from("SECRET_SENTINEL-tty\n")]), {
+        isTTY: true,
+      });
+      Object.defineProperty(process, "stdin", { configurable: true, value: terminal });
+      try {
+        acceptedAfter(withSecret);
+        await run("install", "synthetic", "--set-file", "relayToken=-");
+      } finally {
+        if (stdin) Object.defineProperty(process, "stdin", stdin);
+      }
+      expect(stderr()).toContain("Reading relayToken from standard input; end it with Ctrl-D.");
+      expect(`${stdout()}${stderr()}`).not.toContain("SECRET_SENTINEL");
     });
 
     it("refuses a settings file larger than a value can be, or one that is not a file, before any request", async () => {
@@ -579,7 +596,9 @@ describe("extension CLI through the final generated SDK", () => {
     expect(request().init.body).toBeUndefined();
     expect(new Headers(request().init.headers).has("content-type")).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(stdout()).toContain("Update queued (job job-synthetic-1).");
+    expect(stdout()).toContain(
+      "Update queued (job job-synthetic-1). Track it under Admin → Activity.",
+    );
   });
   it("removes with an absent optional body, single encoded ID, and validated queued ID", async () => {
     fetchMock.mockResolvedValueOnce(respond({ jobId: "job-synthetic-1" }, 202));
