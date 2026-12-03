@@ -5184,6 +5184,7 @@
     "allJobs": "Alle Aufträge",
     "refreshClearsThisSessionTray": "Beim Neuladen wird diese Sitzungsliste geleert. Die Aktivität behält den Verlauf auf dem Server.",
     "failedToLoadJobDetails": "Auftragsdetails konnten nicht geladen werden.",
+    "cancelRecoveryPending": "Dieser Auftrag macht gerade seine Änderungen rückgängig und kann nicht abgebrochen werden. Versuchen Sie stattdessen die Wiederherstellung erneut.",
     "duration": "Dauer: {duration}",
     "partiallyCompleted": "Teilweise abgeschlossen",
     "batchFailed": "Stapel fehlgeschlagen",

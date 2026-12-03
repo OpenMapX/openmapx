@@ -8,6 +8,7 @@ import CircularProgress from "@mui/material/CircularProgress";
 import LinearProgress from "@mui/material/LinearProgress";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import { ApiClientError } from "@openmapx/core";
 import { cancelAdminActivityJob, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
 import {
   type AdminActivityJobSource,
@@ -49,6 +50,15 @@ function isCancelable(status: string) {
 
 function isActive(status: string) {
   return isCancelable(status) || status === "cancel_pending";
+}
+
+/** The platform refused the cancel because the job is finishing its rollback. */
+function isRecoveryPendingRefusal(error: unknown): boolean {
+  return (
+    error instanceof ApiClientError &&
+    error.status === 409 &&
+    (error.payload as { code?: unknown } | null)?.code === "JOB_RECOVERY_PENDING"
+  );
 }
 
 export function JobDetail({ jobId, source }: { jobId: string; source: AdminActivityJobSource }) {
@@ -114,6 +124,11 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
     retry: false,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "jobs"] });
+    },
+    onError: (error) => {
+      // Reread the job so its recovery, the way out, is shown instead.
+      if (isRecoveryPendingRefusal(error))
+        void queryClient.invalidateQueries({ queryKey: ["admin", "jobs"] });
     },
   });
 
@@ -202,8 +217,8 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           {t("duration", { duration: formatDuration(data.startedAt, data.finishedAt, format) })}
         </Typography>
         {/* A job pending recovery must finish its rollback: cancelling it would
-            drop the recovery and leave its changes in place. A live status
-            update recomputes `cancelable` from the status alone. */}
+            drop the recovery and leave its changes in place. The platform
+            reports it as not cancelable; the check here only backs that up. */}
         {data.cancelable && data.status !== "cancel_pending" && !recovery && (
           <Button
             size="small"
@@ -217,6 +232,11 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           </Button>
         )}
       </Stack>
+      {cancel.isError && isRecoveryPendingRefusal(cancel.error) && (
+        <Typography role="alert" variant="body2" sx={{ color: "error.main" }}>
+          {t("cancelRecoveryPending")}
+        </Typography>
+      )}
       {batch.success && (
         <Box role="status">
           <Typography

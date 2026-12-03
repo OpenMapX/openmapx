@@ -289,6 +289,51 @@ describe("Activity generated SDK consumers", () => {
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 
+  it("says why a cancel was refused for a job that began recovering meanwhile, and shows its recovery", async () => {
+    const jobId = "0193e4a0-0000-7000-8001-000000000003";
+    let reads = 0;
+    vi.stubGlobal("fetch", async (_input: string, init: RequestInit) => {
+      if (init.method === "POST")
+        return Response.json(
+          {
+            error: "This job is finishing a rollback; retry its recovery instead",
+            code: "JOB_RECOVERY_PENDING",
+          },
+          { status: 409 },
+        );
+      reads += 1;
+      return Response.json(
+        reads === 1
+          ? job({ id: jobId, type: "extension.install", status: "running" })
+          : job({
+              id: jobId,
+              type: "extension.install",
+              status: "running",
+              cancelable: false,
+              result: {
+                failedStep: "health.wait",
+                rollback: { outcome: "incomplete", leftBehind: ["service selection"] },
+                configuration: null,
+                observation: {
+                  state: "unknown",
+                  reason: "recovery_required",
+                  nextCheckAt: "2026-12-01T10:00:00.000Z",
+                },
+              },
+            }),
+      );
+    });
+    mount(<JobDetail jobId={jobId} source="application" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(
+      await screen.findByText(
+        "This job is undoing its changes and cannot be cancelled. Retry its recovery instead.",
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Retry recovery" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
   it("cancels the encoded source-specific job once and invalidates jobs only on success", async () => {
     const requests: string[] = [];
     let cancelSucceeds = false;

@@ -5184,6 +5184,7 @@
     "allJobs": "All jobs",
     "refreshClearsThisSessionTray": "Refresh clears this session tray. Activity retains server history.",
     "failedToLoadJobDetails": "Failed to load job details.",
+    "cancelRecoveryPending": "This job is undoing its changes and cannot be cancelled. Retry its recovery instead.",
     "duration": "Duration: {duration}",
     "partiallyCompleted": "Partially completed",
     "batchFailed": "Batch failed",
