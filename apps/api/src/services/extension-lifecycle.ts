@@ -31,8 +31,10 @@ import {
 } from "./extension-installer";
 import { claimedExtensionIds } from "./extension-name-claims";
 import { withExtensionChangeLock } from "./extension-recovery";
+import { feedAdvisoryFor, readRevocations } from "./extension-revocations";
 import {
   acknowledgeAdvisory,
+  acknowledgedAdvisoryKeys,
   installedExtensionIds,
   installedExtensionRecord,
   setExtensionEnabled,
@@ -325,10 +327,24 @@ async function enableExtensionNow(
   const resumedEnabled = completedExtensionStep(workflow, "enable.state") !== undefined;
   if (!resumedEnabled) await recoverBeforeExtensionChange(ctx, { proceedPastOtherExtension: id });
 
-  // A disabled extension this release cannot run can only be updated or removed.
+  // A disabled extension this release cannot run can only be updated or
+  // removed. One a current critical advisory of the feed covers is enabled
+  // only with an acknowledgement of that very advisory, stored or given now;
+  // a withdrawal alone does not stop an enable.
   await extensionStep(workflow, "enable.compatibility", { id }, async () => {
     const [problem] = incompatibleRequirements(await extensionRequirements(id));
     if (problem) throw new ExtensionPreflightError(incompatibilitySentence(id, problem));
+    const record = await installedExtensionRecord(id);
+    const { document } = await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
+    const advisory = feedAdvisoryFor(document, id, record?.installedVersion);
+    if (
+      advisory &&
+      advisory.key !== acknowledgedAdvisoryKey &&
+      !(await acknowledgedAdvisoryKeys(id)).has(advisory.key)
+    )
+      throw new ExtensionPreflightError(
+        `Extension "${id}" is under a security advisory (${advisory.reason}); acknowledge advisory ${advisory.key} to enable it`,
+      );
     return null;
   });
 

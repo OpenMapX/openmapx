@@ -74,13 +74,29 @@ const requirements = vi.hoisted(
   () =>
     new Map<string, Array<{ kind: string; id: string; platform: string; webPlatform?: string }>>(),
 );
+const feedDocument = vi.hoisted(() => ({
+  removed: [] as [string, string][],
+  critical: [] as [string, { reason: string; maxVersion?: string }][],
+}));
+vi.mock("../extension-revocations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../extension-revocations")>()),
+  readRevocations: vi.fn(async () => ({
+    document: structuredClone(feedDocument),
+    fetchedAtMs: 1,
+    lastAttemptAtMs: null,
+    stale: false,
+    changed: false,
+  })),
+}));
 vi.mock("../extension-state", () => ({
+  acknowledgedAdvisoryKeys: vi.fn(async (id: string) => new Set(state.acks.get(id) ?? [])),
   installedExtensionRecord: vi.fn(async (id: string) => {
     const extension = state.extensions.get(id);
     return extension
       ? {
           id,
           ...extension,
+          installedVersion: "1.2.0",
           enabled: state.enabled.get(id) ?? true,
           manifest: structuredClone(state.manifests.get(id) ?? null),
         }
@@ -219,6 +235,7 @@ import {
 } from "../extension-lifecycle";
 import { claimedExtensionIds } from "../extension-name-claims";
 import { withExtensionChangeLock } from "../extension-recovery";
+import { advisoryKey } from "../extension-revocations";
 import { setExtensionEnabled } from "../extension-state";
 import { ApiOpsError } from "../ops-client";
 
@@ -287,6 +304,8 @@ beforeEach(() => {
   selection.effectiveIds = ["api", "web", "postgis", "maps-tiles", "maps-geocoder"];
   journal.on = false;
   journal.steps.clear();
+  feedDocument.removed = [];
+  feedDocument.critical = [];
 });
 afterEach(() => {
   vi.clearAllMocks();
@@ -518,6 +537,61 @@ describe("enableExtension", () => {
       'Extension "maps": service maps-tiles needs platform 9.0; this release provides 1.0',
     );
     expect(state.enabled.get("maps")).toBe(false);
+  });
+
+  it("refuses to enable an extension a current advisory covers until that advisory is acknowledged", async () => {
+    feedDocument.critical = [["maps", { reason: "credential theft" }]];
+    const key = advisoryKey("critical", "maps", { reason: "credential theft" });
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      `Extension "maps" is under a security advisory (credential theft); acknowledge advisory ${key} to enable it`,
+    );
+    expect(state.enabled.get("maps")).toBe(false);
+    expect(state.order).not.toContain("setExtensionEnabled");
+    await enableExtension(ctx, { id: "maps", actorId: "u1", acknowledgedAdvisoryKey: key });
+    expect(state.enabled.get("maps")).toBe(true);
+    expect(state.acks.get("maps")).toEqual(new Set([key]));
+  });
+
+  it("enables without a new acknowledgement when the same advisory was acknowledged before", async () => {
+    feedDocument.critical = [["maps", { reason: "credential theft", maxVersion: "1.2.0" }]];
+    state.acks.set(
+      "maps",
+      new Set([
+        advisoryKey("critical", "maps", { reason: "credential theft", maxVersion: "1.2.0" }),
+      ]),
+    );
+    await enableExtension(ctx, { id: "maps", actorId: "u1" });
+    expect(state.enabled.get("maps")).toBe(true);
+  });
+
+  it("refuses again once the acknowledged advisory is widened", async () => {
+    state.acks.set(
+      "maps",
+      new Set([
+        advisoryKey("critical", "maps", { reason: "credential theft", maxVersion: "1.2.0" }),
+      ]),
+    );
+    feedDocument.critical = [["maps", { reason: "credential theft" }]];
+    await expect(
+      enableExtension(ctx, {
+        id: "maps",
+        actorId: "u1",
+        acknowledgedAdvisoryKey: advisoryKey("critical", "maps", {
+          reason: "credential theft",
+          maxVersion: "1.2.0",
+        }),
+      }),
+    ).rejects.toThrow("is under a security advisory");
+    expect(state.enabled.get("maps")).toBe(false);
+  });
+
+  it("enables an extension the advisory no longer covers, and one only withdrawn", async () => {
+    feedDocument.critical = [["maps", { reason: "credential theft", maxVersion: "1.1.0" }]];
+    feedDocument.removed = [["wx", "abandoned"]];
+    await enableExtension(ctx, { id: "maps", actorId: "u1" });
+    await enableExtension(ctx, { id: "wx", actorId: "u1" });
+    expect(state.enabled.get("maps")).toBe(true);
+    expect(state.enabled.get("wx")).toBe(true);
   });
 
   it("names the extension's own requirement and a component this release's rules refuse", async () => {

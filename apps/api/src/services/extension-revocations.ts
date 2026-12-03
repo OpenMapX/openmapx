@@ -18,6 +18,7 @@ import { db } from "../db";
 import { extensionRevocationSnapshot } from "../db/schema";
 import { safeErrorClass, summarizeExternalUrl } from "../utils/safe-log-fields.js";
 import { appLogger } from "./app-logger.js";
+import { criticalAdvisoryFor, mergeCriticalAdvisories } from "./extension-critical-advisory";
 import { EXTENSION_FETCH_OPTIONS } from "./extension-fetch-options";
 
 const EXTENSION_REVOCATION_FEED_URL = envString(
@@ -280,4 +281,34 @@ export function advisoryKey(
   return createHash("sha256")
     .update(canonicalJson([kind, id, advisory.maxVersion ?? null, advisory.reason]))
     .digest("hex");
+}
+
+/** A critical advisory of the feed that covers an installed version, as an administrator sees it. */
+export interface FeedAdvisory {
+  key: string;
+  reason: string;
+  maxVersion: string | null;
+}
+
+/**
+ * The feed's critical advisory that covers `version` of extension `id`, the
+ * widest when the feed lists several; null when none does. Only the feed acts
+ * on an installed copy, never a catalogue's own block.
+ */
+export function feedAdvisoryFor(
+  document: RevocationDocument,
+  id: string,
+  version: string | undefined,
+): FeedAdvisory | null {
+  const advisory = criticalAdvisoryFor(
+    { critical: mergeCriticalAdvisories(document.critical) },
+    id,
+    version,
+  );
+  if (!advisory) return null;
+  return {
+    key: advisoryKey("critical", id, advisory),
+    reason: advisory.reason,
+    maxVersion: advisory.maxVersion ?? null,
+  };
 }

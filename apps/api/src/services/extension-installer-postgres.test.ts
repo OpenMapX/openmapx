@@ -35,6 +35,10 @@ vi.mock("../db", () => ({
 vi.mock("./extension-store", () => ({
   getKillSwitch: async () => ({ removed: new Map(), critical: new Map(), stale: false }),
 }));
+const enforceRevocations = vi.hoisted(() =>
+  vi.fn(async () => ({ disabled: [], flagged: [], cleared: [] })),
+);
+vi.mock("./extension-revocation-check", () => ({ enforceRevocations }));
 vi.mock("../integration-host", () => ({
   getAllIntegrations: () => [],
   reloadIntegrations: async () => ({ message: "ok", reloaded: 0, enabled: 0 }),
@@ -303,8 +307,17 @@ describe.skipIf(!enabled)("the install job on migrated PostgreSQL", () => {
     ]);
     state.healthFailure = null;
     const resumed = await job(payload, first);
+    enforceRevocations.mockClear();
+    enforceRevocations.mockRejectedValueOnce(new Error("feed check failed"));
     await expect(installer.handleExtensionInstallJob(resumed)).resolves.toMatchObject({
       id: "resume-ext",
+    });
+    // Checked against a fresh read once the install is committed; a failed
+    // check does not fail the committed install.
+    expect(enforceRevocations).toHaveBeenCalledWith({
+      only: "resume-ext",
+      maxAgeMs: 0,
+      exceptJobId: resumed.jobId,
     });
     expect(await generated()).toEqual(afterFirstAttempt);
     expect(state.published).toHaveLength(1);

@@ -19,6 +19,7 @@ import {
   activeExtensionJobIds,
   installedExtensionManifests,
   installedExtensionRecord,
+  serializeExtensionChecks,
 } from "./extension-state";
 import { jobRunner } from "./job-runner";
 import { getServiceRegistry } from "./service-registry";
@@ -261,7 +262,7 @@ let reconciliationRun: Promise<ExtensionReconciliation> | undefined;
  * could not finish its work.
  */
 export function reconcileExtensionState(): Promise<ExtensionReconciliation> {
-  reconciliationRun ??= reconcileNow().finally(() => {
+  reconciliationRun ??= serializeExtensionChecks(reconcileNow).finally(() => {
     reconciliationRun = undefined;
   });
   return reconciliationRun;
@@ -303,9 +304,14 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
       attempt(`The disable of extension ${id} could not be queued`, () =>
         jobRunner.enqueue("extension.disable", { id, actorId: null, reason }, null),
       );
+    // An extension whose only job is a disable (the revocation check's, say)
+    // still gets its item, but no second disable.
+    const disabling = await activeExtensionJobIds({ types: ["extension.disable"] });
     for (const { extension, problems } of await assessInstalledExtensions(
       community,
-      await activeExtensionJobIds(),
+      await activeExtensionJobIds({
+        types: ["extension.install", "extension.remove", "extension.enable", "extension.purge"],
+      }),
     )) {
       const { id } = extension;
       const [problem] = problems;
@@ -322,6 +328,7 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
             })
           : resolveAttention(attentionKey),
       );
+      if (disabling.has(id)) continue;
       if (extension.enabled) {
         if (problem && (await disable(id, "incompatible"))) result.disabled.push(id);
         continue;

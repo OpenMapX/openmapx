@@ -134,6 +134,11 @@ import {
   recoverInterruptedExtensionChanges,
   withExtensionChangeLock,
 } from "./services/extension-recovery";
+import {
+  enforceRevocations,
+  startExtensionRevocationCheck,
+  stopExtensionRevocationCheck,
+} from "./services/extension-revocation-check";
 import { disabledIntegrationIds } from "./services/extension-state";
 import { pruneOldRecords } from "./services/health-history";
 import { pruneIntegrationTaskRuns } from "./services/integration-task-runs";
@@ -667,6 +672,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     intervals.push(privacyReminderTimer);
 
     startAttributionLicenseWatch();
+    startExtensionRevocationCheck();
     startIntegrationHealthRefresh();
 
     intervals.push(
@@ -720,6 +726,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // active. An update completes through the job observation pass started
     // above, so right after an upgrade that is the run five minutes later.
     startExtensionReconciliation();
+    // The stored copy of the revocation feed, applied once at start: a restart
+    // makes no request.
+    void enforceRevocations({ maxAgeMs: Number.POSITIVE_INFINITY }).catch((err) =>
+      server.log.warn(err, "The stored revocation feed could not be applied"),
+    );
   }
 
   let stopping: Promise<void> | undefined;
@@ -737,6 +748,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       privacyNotificationWorker.stop();
       for (const interval of intervals) clearInterval(interval);
       stopExtensionReconciliation();
+      stopExtensionRevocationCheck();
       stopMigrationStagePruning();
       stopIntegrationHealthRefresh();
       stopDataUsePolicyRefresh();

@@ -43,6 +43,7 @@ vi.mock("../extension-state", () => ({
       : null;
   },
   activeExtensionJobIds,
+  serializeExtensionChecks: <T>(run: () => Promise<T>) => run(),
 }));
 vi.mock("../community-service-inventory", () => ({ readCommunityServices }));
 vi.mock("../../integration-host", () => ({
@@ -513,6 +514,23 @@ describe("reconcileExtensionState", () => {
       "extension-incompatible:wx",
     ]);
     expect(resolveAttention).not.toHaveBeenCalledWith("extension-incompatible:maps");
+  });
+
+  it("raises its item but queues no second disable while the revocation check's disable is queued", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: true }]);
+    requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
+    activeExtensionJobIds.mockImplementation(async (options?: { types?: string[] }) =>
+      options?.types?.includes("extension.disable") ? new Set(["maps"]) : new Set(),
+    );
+    await expect(reconcileExtensionState()).resolves.toEqual({
+      disabled: [],
+      resumed: [],
+      retry: false,
+    });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(raiseAttention.mock.calls.map(([input]) => input.key)).toEqual([
+      "extension-incompatible:maps",
+    ]);
   });
 
   it("clears the item once the extension is compatible again", async () => {

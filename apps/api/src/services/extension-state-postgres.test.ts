@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { adminJob } from "../db/admin-job-schema";
 import { extensionAdvisoryAck } from "../db/extension-lifecycle-schema";
@@ -75,6 +76,16 @@ dbDescribe("extension state", () => {
       { type: "service.start", status: "running", payload: { id: "not-an-extension" } },
     ]);
     expect(await activeExtensionJobIds()).toEqual(new Set(["installing", "disabling"]));
+    expect(await activeExtensionJobIds({ types: ["extension.disable"] })).toEqual(
+      new Set(["disabling"]),
+    );
+    const [installing] = await db
+      .select({ id: adminJob.id })
+      .from(adminJob)
+      .where(eq(adminJob.status, "queued"));
+    expect(await activeExtensionJobIds({ exceptJobId: installing?.id })).toEqual(
+      new Set(["disabling"]),
+    );
   });
 
   it("reads the stored manifests of catalogue extensions, not of standalone integrations", async () => {

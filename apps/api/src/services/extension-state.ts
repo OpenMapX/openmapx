@@ -3,7 +3,7 @@
  * administrator acknowledged, and which extensions a job is changing.
  */
 import { ACTIVE_JOB_STATUSES } from "@openmapx/core/jobs";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
 import { extensionAdvisoryAck } from "../db/extension-lifecycle-schema";
@@ -13,6 +13,20 @@ import { EXTENSION_WORKFLOW_JOB_TYPES } from "./extension-workflow";
 import { disabledExtensionIntegrationIds } from "./installed-extension-state";
 
 export type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type ExtensionWorkflowJobType = (typeof EXTENSION_WORKFLOW_JOB_TYPES)[number];
+
+let checks: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs the checks that may queue a disable of their own (the revocation check
+ * and the reconciliation) one after the other, so that each sees the job the
+ * other queued and an extension gets one disable, not two.
+ */
+export function serializeExtensionChecks<T>(run: () => Promise<T>): Promise<T> {
+  const next = checks.then(run, run);
+  checks = next.catch(() => {});
+  return next;
+}
 
 /** For the integration loader's resolver. Integration components of installed extensions whose `enabled` is false. */
 export async function disabledIntegrationIds(): Promise<ReadonlySet<string>> {
@@ -62,6 +76,7 @@ export async function installedExtensionRecord(id: string): Promise<{
   id: string;
   name: string;
   installationKind: "catalog" | "standalone";
+  installedVersion: string;
   enabled: boolean;
   /** The stored `extension.json` of the installed version. */
   manifest: unknown;
@@ -72,6 +87,7 @@ export async function installedExtensionRecord(id: string): Promise<{
       id: installedExtension.id,
       name: installedExtension.name,
       installationKind: installedExtension.installationKind,
+      installedVersion: installedExtension.installedVersion,
       enabled: installedExtension.enabled,
       manifest: installedExtension.manifest,
     })
@@ -142,16 +158,20 @@ export async function acknowledgeAdvisory(
  * Extension ids with a queued, running or cancel-pending job of the five
  * extension types that is not parked for recovery. A job parked for recovery
  * stays running for good and must not block the retry that resolves it.
+ * `types` narrows the job types; `exceptJobId` leaves out the job that asks.
  */
-export async function activeExtensionJobIds(): Promise<Set<string>> {
+export async function activeExtensionJobIds(
+  options: { types?: readonly ExtensionWorkflowJobType[]; exceptJobId?: string } = {},
+): Promise<Set<string>> {
   const rows = await db
     .select({ type: adminJob.type, payload: adminJob.payload })
     .from(adminJob)
     .where(
       and(
-        inArray(adminJob.type, [...EXTENSION_WORKFLOW_JOB_TYPES]),
+        inArray(adminJob.type, [...(options.types ?? EXTENSION_WORKFLOW_JOB_TYPES)]),
         adminJobStatusIn(adminJob.status, ACTIVE_JOB_STATUSES),
         sql`coalesce(${adminJob.result}->'observation'->>'reason', '') <> 'recovery_required'`,
+        options.exceptJobId === undefined ? undefined : ne(adminJob.id, options.exceptJobId),
       ),
     );
   const ids = new Set<string>();
