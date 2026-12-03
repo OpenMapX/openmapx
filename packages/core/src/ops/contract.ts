@@ -1449,6 +1449,21 @@ export const OPS_RESULT_SCHEMAS = {
         }),
       )
       .max(256),
+    // Services of recorded repositories this release cannot run. Only their
+    // removal is accepted; `hasContainer` is also true when the agent cannot
+    // tell, so the caller keeps removing.
+    incompatible: z
+      .array(
+        z.strictObject({
+          repository: repositoryIdSchema,
+          serviceId: serviceIdSchema,
+          extensionId: serviceIdSchema.nullable(),
+          requiredPlatform: z.string().max(32),
+          reason: z.enum(["platform", "rules"]),
+          hasContainer: z.boolean(),
+        }),
+      )
+      .max(256),
   }),
   // A refusal an operator must read is a successful result with a non-empty
   // list: a failed operation reaches the API only as its error class.

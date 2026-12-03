@@ -811,13 +811,16 @@ function hasGenerations(infraDir: string): boolean {
 /**
  * The enabled services of the applied generation, or null before the first
  * render. A generation directory without a current pointer is an error, not
- * "nothing applied".
+ * "nothing applied". `ignoredIds` are left out of the generation's selection
+ * before it is expanded: services this release retired, which a generation an
+ * earlier release rendered still names.
  */
 export function readAppliedServiceIds(
   infraDir: string,
   services: readonly LoadedService[],
+  options: { ignoredIds?: ReadonlySet<string> } = {},
 ): ReadonlySet<string> | null {
-  const applied = readAppliedServiceSelection(infraDir, services);
+  const applied = readAppliedServiceSelection(infraDir, services, options);
   if (applied && applied.missingIds.length > 0) {
     throw new Error(`Applied service(s) are not installed: ${applied.missingIds.join(", ")}`);
   }
@@ -833,6 +836,7 @@ export function readAppliedServiceIds(
 export function readAppliedServiceSelection(
   infraDir: string,
   services: readonly LoadedService[],
+  options: { ignoredIds?: ReadonlySet<string> } = {},
 ): { enabledIds: ReadonlySet<string>; missingIds: string[] } | null {
   const active = currentConfigurationGeneration(infraDir);
   if (!active) {
@@ -852,9 +856,12 @@ export function readAppliedServiceSelection(
   if (!Array.isArray(selected) || selected.some((id) => typeof id !== "string")) {
     throw new Error(`Malformed applied service selection at ${path}`);
   }
-  const expanded = expandServiceSelection([...services], selected, {
-    allowMissingSelected: false,
-  });
+  const ignored = options.ignoredIds;
+  const expanded = expandServiceSelection(
+    [...services],
+    ignored ? (selected as string[]).filter((id) => !ignored.has(id)) : selected,
+    { allowMissingSelected: false },
+  );
   return { enabledIds: new Set(expanded.enabledIds), missingIds: [...expanded.missingIds] };
 }
 

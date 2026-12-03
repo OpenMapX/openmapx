@@ -174,6 +174,7 @@ export async function runCliDataUpdate(options: {
                     const selected = services.readAppliedServiceIds(
                       paths.infraDir,
                       registry.list(),
+                      { ignoredIds: registry.retiredServiceIds() },
                     );
                     if (!selected?.has("data-manager"))
                       throw Error("Configuration coordinator must be enabled");

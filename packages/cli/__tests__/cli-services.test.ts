@@ -3,13 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { services as coreServices } from "@openmapx/core/server";
 import { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { writeRecordedRepository } from "../../core/src/services/__tests__/__fixtures__/recorded-repository";
 import {
   formatServicesTable,
   listServices,
   registerServicesCommands,
 } from "../src/commands/services";
 import {
+  applyServiceSelection,
   disableSelectedServices,
   enableSelectedServices,
   getServiceSelectionSummary,
@@ -132,5 +134,42 @@ describe("service selection persistence", () => {
     expect((await getServiceSelectionSummary(tmp)).selection.enabledIdsOrdered).not.toContain(
       "api",
     );
+  });
+
+  it("leaves out a selected service this release cannot run, and still refuses an unknown one", async () => {
+    writeManifest("motis", { ...baseManifest, id: "motis" });
+    writeRecordedRepository(tmp, {
+      extensionId: "old-extension",
+      services: [
+        {
+          id: "old-svc",
+          manifest: {
+            id: "old-svc",
+            name: "Old",
+            version: "1.0.0",
+            platform: "9.0",
+            quality: "community",
+            container: { image: "example/old-svc", tag: "1", digest: `sha256:${"a".repeat(64)}` },
+          },
+        },
+      ],
+    });
+    const registry = new coreServices.ServiceRegistry({ rootDir: tmp });
+    await registry.load();
+    expect([...registry.retiredServiceIds()]).toEqual(["old-svc"]);
+    const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const applied = applyServiceSelection(registry, {
+      rootDir: tmp,
+      explicitIds: ["motis", "old-svc"],
+    });
+    expect(applied.selection.enabledIdsOrdered).toEqual(["motis"]);
+    expect(registry.enabled().map((service) => service.manifest.id)).toEqual(["motis"]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("Not selected, because this release cannot run them: old-svc"),
+    );
+    warn.mockRestore();
+    expect(() =>
+      applyServiceSelection(registry, { rootDir: tmp, explicitIds: ["motis", "unknown"] }),
+    ).toThrow("Selected service(s) are not installed: unknown");
   });
 });

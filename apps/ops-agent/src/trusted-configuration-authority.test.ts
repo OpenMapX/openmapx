@@ -163,6 +163,74 @@ function installIntegration(root: string, allowed = "eu"): string {
 }
 
 describe("refreshed trusted configuration authority", () => {
+  it("sets aside a repository this release cannot run, and changes its revision with the set", async () => {
+    const root = fixture();
+    const load = createTrustedConfigurationAuthorityLoader({
+      rootDir: root,
+      builtInServices: [builtIn()],
+    });
+    const directory = installService(root);
+    const compatible = await load();
+    expect(compatible.retiredServices).toEqual([]);
+    writeFileSync(
+      join(directory, "service.json"),
+      JSON.stringify({ ...JSON.parse(serviceManifest()), platform: "9.0" }),
+    );
+    writeRecord(root, ["services/live"]);
+    const retired = await load();
+    expect(retired.services.map((service) => service.manifest.id)).toEqual(["alpha"]);
+    expect(retired.retiredServices).toEqual([
+      {
+        serviceId: "community-live",
+        repository: REPOSITORY,
+        extensionId: "live-extension",
+        requiredPlatform: "9.0",
+        reason: "platform",
+      },
+    ]);
+    expect(retired.revisionId).not.toBe(compatible.revisionId);
+    // Without any retired service, the revision is the one it always was.
+    rmSync(join(root, "infra", "docker", "state", "ops-agent", "community", REPOSITORY), {
+      recursive: true,
+    });
+    rmSync(
+      join(
+        root,
+        "infra",
+        "docker",
+        "state",
+        "ops-agent",
+        "community",
+        services.communityRecordFileName(REPOSITORY),
+      ),
+    );
+    const none = await load();
+    expect(none.revisionId).toBe(
+      (
+        await createTrustedConfigurationAuthorityLoader({
+          rootDir: fixture(),
+          builtInServices: [builtIn()],
+        })()
+      ).revisionId,
+    );
+    expect(none.revisionId).not.toBe(retired.revisionId);
+  });
+
+  it("refuses a retired service that is also a built-in", async () => {
+    const root = fixture();
+    const directory = installService(root);
+    writeFileSync(
+      join(directory, "service.json"),
+      JSON.stringify({ ...JSON.parse(serviceManifest()), platform: "9.0" }),
+    );
+    writeRecord(root, ["services/live"]);
+    const load = createTrustedConfigurationAuthorityLoader({
+      rootDir: root,
+      builtInServices: [builtIn("community-live")],
+    });
+    await expect(load()).rejects.toThrow("Trusted configuration authority rejected");
+  });
+
   it("atomically observes a live service/integration install, schema update, and removal", async () => {
     const root = fixture();
     const load = createTrustedConfigurationAuthorityLoader({

@@ -2,11 +2,14 @@ import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { COMPONENT_ID_PATTERN } from "@openmapx/core/component-id";
 import { services as coreServices } from "@openmapx/core/server";
-import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
+import type {
+  RetiredService,
+  TrustedConfigurationAuthoritySnapshot,
+} from "./trusted-config-runtime";
 
 const {
   assertTrustedConfigurationSchema,
-  loadRecordedCommunityServices,
+  loadRecordedCommunityState,
   loadTrustedIntegrationAuthority,
 } = coreServices;
 type TrustedAuthorityFilesystem = InstanceType<typeof coreServices.TrustedAuthorityFilesystem>;
@@ -192,11 +195,27 @@ export function createTrustedConfigurationAuthorityLoader(options: {
       // recorded them, by digest; integration schemas from the release, plus
       // the checked installed ones. None of it rests on the checkout's file
       // permissions.
-      const community = loadRecordedCommunityServices(options.rootDir).map(
-        ({ service }) => service,
-      );
+      const recorded = loadRecordedCommunityState(options.rootDir);
+      const community = recorded.services.map(({ service }) => service);
       const services = [...builtIns.map((service) => structuredClone(service)), ...community];
-      if (new Set(services.map((service) => service.manifest.id)).size !== services.length) {
+      // A repository this release cannot run is set aside; its services stay
+      // known by id so that their containers can still be removed.
+      const retiredServices: RetiredService[] = recorded.incompatible
+        .flatMap((repository) =>
+          repository.serviceIds.map((serviceId) => ({
+            serviceId,
+            repository: repository.repository,
+            extensionId: repository.extensionId,
+            requiredPlatform: repository.requiredPlatform,
+            reason: repository.reason,
+          })),
+        )
+        .sort((left, right) => left.serviceId.localeCompare(right.serviceId));
+      const ids = [
+        ...services.map((service) => service.manifest.id),
+        ...retiredServices.map((service) => service.serviceId),
+      ];
+      if (new Set(ids).size !== ids.length) {
         throw new Error(FAILED);
       }
       const integrations = loadTrustedIntegrationAuthority(options.rootDir, {
@@ -233,11 +252,19 @@ export function createTrustedConfigurationAuthorityLoader(options: {
           .update(canonicalJson(schema))
           .update("\0");
       }
+      for (const retired of retiredServices)
+        digest
+          .update("retired\0")
+          .update(retired.serviceId)
+          .update("\0")
+          .update(retired.repository)
+          .update("\0");
       const snapshot: TrustedConfigurationAuthoritySnapshot = {
         revisionId: `authority1_${digest.digest("base64url")}`,
         services,
         integrationSchemas,
         integrationProblems: integrations.problems,
+        retiredServices,
       };
       deepFreeze(snapshot);
       return snapshot;

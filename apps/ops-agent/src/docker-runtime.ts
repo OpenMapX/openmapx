@@ -112,6 +112,12 @@ export interface DockerRuntimeOptions {
   trafficDataRoot?: string;
   /** Descriptor anchor for writes under the data root; see anchored-directory.ts. */
   descriptorAnchorRoot?: string | null;
+  /**
+   * Services of recorded community repositories this release cannot run. No
+   * generation this release renders names them, so their containers are
+   * removed by id rather than through Compose.
+   */
+  retiredServiceIds?: () => Promise<ReadonlySet<string>>;
 }
 
 export interface ContainedProcessOptions {
@@ -893,8 +899,34 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
       "--no-deps",
       operation.serviceId,
     ]);
-  runtime["service.remove"] = (operation, context) =>
-    changed([...composePrefix(), "rm", "-sf", operation.serviceId], context, LIFECYCLE_TIMEOUT_MS);
+  runtime["service.remove"] = async (operation, context) => {
+    if (!(await options.retiredServiceIds?.())?.has(operation.serviceId))
+      return changed(
+        [...composePrefix(), "rm", "-sf", operation.serviceId],
+        context,
+        LIFECYCLE_TIMEOUT_MS,
+      );
+    // Only the container admission saw is removed; one that appeared or was
+    // replaced since is refused, and its removal is asked for again.
+    const encoded = context.claim.capability.values.ownedService;
+    const claimed =
+      typeof encoded === "string" ? (JSON.parse(encoded) as OwnedServiceSnapshot) : null;
+    if (!options.ownedServices) throw new Error("Owned service claim required");
+    const current = (await options.ownedServices.inspectOwnedServices(context.signal)).find(
+      (s) => s.serviceId === operation.serviceId,
+    );
+    if (!claimed && !current) return { changed: false };
+    if (
+      !claimed ||
+      !current ||
+      claimed.serviceId !== operation.serviceId ||
+      claimed.containerId !== current.containerId ||
+      JSON.stringify(claimed.provenance) !== JSON.stringify(current.provenance)
+    )
+      throw new Error("Owned service claim changed");
+    context.signal.throwIfAborted();
+    return changed(["rm", "-f", current.containerId], context, LIFECYCLE_TIMEOUT_MS);
+  };
   runtime["service.logs"] = async (operation, context) => {
     const target = await ownedTarget(operation.serviceId, context, "logs");
     const result = await run(

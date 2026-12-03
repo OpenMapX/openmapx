@@ -4,7 +4,7 @@ import { agentStatePaths } from "./agent-state";
 import {
   CommunityServiceRecordsError,
   communityRecordFileName,
-  loadRecordedCommunityServices,
+  loadRecordedCommunityState,
 } from "./community-repository-records";
 import { embeddedBuiltInServiceManifests } from "./embedded-built-in-services";
 import { validateServiceManifest } from "./manifest-schema";
@@ -35,6 +35,7 @@ export interface ServiceRegistryOptions {
 
 export class ServiceRegistry {
   private services: LoadedService[] = [];
+  private retired: ReadonlySet<string> = new Set();
   private opts: ServiceRegistryOptions;
 
   constructor(opts: ServiceRegistryOptions) {
@@ -43,6 +44,7 @@ export class ServiceRegistry {
 
   async load(): Promise<void> {
     this.services = [];
+    this.retired = new Set();
     const servicesDir = this.opts.servicesDir ?? join(this.opts.rootDir, "services");
     const warnings = this.opts.warnings ?? [];
 
@@ -84,16 +86,26 @@ export class ServiceRegistry {
         `Community repository ${entry.name} has no record of the operations agent and is not loaded`,
       );
     }
-    let recorded: ReturnType<typeof loadRecordedCommunityServices>;
+    let recorded: ReturnType<typeof loadRecordedCommunityState>;
     try {
-      recorded = loadRecordedCommunityServices(this.opts.rootDir);
+      recorded = loadRecordedCommunityState(this.opts.rootDir);
     } catch (error) {
       if (embeddedBuiltInServiceManifests() || !(error instanceof CommunityServiceRecordsError))
         throw error;
       warnings.push(error.message);
       return;
     }
-    for (const { service } of recorded) this.addCommunityService(service, warnings);
+    for (const { service } of recorded.services) this.addCommunityService(service, warnings);
+    this.retired = new Set(recorded.incompatible.flatMap((repository) => repository.serviceIds));
+  }
+
+  /**
+   * Services of recorded community repositories this release cannot run. A
+   * selection or an applied generation may still name them; they are left out
+   * rather than refused.
+   */
+  retiredServiceIds(): ReadonlySet<string> {
+    return this.retired;
   }
 
   private embeddedBuiltInServices(): readonly LoadedService[] | null {

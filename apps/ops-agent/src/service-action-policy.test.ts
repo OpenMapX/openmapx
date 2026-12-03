@@ -2,7 +2,11 @@ import { SERVICE_ACTIONS, serviceActionDecisionSchema } from "@openmapx/core/ops
 import { services } from "@openmapx/core/server";
 import { describe, expect, it } from "vitest";
 import type { OwnedServiceSnapshot } from "./owned-services";
-import { decideServiceAction, type ServiceAuthority } from "./service-action-policy";
+import {
+  decideRetiredServiceOperation,
+  decideServiceAction,
+  type ServiceAuthority,
+} from "./service-action-policy";
 
 const { CONTROL_PLANE_SERVICE_IDS, CORE_RESTART_SERVICE_IDS } = services;
 
@@ -102,5 +106,16 @@ describe("shared service action decisions", () => {
         "build",
       ).reason,
     ).toBe("not_buildable");
+  });
+});
+
+describe("services this release cannot run", () => {
+  it("lets a retired service be removed, and nothing else", () => {
+    const authority = { retiredServiceIds: new Set(["old-svc"]) };
+    expect(decideRetiredServiceOperation(authority, "old-svc", "service.remove")).toBe(true);
+    expect(decideRetiredServiceOperation(authority, "old-svc", "service.stop")).toBe(false);
+    expect(decideRetiredServiceOperation(authority, "old-svc", "service.start")).toBe(false);
+    expect(decideRetiredServiceOperation(authority, "other", "service.remove")).toBe(false);
+    expect(decideRetiredServiceOperation({}, "old-svc", "service.remove")).toBe(false);
   });
 });

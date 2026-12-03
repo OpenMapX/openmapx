@@ -9,6 +9,77 @@ import {
 } from "./policy";
 
 describe("operation-specific authority policy", () => {
+  it("grants a claim to remove a retired service and refuses to start it", async () => {
+    const container = {
+      serviceId: "old-svc",
+      containerId: "c".repeat(64),
+      state: "running" as const,
+      provenance: {
+        project: "openmapx",
+        composeWorkingDirectory: "/trusted",
+        composeConfigFiles: ["/trusted/docker-compose.generated.yml"],
+        imageId: `sha256:${"b".repeat(64)}`,
+      },
+    };
+    let containers = [container];
+    const claimer = createRegistryResourceClaimer({
+      serviceIds: ["motis"],
+      retiredServiceIds: new Set(["old-svc"]),
+      enabledServiceIds: () => new Set(["motis"]),
+      integrationIds: [],
+      trustedData: denyAllTrustedOpsData,
+      ownedServices: { inspectOwnedServices: async () => containers },
+    });
+    const signal = new AbortController().signal;
+    const removal = await claimer.claim(
+      { kind: "service.remove", serviceId: "old-svc" },
+      "a".repeat(64),
+      signal,
+    );
+    expect(removal?.capability.values.ownedService).toBe(JSON.stringify(container));
+    containers = [];
+    const withoutContainer = await claimer.claim(
+      { kind: "service.remove", serviceId: "old-svc" },
+      "b".repeat(64),
+      signal,
+    );
+    expect(withoutContainer).not.toBeNull();
+    expect(withoutContainer?.capability.values).toEqual({});
+    for (const operation of [
+      {
+        kind: "service.start",
+        serviceId: "old-svc",
+        expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
+      },
+      { kind: "service.stop", serviceId: "old-svc" },
+      { kind: "service.remove", serviceId: "unknown" },
+    ] as const)
+      await expect(claimer.claim(operation, "c".repeat(64), signal)).resolves.toBeNull();
+  });
+
+  it("admits a retired service the production authority reports", async () => {
+    const claimer = createProductionRegistryResourceClaimer({
+      services: [{ serviceId: "motis", enabled: true, isBuiltIn: true }],
+      integrationIds: [],
+      trustedData: denyAllTrustedOpsData,
+      ownedServices: { inspectOwnedServices: async () => [] },
+      enabledServiceIds: () => new Set(["motis"]),
+      loadAuthority: async () => ({
+        revisionId: "authority",
+        services: [{ serviceId: "motis", enabled: true, isBuiltIn: true }],
+        integrationIds: [],
+        retiredServiceIds: ["old-svc"],
+      }),
+    });
+    const signal = new AbortController().signal;
+    await expect(
+      claimer.claim({ kind: "service.remove", serviceId: "old-svc" }, "a".repeat(64), signal),
+    ).resolves.not.toBeNull();
+    await expect(
+      claimer.claim({ kind: "service.remove", serviceId: "other-svc" }, "b".repeat(64), signal),
+    ).resolves.toBeNull();
+  });
+
   it("deselected owned service retains stop and logs but cannot start", async () => {
     const claimer = createRegistryResourceClaimer({
       serviceIds: ["worker", "ops-agent", "api", "traefik"],

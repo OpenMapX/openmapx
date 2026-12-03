@@ -1319,6 +1319,7 @@ describe("ops contract", () => {
       revisionId: `authority1_${"a".repeat(43)}`,
       repositories: [],
       services: [service, { ...service, extensionId: null, approvedGrants: [] }],
+      incompatible: [],
     };
     expect(parseOpsResult("communityServices.inspect", result)).toEqual(result);
     for (const entry of [
@@ -1333,6 +1334,38 @@ describe("ops contract", () => {
         JSON.stringify(entry),
       ).toThrow();
     }
+  });
+
+  it("reports the services of recorded repositories this release cannot run", () => {
+    const retired = {
+      repository: "0123456789abcdef",
+      serviceId: "old-svc",
+      extensionId: "example",
+      requiredPlatform: "9.0",
+      reason: "platform",
+      hasContainer: true,
+    };
+    const result = {
+      revisionId: `authority1_${"a".repeat(43)}`,
+      repositories: [],
+      services: [],
+      incompatible: [retired, { ...retired, extensionId: null, reason: "rules" }],
+    };
+    expect(parseOpsResult("communityServices.inspect", result)).toEqual(result);
+    expect(() =>
+      parseOpsResult("communityServices.inspect", { ...result, incompatible: undefined }),
+    ).toThrow();
+    for (const entry of [
+      { ...retired, reason: "webPlatform" },
+      { ...retired, hasContainer: undefined },
+      { ...retired, serviceId: "Bad_Id" },
+      { ...retired, requiredPlatform: "9".repeat(33) },
+      { ...retired, directory: "/srv" },
+    ])
+      expect(
+        () => parseOpsResult("communityServices.inspect", { ...result, incompatible: [entry] }),
+        JSON.stringify(entry),
+      ).toThrow();
   });
 
   it("reports the largest set of installed integrations the agent admits in one inspection", () => {

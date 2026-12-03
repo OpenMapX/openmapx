@@ -88,15 +88,43 @@ export interface TrustedConfigurationAuthoritySnapshot {
   integrationSchemas: ReadonlyMap<string, Record<string, unknown>>;
   /** Installed integrations left out of the schemas, and why. */
   integrationProblems?: readonly coreServices.IntegrationAuthorityProblem[];
+  /**
+   * Services of recorded community repositories this release cannot run,
+   * sorted by id. They are not loaded; only their removal is admitted.
+   */
+  retiredServices?: readonly RetiredService[];
 }
 
-/** The enabled services of the applied generation, or null before the first render. */
+/** A service of a recorded community repository this release sets aside. */
+export interface RetiredService {
+  serviceId: string;
+  repository: string;
+  extensionId: string | null;
+  requiredPlatform: string;
+  reason: "platform" | "rules";
+}
+
+/** The ids of an authority snapshot's retired services. */
+export function retiredServiceIds(
+  authority: Pick<TrustedConfigurationAuthoritySnapshot, "retiredServices">,
+): ReadonlySet<string> {
+  return new Set((authority.retiredServices ?? []).map((service) => service.serviceId));
+}
+
+/**
+ * The enabled services of the applied generation, or null before the first
+ * render. A generation an earlier release rendered may still select a service
+ * this release retired; `retiredIds` are left out of it.
+ */
 export function readTrustedEnabledServiceIds(
   infraDir: string,
   services: readonly coreServices.LoadedService[],
+  retiredIds?: ReadonlySet<string>,
 ): ReadonlySet<string> | null {
   try {
-    return coreServices.readAppliedServiceIds(infraDir, services);
+    return coreServices.readAppliedServiceIds(infraDir, services, {
+      ...(retiredIds ? { ignoredIds: retiredIds } : {}),
+    });
   } catch {
     throw new Error(FAILED);
   }

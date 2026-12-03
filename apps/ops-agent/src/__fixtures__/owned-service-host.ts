@@ -341,12 +341,14 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
           selectionAuthority: s,
         })),
         integrationIds: [...a.integrationSchemas.keys()],
+        retiredServiceIds: (a.retiredServices ?? []).map((service) => service.serviceId),
       };
     },
-    enabledServiceIds: (authorityServices) =>
+    enabledServiceIds: (authorityServices, retiredIds) =>
       services.readAppliedServiceIds(
         infraDir,
         authorityServices.map((service) => service.selectionAuthority),
+        { ignoredIds: retiredIds },
       ) ?? new Set(),
     trustedData,
     resourceAuthority: {

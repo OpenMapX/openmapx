@@ -1,12 +1,15 @@
-import { rmSync } from "node:fs";
+import { realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { services } from "@openmapx/core/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { installedCompose } from "../../../packages/core/src/services/__fixtures__/compose-path-host";
 import { ownedComposePathRuntime } from "./__fixtures__/owned-compose-path-runtime";
 import { ownedServiceHost } from "./__fixtures__/owned-service-host";
+import { readProductionFixtureCompose } from "./__fixtures__/production-compose-config";
 import { createDockerRuntime } from "./docker-runtime";
+import { createOwnedServiceResolver } from "./owned-services";
 import { dispatchOpsOperation } from "./runtime";
+import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
 
 const roots: string[] = [];
 async function fixture() {
@@ -155,6 +158,85 @@ describe("owned service health", () => {
 });
 
 describe("owned service cleanup", () => {
+  it("reports a container of a service this release cannot run only while it is retired", async () => {
+    const host = await ownedServiceHost({
+      composeConfigIO: async (_file, args) => ({
+        stdout: JSON.stringify(readProductionFixtureCompose(args)),
+        stderr: "",
+      }),
+    });
+    roots.push(host.root);
+    // The previous release rendered the community service; this release has
+    // no manifest for it, so the generation's compose file names its image.
+    const retired: services.LoadedService = {
+      manifest: {
+        id: "old-svc",
+        name: "old-svc",
+        version: "1.0.0",
+        platform: "1.0",
+        quality: "community",
+        container: {
+          image: "example/old-svc",
+          tag: "1",
+          digest: `sha256:${"d".repeat(64)}`,
+          memory: "256m",
+        },
+      },
+      directory: join(host.root, "previous-release", "old-svc"),
+      isBuiltIn: false,
+      enabled: true,
+      extension: { id: "example", approvedGrants: [] },
+    };
+    await services.commitConfigurationGeneration({
+      infraDir: host.infraDir,
+      services: [...host.loaded, retired],
+      input: {
+        domain: "example.test",
+        selectedRoots: ["motis", "old-svc"],
+        serviceConfigs: [],
+        integrationConfigs: [],
+        serviceSecrets: [],
+      },
+      ownedServiceGenerations: [],
+      imageIds: async (references) =>
+        Object.fromEntries(Object.keys(references).map((id) => [id, `sha256:${"b".repeat(64)}`])),
+    });
+    const file = realpathSync(host.stack.composePath);
+    host.setRows([
+      {
+        ...host.row,
+        Id: "c".repeat(64),
+        ConfigImage: `example/old-svc:1@sha256:${"d".repeat(64)}`,
+        Labels: {
+          ...host.row.Labels,
+          "com.docker.compose.service": "old-svc",
+          "com.docker.compose.project.working_dir": dirname(file),
+          "com.docker.compose.project.config_files": file,
+        },
+      },
+    ]);
+    const resolver = (retiredServices: TrustedConfigurationAuthoritySnapshot["retiredServices"]) =>
+      createOwnedServiceResolver({
+        stack: host.stack,
+        execFile: host.execFile,
+        loadAuthority: async () => ({ ...(await host.loadAuthority()), retiredServices }),
+      });
+    const listed = resolver([
+      {
+        serviceId: "old-svc",
+        repository: "0123456789abcdef",
+        extensionId: "example",
+        requiredPlatform: "9.0",
+        reason: "platform",
+      },
+    ]);
+    expect(
+      (await listed.inspectOwnedServices(signal())).map((s) => [s.serviceId, s.containerId]),
+    ).toEqual([["old-svc", "c".repeat(64)]]);
+    await expect(resolver(undefined).inspectOwnedServices(signal())).resolves.toEqual([]);
+    await expect(resolver([]).inspectOwnedServices(signal())).resolves.toEqual([]);
+  });
+
   it("deselected owned service retains stop and logs but cannot start", async () => {
     const host = await fixture();
     await host.deselect();

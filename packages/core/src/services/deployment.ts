@@ -336,13 +336,13 @@ export function removeServiceSelectionFile(infraDir: string): void {
   rmSync(serviceSelectionPath(infraDir), { force: true });
 }
 
-/** Replace `service-selection.json` atomically. */
-export function writeServiceSelectionFile(infraDir: string, roots: Iterable<string>): void {
+/** Replace `service-selection.json` atomically, with `mode` (less the umask). */
+export function writeServiceSelectionFile(
+  infraDir: string,
+  roots: Iterable<string>,
+  mode = 0o600,
+): void {
   const path = serviceSelectionPath(infraDir);
   mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true, mode: 0o700 });
-  atomicWrite(
-    path,
-    `${JSON.stringify({ selected: normalizeServiceIds(roots) }, null, 2)}\n`,
-    0o600,
-  );
+  atomicWrite(path, `${JSON.stringify({ selected: normalizeServiceIds(roots) }, null, 2)}\n`, mode);
 }

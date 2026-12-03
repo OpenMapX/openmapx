@@ -10,6 +10,10 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { type ApprovedGrants, approvedGrantsSchema } from "@openmapx/extension-contracts/grants";
+import {
+  platformVersionSchema,
+  satisfiesPlatformVersion,
+} from "@openmapx/extension-contracts/platform";
 import { COMPONENT_ID_PATTERN } from "../component-id";
 import { agentStatePaths } from "./agent-state";
 import { readRegularFileBytes } from "./built-in-service-source";
@@ -84,6 +88,30 @@ class BuiltInServiceIdTaken extends Error {
   constructor(readonly serviceId: string) {
     super(FAILED);
   }
+}
+
+/**
+ * The recorded manifests are unchanged, but this release cannot run them: one
+ * needs an extension protocol it lacks, or its manifest rules refuse one.
+ */
+class RecordedRepositoryIncompatible extends Error {
+  constructor(
+    readonly platform: string,
+    readonly reason: "platform" | "rules",
+    readonly serviceIds: string[],
+    readonly extensionId: string | null,
+  ) {
+    super(FAILED);
+  }
+}
+
+/** The later of two `major.minor` protocol versions. */
+function laterPlatform(left: string, right: string): string {
+  const [leftMajor = 0, leftMinor = 0] = left.split(".").map(Number);
+  const [rightMajor = 0, rightMinor = 0] = right.split(".").map(Number);
+  return rightMajor > leftMajor || (rightMajor === leftMajor && rightMinor > leftMinor)
+    ? right
+    : left;
 }
 
 function recovery(repository: string): string {
@@ -353,8 +381,12 @@ function isRealDirectory(path: string): boolean {
 
 /**
  * The services of `checkout` exactly as `manifests` records them, or `null`
- * when any recorded manifest is missing, reached through a symbolic link,
- * has different bytes or no longer passes the community manifest rules.
+ * when any recorded manifest is missing, reached through a symbolic link, has
+ * different bytes, or lacks a usable id or protocol, which no recorded
+ * manifest can. Throws `RecordedRepositoryIncompatible` when every manifest
+ * matches its digest but this release cannot run one of them: a manifest's
+ * rules were checked when it was recorded, so only a later release's rules
+ * can refuse it, and that must not strand the instance.
  */
 function verifyCheckout(
   checkout: string,
@@ -362,7 +394,13 @@ function verifyCheckout(
   source: { extensionId: string | null; approvedGrants: ApprovedGrants },
 ): VerifiedCommunityService[] | null {
   if (!isRealDirectory(checkout)) return null;
-  const verified: VerifiedCommunityService[] = [];
+  const read: Array<{
+    raw: unknown;
+    id: string;
+    platform: string;
+    directory: string;
+    bytes: Buffer;
+  }> = [];
   for (const { path, sha256 } of manifests) {
     let directory = checkout;
     for (const segment of path === "" ? [] : path.split("/")) {
@@ -385,7 +423,31 @@ function verifyCheckout(
     const id = (raw as { id?: unknown } | null)?.id;
     if (typeof id === "string" && (RELEASE_BUILT_IN_SERVICE_IDS as readonly string[]).includes(id))
       throw new BuiltInServiceIdTaken(id);
-    if (communityServiceManifestProblems(raw).length > 0) return null;
+    // Read from the raw JSON: this release's schema may not parse a manifest
+    // an earlier release recorded.
+    const platform = (raw as { platform?: unknown } | null)?.platform;
+    if (typeof id !== "string" || !SERVICE_ID.test(id)) return null;
+    if (!platformVersionSchema.safeParse(platform).success) return null;
+    read.push({ raw, id, platform: platform as string, directory, bytes });
+  }
+  const ids = read.map((entry) => entry.id);
+  const unsatisfied = read.filter((entry) => !satisfiesPlatformVersion(entry.platform));
+  if (unsatisfied.length > 0)
+    throw new RecordedRepositoryIncompatible(
+      unsatisfied.map((entry) => entry.platform).reduce(laterPlatform),
+      "platform",
+      ids,
+      source.extensionId,
+    );
+  if (read.some((entry) => communityServiceManifestProblems(entry.raw).length > 0))
+    throw new RecordedRepositoryIncompatible(
+      read.map((entry) => entry.platform).reduce(laterPlatform),
+      "rules",
+      ids,
+      source.extensionId,
+    );
+  const verified: VerifiedCommunityService[] = [];
+  for (const { raw, directory, bytes } of read) {
     const manifest = raw as ServiceManifest;
     verified.push({
       service: {
@@ -412,7 +474,9 @@ function verifyCheckout(
  * The services a repository's checkout holds, verified against its record.
  * A transaction in progress may leave the checkout at either side of it, or
  * briefly absent; outside one, the checkout must hold exactly the recorded
- * commit. Throws when the checkout matches no recorded state.
+ * commit. Throws when the checkout matches no recorded state, and the
+ * internal incompatibility error when it matches a recorded side this release
+ * cannot run.
  */
 export function verifyRecordedRepository(
   checkout: string,
@@ -450,22 +514,56 @@ export interface LoadRecordedCommunityServicesOptions {
 }
 
 /**
+ * A recorded repository this release sets aside. `reason` is "platform" when
+ * a recorded manifest needs a protocol this release lacks, "rules" when this
+ * release's manifest rules refuse one. `requiredPlatform` is the highest
+ * protocol that needs (for "rules", the highest one declared).
+ */
+export interface IncompatibleCommunityRepository {
+  repository: string;
+  extensionId: string | null;
+  /** The id of every recorded manifest of the repository. */
+  serviceIds: string[];
+  requiredPlatform: string;
+  reason: "platform" | "rules";
+}
+
+export interface RecordedCommunityState {
+  services: VerifiedCommunityService[];
+  incompatible: IncompatibleCommunityRepository[];
+}
+
+/**
  * Every community service the operations agent recorded under
  * in its community store under `<rootDir>/infra/docker`, verified against its digest. Repository
  * directories without a record are ignored. Throws when a record is invalid,
  * a checkout matches none of its recorded states, or the services exceed the
- * agent's limits.
+ * agent's limits. A repository this release cannot run is not loaded.
  */
 export function loadRecordedCommunityServices(
   rootDir: string,
   options: LoadRecordedCommunityServicesOptions = {},
 ): VerifiedCommunityService[] {
+  return loadRecordedCommunityState(rootDir, options).services;
+}
+
+/**
+ * As `loadRecordedCommunityServices`, and the repositories this release sets
+ * aside, unchanged since they were recorded but needing a protocol it lacks
+ * or refused by its manifest rules. Their service ids stay taken: one equal
+ * to a loaded service's or another set-aside repository's fails the load.
+ */
+export function loadRecordedCommunityState(
+  rootDir: string,
+  options: LoadRecordedCommunityServicesOptions = {},
+): RecordedCommunityState {
   const community = agentStatePaths(join(resolve(rootDir), "infra", "docker")).community;
   let names: string[];
   try {
     names = readdirSync(community);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      return { services: [], incompatible: [] };
     throw new CommunityServiceRecordsError();
   }
   try {
@@ -475,6 +573,7 @@ export function loadRecordedCommunityServices(
       .sort();
     if (repositories.length > MAX_REPOSITORIES) throw new CommunityServiceRecordsError();
     const services: VerifiedCommunityService[] = [];
+    const incompatible: IncompatibleCommunityRepository[] = [];
     const ids = new Set<string>();
     let totalBytes = 0;
     for (const repository of repositories) {
@@ -491,6 +590,20 @@ export function loadRecordedCommunityServices(
       try {
         verified = verifyRecordedRepository(join(community, repository), record);
       } catch (error) {
+        if (error instanceof RecordedRepositoryIncompatible) {
+          for (const id of error.serviceIds) {
+            if (ids.has(id)) throw new CommunityServiceRecordsError();
+            ids.add(id);
+          }
+          incompatible.push({
+            repository,
+            extensionId: error.extensionId,
+            serviceIds: [...error.serviceIds],
+            requiredPlatform: error.platform,
+            reason: error.reason,
+          });
+          continue;
+        }
         if (error instanceof BuiltInServiceIdTaken)
           throw new CommunityServiceRecordsError(
             `Community repository ${repository} provides service "${error.serviceId}", but a built-in service now uses that ID. ${recovery(repository)}`,
@@ -509,7 +622,7 @@ export function loadRecordedCommunityServices(
         throw new CommunityServiceRecordsError();
       }
     }
-    return services;
+    return { services, incompatible };
   } catch (error) {
     if (error instanceof CommunityServiceRecordsError) throw error;
     throw new CommunityServiceRecordsError();

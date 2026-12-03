@@ -8,7 +8,7 @@ import {
 } from "@openmapx/core/ops";
 import type { OwnedServiceResolver } from "./owned-services";
 import type { OpsTrustedClaim } from "./runtime";
-import { decideServiceAction } from "./service-action-policy";
+import { decideRetiredServiceOperation, decideServiceAction } from "./service-action-policy";
 
 interface OpsClaimOwner {
   role: "api" | "data-manager";
@@ -255,6 +255,8 @@ export function createRegistryResourceClaimer(options: {
     creationDependencies?: readonly string[];
   }[];
   enabledServiceIds?: () => ReadonlySet<string>;
+  /** Services of recorded repositories this release cannot run; only their removal is admitted. */
+  retiredServiceIds?: ReadonlySet<string>;
   integrationIds: Iterable<string>;
   trustedData: TrustedOpsDataSource;
   registryRevision?: string;
@@ -274,6 +276,32 @@ export function createRegistryResourceClaimer(options: {
     claim: async (operation, fingerprint, signal, owner) => {
       if (signal.aborted) throw signal.reason;
       if (!requiresTrustedSource(operation)) {
+        const retired = options.retiredServiceIds;
+        if ("serviceId" in operation && retired?.has(operation.serviceId)) {
+          // No manifest and no selection decide here: the service has neither.
+          if (
+            !decideRetiredServiceOperation(
+              { retiredServiceIds: retired },
+              operation.serviceId,
+              operation.kind,
+            ) ||
+            !(await authorizeOpsResources(operation, {
+              ...policy,
+              allowService: (_kind, id) => id === operation.serviceId,
+            }))
+          )
+            return null;
+          const snapshot = options.ownedServices
+            ? (await options.ownedServices.inspectOwnedServices(signal)).find(
+                (s) => s.serviceId === operation.serviceId,
+              )
+            : undefined;
+          signal.throwIfAborted();
+          return immutableClaim(operation, fingerprint, "registry", {
+            revisionId: options.registryRevision ?? "registry-v1",
+            values: snapshot ? { ownedService: JSON.stringify(snapshot) } : {},
+          });
+        }
         const action = serviceActionForOperation(operation.kind);
         if ("serviceId" in operation && action && options.ownedServices) {
           const snapshot = (await options.ownedServices.inspectOwnedServices(signal)).find(
@@ -401,11 +429,15 @@ export function createProductionRegistryResourceClaimer<
     | "allowDataType"
     | "allowCatalogRevision"
   >;
-  enabledServiceIds?: (services: readonly Service[]) => ReadonlySet<string>;
+  enabledServiceIds?: (
+    services: readonly Service[],
+    retiredServiceIds: ReadonlySet<string>,
+  ) => ReadonlySet<string>;
   loadAuthority?: () => Promise<{
     revisionId: string;
     services: readonly Service[];
     integrationIds: readonly string[];
+    retiredServiceIds?: readonly string[];
   }>;
 }): OpsResourceClaimer {
   const builtIns = [...options.services].filter((service) => service.isBuiltIn);
@@ -418,7 +450,7 @@ export function createProductionRegistryResourceClaimer<
       serviceIds,
       ownedServices: options.ownedServices,
       serviceMetadata: options.serviceMetadata?.(builtIns),
-      enabledServiceIds: () => options.enabledServiceIds?.(builtIns) ?? initialEnabled,
+      enabledServiceIds: () => options.enabledServiceIds?.(builtIns, new Set()) ?? initialEnabled,
       integrationIds: options.integrationIds,
       trustedData: options.trustedData,
       resourceAuthority: options.resourceAuthority,
@@ -429,8 +461,13 @@ export function createProductionRegistryResourceClaimer<
       const authority = await options.loadAuthority?.();
       if (!authority || signal.aborted) return null;
       const id = COMPONENT_ID_PATTERN;
+      const retired = authority.retiredServiceIds ?? [];
       if (
         !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(authority.revisionId) ||
+        retired.length > 256 ||
+        retired.some((serviceId) => !id.test(serviceId)) ||
+        new Set([...authority.services.map((service) => service.serviceId), ...retired]).size !==
+          authority.services.length + retired.length ||
         authority.services.length > 256 ||
         authority.integrationIds.length > 256 ||
         authority.services.some(
@@ -456,11 +493,14 @@ export function createProductionRegistryResourceClaimer<
           };
         },
       };
+      const retiredServiceIds = new Set(retired);
       return createRegistryResourceClaimer({
         serviceIds: authority.services.map((service) => service.serviceId),
         ownedServices: options.ownedServices,
         serviceMetadata: options.serviceMetadata?.(authority.services),
-        enabledServiceIds: () => options.enabledServiceIds?.(authority.services) ?? initialEnabled,
+        enabledServiceIds: () =>
+          options.enabledServiceIds?.(authority.services, retiredServiceIds) ?? initialEnabled,
+        retiredServiceIds,
         integrationIds: authority.integrationIds,
         trustedData,
         registryRevision: authority.revisionId,

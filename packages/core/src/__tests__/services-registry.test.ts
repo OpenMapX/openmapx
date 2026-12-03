@@ -147,9 +147,9 @@ describe("ServiceRegistry.load", () => {
     }
   });
 
-  it("reports, without loading, a recorded community manifest that claims the built-in quality tier", async () => {
+  it("sets aside, without loading, a recorded community manifest that claims the built-in quality tier", async () => {
     writeManifest("alpha", { ...baseManifest, id: "alpha" });
-    const { repository } = writeRecordedRepository(tmp, {
+    writeRecordedRepository(tmp, {
       extensionId: "spoof-ext",
       services: [
         {
@@ -167,8 +167,31 @@ describe("ServiceRegistry.load", () => {
     const registry = new ServiceRegistry({ rootDir: tmp, warnings });
     await registry.load();
 
+    // The record's digest matches, so only this release's rules refuse it: the
+    // repository is set aside, not loaded, and its id stays known.
     expect(registry.get("spoof")).toBeUndefined();
     expect(registry.get("alpha")?.isBuiltIn).toBe(true);
+    expect([...registry.retiredServiceIds()]).toEqual(["spoof"]);
+    expect(warnings).toEqual([]);
+  });
+
+  it("still reports a recorded community manifest whose bytes changed", async () => {
+    writeManifest("alpha", { ...baseManifest, id: "alpha" });
+    const { repository, checkout } = writeRecordedRepository(tmp, {
+      extensionId: "changed-ext",
+      services: [{ id: "changed", manifest: communityManifest("changed") }],
+    });
+    writeFileSync(
+      join(checkout, "changed", "service.json"),
+      JSON.stringify({ ...communityManifest("changed"), quality: "built-in" }),
+    );
+
+    const warnings: string[] = [];
+    const registry = new ServiceRegistry({ rootDir: tmp, warnings });
+    await registry.load();
+
+    expect(registry.get("changed")).toBeUndefined();
+    expect(registry.retiredServiceIds().size).toBe(0);
     expect(warnings).toEqual([
       expect.stringContaining(
         `Community repository ${repository} no longer matches the service manifests`,

@@ -11,13 +11,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { parseOpsResult } from "@openmapx/core/ops";
 import type { services } from "@openmapx/core/server";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type CommunityRepositoryClone,
   CommunityRepositoryStore,
   communityRepositoryId,
+  installCommunityRepositoryRuntime,
 } from "./community-repositories";
+import { createUnavailableRuntime } from "./runtime";
 import { createTrustedConfigurationAuthorityLoader } from "./trusted-configuration-authority";
 
 const URL = "https://github.com/example/community-services";
@@ -743,5 +746,146 @@ describe("community repository store", () => {
       first.transactionId,
     );
     expect(installedVersion(community)).toBe("1.0.0");
+  });
+});
+
+describe("a repository this release cannot run", () => {
+  const container = (serviceId: string) => ({
+    serviceId,
+    containerId: "c".repeat(64),
+    state: "running" as const,
+    provenance: {
+      project: "openmapx",
+      composeWorkingDirectory: "/trusted",
+      composeConfigFiles: ["/trusted/docker-compose.generated.yml"],
+      imageId: `sha256:${"b".repeat(64)}`,
+    },
+  });
+  /** Installs FIRST, then rewrites its manifest and record as if a later protocol had been recorded. */
+  async function retiredRepository(snapshots: Record<string, Snapshot> = {}) {
+    const f = fixture({ [FIRST]: firstSnapshot, [SECOND]: secondSnapshot, ...snapshots });
+    const published = await publish(f.store, FIRST);
+    await f.store.settle({
+      kind: "serviceRepository.settle",
+      repository: REPOSITORY,
+      transactionId: published.transactionId,
+      outcome: "commit",
+    });
+    const bytes = Buffer.from(manifest("community-live", "1.0.0", { platform: "9.0" }));
+    writeFileSync(join(f.community, REPOSITORY, "services", "live", "service.json"), bytes);
+    const recordPath = join(f.community, `.repository-${REPOSITORY}.json`);
+    const record = JSON.parse(readFileSync(recordPath, "utf8"));
+    record.manifests = [
+      { path: "services/live", sha256: createHash("sha256").update(bytes).digest("hex") },
+    ];
+    writeFileSync(recordPath, JSON.stringify(record));
+    return f;
+  }
+
+  it("refuses to remove a set-aside repository while its container exists, and removes it afterwards", async () => {
+    const { store, community } = await retiredRepository();
+    expect((await store.list()).incompatible).toEqual([
+      {
+        repository: REPOSITORY,
+        serviceId: "community-live",
+        extensionId: "live-bundle",
+        requiredPlatform: "9.0",
+        reason: "platform",
+        hasContainer: true,
+      },
+    ]);
+    const runtime = createUnavailableRuntime();
+    let containers = [container("community-live")];
+    installCommunityRepositoryRuntime(runtime, store, {
+      inspectOwnedServices: async () => containers,
+    });
+    const remove = {
+      kind: "serviceRepository.remove",
+      repository: REPOSITORY,
+      extensionId: "live-bundle",
+    } as const;
+    const context = { signal: signal() } as Parameters<
+      (typeof runtime)["serviceRepository.remove"]
+    >[1];
+    await expect(runtime["serviceRepository.remove"](remove, context)).rejects.toThrow(
+      "Owned containers require cleanup before repository removal",
+    );
+    containers = [];
+    await expect(runtime["serviceRepository.remove"](remove, context)).resolves.toEqual({
+      repository: REPOSITORY,
+      removed: true,
+    });
+    expect(existsSync(join(community, REPOSITORY))).toBe(false);
+    expect((await store.list()).incompatible).toEqual([]);
+  });
+
+  it("loads a set-aside repository again after a compatible commit is published, and survives a rollback", async () => {
+    const { store, loadAuthority } = await retiredRepository();
+    const update = await publish(store, SECOND);
+    let listed = await store.list();
+    expect(listed.incompatible).toEqual([]);
+    expect(listed.services.map((service) => service.manifest.id)).toEqual(["community-live"]);
+    await store.settle({
+      kind: "serviceRepository.settle",
+      repository: REPOSITORY,
+      transactionId: update.transactionId,
+      outcome: "rollback",
+    });
+    listed = await store.list();
+    expect(listed.services).toEqual([]);
+    expect(listed.incompatible.map((entry) => entry.serviceId)).toEqual(["community-live"]);
+    expect((await loadAuthority()).retiredServices).toMatchObject([
+      { serviceId: "community-live", repository: REPOSITORY },
+    ]);
+  });
+
+  it("counts a set-aside service as taken by another repository", async () => {
+    const { store } = await retiredRepository({
+      clash: { commit: SECOND, files: { "service.json": manifest("community-live", "9.0.0") } },
+    });
+    const inspected = await store.inspect(
+      {
+        kind: "serviceRepository.inspect",
+        url: "https://github.com/example/other-services",
+        ref: "clash",
+      },
+      signal(),
+    );
+    expect(inspected.problems).toEqual([
+      'Service id "community-live" is already used by another service',
+    ]);
+  });
+
+  it("reports retired services with their container state", async () => {
+    const { store } = await retiredRepository();
+    const runtime = createUnavailableRuntime();
+    let failing = false;
+    let containers: ReturnType<typeof container>[] = [container("community-live")];
+    installCommunityRepositoryRuntime(runtime, store, {
+      inspectOwnedServices: async () => {
+        if (failing) throw new Error("Owned service inventory unavailable");
+        return containers;
+      },
+    });
+    const inspect = () =>
+      runtime["communityServices.inspect"]({ kind: "communityServices.inspect" }, {
+        signal: signal(),
+      } as Parameters<(typeof runtime)["communityServices.inspect"]>[1]);
+    const result = await inspect();
+    expect(parseOpsResult("communityServices.inspect", result)).toEqual(result);
+    expect(result.incompatible).toEqual([
+      {
+        repository: REPOSITORY,
+        serviceId: "community-live",
+        extensionId: "live-bundle",
+        requiredPlatform: "9.0",
+        reason: "platform",
+        hasContainer: true,
+      },
+    ]);
+    containers = [];
+    expect((await inspect()).incompatible[0]?.hasContainer).toBe(false);
+    failing = true;
+    expect((await inspect()).incompatible[0]?.hasContainer).toBe(true);
   });
 });

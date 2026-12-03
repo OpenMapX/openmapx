@@ -8,7 +8,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   closeControlInstallation,
@@ -25,12 +25,17 @@ import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { installedCompose } from "../../../packages/core/src/services/__fixtures__/compose-path-host";
 import { releaseProvenance } from "../../../packages/core/src/services/__fixtures__/release-provenance";
+import { writeRecordedRepository } from "../../../packages/core/src/services/__tests__/__fixtures__/recorded-repository";
 import { ownedComposePathRuntime } from "./__fixtures__/owned-compose-path-runtime";
 import { ownedServiceHost } from "./__fixtures__/owned-service-host";
 import { readProductionFixtureCompose } from "./__fixtures__/production-compose-config";
 import { runContainedProcess } from "./docker-runtime";
 import { openOpsJobJournal } from "./journal";
-import { createProductionOpsRuntime, productionReleaseEffects } from "./production-runtime";
+import {
+  createProductionOpsRuntime,
+  productionRegisteredServiceIds,
+  productionReleaseEffects,
+} from "./production-runtime";
 import { dispatchOpsOperation } from "./runtime";
 import { buildOpsAgentServer } from "./server";
 import { initializeTrustedConfigurationRuntime } from "./trusted-config-runtime";
@@ -653,6 +658,158 @@ describe("assembled production service authority", () => {
     expect(
       (await host.loadAuthority()).services.some((s) => s.manifest.id === "community-live"),
     ).toBe(false);
+  });
+
+  it("acts normally while the applied generation and two records name services this release cannot run", async () => {
+    const host = await fixture();
+    // The previous release rendered both community services into the applied
+    // generation, with their containers.
+    const communityService = (id: string): services.LoadedService => ({
+      manifest: {
+        id,
+        name: id,
+        version: "1.0.0",
+        platform: "1.0",
+        quality: "community",
+        container: {
+          image: `example/${id}`,
+          tag: "1",
+          digest: `sha256:${"d".repeat(64)}`,
+          memory: "256m",
+        },
+      },
+      directory: join(host.root, "previous-release", id),
+      isBuiltIn: false,
+      enabled: true,
+      extension: { id: `${id}-extension`, approvedGrants: [] },
+    });
+    const oldService = communityService("old-svc");
+    const olderService = communityService("older-svc");
+    const previous = [oldService, olderService];
+    await services.commitConfigurationGeneration({
+      infraDir: host.infraDir,
+      services: [...host.loaded, ...previous],
+      input: {
+        domain: "example.test",
+        selectedRoots: ["motis", "old-svc", "older-svc"],
+        serviceConfigs: [],
+        integrationConfigs: [],
+        serviceSecrets: [],
+      },
+      ownedServiceGenerations: [
+        { containerId: host.row.Id, revisionIds: [basename(dirname(host.firstCompose))] },
+      ],
+      imageIds: async (references) =>
+        Object.fromEntries(Object.keys(references).map((id) => [id, `sha256:${"b".repeat(64)}`])),
+    });
+    const generationFile = realpathSync(host.stack.composePath);
+    // This release needs a later protocol for both extensions.
+    for (const [extensionId, service] of [
+      ["old-extension", oldService],
+      ["older-extension", olderService],
+    ] as const)
+      writeRecordedRepository(host.root, {
+        extensionId,
+        services: [
+          {
+            id: service.manifest.id,
+            manifest: { ...service.manifest, platform: "9.0" } as Record<string, unknown>,
+          },
+        ],
+      });
+    services.writeServiceSelectionFile(host.infraDir, ["motis"]);
+    const container = (serviceId: string, id: string) => ({
+      ...host.row,
+      Id: id,
+      ConfigImage: `example/${serviceId}:1@sha256:${"d".repeat(64)}`,
+      Labels: {
+        ...host.row.Labels,
+        "com.docker.compose.service": serviceId,
+        "com.docker.compose.project.working_dir": dirname(generationFile),
+        "com.docker.compose.project.config_files": generationFile,
+      },
+    });
+    host.setRows([
+      { ...host.row },
+      container("old-svc", "c".repeat(64)),
+      container("older-svc", "e".repeat(64)),
+    ]);
+
+    const runtime = await host.reopenRuntime();
+    expect((await host.actionAuthority()).enabledServiceIds).toEqual(new Set(["motis"]));
+    expect((await host.loadAuthority()).retiredServices).toEqual([
+      {
+        serviceId: "old-svc",
+        repository: expect.stringMatching(/^[a-f0-9]{16}$/),
+        extensionId: "old-extension",
+        requiredPlatform: "9.0",
+        reason: "platform",
+      },
+      {
+        serviceId: "older-svc",
+        repository: expect.stringMatching(/^[a-f0-9]{16}$/),
+        extensionId: "older-extension",
+        requiredPlatform: "9.0",
+        reason: "platform",
+      },
+    ]);
+    const registered = await productionRegisteredServiceIds(runtime);
+    expect(registered).toContain("old-svc");
+    expect(registered).toContain("older-svc");
+    expect(registered).toContain("motis");
+
+    const stop = { kind: "service.stop", serviceId: "motis" } as const;
+    await dispatchOpsOperation(runtime, stop, await host.context(stop));
+    expect(host.calls).toContainEqual(["stop", host.row.Id]);
+
+    // Each retired service is removed on its own, by container id.
+    const removeOld = { kind: "service.remove", serviceId: "old-svc" } as const;
+    await expect(
+      dispatchOpsOperation(runtime, removeOld, await host.context(removeOld)),
+    ).resolves.toEqual({ changed: true });
+    expect(host.calls).toContainEqual(["rm", "-f", "c".repeat(64)]);
+    expect(host.calls.some((args) => args[0] === "compose" && args.includes("rm"))).toBe(false);
+    host.setRows([{ ...host.row }, container("older-svc", "e".repeat(64))]);
+    const before = host.calls.length;
+    await expect(
+      dispatchOpsOperation(runtime, removeOld, await host.context(removeOld)),
+    ).resolves.toEqual({ changed: false });
+    expect(host.calls.slice(before).some((args) => args[0] === "rm")).toBe(false);
+    const status = await dispatchOpsOperation(
+      runtime,
+      { kind: "communityServices.inspect" },
+      await host.context({ kind: "communityServices.inspect" }),
+    );
+    expect(
+      status.incompatible.map(({ serviceId, hasContainer }) => [serviceId, hasContainer]),
+    ).toEqual([
+      ["old-svc", false],
+      ["older-svc", true],
+    ]);
+
+    // Nothing else is admitted or carried out for a retired service.
+    const startOld = {
+      kind: "service.start",
+      serviceId: "older-svc",
+      expectedConfigurationRevisionId: currentRevision(host.infraDir),
+    } as const;
+    await expect(host.context(startOld)).rejects.toThrow("Admission denied");
+    await expect(
+      dispatchOpsOperation(runtime, startOld, {
+        ...(await host.context(removeOld)),
+      }),
+    ).rejects.toThrow("Service action denied");
+
+    expect(await host.select(["motis"])).toMatchObject({ outcome: "committed" });
+    expect(
+      services.readAppliedServiceIds(host.infraDir, (await host.loadAuthority()).services),
+    ).toEqual(new Set(["motis"]));
+
+    const removeOlder = { kind: "service.remove", serviceId: "older-svc" } as const;
+    await expect(
+      dispatchOpsOperation(runtime, removeOlder, await host.context(removeOlder)),
+    ).resolves.toEqual({ changed: true });
+    expect(host.calls).toContainEqual(["rm", "-f", "e".repeat(64)]);
   });
 
   it("uses API-role synchronous inspection and rejects unauthenticated/data-manager requests without Docker I/O", async () => {

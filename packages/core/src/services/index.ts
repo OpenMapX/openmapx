@@ -1,3 +1,4 @@
+export { PLATFORM_VERSION } from "@openmapx/extension-contracts/platform";
 export { openAdminDataWorkflow } from "./admin-data-workflow";
 export {
   type AgentStatePaths,
@@ -54,11 +55,14 @@ export {
   CommunityServiceRecordsError,
   communityRecordFileName,
   communityRecordRepository,
+  type IncompatibleCommunityRepository,
   type LoadRecordedCommunityServicesOptions,
   loadRecordedCommunityServices,
+  loadRecordedCommunityState,
   MAX_COMMUNITY_SERVICES,
   manifestSha256,
   parseCommunityRepositoryRecord,
+  type RecordedCommunityState,
   type RecordedManifest,
   readCommunityRepositoryRecord,
   type VerifiedCommunityService,

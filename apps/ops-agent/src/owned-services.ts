@@ -92,6 +92,10 @@ export function createOwnedServiceResolver(options: {
       )
         throw new Error(FAILED);
       const registry = new Map(authority.services.map((s) => [s.manifest.id, s]));
+      // A retired service has no manifest; its container is matched by the
+      // compose file of the generation that created it, like a deselected one.
+      const retired = new Set((authority.retiredServices ?? []).map((s) => s.serviceId));
+      if (retired.size > 256) throw new Error(FAILED);
       const listing = (
         await run([
           "container",
@@ -144,7 +148,7 @@ export function createOwnedServiceResolver(options: {
         if (
           labels["com.docker.compose.project"] !== services.STACK_PROJECT ||
           typeof serviceId !== "string" ||
-          !registry.has(serviceId)
+          !(registry.has(serviceId) || retired.has(serviceId))
         )
           continue;
         candidates.add(serviceId);

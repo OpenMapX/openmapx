@@ -122,6 +122,82 @@ const context = (serviceId = "redis") => ({
   },
 });
 
+describe("removing a service this release cannot run", () => {
+  const retired = {
+    ...ownedSnapshot("old-svc"),
+    containerId: "c".repeat(64),
+  };
+  const retiredContext = (snapshot?: typeof retired) => ({
+    ...context(),
+    claim: {
+      ...context().claim,
+      capability: {
+        revisionId: "registry-v1",
+        values: (snapshot ? { ownedService: JSON.stringify(snapshot) } : {}) as Record<
+          string,
+          string
+        >,
+      },
+    },
+  });
+  const runtimeFor = (containers: (typeof retired)[], calls: string[][]) =>
+    createDockerRuntime({
+      stack: { infraDir: "/nonexistent", composePath: "/nonexistent/compose.yml" },
+      fileExists: () => false,
+      ownedServices: { inspectOwnedServices: async () => containers },
+      retiredServiceIds: async () => new Set(["old-svc"]),
+      execFile: async (_file, args) => {
+        calls.push([...args]);
+        return { stdout: "", stderr: "" };
+      },
+    });
+
+  it("removes a retired service's own container by id, without compose", async () => {
+    const calls: string[][] = [];
+    await expect(
+      dispatchOpsOperation(
+        runtimeFor([retired], calls),
+        { kind: "service.remove", serviceId: "old-svc" },
+        retiredContext(retired),
+      ),
+    ).resolves.toEqual({ changed: true });
+    expect(calls).toEqual([["rm", "-f", "c".repeat(64)]]);
+    expect(calls.flat()).not.toContain("compose");
+  });
+
+  it("does nothing for a retired service without a container", async () => {
+    const calls: string[][] = [];
+    await expect(
+      dispatchOpsOperation(
+        runtimeFor([], calls),
+        { kind: "service.remove", serviceId: "old-svc" },
+        retiredContext(),
+      ),
+    ).resolves.toEqual({ changed: false });
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses when the container changed since admission", async () => {
+    const calls: string[][] = [];
+    const replaced = { ...retired, containerId: "d".repeat(64) };
+    await expect(
+      dispatchOpsOperation(
+        runtimeFor([replaced], calls),
+        { kind: "service.remove", serviceId: "old-svc" },
+        retiredContext(retired),
+      ),
+    ).rejects.toThrow("Owned service claim changed");
+    await expect(
+      dispatchOpsOperation(
+        runtimeFor([replaced], calls),
+        { kind: "service.remove", serviceId: "old-svc" },
+        retiredContext(),
+      ),
+    ).rejects.toThrow("Owned service claim changed");
+    expect(calls).toEqual([]);
+  });
+});
+
 describe("fixed Docker runtime adapters", () => {
   it("starts a coordinator stack explicitly while preserving Data Manager and the executing agent", async () => {
     const prepared = await preparedStack(["motis", "postgis", "data-manager", "ops-agent"]),

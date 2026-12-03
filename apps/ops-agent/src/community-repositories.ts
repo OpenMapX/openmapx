@@ -271,6 +271,9 @@ export class CommunityRepositoryStore {
       taken.add(service.manifest.id);
       if (!service.isBuiltIn) manifestBytes += manifestSize(service.manifest);
     }
+    // A set-aside repository keeps its ids until it is updated or removed.
+    for (const retired of authority.retiredServices ?? [])
+      if (retired.repository !== repository) taken.add(retired.serviceId);
     const problems: string[] = [];
     const communityCount =
       authority.services.filter(
@@ -608,8 +611,8 @@ export class CommunityRepositoryStore {
       const existed = existsSync(checkout) || record !== null;
       if (existed) {
         const authority = await this.options.loadAuthority();
-        const ids = new Set(
-          authority.services
+        const ids = new Set([
+          ...authority.services
             .filter(
               (service) =>
                 !service.isBuiltIn &&
@@ -617,7 +620,12 @@ export class CommunityRepositoryStore {
                   service.directory.startsWith(`${checkout}${sep}`)),
             )
             .map((service) => service.manifest.id),
-        );
+          // A set-aside repository's services are not loaded, but their
+          // containers must be gone all the same.
+          ...(authority.retiredServices ?? [])
+            .filter((retired) => retired.repository === repository)
+            .map((retired) => retired.serviceId),
+        ]);
         if (
           expectedServiceIds &&
           JSON.stringify([...ids].sort()) !== JSON.stringify([...expectedServiceIds].sort())
@@ -644,10 +652,41 @@ export class CommunityRepositoryStore {
     });
   }
 
-  /** Installed community services and repositories, as the authority snapshot sees them. */
-  async list(): Promise<OpsResultFor<"communityServices.inspect">> {
+  /**
+   * Installed community services and repositories, as the authority snapshot
+   * sees them. A service this release cannot run is listed as incompatible,
+   * with whether `owned` holds a container for it; one the inventory cannot
+   * tell about counts as having one, so the caller keeps cleaning up.
+   */
+  async list(
+    owned?: OwnedServiceResolver,
+    signal: AbortSignal = AbortSignal.timeout(15_000),
+  ): Promise<OpsResultFor<"communityServices.inspect">> {
     if (this.needsRecovery) await this.serialize(async () => undefined);
     const authority = await this.options.loadAuthority();
+    const retired = authority.retiredServices ?? [];
+    let containers: ReadonlySet<string> | null = null;
+    if (retired.length > 0 && owned) {
+      try {
+        const inventory = owned.inspectInventory
+          ? await owned.inspectInventory(signal)
+          : { services: await owned.inspectOwnedServices(signal), unverifiedServiceIds: [] };
+        containers = new Set([
+          ...inventory.services.map((container) => container.serviceId),
+          ...inventory.unverifiedServiceIds,
+        ]);
+      } catch {
+        containers = null;
+      }
+    }
+    const incompatible = retired.map((service) => ({
+      repository: service.repository,
+      serviceId: service.serviceId,
+      extensionId: service.extensionId,
+      requiredPlatform: service.requiredPlatform,
+      reason: service.reason,
+      hasContainer: containers?.has(service.serviceId) ?? true,
+    }));
     const services = authority.services
       .filter((service) => !service.isBuiltIn)
       .map((service) => ({
@@ -687,6 +726,7 @@ export class CommunityRepositoryStore {
         };
       }),
       services,
+      incompatible,
     };
   }
 }
@@ -703,15 +743,20 @@ export function installCommunityRepositoryRuntime(
   runtime["serviceRepository.settle"] = (operation) => store.settle(operation);
   runtime["serviceRepository.remove"] = async (operation, context) => {
     const authority = await store.list();
-    const ids = authority.services
-      .filter((service) => service.repository === operation.repository)
-      .map((service) => {
-        const id = service.manifest.id;
-        if (typeof id !== "string") throw new Error("Repository service authority unavailable");
-        return id;
-      });
+    const ids = [
+      ...authority.services
+        .filter((service) => service.repository === operation.repository)
+        .map((service) => {
+          const id = service.manifest.id;
+          if (typeof id !== "string") throw new Error("Repository service authority unavailable");
+          return id;
+        }),
+      ...authority.incompatible
+        .filter((service) => service.repository === operation.repository)
+        .map((service) => service.serviceId),
+    ];
     // The agent holds the lease on every registered service while this runs.
     return store.remove(operation, context.signal, owned, ids);
   };
-  runtime["communityServices.inspect"] = () => store.list();
+  runtime["communityServices.inspect"] = (_operation, context) => store.list(owned, context.signal);
 }
