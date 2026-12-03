@@ -423,13 +423,23 @@ case_unhealthy() {
 # Makes the installed extension one that no release with today's protocol can
 # run: the recorded manifest of each of its services is rewritten to need
 # platform 9.0, and the agent's record of the repository to that manifest's
-# digest, as the owner of the agent's state. Release N's agent is not
-# restarted, so the agent of N+1 is the first to load the record and sets the
-# repository aside. Both releases of this check are built from one source and
-# provide the same protocol, so a manifest neither can run stands in for one
-# only the older release could.
+# digest, as the owner of the agent's state. Both releases of this smoke are
+# built from one source and provide the same protocol, so both retire the
+# service. Release N's agent is stopped around the rewrite and started again so
+# it sets the repository aside and drops the retired service from
+# service-selection.json at start; otherwise N's update maintenance render
+# would fail against the stale selection. This case therefore covers N+1's side
+# (starting on a set-aside record with a container left running, completing an
+# unblocked update, reconciling after the update, removing the container by id,
+# and uninstalling while disabled), not the transition where N runs the service
+# and N+1 cannot. A true transition needs two releases with different protocol
+# numbers and is left for the first release that moves the protocol.
 retire_extension_services() {
   step "Make the extension one the next release cannot run"
+  local agent
+  agent="$(agent_container)"
+  [[ -n "$agent" ]] || fail "no operations agent runs"
+  docker stop --time 30 "$agent" >/dev/null || fail "could not stop the operations agent"
   with_agent_journal '
     const fs = require("node:fs");
     const path = require("node:path");
@@ -458,7 +468,9 @@ retire_extension_services() {
       fs.renameSync(`${recordPath}.update-smoke`, recordPath);
     }
     if (rewritten === 0) throw Error(`no recorded service manifest of ${extension}`);
-  ' || fail "could not rewrite the recorded manifests of $extension_id"
+  ' "$agent" || fail "could not rewrite the recorded manifests of $extension_id"
+  docker start "$agent" >/dev/null || fail "could not start the operations agent again"
+  assert_stack_healthy
 }
 
 # An installed extension the new release cannot run does not stop the update:
