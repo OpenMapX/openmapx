@@ -69,6 +69,11 @@ const noPorts: AdminExtensionInstallPreview = {
   ...preview,
   services: [],
 };
+const catalogStatus = {
+  catalogSource: { mode: "latest", read: "latest" },
+  revocationCheckedAt: null,
+  revocationCheckEnabled: true,
+} as const;
 const catalogEntry = {
   id: "synthetic",
   name: "Synthetic bundle",
@@ -82,7 +87,11 @@ const catalogEntry = {
   hasUpdate: true,
   removed: null,
   critical: null,
+  prereleaseAvailable: false,
   status: "community",
+  prerelease: false,
+  showPrereleases: false,
+  changelog: null,
 };
 const installed = {
   id: "synthetic",
@@ -99,6 +108,15 @@ const installed = {
   hasUpdate: true,
   latestVersion: "2",
   critical: null,
+  enabled: true,
+  disabledReason: null,
+  advisoryKey: null,
+  advisoryAcknowledged: false,
+  pendingErasures: 0,
+  showPrereleases: false,
+  prereleaseAvailable: false,
+  changelog: null,
+  hasSettings: false,
 };
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 let savedExitCode: typeof process.exitCode;
@@ -126,7 +144,9 @@ const withSession = (args: string[]) =>
 const reviewed = (args: string[]) =>
   ["install", "update"].includes(args[0] ?? "") && !args.includes("--confirmation")
     ? [...args, "--confirmation", fingerprint]
-    : args;
+    : args[0] === "remove" && !args.some((arg) => arg.endsWith("-data"))
+      ? [...args, "--keep-data"]
+      : args;
 const run = (...args: string[]) =>
   makeProgram().parseAsync(["ext", ...withSession(reviewed(args))], { from: "user" });
 const runUnreviewed = (...args: string[]) =>
@@ -191,7 +211,7 @@ describe("extension CLI through the final generated SDK", () => {
   });
   it("uses generated query encoding and preserves the catalog table and unknown version", async () => {
     fetchMock.mockResolvedValueOnce(
-      respond({ entries: [catalogEntry], total: 1, revocationDataStale: false }),
+      respond({ entries: [catalogEntry], total: 1, revocationDataStale: false, ...catalogStatus }),
     );
     await run("browse", "-q", "map / %?#雪", "--trust", "community", "--type", "service");
     expect(request().url).toBe(
@@ -214,7 +234,9 @@ describe("extension CLI through the final generated SDK", () => {
     expect(stdout()).not.toContain("undefined");
   });
   it("preserves browse and installed empty states", async () => {
-    fetchMock.mockResolvedValueOnce(respond({ entries: [], total: 0, revocationDataStale: false }));
+    fetchMock.mockResolvedValueOnce(
+      respond({ entries: [], total: 0, revocationDataStale: false, ...catalogStatus }),
+    );
     await run("browse");
     await run("list");
     expect(stdout()).toContain("(catalog is empty)");
@@ -302,6 +324,61 @@ describe("extension CLI through the final generated SDK", () => {
     expect(stdout()).toContain(`Confirmation: ${fingerprint}`);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+  it("states in plain words when an extension runs API or browser code or is unreviewed", async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond({
+        ...preview,
+        sourceTrust: "community",
+        code: { backend: true, web: true },
+        integrations: [
+          {
+            id: "synthetic-ui",
+            sha256: "d".repeat(64),
+            backend: true,
+            web: true,
+          },
+        ],
+      }),
+    );
+    await run("preview", "synthetic");
+    expect(stdout()).toContain(
+      "Integration synthetic-ui runs code in the API process with full access to this instance, its database, its credentials and its users' data.",
+    );
+    expect(stdout()).toContain(
+      "Integration synthetic-ui runs code in every visitor's browser (and the mobile app's web view) with the page's full access to the visitor's session, account and data.",
+    );
+    expect(stdout()).toContain("Nobody at OpenMapX has reviewed Synthetic bundle.");
+
+    vi.mocked(console.log).mockClear();
+    fetchMock.mockResolvedValueOnce(
+      respond({
+        ...preview,
+        sourceTrust: "verified",
+        code: { backend: false, web: false },
+        integrations: [
+          {
+            id: "synthetic-static",
+            sha256: "e".repeat(64),
+            backend: false,
+            web: false,
+          },
+        ],
+      }),
+    );
+    await run("preview", "synthetic");
+    expect(stdout()).not.toContain("runs code in the API process");
+    expect(stdout()).not.toContain("runs code in every visitor's browser");
+    expect(stdout()).not.toContain("Nobody at OpenMapX has reviewed");
+  });
+  it("reports EXTENSION_CATALOG_UNAVAILABLE by code when browse cannot read any catalogue", async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond({ code: "EXTENSION_CATALOG_UNAVAILABLE", error: "Catalog acquisition failed" }, 400),
+    );
+    await expectFailure(["browse"]);
+    expect(stderr()).toContain(
+      'HTTP 400 EXTENSION_CATALOG_UNAVAILABLE: "Catalog acquisition failed"',
+    );
+  });
   it("names the integrations, code and trust change an update brings", async () => {
     fetchMock.mockResolvedValueOnce(
       respond({
@@ -344,9 +421,8 @@ describe("extension CLI through the final generated SDK", () => {
         confirmation: fingerprint,
       });
       expect(request(1).init.method).toBe("POST");
-      expect(stdout()).toContain(
-        "Install queued (job job-synthetic-1). Track it under Admin → Activity.",
-      );
+      expect(stdout()).toContain("Install queued (job job-synthetic-1).");
+      expect(stdout()).toContain("The job still has to finish. Follow it under Admin → Activity.");
       expect(fetchMock).toHaveBeenCalledTimes(2);
     },
   );
@@ -597,19 +673,18 @@ describe("extension CLI through the final generated SDK", () => {
     expect(request().init.body).toBeUndefined();
     expect(new Headers(request().init.headers).has("content-type")).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(stdout()).toContain(
-      "Update queued (job job-synthetic-1). Track it under Admin → Activity.",
-    );
+    expect(stdout()).toContain("Update queued (job job-synthetic-1).");
+    expect(stdout()).toContain("The job still has to finish. Follow it under Admin → Activity.");
   });
-  it("removes with an absent optional body, single encoded ID, and validated queued ID", async () => {
+  it("removes keeping the data, with a single encoded ID and a validated queued ID", async () => {
     fetchMock.mockResolvedValueOnce(respond({ jobId: "job-synthetic-1" }, 202));
     await run("remove", "space % / ? # 雪");
     expect(request().url).toBe(
       "https://maps.example.test/api/admin/extensions/space%20%25%20%2F%20%3F%20%23%20%E9%9B%AA",
     );
     expect(request().init.method).toBe("DELETE");
-    expect(request().init.body).toBeUndefined();
-    expect(new Headers(request().init.headers).has("content-type")).toBe(false);
+    expect(JSON.parse(String(request().init.body))).toEqual({ data: "keep" });
+    expect(new Headers(request().init.headers).get("content-type")).toBe("application/json");
     expect(stdout()).toContain("Remove queued (job job-synthetic-1).");
   });
   it("retries the recovery of a stuck extension job", async () => {
@@ -641,7 +716,7 @@ describe("extension CLI through the final generated SDK", () => {
     async (action) => {
       if (action === "browse")
         fetchMock.mockResolvedValueOnce(
-          respond({ entries: [], total: 0, revocationDataStale: false }),
+          respond({ entries: [], total: 0, revocationDataStale: false, ...catalogStatus }),
         );
       else if (action === "preview") fetchMock.mockResolvedValueOnce(respond(preview));
       else if (["install", "update"].includes(action)) acceptedAfter();
@@ -723,17 +798,61 @@ describe("safe finite CLI failures without retry", () => {
       expect(stderr()).toContain("HTTP 400");
     },
   );
-  it.each(["preview", "install", "update", "remove"])(
-    "%s reports declared 429 Retry-After safely and never retries",
+  it("preview reports declared 429 Retry-After safely and never retries", async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond({ error: "SECRET_SENTINEL", retryAfter: 30 }, 429, { "Retry-After": "30" }),
+    );
+    await expectFailure(["preview", "synthetic"], 1);
+    expect(stderr()).toContain("429");
+    expect(stderr()).toContain("30");
+    expect(stderr()).toMatch(/Retry-After/);
+    expect(stderr()).toContain("No automatic retry was made.");
+  });
+  it.each(["install", "update", "remove"])(
+    "%s honours 429 Retry-After once (capped at 60s) and stops safely if the retry is also 429",
     async (action) => {
-      if (["install", "update"].includes(action)) fetchMock.mockResolvedValueOnce(respond(noPorts));
-      fetchMock.mockResolvedValueOnce(
-        respond({ error: "SECRET_SENTINEL", retryAfter: 30 }, 429, { "Retry-After": "30" }),
-      );
-      await expectFailure([action, "synthetic"], ["install", "update"].includes(action) ? 2 : 1);
-      expect(stderr()).toContain("429");
-      expect(stderr()).toContain("30");
-      expect(stderr()).toMatch(/Retry-After/);
+      vi.useFakeTimers();
+      try {
+        if (["install", "update"].includes(action))
+          fetchMock.mockResolvedValueOnce(respond(noPorts));
+        fetchMock
+          .mockResolvedValueOnce(
+            respond({ error: "SECRET_SENTINEL", retryAfter: 120 }, 429, { "Retry-After": "120" }),
+          )
+          .mockResolvedValueOnce(respond({ jobId: "job-retry-1" }, 202));
+        const okRun = run(action, "synthetic");
+        await vi.advanceTimersByTimeAsync(60_000);
+        await okRun;
+        expect(process.exitCode).toBe(0);
+        expect(stdout()).toContain("job-retry-1");
+        expect(fetchMock).toHaveBeenCalledTimes(["install", "update"].includes(action) ? 3 : 2);
+
+        fetchMock.mockClear();
+        vi.mocked(console.log).mockClear();
+        vi.mocked(console.error).mockClear();
+        if (["install", "update"].includes(action))
+          fetchMock.mockResolvedValueOnce(respond(noPorts));
+        fetchMock
+          .mockResolvedValueOnce(
+            respond({ error: "SECRET_SENTINEL", retryAfter: 10 }, 429, { "Retry-After": "10" }),
+          )
+          .mockResolvedValueOnce(
+            respond({ error: "SECRET_SENTINEL", retryAfter: 30 }, 429, { "Retry-After": "30" }),
+          );
+        const failRun = expectFailure(
+          [action, "synthetic"],
+          ["install", "update"].includes(action) ? 3 : 2,
+        );
+        await vi.advanceTimersByTimeAsync(10_000);
+        await failRun;
+        expect(stderr()).toContain("429");
+        expect(stderr()).toContain("30");
+        expect(stderr()).toMatch(/Retry-After/);
+        expect(stderr()).toContain("One automatic retry was made.");
+        expect(stderr()).not.toContain("No automatic retry was made.");
+      } finally {
+        vi.useRealTimers();
+      }
     },
   );
   it.each([

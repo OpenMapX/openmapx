@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DATA_JOB_STATUSES } from "../jobs/vocabulary";
+import { ignoringUnknownKeys } from "./ignore-unknown-keys";
 import { serviceBatchResultSchema, serviceLifecycleFailureEvidenceSchema } from "./service-results";
 
 export const PROCESS_OUTPUT_TRUNCATED = "[output truncated]";
@@ -51,3 +52,10 @@ export const opsFailureResultSchema = z
   })
   .refine((x) => new TextEncoder().encode(JSON.stringify(x)).byteLength <= 64 * 1024);
 export type OpsFailureResult = z.infer<typeof opsFailureResultSchema>;
+/**
+ * Evidence as a caller of the agent reads it, inside a job status or from its
+ * own stored copy: keys a later release added are dropped, as in
+ * `OPS_RECEIVED_RESULT_SCHEMAS`. The agent records and sends the strict forms.
+ */
+export const receivedProcessDiagnosticsSchema = ignoringUnknownKeys(processDiagnosticsSchema);
+export const receivedOpsFailureResultSchema = ignoringUnknownKeys(opsFailureResultSchema);

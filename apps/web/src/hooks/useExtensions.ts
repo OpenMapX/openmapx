@@ -36,7 +36,12 @@ export function useExtensionSources() {
   const { client, apiUrl } = useActivityClient();
   return useQuery(extensionAdminQueries(client, apiUrl).sources());
 }
-type RemovalOperation = "extension" | "source";
+/** The data uninstalled extensions left on this server. */
+export function useRetainedExtensions({ enabled = true }: { enabled?: boolean } = {}) {
+  const { client, apiUrl } = useActivityClient();
+  return useQuery({ ...extensionAdminQueries(client, apiUrl).retained(), enabled });
+}
+type RemovalOperation = "extension" | "source" | "data";
 // View/observer disposal must not release an executing request. Each QueryClient
 // has its own ephemeral owners; weak keys do not retain disposed client instances.
 const removalOwners = new WeakMap<QueryClient, Set<string>>();
@@ -197,9 +202,10 @@ export function useUpdateExtensionSettings(binding?: ExtensionAdministrationClie
 /** The MutationCache outlives tab observers. Select all removal scopes so raw
  * identity changes are reflected immediately, independently of cache notifications.
  */
-function useExtensionRemoval<T extends object>(
+function useExtensionRemoval<T extends object, V = string>(
   operation: RemovalOperation,
-  run: (client: ApiClient, target: string) => Promise<T>,
+  run: (client: ApiClient, values: V) => Promise<T>,
+  target: (values: V) => string = (values) => values as string,
 ) {
   const { apiUrl } = useActivityClient();
   const pending = useMutationState({
@@ -211,19 +217,78 @@ function useExtensionRemoval<T extends object>(
         mutation.state.variables,
       ] as const,
   });
-  const mutation = useExtensionWrite(run, undefined, { operation, target: (value) => value });
+  const mutation = useExtensionWrite(run, undefined, { operation, target });
   return {
     ...mutation,
-    isPendingFor: (target: string) =>
+    isPendingFor: (id: string) =>
       pending.some(
-        ([origin, kind, value]) => origin === apiUrl && kind === operation && value === target,
+        ([origin, kind, value]) =>
+          origin === apiUrl && kind === operation && target(value as V) === id,
       ),
   };
 }
+/** Uninstalls an extension with the data choice the administrator made. */
 export function useRemoveExtension() {
-  return useExtensionRemoval("extension", (client, id) =>
-    extensionOrThrow(sdk.removeAdminExtension(id, undefined, options(client))),
+  return useExtensionRemoval(
+    "extension",
+    (client, request: { id: string; data: "keep" | "remove" }) =>
+      extensionOrThrow(
+        sdk.removeAdminExtension(request.id, { data: request.data }, options(client)),
+      ),
+    (request) => request.id,
   );
+}
+/** Deletes the data an uninstalled extension left behind. */
+export function usePurgeExtensionData() {
+  return useExtensionRemoval("data", (client, id) =>
+    extensionOrThrow(sdk.purgeAdminExtension(id, undefined, options(client))),
+  );
+}
+export function useEnableExtension() {
+  return useExtensionWrite((client, request: { id: string; acknowledgeAdvisory?: string }) =>
+    extensionOrThrow(
+      sdk.enableAdminExtension(
+        request.id,
+        request.acknowledgeAdvisory
+          ? { acknowledgeAdvisory: request.acknowledgeAdvisory }
+          : undefined,
+        options(client),
+      ),
+    ),
+  );
+}
+export function useDisableExtension() {
+  return useExtensionWrite((client, id: string) =>
+    extensionOrThrow(sdk.disableAdminExtension(id, undefined, options(client))),
+  );
+}
+export function useSetExtensionPrereleases() {
+  return useExtensionWrite((client, request: { id: string; show: boolean }) =>
+    extensionOrThrow(
+      sdk.setAdminExtensionPrereleases(request.id, { show: request.show }, options(client)),
+    ),
+  );
+}
+/**
+ * Saves `extensions.catalogSource` through the settings route the Settings
+ * page uses; the store then reads the chosen catalogue.
+ */
+export function useSaveCatalogSource() {
+  const { client, apiUrl } = useActivityClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: ["extension-catalog-source", apiUrl],
+    retry: false,
+    mutationFn: async (mode: "latest" | "pinned") => {
+      await extensionOrThrow(
+        sdk.updateAdminSettings({ "extensions.catalogSource": mode }, options(client)),
+      );
+      await Promise.all([
+        invalidateExtensionAdministration(qc, apiUrl, "snapshot"),
+        qc.invalidateQueries({ queryKey: ["admin", "settings", apiUrl] }),
+      ]);
+    },
+  });
 }
 export function useRefreshExtensionCatalog() {
   return useExtensionWrite((client) =>

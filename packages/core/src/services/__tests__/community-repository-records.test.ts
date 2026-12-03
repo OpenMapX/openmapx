@@ -8,6 +8,7 @@ import {
   type CommunityRepositoryRecord,
   communityRecordFileName,
   loadRecordedCommunityServices,
+  loadRecordedCommunityState,
   MAX_COMMUNITY_SERVICES,
   manifestSha256,
   parseCommunityRepositoryRecord,
@@ -29,7 +30,11 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function manifest(id: string, image = `registry.example.test/${id}`): string {
+function manifest(
+  id: string,
+  image = `registry.example.test/${id}`,
+  overrides: Record<string, unknown> = {},
+): string {
   return JSON.stringify({
     id,
     name: id,
@@ -37,6 +42,7 @@ function manifest(id: string, image = `registry.example.test/${id}`): string {
     platform: "1.0",
     quality: "community",
     container: { image, tag: "1", digest: `sha256:${"a".repeat(64)}`, memory: "256m" },
+    ...overrides,
   });
 }
 
@@ -165,16 +171,243 @@ describe("community repository records", () => {
     );
   });
 
-  it("fails closed when a recorded manifest changed or no longer passes the rules", () => {
-    const { root, checkout, record, write } = fixture();
-    write(record());
+  it("still fails closed on a changed manifest, a missing protocol and an unusable id", () => {
+    const mismatch = `Community repository ${REPOSITORY} no longer matches the service manifests the operations agent recorded when it installed it. Delete infra/docker/state/ops-agent/community/${REPOSITORY} and infra/docker/state/ops-agent/community/.repository-${REPOSITORY}.json, then install its extension again.`;
+    const changed = fixture();
+    changed.write(changed.record());
     writeFileSync(
-      join(checkout, "svc", "service.json"),
+      join(changed.checkout, "svc", "service.json"),
       manifest("community-one", "attacker.example.test/one"),
     );
-    expect(() => loadRecordedCommunityServices(root)).toThrow(
-      `Community repository ${REPOSITORY} no longer matches the service manifests the operations agent recorded when it installed it. Delete infra/docker/state/ops-agent/community/${REPOSITORY} and infra/docker/state/ops-agent/community/.repository-${REPOSITORY}.json, then install its extension again.`,
+    expect(() => loadRecordedCommunityServices(changed.root)).toThrow(mismatch);
+    expect(() => loadRecordedCommunityState(changed.root)).toThrow(mismatch);
+    // A recorded manifest whose bytes match but which could never have been
+    // recorded: no protocol, a malformed one, or an id that is not an id.
+    for (const bytes of [
+      manifest("community-one", undefined, { platform: undefined }),
+      manifest("community-one", undefined, { platform: "9" }),
+      manifest("Not An Id", undefined, { platform: "9.0" }),
+    ]) {
+      const { root, checkout, record, write } = fixture();
+      writeFileSync(join(checkout, "svc", "service.json"), bytes);
+      write(record({ manifests: [{ path: "svc", sha256: manifestSha256(Buffer.from(bytes)) }] }));
+      expect(() => loadRecordedCommunityState(root)).toThrow(mismatch);
+    }
+    const builtIn = fixture();
+    const bytes = manifest("martin", undefined, { platform: "9.0" });
+    writeFileSync(join(builtIn.checkout, "svc", "service.json"), bytes);
+    builtIn.write(
+      builtIn.record({ manifests: [{ path: "svc", sha256: manifestSha256(Buffer.from(bytes)) }] }),
     );
+    expect(() => loadRecordedCommunityState(builtIn.root)).toThrow(
+      `Community repository ${REPOSITORY} provides service "martin", but a built-in service now uses that ID.`,
+    );
+  });
+
+  it("sets a repository aside when its manifest needs a protocol this release lacks", () => {
+    const { root, checkout, record, write } = fixture();
+    const bytes = manifest("community-one", "example.test/one", { platform: "9.0" });
+    writeFileSync(join(checkout, "svc", "service.json"), bytes);
+    write(
+      record({
+        extensionId: "example",
+        manifests: [{ path: "svc", sha256: manifestSha256(Buffer.from(bytes)) }],
+      }),
+    );
+    expect(loadRecordedCommunityState(root)).toEqual({
+      services: [],
+      incompatible: [
+        {
+          repository: REPOSITORY,
+          extensionId: "example",
+          serviceIds: ["community-one"],
+          requiredPlatform: "9.0",
+          reason: "platform",
+        },
+      ],
+    });
+    expect(loadRecordedCommunityServices(root)).toEqual([]);
+  });
+
+  it("names the highest protocol the repository's manifests need", () => {
+    const { root, checkout, record, write } = fixture();
+    const manifests = [
+      ["a", manifest("community-a", undefined, { platform: "1.0" })],
+      ["b", manifest("community-b", undefined, { platform: "10.2" })],
+      ["c", manifest("community-c", undefined, { platform: "9.7" })],
+    ] as const;
+    for (const [path, bytes] of manifests) {
+      mkdirSync(join(checkout, path));
+      writeFileSync(join(checkout, path, "service.json"), bytes);
+    }
+    write(
+      record({
+        manifests: manifests.map(([path, bytes]) => ({
+          path,
+          sha256: manifestSha256(Buffer.from(bytes)),
+        })),
+      }),
+    );
+    expect(loadRecordedCommunityState(root).incompatible).toEqual([
+      {
+        repository: REPOSITORY,
+        extensionId: "one",
+        serviceIds: ["community-a", "community-b", "community-c"],
+        requiredPlatform: "10.2",
+        reason: "platform",
+      },
+    ]);
+  });
+
+  it("sets a repository aside when this release's rules refuse a recorded manifest whose protocol it satisfies", () => {
+    const { root, checkout, record, write } = fixture();
+    const bytes = manifest("community-one", "example.test/one", {
+      exposure: { proxy: { enabled: true, authRequired: true } },
+    });
+    writeFileSync(join(checkout, "svc", "service.json"), bytes);
+    write(
+      record({
+        extensionId: "example",
+        manifests: [{ path: "svc", sha256: manifestSha256(Buffer.from(bytes)) }],
+      }),
+    );
+    expect(loadRecordedCommunityState(root)).toEqual({
+      services: [],
+      incompatible: [
+        {
+          repository: REPOSITORY,
+          extensionId: "example",
+          serviceIds: ["community-one"],
+          requiredPlatform: "1.0",
+          reason: "rules",
+        },
+      ],
+    });
+  });
+
+  it("sets it aside even when the manifest has a field this release's schema refuses", () => {
+    const { root, checkout, record, write } = fixture();
+    const bytes = manifest("community-one", "example.test/one", { laterField: { any: 1 } });
+    writeFileSync(join(checkout, "svc", "service.json"), bytes);
+    write(
+      record({
+        extensionId: "example",
+        manifests: [{ path: "svc", sha256: manifestSha256(Buffer.from(bytes)) }],
+      }),
+    );
+    expect(loadRecordedCommunityState(root).incompatible).toEqual([
+      {
+        repository: REPOSITORY,
+        extensionId: "example",
+        serviceIds: ["community-one"],
+        requiredPlatform: "1.0",
+        reason: "rules",
+      },
+    ]);
+  });
+
+  it("keeps loading the other repositories", () => {
+    const { root, checkout, record, write } = fixture();
+    const bytes = manifest("community-one", "example.test/one", { platform: "9.0" });
+    writeFileSync(join(checkout, "svc", "service.json"), bytes);
+    write(record({ manifests: [{ path: "svc", sha256: manifestSha256(Buffer.from(bytes)) }] }));
+    writeRecordedRepository(root, {
+      extensionId: "two",
+      services: [{ id: "community-two", manifest: JSON.parse(manifest("community-two")) }],
+    });
+    const state = loadRecordedCommunityState(root);
+    expect(state.services.map(({ service }) => service.manifest.id)).toEqual(["community-two"]);
+    expect(state.incompatible.map((entry) => entry.serviceIds)).toEqual([["community-one"]]);
+  });
+
+  it("fails closed when a retired id is also a loaded service of another repository", () => {
+    const { root, checkout, record, write } = fixture();
+    const bytes = manifest("community-one", "example.test/one", { platform: "9.0" });
+    writeFileSync(join(checkout, "svc", "service.json"), bytes);
+    write(record({ manifests: [{ path: "svc", sha256: manifestSha256(Buffer.from(bytes)) }] }));
+    writeRecordedRepository(root, {
+      extensionId: "two",
+      services: [{ id: "community-one", manifest: JSON.parse(manifest("community-one")) }],
+    });
+    expect(() => loadRecordedCommunityState(root)).toThrow("Community service records rejected");
+    // And when two set-aside repositories name the same service.
+    const second = fixture();
+    writeFileSync(join(second.checkout, "svc", "service.json"), bytes);
+    second.write(
+      second.record({ manifests: [{ path: "svc", sha256: manifestSha256(Buffer.from(bytes)) }] }),
+    );
+    writeRecordedRepository(second.root, {
+      extensionId: "two",
+      services: [{ id: "community-one", manifest: JSON.parse(bytes) }],
+    });
+    expect(() => loadRecordedCommunityState(second.root)).toThrow(
+      "Community service records rejected",
+    );
+  });
+
+  it("counts set-aside services against the manifest limit", () => {
+    const root = mkdtempSync(join(tmpdir(), "openmapx-community-records-"));
+    roots.push(root);
+    const services = (prefix: string, count: number, platform: string) =>
+      Array.from({ length: count }, (_, index) => {
+        const id = `${prefix}-${index}`;
+        return { id, manifest: JSON.parse(manifest(id, undefined, { platform })) };
+      });
+    for (const name of ["a", "b", "c", "d"])
+      writeRecordedRepository(root, {
+        extensionId: `retired-${name}`,
+        services: services(`retired-${name}`, 52, "9.0"),
+      });
+    writeRecordedRepository(root, {
+      extensionId: "loaded",
+      services: services("loaded", 48, "1.0"),
+    });
+    const state = loadRecordedCommunityState(root);
+    expect(state.services.length + state.incompatible.flatMap((r) => r.serviceIds).length).toBe(
+      256,
+    );
+    writeRecordedRepository(root, { extensionId: "more", services: services("more", 1, "9.0") });
+    expect(() => loadRecordedCommunityState(root)).toThrow("Community service records rejected");
+  });
+
+  it("judges a repository in a transaction on the side its checkout holds", () => {
+    const { root, checkout, record, write } = fixture();
+    const old = manifest("community-one", undefined, { platform: "9.0" });
+    const current = manifest("community-one");
+    const side = (bytes: string) => ({
+      url: "https://example.test/one.git",
+      commit: "2".repeat(40),
+      extensionId: "one",
+      manifests: [{ path: "svc", sha256: manifestSha256(Buffer.from(bytes)) }],
+      approvedGrants: {},
+    });
+    write(
+      record({
+        ...side(old),
+        commit: "1".repeat(40),
+        pending: {
+          transactionId: `txn1_${"a".repeat(24)}`,
+          phase: "published",
+          previous: { ...side(old), commit: "1".repeat(40) },
+          next: side(current),
+          recovery: {
+            selectionBefore: null,
+            touchedServiceIds: [],
+            previouslyEnabledServiceIds: [],
+          },
+        },
+      }),
+    );
+    writeFileSync(join(checkout, "svc", "service.json"), current);
+    expect(loadRecordedCommunityState(root)).toMatchObject({
+      services: [{ service: { manifest: { id: "community-one" } } }],
+      incompatible: [],
+    });
+    writeFileSync(join(checkout, "svc", "service.json"), old);
+    expect(loadRecordedCommunityState(root)).toMatchObject({
+      services: [],
+      incompatible: [{ serviceIds: ["community-one"], reason: "platform" }],
+    });
   });
 
   it("requires the approved grants of a repository in normal form", () => {

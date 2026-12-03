@@ -38,7 +38,11 @@ import {
 import { createOwnedServiceResolver, type OwnedServiceResolver } from "./owned-services";
 import { serviceActionForOperation } from "./policy";
 import { type OpsExecutionContext, OpsExecutionFailure, type OpsRuntime } from "./runtime";
-import { decideServiceAction, type ServiceAuthority } from "./service-action-policy";
+import {
+  decideRetiredServiceOperation,
+  decideServiceAction,
+  type ServiceAuthority,
+} from "./service-action-policy";
 import { installServiceLifecycleRuntime } from "./service-lifecycle-runtime";
 import { installServicePullRuntime } from "./service-pull-runtime";
 import { resolveBootstrapEnabledServiceIds } from "./startup-authority";
@@ -47,6 +51,7 @@ import { createTransitousLockRuntime } from "./transitous-lock-runtime";
 import {
   installTrustedConfigurationRuntime,
   readTrustedEnabledServiceIds,
+  retiredServiceIds,
   type TrustedConfigurationAuthoritySnapshot,
 } from "./trusted-config-runtime";
 
@@ -67,11 +72,19 @@ const registeredServiceSources = new WeakMap<
   OpsRuntime,
   ProductionOpsRuntimeOptions["loadAuthority"]
 >();
-/** Literal factory-owned registry source; requests cannot supply this list. */
+/**
+ * Literal factory-owned registry source; requests cannot supply this list.
+ * Retired services stay registered targets, so the steps an earlier release
+ * froze for them and their removal are still admitted.
+ */
 export async function productionRegisteredServiceIds(runtime: OpsRuntime): Promise<string[]> {
   const load = registeredServiceSources.get(runtime);
   if (!load) throw Error("Production service registry unavailable");
-  return (await load()).services.map((service) => service.manifest.id).sort();
+  const authority = await load();
+  return [
+    ...authority.services.map((service) => service.manifest.id),
+    ...retiredServiceIds(authority),
+  ].sort();
 }
 const resolvers = new WeakMap<OpsRuntime, OwnedServiceResolver>();
 const releaseAdapters = new WeakMap<OpsRuntime, AdministrativeReleaseEffects>();
@@ -193,14 +206,17 @@ export function serviceActionAuthority(
   authority: TrustedConfigurationAuthoritySnapshot,
   infraDir: string,
 ): ServiceAuthority {
+  const retired = retiredServiceIds(authority);
   return {
     revisionId: authority.revisionId,
     enabledServiceIds:
-      readTrustedEnabledServiceIds(infraDir, authority.services) ??
+      readTrustedEnabledServiceIds(infraDir, authority.services, retired) ??
       resolveBootstrapEnabledServiceIds(
         authority.services,
         services.readDesiredSelection(infraDir),
+        retired,
       ),
+    retiredServiceIds: retired,
     services: authority.services.map((service) => ({
       serviceId: service.manifest.id,
       isBuiltIn: service.isBuiltIn,
@@ -229,6 +245,7 @@ export async function createProductionOpsRuntime(
     followLogs: options.docker?.followLogs,
     trafficDataRoot: join(options.stack.infraDir, "data"),
     ownedServices: owned,
+    retiredServiceIds: async () => retiredServiceIds(await options.loadAuthority()),
   });
   installTrustedConfigurationRuntime(runtime, {
     services: initial.services,
@@ -408,6 +425,11 @@ export async function createProductionOpsRuntime(
           JSON.stringify(admitted.provenance) !== JSON.stringify(snapshot.provenance)
         )
           throw new Error("Owned service claim changed");
+      }
+      if (authority.retiredServiceIds?.has(operation.serviceId)) {
+        if (!decideRetiredServiceOperation(authority, operation.serviceId, operation.kind))
+          throw new Error("Service action denied");
+        return handler(operation, context);
       }
       const service = authority.services.find((s) => s.serviceId === operation.serviceId);
       const decision = decideServiceAction(

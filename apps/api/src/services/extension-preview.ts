@@ -14,6 +14,10 @@ import {
 } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
 import {
+  satisfiesWebPlatformVersion,
+  WEB_PLATFORM_VERSION,
+} from "@openmapx/extension-contracts/platform";
+import {
   databaseRequestProblems,
   getProvidedCapabilityNames,
   hostPathProblems,
@@ -24,7 +28,7 @@ import { inspectIntegration } from "./agent-integrations";
 import { inspectServiceRepository, type RepositoryInspection } from "./community-repositories";
 import { assertComponentOwnership } from "./extension-component-ownership";
 import { criticalAdvisoryFor } from "./extension-critical-advisory";
-import { ExtensionPreflightError } from "./extension-errors";
+import { ExtensionPreflightError, REVOCATION_UNVERIFIED_MESSAGE } from "./extension-errors";
 import { normalizeExtensionInstallPayload } from "./extension-install-payload";
 import {
   assertExtensionIdRoutable,
@@ -41,7 +45,7 @@ import {
   installedExtensionTrust,
   readExtensionSettingRows,
 } from "./extension-settings";
-import { getKillSwitch } from "./extension-store";
+import { assertCommitPinnedServices, getKillSwitch } from "./extension-store";
 import type { JobContext } from "./job-runner";
 import { createDurableOpsKey } from "./ops-client";
 import { getServiceRegistry } from "./service-registry";
@@ -64,6 +68,11 @@ export interface InstallExtensionOptions {
   settings?: ExtensionSettingValue[];
   /** For an update; absent means true: back up before the update changes anything. */
   backup?: boolean;
+  /**
+   * The catalogue entry's changelog link, shown when the manifest has none.
+   * Display data only: it is neither confirmed nor carried into the job.
+   */
+  catalogChangelog?: string;
 }
 
 export type ExtensionInstallPreview = AdminExtensionInstallPreview;
@@ -171,7 +180,14 @@ export async function assertNotRevoked(
   extensionId: string,
   version: string | undefined,
 ): Promise<void> {
-  const kill = await getKillSwitch();
+  // Asks the feed now; when it cannot be read, the stored copy still denies.
+  const kill = await getKillSwitch({ maxAgeMs: 0 });
+  // An unreadable database is not the "never fetched" case: it may hold denials.
+  if (kill.unverified)
+    throw new ExtensionPreflightError(
+      REVOCATION_UNVERIFIED_MESSAGE,
+      "EXTENSION_REVOCATION_UNVERIFIED",
+    );
   const removed = kill.removed.get(extensionId);
   if (removed !== undefined) {
     throw new ExtensionPreflightError(
@@ -212,6 +228,15 @@ export async function preflightExtensionInstall(
       "EXTENSION_PLATFORM_UNSUPPORTED",
     );
   }
+  if (manifest.webPlatform !== undefined && !satisfiesWebPlatformVersion(manifest.webPlatform)) {
+    throw new ExtensionPreflightError(
+      `Extension "${manifest.id}" requires web platform >= ${manifest.webPlatform} (this is ${WEB_PLATFORM_VERSION}).`,
+      "EXTENSION_PLATFORM_UNSUPPORTED",
+    );
+  }
+  // The job runs on the manifest its payload carries, so the rule the store
+  // applies when it resolves a verified manifest is applied again here.
+  if (opts.sourceTrust === "verified") assertCommitPinnedServices(manifest);
   const components = coreServices.extensionComponentSummary(manifest);
   const seen = new Set<string>();
   for (const component of components) {
@@ -668,10 +693,24 @@ async function reviewProblems(
   problems.push(...extensionsNetworkProblems(opts.manifest.id, manifests, state));
   problems.push(...(await volumeProblems(opts.manifest.id, manifests, state)));
   const missing = new Set(
-    [...inspections.values()].flatMap((inspection) => inspection.missingHostPaths),
+    [...inspections.values()].flatMap((inspection) => inspection.missingHostPaths ?? []),
   );
   for (const path of [...missing].sort())
     problems.push(`Host path ${path} does not exist on the host; create it before installing`);
+  // A path nobody looked for is not a path that exists.
+  const unchecked = new Set(
+    [...inspections.values()]
+      .filter((inspection) => inspection.missingHostPaths === null)
+      .flatMap((inspection) =>
+        inspection.services.flatMap(
+          ({ manifest }) => manifest.requests?.hostPaths?.map((path) => path.source) ?? [],
+        ),
+      ),
+  );
+  for (const path of [...unchecked].sort())
+    problems.push(
+      `Host path ${path} was not checked, because the operations agent is from an earlier release; review the install again once it is updated`,
+    );
   for (const check of [
     () => assertNamesClaimable(opts.manifest.id, extensionNameClaims(opts, manifests)),
     () =>
@@ -769,7 +808,9 @@ export async function reviewExtensionInstall(
     searchPath: [...role.searchPath],
   }));
   const missingHostPaths = [
-    ...new Set([...inspections.values()].flatMap((inspection) => inspection.missingHostPaths)),
+    ...new Set(
+      [...inspections.values()].flatMap((inspection) => inspection.missingHostPaths ?? []),
+    ),
   ].sort();
   // Which other extension the install would compete with for a capability is
   // part of what is approved, though it depends on the instance.
@@ -805,7 +846,7 @@ export async function reviewExtensionInstall(
     },
     sourceTrust: opts.sourceTrust,
     sourceUrl,
-    changelog: opts.manifest.changelog ?? null,
+    changelog: opts.manifest.changelog ?? opts.catalogChangelog ?? null,
     code,
     integrations: integrationList,
     services,
@@ -862,7 +903,8 @@ export async function reviewExtensionInstallRequest(opts: InstallExtensionOption
     identity,
   });
   const preview = await reviewExtensionInstall(
-    normalized,
+    // The normalized options are the job's; the changelog fallback is shown only.
+    opts.catalogChangelog ? { ...normalized, catalogChangelog: opts.catalogChangelog } : normalized,
     inspections,
     integrations,
     await readReviewState(normalized.manifest),

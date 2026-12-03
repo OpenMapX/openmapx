@@ -1,6 +1,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { closeControlInstallation, openControlInstallation } from "@openmapx/core/build-artifacts";
 import {
+  OPS_ENVELOPE_SCHEMAS,
   OPS_PUBLIC_ERROR_MESSAGES,
   type OpsOperation,
   type OpsResourcePolicy,
@@ -1017,6 +1018,11 @@ describe("ops protocol version", () => {
         headers: auth(apiToken),
       });
       expect(protocol.json().result).toEqual({ versions: [1] });
+      // This agent forms its answer and its offer in exactly the declared shape.
+      expect(OPS_ENVELOPE_SCHEMAS.successEnvelope.safeParse(protocol.json()).success).toBe(true);
+      expect(OPS_ENVELOPE_SCHEMAS.protocolOffer.safeParse(protocol.json().result).success).toBe(
+        true,
+      );
       const admission = (
         await app.inject({
           method: "POST",

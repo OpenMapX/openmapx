@@ -44,7 +44,7 @@ grant its own trust:
 | Tier          | Meaning                                                                      | Source                                                    |
 | ------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------- |
 | **built-in**  | Ships in the OpenMapX monorepo                                               | First-party                                               |
-| **verified**  | Catalog authorization binds the exact manifest ID, version and SHA-256 bytes | An immutable default catalog with a digest-bound entry    |
+| **verified**  | Catalog authorization binds the exact manifest ID, version and SHA-256 bytes | A default catalog entry that pins its manifest by hash    |
 | **community** | No verified catalog authorization                                            | Custom sources, unpinned entries or a direct manifest URL |
 
 The default catalog does not make every entry verified. Direct URL installation
@@ -56,22 +56,35 @@ community services receive the same community container sandbox.
 ### What earns the Verified tier
 
 An entry is verified only when all of these hold, and the host checks the first
-three itself:
+four itself:
 
-1. The entry is in the **default catalog** and the host reads that catalog from an
-   immutable URL, one that names an exact 40-character commit. A branch URL, a
-   custom source or an `EXTENSION_CATALOG_URL` that can move never carries
-   verified trust.
+1. The entry is in the **default catalog**. Which address that catalog is read
+   from does not matter: its `main` branch, the commit this release records, or
+   the address `EXTENSION_CATALOG_URL` names (see
+   [Where the default catalog is read from](#where-the-default-catalog-is-read-from)).
+   An entry of a source you added is never verified.
 2. The entry names the exact manifest `id`, `version` and `manifest` URL, and the
    SHA-256 of the manifest bytes in `manifestSha256`. The host hashes the bytes it
    receives before parsing them and refuses a mismatch, a different `id` or a
-   different `version`. An entry cannot declare its own `trust`.
-3. The fetched manifest validates, and every integration artifact it names carries
+   different `version`: such an extension is not installed at a lower tier, it is
+   not installed. An entry cannot declare its own `trust`. An entry of the default
+   catalog without `manifestSha256` is listed as community.
+3. The manifest pins every service to a full 40-character commit. The host
+   refuses a verified manifest that names a tag, a branch or no `ref` for a
+   service (`Verified extension must pin every service to a full commit`), and
+   the install compares that commit with the one the operations agent fetched.
+4. The fetched manifest validates, and every integration artifact it names carries
    its own SHA-256.
-4. An OpenMapX maintainer reviewed the extension against the review bar below
+5. An OpenMapX maintainer reviewed the extension against the review bar below
    before the entry was added to the catalog repository.
 
-The review bar for step 4 covers what the digest cannot show. The reviewer reads
+The host cannot check step 5. In the default setting it reads the catalog's
+`main` branch, so whoever can write that branch of the catalog repository
+decides which entries are verified; see
+[Where the default catalog is read from](#where-the-default-catalog-is-read-from)
+for the setting that fixes the catalog to the state this release recorded.
+
+The review bar for step 5 covers what the digest cannot show. The reviewer reads
 the manifest and everything it references at the pinned revisions:
 
 - Each service repository is pinned to a full commit SHA, not a tag, branch or an
@@ -90,12 +103,50 @@ Passing this review establishes who vouched for these exact bytes. It is not a
 security audit, and a verified service runs in the same community container
 sandbox as any other.
 
-A verified entry reaches installations through a host release, not through the
-catalog repository alone: the default catalog is pinned to a commit in the
-OpenMapX source, so a new or changed entry becomes verified for users when that
-pin is moved to a catalog commit containing it. A new version of an extension
-needs its own reviewed entry with a new digest. Until the pin moves, the entry is
-not offered as verified.
+A new version of an extension needs its own reviewed entry with a new digest.
+
+### Where the default catalog is read from
+
+The setting **Extension catalogue source** (`extensions.catalogSource`, under
+**Admin → Extensions → Sources** on the default catalog's row, or under
+**Admin → Settings**) chooses the address:
+
+| Value              | What the store reads                                                                                                                            |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `latest` (default) | `catalog.json` on the `main` branch of `openmapx/community-extensions`. A reviewed entry is offered as soon as it is merged, without a release. |
+| `pinned`           | The same file at the commit this OpenMapX release records. The catalog changes only when you upgrade OpenMapX.                                  |
+
+With `latest`, when the `main` branch cannot be read or serves a document this
+host refuses (an error status, another `schemaVersion`, something that is not a
+catalog), the store reads the recorded commit instead, says so on the **Browse**
+tab, and tries `main` again within the hour. Both addresses need network access
+to `raw.githubusercontent.com`. When neither can be read, the store shows only
+what is installed, plus the entries of the sources you added, none of which is
+verified; the **Installed** tab keeps working.
+
+What `latest` means for trust: the host still checks every verified entry's hash
+pin and commit pins, but which entries exist is decided by the current content
+of the catalog repository's `main` branch. Somebody who can write that branch can
+add a verified entry that pins a manifest and commits of their choice. What
+limits this is that repository's access control and review, the
+[revocation feed](#publishing-a-revocation) and this setting: with `pinned`, only
+the entries a release recorded are offered as verified. `pinned` does not cover
+the revocation feed, which is always read from the `main` branch.
+
+`EXTENSION_CATALOG_URL` (see [Configuration](../install/configuration.md))
+replaces both addresses and the setting, with no fallback: when that address
+cannot be read, the default catalog is unavailable. The Sources tab then shows
+**Set by EXTENSION_CATALOG_URL**. Entries of the catalog at that address are
+verified under the same rules as above.
+
+:::caution[OpenConditions 0.8.2 cannot be installed as verified]
+The catalog lists OpenConditions 0.8.2 with a hash-pinned manifest, but that
+manifest does not pin its service repository to a commit. This version of
+OpenMapX refuses to install it (`Verified extension must pin every service to a
+full commit`). A later OpenConditions release whose manifest pins its services
+to commits is needed; until the catalog lists one, OpenConditions cannot be
+installed from the catalog.
+:::
 
 ## Browsing and installing
 
@@ -107,14 +158,20 @@ Open **Extensions** in the admin panel. It has three tabs:
   rating](#service-security-rating), and compatibility with your platform
   version. An incompatible, delisted, or security-flagged extension cannot be
   installed.
-- **Installed**: what you have installed, each with its components expanded
-  (service security rating inline), an **Update** action when a newer version is
-  published, and **Uninstall**.
+- **Installed**: what you have installed, each with its state (enabled, or
+  disabled and why), its components expanded (service security rating inline),
+  and the actions **Update** when a newer version is published, **Enable** or
+  **Disable**, **Settings** when the extension declares any, and **Uninstall**.
+  Below the list, **Data kept from uninstalled extensions** names the
+  extensions whose data an uninstall kept.
 - **Sources**: the catalog sources the Browse list is merged from. The default
-  OpenMapX catalog is built in and cannot be removed; you can add your own
-  (HTTPS only, with no username, password, query, or fragment) and they appear
-  as the **community** tier. The same locator rule applies to direct manifest
-  URLs and every artifact or service repository declared by an extension.
+  OpenMapX catalog is built in and cannot be removed; its row chooses
+  [where it is read from](#where-the-default-catalog-is-read-from). You can add
+  your own sources (HTTPS only, with no username, password, query, or fragment)
+  and they appear as the **community** tier. The same locator rule applies to
+  direct manifest URLs and every artifact or service repository declared by an
+  extension. The sources you add are stored in the database and are part of
+  database backups.
 
 Select an entry, inspect the preview and confirm the installation. For an
 extension outside a catalog, use **Install from URL** with its `extension.json`
@@ -171,9 +228,18 @@ pnpm openmapx ext preview https://example.com/my-ext/extension.json --session-fi
 pnpm openmapx ext install https://example.com/my-ext/extension.json --confirmation <fingerprint> --session-file "$SESSION"
 pnpm openmapx ext list --session-file "$SESSION"                   # what's installed
 pnpm openmapx ext update <id> --session-file "$SESSION"            # update when it asks for nothing new
-pnpm openmapx ext remove <id> --session-file "$SESSION"            # uninstall (removes its services + integrations)
+pnpm openmapx ext disable <id> --session-file "$SESSION"           # stop it, keep it installed
+pnpm openmapx ext enable <id> --session-file "$SESSION"            # start it again
+pnpm openmapx ext remove <id> --keep-data --session-file "$SESSION"   # uninstall, keep its data
+pnpm openmapx ext remove <id> --remove-data --session-file "$SESSION" # uninstall and delete its data
+pnpm openmapx ext purge <id> --session-file "$SESSION"             # delete the data an uninstall kept
+pnpm openmapx ext prereleases <id> on --session-file "$SESSION"    # offer its pre-release versions
 pnpm openmapx extensions recover <jobId> --session-file "$SESSION" # retry a job pending recovery
 ```
+
+`ext remove` needs exactly one of `--keep-data` and `--remove-data`.
+`--remove-data` and `purge` delete data for good and ask for a typed `y`, or
+`--yes`. The [CLI reference](../developer/cli-reference.md) lists every command.
 
 The CLI acts as your administrator session, exactly as `pnpm openmapx system
 update` does (see [Upgrading](../install/upgrading.md#3-apply-the-release)).
@@ -247,7 +313,9 @@ A timeout leaves the outcome uncertain and does not cancel host work. Check
 **Admin → Activity** before deliberately retrying. HTTP 202 and the printed job
 ID mean queued acceptance, not completion. The CLI exits after acceptance without
 watching the job. Failed or invalid responses produce safe stderr and a nonzero
-exit, without dumping API payloads. Respect 429 `Retry-After`; no command retries
+exit, without dumping API payloads. Lifecycle commands (`install`, `update`,
+`remove`, `enable`, `disable`, `purge`) honour a `429` `Retry-After` once
+(capped at 60 seconds) and retry once; other commands do not retry
 automatically.
 
 ## What happens on install
@@ -260,8 +328,10 @@ unchanged.
 When an undo step of a failed install or update cannot finish, the job does not
 fail: it stays pending recovery, keeps what only it can settle, names what it
 left behind in its result and on the attention list, and tries the failed undo
-steps again 2, 10 and 30 minutes later. Every other extension change is refused
-meanwhile, with a message that names the job. Once the automatic retries have
+steps again 2, 10 and 30 minutes later. Every install and update, and every
+change of the same extension, is refused meanwhile, with a message that names
+the job; another extension can still be disabled, enabled or uninstalled. Once
+the automatic retries have
 ended, resolve what blocks it (the job's log names each undo that failed), then
 choose **Retry recovery** on the job in **Admin → Activity** or run
 `pnpm openmapx extensions recover <jobId>`. Its next run tries at once, with a
@@ -445,8 +515,8 @@ gzip-compressed tar; tar extraction accepts
 only regular files and directories, so it refuses path escapes (zip-slip),
 absolute paths and every symbolic or hard link; and an artifact shipping a
 `node_modules/` directory is rejected. A backend bundle is accepted only at
-`dist/backend/index.mjs`, together with `migrations/*.sql` (stored with the
-integration; a later release applies them) and `assets/**`, within the archive
+`dist/backend/index.mjs`, together with `migrations/*.sql` (the host applies
+them when the integration loads) and `assets/**`, within the archive
 limits, and runs in the API process with full access. Browser code is accepted
 only as one bundled file at `dist/web/index.mjs`, which the manifest declares as
 `frontend.entry`, together with `messages/<locale>.json`, within the archive
@@ -555,19 +625,46 @@ and for custom sources:
 `schemaVersion` is required and must be `1`; a host refuses a catalog with a
 missing or different format version, as it refuses a bare list of entries.
 `extensions`, `removed` and `critical` are optional. `removed` and `critical`
-follow the rules of the [revocation feed](#publishing-a-revocation). Extension,
-service and integration ids are lowercase slugs of at most 48 characters
-(`^[a-z0-9]+(-[a-z0-9]+)*$`), and a verified entry's `version` is a semantic
-version.
+follow the format of the [revocation feed](#publishing-a-revocation); a catalog's
+own block refuses installs and updates and never disables an installed copy.
+Extension, service and integration ids are lowercase slugs of at most 48
+characters (`^[a-z0-9]+(-[a-z0-9]+)*$`), and a verified entry's `version` is a
+semantic version.
+
+An entry may also carry:
+
+- `"prerelease": true` marks a pre-release. Whether an entry is a pre-release
+  is decided by this flag, not by the version string: an entry with version
+  `3.0.0-beta.2` and no `"prerelease"` flag is offered to everyone as a regular
+  entry, and any value other than `false` hides it behind the opt-in. A catalog
+  may list one stable entry and one pre-release entry for the same id; further
+  entries for that id are ignored, and so are a later source's entries for an
+  id an earlier source lists. The pre-release is offered only for an extension
+  whose **Show pre-releases** switch you turned on, and only while its version
+  is higher than the stable entry's. An extension with only a pre-release entry
+  is not listed. Turn its pre-releases on with
+  `pnpm openmapx ext prereleases <id> on`; the store shows the switch only for
+  extensions it lists or that are installed.
+- `"changelog"` is an HTTPS link to release notes, shown as **What's new** and in
+  the review. A link that is not HTTPS is dropped. A manifest's own `changelog`
+  takes precedence in the review.
+- `"platform"` and `"webPlatform"` on a verified entry declare the extension
+  and browser protocol versions it requires; the host reads them to mark an
+  entry incompatible in the catalogue before fetching its manifest.
 
 ### Catalog source changes and refresh
 
-A successful source edit invalidates the cached catalog before persisting the
-new source list. An older in-flight build cannot republish against changed source
-or catalog bytes. Concurrent edits or refreshes can therefore fail with a safe
-error: read the current state before deliberately trying again. No mutation is
-automatically retried, and unavailable source storage cannot acknowledge an edit
-or an explicit refresh.
+The sources you add are rows in the database, so they survive without Redis and
+are restored with a database backup. Redis only caches the merged catalog: for
+24 hours, or for one hour when the default catalog had to be read from the
+recorded commit or could not be read at all. Without Redis every read fetches
+the catalogs, and **Refresh catalog** is refused.
+
+A cached catalog is used only for the sources it was built from, so adding or
+removing a source, or changing where the default catalog is read from, makes
+the next read build it anew. Concurrent refreshes can fail with a safe error:
+read the current state before deliberately trying again. No mutation is
+automatically retried.
 Removing an absent source remains a no-op; the default source remains built in.
 
 A fully successful empty refresh replaces the previous catalog. If any catalog
@@ -584,49 +681,180 @@ A storage or refresh error is not evidence that the catalog is empty.
   digest; a moving manifest cannot choose a new verified version by itself.
   Unverified entries can use manifest metadata for version discovery. Inspect
   the resulting preview before consent.
-- **Uninstall** removes the extension's running parts: it stops and removes
-  its service containers, drops the cloned repos and the integrations it placed,
-  removes its networks, re-renders compose, and reloads the integration host.
-  Standalone installs of the same component are left alone. It keeps the
-  extension's data: its settings (generated secrets included), database roles
-  and their schemas, named volumes and the names it claimed, so installing it
-  again finds them, and no other extension can take those names. This release
-  has no action that removes an extension's data, in the admin panel, the API
-  or the CLI; a later release adds one.
+  **Update** is offered when the catalog's version is higher than the installed
+  one by semantic-version order. An entry that is pinned anew at the same
+  version offers no update, and a version that is not a semantic version on
+  either side leaves the comparison unknown. Updating a disabled extension
+  enables it.
 - **Settings** of an extension are entered in its install or update review.
-  After the install, this release changes them only through
-  `PUT /api/admin/extensions/<id>/settings` (with an `Idempotency-Key` header);
-  the admin panel opens no settings dialog yet and the CLI has no command for
-  it. A component field or credential that an extension setting manages is
-  labelled **extension setting** in the service and integration forms, which
-  refuse to change it.
-- The catalog and a separate **revocation feed** can carry a **kill-switch**. An
-  extension listed as `removed` is shown as delisted and cannot be installed or
-  updated. One listed as `critical` refuses preview, new installation and update
-  admission. The worker rechecks before installation effects and before
-  committing installed state, including when an advisory arrives while a job is
-  queued. A critical entry without `maxVersion` blocks every version; one with
-  `maxVersion` blocks that version and every earlier one by semantic-version
-  order, so a fixed later release can be installed while the advisory stays in
-  place. A version that is not a semantic version is always blocked. Otherwise
-  wait for the advisory to be cleared before trying another deliberate install
-  or update. Removal remains available.
-  A revocation does not stop or remove a copy that is already installed. An
-  advisory is checked against the installed version as well as the offered one:
-  when it covers the installed version, the **Browse** card shows the extension
-  as revoked and the **Installed** tab names the advisory, even when the
-  catalog already offers a fixed version. Update to that version, or remove an
-  extension that is revoked.
-- When the catalogs and the revocation feed carry several `critical` entries for
-  one extension, the widest one applies: an entry without `maxVersion` wins over
-  any entry with one, and otherwise the highest `maxVersion` wins. A later source
-  can add a denial but never narrow one.
-- If the revocation feed cannot be refreshed, or answers with something that is
-  not a valid denial list, known cached denials remain effective and the API
-  reports stale revocation data. Browse then shows a stale-data warning on the
-  page and on every entry that is not revoked, beside its tier, so "could not
-  check" never reads as "clean". An empty list is a fresh answer and shows no
-  warning.
+  Afterwards, **Settings** on its row under **Installed** opens them; the API
+  route is `PUT /api/admin/extensions/<id>/settings` (with an `Idempotency-Key`
+  header), and the CLI has no command for it. A component field or credential
+  that an extension setting manages is labelled **extension setting** in the
+  service and integration forms, which refuse to change it.
+- One change of an extension at a time: while an install, update, enable,
+  disable, uninstall or data removal of an extension is queued or running,
+  another change of the same extension is refused (`409 EXTENSION_JOB_ACTIVE`).
+  Wait for the job in **Activity**.
+
+### Disabling and enabling
+
+**Disable** leaves the extension installed and stops it: its integrations are
+left out of every load and its service containers are removed. Its data,
+settings, repositories and the access you approved at install stay. The API
+records the disabled state before it asks the operations agent for anything, so
+the integrations stay out even when the agent cannot be reached; the API
+finishes a disable that stopped half way on its own, at its next start or with
+the daily check.
+
+**Enable** starts it again as a job: it selects and starts the extension's
+required services, waits until they are healthy and loads its integrations.
+Enabling grants nothing new. When a service does not start or become healthy,
+the job removes what it started and leaves the extension disabled. Erasure
+requests that arrived while it was disabled run once its integrations load.
+Enable is refused for an extension this OpenMapX version cannot run (update or
+uninstall it instead), and needs an acknowledgement for one a security advisory
+covers (see [Revocations and installed extensions](#revocations-and-installed-extensions)).
+
+The **Installed** tab says why an extension is disabled: by you, by a security
+advisory, or because this OpenMapX version cannot run it (see
+[Upgrading](../install/upgrading.md#extensions-a-new-release-cannot-run)).
+
+### Uninstalling, and what happens to the data
+
+**Uninstall** always removes the extension's running parts: its service
+containers, the cloned repositories, the integrations it placed and its
+networks. Standalone installs of the same component are left alone. You choose
+what happens to its data, in the dialog or with `--keep-data` or
+`--remove-data`; there is no default, and the API refuses a request without the
+choice.
+
+| Choice          | What it does                                                                                                                                                                                                                                                                                                         |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Keep data**   | Keeps its named volumes, its settings and generated secrets, its stored configuration and credentials, its database roles with their schemas, its integrations' database schemas, and the names it claimed. Installing an extension with the same id again finds them; no other extension can take those names.      |
+| **Remove data** | Deletes all of that: the volumes, the database roles and every schema they were given, the integrations' schemas and bookkeeping, the settings and generated secrets, the stored configuration and credentials, and the name claims. Erasure requests still owed over that data are settled by deleting it. No undo. |
+
+Neither choice touches backups made earlier, the audit trail or the jobs in
+**Activity**. A backup made before the removal still contains the data.
+Acknowledgements of security advisories end with the uninstall in both cases.
+
+**Keep data** is refused while erasure requests for the extension's data have
+not been carried out (`409` with the number). Enable the extension so they can
+run, or remove the data.
+
+Data an uninstall kept is listed under **Data kept from uninstalled
+extensions** on the **Installed** tab. **Remove data** there, or
+`pnpm openmapx ext purge <id>`, deletes it later; the request is refused for an
+extension that is installed and for an id of which nothing is kept.
+
+A removal can be refused, before it starts or part way. What was not deleted
+stays listed as kept data, the refusal or the failed job in **Activity** names
+the reason, and you remove the data again once the cause is gone:
+
+| The refusal says                                                                | What to do                                                                                                                                                                                |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Database role "…" is in use`                                                   | Another session, such as a running backup, held a lock on its data. Nothing was removed from that role. Wait until the backup or session has finished.                                    |
+| `Database role "…" still owns objects in another database`                      | A restore kept the replaced database as `openmapx__previous`. Drop it first (see [Backup and restore](./backup-and-restore.md)); nothing was removed from that role.                      |
+| `Volume … is still in use`, `Network … is still in use`                         | A container outside the extension still uses it. Stop or remove that container.                                                                                                           |
+| `Job … has not finished undoing a change of extension "…"` (before any removal) | An earlier change of this extension failed and its rollback is not finished. Resolve what blocks it and use **Retry recovery** in Activity or `pnpm openmapx extensions recover <jobId>`. |
+
+When the uninstall itself succeeded and only the data removal was refused, the
+extension is uninstalled and its remaining data is kept.
+
+### Revocations and installed extensions
+
+The catalogs and a separate **revocation feed** can deny extensions. An
+extension listed as `removed` is shown as delisted and cannot be installed or
+updated. One listed as `critical` refuses preview, new installation and update
+admission. The worker rechecks before installation effects and before
+committing installed state, including when an advisory arrives while a job is
+queued. A critical entry without `maxVersion` blocks every version; one with
+`maxVersion` blocks that version and every earlier one by semantic-version
+order, so a fixed later release can be installed while the advisory stays in
+place. A version that is not a semantic version is always blocked. Uninstalling
+remains available.
+
+When the catalogs and the revocation feed carry several `critical` entries for
+one extension, the widest one applies: an entry without `maxVersion` wins over
+any entry with one, and otherwise the highest `maxVersion` wins. A later source
+can add a denial but never narrow one.
+
+Only the revocation feed acts on a copy that is already installed. A catalog's
+own `removed` or `critical` block, the default catalog's included, only stops
+installs and updates; the **Installed** tab shows the block on an installed copy
+and asks for a confirmation before a disabled copy is enabled. The feed never
+uninstalls anything and never deletes data:
+
+| Feed entry for an installed extension            | What happens                                                                                                                                                                                                   |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `critical`, covering the installed version       | A critical item **Security advisory for …** appears under attention on the admin overview, with the reason and the affected versions, and the extension is disabled. Its data, settings and repositories stay. |
+| `critical`, with `maxVersion` below your version | Nothing. An earlier item is cleared.                                                                                                                                                                           |
+| `removed`                                        | A warning item **… was withdrawn from the catalogue**. The extension keeps running; it can no longer be updated from the catalog.                                                                              |
+
+The instance reads the feed once a day, at a time that varies between
+instances, and applies what it last read at every start. Two settings under
+**Admin → Settings** control this:
+
+- **Disable an installed extension on a critical advisory**
+  (`extensions.remoteDisable`, default on). Turned off, a critical advisory
+  only raises the attention item, which then says that the extension keeps
+  running until you disable, update or uninstall it.
+- **Check the extension revocation list daily** (`extensions.revocationCheck`,
+  default on). Turned off, the instance makes no scheduled request; it still
+  reads the feed when you preview, install or update an extension and, at most
+  once an hour, while the store is open, and it still applies its stored copy.
+
+An extension disabled by an advisory stays disabled until you act:
+
+- **Update** it to a version the advisory does not cover. The update enables it
+  and clears the item; no acknowledgement is needed.
+- **Enable** it despite the advisory. The dialog shows the advisory, and you
+  confirm that you have read it (`ext enable <id> --acknowledge-advisory <key>`
+  on the CLI). The acknowledgement is recorded in the audit log and covers
+  exactly that advisory: the item becomes a warning, and the extension is not
+  disabled for it again.
+- **Uninstall** it.
+
+An acknowledgement stops counting when the maintainers change the advisory: a
+new reason text or a different `maxVersion` (for example a bound that is raised
+or dropped to cover more versions) makes it a new advisory. The extension is
+then disabled again and the new advisory has to be acknowledged anew.
+
+The copy of the feed is kept in the database and never expires:
+
+- **The feed cannot be reached, or answers with something this host cannot
+  read** (an error page, another `schemaVersion`, a malformed entry): every
+  denial of the last readable copy stays in force, also after a restart and
+  without Redis. Browse shows when the list was last read, on the page and on
+  every entry that is not revoked, so "could not check" never reads as "clean".
+  A readable answer replaces the copy whole, which is how a revocation is
+  lifted; an empty list is a readable answer.
+- **The feed has never been read and cannot be reached** (a new installation
+  without network access to `raw.githubusercontent.com`): no revocation is
+  known, and installs and updates are not refused for that reason. Browse says
+  that the revocation list has never been read. Only the catalogs' own blocks
+  deny in this state.
+- **The stored copy itself cannot be read** (a database fault): enabling an
+  extension is refused (409 `EXTENSION_REVOCATION_UNVERIFIED`) until the stored
+  copy can be read again, because enable reads only the stored copy and it may
+  hold denials. When the feed also cannot be reached, installs, updates and
+  previews are refused with `EXTENSION_REVOCATION_UNVERIFIED` until one of the
+  two can be read.
+
+A reason is shown at most 500 characters long and without control characters;
+which advisory an acknowledgement belongs to is always decided from the feed's
+own text.
+
+### Requests the store makes
+
+| Request                                      | Address                                                                                                                                     | When                                                                                                                                                                                                                                | Turn off                                                                                                  |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Revocation feed                              | `https://raw.githubusercontent.com/openmapx/community-extensions/main/revocations.json`, or `EXTENSION_REVOCATION_URL`                      | Once a day at a varying time, also while the feed cannot be reached; when an extension is previewed, installed or updated; at most once an hour while the store is open                                                             | The daily read: setting `extensions.revocationCheck`. The others happen only on an administrator's action |
+| Default catalogue                            | Latest: `…/community-extensions/main/catalog.json`. Pinned: the same file at the commit recorded in the release. Or `EXTENSION_CATALOG_URL` | When an administrator opens the store, previews, installs or updates, and the cached copy is older than 24 hours (one hour after a read that fell back or failed; every time without Redis); on "Refresh catalog". Never on a timer | Setting `extensions.catalogSource` = `pinned` avoids the moving address, not the request                  |
+| Other catalogue sources, extension manifests | The addresses the administrator added, and the manifest addresses catalogue entries name                                                    | With the catalogue; at preview, install and update                                                                                                                                                                                  | Remove the source                                                                                         |
+
+The requests carry the `User-Agent` of administrative fetches and no instance
+identifier, and GitHub sees the instance's IP address.
 
 ### Publishing a revocation
 
@@ -634,9 +862,14 @@ The revocation feed is `revocations.json` on the `main` branch of the
 `community-extensions` repository, read from
 `https://raw.githubusercontent.com/openmapx/community-extensions/main/revocations.json`.
 Set `EXTENSION_REVOCATION_URL` to read a different feed. It is deny-only: it can
-block an extension but never add one, change a manifest or raise trust. It takes
-effect on installations without a release, once GitHub serves the new file, which
-can take a few minutes.
+block an extension and disable an installed copy, but never add an extension,
+change a manifest, raise trust, uninstall anything or delete data. It takes
+effect without a release: installs and updates read it at once, once GitHub
+serves the new file, which can take a few minutes, and installed copies are
+checked against it within a day
+(see [Revocations and installed extensions](#revocations-and-installed-extensions)).
+The feed is on the `main` branch in both catalogue source modes, so whoever can
+write that branch can add denials and also drop earlier ones.
 
 ```json
 {
@@ -669,10 +902,19 @@ can take a few minutes.
 - The whole document is validated. One malformed entry makes installations treat
   the entire feed as unreadable and keep their last good denials, so validate
   before merging.
-- To lift a revocation, delete its entry. The feed carries no expiry.
+- To lift a revocation, delete its entry. The feed carries no expiry, and neither
+  does the copy an installation keeps.
+- An advisory is identified by its `id`, `maxVersion` and `reason` together.
+  Editing the reason, even to fix a typo, or changing the bound makes it a new
+  advisory: installations where an administrator acknowledged the old one and
+  enabled the extension again disable it once more.
+- A feed with `schemaVersion` and no lists is a readable, empty feed and lifts
+  every revocation.
 
-Revoke by merging a change to `revocations.json`; do not edit the catalog entry to
-revoke it, because the default catalog is pinned and only changes with a release.
+Revoke by merging a change to `revocations.json`, not by editing the catalog: a
+catalog's own `removed` or `critical` block stops installs and updates only,
+never an installed copy, and installations that pin the catalogue read it at
+the commit of their release.
 
 :::note[An extension-managed service repo is pinned]
 Service repos installed as part of an extension are pinned and marked

@@ -499,11 +499,12 @@ it.skipIf(!enabled)(
         ?.expectedConfigurationRevisionId,
     ).toMatch(/^cfg1_/);
     expect(Object.values(operations).every((op) => op.attempt?.apiJobId === ctx.jobId)).toBe(true);
-    const remove = await context("extension.remove", { id: "service-workflow" });
-    await openExtensionWorkflow(remove, { id: "service-workflow" });
+    const remove = await context("extension.remove", { id: "service-workflow", data: "keep" });
+    await openExtensionWorkflow(remove, { id: "service-workflow", data: "keep" });
     expect(await complete(remove, () => handleExtensionRemoveJob(remove))).toEqual({
       id: "service-workflow",
       removed: 1,
+      data: "keep",
     });
     expect(
       await fixture.db

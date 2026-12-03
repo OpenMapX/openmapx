@@ -59,6 +59,7 @@ import {
   missingServiceSettingsSchema,
 } from "./configuration-result-records";
 import { dataInspectionResultSchema } from "./data-inventory-records";
+import { ignoringUnknownKeys } from "./ignore-unknown-keys";
 import { dataWorkflowReceiptSchema } from "./job-evidence";
 import { type OpsSettlement, opsSettlementSchema } from "./journal-settlement";
 import { leaseOperationSchemas, leaseResultSchemas } from "./lease-records";
@@ -1171,6 +1172,89 @@ const refusedDatabaseRoleRemovalsSchema = z
     }),
   )
   .max(64);
+// The checked release's extension protocols and the installed components it
+// could not run. Both are absent when no release is checked or it publishes no
+// protocol numbers (a channel build): unknown, never "compatible".
+/**
+ * The bound of every protocol number an agent reports. A protocol number is
+ * read only when both components are safe integers without leading zeros, so
+ * none is longer than two 16-digit numbers and a dot.
+ */
+export const MAX_PROTOCOL_NUMBER_LENGTH = `${Number.MAX_SAFE_INTEGER}.${Number.MAX_SAFE_INTEGER}`
+  .length;
+const availableExtensionCompatibilityShape = {
+  availableExtensionProtocols: z
+    .strictObject({
+      platform: z.string().max(MAX_PROTOCOL_NUMBER_LENGTH),
+      webPlatform: z.string().max(MAX_PROTOCOL_NUMBER_LENGTH),
+    })
+    .optional(),
+  availableIncompatibleExtensions: z
+    .array(
+      z.strictObject({
+        extensionId: serviceIdSchema.nullable(),
+        kind: z.enum(["service", "integration"]),
+        id: serviceIdSchema,
+        reason: z.enum(["platform", "webPlatform"]),
+        required: z.string().max(MAX_PROTOCOL_NUMBER_LENGTH),
+      }),
+    )
+    .max(512)
+    .optional(),
+};
+const serviceRepositoryInspectResultSchema = z.strictObject({
+  url: gitRepositoryUrlSchema,
+  repository: repositoryIdSchema,
+  commit: gitCommitSchema,
+  valid: z.boolean(),
+  problems: z.array(z.string().max(1_024)).max(64),
+  // The requested host directories Docker could not find. Compose does not
+  // create the source of a bind mount in its long syntax, so the start
+  // would fail; the install refuses such a service before it changes anything.
+  missingHostPaths: z.array(z.string().regex(HOST_PATH_PATTERN).max(HOST_PATH_MAX_LENGTH)).max(64),
+  services: z
+    .array(z.strictObject({ path: z.string().max(512), manifest: serviceManifestObjectSchema }))
+    .max(64),
+});
+const communityServiceEntrySchema = z.strictObject({
+  repository: repositoryIdSchema,
+  directory: z.string().min(1).max(4_096),
+  manifest: serviceManifestObjectSchema,
+  // Reported per service, so a transaction in progress never pairs one
+  // side's services with the other side's approvals.
+  extensionId: serviceIdSchema.nullable(),
+  approvedGrants: z.array(grantIdSchema).max(MAX_GRANTS_PER_SERVICE),
+});
+const communityServicesInspectResultSchema = z.strictObject({
+  revisionId: stableIdSchema,
+  repositories: z
+    .array(
+      z.strictObject({
+        repository: repositoryIdSchema,
+        url: gitRepositoryUrlSchema.nullable(),
+        commit: gitCommitSchema.nullable(),
+        extensionId: serviceIdSchema.nullable(),
+        pending: repositoryPending.nullable(),
+      }),
+    )
+    .max(256),
+  services: z.array(communityServiceEntrySchema).max(256),
+  // Services of recorded repositories this release cannot run. Only their
+  // removal is accepted; `hasContainer` is also true when the agent cannot
+  // tell, so the caller keeps removing.
+  incompatible: z
+    .array(
+      z.strictObject({
+        repository: repositoryIdSchema,
+        serviceId: serviceIdSchema,
+        extensionId: serviceIdSchema.nullable(),
+        requiredPlatform: z.string().max(MAX_PROTOCOL_NUMBER_LENGTH),
+        reason: z.enum(["platform", "rules"]),
+        hasContainer: z.boolean(),
+      }),
+    )
+    .max(256),
+});
 
 export const OPS_RESULT_SCHEMAS = {
   ...standaloneIntegrationResultSchemas,
@@ -1342,6 +1426,7 @@ export const OPS_RESULT_SCHEMAS = {
       .string()
       .regex(/^[a-f0-9]{64}$/)
       .optional(),
+    ...availableExtensionCompatibilityShape,
   }),
   "release.clear": z.strictObject({ releaseId: stableIdSchema, cleared: z.literal(true) }),
   "backup.list": z.strictObject({
@@ -1373,6 +1458,7 @@ export const OPS_RESULT_SCHEMAS = {
         .string()
         .regex(/^[a-f0-9]{64}$/)
         .optional(),
+      ...availableExtensionCompatibilityShape,
     }),
     services: z
       .array(
@@ -1392,22 +1478,7 @@ export const OPS_RESULT_SCHEMAS = {
           new Set(services.map((service) => service.serviceId)).size === services.length,
       ),
   }),
-  "serviceRepository.inspect": z.strictObject({
-    url: gitRepositoryUrlSchema,
-    repository: repositoryIdSchema,
-    commit: gitCommitSchema,
-    valid: z.boolean(),
-    problems: z.array(z.string().max(1_024)).max(64),
-    // The requested host directories Docker could not find. Compose does not
-    // create the source of a bind mount in its long syntax, so the start
-    // would fail; the install refuses such a service before it changes anything.
-    missingHostPaths: z
-      .array(z.string().regex(HOST_PATH_PATTERN).max(HOST_PATH_MAX_LENGTH))
-      .max(64),
-    services: z
-      .array(z.strictObject({ path: z.string().max(512), manifest: serviceManifestObjectSchema }))
-      .max(64),
-  }),
+  "serviceRepository.inspect": serviceRepositoryInspectResultSchema,
   "serviceRepository.publish": z.strictObject({
     repository: repositoryIdSchema,
     commit: gitCommitSchema,
@@ -1423,33 +1494,7 @@ export const OPS_RESULT_SCHEMAS = {
     repository: repositoryIdSchema,
     removed: z.boolean(),
   }),
-  "communityServices.inspect": z.strictObject({
-    revisionId: stableIdSchema,
-    repositories: z
-      .array(
-        z.strictObject({
-          repository: repositoryIdSchema,
-          url: gitRepositoryUrlSchema.nullable(),
-          commit: gitCommitSchema.nullable(),
-          extensionId: serviceIdSchema.nullable(),
-          pending: repositoryPending.nullable(),
-        }),
-      )
-      .max(256),
-    services: z
-      .array(
-        z.strictObject({
-          repository: repositoryIdSchema,
-          directory: z.string().min(1).max(4_096),
-          manifest: serviceManifestObjectSchema,
-          // Reported per service, so a transaction in progress never pairs one
-          // side's services with the other side's approvals.
-          extensionId: serviceIdSchema.nullable(),
-          approvedGrants: z.array(grantIdSchema).max(MAX_GRANTS_PER_SERVICE),
-        }),
-      )
-      .max(256),
-  }),
+  "communityServices.inspect": communityServicesInspectResultSchema,
   // A refusal an operator must read is a successful result with a non-empty
   // list: a failed operation reaches the API only as its error class.
   "extensionDatabase.provision": z.strictObject({
@@ -1654,6 +1699,78 @@ export function parseOpsResult<K extends OpsOperationKind>(
 ): OpsResultFor<K> {
   return OPS_RESULT_SCHEMAS[kind].parse(value) as OpsResultFor<K>;
 }
+
+/**
+ * Results as a caller of the agent reads them. A field a release adds to a
+ * result must not make the other release's reader fail: during an update the
+ * new API talks to the old agent, which is replaced last; after a rollback the
+ * old API talks to the newer agent until that agent is replaced too.
+ *
+ * - A field this release added and an older agent does not send: the agent
+ *   still validates what it sends with `OPS_RESULT_SCHEMAS`, so it always sends
+ *   it; only a reader accepts its absence, and then reads a value that grants
+ *   nothing. A missing `missingHostPaths` stays absent: the agent did not look,
+ *   which is not the same as every path existing.
+ * - A key a later release added: every object of every result drops keys it
+ *   does not declare, so the key is never read and cannot widen anything. A new
+ *   value of a closed set (an enum) is still refused, so a later release that
+ *   needs one adds a new field instead, or makes the field optional.
+ *
+ * The same holds for the job status, the admission, the event pages and the
+ * failure evidence (`OPS_RECEIVED_STATUS_SCHEMAS`, `receivedOpsFailureResultSchema`).
+ *
+ * The rule for every later release: a refusal, denial or restriction is never
+ * moved into a new field while the old field still reads as permissive, because
+ * an older reader does not see the new field. It reuses the existing field, or a
+ * new value of a closed set, which an older reader refuses. A new field only
+ * adds information whose absence reads as the safer case.
+ *
+ * The agent's own output check and its journal keep the strict schemas.
+ */
+const receivedResultSchemas = {
+  ...OPS_RESULT_SCHEMAS,
+  "serviceRepository.inspect": serviceRepositoryInspectResultSchema.extend({
+    missingHostPaths: serviceRepositoryInspectResultSchema.shape.missingHostPaths.optional(),
+  }),
+  "communityServices.inspect": communityServicesInspectResultSchema.extend({
+    services: z
+      .array(
+        communityServiceEntrySchema.extend({
+          extensionId: communityServiceEntrySchema.shape.extensionId.default(null),
+          approvedGrants: communityServiceEntrySchema.shape.approvedGrants.default([]),
+        }),
+      )
+      .max(256),
+    incompatible: communityServicesInspectResultSchema.shape.incompatible.default([]),
+  }),
+} as const satisfies Record<OpsOperationKind, z.ZodType>;
+export const OPS_RECEIVED_RESULT_SCHEMAS = Object.fromEntries(
+  Object.entries(receivedResultSchemas).map(([kind, schema]) => [
+    kind,
+    ignoringUnknownKeys(schema),
+  ]),
+) as typeof receivedResultSchemas;
+export type ReceivedOpsResultFor<K extends OpsOperationKind> = z.output<
+  (typeof OPS_RECEIVED_RESULT_SCHEMAS)[K]
+>;
+/** Reads a result the agent sent; see `OPS_RECEIVED_RESULT_SCHEMAS`. */
+export function parseReceivedOpsResult<K extends OpsOperationKind>(
+  kind: K,
+  value: unknown,
+): ReceivedOpsResultFor<K> {
+  return OPS_RECEIVED_RESULT_SCHEMAS[kind].parse(value) as ReceivedOpsResultFor<K>;
+}
+export function parseBoundedReceivedOpsResult<K extends OpsOperationKind>(
+  kind: K,
+  value: unknown,
+  maxBytes = OPS_KIND_POLICIES[kind].maxResultBytes,
+): ReceivedOpsResultFor<K> {
+  const parsed = parseReceivedOpsResult(kind, value);
+  if (new TextEncoder().encode(JSON.stringify(parsed)).byteLength > maxBytes) {
+    throw new Error("Operation result exceeds its byte budget");
+  }
+  return parsed;
+}
 export function parseBoundedOpsResult<K extends OpsOperationKind>(
   kind: K,
   value: unknown,
@@ -1706,9 +1823,10 @@ const jobStatus = z.strictObject({
   result: z.unknown().optional(),
   errorClass: errorClass.optional(),
 });
+const receivedJobStatus = ignoringUnknownKeys(jobStatus);
 export type OpsJobStatus = z.infer<typeof jobStatus>;
 export function parseOpsJobStatus(input: unknown): OpsJobStatus {
-  const status = jobStatus.parse(input);
+  const status = receivedJobStatus.parse(input);
   if (status.deadlineAt <= status.admittedAt) throw new Error("Invalid execution identity");
   if (status.failureResult !== undefined && !["failed", "timed_out"].includes(status.state))
     throw new Error("Invalid failure evidence");
@@ -1721,8 +1839,11 @@ export function parseOpsJobStatus(input: unknown): OpsJobStatus {
   if (status.state === "succeeded") {
     if (status.result === undefined || status.errorClass !== undefined)
       throw new Error("Invalid operation status");
-    parseBoundedOpsResult(status.kind, status.result);
-  } else if (status.state === "failed" || status.state === "timed_out") {
+    // The result as read, so a copy kept of this status and the result read
+    // from it never differ by a key a later release added.
+    return { ...status, result: parseBoundedReceivedOpsResult(status.kind, status.result) };
+  }
+  if (status.state === "failed" || status.state === "timed_out") {
     if (status.result !== undefined || status.errorClass === undefined)
       throw new Error("Invalid operation status");
   } else if (status.result !== undefined || status.errorClass !== undefined) {
@@ -1742,7 +1863,7 @@ export type OpsJobStatusFor<K extends OpsOperationKind> =
     })
   | (OpsJobStatusBase<K> & {
       state: "succeeded";
-      result: OpsResultFor<K>;
+      result: ReceivedOpsResultFor<K>;
       errorClass?: never;
     })
   | (OpsJobStatusBase<K> & {
@@ -1762,7 +1883,9 @@ export function parseOpsJobStatusForKind<K extends OpsOperationKind>(
   }
   return {
     ...status,
-    ...(status.result === undefined ? {} : { result: parseBoundedOpsResult(kind, status.result) }),
+    ...(status.result === undefined
+      ? {}
+      : { result: parseBoundedReceivedOpsResult(kind, status.result) }),
   } as OpsJobStatusFor<K>;
 }
 const stateEvent = z.strictObject({
@@ -1786,12 +1909,13 @@ const eventBatch = z.strictObject({
   truncated: z.boolean(),
   events: z.array(z.discriminatedUnion("type", [stateEvent, logEvent])).max(OPS_MAX_EVENT_BATCH),
 });
+const receivedEventBatch = ignoringUnknownKeys(eventBatch);
 export type OpsEventBatch = z.infer<typeof eventBatch>;
 export function parseOpsEventBatch(
   input: unknown,
   options: { operationId?: string; after?: number } = {},
 ): OpsEventBatch {
-  const batch = eventBatch.parse(input);
+  const batch = receivedEventBatch.parse(input);
   if (options.operationId !== undefined && batch.operationId !== options.operationId) {
     throw new Error("Operation event ID mismatch");
   }
@@ -1832,13 +1956,26 @@ const admission = z
     fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .refine((value) => value.deadlineAt > value.admittedAt);
+const receivedAdmission = ignoringUnknownKeys(admission);
 export function parseOpsAdmission(input: unknown): OpsAdmission {
-  return admission.parse(input);
+  return receivedAdmission.parse(input);
 }
+/**
+ * The envelopes of an asynchronous operation as the agent forms them, and as a
+ * caller reads them: unknown keys dropped, for the reasons given at
+ * `OPS_RECEIVED_RESULT_SCHEMAS`. The protocol version stays a literal, so an
+ * incompatible envelope is still a protocol change.
+ */
+export const OPS_STATUS_SCHEMAS = { jobStatus, admission, eventBatch } as const;
+export const OPS_RECEIVED_STATUS_SCHEMAS = {
+  jobStatus: receivedJobStatus,
+  admission: receivedAdmission,
+  eventBatch: receivedEventBatch,
+} as const;
 export interface OpsSyncResult<K extends OpsOperationKind = OpsOperationKind> {
   execution: "sync";
   kind: K;
-  value: OpsResultFor<K>;
+  value: ReceivedOpsResultFor<K>;
 }
 export type OpsSubmitResult<K extends OpsOperationKind = OpsOperationKind> =
   | OpsAdmission
@@ -1857,6 +1994,64 @@ export interface OpsErrorEnvelope {
   error: { class: OpsErrorClass; message: string; settlement?: OpsSettlement };
 }
 export type OpsResponseEnvelope<TResult = unknown> = OpsSuccessEnvelope<TResult> | OpsErrorEnvelope;
+
+const MAX_OFFERED_PROTOCOL_VERSIONS = 16;
+const successEnvelope = z.strictObject({
+  version: z.literal(OPS_PROTOCOL_VERSION),
+  requestId: z.string(),
+  ok: z.literal(true),
+  result: z.unknown(),
+});
+// The settlement is checked whole with its own schema, whose shape never
+// changes; the error object only says where it may appear. A settlement on any
+// class but `other_release` is a known combination and stays refused.
+//
+// The class is what a caller acts on. The message is text for a person: the
+// agent sends the fixed text of the class, or the holder of a busy target, and
+// its own output is held to that. A caller reads the class of any message, so
+// a later agent that words a refusal differently is still understood.
+const receivedErrorObject = z
+  .strictObject({
+    class: errorClass,
+    message: z.string(),
+    settlement: z.unknown().optional(),
+  })
+  .refine(
+    (error) =>
+      error.settlement === undefined ||
+      (error.class === "other_release" && opsSettlementSchema.safeParse(error.settlement).success),
+  );
+const errorObject = receivedErrorObject.refine(
+  (error) =>
+    error.message === OPS_PUBLIC_ERROR_MESSAGES[error.class] ||
+    (error.class === "busy" && isOpsBusyHolderMessage(error.message)),
+);
+const errorEnvelopeOf = <T extends z.ZodType>(error: T) =>
+  z.strictObject({
+    version: z.literal(OPS_PROTOCOL_VERSION),
+    requestId: z.string(),
+    ok: z.literal(false),
+    error,
+  });
+const errorEnvelope = errorEnvelopeOf(errorObject);
+const protocolOffer = z.strictObject({
+  versions: z.array(z.number().int().safe()).min(1).max(MAX_OFFERED_PROTOCOL_VERSIONS),
+});
+/**
+ * The answer envelopes and the `/v1/protocol` offer as the agent forms them,
+ * and as a caller reads them: unknown keys dropped, for the reasons given at
+ * `OPS_RECEIVED_RESULT_SCHEMAS`. A later agent may offer several protocol
+ * versions; a caller accepts the offer when it includes the version it speaks,
+ * and the agent answers each request in the version the request names: the
+ * `version` of an operation request, or the `x-ops-protocol-version` header.
+ * An offer without that version still means the host needs an update.
+ */
+export const OPS_ENVELOPE_SCHEMAS = { successEnvelope, errorEnvelope, protocolOffer } as const;
+export const OPS_RECEIVED_ENVELOPE_SCHEMAS = {
+  successEnvelope: ignoringUnknownKeys(successEnvelope),
+  errorEnvelope: ignoringUnknownKeys(errorEnvelopeOf(receivedErrorObject)),
+  protocolOffer: ignoringUnknownKeys(protocolOffer),
+} as const;
 export function opsSuccess<TResult>(
   requestId: string,
   result: TResult,

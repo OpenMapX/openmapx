@@ -4,7 +4,7 @@ import {
   OpsClientError,
   type OpsOperation,
   type OpsOperationKind,
-  type OpsResultFor,
+  type ReceivedOpsResultFor,
   type TransferStage,
 } from "@openmapx/core/ops";
 import { createApiOpsClient, createDurableOpsKey } from "./ops-client";
@@ -48,7 +48,7 @@ export class AdminArtifactTransfers {
   }
   private async execute<K extends OpsOperationKind>(
     operation: Extract<OpsOperation, { kind: K }>,
-  ): Promise<OpsResultFor<K>> {
+  ): Promise<ReceivedOpsResultFor<K>> {
     try {
       const result = await this.client.execute(operation);
       if (!("execution" in result) || result.execution !== "sync") throw Error();

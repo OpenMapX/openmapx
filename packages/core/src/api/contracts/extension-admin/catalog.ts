@@ -1,6 +1,6 @@
 import { extensionManifestSchema } from "@openmapx/extension-contracts/extension";
 import z from "zod/v4";
-import { adminCountSchema, adminJsonValueSchema } from "../admin";
+import { adminCountSchema, adminJsonValueSchema, adminTimestampSchema } from "../admin";
 import { adminJsonWire, preserveManifestJson } from "../manifest-json";
 import {
   adminExtensionComponentKindSchema,
@@ -38,6 +38,8 @@ const base = z
     tags: z.array(z.string()).optional(),
     version: z.string().optional(),
     minPlatform: z.string().optional(),
+    /** The web protocol the extension's browser code needs; `compatible` accounts for it. */
+    minWebPlatform: z.string().optional(),
     lastUpdated: z.string().optional(),
     manifest: z.string().optional(),
     manifestSha256: extensionManifestSchema.shape.integrations
@@ -46,6 +48,10 @@ const base = z
     services: z.array(service).optional(),
     integrations: z.array(integration).optional(),
     featured: z.boolean().optional(),
+    /** The entry shown is a pre-release; listed only for an extension the administrator opted in. */
+    prerelease: z.boolean().optional(),
+    /** Release notes as an https link; any other link is dropped by the host. */
+    changelog: z.string().optional(),
     trust: adminExtensionTrustSchema.optional(),
   })
   .catchall(adminJsonValueSchema);
@@ -55,6 +61,8 @@ const projection = {
   removed: z.string().nullable(),
   /** The advisory that covers the version the catalog offers. */
   critical: adminExtensionCriticalAdvisorySchema.nullable(),
+  /** A pre-release entry exists for the extension, whether or not it is the one shown. */
+  prereleaseAvailable: z.boolean(),
 };
 export const adminExtensionCatalogStatusSchema = z.enum([
   "verified",
@@ -72,6 +80,11 @@ export const adminExtensionCatalogEntrySchema = adminJsonWire(
     installedCritical: adminExtensionCriticalAdvisorySchema.nullable(),
     hasUpdate: z.boolean(),
     status: adminExtensionCatalogStatusSchema,
+    /** The entry shown is a pre-release. */
+    prerelease: z.boolean(),
+    /** The administrator opted in to this extension's pre-releases. */
+    showPrereleases: z.boolean(),
+    changelog: z.string().nullable(),
   }),
 );
 export const adminExtensionCatalogDetailSchema = adminJsonWire(
@@ -86,6 +99,23 @@ export const adminExtensionCatalogSchema = z.strictObject({
   entries: z.array(adminExtensionCatalogEntrySchema),
   total: adminCountSchema,
   revocationDataStale: z.boolean(),
+  /** When the revocation feed was last read successfully; null when it never was. */
+  revocationCheckedAt: adminTimestampSchema.nullable(),
+  /** The daily read of the revocation feed is on (`extensions.revocationCheck`). */
+  revocationCheckEnabled: z.boolean(),
+  /**
+   * Which default catalogue the store reads (`mode`, the `extensions.catalogSource`
+   * setting or `override` for `EXTENSION_CATALOG_URL`) and which address the
+   * entries came from. `read` is `pinned-fallback` when the catalogue's default
+   * branch could not be used and the commit this release records was read
+   * instead: the store shows an older catalogue and says so. It is
+   * `unavailable` when neither address could be read and only the operator's
+   * sources are listed, without any verified entry.
+   */
+  catalogSource: z.strictObject({
+    mode: z.enum(["latest", "pinned", "override"]),
+    read: z.enum(["latest", "pinned", "pinned-fallback", "override", "unavailable"]),
+  }),
 });
 
 export type AdminExtensionCatalogQuery = z.infer<typeof adminExtensionCatalogQuerySchema>;

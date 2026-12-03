@@ -81,6 +81,7 @@ function snapshot(repositoriesList: unknown[]) {
     revisionId: `cfg1_${"d".repeat(43)}`,
     repositories: repositoriesList,
     services: [],
+    incompatible: [],
   };
 }
 
@@ -120,6 +121,22 @@ describe("inspectServiceRepository", () => {
       missingHostPaths: ["/srv/missing"],
     });
     expect(result.services.map((service) => service.manifest.id)).toEqual(["svc-one"]);
+  });
+
+  it("keeps host paths an agent of an earlier release did not check apart from present ones", async () => {
+    executeMock.mockResolvedValueOnce({
+      url: URL,
+      repository: repositories.hashUrl(URL),
+      commit: COMMIT,
+      valid: true,
+      problems: [],
+      services: [{ path: "svc-one", manifest: manifest("svc-one") }],
+    } as never);
+    const result = await repositories.inspectServiceRepository(
+      { url: URL, serviceIds: ["svc-one"] },
+      { operationKey: "opk1_key" },
+    );
+    expect(result).toMatchObject({ valid: true, missingHostPaths: null });
   });
 
   it("revalidates reported manifests with the community rules", async () => {
@@ -267,6 +284,26 @@ describe("readCommunityServices", () => {
       expect.stringContaining(`Community service in repository ${"1".repeat(16)} was rejected`),
     ]);
     expect(result.reportedServiceIds).toEqual(["svc-one", "svc-two"]);
+  });
+
+  it("reports the services the agent cannot run, so that their removal is still asked for", async () => {
+    const incompatible = [
+      {
+        repository: "2".repeat(16),
+        serviceId: "old-svc",
+        extensionId: "old-extension",
+        requiredPlatform: "9.0",
+        reason: "platform" as const,
+        hasContainer: true,
+      },
+    ];
+    executeMock.mockResolvedValueOnce({ ...snapshot([]), incompatible } as never);
+
+    const result = await repositories.readCommunityServices();
+
+    expect(result.services).toEqual([]);
+    expect(result.incompatible).toEqual(incompatible);
+    expect(result.reportedServiceIds).toEqual(["old-svc"]);
   });
 });
 

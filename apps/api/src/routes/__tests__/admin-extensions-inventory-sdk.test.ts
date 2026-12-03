@@ -4,11 +4,18 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { installedExtension } from "../../db/schema";
 import { uniformErrorHandler } from "../../server-wiring";
-import { addExtensionSource, getKillSwitch } from "../../services/extension-store";
 import {
-  EDIT_EXTENSION_SOURCES,
-  PUBLISH_EXTENSION_CATALOG,
-} from "../../services/extension-store-cache";
+  resetCatalogSources,
+  sourceStorage,
+} from "../../services/__tests__/support/in-memory-catalog-sources";
+import { revocationStore } from "../../services/__tests__/support/in-memory-revocation-store";
+import {
+  LATEST_CATALOG_URL,
+  PINNED_CATALOG_URL,
+  sourcesKey,
+} from "../../services/extension-catalog-sources";
+import { addExtensionSource, getKillSwitch } from "../../services/extension-store";
+import { PUBLISH_EXTENSION_CATALOG } from "../../services/extension-store-cache";
 import { mockAdminSession } from "../../test/auth";
 import { extensionPreviewLimit, storeInstallLimit } from "../../utils/rate-limit";
 import { administrationSdkFetch } from "./helpers/administration-sdk-fetch";
@@ -59,20 +66,60 @@ vi.mock("../../utils/audit-log", () => ({
 vi.mock("../../services/app-logger", () => ({
   appLogger: { add: (...args: unknown[]) => ports.log(...args) },
 }));
-const sourceKey = "extstore:extra_sources";
+// The lifecycle state of installed extensions is tested with the routes.
+vi.mock("../../services/extension-admin-state", () => ({
+  admitRemove: async () => null,
+  activeJobRefusal: async () => null,
+  installedExtensionStates: async (rows: { id: string }[]) =>
+    new Map(
+      rows.map(({ id }) => [
+        id,
+        {
+          disabledReason: null,
+          advisoryKey: null,
+          advisoryAcknowledged: false,
+          pendingErasures: 0,
+        },
+      ]),
+    ),
+}));
+vi.mock("../../services/extension-catalog-sources", async (original) =>
+  (await import("../../services/__tests__/support/in-memory-catalog-sources")).withInMemorySources(
+    await original(),
+  ),
+);
+vi.mock("../../services/extension-policy", async () =>
+  (
+    await import("../../services/__tests__/support/in-memory-catalog-sources")
+  ).inMemoryExtensionPolicy(),
+);
+vi.mock("../../services/extension-revocations", async (original) =>
+  (
+    await import("../../services/__tests__/support/in-memory-revocation-store")
+  ).withMemoryRevocationStore(await original()),
+);
 const catalogKey = "extstore:catalog";
+/** The key of the default sources, the only ones these tests read unless one adds a source. */
+const defaultSourcesKey = sourcesKey(
+  { mode: "latest", url: LATEST_CATALOG_URL, fallbackUrl: PINNED_CATALOG_URL },
+  [],
+);
 const old = JSON.stringify({
   entries: [{ id: installed.id, name: "Catalog", version: "2.0" }],
   killSwitch: {
     removed: [["removed", "delisted"]],
     critical: [[installed.id, { reason: "blocked" }]],
   },
+  sourcesKey: defaultSourcesKey,
+  defaultSourceRead: "latest",
 });
 let app: FastifyInstance;
 let options: { client: ReturnType<typeof createApiClient> };
 beforeEach(async () => {
   vi.resetAllMocks();
   ports.values.clear();
+  revocationStore.reset();
+  resetCatalogSources();
   ports.available = true;
   ports.from.mockImplementation(async (table) =>
     table === installedExtension
@@ -82,25 +129,15 @@ beforeEach(async () => {
   ports.get.mockImplementation(async (key: string) => ports.values.get(key) ?? null);
   // Synthetic atomic storage port; actual cache helpers choose scripts/keys/arguments.
   ports.eval.mockImplementation(async (script: string, count: number, ...args: string[]) => {
-    expect(count).toBe(2);
-    const [sources, catalog, sourcePresent, observedSource, ...rest] = args;
-    assert(sources !== undefined && catalog !== undefined, "both keys");
-    assert(sourcePresent !== undefined && observedSource !== undefined, "the source observation");
-    const matches = (key: string, present: string, value: string) =>
-      present === "0" ? !ports.values.has(key) : ports.values.get(key) === value;
-    if (!matches(sources, sourcePresent, observedSource)) return 0;
-    if (script === EDIT_EXTENSION_SOURCES) {
-      const [edited] = rest;
-      assert(edited !== undefined);
-      ports.values.delete(catalog);
-      ports.values.set(sources, edited);
-    } else {
-      expect(script).toBe(PUBLISH_EXTENSION_CATALOG);
-      const [present, observed, next] = rest;
-      assert(present !== undefined && observed !== undefined && next !== undefined);
-      if (!matches(catalog, present, observed)) return 0;
-      ports.values.set(catalog, next);
-    }
+    expect(script).toBe(PUBLISH_EXTENSION_CATALOG);
+    expect(count).toBe(1);
+    const [catalog, present, observed, next] = args;
+    assert(catalog !== undefined && present !== undefined && observed !== undefined, "the key");
+    assert(next !== undefined, "the new catalogue");
+    const matches =
+      present === "0" ? !ports.values.has(catalog) : ports.values.get(catalog) === observed;
+    if (!matches) return 0;
+    ports.values.set(catalog, next);
     return 1;
   });
   ports.fetch.mockResolvedValue({
@@ -143,17 +180,18 @@ async function expectInventory(hasUpdate: boolean | null, latestVersion: string 
   expect(result.data.extensions[0]).not.toHaveProperty("manifest");
 }
 describe("authoritative inventory through real store, route and generated SDK", () => {
-  it.each(["cold", "source-invalidated"])(
+  it.each(["cold", "sources-changed"])(
     "retains local inventory after %s cache provider failure without publication",
     async (state) => {
-      if (state === "source-invalidated") {
+      if (state === "sources-changed") {
         ports.values.set(catalogKey, old);
         await addExtensionSource("https://extra.test/catalog.json", "Extra");
         ports.eval.mockClear();
       }
       ports.fetch.mockRejectedValue({ name: "SECRET_SENTINEL", message: "SECRET_SENTINEL" });
       await expectInventory(null, null);
-      expect(ports.values.has(catalogKey)).toBe(false);
+      // A catalogue cached for other sources is not used, nor replaced.
+      expect(ports.values.get(catalogKey)).toBe(state === "cold" ? undefined : old);
       expect(ports.eval).not.toHaveBeenCalled();
       expect(ports.audit).not.toHaveBeenCalled();
       expect(JSON.stringify(ports.log.mock.calls)).not.toContain("SECRET_SENTINEL");
@@ -166,9 +204,11 @@ describe("authoritative inventory through real store, route and generated SDK", 
       });
       expect(ports.audit).not.toHaveBeenCalled();
       expect(ports.eval).not.toHaveBeenCalled();
-      expect(await sdk.removeAdminExtension(installed.id, undefined, options)).toMatchObject({
-        status: 202,
-      });
+      expect(await sdk.removeAdminExtension(installed.id, { data: "keep" }, options)).toMatchObject(
+        {
+          status: 202,
+        },
+      );
     },
   );
   it.each(["unavailable", "source-read", "catalog-read", "publication", "conflict"])(
@@ -178,10 +218,10 @@ describe("authoritative inventory through real store, route and generated SDK", 
         ports.available = false;
         ports.fetch.mockRejectedValue(Error("SECRET_SENTINEL"));
       }
-      if (failure === "source-read" || failure === "catalog-read")
+      if (failure === "source-read") sourceStorage.failure = Error("SECRET_SENTINEL");
+      if (failure === "catalog-read")
         ports.get.mockImplementation(async (key) => {
-          if (key === (failure === "source-read" ? sourceKey : catalogKey))
-            throw { name: "SECRET_SENTINEL" };
+          if (key === catalogKey) throw { name: "SECRET_SENTINEL" };
           return null;
         });
       if (failure === "publication") ports.eval.mockRejectedValue({ name: "SECRET_SENTINEL" });
@@ -195,14 +235,18 @@ describe("authoritative inventory through real store, route and generated SDK", 
       expect(ports.values.has(catalogKey)).toBe(false);
       expect(ports.audit).not.toHaveBeenCalled();
       expect(JSON.stringify(ports.warning.mock.calls)).not.toContain("SECRET_SENTINEL");
-      expect(await sdk.removeAdminExtension(installed.id, undefined, options)).toMatchObject({
-        status: 202,
-      });
+      expect(await sdk.removeAdminExtension(installed.id, { data: "keep" }, options)).toMatchObject(
+        {
+          status: 202,
+        },
+      );
     },
   );
   it.each([
-    ["2.0", true],
-    ["1.0", false],
+    ["2.0.0", true],
+    ["1.0.0", false],
+    ["0.9.0", false],
+    ["2.0", null],
     [undefined, null],
   ] as const)("compares matching version %s truthfully", async (version, expected) => {
     ports.fetch.mockResolvedValue({
@@ -247,7 +291,38 @@ describe("authoritative inventory through real store, route and generated SDK", 
     expect(JSON.parse(ports.values.get(catalogKey) ?? "null")).toEqual({
       entries: [],
       killSwitch: { removed: [], critical: [] },
+      sourcesKey: defaultSourcesKey,
+      defaultSourceRead: "latest",
     });
+  });
+  it("answers the catalogue with an error and still lists what is installed when neither address can be read", async () => {
+    ports.fetch.mockImplementation(async (url: string) => {
+      if (url === LATEST_CATALOG_URL || url === PINNED_CATALOG_URL) throw Error("offline");
+      return { schemaVersion: 1 };
+    });
+    expect(await sdk.listAdminExtensionCatalog(undefined, options)).toMatchObject({
+      status: 400,
+      data: { error: "Catalog acquisition failed" },
+    });
+    await expectInventory(null, null);
+  });
+  it("shows the catalogue at the recorded commit, and says so, when main serves a document this host refuses", async () => {
+    ports.fetch.mockImplementation(async (url: string) => {
+      if (url === LATEST_CATALOG_URL) return { schemaVersion: 2, extensions: [] };
+      if (url === PINNED_CATALOG_URL)
+        return {
+          schemaVersion: 1,
+          extensions: [{ id: installed.id, name: "Catalog", version: "2.0" }],
+        };
+      return { schemaVersion: 1 };
+    });
+    const result = await sdk.listAdminExtensionCatalog(undefined, options);
+    expect(result).toMatchObject({
+      status: 200,
+      data: { catalogSource: { mode: "latest", read: "pinned-fallback" } },
+    });
+    if (result.status !== 200) throw Error("catalog failed");
+    expect(result.data.entries.map((entry) => entry.id)).toEqual([installed.id]);
   });
   it("keeps failed forced refresh fail-closed without changing cached entries or denials", async () => {
     ports.values.set(catalogKey, old);
@@ -280,6 +355,8 @@ describe("authoritative inventory through real store, route and generated SDK", 
       JSON.stringify({
         entries: [{ id: installed.id, name: "Catalog", version: 42 }],
         killSwitch: { removed: [], critical: [] },
+        sourcesKey: defaultSourcesKey,
+        defaultSourceRead: "latest",
       }),
     );
     expect(await sdk.listAdminInstalledExtensions(options)).toMatchObject({ status: 500 });

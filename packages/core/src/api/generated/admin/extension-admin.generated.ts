@@ -10,6 +10,28 @@ import type {
   AddAdminExtensionSource429,
   AddAdminExtensionSource500,
   AddAdminExtensionSourceBody,
+  DisableAdminExtension202,
+  DisableAdminExtension400,
+  DisableAdminExtension401,
+  DisableAdminExtension403,
+  DisableAdminExtension404,
+  DisableAdminExtension409,
+  DisableAdminExtension413,
+  DisableAdminExtension415,
+  DisableAdminExtension429,
+  DisableAdminExtension500,
+  DisableAdminExtensionBody,
+  EnableAdminExtension202,
+  EnableAdminExtension400,
+  EnableAdminExtension401,
+  EnableAdminExtension403,
+  EnableAdminExtension404,
+  EnableAdminExtension409,
+  EnableAdminExtension413,
+  EnableAdminExtension415,
+  EnableAdminExtension429,
+  EnableAdminExtension500,
+  EnableAdminExtensionBody,
   GetAdminExtensionCatalogEntry200,
   GetAdminExtensionCatalogEntry400,
   GetAdminExtensionCatalogEntry401,
@@ -33,6 +55,7 @@ import type {
   InstallAdminExtension401,
   InstallAdminExtension403,
   InstallAdminExtension404,
+  InstallAdminExtension409,
   InstallAdminExtension413,
   InstallAdminExtension415,
   InstallAdminExtension429,
@@ -63,6 +86,14 @@ import type {
   ListAdminInstalledExtensions415,
   ListAdminInstalledExtensions429,
   ListAdminInstalledExtensions500,
+  ListAdminRetainedExtensions200,
+  ListAdminRetainedExtensions400,
+  ListAdminRetainedExtensions401,
+  ListAdminRetainedExtensions403,
+  ListAdminRetainedExtensions413,
+  ListAdminRetainedExtensions415,
+  ListAdminRetainedExtensions429,
+  ListAdminRetainedExtensions500,
   PreviewAdminExtensionInstall200,
   PreviewAdminExtensionInstall400,
   PreviewAdminExtensionInstall401,
@@ -73,6 +104,17 @@ import type {
   PreviewAdminExtensionInstall429,
   PreviewAdminExtensionInstall500,
   PreviewAdminExtensionInstallBody,
+  PurgeAdminExtension202,
+  PurgeAdminExtension400,
+  PurgeAdminExtension401,
+  PurgeAdminExtension403,
+  PurgeAdminExtension404,
+  PurgeAdminExtension409,
+  PurgeAdminExtension413,
+  PurgeAdminExtension415,
+  PurgeAdminExtension429,
+  PurgeAdminExtension500,
+  PurgeAdminExtensionBody,
   RefreshAdminExtensionCatalog200,
   RefreshAdminExtensionCatalog400,
   RefreshAdminExtensionCatalog401,
@@ -86,6 +128,8 @@ import type {
   RemoveAdminExtension400,
   RemoveAdminExtension401,
   RemoveAdminExtension403,
+  RemoveAdminExtension404,
+  RemoveAdminExtension409,
   RemoveAdminExtension413,
   RemoveAdminExtension415,
   RemoveAdminExtension429,
@@ -100,11 +144,21 @@ import type {
   RemoveAdminExtensionSource429,
   RemoveAdminExtensionSource500,
   RemoveAdminExtensionSourceBody,
+  SetAdminExtensionPrereleases200,
+  SetAdminExtensionPrereleases400,
+  SetAdminExtensionPrereleases401,
+  SetAdminExtensionPrereleases403,
+  SetAdminExtensionPrereleases413,
+  SetAdminExtensionPrereleases415,
+  SetAdminExtensionPrereleases429,
+  SetAdminExtensionPrereleases500,
+  SetAdminExtensionPrereleasesBody,
   UpdateAdminExtension202,
   UpdateAdminExtension400,
   UpdateAdminExtension401,
   UpdateAdminExtension403,
   UpdateAdminExtension404,
+  UpdateAdminExtension409,
   UpdateAdminExtension413,
   UpdateAdminExtension415,
   UpdateAdminExtension429,
@@ -125,16 +179,21 @@ import type {
 } from "./extension-models";
 import {
   addAdminExtensionSourceRequest,
+  disableAdminExtensionRequest,
+  enableAdminExtensionRequest,
   getAdminExtensionCatalogEntryRequest,
   getAdminExtensionSettingsRequest,
   installAdminExtensionRequest,
   listAdminExtensionCatalogRequest,
   listAdminExtensionSourcesRequest,
   listAdminInstalledExtensionsRequest,
+  listAdminRetainedExtensionsRequest,
   previewAdminExtensionInstallRequest,
+  purgeAdminExtensionRequest,
   refreshAdminExtensionCatalogRequest,
   removeAdminExtensionRequest,
   removeAdminExtensionSourceRequest,
+  setAdminExtensionPrereleasesRequest,
   updateAdminExtensionRequest,
   updateAdminExtensionSettingsRequest,
 } from "./operation-bindings.generated";
@@ -334,6 +393,11 @@ export type installAdminExtensionResponse404 = {
   status: 404;
 };
 
+export type installAdminExtensionResponse409 = {
+  data: InstallAdminExtension409;
+  status: 409;
+};
+
 export type installAdminExtensionResponse413 = {
   data: InstallAdminExtension413;
   status: 413;
@@ -362,6 +426,7 @@ export type installAdminExtensionResponseError = (
   | installAdminExtensionResponse401
   | installAdminExtensionResponse403
   | installAdminExtensionResponse404
+  | installAdminExtensionResponse409
   | installAdminExtensionResponse413
   | installAdminExtensionResponse415
   | installAdminExtensionResponse429
@@ -690,6 +755,81 @@ export const refreshAdminExtensionCatalog = async (
   );
 };
 
+export type listAdminRetainedExtensionsResponse200 = {
+  data: ListAdminRetainedExtensions200;
+  status: 200;
+};
+
+export type listAdminRetainedExtensionsResponse400 = {
+  data: ListAdminRetainedExtensions400;
+  status: 400;
+};
+
+export type listAdminRetainedExtensionsResponse401 = {
+  data: ListAdminRetainedExtensions401;
+  status: 401;
+};
+
+export type listAdminRetainedExtensionsResponse403 = {
+  data: ListAdminRetainedExtensions403;
+  status: 403;
+};
+
+export type listAdminRetainedExtensionsResponse413 = {
+  data: ListAdminRetainedExtensions413;
+  status: 413;
+};
+
+export type listAdminRetainedExtensionsResponse415 = {
+  data: ListAdminRetainedExtensions415;
+  status: 415;
+};
+
+export type listAdminRetainedExtensionsResponse429 = {
+  data: ListAdminRetainedExtensions429;
+  status: 429;
+};
+
+export type listAdminRetainedExtensionsResponse500 = {
+  data: ListAdminRetainedExtensions500;
+  status: 500;
+};
+
+export type listAdminRetainedExtensionsResponseSuccess = listAdminRetainedExtensionsResponse200 & {
+  headers: Headers;
+};
+export type listAdminRetainedExtensionsResponseError = (
+  | listAdminRetainedExtensionsResponse400
+  | listAdminRetainedExtensionsResponse401
+  | listAdminRetainedExtensionsResponse403
+  | listAdminRetainedExtensionsResponse413
+  | listAdminRetainedExtensionsResponse415
+  | listAdminRetainedExtensionsResponse429
+  | listAdminRetainedExtensionsResponse500
+) & {
+  headers: Headers;
+};
+
+export type listAdminRetainedExtensionsResponse =
+  | listAdminRetainedExtensionsResponseSuccess
+  | listAdminRetainedExtensionsResponseError;
+
+export const getListAdminRetainedExtensionsUrl = () => {
+  return `/api/admin/extensions/retained`;
+};
+
+export const listAdminRetainedExtensions = async (
+  options?: Parameters<typeof listAdminRetainedExtensionsRequest>[1],
+): Promise<listAdminRetainedExtensionsResponse> => {
+  return listAdminRetainedExtensionsRequest<listAdminRetainedExtensionsResponse>(
+    getListAdminRetainedExtensionsUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
 export type listAdminExtensionSourcesResponse200 = {
   data: ListAdminExtensionSources200;
   status: 200;
@@ -979,6 +1119,16 @@ export type removeAdminExtensionResponse403 = {
   status: 403;
 };
 
+export type removeAdminExtensionResponse404 = {
+  data: RemoveAdminExtension404;
+  status: 404;
+};
+
+export type removeAdminExtensionResponse409 = {
+  data: RemoveAdminExtension409;
+  status: 409;
+};
+
 export type removeAdminExtensionResponse413 = {
   data: RemoveAdminExtension413;
   status: 413;
@@ -1006,6 +1156,8 @@ export type removeAdminExtensionResponseError = (
   | removeAdminExtensionResponse400
   | removeAdminExtensionResponse401
   | removeAdminExtensionResponse403
+  | removeAdminExtensionResponse404
+  | removeAdminExtensionResponse409
   | removeAdminExtensionResponse413
   | removeAdminExtensionResponse415
   | removeAdminExtensionResponse429
@@ -1024,7 +1176,7 @@ export const getRemoveAdminExtensionUrl = (id: string) => {
 
 export const removeAdminExtension = async (
   id: string,
-  removeAdminExtensionBody?: RemoveAdminExtensionBody,
+  removeAdminExtensionBody: RemoveAdminExtensionBody,
   options?: Parameters<typeof removeAdminExtensionRequest>[1],
 ): Promise<removeAdminExtensionResponse> => {
   const getHeaders = (
@@ -1051,6 +1203,429 @@ export const removeAdminExtension = async (
     method: "DELETE",
     headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
     body: JSON.stringify(removeAdminExtensionBody),
+  });
+};
+
+export type disableAdminExtensionResponse202 = {
+  data: DisableAdminExtension202;
+  status: 202;
+};
+
+export type disableAdminExtensionResponse400 = {
+  data: DisableAdminExtension400;
+  status: 400;
+};
+
+export type disableAdminExtensionResponse401 = {
+  data: DisableAdminExtension401;
+  status: 401;
+};
+
+export type disableAdminExtensionResponse403 = {
+  data: DisableAdminExtension403;
+  status: 403;
+};
+
+export type disableAdminExtensionResponse404 = {
+  data: DisableAdminExtension404;
+  status: 404;
+};
+
+export type disableAdminExtensionResponse409 = {
+  data: DisableAdminExtension409;
+  status: 409;
+};
+
+export type disableAdminExtensionResponse413 = {
+  data: DisableAdminExtension413;
+  status: 413;
+};
+
+export type disableAdminExtensionResponse415 = {
+  data: DisableAdminExtension415;
+  status: 415;
+};
+
+export type disableAdminExtensionResponse429 = {
+  data: DisableAdminExtension429;
+  status: 429;
+};
+
+export type disableAdminExtensionResponse500 = {
+  data: DisableAdminExtension500;
+  status: 500;
+};
+
+export type disableAdminExtensionResponseSuccess = disableAdminExtensionResponse202 & {
+  headers: Headers;
+};
+export type disableAdminExtensionResponseError = (
+  | disableAdminExtensionResponse400
+  | disableAdminExtensionResponse401
+  | disableAdminExtensionResponse403
+  | disableAdminExtensionResponse404
+  | disableAdminExtensionResponse409
+  | disableAdminExtensionResponse413
+  | disableAdminExtensionResponse415
+  | disableAdminExtensionResponse429
+  | disableAdminExtensionResponse500
+) & {
+  headers: Headers;
+};
+
+export type disableAdminExtensionResponse =
+  | disableAdminExtensionResponseSuccess
+  | disableAdminExtensionResponseError;
+
+export const getDisableAdminExtensionUrl = (id: string) => {
+  return `/api/admin/extensions/${encodeURIComponent(String(id))}/disable`;
+};
+
+export const disableAdminExtension = async (
+  id: string,
+  disableAdminExtensionBody?: DisableAdminExtensionBody,
+  options?: Parameters<typeof disableAdminExtensionRequest>[1],
+): Promise<disableAdminExtensionResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return disableAdminExtensionRequest<disableAdminExtensionResponse>(
+    getDisableAdminExtensionUrl(id),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+      body: JSON.stringify(disableAdminExtensionBody),
+    },
+  );
+};
+
+export type enableAdminExtensionResponse202 = {
+  data: EnableAdminExtension202;
+  status: 202;
+};
+
+export type enableAdminExtensionResponse400 = {
+  data: EnableAdminExtension400;
+  status: 400;
+};
+
+export type enableAdminExtensionResponse401 = {
+  data: EnableAdminExtension401;
+  status: 401;
+};
+
+export type enableAdminExtensionResponse403 = {
+  data: EnableAdminExtension403;
+  status: 403;
+};
+
+export type enableAdminExtensionResponse404 = {
+  data: EnableAdminExtension404;
+  status: 404;
+};
+
+export type enableAdminExtensionResponse409 = {
+  data: EnableAdminExtension409;
+  status: 409;
+};
+
+export type enableAdminExtensionResponse413 = {
+  data: EnableAdminExtension413;
+  status: 413;
+};
+
+export type enableAdminExtensionResponse415 = {
+  data: EnableAdminExtension415;
+  status: 415;
+};
+
+export type enableAdminExtensionResponse429 = {
+  data: EnableAdminExtension429;
+  status: 429;
+};
+
+export type enableAdminExtensionResponse500 = {
+  data: EnableAdminExtension500;
+  status: 500;
+};
+
+export type enableAdminExtensionResponseSuccess = enableAdminExtensionResponse202 & {
+  headers: Headers;
+};
+export type enableAdminExtensionResponseError = (
+  | enableAdminExtensionResponse400
+  | enableAdminExtensionResponse401
+  | enableAdminExtensionResponse403
+  | enableAdminExtensionResponse404
+  | enableAdminExtensionResponse409
+  | enableAdminExtensionResponse413
+  | enableAdminExtensionResponse415
+  | enableAdminExtensionResponse429
+  | enableAdminExtensionResponse500
+) & {
+  headers: Headers;
+};
+
+export type enableAdminExtensionResponse =
+  | enableAdminExtensionResponseSuccess
+  | enableAdminExtensionResponseError;
+
+export const getEnableAdminExtensionUrl = (id: string) => {
+  return `/api/admin/extensions/${encodeURIComponent(String(id))}/enable`;
+};
+
+export const enableAdminExtension = async (
+  id: string,
+  enableAdminExtensionBody?: EnableAdminExtensionBody,
+  options?: Parameters<typeof enableAdminExtensionRequest>[1],
+): Promise<enableAdminExtensionResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return enableAdminExtensionRequest<enableAdminExtensionResponse>(getEnableAdminExtensionUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    body: JSON.stringify(enableAdminExtensionBody),
+  });
+};
+
+export type setAdminExtensionPrereleasesResponse200 = {
+  data: SetAdminExtensionPrereleases200;
+  status: 200;
+};
+
+export type setAdminExtensionPrereleasesResponse400 = {
+  data: SetAdminExtensionPrereleases400;
+  status: 400;
+};
+
+export type setAdminExtensionPrereleasesResponse401 = {
+  data: SetAdminExtensionPrereleases401;
+  status: 401;
+};
+
+export type setAdminExtensionPrereleasesResponse403 = {
+  data: SetAdminExtensionPrereleases403;
+  status: 403;
+};
+
+export type setAdminExtensionPrereleasesResponse413 = {
+  data: SetAdminExtensionPrereleases413;
+  status: 413;
+};
+
+export type setAdminExtensionPrereleasesResponse415 = {
+  data: SetAdminExtensionPrereleases415;
+  status: 415;
+};
+
+export type setAdminExtensionPrereleasesResponse429 = {
+  data: SetAdminExtensionPrereleases429;
+  status: 429;
+};
+
+export type setAdminExtensionPrereleasesResponse500 = {
+  data: SetAdminExtensionPrereleases500;
+  status: 500;
+};
+
+export type setAdminExtensionPrereleasesResponseSuccess =
+  setAdminExtensionPrereleasesResponse200 & {
+    headers: Headers;
+  };
+export type setAdminExtensionPrereleasesResponseError = (
+  | setAdminExtensionPrereleasesResponse400
+  | setAdminExtensionPrereleasesResponse401
+  | setAdminExtensionPrereleasesResponse403
+  | setAdminExtensionPrereleasesResponse413
+  | setAdminExtensionPrereleasesResponse415
+  | setAdminExtensionPrereleasesResponse429
+  | setAdminExtensionPrereleasesResponse500
+) & {
+  headers: Headers;
+};
+
+export type setAdminExtensionPrereleasesResponse =
+  | setAdminExtensionPrereleasesResponseSuccess
+  | setAdminExtensionPrereleasesResponseError;
+
+export const getSetAdminExtensionPrereleasesUrl = (id: string) => {
+  return `/api/admin/extensions/${encodeURIComponent(String(id))}/prereleases`;
+};
+
+export const setAdminExtensionPrereleases = async (
+  id: string,
+  setAdminExtensionPrereleasesBody: SetAdminExtensionPrereleasesBody,
+  options?: Parameters<typeof setAdminExtensionPrereleasesRequest>[1],
+): Promise<setAdminExtensionPrereleasesResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return setAdminExtensionPrereleasesRequest<setAdminExtensionPrereleasesResponse>(
+    getSetAdminExtensionPrereleasesUrl(id),
+    {
+      ...options,
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+      body: JSON.stringify(setAdminExtensionPrereleasesBody),
+    },
+  );
+};
+
+export type purgeAdminExtensionResponse202 = {
+  data: PurgeAdminExtension202;
+  status: 202;
+};
+
+export type purgeAdminExtensionResponse400 = {
+  data: PurgeAdminExtension400;
+  status: 400;
+};
+
+export type purgeAdminExtensionResponse401 = {
+  data: PurgeAdminExtension401;
+  status: 401;
+};
+
+export type purgeAdminExtensionResponse403 = {
+  data: PurgeAdminExtension403;
+  status: 403;
+};
+
+export type purgeAdminExtensionResponse404 = {
+  data: PurgeAdminExtension404;
+  status: 404;
+};
+
+export type purgeAdminExtensionResponse409 = {
+  data: PurgeAdminExtension409;
+  status: 409;
+};
+
+export type purgeAdminExtensionResponse413 = {
+  data: PurgeAdminExtension413;
+  status: 413;
+};
+
+export type purgeAdminExtensionResponse415 = {
+  data: PurgeAdminExtension415;
+  status: 415;
+};
+
+export type purgeAdminExtensionResponse429 = {
+  data: PurgeAdminExtension429;
+  status: 429;
+};
+
+export type purgeAdminExtensionResponse500 = {
+  data: PurgeAdminExtension500;
+  status: 500;
+};
+
+export type purgeAdminExtensionResponseSuccess = purgeAdminExtensionResponse202 & {
+  headers: Headers;
+};
+export type purgeAdminExtensionResponseError = (
+  | purgeAdminExtensionResponse400
+  | purgeAdminExtensionResponse401
+  | purgeAdminExtensionResponse403
+  | purgeAdminExtensionResponse404
+  | purgeAdminExtensionResponse409
+  | purgeAdminExtensionResponse413
+  | purgeAdminExtensionResponse415
+  | purgeAdminExtensionResponse429
+  | purgeAdminExtensionResponse500
+) & {
+  headers: Headers;
+};
+
+export type purgeAdminExtensionResponse =
+  | purgeAdminExtensionResponseSuccess
+  | purgeAdminExtensionResponseError;
+
+export const getPurgeAdminExtensionUrl = (id: string) => {
+  return `/api/admin/extensions/${encodeURIComponent(String(id))}/purge`;
+};
+
+export const purgeAdminExtension = async (
+  id: string,
+  purgeAdminExtensionBody?: PurgeAdminExtensionBody,
+  options?: Parameters<typeof purgeAdminExtensionRequest>[1],
+): Promise<purgeAdminExtensionResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return purgeAdminExtensionRequest<purgeAdminExtensionResponse>(getPurgeAdminExtensionUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    body: JSON.stringify(purgeAdminExtensionBody),
   });
 };
 
@@ -1273,6 +1848,11 @@ export type updateAdminExtensionResponse404 = {
   status: 404;
 };
 
+export type updateAdminExtensionResponse409 = {
+  data: UpdateAdminExtension409;
+  status: 409;
+};
+
 export type updateAdminExtensionResponse413 = {
   data: UpdateAdminExtension413;
   status: 413;
@@ -1301,6 +1881,7 @@ export type updateAdminExtensionResponseError = (
   | updateAdminExtensionResponse401
   | updateAdminExtensionResponse403
   | updateAdminExtensionResponse404
+  | updateAdminExtensionResponse409
   | updateAdminExtensionResponse413
   | updateAdminExtensionResponse415
   | updateAdminExtensionResponse429

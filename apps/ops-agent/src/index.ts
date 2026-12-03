@@ -48,11 +48,13 @@ import { agentLogLine, describeServiceFilesAtStart } from "./service-files-at-st
 import { installStandaloneIntegrationRuntime } from "./standalone-integration-runtime";
 import {
   afterValidatedServiceAuthority,
+  dropRetiredSelectionRoots,
   resolveBootstrapEnabledServiceIds,
 } from "./startup-authority";
 import {
   initializeTrustedConfigurationRuntime,
   readTrustedEnabledServiceIds,
+  retiredServiceIds,
 } from "./trusted-config-runtime";
 import { createTrustedConfigurationAuthorityLoader } from "./trusted-configuration-authority";
 
@@ -113,12 +115,34 @@ async function main(): Promise<void> {
     if (environmentProblem) process.stderr.write(`${environmentProblem}\n`);
     // The operator's selection can name installed community services as well
     // as built-in ones.
-    const communityServices = (
-      await createTrustedConfigurationAuthorityLoader({ ...authorityOptions, builtInServices })()
-    ).services.filter((service) => !service.isBuiltIn);
+    const startAuthority = await createTrustedConfigurationAuthorityLoader({
+      ...authorityOptions,
+      builtInServices,
+    })();
+    const communityServices = startAuthority.services.filter((service) => !service.isBuiltIn);
+    // A recorded repository this release cannot run is set aside. Its services
+    // leave the selection here, once, before anything reads it.
+    const startRetiredIds = retiredServiceIds(startAuthority);
+    for (const retired of startAuthority.retiredServices ?? []) {
+      process.stderr.write(
+        retired.reason === "platform"
+          ? `Community service "${retired.serviceId}" is not loaded: it needs platform ${retired.requiredPlatform}; this release provides ${services.PLATFORM_VERSION}\n`
+          : `Community service "${retired.serviceId}" is not loaded: this release's manifest rules refuse it\n`,
+      );
+    }
+    if (startRetiredIds.size > 0) {
+      const selection = await services.withConfigurationGenerationWriter(paths.infraDir, async () =>
+        dropRetiredSelectionRoots(paths.infraDir, startRetiredIds),
+      );
+      if (selection.source === "env" && selection.dropped.length > 0)
+        process.stderr.write(
+          `OPENMAPX_ENABLED_SERVICES names service(s) this release cannot run: ${selection.dropped.join(", ")}. Remove them from the variable; configuration renders are refused until then\n`,
+        );
+    }
     const bootstrapEnabledServiceIds = resolveBootstrapEnabledServiceIds(
       [...builtInServices, ...communityServices],
       services.readDesiredSelection(paths.infraDir),
+      startRetiredIds,
     );
     for (const service of builtInServices) {
       service.enabled = bootstrapEnabledServiceIds.has(service.manifest.id);
@@ -166,7 +190,12 @@ async function main(): Promise<void> {
     const controlStartup = loadControlStartup({
       infraDir: paths.infraDir,
       role: "ops-agent",
-      serviceIds: [...builtInServices, ...communityServices].map((s) => s.manifest.id),
+      // Retired services stay targets: the maintenance steps an earlier release
+      // froze name them, and their removal must still be admitted.
+      serviceIds: [
+        ...[...builtInServices, ...communityServices].map((s) => s.manifest.id),
+        ...startRetiredIds,
+      ],
       leases: localLeaseBackend(leaseStore),
     });
     if (controlStartup.reason) console.error(controlStartup.reason);
@@ -270,6 +299,7 @@ async function main(): Promise<void> {
           selectionAuthority: service,
         })),
         integrationIds: [...authority.integrationSchemas.keys()],
+        retiredServiceIds: [...retiredServiceIds(authority)],
       };
     };
     const initialPolicyAuthority = await policyAuthority();
@@ -292,10 +322,11 @@ async function main(): Promise<void> {
                 [service.serviceId],
               ),
             })),
-          enabledServiceIds: (authorityServices) => {
+          enabledServiceIds: (authorityServices, retiredIds) => {
             const trusted = readTrustedEnabledServiceIds(
               paths.infraDir,
               authorityServices.map((service) => service.selectionAuthority),
+              retiredIds,
             );
             return trusted ?? bootstrapEnabledServiceIds;
           },

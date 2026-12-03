@@ -161,7 +161,8 @@ pnpm openmapx services restart api
 ```
 
 `--offline` runs on the host, needs neither the API nor an administrator
-session, and only marks the extension disabled; it stops no container. At the
+session, and only marks the extension disabled; it stops no container; the API
+removes its service containers once it runs again. At the
 next start the API leaves its integrations out, and they show the chip
 **Extension disabled** in **Admin → Integrations**. The command exits non-zero
 with `No installed extension <id>` for an id that is not installed, and with
@@ -171,11 +172,12 @@ database container is down.
 The extension id is the one **Admin → Extensions** and
 `pnpm openmapx extensions list` show, not an integration id. `ext` remains an
 alias of the `extensions` command group. Without `--offline`, the command
-currently prints `Pass --offline to disable an extension without the API`.
+disables the extension through the API, which needs a running API and
+`--session-file`.
 
-Enabling a disabled extension again is not offered yet: an update keeps it
-disabled, while removing it and installing it again starts it enabled and keeps
-its data.
+Once the API runs again, enable the extension with
+`pnpm openmapx extensions enable <id>` or with **Enable** under
+**Admin → Extensions → Installed**.
 
 ## When the API does not start because of an extension
 

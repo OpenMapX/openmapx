@@ -4,6 +4,7 @@ import {
   type AdminExtensionCatalogQuery,
   adminExtensionCatalogDetailSchema,
   adminExtensionCatalogSchema,
+  adminExtensionRetainedSchema,
   adminExtensionSettingsSchema,
 } from "@openmapx/core/api-contracts";
 import {
@@ -68,6 +69,14 @@ export function extensionAdminQueries(client: ApiClient, apiUrl: string) {
       queryOptions({
         queryKey: [...key, "sources"],
         queryFn: ({ signal }) => extensionOrThrow(sdk.listAdminExtensionSources(options(signal))),
+      }),
+    retained: () =>
+      queryOptions({
+        queryKey: [...key, "retained"],
+        queryFn: async ({ signal }) =>
+          adminExtensionRetainedSchema.parse(
+            await extensionOrThrow(sdk.listAdminRetainedExtensions(options(signal))),
+          ),
       }),
     settings: (id: string) =>
       queryOptions({

@@ -1,13 +1,19 @@
 "use client";
 
 import AddIcon from "@mui/icons-material/Add";
+import BlockIcon from "@mui/icons-material/Block";
+import CheckCircleIcon from "@mui/icons-material/CheckCircleOutlineOutlined";
 import DeleteIcon from "@mui/icons-material/Delete";
 import ServicesIcon from "@mui/icons-material/Dns";
 import ExtensionIcon from "@mui/icons-material/Extension";
+import GppBadIcon from "@mui/icons-material/GppBad";
 import LinkIcon from "@mui/icons-material/Link";
+import PauseCircleIcon from "@mui/icons-material/PauseCircleOutlineOutlined";
 import RefreshIcon from "@mui/icons-material/Refresh";
+import SettingsIcon from "@mui/icons-material/Settings";
 import StarIcon from "@mui/icons-material/Star";
 import VerifiedIcon from "@mui/icons-material/Verified";
+import WarningIcon from "@mui/icons-material/WarningAmber";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -19,13 +25,16 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import FormControl from "@mui/material/FormControl";
+import FormControlLabel from "@mui/material/FormControlLabel";
 import Grid from "@mui/material/Grid";
 import IconButton from "@mui/material/IconButton";
 import InputLabel from "@mui/material/InputLabel";
+import Link from "@mui/material/Link";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
+import Switch from "@mui/material/Switch";
 import Tab from "@mui/material/Tab";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -37,6 +46,7 @@ import Tabs from "@mui/material/Tabs";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import { safeHref } from "@openmapx/core";
 import type {
   AdminActivityJobDetail,
   AdminExtensionCatalogEntry,
@@ -45,8 +55,8 @@ import type {
   AdminInstalledExtension,
 } from "@openmapx/core/api-contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useFormatter, useTranslations } from "next-intl";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   activityJobQueryOptions,
   hasUnresolvedJobObservation,
@@ -56,16 +66,23 @@ import { pendingRecovery } from "@/components/admin/activity/JobRecoveryRetry";
 import Dialog from "@/components/ui/Dialog";
 import {
   useAddExtensionSource,
+  useDisableExtension,
+  useEnableExtension,
   useExtensionCatalog,
   useExtensionSources,
   useInstallExtension,
   useInstalledExtensions,
   usePreviewExtensionInstall,
+  usePurgeExtensionData,
   useRefreshExtensionCatalog,
   useRemoveExtension,
   useRemoveExtensionSource,
+  useRetainedExtensions,
+  useSaveCatalogSource,
+  useSetExtensionPrereleases,
   useUpdateExtension,
 } from "@/hooks/useExtensions";
+import { useAdminFormat } from "@/lib/admin/adminFormat";
 import {
   AdminDisplayError,
   AdminRequestError,
@@ -85,20 +102,178 @@ import {
   ExtensionRefusalDialog,
   SecurityChip,
 } from "./ExtensionInstallReviewDialog";
+import {
+  AdvisoryAcknowledgementDialog,
+  type AdvisoryDialogState,
+  AdvisoryText,
+  type LifecycleKind,
+  LifecycleNotices,
+  useLifecycleNotices,
+} from "./ExtensionLifecycle";
+import { ExtensionSettingsDialog } from "./ExtensionSettingsDialog";
 import { settingRefusals } from "./ExtensionSettingsForm";
-import { type ExtensionRefusal, extensionRefusal } from "./extensionRefusal";
+import { type ExtensionRefusal, extensionRefusal, lifecycleRefusal } from "./extensionRefusal";
 import { StandaloneInstallDialog } from "./StandaloneInstallDialog";
 import { StandaloneIntegrationsPanel } from "./StandaloneIntegrationsPanel";
+import {
+  PurgeExtensionDataDialog,
+  type UninstallDataChoice,
+  UninstallExtensionDialog,
+} from "./UninstallExtensionDialog";
 
 type Trust = AdminExtensionInstallPreview["sourceTrust"];
 
 function TrustChip({ trust }: { trust?: Trust }) {
   const t = useTranslations("adminExtensions");
-  if (trust === "built-in")
-    return <Chip size="small" label={t("builtIn")} color="default" variant="outlined" />;
-  if (trust === "verified")
-    return <Chip size="small" icon={<VerifiedIcon />} label={t("verified")} color="success" />;
-  return <Chip size="small" label={t("community")} color="warning" variant="outlined" />;
+  const [label, tooltip, chip] =
+    trust === "built-in"
+      ? [
+          t("builtIn"),
+          t("trustBuiltInTooltip"),
+          <Chip key="chip" size="small" label={t("builtIn")} color="default" variant="outlined" />,
+        ]
+      : trust === "verified"
+        ? [
+            t("verified"),
+            t("trustVerifiedTooltip"),
+            <Chip
+              key="chip"
+              size="small"
+              icon={<VerifiedIcon />}
+              label={t("verified")}
+              color="success"
+            />,
+          ]
+        : [
+            t("community"),
+            t("trustCommunityTooltip"),
+            <Chip
+              key="chip"
+              size="small"
+              label={t("community")}
+              color="warning"
+              variant="outlined"
+            />,
+          ];
+  return (
+    <Tooltip title={tooltip} describeChild>
+      <Box
+        component="span"
+        role="img"
+        tabIndex={0}
+        aria-label={label}
+        sx={{ display: "inline-flex" }}
+      >
+        {chip}
+      </Box>
+    </Tooltip>
+  );
+}
+
+/** Release notes as a link that opens in a new tab; only an https link becomes one. */
+function WhatsNewLink({ changelog }: { changelog: string | null | undefined }) {
+  const t = useTranslations("adminExtensions");
+  if (!changelog?.startsWith("https://")) return null;
+  return (
+    <Link
+      href={safeHref(changelog)}
+      target="_blank"
+      rel="noopener noreferrer"
+      variant="caption"
+      sx={{ ml: 1, whiteSpace: "nowrap" }}
+    >
+      {t("whatsNew")}
+    </Link>
+  );
+}
+
+/** Whether the store offers an extension's pre-releases; saved per extension at once. */
+function PrereleaseSwitch({
+  id,
+  checked,
+  onRefused,
+}: {
+  id: string;
+  checked: boolean;
+  onRefused: (error: unknown) => void;
+}) {
+  const t = useTranslations("adminExtensions");
+  const save = useSetExtensionPrereleases();
+  return (
+    <FormControlLabel
+      sx={{ ml: 0 }}
+      control={
+        <Switch
+          size="small"
+          checked={save.isPending ? (save.variables?.show ?? checked) : checked}
+          disabled={save.isPending}
+          onChange={(event) => {
+            void save
+              .mutateAsync({ id, show: event.target.checked })
+              .catch((error: unknown) => onRefused(error));
+          }}
+          slotProps={{ input: { role: "switch" } }}
+        />
+      }
+      label={
+        <Typography variant="caption" sx={{ whiteSpace: "nowrap" }}>
+          {t("showPrereleases")}
+        </Typography>
+      }
+    />
+  );
+}
+
+/**
+ * What the catalogue list actually read, and how current the revocation list
+ * behind it is: an older catalogue, none of OpenMapX's at all, a revocation
+ * list that could not be read since a given time, or a daily check turned off.
+ */
+function CatalogNotices({
+  catalog,
+}: {
+  catalog: NonNullable<ReturnType<typeof useExtensionCatalog>["data"]>;
+}) {
+  const t = useTranslations("adminExtensions");
+  const format = useAdminFormat();
+  const checkedAt = catalog.revocationCheckedAt;
+  const date = checkedAt ? `${format.dateTime(checkedAt)} (${format.relative(checkedAt)})` : null;
+  return (
+    <>
+      {catalog.catalogSource.read === "pinned-fallback" && (
+        <Alert severity="warning">{t("catalogFallback")}</Alert>
+      )}
+      {catalog.catalogSource.read === "unavailable" && (
+        <Alert severity="warning">{t("catalogDefaultUnavailable")}</Alert>
+      )}
+      {catalog.revocationDataStale && (
+        <Alert severity="warning">
+          {date ? t("revocationDataStaleSince", { date }) : t("revocationDataNeverRead")}
+        </Alert>
+      )}
+      {!catalog.revocationCheckEnabled && (
+        <Alert severity="info" variant="outlined">
+          {date ? t("revocationCheckOff", { date }) : t("revocationCheckOffNever")}
+        </Alert>
+      )}
+    </>
+  );
+}
+
+/** A refused change's localised title, with the reader's wording or the platform's text. */
+function refusalToastText(
+  t: ReturnType<typeof useTranslations<"adminExtensions">>,
+  error: unknown,
+  name: string,
+  fallback: string,
+): string {
+  const refusal = lifecycleRefusal(error);
+  if (!refusal) return fallback;
+  const kind = "prereleases";
+  const title = t("lifecycleRefusedTitle", { kind, name });
+  if (refusal.kind === "known") return `${title}: ${t(refusal.message)}`;
+  if (refusal.kind === "other" && refusal.detail) return `${title}: ${refusal.detail}`;
+  return title;
 }
 
 function ComponentChips({ services, integrations }: { services: number; integrations: number }) {
@@ -460,10 +635,8 @@ function BrowseTab() {
           <CircularProgress />
         </Box>
       )}
-      {isError && <Alert severity="error">{t("failedToLoadTheExtension")}</Alert>}
-      {data?.revocationDataStale && (
-        <Alert severity="warning">{t("revocationDataIsStaleCurrent")}</Alert>
-      )}
+      {isError && <Alert severity="error">{t("catalogUnavailable")}</Alert>}
+      {data && <CatalogNotices catalog={data} />}
       {!isLoading && !isError && entries.length === 0 && (
         <Alert severity="info" variant="outlined">
           {t.rich("noExtensionsFound", {
@@ -490,12 +663,21 @@ function BrowseTab() {
                       <StarIcon fontSize="small" color="warning" />
                     </Tooltip>
                   )}
+                  {e.prerelease && (
+                    <Chip
+                      size="small"
+                      color="secondary"
+                      variant="outlined"
+                      label={t("prereleaseChip")}
+                    />
+                  )}
                   <TrustChip trust={e.trust} />
                 </Stack>
                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
                   {[e.version ? `v${e.version}` : t("versionUnknown"), e.author]
                     .filter(Boolean)
                     .join(" · ")}
+                  <WhatsNewLink changelog={e.changelog} />
                 </Typography>
                 {e.summary && (
                   <Typography variant="body2" sx={{ color: "text.secondary" }}>
@@ -506,6 +688,15 @@ function BrowseTab() {
                   services={e.components.services}
                   integrations={e.components.integrations}
                 />
+                {(e.prereleaseAvailable || e.showPrereleases) && (
+                  <PrereleaseSwitch
+                    id={e.id}
+                    checked={e.showPrereleases}
+                    onRefused={(error) =>
+                      showToast(refusalToastText(t, error, e.name, flow.errorText(error)), "error")
+                    }
+                  />
+                )}
                 {e.status === "revoked" && <Alert severity="error">{t("revoked")}</Alert>}
                 {e.status === "stale-revocation-data" && (
                   <Alert severity="warning">{t("securityStatusStaleRevocationData")}</Alert>
@@ -622,14 +813,379 @@ function BrowseTab() {
   );
 }
 
-function InstalledTab() {
+/** The state of an installed extension in words, with an icon, so it never rests on colour alone. */
+function ExtensionStateChip({ ext, working }: { ext: AdminInstalledExtension; working: boolean }) {
   const t = useTranslations("adminExtensions");
+  if (working)
+    return (
+      <Chip
+        size="small"
+        icon={<CircularProgress size={12} aria-hidden />}
+        label={t("stateWorking")}
+        variant="outlined"
+      />
+    );
+  if (ext.enabled)
+    return ext.advisoryKey || ext.critical ? (
+      <Chip
+        size="small"
+        color={ext.advisoryAcknowledged ? "warning" : "error"}
+        icon={<WarningIcon />}
+        label={t(ext.advisoryAcknowledged ? "stateEnabledAdvisory" : "stateEnabledUnacknowledged")}
+      />
+    ) : (
+      <Chip
+        size="small"
+        color="success"
+        variant="outlined"
+        icon={<CheckCircleIcon />}
+        label={t("stateEnabled")}
+      />
+    );
+  if (ext.disabledReason === "incompatible")
+    return (
+      <Chip
+        size="small"
+        color="warning"
+        icon={<BlockIcon />}
+        label={t("stateDisabledIncompatible")}
+      />
+    );
+  if (ext.disabledReason === "advisory" && !ext.advisoryAcknowledged)
+    return (
+      <Chip size="small" color="error" icon={<GppBadIcon />} label={t("stateDisabledAdvisory")} />
+    );
+  return (
+    <Chip size="small" variant="outlined" icon={<PauseCircleIcon />} label={t("stateDisabled")} />
+  );
+}
+
+/** Why a row is in its state and what the administrator can do about it. */
+function ExtensionStateDetail({ ext }: { ext: AdminInstalledExtension }) {
+  const t = useTranslations("adminExtensions");
+  const incompatible = !ext.enabled && ext.disabledReason === "incompatible";
+  if (!ext.advisoryKey && !ext.critical)
+    return incompatible ? (
+      <Typography variant="caption" component="p" sx={{ mt: 0.5, color: "text.secondary" }}>
+        {t("incompatibleHint")}
+      </Typography>
+    ) : null;
+  const hint = incompatible
+    ? "incompatibleHint"
+    : !ext.advisoryKey
+      ? ext.enabled
+        ? "advisoryCatalogRunningHint"
+        : "advisoryCatalogDisabledHint"
+      : ext.advisoryAcknowledged
+        ? ext.enabled
+          ? "advisoryAcknowledgedHint"
+          : "advisoryPreviouslyAcknowledgedHint"
+        : ext.enabled
+          ? "advisoryRunningHint"
+          : "advisoryUnacknowledgedHint";
+  return (
+    <Box sx={{ mt: 0.5, maxWidth: 360 }}>
+      {ext.critical ? (
+        <AdvisoryText reason={ext.critical.reason} maxVersion={ext.critical.maxVersion ?? null} />
+      ) : (
+        <Typography variant="body2">{t("advisoryReasonUnavailable")}</Typography>
+      )}
+      <Typography variant="caption" component="p" sx={{ color: "text.secondary" }}>
+        {t(hint)}
+      </Typography>
+    </Box>
+  );
+}
+
+/**
+ * The actions an installed extension's state allows: the changes one below
+ * the other, then its settings and the uninstall. `current` is false while the list
+ * shown is a stale copy, which offers only the uninstall.
+ */
+function InstalledRowActions({
+  ext,
+  current,
+  blocked,
+  preparing,
+  enabling,
+  disabling,
+  onUpdate,
+  onEnable,
+  onDisable,
+  onSettings,
+  onUninstall,
+}: {
+  ext: AdminInstalledExtension;
+  current: boolean;
+  blocked: boolean;
+  preparing: boolean;
+  enabling: boolean;
+  disabling: boolean;
+  onUpdate: () => void;
+  onEnable: () => void;
+  onDisable: () => void;
+  onSettings: () => void;
+  onUninstall: () => void;
+}) {
+  const t = useTranslations("adminExtensions");
+  return (
+    <Stack sx={{ gap: 0.5, alignItems: "flex-end" }}>
+      {current && (
+        <Stack sx={{ gap: 0.5, alignItems: "flex-end", whiteSpace: "nowrap" }}>
+          {ext.hasUpdate === true && (
+            <Button size="small" disabled={blocked || preparing} onClick={onUpdate}>
+              {t("update")}
+            </Button>
+          )}
+          {ext.enabled ? (
+            <Button size="small" disabled={blocked || disabling} onClick={onDisable}>
+              {t("disable")}
+            </Button>
+          ) : (
+            // This release cannot run an incompatible extension; an enable
+            // would only be refused.
+            ext.disabledReason !== "incompatible" && (
+              <Button size="small" disabled={blocked || enabling} onClick={onEnable}>
+                {t("enable")}
+              </Button>
+            )
+          )}
+        </Stack>
+      )}
+      <Stack direction="row" sx={{ gap: 0.5 }}>
+        {ext.hasSettings && (
+          <Tooltip title={t("settingsOfName", { name: ext.name })}>
+            <IconButton
+              size="small"
+              aria-label={t("settingsOfName", { name: ext.name })}
+              onClick={onSettings}
+            >
+              <SettingsIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
+        <Tooltip title={t("uninstall")}>
+          <span>
+            <IconButton
+              size="small"
+              color="error"
+              aria-label={t("uninstall")}
+              disabled={blocked}
+              onClick={onUninstall}
+            >
+              <DeleteIcon fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
+      </Stack>
+    </Stack>
+  );
+}
+
+/** The names of the rows in one state, in the reader's list format. */
+function namesIn(
+  rows: readonly AdminInstalledExtension[],
+  reason: "incompatible" | "advisory",
+  list: (names: string[]) => string,
+) {
+  const names = rows
+    .filter(
+      (row) =>
+        !row.enabled &&
+        row.disabledReason === reason &&
+        (reason !== "advisory" || !row.advisoryAcknowledged),
+    )
+    .map((row) => row.name);
+  return { count: names.length, names: list(names) };
+}
+
+/** The data uninstalled extensions left behind, each removable behind a confirmation. */
+function RetainedData({
+  retained,
+  failed,
+  isPending,
+  onPurge,
+}: {
+  retained: readonly { extensionId: string }[];
+  failed: boolean;
+  isPending: (id: string) => boolean;
+  onPurge: (id: string) => void;
+}) {
+  const t = useTranslations("adminExtensions");
+  if (!failed && retained.length === 0) return null;
+  return (
+    <Box component="section" aria-label={t("retainedTitle")} sx={{ mt: 3 }}>
+      <AdminTableSurface title={t("retainedTitle")} description={t("retainedDescription")}>
+        {failed ? (
+          <Alert severity="warning">{t("retainedLoadFailed")}</Alert>
+        ) : (
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>{t("extension")}</TableCell>
+                  <TableCell align="right">{t("actions")}</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {retained.map(({ extensionId }) => (
+                  <TableRow key={extensionId} hover>
+                    <TableCell>{extensionId}</TableCell>
+                    <TableCell align="right">
+                      <Button
+                        size="small"
+                        color="error"
+                        startIcon={<DeleteIcon />}
+                        disabled={isPending(extensionId)}
+                        onClick={() => onPurge(extensionId)}
+                      >
+                        {t("purgeData")}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+      </AdminTableSurface>
+    </Box>
+  );
+}
+
+function InstalledTab({ lifecycle }: { lifecycle: ReturnType<typeof useLifecycleNotices> }) {
+  const t = useTranslations("adminExtensions");
+  const format = useFormatter();
   const showToast = useAdminToast();
   const { data, isLoading, isError } = useInstalledExtensions();
   const flow = useExtensionPreview("update", isError ? null : data);
   const remove = useRemoveExtension();
+  const purge = usePurgeExtensionData();
+  const enable = useEnableExtension();
+  const disable = useDisableExtension();
+  const retained = useRetainedExtensions();
   const rows = data?.extensions ?? [];
   const { paged, paginationProps } = useClientPagination(rows, 25);
+  const [uninstalling, setUninstalling] = useState<AdminInstalledExtension | null>(null);
+  const [purging, setPurging] = useState<string | null>(null);
+  const [settingsOf, setSettingsOf] = useState<AdminInstalledExtension | null>(null);
+  const [advisory, setAdvisory] = useState<{
+    ext: AdminInstalledExtension;
+    dialog: AdvisoryDialogState;
+  } | null>(null);
+  // The last target stays named while its dialog fades out.
+  const lastUninstall = useRef(uninstalling);
+  if (uninstalling) lastUninstall.current = uninstalling;
+  const lastPurge = useRef(purging);
+  if (purging) lastPurge.current = purging;
+  const lastAdvisory = useRef(advisory);
+  if (advisory) lastAdvisory.current = advisory;
+  const retainedIds = new Set((retained.data?.retained ?? []).map((item) => item.extensionId));
+  const list = (names: string[]) => format.list(names, { type: "conjunction" });
+  const incompatible = namesIn(rows, "incompatible", list);
+  const advised = namesIn(rows, "advisory", list);
+  const runningAdvised = rows.filter(
+    (ext) => ext.enabled && ext.advisoryKey && !ext.advisoryAcknowledged,
+  );
+  const runningCatalogAdvised = rows.filter(
+    (ext) => ext.enabled && !ext.advisoryKey && ext.critical,
+  );
+
+  const refused = (
+    kind: LifecycleKind | "prereleases",
+    id: string,
+    name: string,
+    error: unknown,
+  ) => {
+    const refusal = lifecycleRefusal(error);
+    if (refusal && refusal.kind !== "advisory") lifecycle.refuse(kind, id, name, refusal);
+    else showToast(flow.errorText(error), "error");
+  };
+  const requestEnable = (
+    ext: AdminInstalledExtension,
+    acknowledgeAdvisory?: string,
+    fromDialog = false,
+  ) => {
+    flow.retire();
+    const current = flow.capture();
+    void enable.mutateAsync({ id: ext.id, acknowledgeAdvisory }).then(
+      ({ jobId }) => {
+        if (!current()) return;
+        setAdvisory(null);
+        lifecycle.follow({ kind: "enable", extensionId: ext.id, name: ext.name, jobId });
+      },
+      (error: unknown) => {
+        if (!current()) return;
+        const refusal = lifecycleRefusal(error);
+        if (refusal?.kind === "advisory") {
+          // A key the platform no longer accepts — or a feed advisory that
+          // superseded an earlier confirmation — shows the current advisory
+          // with a warning and asks for its own acknowledgement.
+          setAdvisory({
+            ext,
+            dialog: {
+              mode: "acknowledge",
+              advisory: refusal.advisory,
+              changed: fromDialog && acknowledgeAdvisory !== refusal.advisory.key,
+            },
+          });
+          return;
+        }
+        setAdvisory(null);
+        refused("enable", ext.id, ext.name, error);
+      },
+    );
+  };
+  const requestDisable = (ext: AdminInstalledExtension) => {
+    flow.retire();
+    const current = flow.capture();
+    void disable.mutateAsync(ext.id).then(
+      ({ jobId }) => {
+        if (current())
+          lifecycle.follow({ kind: "disable", extensionId: ext.id, name: ext.name, jobId });
+      },
+      (error: unknown) => {
+        if (current()) refused("disable", ext.id, ext.name, error);
+      },
+    );
+  };
+  const requestRemove = (ext: AdminInstalledExtension, choice: UninstallDataChoice) => {
+    if (remove.isPendingFor(ext.id)) return;
+    flow.retire();
+    const current = flow.capture();
+    setUninstalling(null);
+    void remove.mutateAsync({ id: ext.id, data: choice }).then(
+      ({ jobId }) => {
+        if (!current()) return;
+        showToast(t("removalQueuedForNameCheck", { name: ext.name }), "info");
+        lifecycle.follow({
+          kind: "remove",
+          extensionId: ext.id,
+          name: ext.name,
+          jobId,
+          data: choice,
+        });
+      },
+      (error: unknown) => {
+        if (current()) refused("remove", ext.id, ext.name, error);
+      },
+    );
+  };
+  const requestPurge = (id: string) => {
+    if (purge.isPendingFor(id) || lifecycle.working(id)) return;
+    const current = flow.capture();
+    setPurging(null);
+    void purge.mutateAsync(id).then(
+      ({ jobId }) => {
+        if (!current()) return;
+        showToast(t("purgeQueued", { name: id }), "info");
+        lifecycle.follow({ kind: "purge", extensionId: id, name: id, jobId });
+      },
+      (error: unknown) => {
+        if (current()) refused("purge", id, id, error);
+      },
+    );
+  };
 
   if (isLoading)
     return (
@@ -639,11 +1195,46 @@ function InstalledTab() {
     );
   if (isError && !data)
     return <Alert severity="error">{t("failedToLoadInstalledExtensions")}</Alert>;
+
+  const purgeDialog = (
+    <PurgeExtensionDataDialog
+      open={purging !== null}
+      name={purging ?? lastPurge.current ?? ""}
+      onConfirm={() => {
+        if (purging) requestPurge(purging);
+      }}
+      onClose={() => setPurging(null)}
+    />
+  );
+  const lifecycleNotices = (
+    <LifecycleNotices
+      notices={lifecycle.notices}
+      states={lifecycle.states}
+      retainedIds={retainedIds}
+      onDismiss={lifecycle.dismiss}
+    />
+  );
+  const retainedSection = (
+    <RetainedData
+      retained={retained.data?.retained ?? []}
+      failed={retained.isError && !retained.data}
+      isPending={(id) => purge.isPendingFor(id) || lifecycle.working(id)}
+      onPurge={(id) => {
+        flow.retire();
+        setPurging(id);
+      }}
+    />
+  );
   if (!isError && rows.length === 0)
     return (
-      <Alert severity="info" variant="outlined">
-        {t("noExtensionsInstalledYetBrowse")}
-      </Alert>
+      <>
+        {lifecycleNotices}
+        <Alert severity="info" variant="outlined">
+          {t("noExtensionsInstalledYetBrowse")}
+        </Alert>
+        {retainedSection}
+        {purgeDialog}
+      </>
     );
 
   return (
@@ -653,6 +1244,40 @@ function InstalledTab() {
           {t("failedToRefreshInstalledExtensions")}
         </Alert>
       )}
+      {lifecycleNotices}
+      {!isError && incompatible.count > 0 && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {t("autoDisabledIncompatible", incompatible)}
+        </Alert>
+      )}
+      {!isError && advised.count > 0 && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {t("autoDisabledAdvisory", advised)}
+        </Alert>
+      )}
+      {!isError && runningAdvised.length > 0 && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {t("runningAdvisory", {
+            count: runningAdvised.length,
+            names: list(runningAdvised.map((ext) => ext.name)),
+          })}
+        </Alert>
+      )}
+      {!isError && runningCatalogAdvised.length > 0 && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {t("runningCatalogAdvisory", {
+            count: runningCatalogAdvised.length,
+            names: list(runningCatalogAdvised.map((ext) => ext.name)),
+          })}
+        </Alert>
+      )}
+      <Typography
+        variant="caption"
+        component="p"
+        sx={{ color: "text.secondary", mb: 1, display: { xs: "block", lg: "none" } }}
+      >
+        {t("installedScrollHint")}
+      </Typography>
       <AdminTableSurface
         pagination={<AdminTablePagination {...paginationProps} count={rows.length} />}
       >
@@ -661,6 +1286,7 @@ function InstalledTab() {
             <TableHead>
               <TableRow>
                 <TableCell>{t("extension")}</TableCell>
+                <TableCell>{t("statusColumn")}</TableCell>
                 <TableCell>{t("trust")}</TableCell>
                 <TableCell>{t("versionColumn")}</TableCell>
                 <TableCell>{t("components")}</TableCell>
@@ -678,16 +1304,22 @@ function InstalledTab() {
                       {ext.id}
                     </Typography>
                   </TableCell>
+                  <TableCell
+                    sx={{
+                      maxWidth: 300,
+                      // A long state wraps inside its chip instead of widening the table.
+                      "& .MuiChip-root": { height: "auto", maxWidth: "100%", py: 0.25 },
+                      "& .MuiChip-label": { whiteSpace: "normal" },
+                    }}
+                  >
+                    <ExtensionStateChip ext={ext} working={lifecycle.working(ext.id)} />
+                    <ExtensionStateDetail ext={ext} />
+                  </TableCell>
                   <TableCell>
                     <TrustChip trust={ext.sourceTrust} />
                   </TableCell>
                   <TableCell>
                     {ext.installedVersion}
-                    {!isError && ext.critical && (
-                      <Alert severity="error" sx={{ mt: 0.5, py: 0 }}>
-                        {t("installedVersionSecurityAdvisory", { advisory: ext.critical.reason })}
-                      </Alert>
-                    )}
                     {(isError || ext.hasUpdate === null) && (
                       <Typography
                         variant="caption"
@@ -704,6 +1336,16 @@ function InstalledTab() {
                         label={t("latestVersion", { latestVersion: ext.latestVersion ?? "" })}
                         sx={{ ml: 1 }}
                       />
+                    )}
+                    <WhatsNewLink changelog={ext.changelog} />
+                    {!isError && (ext.prereleaseAvailable || ext.showPrereleases) && (
+                      <Box>
+                        <PrereleaseSwitch
+                          id={ext.id}
+                          checked={ext.showPrereleases}
+                          onRefused={(error) => refused("prereleases", ext.id, ext.name, error)}
+                        />
+                      </Box>
                     )}
                   </TableCell>
                   <TableCell>
@@ -726,47 +1368,58 @@ function InstalledTab() {
                     </Stack>
                   </TableCell>
                   <TableCell align="right">
-                    <Stack direction="row" sx={{ gap: 0.5, justifyContent: "flex-end" }}>
-                      {!isError && ext.hasUpdate === true && (
-                        <Button
-                          size="small"
-                          disabled={flow.preparing || flow.busy || remove.isPendingFor(ext.id)}
-                          onClick={() => {
-                            void flow.start({ id: ext.id });
-                          }}
-                        >
-                          {t("update")}
-                        </Button>
-                      )}
-                      <Tooltip title={t("uninstall")}>
-                        <IconButton
-                          size="small"
-                          color="error"
-                          disabled={remove.isPendingFor(ext.id) || flow.busy}
-                          onClick={() => {
-                            if (remove.isPendingFor(ext.id)) return;
-                            flow.retire();
-                            const current = flow.capture();
-                            if (!confirm(t("uninstallNameThisRemovesIts", { name: ext.name })))
-                              return;
-                            void remove.mutateAsync(ext.id).then(
-                              () => {
-                                if (current())
-                                  showToast(
-                                    t("removalQueuedForNameCheck", { name: ext.name }),
-                                    "info",
-                                  );
+                    <InstalledRowActions
+                      ext={ext}
+                      current={!isError}
+                      blocked={
+                        remove.isPendingFor(ext.id) || flow.busy || lifecycle.working(ext.id)
+                      }
+                      preparing={flow.preparing}
+                      enabling={enable.isPending}
+                      disabling={disable.isPending}
+                      onUpdate={() => {
+                        void flow.start({ id: ext.id });
+                      }}
+                      onEnable={() => {
+                        if (ext.advisoryKey && ext.advisoryAcknowledged) {
+                          flow.retire();
+                          setAdvisory({
+                            ext,
+                            dialog: {
+                              mode: "earlier",
+                              advisory: ext.critical
+                                ? {
+                                    reason: ext.critical.reason,
+                                    maxVersion: ext.critical.maxVersion ?? null,
+                                  }
+                                : null,
+                            },
+                          });
+                        } else if (ext.critical && !ext.advisoryKey) {
+                          flow.retire();
+                          setAdvisory({
+                            ext,
+                            dialog: {
+                              mode: "catalog",
+                              advisory: {
+                                reason: ext.critical.reason,
+                                maxVersion: ext.critical.maxVersion ?? null,
                               },
-                              (error) => {
-                                if (current()) showToast(flow.errorText(error), "error");
-                              },
-                            );
-                          }}
-                        >
-                          <DeleteIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    </Stack>
+                            },
+                          });
+                        } else requestEnable(ext);
+                      }}
+                      onDisable={() => requestDisable(ext)}
+                      onSettings={() => {
+                        flow.retire();
+                        setSettingsOf(ext);
+                      }}
+                      onUninstall={() => {
+                        if (remove.isPendingFor(ext.id)) return;
+                        flow.retire();
+                        setUninstalling(ext);
+                      }}
+                    />
                   </TableCell>
                 </TableRow>
               ))}
@@ -789,7 +1442,97 @@ function InstalledTab() {
         }}
       />
       <ExtensionRefusalDialog refusal={flow.previewRefusal} action="update" onClose={flow.retire} />
+      {retainedSection}
+      <UninstallExtensionDialog
+        open={uninstalling !== null}
+        name={(uninstalling ?? lastUninstall.current)?.name ?? ""}
+        pendingErasures={(uninstalling ?? lastUninstall.current)?.pendingErasures ?? 0}
+        busy={uninstalling !== null && remove.isPendingFor(uninstalling.id)}
+        onConfirm={(choice) => {
+          if (uninstalling) requestRemove(uninstalling, choice);
+        }}
+        onClose={() => setUninstalling(null)}
+      />
+      {purgeDialog}
+      <AdvisoryAcknowledgementDialog
+        name={(advisory ?? lastAdvisory.current)?.ext.name ?? ""}
+        state={advisory?.dialog ?? null}
+        busy={enable.isPending}
+        onConfirm={(key) => {
+          if (advisory) requestEnable(advisory.ext, key, true);
+        }}
+        onClose={() => setAdvisory(null)}
+      />
+      {settingsOf && (
+        <ExtensionSettingsDialog
+          extensionId={settingsOf.id}
+          extensionName={settingsOf.name}
+          open
+          onClose={() => setSettingsOf(null)}
+        />
+      )}
     </>
+  );
+}
+
+/**
+ * Which default catalogue the store reads, saved as `extensions.catalogSource`,
+ * and what it read the last time; locked while the environment names the address.
+ */
+function DefaultCatalogMode() {
+  const t = useTranslations("adminExtensions");
+  const showToast = useAdminToast();
+  const labelId = useId();
+  const catalog = useExtensionCatalog({});
+  const save = useSaveCatalogSource();
+  const source = catalog.data?.catalogSource;
+  if (!source) return null;
+  const mode = save.isPending && save.variables ? save.variables : source.mode;
+  // A select key of the message is one word.
+  const read = source.read === "pinned-fallback" ? "fallback" : source.read;
+  return (
+    <Stack sx={{ gap: 0.5, mt: 1, maxWidth: 460 }}>
+      <FormControl
+        size="small"
+        disabled={source.mode === "override" || save.isPending}
+        sx={{ maxWidth: 320 }}
+      >
+        {/* Kept small: an overridden source shows its text with no value selected. */}
+        <InputLabel id={labelId} shrink>
+          {t("catalogSourceLabel")}
+        </InputLabel>
+        <Select
+          labelId={labelId}
+          label={t("catalogSourceLabel")}
+          notched
+          value={mode === "override" ? "" : mode}
+          displayEmpty={mode === "override"}
+          renderValue={(value) =>
+            value === "pinned"
+              ? t("catalogSourcePinned")
+              : value === "latest"
+                ? t("catalogSourceLatest")
+                : t("catalogSourceOverride")
+          }
+          onChange={(event) => {
+            const next = event.target.value as "latest" | "pinned";
+            void save.mutateAsync(next).then(
+              () => showToast(t("catalogSourceSaved")),
+              () => showToast(t("catalogSourceSaveFailed"), "error"),
+            );
+          }}
+        >
+          <MenuItem value="latest">{t("catalogSourceLatest")}</MenuItem>
+          <MenuItem value="pinned">{t("catalogSourcePinned")}</MenuItem>
+        </Select>
+      </FormControl>
+      <Typography variant="caption" sx={{ color: "text.secondary" }}>
+        {t("catalogSourceRead", { read })}
+      </Typography>
+      <Typography variant="caption" sx={{ color: "text.secondary" }}>
+        {t("catalogSourceHelp")}
+      </Typography>
+    </Stack>
   );
 }
 
@@ -846,7 +1589,10 @@ function SourcesTab() {
               <TableBody>
                 {sources.map((s) => (
                   <TableRow key={s.url} hover>
-                    <TableCell>{s.label}</TableCell>
+                    <TableCell>
+                      {s.label}
+                      {s.isDefault && <DefaultCatalogMode />}
+                    </TableCell>
                     <TableCell sx={{ wordBreak: "break-all" }}>{s.url}</TableCell>
                     <TableCell>
                       {s.isDefault ? (
@@ -976,6 +1722,7 @@ function SourcesTab() {
 function ExtensionStoreContent() {
   const t = useTranslations("adminExtensions");
   const [tab, setTab] = useAdminTab(["browse", "installed", "sources", "local"]);
+  const lifecycle = useLifecycleNotices();
   return (
     <Stack sx={{ gap: 2 }}>
       <AdminPageHeader title={t("extensions")} subtitle={t("browseInstallAndManageCommunity")} />
@@ -994,7 +1741,7 @@ function ExtensionStoreContent() {
       </Tabs>
       <div role="tabpanel" id={`extensions-panel-${tab}`} aria-labelledby={`extensions-tab-${tab}`}>
         {tab === 0 && <BrowseTab />}
-        {tab === 1 && <InstalledTab />}
+        {tab === 1 && <InstalledTab lifecycle={lifecycle} />}
         {tab === 2 && <SourcesTab />}
         {tab === 3 && <StandaloneIntegrationsPanel />}
       </div>

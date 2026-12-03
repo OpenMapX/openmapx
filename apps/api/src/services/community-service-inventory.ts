@@ -19,9 +19,14 @@ export interface CommunityServicesSnapshot {
      */
     approvedGrants: OpsResultFor<"communityServices.inspect">["services"][number]["approvedGrants"];
   }>;
+  /**
+   * Services of recorded repositories this release cannot run, which the
+   * agent does not load; only `service.remove` is accepted for them.
+   */
+  incompatible: OpsResultFor<"communityServices.inspect">["incompatible"];
   /** Reported services the API's own manifest rules reject. */
   problems: string[];
-  /** Ids of every service the agent reported, including rejected ones. */
+  /** Ids of every service the agent reported, including rejected and incompatible ones. */
   reportedServiceIds: string[];
 }
 
@@ -57,9 +62,13 @@ export async function readCommunityServices(
     revisionId: result.revisionId,
     repositories: result.repositories,
     services,
+    incompatible: result.incompatible,
     problems,
-    reportedServiceIds: result.services.flatMap((entry) =>
-      typeof entry.manifest.id === "string" ? [entry.manifest.id] : [],
-    ),
+    reportedServiceIds: [
+      ...result.services.flatMap((entry) =>
+        typeof entry.manifest.id === "string" ? [entry.manifest.id] : [],
+      ),
+      ...result.incompatible.map((entry) => entry.serviceId),
+    ],
   };
 }

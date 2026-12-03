@@ -10,6 +10,16 @@ import { jobCheckpoint, jobOwnership, replaceJobCheckpoint } from "./admin-job-s
 import { ExtensionPreflightError } from "./extension-errors";
 import type { JobContext } from "./job-runner";
 
+/** The jobs that change an installed extension, each one journalled workflow. */
+export const EXTENSION_WORKFLOW_JOB_TYPES = [
+  "extension.install",
+  "extension.remove",
+  "extension.enable",
+  "extension.disable",
+  "extension.purge",
+] as const;
+const isExtensionWorkflowJobType = (type: string | undefined) =>
+  (EXTENSION_WORKFLOW_JOB_TYPES as readonly string[]).includes(type ?? "");
 const stepSchema = z.strictObject({
   input: z.string().regex(/^[a-f0-9]{64}$/),
   state: z.enum(["attempted", "complete"]),
@@ -18,7 +28,7 @@ const stepSchema = z.strictObject({
 const stateSchema = z.strictObject({
   version: z.literal(1),
   jobId: z.uuid(),
-  type: z.enum(["extension.install", "extension.remove"]),
+  type: z.enum(EXTENSION_WORKFLOW_JOB_TYPES),
   intent: z.string(),
   steps: z
     .record(z.string().max(200), stepSchema)
@@ -49,8 +59,7 @@ export async function openExtensionWorkflow(
   ctx: JobContext,
   intent: unknown,
 ): Promise<ExtensionWorkflow> {
-  if (!ctx.execution || !["extension.install", "extension.remove"].includes(ctx.jobType ?? ""))
-    return fail();
+  if (!ctx.execution || !isExtensionWorkflowJobType(ctx.jobType)) return fail();
   const original = digest({ payload: ctx.payload, intent });
   const state: State =
     ctx.checkpointResult?._extensionWorkflow === undefined
@@ -173,7 +182,7 @@ export async function extensionDatabaseStep<T>(
 /** Routing only; openExtensionWorkflow authenticates this before any work. */
 export function hasRetainedExtensionWorkflow(job: { type: string; result: unknown }) {
   const state = (job.result as Record<string, unknown> | null)?._extensionWorkflow;
-  return ["extension.install", "extension.remove"].includes(job.type) && state !== undefined;
+  return isExtensionWorkflowJobType(job.type) && state !== undefined;
 }
 
 export function completedExtensionStep<T>(handle: ExtensionWorkflow, name: string): T | undefined {

@@ -16,6 +16,9 @@
 #
 # INSTALL_SMOKE_SKIP_BUILD=1 reuses images already tagged as the manifests name
 # them. INSTALL_SMOKE_TIMEOUT_SECONDS bounds each wait (default 600).
+# INSTALL_SMOKE_LIFECYCLE_EXTENSION names an extension to install on the first
+# project and take through disable, enable, uninstall and data removal; empty
+# or unset skips that case.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -264,6 +267,142 @@ install_extension() {
   job="$(sed -nE 's/.*Install queued \(job ([^)]+)\).*/\1/p' <<<"$output" | head -1)"
   [[ -n "$job" ]] || fail "ext install printed no job id"
   wait_for_job "$job"
+}
+
+# Runs an extension command that queues a job, and waits for that job:
+#   extension_job extensions <command> <argument>...
+extension_job() {
+  local output job
+  output="$(admin_cli "$@" 2>&1)" || {
+    printf '%s\n' "$output" >&2
+    fail "$1 $2 failed"
+  }
+  printf '%s\n' "$output"
+  job="$(sed -nE 's/.*queued \(job ([^)]+)\).*/\1/p' <<<"$output" | head -1)"
+  [[ -n "$job" ]] || fail "$1 $2 printed no job id"
+  wait_for_job "$job"
+}
+
+# Prints one field of an installed extension as JSON, or "absent" when the
+# extension is not installed:
+#   installed_extension_field <extension id> <field>
+installed_extension_field() {
+  local body
+  body="$(admin_api GET /api/admin/extensions/installed)" ||
+    fail "the installed extensions could not be listed"
+  BODY="$body" node -e '
+    const [id, field] = process.argv.slice(1);
+    const found = JSON.parse(process.env.BODY).extensions.find((entry) => entry.id === id);
+    console.log(found ? JSON.stringify(found[field] ?? null) : "absent");
+  ' "$1" "$2"
+}
+
+# Prints the ids of the installed extensions, one per line.
+installed_extension_ids() {
+  local body
+  body="$(admin_api GET /api/admin/extensions/installed)" ||
+    fail "the installed extensions could not be listed"
+  BODY="$body" node -e '
+    for (const entry of JSON.parse(process.env.BODY).extensions) console.log(entry.id);
+  '
+}
+
+# Prints the ids of an installed extension's services, one per line.
+extension_service_ids() {
+  local body
+  body="$(admin_api GET /api/admin/extensions/installed)" ||
+    fail "the installed extensions could not be listed"
+  BODY="$body" node -e '
+    const found = JSON.parse(process.env.BODY).extensions.find((entry) => entry.id === process.argv[1]);
+    for (const component of found?.components ?? [])
+      if (component.kind === "service") console.log(component.componentId);
+  ' "$1"
+}
+
+# Whether the list of data kept from uninstalled extensions names the extension.
+retains_extension_data() {
+  local body
+  body="$(admin_api GET /api/admin/extensions/retained)" || fail "the kept data could not be listed"
+  BODY="$body" node -e '
+    const kept = JSON.parse(process.env.BODY).retained.map((entry) => entry.extensionId);
+    process.exit(kept.includes(process.argv[1]) ? 0 : 1);
+  ' "$1"
+}
+
+# Whether the attention list holds an item with the key.
+attention_has() {
+  local body
+  body="$(admin_api GET /api/admin/attention)" || fail "the attention items could not be listed"
+  BODY="$body" node -e '
+    const keys = JSON.parse(process.env.BODY).items.map((item) => item.key);
+    process.exit(keys.includes(process.argv[1]) ? 0 : 1);
+  ' "$1"
+}
+
+# The containers of a service, running or not; and the volumes that carry an
+# extension's label, which the agent gives every volume of its services.
+service_containers() {
+  docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=$1"
+}
+extension_volumes() {
+  docker volume ls --quiet --filter "label=org.openmapx.extension=$1" | sort
+}
+
+# Fails unless every listed service has a container that runs and, where it has
+# a healthcheck, is healthy:
+#   assert_services_healthy <service id>...
+assert_services_healthy() {
+  local service container line state health
+  for service in "$@"; do
+    container="$(service_containers "$service" | head -1)"
+    [[ -n "$container" ]] || fail "service $service has no container"
+    line="$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container")"
+    read -r state health <<<"$line"
+    [[ "$state" == "running" && (-z "$health" || "$health" == "healthy") ]] ||
+      fail "service $service is not healthy (${state}${health:+/$health})"
+  done
+}
+
+# Fails when a listed service still has a container.
+assert_services_removed() {
+  local service
+  for service in "$@"; do
+    [[ -z "$(service_containers "$service")" ]] || fail "service $service still has a container"
+  done
+}
+
+# Installs the extension a case names, with the confirmation of a preview, and
+# sets extension_id, extension_services and extension_volumes_installed.
+#   install_case_extension <catalogue id or manifest URL>
+extension_id=""
+extension_services=()
+extension_volumes_installed=""
+install_case_extension() {
+  local ext="$1" confirmation ids service
+  step "Install the extension"
+  confirmation="$(extension_confirmation "$ext")" || fail "the extension has no confirmation"
+  # The install reviews the extension again, and the API admits one review in
+  # 30 seconds.
+  sleep 31
+  install_extension "$ext" --confirmation "$confirmation"
+  ids="$(installed_extension_ids)"
+  [[ -n "$ids" && "$ids" != *$'\n'* ]] || fail "expected exactly one installed extension, got: ${ids:-none}"
+  extension_id="$ids"
+  extension_services=()
+  while IFS= read -r service; do
+    [[ -z "$service" ]] || extension_services+=("$service")
+  done < <(extension_service_ids "$extension_id")
+  ((${#extension_services[@]} > 0)) || fail "extension $extension_id has no service"
+  assert_services_healthy "${extension_services[@]}"
+  extension_volumes_installed="$(extension_volumes "$extension_id")"
+  [[ -n "$extension_volumes_installed" ]] || fail "extension $extension_id has no volume"
+}
+
+# Fails unless the extension's volumes are the ones it had after its install.
+assert_extension_volumes_kept() {
+  [[ "$(extension_volumes "$extension_id")" == "$extension_volumes_installed" ]] ||
+    fail "the volumes of $extension_id changed: $(extension_volumes "$extension_id" | tr '\n' ' ')"
 }
 
 manifest_image() {
@@ -533,6 +672,44 @@ case_retry_after_failed_start() {
   assert_check_clean
 }
 
+# An installed extension is disabled, enabled, uninstalled with its data kept
+# and its kept data removed, on the stack case_install left running. The
+# extension is the one INSTALL_SMOKE_LIFECYCLE_EXTENSION names: a catalogue id
+# or the HTTPS URL of an extension.json with at least one service that has a
+# named volume.
+case_extension_lifecycle() {
+  step "Case: extension lifecycle"
+  local ext="$INSTALL_SMOKE_LIFECYCLE_EXTENSION"
+  [[ -s "$cookie_file" ]] || create_admin_session
+  install_case_extension "$ext"
+
+  step "Disable the extension"
+  extension_job extensions disable "$extension_id"
+  assert_services_removed "${extension_services[@]}"
+  assert_extension_volumes_kept
+  [[ "$(installed_extension_field "$extension_id" enabled)" == false ]] ||
+    fail "the installed list does not report $extension_id as disabled"
+
+  step "Enable the extension"
+  extension_job extensions enable "$extension_id"
+  assert_services_healthy "${extension_services[@]}"
+  [[ "$(installed_extension_field "$extension_id" enabled)" == true ]] ||
+    fail "the installed list does not report $extension_id as enabled"
+
+  step "Uninstall the extension and keep its data"
+  extension_job extensions remove "$extension_id" --keep-data
+  [[ "$(installed_extension_field "$extension_id" enabled)" == absent ]] ||
+    fail "$extension_id is still installed"
+  assert_services_removed "${extension_services[@]}"
+  retains_extension_data "$extension_id" || fail "the kept data of $extension_id is not listed"
+  assert_extension_volumes_kept
+
+  step "Remove the kept data"
+  extension_job extensions purge "$extension_id" --yes
+  [[ -z "$(extension_volumes "$extension_id")" ]] || fail "a volume of $extension_id is left"
+  ! retains_extension_data "$extension_id" || fail "data of $extension_id is still listed as kept"
+}
+
 # Nothing is cleaned up until the preconditions pass: they exist to keep this
 # script away from a deployment it did not create, so a refusal must not run
 # the cleanup that deletes one.
@@ -556,6 +733,9 @@ main() {
   build_images
   pull_third_party_images
   case_install
+  if [[ -n "${INSTALL_SMOKE_LIFECYCLE_EXTENSION:-}" ]]; then
+    case_extension_lifecycle
+  fi
   case_retry_after_failed_start
 
   step "Done"

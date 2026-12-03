@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import type { OpsOperation } from "@openmapx/core/ops";
+import { type OpsOperation, opsFailureResultSchema } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
@@ -25,7 +25,7 @@ import {
   runContainedProcess,
   runContainedStreamingProcess,
 } from "./docker-runtime";
-import { dispatchOpsOperation } from "./runtime";
+import { dispatchOpsOperation, OpsExecutionFailure } from "./runtime";
 
 const preparedRoots: string[] = [];
 afterEach(() => {
@@ -122,6 +122,127 @@ const context = (serviceId = "redis") => ({
   },
 });
 
+describe("removing a service this release cannot run", () => {
+  const retired = {
+    ...ownedSnapshot("old-svc"),
+    containerId: "c".repeat(64),
+  };
+  const retiredContext = (snapshot?: typeof retired) => ({
+    ...context(),
+    claim: {
+      ...context().claim,
+      capability: {
+        revisionId: "registry-v1",
+        values: (snapshot ? { ownedService: JSON.stringify(snapshot) } : {}) as Record<
+          string,
+          string
+        >,
+      },
+    },
+  });
+  const runtimeFor = (containers: (typeof retired)[], calls: string[][]) =>
+    createDockerRuntime({
+      stack: { infraDir: "/nonexistent", composePath: "/nonexistent/compose.yml" },
+      fileExists: () => false,
+      ownedServices: { inspectOwnedServices: async () => containers },
+      retiredServiceIds: async () => new Set(["old-svc"]),
+      execFile: async (_file, args) => {
+        calls.push([...args]);
+        return { stdout: "", stderr: "" };
+      },
+    });
+
+  it("removes a retired service's own container by id, without compose", async () => {
+    const calls: string[][] = [];
+    await expect(
+      dispatchOpsOperation(
+        runtimeFor([retired], calls),
+        { kind: "service.remove", serviceId: "old-svc" },
+        retiredContext(retired),
+      ),
+    ).resolves.toEqual({ changed: true });
+    expect(calls).toEqual([["rm", "-f", "c".repeat(64)]]);
+    expect(calls.flat()).not.toContain("compose");
+  });
+
+  it("does nothing for a retired service without a container", async () => {
+    const calls: string[][] = [];
+    await expect(
+      dispatchOpsOperation(
+        runtimeFor([], calls),
+        { kind: "service.remove", serviceId: "old-svc" },
+        retiredContext(),
+      ),
+    ).resolves.toEqual({ changed: false });
+    expect(calls).toEqual([]);
+  });
+
+  it("fails with a host instruction when the retired service's container cannot be verified", async () => {
+    const calls: string[][] = [];
+    const runtime = createDockerRuntime({
+      stack: { infraDir: "/nonexistent", composePath: "/nonexistent/compose.yml" },
+      fileExists: () => false,
+      ownedServices: {
+        inspectOwnedServices: async () => [],
+        inspectInventory: async () => ({
+          services: [],
+          observedContainerIds: ["c".repeat(64)],
+          unverifiedServiceIds: ["old-svc"],
+        }),
+      },
+      retiredServiceIds: async () => new Set(["old-svc"]),
+      execFile: async (_file, args) => {
+        calls.push([...args]);
+        return { stdout: "", stderr: "" };
+      },
+    });
+    const failure = await dispatchOpsOperation(
+      runtime,
+      { kind: "service.remove", serviceId: "old-svc" },
+      retiredContext(),
+    ).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(OpsExecutionFailure);
+    const { errorClass, failureResult } = failure as OpsExecutionFailure;
+    expect(errorClass).toBe("runtime");
+    expect(opsFailureResultSchema.parse(failureResult)).toEqual({
+      diagnostics: {
+        tail: [
+          {
+            stream: "stderr",
+            message:
+              'The container "openmapx-old-svc" of the retired service "old-svc" cannot be verified as one this installation created. Remove it on the host (docker rm -f openmapx-old-svc), then retry.',
+          },
+        ],
+        truncated: false,
+      },
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses when the container changed since admission", async () => {
+    const calls: string[][] = [];
+    const replaced = { ...retired, containerId: "d".repeat(64) };
+    await expect(
+      dispatchOpsOperation(
+        runtimeFor([replaced], calls),
+        { kind: "service.remove", serviceId: "old-svc" },
+        retiredContext(retired),
+      ),
+    ).rejects.toThrow("Owned service claim changed");
+    await expect(
+      dispatchOpsOperation(
+        runtimeFor([replaced], calls),
+        { kind: "service.remove", serviceId: "old-svc" },
+        retiredContext(),
+      ),
+    ).rejects.toThrow("Owned service claim changed");
+    expect(calls).toEqual([]);
+  });
+});
+
 describe("fixed Docker runtime adapters", () => {
   it("starts a coordinator stack explicitly while preserving Data Manager and the executing agent", async () => {
     const prepared = await preparedStack(["motis", "postgis", "data-manager", "ops-agent"]),
@@ -190,6 +311,34 @@ describe("fixed Docker runtime adapters", () => {
       "motis",
       "postgis",
       "redis",
+    ]);
+  });
+
+  it("leaves services this release cannot run out of a whole-stack start", async () => {
+    const prepared = await preparedStack(["motis", "old-svc", "postgis", "ops-agent"]),
+      calls: string[][] = [];
+    const runtime = createDockerRuntime({
+      stack: prepared.stack,
+      fileExists: existsSync,
+      ownedServices,
+      retiredServiceIds: async () => new Set(["old-svc"]),
+      execFile: async (file, args) => {
+        calls.push([...args]);
+        if (args.includes("config")) return readPreparedDockerConfig(prepared.stack, file, args);
+        return { stdout: "", stderr: "" };
+      },
+    });
+    await dispatchOpsOperation(
+      runtime,
+      { kind: "stack.start", expectedConfigurationRevisionId: prepared.revisionId },
+      context(),
+    );
+    const starts = calls
+      .filter((args) => args.includes("up"))
+      .map((args) => args.slice(args.indexOf("up")));
+    expect(starts).toEqual([
+      ["up", "-d", "--no-recreate", "--no-deps", "motis", "postgis", "ops-agent"],
+      ["up", "-d", "--no-deps", "motis", "postgis"],
     ]);
   });
 

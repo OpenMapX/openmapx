@@ -626,9 +626,10 @@ this family. Host configuration revision ownership is documented in
 
 ## Extension administration
 
-`extensionAdminOperations` owns all thirteen catalog, installed-extension, preview,
-install/update/remove, settings (`GET` and `PUT /api/admin/extensions/:id/settings`),
-source and refresh operations. Producers use the shared
+`extensionAdminOperations` owns all eighteen catalog, installed-extension, preview,
+install/update/remove, enable/disable, purge, retained-data, pre-release, settings
+(`GET` and `PUT /api/admin/extensions/:id/settings`), source and refresh
+operations. Producers use the shared
 administration registrar after the inherited admin guard. The independent
 extension preview limiter and the shared install/update store limiter run before
 structural validation; global CSRF, public rate limits
@@ -638,21 +639,37 @@ Import the generated functions and canonical wire types from
 `@openmapx/core/api-admin-sdk`. Catalog list and detail are distinct projections;
 unfamiliar nested JSON remains inert and lossless, and unknown versions remain
 absent. Installed rows expose ISO timestamps and optional registry enrichment.
-Installed `hasUpdate` is `boolean | null`: `true` means a different matching
-catalog version, `false` means the same version, and `null` means comparison is
-unavailable (catalog failure, absent entry or missing version). `latestVersion`
+Installed `hasUpdate` is `boolean | null`: `true` means the catalog version is
+higher by semantic-version order, `false` means the same or a lower version, and
+`null` means comparison is unavailable (catalog failure, absent entry, missing
+version or a version that is not a semantic version). `latestVersion`
 is null when unavailable; `installedVersion` remains authoritative local data.
 Catalog-list `hasUpdate` remains boolean. Optional catalog failures do not hide
 local inventory; database and response-validation failures still fail the read.
 The browser retains current-origin cached inventory after a failed refetch with
 a stale warning and removal controls, but disables update using stale evidence.
 Preview responses retain all effective ports, the inspected repository commit,
-full security rating and confirmation fingerprint. Install, update and remove
-return HTTP 202 `{jobId}` acceptance; Activity observation owns terminal outcomes.
-Mutations are never retried automatically.
+full security rating and confirmation fingerprint. Install, update, remove,
+enable, disable and purge return HTTP 202 `{jobId}` acceptance; Activity
+observation owns terminal outcomes. Mutations are never retried automatically.
+While a job of an extension is queued or running, each of them answers
+`409 { code: "EXTENSION_JOB_ACTIVE", error }` for that extension. The lifecycle
+routes refuse with a `code` and a readable `error`: `EXTENSION_NOT_INSTALLED`
+(404), `EXTENSION_NOT_RETAINED` (404, purge of an id without kept data),
+`EXTENSION_ALREADY_ENABLED`, `EXTENSION_ALREADY_DISABLED`,
+`EXTENSION_PLATFORM_UNSUPPORTED`, `EXTENSION_RECOVERY_PENDING`,
+`EXTENSION_REVOCATION_UNVERIFIED` and
+`EXTENSION_INSTALLED` (409). Enable under a critical advisory of the revocation
+feed answers `409 { code: "EXTENSION_ADVISORY_UNACKNOWLEDGED", error, advisory: { key, reason, maxVersion } }`; send the
+`key` back as `acknowledgeAdvisory` to enable despite it. `reason` is display
+text, at most 500 characters. Remove with `data: "keep"` while erasures are owed
+answers `409 { code: "EXTENSION_ERASURES_PENDING", error, pendingErasures }`.
+When no catalogue source can be read, `GET /api/admin/extensions/catalog`
+answers `400 { code: "EXTENSION_CATALOG_UNAVAILABLE", error }`.
 
 Requests reject unknown keys, wrong types and explicit JSON null. Update may
-omit its body; remove and refresh accept absence or an empty object. Selectors
+omit its body; remove requires `{ "data": "keep" | "remove" }`; enable, disable,
+purge and refresh accept absence or an empty object. Selectors
 retain ID precedence when both are supplied. Source strings retain exact identity;
 URL, trust, provenance, revocation, persistence and host authorization remain domain
 responsibilities. Regenerate OpenAPI then SDK and run both freshness checks after
@@ -661,7 +678,11 @@ contract changes.
 Direct manifest URLs use the real safe-fetch path and full portable manifest
 validation, then apply revocation and platform policy to the validated identity.
 They always resolve at community trust. Catalog resolution retains ID, declared
-version, digest and immutable verified authorization checks. A critical entry
+version and digest checks; an entry is verified when it comes from the default
+catalog and pins its manifest by hash, whatever address that catalog is read
+from, and a verified manifest must pin every service to a 40-character commit.
+The catalog list answers `catalogSource: { mode, read }`, where `read` is
+`unavailable` when the default catalog could not be read. A critical entry
 blocks preview/install/update and worker execution of every version up to its
 semantic-version `maxVersion` (every version without one) until cleared; the
 `critical` field of a catalog response is present only when the advisory covers
@@ -699,6 +720,7 @@ repository's or integration archive's validation problems, the catalogue's
 verdict. That is the one deliberate exception to the fixed messages above;
 any other failure keeps the generic operation message. The codes are
 `EXTENSION_ID_RESERVED`, `EXTENSION_PLATFORM_UNSUPPORTED`, `EXTENSION_REVOKED`,
+`EXTENSION_REVOCATION_UNVERIFIED` (the revocation list could not be checked; retry later),
 `EXTENSION_MANIFEST_INVALID`, `EXTENSION_NAME_OWNED`,
 `EXTENSION_REPOSITORY_REJECTED`, `EXTENSION_INTEGRATION_REJECTED` and
 `EXTENSION_REFUSED`, and for install and update also

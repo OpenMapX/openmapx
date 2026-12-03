@@ -18,6 +18,20 @@ const systemStatus = {
     availableReleaseId: "v0.1.0-alpha.1",
     availableVersion: "0.1.0-alpha.1",
     availableDigest: "a".repeat(64),
+  } as {
+    configuredSelector: string;
+    currentReleaseId: string;
+    availableReleaseId: string;
+    availableVersion: string;
+    availableDigest: string;
+    availableExtensionProtocols?: { platform: string; webPlatform: string };
+    availableIncompatibleExtensions?: Array<{
+      extensionId: string | null;
+      kind: "service" | "integration";
+      id: string;
+      reason: "platform" | "webPlatform";
+      required: string;
+    }>;
   },
   images: [
     {
@@ -70,9 +84,55 @@ afterEach(() => {
   nth(systemStatus.images, 0).updateAvailable = true;
   nth(systemStatus.images, 0).status = "update-available";
   systemStatus.release.currentReleaseId = "prebaseline";
+  delete systemStatus.release.availableExtensionProtocols;
+  delete systemStatus.release.availableIncompatibleExtensions;
 });
 
 describe("SystemMaintenance", () => {
+  it("names the extensions the checked release cannot run and still offers the update", async () => {
+    systemStatus.release.availableExtensionProtocols = { platform: "1.0", webPlatform: "2.0" };
+    systemStatus.release.availableIncompatibleExtensions = [
+      {
+        extensionId: "maps",
+        kind: "integration",
+        id: "overlay",
+        reason: "webPlatform",
+        required: "1.0",
+      },
+      { extensionId: "maps", kind: "service", id: "tiles", reason: "platform", required: "1.0" },
+      { extensionId: null, kind: "integration", id: "solo", reason: "platform", required: "1.0" },
+    ];
+    const { SystemMaintenance } = await import("./SystemMaintenance");
+    render(<SystemMaintenance />);
+    expect(
+      screen.getByText(
+        "After this update, OpenMapX will disable 2 extensions that this release cannot run: maps, solo. Update or remove them first, or continue and update them once compatible versions exist.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/cannot check your installed extensions/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Update OpenMapX" })).not.toBeDisabled();
+  });
+
+  it("says a checked release without extension versions cannot be checked in advance", async () => {
+    const { SystemMaintenance } = await import("./SystemMaintenance");
+    render(<SystemMaintenance />);
+    expect(
+      screen.getByText(
+        "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/will disable/)).toBeNull();
+  });
+
+  it("says nothing about extensions when the checked release can run all of them", async () => {
+    systemStatus.release.availableExtensionProtocols = { platform: "1.0", webPlatform: "1.0" };
+    systemStatus.release.availableIncompatibleExtensions = [];
+    const { SystemMaintenance } = await import("./SystemMaintenance");
+    render(<SystemMaintenance />);
+    expect(screen.queryByText(/will disable/)).toBeNull();
+    expect(screen.queryByText(/cannot check your installed extensions/)).toBeNull();
+  });
+
   it("renders staged image state and safe operator actions", async () => {
     const { SystemMaintenance } = await import("./SystemMaintenance");
     const markup = renderToStaticMarkup(<SystemMaintenance />);

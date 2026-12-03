@@ -272,7 +272,10 @@ export async function planConfigurationMaintenance(
   const prospective = new Set(rendered.resolved.enabled.map((service) => service.manifest.id));
   if (!prospective.has("data-manager") || recreateServiceIds.some((id) => !prospective.has(id)))
     throw Error("Configuration maintenance coordinator/target prerequisite unavailable");
-  const current = services.readAppliedServiceIds(source.infraDir, authority.services);
+  const current = services.readAppliedServiceIds(source.infraDir, authority.services, {
+    // A generation an earlier release rendered may still select them.
+    ignoredIds: new Set((authority.retiredServices ?? []).map((service) => service.serviceId)),
+  });
   if (!current) throw Error("Current configuration generation required for maintenance");
   const serviceIds = [
     ...new Set([

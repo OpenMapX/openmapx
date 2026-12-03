@@ -852,6 +852,8 @@ export function SystemSettings({
               "auth.sessionDurationHours",
               "auth.twoFaEnabled",
               "auth.passwordMinLength",
+              // A list of extension ids, changed from the extension store.
+              "extensions.prereleaseOptIn",
             ].includes(setting.key),
         ),
       }))

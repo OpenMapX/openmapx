@@ -154,7 +154,7 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
     virtual.set(
       filename,
       `${virtual.get(filename)}
-      import { listAdminExtensionCatalog, getAdminExtensionCatalogEntry, listAdminInstalledExtensions, previewAdminExtensionInstall, installAdminExtension, updateAdminExtension, removeAdminExtension, listAdminExtensionSources, addAdminExtensionSource, removeAdminExtensionSource, refreshAdminExtensionCatalog } from "./extension-admin.generated";
+      import { listAdminExtensionCatalog, getAdminExtensionCatalogEntry, listAdminInstalledExtensions, previewAdminExtensionInstall, installAdminExtension, updateAdminExtension, removeAdminExtension, listAdminExtensionSources, addAdminExtensionSource, removeAdminExtensionSource, refreshAdminExtensionCatalog, enableAdminExtension, disableAdminExtension, purgeAdminExtension, listAdminRetainedExtensions, setAdminExtensionPrereleases } from "./extension-admin.generated";
       import type { AdminExtensionInstallPreview, AdminInstalledExtension, AdminExtensionSource } from "../../contracts/extension-admin";
       listAdminExtensionCatalog({q: "a & b", type: "fallback", sort: "fallback"}).then(response => {
         if (response.status === 200) {
@@ -189,7 +189,19 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       installAdminExtension({id: "a"});
       // @ts-expect-error The host-port confirmation is gone.
       updateAdminExtension("id", {hostPortConfirmation: "opaque"});
-      removeAdminExtension("id", undefined); removeAdminExtension("id", {});
+      removeAdminExtension("id", {data: "keep"}); removeAdminExtension("id", {data: "remove"});
+      // @ts-expect-error An uninstall names what happens to the data.
+      removeAdminExtension("id", {});
+      // @ts-expect-error An uninstall names what happens to the data.
+      removeAdminExtension("id", undefined);
+      enableAdminExtension("id", undefined); enableAdminExtension("id", {acknowledgeAdvisory: "a".repeat(64)}).then(response => {
+        if (response.status === 409 && "advisory" in response.data) { const key: string = response.data.advisory.key; const bound: string | null = response.data.advisory.maxVersion; }
+      });
+      disableAdminExtension("id", undefined); purgeAdminExtension("id", {});
+      listAdminRetainedExtensions().then(response => { if (response.status === 200) { for (const item of response.data.retained) { const id: string = item.extensionId; } } });
+      setAdminExtensionPrereleases("id", {show: true});
+      // @ts-expect-error The pre-release choice is a boolean.
+      setAdminExtensionPrereleases("id", {show: "on"});
       refreshAdminExtensionCatalog(undefined); refreshAdminExtensionCatalog({});
       listAdminExtensionSources().then(response => { if (response.status === 200) { for (const entry of response.data.sources) { const source: AdminExtensionSource = entry; } } });
       addAdminExtensionSource({url: "https://example.test", label: "Synthetic"});

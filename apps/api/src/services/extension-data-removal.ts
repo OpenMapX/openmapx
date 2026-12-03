@@ -7,6 +7,7 @@ import { db, sql } from "../db";
 import * as schema from "../db/schema";
 import {
   capabilityBinding,
+  extensionSetting,
   installedExtension,
   integrationConfig,
   integrationSecret,
@@ -205,9 +206,11 @@ async function removeExtensionDataLocked(
     throw new ExtensionPreflightError(
       `Extension "${extensionId}" is installed; its data is removed by uninstalling it`,
     );
-  const published = (await readCommunityServices({ signal: ctx.signal })).services
-    .filter((service) => service.extensionId === extensionId)
-    .map((service) => service.repository);
+  // The repository record names its extension in every release, also for a
+  // repository this release sets aside; a service entry does not always.
+  const published = (await readCommunityServices({ signal: ctx.signal })).repositories
+    .filter((repository) => repository.extensionId === extensionId)
+    .map((repository) => repository.repository);
   if (published.length > 0)
     throw new ExtensionPreflightError(
       `Extension "${extensionId}" still has a published service repository (${[...new Set(published)].join(", ")}); remove the extension first`,
@@ -273,6 +276,9 @@ async function removeExtensionDataLocked(
       const result = await removeIntegrationData(client, integrationId);
       afterCommit.push(result.afterCommit);
     }
+    // Counted so the summary names only what there was: a removal that finds
+    // nothing left, as a resumed or repeated one does, says so.
+    let storedRows = 0;
     for (const table of [
       serviceConfig,
       serviceSecret,
@@ -280,16 +286,26 @@ async function removeExtensionDataLocked(
       integrationSecret,
       capabilityBinding,
     ])
-      await tx.delete(table).where(eq(table.ownerExtensionId, extensionId));
+      storedRows += (
+        await tx
+          .delete(table)
+          .where(eq(table.ownerExtensionId, extensionId))
+          .returning({ owner: table.ownerExtensionId })
+      ).length;
+    storedRows += (
+      await tx
+        .select({ key: extensionSetting.key })
+        .from(extensionSetting)
+        .where(eq(extensionSetting.extensionId, extensionId))
+        .limit(1)
+    ).length;
     await deleteExtensionSettings(tx, extensionId);
     await releaseNameClaims(tx, extensionId);
-    return afterCommit;
+    return { afterCommit, storedRows };
   });
-  for (const afterCommit of finished) await afterCommit();
-  removed.push(
-    ...integrations.map((id) => `integration data ${id}`),
-    "settings and stored configuration",
-  );
+  for (const afterCommit of finished.afterCommit) await afterCommit();
+  removed.push(...integrations.map((id) => `integration data ${id}`));
+  if (finished.storedRows > 0) removed.push("settings and stored configuration");
   return { removed };
 }
 

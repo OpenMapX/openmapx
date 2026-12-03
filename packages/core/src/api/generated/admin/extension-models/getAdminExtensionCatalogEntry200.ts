@@ -19,6 +19,7 @@ export type GetAdminExtensionCatalogEntry200 = {
   tags?: string[];
   version?: string;
   minPlatform?: string;
+  minWebPlatform?: string;
   lastUpdated?: string;
   manifest?: string;
   /** @pattern ^[a-f0-9]{64}$ */
@@ -26,12 +27,15 @@ export type GetAdminExtensionCatalogEntry200 = {
   services?: GetAdminExtensionCatalogEntry200ServicesItem[];
   integrations?: GetAdminExtensionCatalogEntry200IntegrationsItem[];
   featured?: boolean;
+  prerelease?: boolean;
+  changelog?: string;
   trust?: GetAdminExtensionCatalogEntry200Trust;
   compatible: boolean;
   platformVersion: string;
   /** @nullable */
   removed: string | null;
   critical: GetAdminExtensionCatalogEntry200Critical;
+  prereleaseAvailable: boolean;
   componentList: GetAdminExtensionCatalogEntry200ComponentListItem[];
   [key: string]: unknown;
 };

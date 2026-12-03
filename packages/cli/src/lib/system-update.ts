@@ -8,6 +8,7 @@ import {
   adminPlatformPreviewInputSchema,
   adminPlatformPreviewRetainedSchema,
   adminServiceAcceptedSchema,
+  adminSystemStatusSchema,
   HOST_MUTATING_JOB_TYPES,
   publicSessionSchema,
 } from "@openmapx/core/api-contracts";
@@ -47,7 +48,11 @@ export interface SystemUpdateOptions extends AdminSessionOptions {
   createBackup?: boolean;
   timeoutMs?: number;
   pollMs?: number;
+  /** Where information for the administrator goes; standard output by default. */
+  print?: (line: string) => void;
 }
+const EXTENSION_COMPATIBILITY_UNKNOWN =
+  "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.";
 export async function runSystemUpdate(options: SystemUpdateOptions): Promise<{ jobId: string }> {
   const { origin, headers: session } = adminSessionRequest(options);
   const store = new SystemUpdateReceiptStore(options.receipt);
@@ -251,6 +256,40 @@ export async function runSystemUpdate(options: SystemUpdateOptions): Promise<{ j
       await pause();
     }
   }
+  /**
+   * What the checked release cannot run among the installed extensions. It
+   * informs and never stops the update; without an answer, or for another
+   * release than the one checked last, compatibility is unknown.
+   */
+  async function printExtensionCompatibility() {
+    const print = options.print ?? ((line: string) => console.log(line));
+    let release: z.infer<typeof adminSystemStatusSchema>["release"] | undefined;
+    try {
+      const response = await request("/api/admin/system");
+      release = adminSystemStatusSchema.parse(response).release;
+    } catch {
+      release = undefined;
+    }
+    const known =
+      release?.availableReleaseId === options.releaseId &&
+      release.availableDigest === options.manifestDigest
+        ? release
+        : undefined;
+    if (!known?.availableExtensionProtocols) {
+      print(EXTENSION_COMPATIBILITY_UNKNOWN);
+      return;
+    }
+    const incompatible = known.availableIncompatibleExtensions ?? [];
+    if (incompatible.length === 0) return;
+    const names = [...new Set(incompatible.map((entry) => entry.extensionId ?? entry.id))];
+    print(
+      `After this update, OpenMapX will disable ${names.length === 1 ? "1 extension" : `${names.length} extensions`} that this release cannot run: ${names.join(", ")}. Update or remove them first, or continue and update them once compatible versions exist.`,
+    );
+    for (const entry of incompatible)
+      print(
+        `${entry.extensionId ?? entry.id} ${entry.kind} ${entry.id} needs ${entry.reason} ${entry.required}`,
+      );
+  }
   if (receipt.createBackup) {
     if (receipt.steps.backup.body === null) await guard();
     await store.freeze("backup", { name: receipt.backupName });
@@ -289,6 +328,7 @@ export async function runSystemUpdate(options: SystemUpdateOptions): Promise<{ j
       release: identity.release,
     }),
   );
+  await printExtensionCompatibility();
   const reviewed = await post(
     "preview",
     "/api/admin/platform/configuration/preview",

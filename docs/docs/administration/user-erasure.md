@@ -110,9 +110,9 @@ data, and the manifest records it with a reason code. The case gets an
 operator task named `extension:<id>` whose public code is that reason, so it
 cannot be completed until you resolve it: provide the person with the
 extension's data (from its `ext_<id>` schema, or by repairing the extension (a
-disabled extension is enabled again by removing it and installing it again,
-which keeps its data) and letting the person download again), then resolve
-the task. The
+disabled extension is enabled again with **Enable** under
+**Admin → Extensions → Installed**) and letting the person download again),
+then resolve the task. The
 API log has one line per extension left out, with the case id and the
 reason.
 The **Download browser data** action is a separate local JSON supplement: it

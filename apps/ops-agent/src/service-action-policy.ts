@@ -1,4 +1,4 @@
-import type { ServiceAction, ServiceActionDecision } from "@openmapx/core/ops";
+import type { OpsOperationKind, ServiceAction, ServiceActionDecision } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import type { OwnedServiceSnapshot } from "./owned-services";
 
@@ -13,6 +13,21 @@ export interface ServiceAuthority {
     buildable: boolean;
     creationDependencies?: readonly string[];
   }[];
+  /** Services of recorded community repositories this release cannot run. */
+  retiredServiceIds?: ReadonlySet<string>;
+}
+
+/**
+ * Whether `kind` may act on `serviceId` as a service this release cannot run.
+ * It has no manifest here, so only the removal of its container is allowed;
+ * removal also stops it, and nothing stops a retired service on its own.
+ */
+export function decideRetiredServiceOperation(
+  authority: Pick<ServiceAuthority, "retiredServiceIds">,
+  serviceId: string,
+  kind: OpsOperationKind,
+): boolean {
+  return authority.retiredServiceIds?.has(serviceId) === true && kind === "service.remove";
 }
 
 const controlPlane = new Set<string>(CONTROL_PLANE_SERVICE_IDS);

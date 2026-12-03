@@ -5,6 +5,16 @@ import * as sdk from "@openmapx/core/api-admin-sdk";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { uniformErrorHandler } from "../../server-wiring";
+import {
+  resetCatalogSources,
+  sourceStorage,
+} from "../../services/__tests__/support/in-memory-catalog-sources";
+import { revocationStore } from "../../services/__tests__/support/in-memory-revocation-store";
+import {
+  LATEST_CATALOG_URL,
+  PINNED_CATALOG_URL,
+  sourcesKey,
+} from "../../services/extension-catalog-sources";
 import { mockAdminSession } from "../../test/auth";
 import { storeInstallLimit } from "../../utils/rate-limit";
 import { administrationSdkFetch } from "./helpers/administration-sdk-fetch";
@@ -56,6 +66,28 @@ vi.mock("../../services/extension-settings", async (original) => ({
   ...(await original<typeof import("../../services/extension-settings")>()),
   installedExtensionManifest: async (id: string) => ({ id }),
 }));
+// An uninstall is never refused by the revocation feed; its own checks, and
+// the refusal while a job of the extension is active, are tested with the routes.
+vi.mock("../../services/extension-admin-state", async (original) => ({
+  ...(await original<typeof import("../../services/extension-admin-state")>()),
+  admitRemove: async () => null,
+  activeJobRefusal: async () => null,
+}));
+vi.mock("../../services/extension-catalog-sources", async (original) =>
+  (await import("../../services/__tests__/support/in-memory-catalog-sources")).withInMemorySources(
+    await original(),
+  ),
+);
+vi.mock("../../services/extension-policy", async () =>
+  (
+    await import("../../services/__tests__/support/in-memory-catalog-sources")
+  ).inMemoryExtensionPolicy(),
+);
+vi.mock("../../services/extension-revocations", async (original) =>
+  (
+    await import("../../services/__tests__/support/in-memory-revocation-store")
+  ).withMemoryRevocationStore(await original()),
+);
 
 const manifest = {
   id: "safe-extension",
@@ -76,12 +108,19 @@ let advisory: {
   removed?: { id: string; reason: string }[];
   critical?: { id: string; reason: string; maxVersion?: string }[];
 };
+/** The key of the default sources, the only ones these tests read. */
+const defaultSourcesKey = sourcesKey(
+  { mode: "latest", url: LATEST_CATALOG_URL, fallbackUrl: PINNED_CATALOG_URL },
+  [],
+);
 function catalog(overrides = {}) {
   ports.cache.set(
     "extstore:catalog",
     JSON.stringify({
       entries: [{ ...manifest, manifest: url, trust: "community", ...overrides }],
       killSwitch: { removed: [], critical: [] },
+      sourcesKey: defaultSourcesKey,
+      defaultSourceRead: "latest",
     }),
   );
 }
@@ -100,6 +139,8 @@ beforeEach(async () => {
   vi.resetAllMocks();
   ports.logs.length = 0;
   ports.cache.clear();
+  revocationStore.reset();
+  resetCatalogSources();
   advisory = {};
   vi.mocked(lookup).mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
   ports.provider.mockImplementation(
@@ -231,20 +272,22 @@ describe("real resolver through extension routes and final SDK", () => {
       expect((await sdk.updateAdminExtension(manifest.id, undefined, opts)).status).toBe(400);
       expect(ports.enqueue).not.toHaveBeenCalled();
       expect(ports.preview).not.toHaveBeenCalled();
-      expect((await sdk.removeAdminExtension(manifest.id, undefined, opts)).status).toBe(202);
+      await resetLimits();
+      expect((await sdk.removeAdminExtension(manifest.id, { data: "remove" }, opts)).status).toBe(
+        202,
+      );
       advisory = {};
       await resetLimits();
       expect((await sdk.updateAdminExtension(manifest.id, undefined, opts)).status).toBe(202);
     },
   );
-  it("retains cached denials with stale feed data and permits a known clear stale snapshot", async () => {
-    ports.cache.set(
-      "extstore:revocations",
-      JSON.stringify({
+  it("retains stored denials with stale feed data and permits a known clear stale snapshot", async () => {
+    await revocationStore.write(
+      {
         removed: [],
-        critical: [[manifest.id, { reason: "Synthetic cached advisory", maxVersion: "2.0.0" }]],
-        fetchedAtMs: 1,
-      }),
+        critical: [[manifest.id, { reason: "Synthetic stored advisory", maxVersion: "2.0.0" }]],
+      },
+      1,
     );
     ports.provider.mockImplementation(async (input: string) => {
       if (input !== url) throw new Error("Synthetic feed unavailable");
@@ -258,10 +301,7 @@ describe("real resolver through extension routes and final SDK", () => {
       data: { error: "Extension flagged critical" },
     });
     expect(ports.enqueue).not.toHaveBeenCalled();
-    ports.cache.set(
-      "extstore:revocations",
-      JSON.stringify({ removed: [], critical: [], fetchedAtMs: 1 }),
-    );
+    await revocationStore.write({ removed: [], critical: [] }, 1);
     await resetLimits();
     expect((await sdk.updateAdminExtension(manifest.id, undefined, opts)).status).toBe(202);
   });
@@ -455,7 +495,7 @@ describe("real resolver through extension routes and final SDK", () => {
     ).toBe(202);
     expect(ports.enqueue.mock.calls[1]?.[1].sourceTrust).toBe("verified");
   });
-  it.each(["provider", "JSON", "staging", "Redis"])(
+  it.each(["provider", "JSON", "staging", "source storage"])(
     "bounds %s failures and logs without reflecting dependency data",
     async (kind) => {
       if (kind === "provider") ports.provider.mockRejectedValue(new Error(sensitive));
@@ -467,10 +507,10 @@ describe("real resolver through extension routes and final SDK", () => {
             }),
         );
       if (kind === "staging") ports.preview.mockRejectedValue(new Error(sensitive));
-      if (kind === "Redis") ports.persist.mockRejectedValue(new Error(sensitive));
+      if (kind === "source storage") sourceStorage.failure = new Error(sensitive);
       const opts = options();
       const results = [];
-      if (kind === "Redis")
+      if (kind === "source storage")
         results.push(await sdk.addAdminExtensionSource({ url, label: "Synthetic" }, opts));
       else {
         results.push(await sdk.previewAdminExtensionInstall({ id: manifest.id }, opts));
@@ -485,7 +525,7 @@ describe("real resolver through extension routes and final SDK", () => {
         expect(result.status).toBe(400);
         expect(JSON.stringify(result.data)).not.toMatch(/sentinel-|example\.test|\/file/);
       }
-      if (kind !== "Redis" && kind !== "staging") {
+      if (kind !== "source storage" && kind !== "staging") {
         expect(await sdk.getAdminExtensionCatalogEntry(manifest.id, opts)).toMatchObject({
           status: 200,
           data: { componentList: [] },
@@ -522,6 +562,8 @@ describe("real resolver through extension routes and final SDK", () => {
   ])(
     "malformed %s catalog cannot publish or audit refresh success through the final SDK",
     async (_name, body) => {
+      // One address for the default catalogue, so each refresh reads one document.
+      resetCatalogSources("pinned");
       const denied = JSON.stringify({
         entries: [{ id: "old", name: "Old" }],
         killSwitch: { removed: [["old", "delisted"]], critical: [["old", { reason: "security" }]] },
@@ -532,17 +574,7 @@ describe("real resolver through extension routes and final SDK", () => {
       // If malformed acquisition reaches the real helper's EVAL boundary, permit
       // publication so this regression fails on false success, not a fake error.
       ports.persist.mockImplementation(
-        async (
-          _script,
-          _count,
-          _sources,
-          catalogKey,
-          _sourcePresent,
-          _sourceRaw,
-          _catalogPresent,
-          _catalogRaw,
-          next,
-        ) => {
+        async (_script, _count, catalogKey, _catalogPresent, _catalogRaw, next) => {
           ports.cache.set(catalogKey, next);
           return 1;
         },

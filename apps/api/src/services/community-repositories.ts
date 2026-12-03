@@ -45,8 +45,11 @@ export interface RepositoryInspection {
   commit: string;
   valid: boolean;
   problems: string[];
-  /** Host directories the services request that do not exist on the host. */
-  missingHostPaths: string[];
+  /**
+   * Host directories the services request that do not exist on the host;
+   * null when the agent did not check them (one of an earlier release).
+   */
+  missingHostPaths: string[] | null;
   services: InspectedRepositoryService[];
 }
 
@@ -111,7 +114,7 @@ export async function inspectServiceRepository(
     commit: result.commit,
     valid: result.valid && problems.length === result.problems.length,
     problems,
-    missingHostPaths: [...result.missingHostPaths],
+    missingHostPaths: result.missingHostPaths ? [...result.missingHostPaths] : null,
     services,
   };
 }

@@ -484,6 +484,14 @@ export function SystemMaintenance({
       (updateCount > 0 ||
         status?.release?.availableReleaseId !== status?.release?.currentReleaseId),
   );
+  // An extension is named once however many of its components cannot run.
+  const incompatibleExtensionNames = [
+    ...new Set(
+      (status?.release?.availableIncompatibleExtensions ?? []).map(
+        (entry) => entry.extensionId ?? entry.id,
+      ),
+    ),
+  ];
 
   if (statusQuery.isError) {
     return <ErrorState message={t("loadFailed")} onRetry={() => statusQuery.refetch()} />;
@@ -570,6 +578,22 @@ export function SystemMaintenance({
                 {t("manifest", { digest: status.release.availableDigest })}
               </Typography>
             )}
+            {/* Without published protocol numbers the answer is unknown, never "compatible". */}
+            {status?.release?.availableReleaseId &&
+              (!status.release.availableExtensionProtocols ? (
+                <Typography variant="body2" sx={{ mt: 1, color: "text.secondary" }}>
+                  {t("extensionCompatibilityUnknown")}
+                </Typography>
+              ) : (
+                incompatibleExtensionNames.length > 0 && (
+                  <Alert severity="warning" sx={{ mt: 1 }}>
+                    {t("incompatibleExtensions", {
+                      count: incompatibleExtensionNames.length,
+                      names: incompatibleExtensionNames.join(", "),
+                    })}
+                  </Alert>
+                )
+              ))}
             <Typography variant="body2" sx={{ mt: 1, color: "text.secondary" }}>
               {t("releaseSelectionHelp")}
             </Typography>

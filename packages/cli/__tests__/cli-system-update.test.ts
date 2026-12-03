@@ -120,6 +120,52 @@ async function fixture(mode = "success") {
       }
       return send({ jobs: [], total: 0 });
     }
+    if (req.url === "/api/admin/system")
+      return send({
+        deployment: {
+          dockerAvailable: true,
+          composeRendered: true,
+          hostControlConfigured: true,
+          maintenanceReady: true,
+        },
+        images: [],
+        release: {
+          configuredSelector: "main",
+          availableReleaseId: checked.releaseId,
+          availableDigest: mode === "republished" ? "e".repeat(64) : checked.manifestDigest,
+          ...(mode === "unknown"
+            ? {}
+            : {
+                availableExtensionProtocols: { platform: "1.0", webPlatform: "2.0" },
+                availableIncompatibleExtensions:
+                  mode === "incompatible"
+                    ? [
+                        {
+                          extensionId: "maps",
+                          kind: "integration",
+                          id: "overlay",
+                          reason: "webPlatform",
+                          required: "1.0",
+                        },
+                        {
+                          extensionId: "maps",
+                          kind: "service",
+                          id: "tiles",
+                          reason: "platform",
+                          required: "1.0",
+                        },
+                        {
+                          extensionId: "weather",
+                          kind: "extension",
+                          id: "weather",
+                          reason: "platform",
+                          required: "1.3",
+                        },
+                      ]
+                    : [],
+              }),
+        },
+      });
     if (req.url === "/api/admin/platform/configuration")
       return send({
         expectedCurrentRevisionId: null,
@@ -227,6 +273,47 @@ it("backs up then reviews and applies the exact checked release as the administr
     "/api/admin/platform/configuration/apply",
   ]);
   expect(f.requests.find((r) => r.url.endsWith("/preview"))?.body.changes).toEqual({ version: 1 });
+});
+it("prints the extensions the checked release cannot run before it sends the preview, and continues", async () => {
+  const f = await fixture("incompatible");
+  const printed: string[] = [];
+  await runSystemUpdate({
+    ...f.options,
+    print: (line) => {
+      printed.push(line);
+      if (f.counts().previewPosts > 0) throw Error("printed after the preview was sent");
+    },
+  });
+  expect(printed).toEqual([
+    "After this update, OpenMapX will disable 2 extensions that this release cannot run: maps, weather. Update or remove them first, or continue and update them once compatible versions exist.",
+    "maps integration overlay needs webPlatform 1.0",
+    "maps service tiles needs platform 1.0",
+    "weather extension weather needs platform 1.3",
+  ]);
+  expect(f.counts()).toEqual({ backupPosts: 1, previewPosts: 1, applyPosts: 1 });
+});
+it("says a checked release without extension versions cannot be checked in advance", async () => {
+  const f = await fixture("unknown");
+  const printed: string[] = [];
+  await runSystemUpdate({ ...f.options, print: (line) => printed.push(line) });
+  expect(printed).toEqual([
+    "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.",
+  ]);
+  expect(f.counts().applyPosts).toBe(1);
+});
+it("treats a checked release published again under the same id as unknown", async () => {
+  const f = await fixture("republished");
+  const printed: string[] = [];
+  await runSystemUpdate({ ...f.options, print: (line) => printed.push(line) });
+  expect(printed).toEqual([
+    "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.",
+  ]);
+});
+it("prints nothing about extensions when the checked release can run all of them", async () => {
+  const f = await fixture();
+  const printed: string[] = [];
+  await runSystemUpdate({ ...f.options, print: (line) => printed.push(line) });
+  expect(printed).toEqual([]);
 });
 it("skips all backup requests only when explicitly requested", async () => {
   const f = await fixture();

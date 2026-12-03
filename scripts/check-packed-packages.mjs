@@ -106,7 +106,7 @@ import { validateManifest } from "@openmapx/extension-contracts/integration";
 import { validateServiceManifest } from "@openmapx/extension-contracts/service";
 import { validateExtensionManifest } from "@openmapx/extension-contracts/extension";
 import { validateArtifactMetadata } from "@openmapx/extension-contracts/artifact";
-import { satisfiesPlatformVersion } from "@openmapx/extension-contracts/platform";
+import { incompatibleRequirements, satisfiesPlatformVersion } from "@openmapx/extension-contracts/platform";
 import { parseContributors } from "@openmapx/extension-contracts/contributors";
 import { createAuthoringSchemas } from "@openmapx/extension-contracts/schemas";
 assert(validateManifest({id:"demo",version:"1.0.0",platform:"1.0",domains:["knowledge"],quality:"community"},{firstParty:false}).valid);
@@ -115,6 +115,7 @@ assert(!validateServiceManifest({id:"bad"},{firstParty:false}).valid);
 assert(!validateExtensionManifest({id:"empty",name:"Empty",version:"0.1.0",platform:"1.0"}).valid);
 assert(validateArtifactMetadata({schemaVersion:1,id:"demo",platformVersion:"1.0",builtAt:"1970-01-01T00:00:00Z"},"demo","1.2").valid);
 assert(!satisfiesPlatformVersion("bogus"));
+assert.equal(incompatibleRequirements([{kind:"service",id:"demo",platform:"1.0"}]).length,0);
 assert.deepEqual(parseContributors([]),[]);
 assert.equal(createAuthoringSchemas().extension.type,"object");
 for (const subpath of ["", "/identifiers", "/semver", "/media-hosts", "/capabilities", "/licensing", "/attribution", "/archive", "/grants"]) {

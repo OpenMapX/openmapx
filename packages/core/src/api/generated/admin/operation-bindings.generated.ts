@@ -220,6 +220,13 @@ export async function deleteApiDataManagerTransitSourcesSourceIdRequest<T>(
 ): Promise<T> {
   return deleteApiDataManagerTransitSourcesSourceIdBound<T>(url, options);
 }
+const disableAdminExtensionBound = bindAdminOperation("disableAdminExtension");
+export async function disableAdminExtensionRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return disableAdminExtensionBound<T>(url, options);
+}
 const disableAdminIntegrationBound = bindAdminOperation("disableAdminIntegration");
 export async function disableAdminIntegrationRequest<T>(
   url: string,
@@ -235,6 +242,13 @@ export async function downloadAdminArtifactTransferContentRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return downloadAdminArtifactTransferContentBound<T>(url, options);
+}
+const enableAdminExtensionBound = bindAdminOperation("enableAdminExtension");
+export async function enableAdminExtensionRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return enableAdminExtensionBound<T>(url, options);
 }
 const enableAdminIntegrationBound = bindAdminOperation("enableAdminIntegration");
 export async function enableAdminIntegrationRequest<T>(
@@ -788,6 +802,13 @@ export async function listAdminProviderHealthRequest<T>(
 ): Promise<T> {
   return listAdminProviderHealthBound<T>(url, options);
 }
+const listAdminRetainedExtensionsBound = bindAdminOperation("listAdminRetainedExtensions");
+export async function listAdminRetainedExtensionsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return listAdminRetainedExtensionsBound<T>(url, options);
+}
 const listAdminServiceBackupsBound = bindAdminOperation("listAdminServiceBackups");
 export async function listAdminServiceBackupsRequest<T>(
   url: string,
@@ -1029,6 +1050,13 @@ export async function pullAdminServiceImagesRequest<T>(
 ): Promise<T> {
   return pullAdminServiceImagesBound<T>(url, options);
 }
+const purgeAdminExtensionBound = bindAdminOperation("purgeAdminExtension");
+export async function purgeAdminExtensionRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return purgeAdminExtensionBound<T>(url, options);
+}
 const refreshAdminExtensionCatalogBound = bindAdminOperation("refreshAdminExtensionCatalog");
 export async function refreshAdminExtensionCatalogRequest<T>(
   url: string,
@@ -1179,6 +1207,13 @@ export async function setAdminAccountPasswordRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return setAdminAccountPasswordBound<T>(url, options);
+}
+const setAdminExtensionPrereleasesBound = bindAdminOperation("setAdminExtensionPrereleases");
+export async function setAdminExtensionPrereleasesRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return setAdminExtensionPrereleasesBound<T>(url, options);
 }
 const setAdminIntegrationBindingBound = bindAdminOperation("setAdminIntegrationBinding");
 export async function setAdminIntegrationBindingRequest<T>(

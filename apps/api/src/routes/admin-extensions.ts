@@ -10,9 +10,27 @@ import {
   DIRECT_OPS_IDEMPOTENCY_HEADER,
   parseDirectOpsIdempotency,
 } from "../services/direct-ops-idempotency";
+import {
+  activeJobRefusal,
+  admitDisable,
+  admitEnable,
+  admitPurge,
+  admitRemove,
+  installedExtensionStates,
+} from "../services/extension-admin-state";
+import {
+  hasNewerVersion,
+  type SelectedCatalogEntry,
+  setPrereleaseOptIn,
+} from "../services/extension-catalog-select";
 import { criticalAdvisoryFor } from "../services/extension-critical-advisory";
-import { ExtensionPreflightError, type ExtensionRefusalCode } from "../services/extension-errors";
+import {
+  ExtensionPreflightError,
+  type ExtensionRefusalCode,
+  REVOCATION_UNVERIFIED_MESSAGE,
+} from "../services/extension-errors";
 import { normalizeExtensionInstallPayload } from "../services/extension-install-payload";
+import { readExtensionPolicy } from "../services/extension-policy";
 import { reviewExtensionInstallRequest } from "../services/extension-preview";
 import {
   describeExtensionSettings,
@@ -36,6 +54,7 @@ import {
 import {
   addExtensionSource,
   type ExtensionCatalogEntry,
+  getCatalogListing,
   getExtensionCatalog,
   getExtensionCatalogEntry,
   getExtensionCatalogWithWarnings,
@@ -136,7 +155,20 @@ function installFailure(
   };
 }
 
+/**
+ * Admission asks the revocation feed on every request; the store's lists
+ * accept a copy up to an hour old. Either way the stored copy denies when the
+ * feed cannot be read.
+ */
+const ADMISSION_READ = { maxAgeMs: 0 };
+
 function assertAdmission(entry: ExtensionCatalogEntry, kill: KillSwitch): void {
+  if (kill.unverified)
+    throw new ExtensionInstallRequestError(
+      REVOCATION_UNVERIFIED_MESSAGE,
+      400,
+      "EXTENSION_REVOCATION_UNVERIFIED",
+    );
   if (kill.removed.has(entry.id))
     throw new ExtensionInstallRequestError("Extension delisted", 400, "EXTENSION_REVOKED");
   if (criticalAdvisoryFor(kill, entry.id, entry.version))
@@ -245,9 +277,10 @@ async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promis
   manifest: coreServices.ExtensionManifest;
   sourceUrl?: string;
   sourceTrust: "verified" | "community";
+  catalogChangelog?: string;
 }> {
   if (body.id) {
-    const kill = await getKillSwitch();
+    const kill = await getKillSwitch(ADMISSION_READ);
     const entry = await getExtensionCatalogEntry(body.id);
     if (!entry) throw new ExtensionInstallRequestError("Extension not found", 404);
     assertAdmission(entry, kill);
@@ -255,6 +288,7 @@ async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promis
       manifest: await resolveExtensionManifest(entry),
       sourceUrl: entry.manifest ? normalizeExtensionLocator(entry.manifest) : undefined,
       sourceTrust: entry.trust === "verified" ? "verified" : "community",
+      ...(entry.changelog ? { catalogChangelog: entry.changelog } : {}),
     };
   }
   if (body.manifestUrl) {
@@ -267,8 +301,9 @@ async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promis
         name: manifest.name,
         version: manifest.version,
         minPlatform: manifest.platform,
+        minWebPlatform: manifest.webPlatform,
       },
-      await getKillSwitch(),
+      await getKillSwitch(ADMISSION_READ),
     );
     return { manifest, sourceUrl, sourceTrust: "community" };
   }
@@ -315,12 +350,30 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
   });
 
   // GET /admin/extensions/catalog
-  registerExtensionAdminRoute(app, "listAdminExtensionCatalog", async (request) => {
+  registerExtensionAdminRoute(app, "listAdminExtensionCatalog", async (request, reply) => {
     const { q, category, trust, type, sort = "az" } = request.query;
-    let entries = await getExtensionCatalog();
-    const kill = await getKillSwitch();
+    let entries: ExtensionCatalogEntry[];
+    let kill: KillSwitch;
+    let catalogSource: Awaited<ReturnType<typeof getCatalogListing>>["catalogSource"];
+    try {
+      ({ entries, kill, catalogSource } = await getCatalogListing());
+    } catch (error) {
+      // No catalogue could be read (offline, say): the store says so, while
+      // the installed list, which does not need one, still answers. A fault of
+      // the store itself stays a server error.
+      if (error instanceof ExtensionStoreError && error.category === "catalog_acquisition_failed") {
+        request.log.warn({ errorClass: safeErrorClass(error) }, "Extension catalog unavailable");
+        return reply.status(400).send({
+          code: "EXTENSION_CATALOG_UNAVAILABLE",
+          error: error.message,
+        });
+      }
+      throw error;
+    }
     const installed = await listInstalledExtensions();
     const installedMap = new Map(installed.map((i) => [i.id, i]));
+    const policy = await readExtensionPolicy();
+    const optIns = new Set(policy.prereleaseOptIn);
 
     if (q) {
       const lq = q.toLowerCase();
@@ -354,8 +407,9 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           platformVersion: PLATFORM_VERSION,
           installed: !!inst,
           installedVersion: inst?.installedVersion ?? null,
-          // No spurious update when the live version is unknown (manifest fetch failed).
-          hasUpdate: !!inst && e.version != null && inst.installedVersion !== e.version,
+          // Only a newer semantic version is an update: an unknown or unreadable
+          // version is none, and an older one is never offered as an update.
+          hasUpdate: !!inst && hasNewerVersion(e.version, inst.installedVersion) === true,
           removed: kill.removed.has(e.id) ? kill.removed.get(e.id) : null,
           critical: criticalAdvisoryFor(kill, e.id, e.version) ?? null,
           installedCritical: inst
@@ -364,10 +418,17 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           // `verified` | `community` | `revoked` | `stale-revocation-data` are
           // distinct states. "We could not check" must never render as "clean".
           status: extensionStatus(e, kill, inst?.installedVersion),
+          prerelease: e.prerelease === true,
+          showPrereleases: optIns.has(e.id),
+          changelog: e.changelog ?? null,
         };
       }),
       total: entries.length,
       revocationDataStale: kill.stale,
+      revocationCheckedAt:
+        typeof kill.checkedAtMs === "number" ? new Date(kill.checkedAtMs).toISOString() : null,
+      revocationCheckEnabled: policy.revocationCheck,
+      catalogSource,
     };
   });
 
@@ -409,7 +470,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     }
     // Catalog availability must not hide authoritative local inventory/removal.
     // Keep DB reads and output validation outside this optional enrichment boundary.
-    let catalog: ExtensionCatalogEntry[] | undefined;
+    let catalog: SelectedCatalogEntry[] | undefined;
     let kill: KillSwitch | undefined;
     try {
       catalog = await getExtensionCatalog();
@@ -421,10 +482,13 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       );
     }
     const catalogMap = new Map(catalog?.map((e) => [e.id, e]));
+    const states = await installedExtensionStates(installed);
+    const optIns = new Set((await readExtensionPolicy()).prereleaseOptIn);
 
     return {
       extensions: installed.map((ext) => {
         const entry = catalogMap.get(ext.id);
+        const state = states.get(ext.id);
         const components = ext.components.map((c) => {
           if (c.kind === "service" && registry) {
             const svc = registry.get(c.componentId);
@@ -452,11 +516,21 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           installedAt: ext.installedAt.toISOString(),
           updatedAt: ext.updatedAt.toISOString(),
           components,
-          hasUpdate: entry?.version != null ? entry.version !== ext.installedVersion : null,
+          // null when either version is unknown or not a semantic version.
+          hasUpdate: hasNewerVersion(entry?.version, ext.installedVersion),
           latestVersion: entry?.version ?? null,
           // The advisory that covers the version this instance runs, whatever
           // version the catalog offers now.
           critical: kill ? (criticalAdvisoryFor(kill, ext.id, ext.installedVersion) ?? null) : null,
+          enabled: ext.enabled,
+          disabledReason: state?.disabledReason ?? null,
+          advisoryKey: state?.advisoryKey ?? null,
+          advisoryAcknowledged: state?.advisoryAcknowledged ?? false,
+          pendingErasures: state?.pendingErasures ?? 0,
+          showPrereleases: optIns.has(ext.id),
+          prereleaseAvailable: entry?.prereleaseAvailable ?? false,
+          changelog: entry?.changelog ?? null,
+          hasSettings: ((ext.manifest as { config?: unknown[] } | null)?.config?.length ?? 0) > 0,
         };
       }),
     };
@@ -503,6 +577,8 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       const values = enteredSettings(body.settings);
       const refusal = reviewRefusal(review, body.confirmation, manifest, values);
       if (refusal) return reply.status(400).send(refusal);
+      const busy = await activeJobRefusal(manifest.id);
+      if (busy) return reply.status(busy.status).send(busy.body);
 
       const jobId = await jobRunner.enqueue(
         "extension.install",
@@ -552,17 +628,20 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       const adminSession = getAdminSession(request);
       if (!(await installedExtensionManifest(id)))
         return reply.status(404).send({ error: "Extension is not installed" });
+      const busy = await activeJobRefusal(id);
+      if (busy) return reply.status(busy.status).send(busy.body);
       let resolved: Awaited<ReturnType<typeof resolveInstallRequest>>;
       try {
         const entry = await getExtensionCatalogEntry(id);
         if (!entry) {
           return reply.status(400).send({ error: "Extension is not in any catalog source" });
         }
-        assertAdmission(entry, await getKillSwitch());
+        assertAdmission(entry, await getKillSwitch(ADMISSION_READ));
         resolved = {
           manifest: await resolveExtensionManifest(entry),
           sourceUrl: entry.manifest ? normalizeExtensionLocator(entry.manifest) : undefined,
           sourceTrust: entry.trust === "verified" ? "verified" : "community",
+          ...(entry.changelog ? { catalogChangelog: entry.changelog } : {}),
         };
       } catch (error) {
         const failure = installFailure(request, error, "Unable to resolve extension update");
@@ -637,27 +716,169 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     { beforeValidation: storeInstallLimit.preHandler() },
   );
 
-  // DELETE /admin/extensions/:id
-  registerExtensionAdminRoute(app, "removeAdminExtension", async (request, reply) => {
+  // DELETE /admin/extensions/:id — uninstall, keeping or removing the data.
+  registerExtensionAdminRoute(
+    app,
+    "removeAdminExtension",
+    async (request, reply) => {
+      const { id } = request.params;
+      const { data } = request.body;
+      const adminSession = getAdminSession(request);
+      const refused = await admitRemove(id, data);
+      if (refused) return reply.status(refused.status).send(refused.body);
+
+      const jobId = await jobRunner.enqueue(
+        "extension.remove",
+        { id, actorId: adminSession.user.id, data },
+        adminSession.user.id,
+      );
+
+      await writeAuditLog({
+        actorId: adminSession.user.id,
+        action: "extension.remove",
+        targetId: id,
+        details: { jobId, data },
+        request,
+      });
+
+      reply.status(202);
+      return { jobId };
+    },
+    { beforeValidation: storeInstallLimit.preHandler() },
+  );
+
+  // POST /admin/extensions/:id/enable — an extension under a security advisory
+  // only with an acknowledgement of that very advisory.
+  registerExtensionAdminRoute(
+    app,
+    "enableAdminExtension",
+    async (request, reply) => {
+      const { id } = request.params;
+      const adminSession = getAdminSession(request);
+      const admitted = await admitEnable(id, request.body?.acknowledgeAdvisory);
+      if ("refusal" in admitted)
+        return reply.status(admitted.refusal.status).send(admitted.refusal.body);
+      const { acknowledgedAdvisoryKey } = admitted;
+
+      const jobId = await jobRunner.enqueue(
+        "extension.enable",
+        {
+          id,
+          actorId: adminSession.user.id,
+          ...(acknowledgedAdvisoryKey ? { acknowledgedAdvisoryKey } : {}),
+        },
+        adminSession.user.id,
+      );
+
+      await writeAuditLog({
+        actorId: adminSession.user.id,
+        action: "extension.enable",
+        targetId: id,
+        details: {
+          jobId,
+          ...(acknowledgedAdvisoryKey ? { advisoryKey: acknowledgedAdvisoryKey } : {}),
+        },
+        request,
+      });
+
+      reply.status(202);
+      return { jobId };
+    },
+    { beforeValidation: storeInstallLimit.preHandler() },
+  );
+
+  // POST /admin/extensions/:id/disable
+  registerExtensionAdminRoute(
+    app,
+    "disableAdminExtension",
+    async (request, reply) => {
+      const { id } = request.params;
+      const adminSession = getAdminSession(request);
+      const refused = await admitDisable(id);
+      if (refused) return reply.status(refused.status).send(refused.body);
+
+      const jobId = await jobRunner.enqueue(
+        "extension.disable",
+        { id, actorId: adminSession.user.id, reason: "admin" },
+        adminSession.user.id,
+      );
+
+      await writeAuditLog({
+        actorId: adminSession.user.id,
+        action: "extension.disable",
+        targetId: id,
+        details: { jobId, reason: "admin" },
+        request,
+      });
+
+      reply.status(202);
+      return { jobId };
+    },
+    { beforeValidation: storeInstallLimit.preHandler() },
+  );
+
+  // POST /admin/extensions/:id/purge — the data a keep-data uninstall left.
+  registerExtensionAdminRoute(
+    app,
+    "purgeAdminExtension",
+    async (request, reply) => {
+      const { id } = request.params;
+      const adminSession = getAdminSession(request);
+      const refused = await admitPurge(id);
+      if (refused) return reply.status(refused.status).send(refused.body);
+
+      const jobId = await jobRunner.enqueue(
+        "extension.purge",
+        { id, actorId: adminSession.user.id },
+        adminSession.user.id,
+      );
+
+      await writeAuditLog({
+        actorId: adminSession.user.id,
+        action: "extension.purge",
+        targetId: id,
+        details: { jobId },
+        request,
+      });
+
+      reply.status(202);
+      return { jobId };
+    },
+    { beforeValidation: storeInstallLimit.preHandler() },
+  );
+
+  // GET /admin/extensions/retained
+  registerExtensionAdminRoute(app, "listAdminRetainedExtensions", async () => {
+    // Loaded on use: the lifecycle jobs pull in the installer and its runtime.
+    const { retainedExtensionIds } = await import("../services/extension-lifecycle");
+    return {
+      retained: (await retainedExtensionIds()).map((extensionId) => ({ extensionId })),
+    };
+  });
+
+  // PUT /admin/extensions/:id/prereleases — also for an extension not installed
+  // yet, so its pre-release can be installed.
+  registerExtensionAdminRoute(app, "setAdminExtensionPrereleases", async (request, reply) => {
     const { id } = request.params;
+    const { show } = request.body;
     const adminSession = getAdminSession(request);
-
-    const jobId = await jobRunner.enqueue(
-      "extension.remove",
-      { id, actorId: adminSession.user.id },
-      adminSession.user.id,
-    );
-
+    try {
+      await setPrereleaseOptIn(id, show, adminSession.user.id);
+    } catch (error) {
+      // The setting refuses an id that is not a component id. Its error class
+      // is matched by name: the settings writer is loaded only when it writes.
+      if (error instanceof Error && error.name === "SettingValueError")
+        return reply.status(400).send({ error: `"${id}" is not a valid extension id` });
+      throw error;
+    }
     await writeAuditLog({
       actorId: adminSession.user.id,
-      action: "extension.remove",
+      action: "extension.prereleases.set",
       targetId: id,
-      details: { jobId },
+      details: { show },
       request,
     });
-
-    reply.status(202);
-    return { jobId };
+    return { ok: true };
   });
 
   // GET /admin/extensions/:id/settings — the extension's config[] entries, with

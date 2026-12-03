@@ -33,6 +33,8 @@ import {
   initIntegrations,
   recoverInterruptedIntegrationTasks,
   reloadIntegrations,
+  setCompatibilityResolver,
+  setDisabledExtensionResolver,
   setDisallowedIntegrationResolver,
   setDisallowedSourceResolver,
   setInstalledIntegrationResolver,
@@ -115,13 +117,29 @@ import {
 } from "./services/data-use-policy";
 import { pruneDeclaredRetention } from "./services/declared-retention";
 import {
+  integrationIncompatibility,
+  startExtensionReconciliation,
+  stopExtensionReconciliation,
+} from "./services/extension-compatibility";
+import {
   handleExtensionInstallJob,
   handleExtensionRemoveJob,
 } from "./services/extension-installer";
 import {
+  handleExtensionDisableJob,
+  handleExtensionEnableJob,
+  handleExtensionPurgeJob,
+} from "./services/extension-lifecycle";
+import {
   recoverInterruptedExtensionChanges,
   withExtensionChangeLock,
 } from "./services/extension-recovery";
+import {
+  enforceRevocations,
+  startExtensionRevocationCheck,
+  stopExtensionRevocationCheck,
+} from "./services/extension-revocation-check";
+import { disabledIntegrationIds } from "./services/extension-state";
 import { pruneOldRecords } from "./services/health-history";
 import { pruneIntegrationTaskRuns } from "./services/integration-task-runs";
 import {
@@ -416,6 +434,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   const customIntegrationsDir =
     process.env.OPENMAPX_CUSTOM_INTEGRATIONS_DIR?.trim() ||
     join(runtimeRootDir, "infra", "docker", "state", "ops-agent", "custom-integrations");
+  // Which installed integrations this release leaves out: those of a disabled
+  // extension, and those whose declared protocols it cannot run.
+  setDisabledExtensionResolver(disabledIntegrationIds);
+  setCompatibilityResolver(integrationIncompatibility);
   setInstalledIntegrationResolver(() =>
     readLoadableIntegrations({
       // The agent was unreachable and now reports a different set.
@@ -604,6 +626,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   );
   jobRunner.register("extension.install", handleExtensionInstallJob);
   jobRunner.register("extension.remove", handleExtensionRemoveJob);
+  jobRunner.register("extension.disable", handleExtensionDisableJob);
+  jobRunner.register("extension.enable", handleExtensionEnableJob);
+  jobRunner.register("extension.purge", handleExtensionPurgeJob);
 
   // Sanity check: ensure integrations were discovered
   const loadedCount = getAllIntegrations().length;
@@ -647,6 +672,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     intervals.push(privacyReminderTimer);
 
     startAttributionLicenseWatch();
+    startExtensionRevocationCheck();
     startIntegrationHealthRefresh();
 
     intervals.push(
@@ -696,6 +722,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // process is running the exact image pulled by the update job.
     await jobRunner.initialize();
     startAdminJobReconciliation();
+    // Extensions this release cannot run are disabled once no system update is
+    // active. An update completes through the job observation pass started
+    // above, so right after an upgrade that is the run five minutes later.
+    startExtensionReconciliation();
+    // The stored copy of the revocation feed, applied once at start: a restart
+    // makes no request.
+    void enforceRevocations({ maxAgeMs: Number.POSITIVE_INFINITY }).catch((err) =>
+      server.log.warn(err, "The stored revocation feed could not be applied"),
+    );
   }
 
   let stopping: Promise<void> | undefined;
@@ -712,6 +747,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       privacyOperationsMonitor.stop();
       privacyNotificationWorker.stop();
       for (const interval of intervals) clearInterval(interval);
+      stopExtensionReconciliation();
+      stopExtensionRevocationCheck();
       stopMigrationStagePruning();
       stopIntegrationHealthRefresh();
       stopDataUsePolicyRefresh();

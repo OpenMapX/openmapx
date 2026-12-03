@@ -70,8 +70,8 @@ migration can make the container unhealthy; a restart starts it over. When a fil
 fails or a limit is reached, everything is rolled back and the extension is left
 out with the step **migrate**. An extension rolled back to a version with fewer
 migrations than were applied still loads, and the attention list warns that it
-"runs against a newer database schema". A later release adds the action that
-removes an extension's data, its schema and bookkeeping rows included.
+"runs against a newer database schema". Uninstalling an extension with
+"Remove data" removes its data, its schema and bookkeeping rows included.
 
 **Scheduled tasks.** `ctx.schedule(name, { cron | everyMs, deadlineMs }, handler)`
 runs work on a five-field cron expression in UTC (or a nickname such as `@daily`)
@@ -134,9 +134,9 @@ the API with SIGKILL when its event loop stays blocked for 30 seconds
 extension's load until the API listens; such a kill counts like a crash. The API
 image now starts Node under `tini`, so that kill takes effect.
 
-A disabled extension cannot be enabled again in this release: an update keeps it
-disabled, and removing it and installing it again starts it enabled and keeps its
-data.
+A disabled extension is enabled again with **Enable** under **Admin →
+Extensions → Installed** or `pnpm openmapx extensions enable <id>`; an update
+enables it too.
 
 **Admin API.** Integration `status` gains `safe-mode` and `incompatible`, and
 `loadErrorPhase` gains `platform` (the API could not try the integration's code,

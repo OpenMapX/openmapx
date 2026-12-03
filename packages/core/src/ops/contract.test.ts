@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type z from "zod/v4";
 import { createCatalogPinSet } from "../catalog-pins/generation";
 import {
   MAX_RECORDED_INVENTORY_BYTES,
@@ -9,19 +10,39 @@ import { prepareConfigurationCandidate } from "./configuration-preparation";
 import {
   authorizeOpsOperation,
   isTrustedConfigurationApplyOperation,
+  MAX_PROTOCOL_NUMBER_LENGTH,
+  OPS_ENVELOPE_SCHEMAS,
   OPS_KIND_POLICIES,
   OPS_MAX_BACKUP_ID_LENGTH,
   OPS_OPERATION_KINDS,
+  OPS_RECEIVED_ENVELOPE_SCHEMAS,
+  OPS_RECEIVED_RESULT_SCHEMAS,
+  OPS_RECEIVED_STATUS_SCHEMAS,
+  OPS_RESULT_SCHEMAS,
+  OPS_STATUS_SCHEMAS,
   OpsContractError,
   type OpsOperation,
   type OpsRole,
   opsResourceId,
   parseBoundedOpsResult,
+  parseBoundedReceivedOpsResult,
+  parseOpsAdmission,
+  parseOpsEventBatch,
+  parseOpsJobStatus,
+  parseOpsJobStatusForKind,
   parseOpsRequest,
   parseOpsResult,
+  parseReceivedOpsResult,
   redactedOpsError,
 } from "./contract";
+import { controlTerminalReceiptDigest } from "./control-terminal-receipt";
 import { configurationProjectionFingerprint } from "./fingerprint";
+import {
+  opsFailureResultSchema,
+  processDiagnosticsSchema,
+  receivedOpsFailureResultSchema,
+  receivedProcessDiagnosticsSchema,
+} from "./job-evidence";
 
 const issuedAt = "2026-08-23T18:00:00.000Z";
 const expiresAt = "2026-08-23T18:00:20.000Z";
@@ -1319,6 +1340,7 @@ describe("ops contract", () => {
       revisionId: `authority1_${"a".repeat(43)}`,
       repositories: [],
       services: [service, { ...service, extensionId: null, approvedGrants: [] }],
+      incompatible: [],
     };
     expect(parseOpsResult("communityServices.inspect", result)).toEqual(result);
     for (const entry of [
@@ -1333,6 +1355,429 @@ describe("ops contract", () => {
         JSON.stringify(entry),
       ).toThrow();
     }
+  });
+
+  it("reports the services of recorded repositories this release cannot run", () => {
+    const retired = {
+      repository: "0123456789abcdef",
+      serviceId: "old-svc",
+      extensionId: "example",
+      requiredPlatform: "9.0",
+      reason: "platform",
+      hasContainer: true,
+    };
+    const result = {
+      revisionId: `authority1_${"a".repeat(43)}`,
+      repositories: [],
+      services: [],
+      incompatible: [retired, { ...retired, extensionId: null, reason: "rules" }],
+    };
+    expect(parseOpsResult("communityServices.inspect", result)).toEqual(result);
+    expect(() =>
+      parseOpsResult("communityServices.inspect", { ...result, incompatible: undefined }),
+    ).toThrow();
+    for (const entry of [
+      { ...retired, reason: "webPlatform" },
+      { ...retired, hasContainer: undefined },
+      { ...retired, serviceId: "Bad_Id" },
+      { ...retired, requiredPlatform: "9".repeat(34) },
+      { ...retired, directory: "/srv" },
+    ])
+      expect(
+        () => parseOpsResult("communityServices.inspect", { ...result, incompatible: [entry] }),
+        JSON.stringify(entry),
+      ).toThrow();
+  });
+
+  describe("reading a result from an agent of the previous release", () => {
+    // Exactly what that agent sends: none of the fields this release added.
+    const previousCommunityServices = {
+      revisionId: `authority1_${"a".repeat(43)}`,
+      repositories: [],
+      services: [
+        {
+          repository: "0123456789abcdef",
+          directory: "/srv/openmapx/infra/docker/state/ops-agent/community/0123456789abcdef/tiles",
+          manifest: { id: "maps-tiles" },
+        },
+      ],
+    };
+    const previousRepositoryInspection = {
+      url: "https://github.com/example/maps-services",
+      repository: "0123456789abcdef",
+      commit: "a".repeat(40),
+      valid: true,
+      problems: [],
+      services: [{ path: "tiles", manifest: { id: "maps-tiles" } }],
+    };
+    const direct = { available: true, execution: "direct", reason: null, workflow: null };
+    const previousServices = {
+      services: [
+        {
+          serviceId: "motis",
+          state: "running",
+          actions: Object.fromEntries(
+            ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((a) => [
+              a,
+              direct,
+            ]),
+          ),
+        },
+      ],
+    };
+
+    it("reads missing community service fields as nothing approved and nothing incompatible", () => {
+      expect(
+        parseReceivedOpsResult("communityServices.inspect", previousCommunityServices),
+      ).toEqual({
+        ...previousCommunityServices,
+        services: [
+          { ...previousCommunityServices.services[0], extensionId: null, approvedGrants: [] },
+        ],
+        incompatible: [],
+      });
+    });
+
+    it("leaves unchecked host paths absent instead of reading them as present", () => {
+      const read = parseReceivedOpsResult(
+        "serviceRepository.inspect",
+        previousRepositoryInspection,
+      );
+      expect(read).toEqual(previousRepositoryInspection);
+      expect("missingHostPaths" in read).toBe(false);
+    });
+
+    it("reads a release inspection without extension compatibility as unknown, not compatible", () => {
+      const previous = { configuredSelector: "main", availableReleaseId: "v1.2.0" };
+      const read = parseReceivedOpsResult("release.inspect", previous);
+      expect(read).toEqual(previous);
+      expect(read.availableExtensionProtocols).toBeUndefined();
+      const named = {
+        ...previous,
+        availableExtensionProtocols: { platform: "1.0", webPlatform: "2.0" },
+        availableIncompatibleExtensions: [
+          {
+            extensionId: "maps",
+            kind: "integration",
+            id: "overlay",
+            reason: "webPlatform",
+            required: "1.0",
+          },
+        ],
+      };
+      expect(parseOpsResult("release.inspect", named)).toEqual(named);
+      expect(
+        parseOpsResult("system.inspect", {
+          dockerReachable: true,
+          composeReady: true,
+          maintenanceReady: true,
+          release: named,
+          services: [],
+        }).release,
+      ).toEqual(named);
+      for (const entry of [
+        { extensionId: "maps", kind: "extension", id: "x", reason: "platform", required: "1.0" },
+        { extensionId: "maps", kind: "service", id: "x", reason: "rules", required: "1.0" },
+        {
+          extensionId: "maps",
+          kind: "service",
+          id: "x",
+          reason: "platform",
+          required: "1".repeat(34),
+        },
+      ])
+        expect(() =>
+          parseOpsResult("release.inspect", { ...named, availableIncompatibleExtensions: [entry] }),
+        ).toThrow();
+    });
+
+    it("reads service state without the container details added later", () => {
+      expect(parseReceivedOpsResult("services.inspect", previousServices)).toEqual(
+        previousServices,
+      );
+    });
+
+    it("reads them through a terminal job status and a sync answer alike", () => {
+      const status = {
+        version: 1,
+        admittedAt: 1,
+        deadlineAt: 2,
+        fingerprint: "f".repeat(64),
+        operationId: `job1_${"a".repeat(16)}`,
+        operationKey: `opk1_${"b".repeat(16)}`,
+        kind: "serviceRepository.inspect",
+        resourceId: "0123456789abcdef",
+        state: "succeeded",
+        submittedAt: "2026-08-23T18:00:00.000Z",
+        updatedAt: "2026-08-23T18:00:01.000Z",
+        result: previousRepositoryInspection,
+      };
+      expect(parseOpsJobStatus(status).result).toEqual(previousRepositoryInspection);
+      expect(parseOpsJobStatusForKind("serviceRepository.inspect", status).result).toEqual(
+        previousRepositoryInspection,
+      );
+      expect(
+        parseBoundedReceivedOpsResult("communityServices.inspect", previousCommunityServices)
+          .incompatible,
+      ).toEqual([]);
+    });
+
+    it("still requires the producing agent to send every field", () => {
+      expect(() =>
+        parseOpsResult("communityServices.inspect", previousCommunityServices),
+      ).toThrow();
+      expect(() =>
+        parseOpsResult("serviceRepository.inspect", previousRepositoryInspection),
+      ).toThrow();
+    });
+
+    it("still refuses a value no release sends", () => {
+      expect(() =>
+        parseReceivedOpsResult("communityServices.inspect", {
+          ...previousCommunityServices,
+          services: [{ ...previousCommunityServices.services[0], approvedGrants: ["root"] }],
+        }),
+      ).toThrow();
+      expect(() =>
+        parseReceivedOpsResult("communityServices.inspect", {
+          ...previousCommunityServices,
+          incompatible: null,
+        }),
+      ).toThrow();
+    });
+  });
+
+  describe("reading a result from an agent of a later release", () => {
+    const LATER = "addedByALaterRelease";
+    type Schema = { _zod: { def: Record<string, unknown> } };
+    const def = (schema: unknown) => (schema as Schema)._zod.def;
+    const WRAPPERS = new Set([
+      "optional",
+      "nullable",
+      "default",
+      "prefault",
+      "readonly",
+      "catch",
+      "nonoptional",
+    ]);
+    function unwrap(schema: unknown): unknown {
+      const d = def(schema);
+      if (WRAPPERS.has(d.type as string)) return unwrap(d.innerType);
+      if (d.type === "lazy") return unwrap((d.getter as () => unknown)());
+      if (d.type === "pipe") return unwrap(d.in);
+      return schema;
+    }
+    // The object a value of this schema starts from: for a union its first
+    // object branch, with that branch's discriminator so the branch is chosen.
+    function objectOf(schema: unknown): { shape: Record<string, unknown>; base: object } | null {
+      const d = def(unwrap(schema));
+      if (d.type === "object") return { shape: d.shape as Record<string, unknown>, base: {} };
+      if (d.type !== "union") return null;
+      for (const option of d.options as unknown[]) {
+        const branch = objectOf(option);
+        if (!branch) continue;
+        const discriminator = d.discriminator as string | undefined;
+        if (!discriminator) return branch;
+        const tag = def(unwrap(branch.shape[discriminator]));
+        const value = (tag.values as unknown[] | undefined)?.[0];
+        return { shape: branch.shape, base: { ...branch.base, [discriminator]: value } };
+      }
+      return null;
+    }
+    // A key under which a record holds its values.
+    function recordKey(schema: unknown): string | null {
+      const d = def(unwrap(schema));
+      if (d.type === "string") return "k";
+      if (d.type === "enum") return Object.values(d.entries as Record<string, string>)[0] ?? null;
+      if (d.type === "literal") return String((d.values as unknown[])[0]);
+      return null;
+    }
+    // The first object below this field, at any depth: directly, as the element
+    // of an array or as the value of a record. Returns the value that carries
+    // the unknown key there, and its path below the field.
+    function nestedBelow(
+      field: unknown,
+      depth = 0,
+    ): { value: unknown; path: (string | number)[] } | null {
+      if (depth > 4) return null;
+      const inner = unwrap(field);
+      const d = def(inner);
+      if (d.type === "array") {
+        const below = nestedBelow(d.element, depth + 1);
+        return below && { value: [below.value], path: [0, ...below.path] };
+      }
+      if (d.type === "record") {
+        const key = recordKey(d.keyType);
+        if (key === null) return null;
+        const below = nestedBelow(d.valueType, depth + 1);
+        return below && { value: { [key]: below.value }, path: [key, ...below.path] };
+      }
+      const object = objectOf(inner);
+      return object && { value: { ...object.base, [LATER]: 1 }, path: [] };
+    }
+    function firstNested(
+      shape: Record<string, unknown>,
+      base: object,
+    ): { value: object; path: (string | number)[] } | null {
+      for (const [key, field] of Object.entries(shape)) {
+        const below = nestedBelow(field);
+        if (below) return { value: { ...base, [key]: below.value }, path: [key, ...below.path] };
+      }
+      return null;
+    }
+    // A result skeleton with an unknown key at the top and in the first nested
+    // object, and the nested path.
+    function withLaterKeys(schema: unknown): { value: object; nested: (string | number)[] | null } {
+      const top = objectOf(schema);
+      if (!top) throw new Error("every result is an object");
+      const nested = firstNested(top.shape, top.base);
+      if (!nested) return { value: { ...top.base, [LATER]: 1 }, nested: null };
+      return { value: { ...nested.value, [LATER]: 1 }, nested: nested.path };
+    }
+    type Issue = { code: string; path: PropertyKey[]; keys?: string[]; errors?: Issue[][] };
+    function flatten(issues: readonly Issue[], prefix: PropertyKey[] = []): Issue[] {
+      return issues.flatMap((issue) => [
+        { ...issue, path: [...prefix, ...issue.path] },
+        ...(issue.errors ?? []).flatMap((branch) => flatten(branch, [...prefix, ...issue.path])),
+      ]);
+    }
+    function unknownKeyPaths(schema: unknown, value: unknown): string[] {
+      const parsed = (schema as z.ZodType).safeParse(value);
+      if (parsed.success) return [];
+      return flatten(parsed.error.issues as unknown as Issue[])
+        .filter((issue) => issue.code === "unrecognized_keys" && issue.keys?.includes(LATER))
+        .map((issue) => issue.path.join("."));
+    }
+
+    it("ignores a key a later release added, at the top and inside a nested object, for every operation", () => {
+      let withNested = 0;
+      for (const kind of OPS_OPERATION_KINDS) {
+        const { value, nested } = withLaterKeys(OPS_RESULT_SCHEMAS[kind]);
+        const expected = nested ? ["", nested.join(".")] : [""];
+        if (nested) withNested += 1;
+        expect(new Set(unknownKeyPaths(OPS_RESULT_SCHEMAS[kind], value)), kind).toEqual(
+          new Set(expected),
+        );
+        expect(unknownKeyPaths(OPS_RECEIVED_RESULT_SCHEMAS[kind], value), kind).toEqual([]);
+      }
+      // Many results are flat (`{ changed }`); the search must still reach the
+      // nested objects of the others.
+      expect(withNested).toBeGreaterThan(30);
+    });
+
+    it("reads a complete result with later keys as the same result without them", () => {
+      const services = {
+        services: [
+          {
+            serviceId: "motis",
+            state: "running",
+            actions: Object.fromEntries(
+              ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((a) => [
+                a,
+                { available: true, execution: "direct", reason: null, workflow: null, [LATER]: 1 },
+              ]),
+            ),
+            health: "healthy",
+            [LATER]: { anything: true },
+          },
+        ],
+        [LATER]: [1, 2],
+      };
+      expect(() => parseOpsResult("services.inspect", services)).toThrow();
+      const read = parseReceivedOpsResult("services.inspect", services);
+      expect(read).toEqual({
+        services: [
+          {
+            serviceId: "motis",
+            state: "running",
+            actions: Object.fromEntries(
+              ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((a) => [
+                a,
+                { available: true, execution: "direct", reason: null, workflow: null },
+              ]),
+            ),
+            health: "healthy",
+          },
+        ],
+      });
+      const community = {
+        revisionId: `authority1_${"a".repeat(43)}`,
+        repositories: [
+          {
+            repository: "0123456789abcdef",
+            url: null,
+            commit: null,
+            extensionId: "maps",
+            pending: null,
+            [LATER]: "x",
+          },
+        ],
+        services: [],
+        incompatible: [
+          {
+            repository: "0123456789abcdef",
+            serviceId: "maps-tiles",
+            extensionId: "maps",
+            requiredPlatform: "9.0",
+            reason: "platform",
+            hasContainer: true,
+            [LATER]: true,
+          },
+        ],
+        [LATER]: 1,
+      };
+      const status = {
+        version: 1,
+        admittedAt: 1,
+        deadlineAt: 2,
+        fingerprint: "f".repeat(64),
+        operationId: `job1_${"a".repeat(16)}`,
+        operationKey: `opk1_${"b".repeat(16)}`,
+        kind: "communityServices.inspect",
+        resourceId: "0123456789abcdef",
+        state: "succeeded",
+        submittedAt: "2026-08-23T18:00:00.000Z",
+        updatedAt: "2026-08-23T18:00:01.000Z",
+        result: community,
+      };
+      const received = parseOpsJobStatusForKind("communityServices.inspect", status).result;
+      expect(parseOpsJobStatus(status).result).toEqual(received);
+      expect(received).toEqual({
+        revisionId: community.revisionId,
+        repositories: [
+          {
+            repository: "0123456789abcdef",
+            url: null,
+            commit: null,
+            extensionId: "maps",
+            pending: null,
+          },
+        ],
+        services: [],
+        incompatible: [
+          {
+            repository: "0123456789abcdef",
+            serviceId: "maps-tiles",
+            extensionId: "maps",
+            requiredPlatform: "9.0",
+            reason: "platform",
+            hasContainer: true,
+          },
+        ],
+      });
+      expect(
+        parseBoundedReceivedOpsResult("communityServices.inspect", community).incompatible,
+      ).toHaveLength(1);
+    });
+
+    it("still refuses a known key with a value no release sends", () => {
+      expect(() =>
+        parseReceivedOpsResult("services.inspect", {
+          services: [{ serviceId: "motis", state: "exploded", actions: {} }],
+          [LATER]: 1,
+        }),
+      ).toThrow();
+    });
   });
 
   it("reports the largest set of installed integrations the agent admits in one inspection", () => {
@@ -1368,8 +1813,7 @@ describe("ops contract", () => {
   });
 });
 
-it("reads only an exact current-version admission with its execution identity", async () => {
-  const { parseOpsAdmission } = await import("./contract");
+it("reads only a current-version admission with its execution identity", () => {
   const admission = {
     version: 1,
     execution: "async",
@@ -1387,10 +1831,196 @@ it("reads only an exact current-version admission with its execution identity", 
     withoutIdentity,
     { ...admission, version: 2 },
     { ...admission, deadlineAt: 1 },
-    { ...admission, parent: {} },
-    { ...admission, unexpected: true },
+    { ...admission, execution: "sync" },
   ])
     expect(() => parseOpsAdmission(candidate)).toThrow();
+});
+
+describe("reading what an agent of a later release sends", () => {
+  const LATER = "addedByALaterRelease";
+  type Def = Record<string, unknown> & { type: string };
+  const isSchema = (value: unknown): value is { _zod: { def: Def } } =>
+    typeof value === "object" && value !== null && "_zod" in value;
+  // Every object below a schema, at any depth and through any node type, that
+  // refuses keys it does not declare. The walk is generic on purpose: a node
+  // type the reading derivation does not know still has its children visited.
+  function strictObjects(root: unknown): number {
+    const seen = new Set<unknown>();
+    let count = 0;
+    const visit = (value: unknown): void => {
+      if (Array.isArray(value)) {
+        for (const item of value) visit(item);
+        return;
+      }
+      if (!isSchema(value) || seen.has(value)) return;
+      seen.add(value);
+      const def = value._zod.def;
+      if (def.type === "object") {
+        const catchall = def.catchall;
+        if (isSchema(catchall) && catchall._zod.def.type === "never") count += 1;
+        for (const field of Object.values(def.shape as Record<string, unknown>)) visit(field);
+      }
+      if (def.type === "lazy") visit((def.getter as () => unknown)());
+      for (const [key, child] of Object.entries(def)) {
+        if (key === "checks" || key === "shape" || key === "getter") continue;
+        visit(child);
+      }
+    };
+    visit(root);
+    return count;
+  }
+  const received = {
+    ...OPS_RECEIVED_RESULT_SCHEMAS,
+    ...OPS_RECEIVED_STATUS_SCHEMAS,
+    ...OPS_RECEIVED_ENVELOPE_SCHEMAS,
+    failureResult: receivedOpsFailureResultSchema,
+    diagnostics: receivedProcessDiagnosticsSchema,
+  };
+  const strict = {
+    ...OPS_RESULT_SCHEMAS,
+    ...OPS_STATUS_SCHEMAS,
+    ...OPS_ENVELOPE_SCHEMAS,
+    failureResult: opsFailureResultSchema,
+    diagnostics: processDiagnosticsSchema,
+  };
+
+  it("leaves no object that refuses an unknown key in any schema a caller reads with", () => {
+    for (const [name, schema] of Object.entries(received)) {
+      expect(strictObjects(schema), name).toBe(0);
+    }
+    // The walk does find them where they are kept: the agent's own checks.
+    for (const [name, schema] of Object.entries(strict)) {
+      expect(strictObjects(schema), name).toBeGreaterThan(0);
+    }
+  });
+
+  const failed = {
+    version: 1,
+    admittedAt: 1,
+    deadlineAt: 2,
+    fingerprint: "f".repeat(64),
+    operationId: `job1_${"a".repeat(16)}`,
+    operationKey: `opk1_${"b".repeat(16)}`,
+    kind: "service.pull",
+    resourceId: "redis",
+    state: "failed",
+    submittedAt: "2026-08-23T18:00:00.000Z",
+    updatedAt: "2026-08-23T18:00:01.000Z",
+    errorClass: "runtime",
+    diagnostics: { tail: [{ stream: "stderr", message: "pull failed" }], truncated: false },
+    failureResult: {
+      diagnostics: { tail: [{ stream: "stdout", message: "layer" }], truncated: true },
+    },
+  };
+  const withLaterKeys = {
+    ...failed,
+    [LATER]: { progress: 0.5 },
+    diagnostics: {
+      ...failed.diagnostics,
+      tail: [{ ...failed.diagnostics.tail[0], [LATER]: 1 }],
+      [LATER]: true,
+    },
+    failureResult: {
+      [LATER]: "x",
+      diagnostics: {
+        ...failed.failureResult.diagnostics,
+        tail: [{ ...failed.failureResult.diagnostics.tail[0], [LATER]: [1] }],
+        [LATER]: null,
+      },
+    },
+  };
+
+  it("reads a status with later keys in the envelope, its diagnostics and its failure result as the status without them", () => {
+    expect(parseOpsJobStatus(withLaterKeys)).toEqual(parseOpsJobStatus(failed));
+    expect(parseOpsJobStatusForKind("service.pull", withLaterKeys)).toEqual(
+      parseOpsJobStatus(failed),
+    );
+    expect(controlTerminalReceiptDigest(parseOpsJobStatus(withLaterKeys) as never)).toBe(
+      controlTerminalReceiptDigest(parseOpsJobStatus(failed) as never),
+    );
+  });
+
+  it("still refuses a status of another protocol version or with a known key out of range", () => {
+    expect(() => parseOpsJobStatus({ ...withLaterKeys, version: 2 })).toThrow();
+    expect(() => parseOpsJobStatus({ ...withLaterKeys, state: "exploded" })).toThrow();
+    expect(() =>
+      parseOpsJobStatus({
+        ...withLaterKeys,
+        failureResult: { diagnostics: { tail: [], truncated: "yes" } },
+      }),
+    ).toThrow();
+    expect(() => parseOpsJobStatus({ ...withLaterKeys, state: "running" })).toThrow(
+      "Invalid failure evidence",
+    );
+  });
+
+  it("reads an event page with later keys in the page and in an event", () => {
+    const page = {
+      version: 1,
+      operationId: failed.operationId,
+      nextCursor: 2,
+      terminal: true,
+      truncated: false,
+      events: [
+        { cursor: 1, type: "state", state: "running" },
+        { cursor: 2, type: "log", stream: "stdout", message: "done" },
+      ],
+    };
+    const later = {
+      ...page,
+      [LATER]: 1,
+      events: page.events.map((event) => ({ ...event, [LATER]: { any: true } })),
+    };
+    expect(parseOpsEventBatch(later, { operationId: failed.operationId })).toEqual(page);
+    expect(() =>
+      parseOpsEventBatch({ ...later, events: [{ cursor: 1, type: "progress", [LATER]: 1 }] }),
+    ).toThrow();
+  });
+
+  it("reads an admission with a later key as the admission without it", () => {
+    const admission = {
+      version: 1,
+      execution: "async",
+      operationId: failed.operationId,
+      operationKey: failed.operationKey,
+      kind: "service.build",
+      state: "queued",
+      admittedAt: 1,
+      deadlineAt: 2,
+      fingerprint: "a".repeat(64),
+    };
+    expect(parseOpsAdmission({ ...admission, [LATER]: { parent: {} } })).toEqual(admission);
+  });
+});
+
+it("bounds every protocol number an agent reports by the length of the longest valid one", () => {
+  expect(MAX_PROTOCOL_NUMBER_LENGTH).toBe(33);
+  const longest = `${Number.MAX_SAFE_INTEGER}.${Number.MAX_SAFE_INTEGER}`;
+  const release = (required: string) => ({
+    availableExtensionProtocols: { platform: required, webPlatform: required },
+    availableIncompatibleExtensions: [
+      { extensionId: "maps", kind: "service", id: "maps-tiles", reason: "platform", required },
+    ],
+  });
+  const community = (requiredPlatform: string) => ({
+    revisionId: `authority1_${"a".repeat(43)}`,
+    repositories: [],
+    services: [],
+    incompatible: [
+      {
+        repository: "0123456789abcdef",
+        serviceId: "maps-tiles",
+        extensionId: "maps",
+        requiredPlatform,
+        reason: "platform",
+        hasContainer: true,
+      },
+    ],
+  });
+  expect(() => parseOpsResult("release.inspect", release(longest))).not.toThrow();
+  expect(() => parseOpsResult("communityServices.inspect", community(longest))).not.toThrow();
+  expect(() => parseOpsResult("release.inspect", release(`${longest}0`))).toThrow();
+  expect(() => parseOpsResult("communityServices.inspect", community(`${longest}0`))).toThrow();
 });
 
 it("refuses a request body of another protocol version", () => {

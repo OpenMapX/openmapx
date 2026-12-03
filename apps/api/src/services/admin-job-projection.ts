@@ -8,14 +8,14 @@ import {
   type OpsOperation,
   type OpsOperationKind,
   type OpsSettlement,
-  opsFailureResultSchema,
   opsKindRequiresControlAuthority,
   opsOperationFingerprint,
   opsOperationSchema,
   opsSettlementSchema,
   type ProcessDiagnostics,
   parseControlRootOperationKey,
-  processDiagnosticsSchema,
+  receivedOpsFailureResultSchema,
+  receivedProcessDiagnosticsSchema,
 } from "@openmapx/core/ops";
 import { z } from "zod";
 import { JobObservationPending } from "./admin-job-failure";
@@ -156,7 +156,7 @@ export function readProjection(protocol: unknown, result?: unknown): OpsProjecti
       throw new JobObservationPending("invalid_identity");
     if (
       operation.failureResult !== undefined &&
-      !opsFailureResultSchema.safeParse(operation.failureResult).success
+      !receivedOpsFailureResultSchema.safeParse(operation.failureResult).success
     )
       throw new JobObservationPending("invalid_identity");
     if (
@@ -169,7 +169,7 @@ export function readProjection(protocol: unknown, result?: unknown): OpsProjecti
       throw new JobObservationPending("invalid_identity");
     if (
       operation.diagnostics !== undefined &&
-      !processDiagnosticsSchema.safeParse(operation.diagnostics).success
+      !receivedProcessDiagnosticsSchema.safeParse(operation.diagnostics).success
     )
       throw new JobObservationPending("invalid_identity");
     if (operation.attempt !== undefined) {

@@ -39,6 +39,9 @@
 # ignored file under infra/docker. Run it on a Linux host with Docker Engine.
 #
 # UPDATE_SMOKE_CASES selects cases (default: all, in the order above).
+# UPDATE_SMOKE_INCOMPATIBLE_EXTENSION names an extension for one more case, run
+# after the selected ones: it is installed on N, made one that N+1 cannot run,
+# and must be disabled, not deleted, by the update; empty or unset skips it.
 # INSTALL_SMOKE_SKIP_BUILD=1 reuses images already tagged as the manifests name them.
 set -euo pipefail
 
@@ -417,6 +420,101 @@ case_unhealthy() {
   [[ "$(image_id_of ops-agent)" == "$agent_before" ]] || fail "the agent was replaced"
 }
 
+# Makes the installed extension one that no release with today's protocol can
+# run: the recorded manifest of each of its services is rewritten to need
+# platform 9.0, and the agent's record of the repository to that manifest's
+# digest, as the owner of the agent's state. Both releases of this smoke are
+# built from one source and provide the same protocol, so both retire the
+# service. Release N's agent is stopped around the rewrite and started again so
+# it sets the repository aside and drops the retired service from
+# service-selection.json at start; otherwise N's update maintenance render
+# would fail against the stale selection. This case therefore covers N+1's side
+# (starting on a set-aside record with a container left running, completing an
+# unblocked update, reconciling after the update, removing the container by id,
+# and uninstalling while disabled), not the transition where N runs the service
+# and N+1 cannot. A true transition needs two releases with different protocol
+# numbers and is left for the first release that moves the protocol.
+retire_extension_services() {
+  step "Make the extension one the next release cannot run"
+  local agent
+  agent="$(agent_container)"
+  [[ -n "$agent" ]] || fail "no operations agent runs"
+  docker stop --time 30 "$agent" >/dev/null || fail "could not stop the operations agent"
+  with_agent_journal '
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const { createHash } = require("node:crypto");
+    const extension = "'"$extension_id"'";
+    const store = "/journal/community";
+    let rewritten = 0;
+    for (const name of fs.readdirSync(store)) {
+      const match = /^\.repository-([a-f0-9]{16})\.json$/.exec(name);
+      if (!match) continue;
+      const recordPath = path.join(store, name);
+      const record = JSON.parse(fs.readFileSync(recordPath, "utf8"));
+      if (record.extensionId !== extension || !Array.isArray(record.manifests)) continue;
+      if (record.pending !== null) throw Error(`repository ${match[1]} has an unsettled change`);
+      for (const manifest of record.manifests) {
+        const file = path.join(store, match[1], manifest.path, "service.json");
+        const service = JSON.parse(fs.readFileSync(file, "utf8"));
+        service.platform = "9.0";
+        const bytes = Buffer.from(`${JSON.stringify(service, null, 2)}\n`);
+        fs.writeFileSync(file, bytes);
+        manifest.sha256 = createHash("sha256").update(bytes).digest("hex");
+        rewritten += 1;
+      }
+      const mode = fs.statSync(recordPath).mode & 0o777;
+      fs.writeFileSync(`${recordPath}.update-smoke`, JSON.stringify(record), { mode });
+      fs.renameSync(`${recordPath}.update-smoke`, recordPath);
+    }
+    if (rewritten === 0) throw Error(`no recorded service manifest of ${extension}`);
+  ' "$agent" || fail "could not rewrite the recorded manifests of $extension_id"
+  docker start "$agent" >/dev/null || fail "could not start the operations agent again"
+  assert_stack_healthy
+}
+
+# An installed extension the new release cannot run does not stop the update:
+# the release disables it, says so under attention and leaves its data, and it
+# can be uninstalled with its data while it is disabled. The extension is the
+# one UPDATE_SMOKE_INCOMPATIBLE_EXTENSION names: a catalogue id or the HTTPS
+# URL of an extension.json with at least one service that has a named volume.
+case_upgrade_with_incompatible_extension() {
+  step "Case: update with an extension the new release cannot run"
+  local release digest deadline item
+  install_release_one
+  install_case_extension "$UPDATE_SMOKE_INCOMPATIBLE_EXTENSION"
+  item="extension-incompatible:$extension_id"
+  retire_extension_services
+  publish_release
+  read -r release digest < <(check_release)
+  system_update incompatible "$release" "$digest" || fail "the update to $release failed"
+  assert_stack_healthy
+  [[ "$(image_id_of ops-agent)" == "$(expected_image_id ops-agent "$release")" ]] ||
+    fail "the operations agent does not run $release"
+  docker logs "$(agent_container)" 2>&1 | grep -q "is not loaded" ||
+    fail "the operations agent of $release did not report the service it set aside"
+
+  step "Wait for the release to disable the extension"
+  # The API reconciles when it starts and every five minutes until one run completes.
+  deadline=$((SECONDS + 600))
+  until [[ "$(installed_extension_field "$extension_id" enabled)" == false &&
+    "$(installed_extension_field "$extension_id" disabledReason)" == '"incompatible"' ]] &&
+    attention_has "$item" && [[ -z "$(service_containers "${extension_services[0]}")" ]]; do
+    ((SECONDS < deadline)) ||
+      fail "$extension_id was not disabled as incompatible within ten minutes"
+    sleep 10
+  done
+  assert_services_removed "${extension_services[@]}"
+  assert_extension_volumes_kept
+
+  step "Uninstall the disabled extension with its data"
+  extension_job extensions remove "$extension_id" --remove-data --yes
+  [[ "$(installed_extension_field "$extension_id" enabled)" == absent ]] ||
+    fail "$extension_id is still installed"
+  ! attention_has "$item" || fail "the attention item $item was not resolved"
+  [[ -z "$(extension_volumes "$extension_id")" ]] || fail "a volume of $extension_id is left"
+}
+
 # Removes the registry, then runs the install smoke's cleanup with the
 # original exit status.
 diagnostics_dir="${UPDATE_SMOKE_DIAGNOSTICS_DIR:-}"
@@ -522,6 +620,9 @@ update_main() {
   for name in $cases; do
     "case_$name"
   done
+  if [[ -n "${UPDATE_SMOKE_INCOMPATIBLE_EXTENSION:-}" ]]; then
+    case_upgrade_with_incompatible_extension
+  fi
   step "Done"
   echo "Update smoke check passed: $cases"
 }

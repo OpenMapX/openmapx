@@ -382,6 +382,9 @@
   "/api/admin/extensions/catalog": {
     "total": 4,
     "revocationDataStale": false,
+    "revocationCheckedAt": "2026-11-12T09:00:00.000Z",
+    "revocationCheckEnabled": true,
+    "catalogSource": { "mode": "latest", "read": "latest" },
     "entries": [
       {
         "id": "openmapx/charging-stations",
@@ -402,8 +405,12 @@
         "installed": true,
         "installedVersion": "1.1.0",
         "installedCritical": null,
+        "prereleaseAvailable": false,
         "hasUpdate": true,
         "status": "verified",
+        "prerelease": false,
+        "showPrereleases": false,
+        "changelog": null,
         "featured": true
       },
       {
@@ -425,8 +432,12 @@
         "installed": false,
         "installedVersion": null,
         "installedCritical": null,
+        "prereleaseAvailable": false,
         "hasUpdate": false,
-        "status": "verified"
+        "status": "verified",
+        "prerelease": false,
+        "showPrereleases": false,
+        "changelog": null
       },
       {
         "id": "community/bike-parking",
@@ -447,8 +458,12 @@
         "installed": false,
         "installedVersion": null,
         "installedCritical": null,
+        "prereleaseAvailable": false,
         "hasUpdate": false,
-        "status": "community"
+        "status": "community",
+        "prerelease": false,
+        "showPrereleases": false,
+        "changelog": null
       },
       {
         "id": "community/tile-mirror",
@@ -469,8 +484,12 @@
         "installed": false,
         "installedVersion": null,
         "installedCritical": null,
+        "prereleaseAvailable": false,
         "hasUpdate": false,
-        "status": "community"
+        "status": "community",
+        "prerelease": false,
+        "showPrereleases": false,
+        "changelog": null
       }
     ]
   },
@@ -493,7 +512,16 @@
         ],
         "hasUpdate": true,
         "latestVersion": "1.2.0",
-        "critical": null
+        "critical": null,
+        "enabled": true,
+        "disabledReason": null,
+        "advisoryKey": null,
+        "advisoryAcknowledged": false,
+        "pendingErasures": 0,
+        "showPrereleases": false,
+        "prereleaseAvailable": false,
+        "changelog": null,
+        "hasSettings": false
       }
     ]
   },

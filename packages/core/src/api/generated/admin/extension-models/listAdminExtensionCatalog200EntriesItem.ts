@@ -21,6 +21,7 @@ export type ListAdminExtensionCatalog200EntriesItem = {
   tags?: string[];
   version?: string;
   minPlatform?: string;
+  minWebPlatform?: string;
   lastUpdated?: string;
   manifest?: string;
   /** @pattern ^[a-f0-9]{64}$ */
@@ -28,12 +29,16 @@ export type ListAdminExtensionCatalog200EntriesItem = {
   services?: ListAdminExtensionCatalog200EntriesItemServicesItem[];
   integrations?: ListAdminExtensionCatalog200EntriesItemIntegrationsItem[];
   featured?: boolean;
+  prerelease: boolean;
+  /** @nullable */
+  changelog: string | null;
   trust?: ListAdminExtensionCatalog200EntriesItemTrust;
   compatible: boolean;
   platformVersion: string;
   /** @nullable */
   removed: string | null;
   critical: ListAdminExtensionCatalog200EntriesItemCritical;
+  prereleaseAvailable: boolean;
   components: ListAdminExtensionCatalog200EntriesItemComponents;
   installed: boolean;
   /** @nullable */
@@ -41,5 +46,6 @@ export type ListAdminExtensionCatalog200EntriesItem = {
   installedCritical: ListAdminExtensionCatalog200EntriesItemInstalledCritical;
   hasUpdate: boolean;
   status: ListAdminExtensionCatalog200EntriesItemStatus;
+  showPrereleases: boolean;
   [key: string]: unknown;
 };

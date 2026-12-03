@@ -135,12 +135,9 @@ describe("ops client", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    [true, "host_update_required"],
-    [false, "runtime"],
-  ])(
-    "accepts only canonical host-update errors (canonical: %s)",
-    async (canonical, expectedCode) => {
+  it.each([true, false])(
+    "reads a host-update refusal by its class and never repeats the agent's text (canonical: %s)",
+    async (canonical) => {
       const client = new ProtocolTestClient({
         baseUrl: "http://openmapx-ops-agent:4300",
         tokenFile: tokenFile(),
@@ -166,7 +163,7 @@ describe("ops client", () => {
           { operationKey: "opk1_hostUpdateRequired" },
         ),
       ).rejects.toMatchObject({
-        errorClass: expectedCode,
+        errorClass: "host_update_required",
         message: "Ops agent request failed",
       });
     },
@@ -293,6 +290,33 @@ describe("ops client", () => {
     });
     await expect(client.execute({ kind: "docker.status" })).rejects.toMatchObject({
       errorClass: "runtime",
+    });
+  });
+
+  it("reads a synchronous answer with keys a later agent added as the answer without them", async () => {
+    const later = "addedByALaterRelease";
+    const client = new ProtocolTestClient({
+      baseUrl: "http://openmapx-ops-agent:4300",
+      tokenFile: tokenFile(),
+      fetch: async (_input, init) =>
+        new Response(
+          JSON.stringify({
+            version: 1,
+            requestId: JSON.parse(String(init?.body)).requestId,
+            ok: true,
+            result: {
+              execution: "sync",
+              kind: "docker.status",
+              value: { reachable: true, version: "29.0.0", [later]: 1 },
+              [later]: { anything: true },
+            },
+          }),
+        ),
+    });
+    await expect(client.execute({ kind: "docker.status" })).resolves.toEqual({
+      execution: "sync",
+      kind: "docker.status",
+      value: { reachable: true, version: "29.0.0" },
     });
   });
 
@@ -654,6 +678,190 @@ describe("ops client", () => {
     },
   );
 
+  it("reads an answer envelope that carries a key a later agent added", async () => {
+    const client = new ProtocolTestClient({
+      baseUrl: "http://openmapx-ops-agent:4300",
+      tokenFile: tokenFile(),
+      fetch: async (_input, init) =>
+        new Response(
+          JSON.stringify({
+            version: 1,
+            requestId: new Headers(init?.headers).get("x-ops-request-id"),
+            ok: true,
+            serverTime: "2026-12-03T10:00:00.000Z",
+            result: {
+              ...identity,
+              operationId: "job1_retainedOperation0",
+              operationKey: "opk1_retainedOperation0",
+              kind: "service.pull",
+              resourceId: "redis",
+              state: "succeeded",
+              submittedAt: "2026-08-23T18:00:00.000Z",
+              updatedAt: "2026-08-23T18:00:01.000Z",
+              result: pullResult,
+            },
+          }),
+        ),
+    });
+    await expect(client.status("service.pull", "job1_retainedOperation0")).resolves.toMatchObject({
+      state: "succeeded",
+      result: pullResult,
+    });
+  });
+
+  it("still refuses an answer envelope whose known keys contradict each other", async () => {
+    for (const envelope of [
+      { ok: true },
+      { ok: true, result: {}, error: { class: "busy", message: OPS_PUBLIC_ERROR_MESSAGES.busy } },
+      { ok: false },
+      { ok: false, result: {}, error: { class: "busy", message: OPS_PUBLIC_ERROR_MESSAGES.busy } },
+    ]) {
+      const client = new ProtocolTestClient({
+        baseUrl: "http://openmapx-ops-agent:4300",
+        tokenFile: tokenFile(),
+        fetch: async (_input, init) =>
+          new Response(
+            JSON.stringify({
+              version: 1,
+              requestId: new Headers(init?.headers).get("x-ops-request-id"),
+              ...envelope,
+            }),
+            { status: 409 },
+          ),
+      });
+      await expect(
+        client.status("service.pull", "job1_retainedOperation0"),
+        JSON.stringify(envelope),
+      ).rejects.toMatchObject({ errorClass: "runtime" });
+    }
+  });
+
+  it("reads a refusal whose envelope and error object carry keys a later agent added", async () => {
+    const client = new ProtocolTestClient({
+      baseUrl: "http://openmapx-ops-agent:4300",
+      tokenFile: tokenFile(),
+      fetch: async (_input, init) =>
+        new Response(
+          JSON.stringify({
+            version: 1,
+            requestId: new Headers(init?.headers).get("x-ops-request-id"),
+            ok: false,
+            traceId: "abc",
+            error: { class: "busy", message: OPS_PUBLIC_ERROR_MESSAGES.busy, retryAfterMs: 500 },
+          }),
+          { status: 409 },
+        ),
+    });
+    const error = await client
+      .status("service.pull", "job1_retainedOperation0")
+      .catch((caught) => caught);
+    expect(error).toMatchObject({ errorClass: "busy" });
+    expect(error).not.toHaveProperty("retryAfterMs");
+  });
+
+  it("keeps the class of a refusal whose message a later agent worded differently", async () => {
+    for (const errorClass of ["not_found", "busy", "recovery_required"] as const) {
+      const client = new ProtocolTestClient({
+        baseUrl: "http://openmapx-ops-agent:4300",
+        tokenFile: tokenFile(),
+        fetch: async (_input, init) =>
+          new Response(
+            JSON.stringify({
+              version: 1,
+              requestId: new Headers(init?.headers).get("x-ops-request-id"),
+              ok: false,
+              error: { class: errorClass, message: "Worded differently by a later release." },
+            }),
+            { status: 409 },
+          ),
+      });
+      const error = await client
+        .status("service.pull", "job1_retainedOperation0")
+        .catch((caught) => caught);
+      expect(error).toMatchObject({ errorClass });
+      // The text shown is this release's own for the class, never the agent's.
+      expect(String((error as Error).message)).not.toContain("Worded differently");
+    }
+  });
+
+  it("still reads a refusal of an unknown class as a runtime failure", async () => {
+    const client = new ProtocolTestClient({
+      baseUrl: "http://openmapx-ops-agent:4300",
+      tokenFile: tokenFile(),
+      fetch: async (_input, init) =>
+        new Response(
+          JSON.stringify({
+            version: 1,
+            requestId: new Headers(init?.headers).get("x-ops-request-id"),
+            ok: false,
+            error: { class: "rate_limited", message: "Too many requests" },
+          }),
+          { status: 429 },
+        ),
+    });
+    await expect(client.status("service.pull", "job1_retainedOperation0")).rejects.toMatchObject({
+      errorClass: "runtime",
+    });
+  });
+
+  it("reads the settlement of a refusal whose error object carries a key a later agent added", async () => {
+    const settlement = {
+      outcome: "not_committed",
+      summary: { reason: "busy", cleanupFailed: false },
+    };
+    const client = new ProtocolTestClient({
+      baseUrl: "http://openmapx-ops-agent:4300",
+      tokenFile: tokenFile(),
+      fetch: async (_input, init) =>
+        new Response(
+          JSON.stringify({
+            version: 1,
+            requestId: new Headers(init?.headers).get("x-ops-request-id"),
+            ok: false,
+            error: {
+              class: "other_release",
+              message: OPS_PUBLIC_ERROR_MESSAGES.other_release,
+              settlement,
+              recordedBy: "a later release",
+            },
+          }),
+          { status: 409 },
+        ),
+    });
+    await expect(client.status("vault.apply", "job1_retainedOperation0")).rejects.toMatchObject({
+      errorClass: "other_release",
+      settlement,
+    });
+  });
+
+  it("still refuses a conflict refusal that carries a settlement beside a key a later agent added", async () => {
+    const client = new ProtocolTestClient({
+      baseUrl: "http://openmapx-ops-agent:4300",
+      tokenFile: tokenFile(),
+      fetch: async (_input, init) =>
+        new Response(
+          JSON.stringify({
+            version: 1,
+            requestId: new Headers(init?.headers).get("x-ops-request-id"),
+            ok: false,
+            error: {
+              class: "conflict",
+              message: OPS_PUBLIC_ERROR_MESSAGES.conflict,
+              settlement: {
+                outcome: "not_committed",
+                summary: { reason: "busy", cleanupFailed: false },
+              },
+              traceId: "abc",
+            },
+          }),
+          { status: 409 },
+        ),
+    });
+    await expect(client.status("vault.apply", "job1_retainedOperation0")).rejects.toMatchObject({
+      errorClass: "runtime",
+    });
+  });
+
   it("rejects retained responses for another operation and incoherent event cursors", async () => {
     let eventId = "job1_anotherOperation00",
       nextCursor = 3;
@@ -734,6 +942,59 @@ it("refuses an agent of another protocol version before any mutation admission",
     .catch((error) => error);
   expect(posts).toBe(0);
   expect(error).toMatchObject({ name: "OpsProtocolUpgradeRequiredError" });
+});
+
+describe("the protocol handshake with an agent of a later release", () => {
+  function clientOffering(offer: unknown) {
+    const versions: unknown[] = [];
+    const client = new OpsClient({
+      baseUrl: "http://openmapx-ops-agent:4300",
+      tokenFile: tokenFile(),
+      fetch: async (url, init) => {
+        const requestId = new Headers(init?.headers).get("x-ops-request-id");
+        if (new URL(String(url)).pathname === "/v1/protocol")
+          return new Response(
+            JSON.stringify({ version: 1, requestId, ok: true, result: offer, agentRelease: "x" }),
+          );
+        versions.push(JSON.parse(String(init?.body)).version);
+        return new Response(
+          JSON.stringify({
+            version: 1,
+            requestId: JSON.parse(String(init?.body)).requestId,
+            ok: false,
+            error: { class: "not_found", message: OPS_PUBLIC_ERROR_MESSAGES.not_found },
+          }),
+          { status: 404 },
+        );
+      },
+    });
+    return { client, versions };
+  }
+
+  it.each([
+    ["several versions, one of them this release's", { versions: [1, 2] }],
+    ["a key this release does not know", { versions: [1], agentRelease: "2027.1.0" }],
+  ])("accepts an offer of %s and speaks this release's version", async (_name, offer) => {
+    const { client, versions } = clientOffering(offer);
+    await expect(client.execute({ kind: "docker.status" })).rejects.toMatchObject({
+      name: "OpsClientError",
+      errorClass: "not_found",
+    });
+    expect(versions).toEqual([1]);
+  });
+
+  it.each([
+    ["only a later version", { versions: [2] }],
+    ["no version", { versions: [] }],
+    ["versions that are not integers", { versions: ["1"] }],
+    ["no versions list", { agentRelease: "2027.1.0" }],
+  ])("still refuses an offer of %s as needing a host update", async (_name, offer) => {
+    const { client, versions } = clientOffering(offer);
+    await expect(client.execute({ kind: "docker.status" })).rejects.toMatchObject({
+      name: "OpsProtocolUpgradeRequiredError",
+    });
+    expect(versions).toEqual([]);
+  });
 });
 
 it("reports an agent that does not answer as unreachable, not as one needing an update", async () => {

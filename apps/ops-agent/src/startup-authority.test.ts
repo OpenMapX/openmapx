@@ -1,9 +1,21 @@
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { services } from "@openmapx/core/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProductionRegistryResourceClaimer, denyAllTrustedOpsData } from "./policy";
 import {
   afterValidatedServiceAuthority,
+  dropRetiredSelectionRoots,
   resolveBootstrapEnabledServiceIds,
 } from "./startup-authority";
 
@@ -142,6 +154,107 @@ describe("ops-agent startup authority gate", () => {
     ).toEqual(new Set(["selected", "dependency"]));
     expect(() =>
       resolveBootstrapEnabledServiceIds(loaded, { source: "file", roots: ["missing"] }),
+    ).toThrow("Service selection rejected");
+  });
+});
+
+describe("services this release cannot run", () => {
+  const roots: string[] = [];
+  afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  });
+  const loaded: services.LoadedService[] = [
+    {
+      manifest: {
+        id: "motis",
+        name: "MOTIS",
+        version: "1.0.0",
+        quality: "built-in",
+        container: { image: "example/motis", tag: "1" },
+      },
+      directory: "/trusted/motis",
+      isBuiltIn: true,
+      enabled: true,
+    },
+  ];
+  const infra = () => {
+    const root = mkdtempSync(join(tmpdir(), "openmapx-retired-selection-"));
+    roots.push(root);
+    return root;
+  };
+
+  it("writes the selection without retired services and starts", () => {
+    const infraDir = infra();
+    services.writeServiceSelectionFile(infraDir, ["motis", "old-svc", "older-svc"]);
+    const path = services.serviceSelectionPath(infraDir);
+    chmodSync(path, 0o640);
+    expect(dropRetiredSelectionRoots(infraDir, new Set(["old-svc", "older-svc"]), {})).toEqual({
+      source: "file",
+      dropped: ["old-svc", "older-svc"],
+    });
+    expect(services.readDesiredSelection(infraDir, {})).toEqual({
+      source: "file",
+      roots: ["motis"],
+    });
+    expect(statSync(path).mode & 0o777).toBe(0o640);
+    const written = statSync(path).mtimeMs;
+    expect(dropRetiredSelectionRoots(infraDir, new Set(["old-svc"]), {}).dropped).toEqual([]);
+    expect(statSync(path).mtimeMs).toBe(written);
+    expect(
+      resolveBootstrapEnabledServiceIds(
+        loaded,
+        services.readDesiredSelection(infraDir, {}),
+        new Set(["old-svc", "older-svc"]),
+      ),
+    ).toEqual(new Set(["motis"]));
+  });
+
+  it("never follows a symbolic link in place of the selection", () => {
+    const infraDir = infra();
+    const elsewhere = join(infraDir, "elsewhere.json");
+    writeFileSync(elsewhere, JSON.stringify({ selected: ["motis", "old-svc"] }), { mode: 0o600 });
+    mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true });
+    symlinkSync(elsewhere, services.serviceSelectionPath(infraDir));
+    expect(() => dropRetiredSelectionRoots(infraDir, new Set(["old-svc"]), {})).toThrow(
+      "must be a regular file, not a symbolic link",
+    );
+    expect(JSON.parse(readFileSync(elsewhere, "utf8")).selected).toEqual(["motis", "old-svc"]);
+  });
+
+  it("reports but cannot rewrite a selection from the environment", () => {
+    const infraDir = infra();
+    services.writeServiceSelectionFile(infraDir, ["motis", "old-svc"]);
+    const env = { OPENMAPX_ENABLED_SERVICES: "motis,old-svc" };
+    expect(dropRetiredSelectionRoots(infraDir, new Set(["old-svc"]), env)).toEqual({
+      source: "env",
+      dropped: ["old-svc"],
+    });
+    expect(services.readServiceSelectionFile(infraDir)).toEqual(["motis", "old-svc"]);
+    expect(
+      resolveBootstrapEnabledServiceIds(
+        loaded,
+        { source: "env", roots: ["motis", "old-svc"] },
+        new Set(["old-svc"]),
+      ),
+    ).toEqual(new Set(["motis"]));
+  });
+
+  it("changes nothing without a selection file", () => {
+    const infraDir = infra();
+    expect(dropRetiredSelectionRoots(infraDir, new Set(["old-svc"]), {})).toEqual({
+      source: "default",
+      dropped: [],
+    });
+    expect(services.readServiceSelectionFile(infraDir)).toBeNull();
+  });
+
+  it("still rejects a selected service that is neither loaded nor retired", () => {
+    expect(() =>
+      resolveBootstrapEnabledServiceIds(
+        loaded,
+        { source: "file", roots: ["motis", "unknown"] },
+        new Set(["old-svc"]),
+      ),
     ).toThrow("Service selection rejected");
   });
 });

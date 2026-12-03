@@ -7,6 +7,7 @@ import {
   type ReleaseManifest,
   ReleaseStateEpochError,
   releaseChannel,
+  releaseExtensionProtocols,
   releaseManifestDigest,
   releaseServiceImages,
 } from "../release-manifest";
@@ -24,6 +25,39 @@ const manifest: ReleaseManifest = {
   },
   ...releaseProvenance(),
 };
+
+describe("extension protocols of a release", () => {
+  const prefix = "ghcr.io/openmapx";
+  const withProduct = (compatibility: Record<string, unknown>) => ({
+    ...manifest,
+    release: "v1.2.0",
+    product: { version: "1.2.0", compatibility: { platforms: ["linux/amd64"], ...compatibility } },
+  });
+  it("reads both extension protocol versions from a named release", () => {
+    const parsed = parseReleaseManifest(
+      JSON.stringify(withProduct({ extensionProtocol: "1.0", webExtensionProtocol: "2.0" })),
+      prefix,
+    );
+    expect(releaseExtensionProtocols(parsed)).toEqual({ platform: "1.0", webPlatform: "2.0" });
+  });
+  it("answers null for a channel build and for a malformed or missing number", () => {
+    expect(
+      releaseExtensionProtocols(parseReleaseManifest(JSON.stringify(manifest), prefix)),
+    ).toBeNull();
+    for (const compatibility of [
+      { extensionProtocol: "1.0" },
+      { extensionProtocol: "1.0", webExtensionProtocol: "1" },
+      { extensionProtocol: 1, webExtensionProtocol: "1.0" },
+    ]) {
+      const parsed = parseReleaseManifest(JSON.stringify(withProduct(compatibility)), prefix);
+      expect(releaseExtensionProtocols(parsed)).toBeNull();
+    }
+    const withoutCompatibility = { ...manifest, release: "v1.2.0", product: { version: "1.2.0" } };
+    expect(
+      releaseExtensionProtocols(parseReleaseManifest(JSON.stringify(withoutCompatibility), prefix)),
+    ).toBeNull();
+  });
+});
 
 describe("shared release manifest", () => {
   it("accepts a run-qualified mixed release and keeps its exact reused digests", () => {

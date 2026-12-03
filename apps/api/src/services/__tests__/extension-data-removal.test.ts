@@ -11,6 +11,8 @@ const fake = vi.hoisted(() => ({
   claims: new Map<string, Array<{ kind: string; name: string; source: string }>>(),
   repositories: [] as Array<{ repository: string; extensionId?: string }>,
   deletedTables: [] as string[],
+  // Tables that hold a row of the extension, settings included.
+  storedRows: [] as string[],
   failTransaction: false,
   gate: null as Promise<void> | null,
   afterCommit: vi.fn(async () => {}),
@@ -52,9 +54,21 @@ vi.mock("../../db", () => ({
 vi.mock("drizzle-orm/postgres-js", () => ({
   drizzle: () => ({
     delete: (table: Record<symbol, string>) => ({
-      where: async () => {
-        fake.deletedTables.push(String(table[Symbol.for("drizzle:Name")] ?? "unknown"));
+      where: () => {
+        const name = String(table[Symbol.for("drizzle:Name")] ?? "unknown");
+        fake.deletedTables.push(name);
+        return { returning: async () => (fake.storedRows.includes(name) ? [{ owner: "x" }] : []) };
       },
+    }),
+    select: () => ({
+      from: (table: Record<symbol, string>) => ({
+        where: () => ({
+          limit: async () =>
+            fake.storedRows.includes(String(table[Symbol.for("drizzle:Name")]))
+              ? [{ key: "k" }]
+              : [],
+        }),
+      }),
     }),
   }),
 }));
@@ -77,7 +91,24 @@ vi.mock("../extension-settings", () => ({
 }));
 vi.mock("../community-service-inventory", () => ({
   readCommunityServices: vi.fn(async () => ({
-    services: fake.repositories.map((entry) => ({ ...entry, manifest: {}, directory: "" })),
+    revisionId: "authority1_x",
+    repositories: fake.repositories.map((entry) => ({
+      repository: entry.repository,
+      url: null,
+      commit: null,
+      extensionId: entry.extensionId ?? null,
+      pending: null,
+    })),
+    // What an agent that does not report a service's extension sends; the
+    // repository's record still names it.
+    services: fake.repositories.map((entry) => ({
+      repository: entry.repository,
+      extensionId: null,
+      manifest: {},
+      directory: "",
+      approvedGrants: [],
+    })),
+    incompatible: [],
     problems: [],
   })),
 }));
@@ -122,6 +153,7 @@ beforeEach(() => {
   fake.claims.clear();
   fake.repositories = [];
   fake.deletedTables.length = 0;
+  fake.storedRows = ["service_secret", "extension_setting"];
   fake.failTransaction = false;
   fake.gate = null;
   fake.afterCommit.mockReset();
@@ -209,6 +241,21 @@ describe("removing an extension's data", () => {
       "commit",
       "after commit",
     ]);
+  });
+
+  it("names settings and stored configuration only when there were some", async () => {
+    agent.result("extensionVolumes.remove", { removed: [], inUse: [], platformOwned: [] });
+    agent.result("extensionNetworks.remove", { removed: [], inUse: [] });
+    fake.storedRows = [];
+    await expect(removeExtensionData(options.ctx, "demo-ext")).resolves.toEqual({ removed: [] });
+    fake.storedRows = ["extension_setting"];
+    await expect(removeExtensionData(options.ctx, "demo-ext")).resolves.toEqual({
+      removed: ["settings and stored configuration"],
+    });
+    fake.storedRows = ["capability_binding"];
+    await expect(removeExtensionData(options.ctx, "demo-ext")).resolves.toEqual({
+      removed: ["settings and stored configuration"],
+    });
   });
 
   it("runs each agent operation under a key the job and extension determine", async () => {
@@ -327,7 +374,10 @@ describe("removing an extension's data", () => {
 
   it("refuses while a service repository of the extension is still published", async () => {
     removalResults();
-    fake.repositories = [{ repository: "demo-repo", extensionId: "demo-ext" }];
+    fake.repositories = [
+      { repository: "other-repo", extensionId: "other-ext" },
+      { repository: "demo-repo", extensionId: "demo-ext" },
+    ];
     await expect(removeExtensionData(options.ctx, "demo-ext")).rejects.toThrow(
       'Extension "demo-ext" still has a published service repository (demo-repo); remove the extension first',
     );

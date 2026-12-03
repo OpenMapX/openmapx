@@ -291,7 +291,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "extensions.catalogSource",
     label: "Extension catalogue source",
     description:
-      "Latest reads the reviewed catalogue as it is today, so a verified extension's fix arrives after its review. Pinned reads the catalogue at the commit this release recorded.",
+      "Latest reads the catalogue as it is today, so a verified extension's fix arrives after its review. Pinned reads the catalogue at the commit this release recorded. With Latest, the catalogue repository's main branch decides which entries are shown as verified; with Pinned, only the entries this release recorded are.",
     type: "select",
     options: ["latest", "pinned"],
     default: "latest",
@@ -301,7 +301,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "extensions.revocationCheck",
     label: "Check the extension revocation list daily",
     description:
-      "Once a day the instance requests the public revocation list from the catalogue's host. Turn off to make no such request; revoked extensions are then only reported when the store is opened.",
+      "Once a day the instance requests the public revocation list from the catalogue's host. Turn off to make no such request. The list is then read only when an administrator opens the store or previews, installs or updates an extension, and what was last read still applies.",
     type: "boolean",
     default: true,
   },

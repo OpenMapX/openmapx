@@ -7,6 +7,39 @@ import { log } from "./output";
 
 export const EXTENSION_READ_TIMEOUT_MS = 30_000;
 export const EXTENSION_RESOLUTION_TIMEOUT_MS = 180_000;
+const MAX_RATE_LIMIT_WAIT_SECONDS = 60;
+const retriedAfterRateLimit = new WeakSet<object>();
+
+/**
+ * Honours a 429 `Retry-After` once for extension lifecycle mutations, capped
+ * at 60 seconds, then retries once. Without a valid wait, or if the retry also
+ * fails, rethrows so the caller reports it safely.
+ */
+export async function retryLifecycleOnRateLimit<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (
+      !(error instanceof ApiClientError) ||
+      error.status !== 429 ||
+      error.retryAfterSeconds === null ||
+      error.retryAfterSeconds < 0
+    )
+      throw error;
+    const waitSeconds = Math.min(error.retryAfterSeconds, MAX_RATE_LIMIT_WAIT_SECONDS);
+    log.info(`Rate limited; waiting ${waitSeconds}s before retrying once...`);
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, waitSeconds * 1_000);
+    });
+    try {
+      return await call();
+    } catch (retryError) {
+      if (typeof retryError === "object" && retryError !== null)
+        retriedAfterRateLimit.add(retryError);
+      throw retryError;
+    }
+  }
+}
 
 /**
  * A client that acts as the operator's administrator session at the API
@@ -29,6 +62,10 @@ export async function runExtensionAction(action: () => Promise<void>): Promise<v
   try {
     await action();
   } catch (error) {
+    const retryNote =
+      typeof error === "object" && error !== null && retriedAfterRateLimit.has(error)
+        ? "One automatic retry was made."
+        : "No automatic retry was made.";
     if (error instanceof AdminSessionError) {
       log.err(error.message);
     } else if (error instanceof ReviewRequired) {
@@ -41,23 +78,23 @@ export async function runExtensionAction(action: () => Promise<void>): Promise<v
       log.err(error.message);
     } else if (isApiRequestAbortedError(error)) {
       log.err(
-        "Extension request ended without a confirmed result. Work may still be running; this does not cancel a host job. Check Admin → Activity before deliberately retrying. No automatic retry was made.",
+        `Extension request ended without a confirmed result. Work may still be running; this does not cancel a host job. Check Admin → Activity before deliberately retrying. ${retryNote}`,
       );
     } else if (error instanceof ApiClientError) {
-      const coded = error.status === 400 ? codedRefusal(error.payload) : null;
+      const coded = [400, 404, 409].includes(error.status) ? codedRefusal(error.payload) : null;
       const refusal = error.status === 400 ? settingRefusal(error.payload) : null;
       log.err(
         error.status === 429
-          ? `HTTP 429: Extension request rate limited. Respect Retry-After${error.retryAfterSeconds === null ? "" : ` (${error.retryAfterSeconds}s)`}; review before a deliberate retry. No automatic retry was made.`
+          ? `HTTP 429: Extension request rate limited. Respect Retry-After${error.retryAfterSeconds === null ? "" : ` (${error.retryAfterSeconds}s)`}; review before a deliberate retry. ${retryNote}`
           : coded
-            ? `HTTP 400 ${coded}`
+            ? `HTTP ${error.status} ${coded}`
             : refusal
               ? `HTTP 400: ${refusal}`
               : `HTTP ${error.status}: Extension request rejected. Check administrator access, extension policy and the requested action.`,
       );
     } else {
       log.err(
-        "Extension request failed without a validated result. Check API availability and Admin → Activity before deliberately retrying. No automatic retry was made.",
+        `Extension request failed without a validated result. Check API availability and Admin → Activity before deliberately retrying. ${retryNote}`,
       );
     }
     process.exitCode = 1;
@@ -273,6 +310,7 @@ const NAMED_REFUSALS = new Set([
   "EXTENSION_ID_RESERVED",
   "EXTENSION_PLATFORM_UNSUPPORTED",
   "EXTENSION_REVOKED",
+  "EXTENSION_REVOCATION_UNVERIFIED",
   "EXTENSION_MANIFEST_INVALID",
   "EXTENSION_NAME_OWNED",
   "EXTENSION_REPOSITORY_REJECTED",
@@ -281,6 +319,16 @@ const NAMED_REFUSALS = new Set([
   "EXTENSION_REVIEW_PROBLEMS",
   "EXTENSION_REVIEW_STALE",
   "INVALID_EXTENSION_SETTING",
+  "EXTENSION_NOT_INSTALLED",
+  "EXTENSION_ALREADY_ENABLED",
+  "EXTENSION_ALREADY_DISABLED",
+  "EXTENSION_RECOVERY_PENDING",
+  "EXTENSION_INSTALLED",
+  "EXTENSION_JOB_ACTIVE",
+  "EXTENSION_NOT_RETAINED",
+  "EXTENSION_CATALOG_UNAVAILABLE",
+  "EXTENSION_ADVISORY_UNACKNOWLEDGED",
+  "EXTENSION_ERASURES_PENDING",
 ]);
 
 function codedRefusal(payload: unknown): string | null {
@@ -303,6 +351,31 @@ export function printExtensionPreview(preview: AdminExtensionInstallPreview): vo
     log.info(
       `Service ${service.id}${service.optional ? " (optional)" : ""}: grants ${service.grants.map((grant) => grant.id).join(", ") || "none"}; host ports ${service.hostPorts.map((port) => `${port.host}/${port.protocol}/${port.bindAddress}`).join(", ") || "none"}`,
     );
+  }
+  for (const integration of preview.integrations) {
+    if (integration.backend) {
+      log.info(
+        `Integration ${integration.id} runs code in the API process with full access to this instance, its database, its credentials and its users' data.`,
+      );
+    }
+    if (integration.web) {
+      log.info(
+        `Integration ${integration.id} runs code in every visitor's browser (and the mobile app's web view) with the page's full access to the visitor's session, account and data.`,
+      );
+    }
+  }
+  if (preview.code.backend && !preview.integrations.some((integration) => integration.backend)) {
+    log.info(
+      "Code in this extension runs in the API process with full access to this instance, its database, its credentials and its users' data.",
+    );
+  }
+  if (preview.code.web && !preview.integrations.some((integration) => integration.web)) {
+    log.info(
+      "Code in this extension runs in every visitor's browser (and the mobile app's web view) with the page's full access to the visitor's session, account and data.",
+    );
+  }
+  if (preview.sourceTrust === "community") {
+    log.info(`Nobody at OpenMapX has reviewed ${preview.extension.name}.`);
   }
   const required = preview.settings.filter((setting) => setting.required && !setting.hasValue);
   log.info(

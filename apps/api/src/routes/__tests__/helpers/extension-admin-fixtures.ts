@@ -6,7 +6,7 @@ import type {
 export const extensionCatalogFixture = {
   id: "sample/ext ?#",
   name: "Synthetic extension",
-  version: "2.0",
+  version: "2.0.0",
   summary: "Fixture",
   description: "Full catalog",
   author: "Synthetic",
@@ -19,6 +19,7 @@ export const extensionCatalogFixture = {
   lastUpdated: "2026-10-20",
   featured: true,
   trust: "community" as const,
+  prereleaseAvailable: false,
   manifest: "https://example.test/extension.json",
   manifestSha256: "a".repeat(64),
   services: [
@@ -108,7 +109,7 @@ export const extensionInstalledFixture = {
   id: extensionCatalogFixture.id,
   name: extensionCatalogFixture.name,
   sourceTrust: "community" as const,
-  installedVersion: "1.0",
+  installedVersion: "1.0.0",
   sourceUrl: null,
   installedAt: new Date("2026-01-01T00:00:00Z"),
   updatedAt: new Date("2026-02-01T00:00:00Z"),
@@ -116,6 +117,7 @@ export const extensionInstalledFixture = {
     { kind: "service" as const, componentId: "synthetic" },
     { kind: "integration" as const, componentId: "synthetic" },
   ],
+  enabled: true,
   manifest: { privateDatabaseField: true },
 };
 export const extensionSourcesFixture = [
@@ -214,4 +216,9 @@ export const extensionOperationInventory = [
   ["GET", "/:id/settings", "getAdminExtensionSettings", 200],
   ["PUT", "/:id/settings", "updateAdminExtensionSettings", 202],
   ["POST", "/refresh-catalog", "refreshAdminExtensionCatalog", 200],
+  ["POST", "/:id/enable", "enableAdminExtension", 202],
+  ["POST", "/:id/disable", "disableAdminExtension", 202],
+  ["POST", "/:id/purge", "purgeAdminExtension", 202],
+  ["GET", "/retained", "listAdminRetainedExtensions", 200],
+  ["PUT", "/:id/prereleases", "setAdminExtensionPrereleases", 200],
 ] as const;

@@ -1,4 +1,5 @@
 import { services as coreServices } from "@openmapx/core/server";
+import { log } from "./output";
 import { repoPaths } from "./paths";
 
 const {
@@ -61,9 +62,17 @@ export function applyServiceSelection(
   opts: ApplyServiceSelectionOptions = {},
 ): AppliedServiceSelection {
   const requested = requestedIdsFromInputs(opts);
-  const selection = expandServiceSelection(registry.list(), requested.ids, {
-    allowMissingSelected: requested.source === "default",
-  });
+  // A selection written before an upgrade may name services of an installed
+  // extension this release cannot run; they are left out, not refused.
+  const retired = registry.retiredServiceIds();
+  const unrunnable = requested.ids.filter((id) => retired.has(id));
+  if (unrunnable.length > 0)
+    log.warn(`Not selected, because this release cannot run them: ${unrunnable.join(", ")}`);
+  const selection = expandServiceSelection(
+    registry.list(),
+    requested.ids.filter((id) => !retired.has(id)),
+    { allowMissingSelected: requested.source === "default" },
+  );
 
   if (selection.missingIds.length > 0) {
     throw new Error(`Selected service(s) are not installed: ${selection.missingIds.join(", ")}`);
