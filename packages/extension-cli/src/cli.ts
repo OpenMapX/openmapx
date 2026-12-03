@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Command } from "commander";
 import packageInfo from "../package.json";
 import { runBuild } from "./commands/build.js";
@@ -29,21 +31,30 @@ const scaffold = program
   .command("scaffold")
   .description("Scaffold a new integration or service from a template");
 
-function printExtensionNextSteps(shape: ExtensionShape, id: string, destDir: string): void {
+function printExtensionNextSteps(
+  shape: ExtensionShape | "integration",
+  id: string,
+  destDir: string,
+): void {
   console.log(`Scaffolded ${shape} extension "${id}" at ${destDir}`);
   console.log("");
   console.log("Next steps:");
   console.log(`  1. cd ${destDir}`);
   console.log("  2. npm install");
-  console.log("  3. npm run lint");
-  console.log("  4. npm run build");
-  console.log("  5. npm run package");
+  let step = 3;
+  if (shape === "integration") console.log(`  ${step++}. Fill in manifest.json.`);
+  const pkg = JSON.parse(readFileSync(join(destDir, "package.json"), "utf8")) as {
+    scripts: Record<string, string>;
+  };
+  for (const script of Object.keys(pkg.scripts)) {
+    console.log(`  ${step++}. ${script === "test" ? "npm test" : `npm run ${script}`}`);
+  }
 }
 
 scaffold
   .command("provider <id>")
   .description("Scaffold a provider extension repository (backend bundle)")
-  .requiredOption("--domain <domain>", "Primary domain (e.g. weather, geocoding)")
+  .requiredOption("--domain <domain>", "Provider domain (supported: weather)")
   .option("--out <dir>", "Output directory (defaults to current working directory)", process.cwd())
   .action((id: string, options: { domain: string; out: string }) => {
     try {
@@ -96,14 +107,7 @@ scaffold
   .action((id: string, options: { domain?: string; out: string }) => {
     try {
       const destDir = scaffoldIntegration({ id, domain: options.domain, outDir: options.out });
-      console.log(`Scaffolded integration "${id}" at ${destDir}`);
-      console.log("");
-      console.log("Next steps:");
-      console.log(`  1. cd ${destDir}`);
-      console.log("  2. npm install");
-      console.log("  3. npm run lint");
-      console.log("  4. npm run build");
-      console.log("  5. npm run package");
+      printExtensionNextSteps("integration", id, destDir);
     } catch (err) {
       console.error(`scaffold integration failed: ${(err as Error).message}`);
       process.exit(1);

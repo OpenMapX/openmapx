@@ -2,6 +2,8 @@
 
 OpenMapX provider extension for the `__DOMAIN__` domain.
 
+The weather adapter calls the illustrative `https://api.example.com/v1/weather` endpoint through `ctx.http`. The `endpoint` setting is declared in `manifest.json`. Replace the endpoint, payload mapper, example source and privacy URLs, provider country and unknown data licence with your supplier's reviewed metadata before using it. Keep the returned source ID, `manifest.json` data source and `strings/en.json` disclosure keys aligned. Set the code licence in `manifest.json` and `extension.source.json` before publishing.
+
 ## Trust boundary
 
 Backend code runs in the OpenMapX API process with that process's full access. Keep credentials in host-managed configuration, use `ctx.http` for upstream requests, and declare every upstream source in `manifest.json`.

@@ -81,6 +81,22 @@ afterEach(() => {
 });
 
 describe("build backend", () => {
+  it("refuses a linked package without a name instead of hiding bundled code", async () => {
+    const parent = project({
+      "package.json": '{"name":"parent-workspace"}',
+      "linked/package.json": '{"main":"index.js"}',
+      "linked/index.js": "export const value = 42;",
+    });
+    const linked = join(parent, "linked");
+    const source = project({
+      "package.json": '{"devDependencies":{"linked-dep":"*"}}',
+      "src/backend/index.ts":
+        'import { value } from "linked-dep"; export function setup() { return value; }',
+    });
+    mkdirSync(join(source, "node_modules"));
+    symlinkSync(linked, join(source, "node_modules/linked-dep"), "dir");
+    await expect(runBuild({ source })).rejects.toThrow(/package.json.*name/);
+  });
   it("writes one ESM file that leaves only the SDK, zod and built-ins external", async () => {
     const source = project({
       "src/backend/index.ts": `

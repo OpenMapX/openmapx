@@ -80,6 +80,12 @@ export function scaffoldExtension(options: {
 
   if (!isScaffoldId(id)) throw new Error(`Invalid integration id "${id}". ${ID_RULE}`);
 
+  if (shape === "engine" && !isComponentId(`${id}-engine`)) {
+    throw new Error(
+      "Engine integration ids must be at most 41 characters to leave room for -engine.",
+    );
+  }
+
   let domain: string;
   if (shape === "provider") {
     if (!options.domain || options.domain.trim().length === 0) {
@@ -88,6 +94,9 @@ export function scaffoldExtension(options: {
       );
     }
     domain = options.domain.trim();
+    if (domain !== "weather") {
+      throw new Error(`Unsupported provider domain "${domain}". Supported domains: weather.`);
+    }
   } else if (shape === "engine") {
     domain = "routing";
   } else {
@@ -138,6 +147,9 @@ export function scaffoldIntegration(opts: { id: string; domain?: string; outDir:
   }
 
   const domainToken = domain ?? "__DOMAIN__";
+  if (domain !== undefined && !isComponentId(domain)) {
+    throw new Error(`Invalid domain "${domain}". Use a lowercase domain slug.`);
+  }
 
   mkdirSync(destDir, { recursive: true });
   cpSync(INTEGRATION_TEMPLATE_DIR, destDir, { recursive: true });

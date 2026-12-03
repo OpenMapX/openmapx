@@ -19,5 +19,27 @@
     "type": "http",
     "urlTemplate": "${service:__ID__-engine}/health"
   },
-  "dataSources": []
+  "dataSources": [
+    {
+      "sourceId": "__ID__",
+      "name": "Example routing engine dataset",
+      "url": "https://example.com/__ID__",
+      "providerCountry": "DE",
+      "providerPrivacyUrl": "https://example.com/privacy",
+      "endUserExposure": "server-only",
+      "personalData": false,
+      "cookies": false,
+      "dpaAvailable": false,
+      "licensing": {
+        "version": 1,
+        "bindings": [
+          {
+            "scope": "data",
+            "subject": "Example routing dataset",
+            "license": { "kind": "unknown" }
+          }
+        ]
+      }
+    }
+  ]
 }

@@ -20,6 +20,12 @@ afterEach(() => {
 });
 
 describe("scaffold integration", () => {
+  it("refuses a domain containing quotes and backslashes before creating files", () => {
+    expect(() =>
+      scaffoldIntegration({ id: "quoted", domain: 'bad"\\domain', outDir: tmp }),
+    ).toThrow(/domain/i);
+    expect(existsSync(join(tmp, "quoted"))).toBe(false);
+  });
   it("creates an integration directory with __ID__ substituted", () => {
     const destDir = scaffoldIntegration({ id: "demo", domain: "map-overlay", outDir: tmp });
 
@@ -160,12 +166,57 @@ describe("validate", () => {
 });
 
 describe("CLI binary (integration + validate + package)", () => {
+  it.each([
+    ["provider", ["scaffold", "provider", "cli-provider", "--domain", "weather"]],
+    ["engine", ["scaffold", "engine", "cli-engine"]],
+    ["overlay", ["scaffold", "overlay", "cli-overlay"]],
+  ] as const)("scaffolds %s and runs lint, build, validate and package via CLI", (shape, args) => {
+    const id = `cli-${shape}`;
+    const out = execFileSync(process.execPath, [CLI, ...args, "--out", tmp], {
+      encoding: "utf8",
+    });
+    expect(out).toContain("npm install");
+    expect(out).toContain("npm run lint");
+    expect(out).toContain("npm run build");
+    expect(out).toContain("npm run package");
+
+    const dir = join(tmp, id);
+    execFileSync(process.execPath, [CLI, "lint", dir], { encoding: "utf8" });
+    execFileSync(process.execPath, [CLI, "build", dir], { encoding: "utf8" });
+    execFileSync(process.execPath, [CLI, "validate", dir], { encoding: "utf8" });
+    const archive = join(tmp, `${id}.tar.gz`);
+    execFileSync(process.execPath, [CLI, "package", dir, "--out", archive], { encoding: "utf8" });
+    expect(existsSync(archive)).toBe(true);
+  });
   beforeAll(() => {
     execFileSync("pnpm", ["run", "build"], {
       cwd: resolve(__dirname, "../.."),
       encoding: "utf-8",
     });
   });
+
+  it("requires the provider domain option", () => {
+    const result = spawnSync(
+      process.execPath,
+      [CLI, "scaffold", "provider", "missing", "--out", tmp],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("required option '--domain <domain>' not specified");
+  });
+
+  it.each(["integration", "provider", "engine", "overlay"])(
+    "prints only available next-step scripts for %s",
+    (shape) => {
+      const args = [CLI, "scaffold", shape, "steps-demo", "--out", tmp];
+      if (shape === "provider") args.push("--domain", "weather");
+      const output = execFileSync(process.execPath, args, { encoding: "utf8" });
+      const pkg = JSON.parse(readFileSync(join(tmp, "steps-demo/package.json"), "utf8"));
+      const commands = [...output.matchAll(/npm run ([\w-]+)/g)].map((match) => match[1]);
+      expect(commands).toEqual(Object.keys(pkg.scripts).filter((key) => key !== "test"));
+      if (shape === "integration") expect(output).toContain("manifest.json");
+    },
+  );
 
   it("builds from the current directory with an explicit backend entry and source map", () => {
     const directory = scaffoldIntegration({ id: "build-demo", domain: "knowledge", outDir: tmp });

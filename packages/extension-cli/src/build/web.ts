@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { dirname, join, relative, resolve } from "node:path";
 import { INTEGRATION_ARCHIVE_LIMITS, WEB_ENTRY_PATH } from "@openmapx/extension-contracts/archive";
 import { build, type Loader, type Plugin } from "esbuild";
+import ts from "typescript";
 import { type BundleReport, packageInfoForInput, undeclaredBundledPackages } from "./backend.js";
 import {
   classifySpecifier,
@@ -52,6 +53,32 @@ function scopedCssModulesPlugin(source: string, integrationId: string, minify: b
   return {
     name: "openmapx-scoped-css-modules",
     setup(pluginBuild) {
+      pluginBuild.onResolve({ filter: /\.module\.css$/, namespace: "file" }, (args) => {
+        if (!args.importer || args.kind !== "import-statement") return undefined;
+        const importer = ts.createSourceFile(
+          args.importer,
+          readFileSync(args.importer, "utf8"),
+          ts.ScriptTarget.Latest,
+          true,
+        );
+        for (const statement of importer.statements) {
+          if (
+            ts.isImportDeclaration(statement) &&
+            ts.isStringLiteral(statement.moduleSpecifier) &&
+            statement.moduleSpecifier.text === args.path &&
+            statement.importClause?.namedBindings
+          ) {
+            return {
+              errors: [
+                {
+                  text: 'CSS modules require a default import: import styles from "./styles.module.css"; read classes from styles.',
+                },
+              ],
+            };
+          }
+        }
+        return undefined;
+      });
       pluginBuild.onResolve({ filter: /^openmapx-scoped-css:/ }, (args) => ({
         path: args.path,
         namespace: "openmapx-scoped-css",

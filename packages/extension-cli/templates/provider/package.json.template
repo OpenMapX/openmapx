@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": { "node": ">=24" },
   "scripts": {
     "lint": "openmapx-ext lint .",
     "check-types": "tsc --noEmit",

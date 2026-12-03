@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { isBuiltin } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import {
   BACKEND_ENTRY_PATH,
   INTEGRATION_ARCHIVE_LIMITS,
@@ -98,25 +98,32 @@ export function packageInfoForInput(source: string, inputPath: string): Resolved
       if (dir === absSource) break;
       const pkgPath = join(dir, "package.json");
       if (existsSync(pkgPath)) {
+        let parsed: { name?: unknown; version?: unknown } | undefined;
         try {
-          const parsed = JSON.parse(readFileSync(pkgPath, "utf8")) as {
-            name?: unknown;
-            version?: unknown;
-          };
-          if (typeof parsed.name === "string" && parsed.name.length > 0) {
-            return {
-              name: parsed.name,
-              version: typeof parsed.version === "string" ? parsed.version : undefined,
-              dir,
-            };
-          }
+          parsed = JSON.parse(readFileSync(pkgPath, "utf8"));
         } catch {
           // Ignore unreadable intermediate package.json files and keep walking up.
+        }
+        if (typeof parsed?.name === "string" && parsed.name.length > 0) {
+          return {
+            name: parsed.name,
+            version: typeof parsed.version === "string" ? parsed.version : undefined,
+            dir,
+          };
+        }
+        if (
+          !absFile.startsWith(`${absSource}${sep}`) &&
+          !packageNameFromNodeModulesPath(inputPath)
+        ) {
+          throw new Error(`Bundled package at ${dir} needs a package.json with a name.`);
         }
       }
       const parent = dirname(dir);
       if (parent === dir) break;
       dir = parent;
+    }
+    if (!absFile.startsWith(`${absSource}${sep}`) && !packageNameFromNodeModulesPath(inputPath)) {
+      throw new Error(`Bundled package at ${dirname(absFile)} needs a package.json with a name.`);
     }
   }
   const fromPath = packageNameFromNodeModulesPath(inputPath);

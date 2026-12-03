@@ -2,6 +2,8 @@
 
 OpenMapX map overlay extension with backend storage (`__SCHEMA__`), scheduled refresh, and browser map layer, legend and panel slots.
 
+Use a default import for CSS modules (`import styles from "./styles.module.css"`); class names are scoped by integration and file. Named and namespace CSS module imports are refused. Plain `.css` files and `:global` rules are page-global, so they can affect the entire OpenMapX page. Set the code licence in `manifest.json` and `extension.source.json` before publishing.
+
 ## Trust boundary
 
 Backend code runs in the OpenMapX API process with that process's full access. Browser code runs in every visitor's browser and in the mobile app's web view with the page's full access. Declare every upstream source in `manifest.json` and keep UI copy in `messages/<locale>.json`.

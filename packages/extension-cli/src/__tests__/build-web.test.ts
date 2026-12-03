@@ -779,6 +779,32 @@ it("executes side-effect shared imports and keeps namespace imports unwrapped at
   expect(load(nsProject, "m.default.same()")).toBe(true);
 });
 
+it.each(["{ title }", "* as styles"])(
+  "refuses unsupported CSS module import %s with guidance",
+  async (binding) => {
+    const source = project({
+      "src/web/index.tsx": `import ${binding} from "./one.module.css"; export default { value: ${binding.startsWith("{") ? "title" : "styles.title"} };`,
+      "src/web/one.module.css": ".title { color: red; }",
+    });
+    await expect(runBuild({ source })).rejects.toThrow(/CSS modules.*default import/);
+  },
+);
+
+it("keeps default CSS module exports scoped by file", async () => {
+  const source = project({
+    "src/web/index.tsx":
+      'import one from "./one.module.css"; import other from "./two.module.css"; export default { title: one.title, other: other.title };',
+    "src/web/one.module.css": ".title { color: red; }",
+    "src/web/two.module.css": ".title { color: blue; }",
+  });
+  await runBuild({ source });
+  const names = load(source, "[m.default.title, m.default.other]") as string[];
+  expect(names).toHaveLength(2);
+  expect(names[0]).toMatch(/^omx_demo_[a-f0-9]{8}_title$/);
+  expect(names[1]).toMatch(/^omx_demo_[a-f0-9]{8}_title$/);
+  expect(names[0]).not.toBe(names[1]);
+});
+
 it("refuses leftover URL dynamic imports and unresolved optional requires in the web bundle", async () => {
   const urlSource = project({
     "src/web/index.tsx": 'export default { load: () => import("https://example.com/pkg.js") };',

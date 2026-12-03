@@ -2,6 +2,8 @@
 
 OpenMapX engine-adapter extension for the `__DOMAIN__` domain, paired with the companion service in `service/service.json`.
 
+The adapter sends waypoint coordinates to the companion service's `/route` endpoint through `ctx.http`; it does not download routing data itself. Replace the example image and protocol with your engine. Replace the example dataset and privacy URLs, provider country and unknown data licence with the actual dataset supplier's reviewed metadata, and keep the returned provider ID, `manifest.json` source ID and `strings/en.json` disclosure key aligned. Set the code licence in `manifest.json` and `extension.source.json` before publishing.
+
 ## Trust boundary
 
 Backend code runs in the OpenMapX API process with that process's full access. The companion service runs in its own container and requests `reachableByPlatform: true` so the OpenMapX API can reach it over the internal network. Pin `container.digest` in `service/service.json` to an immutable `sha256:...` digest before publishing a release.

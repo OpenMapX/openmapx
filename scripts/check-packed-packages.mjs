@@ -15,6 +15,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { isPrivatePackagePath } from "./packed-package-paths.mjs";
 
 const { values } = parseArgs({
   options: { contracts: { type: "string" }, cli: { type: "string" } },
@@ -51,13 +52,7 @@ function checkTarball(file, name) {
   const paths = capture("tar", ["-tzf", file]).trim().split("\n");
   assert(paths.includes("package/README.md"), `${name}: missing consumer README`);
   assert(paths.includes("package/LICENSE"), `${name}: missing licence`);
-  assert(
-    !paths.some(
-      (p) =>
-        /^package\/src(?:\/|$)/.test(p) || /(?:^|\/)(?:node_modules|\.env[^/]*)(?:\/|$)/.test(p),
-    ),
-    `${name}: source/private files leaked`,
-  );
+  assert(!paths.some(isPrivatePackagePath), `${name}: source/private files leaked`);
   const manifest = JSON.parse(capture("tar", ["-xOf", file, "package/package.json"]));
   for (const [dependency, version] of Object.entries(manifest.dependencies ?? {})) {
     assert(

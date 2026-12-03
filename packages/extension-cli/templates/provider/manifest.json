@@ -10,5 +10,37 @@
   "backend": {
     "entry": "dist/backend/index.mjs"
   },
-  "dataSources": []
+  "dataSources": [
+    {
+      "sourceId": "__ID__",
+      "name": "Example weather API",
+      "url": "https://api.example.com/",
+      "providerCountry": "DE",
+      "providerPrivacyUrl": "https://example.com/privacy",
+      "endUserExposure": "server-only",
+      "personalData": false,
+      "cookies": false,
+      "dpaAvailable": false,
+      "licensing": {
+        "version": 1,
+        "bindings": [
+          {
+            "scope": "data",
+            "subject": "Example weather observations",
+            "license": { "kind": "unknown" }
+          }
+        ]
+      }
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "endpoint": {
+        "type": "string",
+        "default": "https://api.example.com/v1/weather",
+        "title": "Weather API endpoint"
+      }
+    }
+  }
 }
