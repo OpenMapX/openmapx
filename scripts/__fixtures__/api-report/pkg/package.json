@@ -4,6 +4,9 @@
   "exports": {
     ".": {
       "types": "./src/index.ts"
+    },
+    "./shapes": {
+      "types": "./src/shapes.ts"
     }
   }
 }

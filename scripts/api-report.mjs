@@ -4,6 +4,8 @@ import { dirname, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
+// Workspace references are closed transitively. External dependency and library types
+// stay by name; their compatibility is governed by the package dependency ranges.
 /**
  * @typedef {object} Deprecation
  * @property {string} since
@@ -35,6 +37,7 @@ import ts from "typescript";
  * @property {string} version
  * @property {boolean} frozen
  * @property {Record<string, Record<string, ApiExport>>} entries
+ * @property {Record<string, ApiExport>} [referenced]
  */
 
 /** @type {readonly { directory: string; governedBy: "platform" | "webPlatform"; contract?: string }[]} */
@@ -94,7 +97,7 @@ function readPlatformVersions(root) {
   }
   if (!platform || !webPlatform) {
     throw new Error(
-      `Missing PLATFORM_VERSION or WEB_PLATFORM_VERSION declaration in ${PLATFORM_FILE}`,
+      `Missing PLATFORM_VERSION or WEB_PLATFORM_VERSION declaration in ${PLATFORM_FILE}; expected a line: export const PLATFORM_VERSION = "<major>.<minor>"; (or WEB_PLATFORM_VERSION).`,
     );
   }
   return { platform, webPlatform };
@@ -200,7 +203,10 @@ function versionAtLeast(actual, minimum) {
  * @returns {string[]}
  */
 export function compareReports({ base, head, today }) {
-  if (!head?.frozen || !base) return [];
+  if (!base || (!base.frozen && !head.frozen)) return [];
+  if (base.frozen && !head.frozen) return [`${head.package}: frozen cannot be set back to false.`];
+  const constantName =
+    head.governedBy === "webPlatform" ? "WEB_PLATFORM_VERSION" : "PLATFORM_VERSION";
   const baseVersion = parseMajorMinor(base.version);
   const headVersion = parseMajorMinor(head.version);
   if (!baseVersion || !headVersion) {
@@ -219,10 +225,10 @@ export function compareReports({ base, head, today }) {
 
   const removalFailure = (subpath, symbolName, deprecated) => {
     if (!deprecated) {
-      return `${head.package} ${subpath} ${symbolName} was removed without prior deprecation.`;
+      return `${head.package} ${subpath} ${symbolName} was removed without prior deprecation. Removal is breaking: raise ${constantName} to the next major after deprecation, or restore it.`;
     }
     if (headMajor <= baseMajor) {
-      return `${head.package} ${subpath} ${symbolName} cannot be removed in the same major version (${base.version} -> ${head.version}).`;
+      return `${head.package} ${subpath} ${symbolName} cannot be removed in the same major version (${base.version} -> ${head.version}). Removal is breaking: raise ${constantName} to the next major.`;
     }
     if (!versionAtLeast(head.version, deprecated.removableFrom)) {
       return `${head.package} ${subpath} ${symbolName} cannot be removed before version ${deprecated.removableFrom} (head is ${head.version}).`;
@@ -231,30 +237,45 @@ export function compareReports({ base, head, today }) {
   };
 
   const failures = [];
-  for (const subpath of Object.keys(base.entries ?? {}).sort(compareCodeUnit)) {
-    const baseEntry = base.entries[subpath] ?? {};
-    const headEntry = head.entries?.[subpath];
-    for (const exportName of Object.keys(baseEntry).sort(compareCodeUnit)) {
-      const baseExport = baseEntry[exportName];
-      const headExport = headEntry?.[exportName];
-      if (!headExport) {
-        if (!canRemove(baseExport.deprecated)) {
-          failures.push(removalFailure(subpath, exportName, baseExport.deprecated));
-        }
+  let additions = 0;
+  const changed = (subpath, label) => {
+    if (headMajor > baseMajor) return;
+    failures.push(
+      `${head.package} ${subpath} ${label} changed its signature. A changed signature is a breaking change: raise ${constantName} to the next major, or restore it and add a new export.`,
+    );
+  };
+  const compareMap = (prev, next, subpath, parent = "", members = false) => {
+    for (const [name, before] of Object.entries(prev)) {
+      const after = next[name];
+      const label = `${parent}${name}`;
+      if (!after) {
+        const counterpart = name.endsWith("?") ? name.slice(0, -1) : `${name}?`;
+        if (members && next[counterpart]) changed(subpath, label);
+        else if (!canRemove(before.deprecated))
+          failures.push(removalFailure(subpath, label, before.deprecated));
         continue;
       }
-      if (baseExport.members) {
-        for (const memberName of Object.keys(baseExport.members).sort(compareCodeUnit)) {
-          const baseMember = baseExport.members[memberName];
-          const headMember = headExport.members?.[memberName];
-          if (!headMember && !canRemove(baseMember.deprecated)) {
-            failures.push(
-              removalFailure(subpath, `${exportName}.${memberName}`, baseMember.deprecated),
-            );
-          }
-        }
-      }
+      if (before.signature !== after.signature || before.kind !== after.kind)
+        changed(subpath, label);
+      compareMap(before.members ?? {}, after.members ?? {}, subpath, `${label}.`, true);
     }
+    for (const name of Object.keys(next)) {
+      if (name in prev) continue;
+      const counterpart = name.endsWith("?") ? name.slice(0, -1) : `${name}?`;
+      if (members && counterpart in prev) continue;
+      if (members && !name.endsWith("?"))
+        changed(subpath, `${parent}${name} (added required member)`);
+      else additions += 1;
+    }
+  };
+  for (const subpath of new Set([...Object.keys(base.entries), ...Object.keys(head.entries)])) {
+    compareMap(base.entries[subpath] ?? {}, head.entries[subpath] ?? {}, subpath);
+  }
+  compareMap(base.referenced ?? {}, head.referenced ?? {}, "referenced");
+  if (additions && !versionAtLeast(head.version, `${baseMajor}.${baseVersion[1] + 1}`)) {
+    failures.push(
+      `${head.package}: ${additions} entries or optional members added; raise ${constantName} to the next minor before release.`,
+    );
   }
   return failures;
 }
@@ -359,7 +380,8 @@ function resolveRootPrefixes(root) {
   return prefixes;
 }
 
-function sanitizeSignature(text, root, rootPrefixes, pkgName, subpath, label) {
+function sanitizeSignature(text, _root, rootPrefixes, pkgName, subpath, label) {
+  text = sortUnions(text);
   const rewritten = text.replace(/import\("([^"]+)"\)/g, (full, importPath) => {
     const posixPath = toPosixPath(importPath);
     for (const prefix of rootPrefixes) {
@@ -378,10 +400,39 @@ function sanitizeSignature(text, root, rootPrefixes, pkgName, subpath, label) {
       );
     }
   }
-  if (rewritten.includes(root)) {
-    throw new Error(`The API report of ${pkgName} contains a machine path at ${subpath} ${label}.`);
-  }
   return rewritten;
+}
+
+function sortUnions(text) {
+  let prefix = "type Report = ";
+  let suffix = "";
+  let source = ts.createSourceFile("signature.ts", `${prefix}${text}`, ts.ScriptTarget.Latest);
+  if (source.parseDiagnostics.length) {
+    const wrapped = ts.createSourceFile(
+      "signature.ts",
+      `type Report = { ${text} }`,
+      ts.ScriptTarget.Latest,
+    );
+    if (wrapped.parseDiagnostics.length < source.parseDiagnostics.length) {
+      prefix = "type Report = { ";
+      suffix = " }";
+      source = wrapped;
+    }
+  }
+  const render = (node) => {
+    if (ts.isUnionTypeNode(node)) {
+      return node.types.map(render).sort(compareCodeUnit).join(" | ");
+    }
+    let result = "";
+    let offset = node.getStart(source);
+    node.forEachChild((child) => {
+      result += source.text.slice(offset, child.getStart(source)) + render(child);
+      offset = child.end;
+    });
+    return result + source.text.slice(offset, node.end);
+  };
+  const result = render(source);
+  return result.slice(prefix.length, suffix ? -suffix.length : undefined);
 }
 
 function getRawDeprecationTag(symbol, checker) {
@@ -432,7 +483,7 @@ function isNonPublicMember(prop) {
   for (const decl of decls) {
     if (ts.canHaveModifiers(decl)) {
       const modFlags = ts.getCombinedModifierFlags(decl);
-      if (modFlags & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected)) return true;
+      if (modFlags & ts.ModifierFlags.Private) return true;
     }
     if ("name" in decl && decl.name && ts.isPrivateIdentifier(decl.name)) return true;
   }
@@ -440,7 +491,9 @@ function isNonPublicMember(prop) {
 }
 
 function formatInterfaceSignature(symbol) {
-  const decls = (symbol.getDeclarations() ?? []).filter(ts.isInterfaceDeclaration);
+  const decls = (symbol.getDeclarations() ?? []).filter(
+    (decl) => ts.isInterfaceDeclaration(decl) || ts.isTypeAliasDeclaration(decl),
+  );
   if (decls.length === 0) return "";
   let typeParamsText = "";
   const extendsTexts = [];
@@ -486,14 +539,23 @@ function extractMembersFromType(
       continue;
     }
     if (publicOnly && isNonPublicMember(prop)) continue;
+    if (ctx.isLibrarySymbol(prop)) continue;
+    ctx.collectSymbolTypes(prop);
     const baseName = prop.getName();
     const optional = (prop.flags & ts.SymbolFlags.Optional) !== 0;
-    const key = `${prefix}${baseName}${optional ? "?" : ""}`;
+    const declarations = prop.getDeclarations() ?? [];
+    const flags = declarations.reduce((all, decl) => all | ts.getCombinedModifierFlags(decl), 0);
+    const key = `${prefix}${flags & ts.ModifierFlags.Protected ? "protected " : ""}${baseName}${optional ? "?" : ""}`;
     const anchor = prop.valueDeclaration ?? prop.declarations?.[0];
     const propType = anchor
       ? checker.getTypeOfSymbolAtLocation(prop, anchor)
       : checker.getTypeOfSymbol(prop);
-    const rawSig = checker.typeToString(propType, undefined, TYPE_FORMAT_FLAGS);
+    const readonly =
+      Boolean(flags & ts.ModifierFlags.Readonly) ||
+      Boolean(ts.getCheckFlags(prop) & ts.CheckFlags.Readonly) ||
+      (declarations.some(ts.isGetAccessorDeclaration) &&
+        !declarations.some(ts.isSetAccessorDeclaration));
+    const rawSig = `${flags & ts.ModifierFlags.Abstract ? "abstract " : ""}${readonly ? "readonly " : ""}${checker.typeToString(propType, undefined, TYPE_FORMAT_FLAGS)}`;
     const signature = sanitizeSignature(
       rawSig,
       ctx.root,
@@ -515,6 +577,47 @@ function extractMembersFromType(
     const entry = { signature };
     if (deprecated) entry.deprecated = deprecated;
     collected.push([key, entry]);
+  }
+  if (!skipPrototype) {
+    for (const [key, signatures] of [
+      ["()", type.getCallSignatures()],
+      ["new ()", publicOnly ? [] : type.getConstructSignatures()],
+    ]) {
+      if (signatures.length === 0) continue;
+      const signature = signatures
+        .map((sig) => checker.signatureToString(sig, undefined, TYPE_FORMAT_FLAGS))
+        .join("\n");
+      collected.push([
+        `${prefix}${key}`,
+        {
+          signature: sanitizeSignature(
+            signature,
+            ctx.root,
+            ctx.rootPrefixes,
+            ctx.pkgName,
+            ctx.subpath,
+            ctx.exportName,
+          ),
+        },
+      ]);
+    }
+    for (const info of checker.getIndexInfosOfType(type)) {
+      const key = `[${checker.typeToString(info.keyType, undefined, TYPE_FORMAT_FLAGS)}]`;
+      const signature = `${info.isReadonly ? "readonly " : ""}${checker.typeToString(info.type, undefined, TYPE_FORMAT_FLAGS)}`;
+      collected.push([
+        `${prefix}${key}`,
+        {
+          signature: sanitizeSignature(
+            signature,
+            ctx.root,
+            ctx.rootPrefixes,
+            ctx.pkgName,
+            ctx.subpath,
+            ctx.exportName,
+          ),
+        },
+      ]);
+    }
   }
   return collected;
 }
@@ -540,7 +643,8 @@ function formatEnumSignature(symbol, checker) {
       }
     }
   }
-  return parts.join(", ");
+  const isConst = decls.some((decl) => ts.getCombinedModifierFlags(decl) & ts.ModifierFlags.Const);
+  return `${isConst ? "const " : ""}${parts.join(", ")}`;
 }
 
 function extractReportFromProgram(program, pkgJson, entries, options, deprecationErrors) {
@@ -548,6 +652,212 @@ function extractReportFromProgram(program, pkgJson, entries, options, deprecatio
   const rootPrefixes = resolveRootPrefixes(options.root);
   const pkgName = pkgJson.name;
   const reportEntries = {};
+  const exported = new Set();
+  const pending = new Set();
+  const visitedTypes = new Set();
+  const visitedSymbols = new Set();
+  const unalias = (symbol) =>
+    symbol?.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+  const isLibrarySymbol = (symbol) =>
+    (symbol.getDeclarations() ?? []).every((decl) => {
+      const file = decl.getSourceFile();
+      return (
+        program.isSourceFileDefaultLibrary(file) ||
+        toPosixPath(file.fileName).includes("/node_modules/") ||
+        !rootPrefixes.some((prefix) => toPosixPath(file.fileName).startsWith(`${prefix}/`))
+      );
+    });
+  for (const { filePath } of entries) {
+    const file = program.getSourceFile(filePath);
+    const module = file && checker.getSymbolAtLocation(file);
+    if (module)
+      for (const symbol of checker.getExportsOfModule(module)) exported.add(unalias(symbol));
+  }
+  const collectSymbol = (symbol) => {
+    symbol = unalias(symbol);
+    if (!symbol || exported.has(symbol) || isLibrarySymbol(symbol) || !determineExportKind(symbol))
+      return;
+    pending.add(symbol);
+  };
+  const collectType = (type) => {
+    if (!type || visitedTypes.has(type)) return;
+    visitedTypes.add(type);
+    const symbol = type.aliasSymbol ?? type.getSymbol();
+    collectSymbol(symbol);
+    for (const arg of type.aliasTypeArguments ?? []) collectType(arg);
+    if (type.flags & ts.TypeFlags.Object && type.objectFlags & ts.ObjectFlags.Reference) {
+      for (const arg of checker.getTypeArguments(type)) collectType(arg);
+    }
+    if (type.isUnionOrIntersection()) for (const item of type.types) collectType(item);
+    if (!(type.flags & ts.TypeFlags.Object)) return;
+    if (symbol && (isLibrarySymbol(symbol) || determineExportKind(symbol))) return;
+    for (const prop of checker.getPropertiesOfType(type)) {
+      if (!isNonPublicMember(prop)) collectType(checker.getTypeOfSymbol(prop));
+    }
+    for (const sig of [...type.getCallSignatures(), ...type.getConstructSignatures()]) {
+      for (const param of sig.parameters) collectType(checker.getTypeOfSymbol(param));
+      collectType(sig.getReturnType());
+    }
+    for (const info of checker.getIndexInfosOfType(type)) collectType(info.type);
+  };
+  const collectSymbolTypes = (symbol) => {
+    if (visitedSymbols.has(symbol)) return;
+    visitedSymbols.add(symbol);
+    const visit = (node) => {
+      if (
+        ts.isBlock(node) ||
+        (ts.canHaveModifiers(node) && ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Private)
+      )
+        return;
+      if (
+        ts.isTypeReferenceNode(node) ||
+        ts.isExpressionWithTypeArguments(node) ||
+        ts.isTypeQueryNode(node)
+      ) {
+        collectSymbol(
+          checker.getSymbolAtLocation(node.typeName ?? node.expression ?? node.exprName),
+        );
+      }
+      ts.forEachChild(node, visit);
+    };
+    for (const decl of symbol.getDeclarations() ?? []) visit(decl);
+    const type = checker.getTypeOfSymbol(symbol);
+    collectType(type);
+    for (const sig of [...type.getCallSignatures(), ...type.getConstructSignatures()]) {
+      for (const param of sig.parameters) collectType(checker.getTypeOfSymbol(param));
+      collectType(sig.getReturnType());
+    }
+    if (
+      symbol.flags &
+      (ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias | ts.SymbolFlags.Class)
+    ) {
+      collectType(checker.getDeclaredTypeOfSymbol(symbol));
+    }
+  };
+
+  const extract = (exportSymbol, subpath, exportName) => {
+    const resolved = unalias(exportSymbol);
+    collectSymbolTypes(resolved);
+    let kind = determineExportKind(resolved);
+    if (!kind)
+      throw new Error(
+        `Unsupported export kind for ${pkgName} ${subpath} ${exportName} (flags ${resolved.flags}).`,
+      );
+    const typeOnly = (exportSymbol.getDeclarations() ?? []).some(
+      (decl) => ts.isExportSpecifier(decl) && (decl.isTypeOnly || decl.parent.parent.isTypeOnly),
+    );
+    const ctx = {
+      root: options.root,
+      rootPrefixes,
+      pkgName,
+      subpath,
+      exportName,
+      isLibrarySymbol,
+      collectSymbolTypes,
+    };
+    let signature = "";
+    let members;
+    if (kind === "function") {
+      signature = checker
+        .getTypeOfSymbol(resolved)
+        .getCallSignatures()
+        .map((sig) => checker.signatureToString(sig, undefined, TYPE_FORMAT_FLAGS))
+        .join("\n");
+    } else if (kind === "const") {
+      signature = checker.typeToString(
+        checker.getTypeOfSymbol(resolved),
+        undefined,
+        TYPE_FORMAT_FLAGS,
+      );
+    } else if (kind === "interface") {
+      signature = formatInterfaceSignature(resolved);
+      members = Object.fromEntries(
+        extractMembersFromType(
+          checker.getDeclaredTypeOfSymbol(resolved),
+          checker,
+          {},
+          ctx,
+          deprecationErrors,
+        ),
+      );
+    } else if (kind === "class") {
+      const ctor = checker.getTypeOfSymbol(resolved);
+      const declarations = resolved.getDeclarations() ?? [];
+      const constructors = declarations
+        .filter(ts.isClassDeclaration)
+        .flatMap((decl) => decl.members.filter(ts.isConstructorDeclaration));
+      const privateCtor = constructors.some(
+        (decl) => ts.getCombinedModifierFlags(decl) & ts.ModifierFlags.Private,
+      );
+      const protectedCtor = constructors.some(
+        (decl) => ts.getCombinedModifierFlags(decl) & ts.ModifierFlags.Protected,
+      );
+      signature = privateCtor
+        ? "private new"
+        : protectedCtor
+          ? "protected new"
+          : ctor
+              .getConstructSignatures()
+              .map((sig) => checker.signatureToString(sig, undefined, TYPE_FORMAT_FLAGS))
+              .join("\n");
+      if (
+        declarations.some((decl) => ts.getCombinedModifierFlags(decl) & ts.ModifierFlags.Abstract)
+      )
+        signature = `abstract ${signature}`;
+      members = Object.fromEntries([
+        ...extractMembersFromType(
+          checker.getDeclaredTypeOfSymbol(resolved),
+          checker,
+          { publicOnly: true },
+          ctx,
+          deprecationErrors,
+        ),
+        ...extractMembersFromType(
+          ctor,
+          checker,
+          { prefix: "static ", skipPrototype: true, publicOnly: true },
+          ctx,
+          deprecationErrors,
+        ),
+      ]);
+    } else if (kind === "type") {
+      signature = checker.typeToString(
+        checker.getDeclaredTypeOfSymbol(resolved),
+        undefined,
+        TYPE_FORMAT_FLAGS | ts.TypeFormatFlags.InTypeAlias,
+      );
+      const parameters = formatInterfaceSignature(resolved);
+      if (parameters) signature = `${parameters} ${signature}`;
+    } else if (kind === "enum") {
+      signature = formatEnumSignature(resolved, checker);
+    } else if (kind === "namespace") {
+      const symbols = checker
+        .getExportsOfModule(resolved)
+        .slice()
+        .sort((a, b) => compareCodeUnit(a.getName(), b.getName()));
+      signature = symbols.map((symbol) => symbol.getName()).join(", ");
+      members = Object.fromEntries(
+        symbols.map((symbol) => [symbol.getName(), extract(symbol, subpath, symbol.getName())]),
+      );
+    }
+    if (typeOnly && kind === "class") kind = "type";
+    const record = {
+      kind,
+      signature: sanitizeSignature(
+        signature,
+        options.root,
+        rootPrefixes,
+        pkgName,
+        subpath,
+        exportName,
+      ),
+    };
+    if (members)
+      record.members = Object.fromEntries(
+        Object.entries(members).sort((a, b) => compareCodeUnit(a[0], b[0])),
+      );
+    return record;
+  };
 
   for (const { subpath, filePath } of entries) {
     const sourceFile = program.getSourceFile(filePath);
@@ -591,91 +901,7 @@ function extractReportFromProgram(program, pkgJson, entries, options, deprecatio
       );
       if (hasTag) hadOwnDeprecationTag.add(exportName);
 
-      const ctx = {
-        root: options.root,
-        rootPrefixes,
-        pkgName,
-        subpath,
-        exportName,
-      };
-
-      let signature = "";
-      let members;
-
-      if (kind === "function") {
-        const type = checker.getTypeOfSymbol(resolved);
-        signature = type
-          .getCallSignatures()
-          .map((sig) => checker.signatureToString(sig, undefined, TYPE_FORMAT_FLAGS))
-          .join("\n");
-      } else if (kind === "const") {
-        const type = checker.getTypeOfSymbol(resolved);
-        signature = checker.typeToString(type, undefined, TYPE_FORMAT_FLAGS);
-      } else if (kind === "interface") {
-        const declaredType = checker.getDeclaredTypeOfSymbol(resolved);
-        signature = formatInterfaceSignature(resolved);
-        const memberPairs = extractMembersFromType(
-          declaredType,
-          checker,
-          { publicOnly: false },
-          ctx,
-          deprecationErrors,
-        );
-        memberPairs.sort((a, b) => compareCodeUnit(a[0], b[0]));
-        members = Object.fromEntries(memberPairs);
-      } else if (kind === "class") {
-        const ctorType = checker.getTypeOfSymbol(resolved);
-        const instanceType = checker.getDeclaredTypeOfSymbol(resolved);
-        signature = ctorType
-          .getConstructSignatures()
-          .map((sig) => checker.signatureToString(sig, undefined, TYPE_FORMAT_FLAGS))
-          .join("\n");
-        const instanceMembers = extractMembersFromType(
-          instanceType,
-          checker,
-          { publicOnly: true },
-          ctx,
-          deprecationErrors,
-        );
-        const staticMembers = extractMembersFromType(
-          ctorType,
-          checker,
-          { prefix: "static ", skipPrototype: true, publicOnly: true },
-          ctx,
-          deprecationErrors,
-        );
-        const allMembers = [...instanceMembers, ...staticMembers].sort((a, b) =>
-          compareCodeUnit(a[0], b[0]),
-        );
-        members = Object.fromEntries(allMembers);
-      } else if (kind === "type") {
-        const declaredType = checker.getDeclaredTypeOfSymbol(resolved);
-        signature = checker.typeToString(
-          declaredType,
-          undefined,
-          TYPE_FORMAT_FLAGS | ts.TypeFormatFlags.InTypeAlias,
-        );
-      } else if (kind === "enum") {
-        signature = formatEnumSignature(resolved, checker);
-      } else if (kind === "namespace") {
-        const nsNames = checker
-          .getExportsOfModule(resolved)
-          .map((sym) => sym.getName())
-          .sort(compareCodeUnit);
-        signature = nsNames.join(", ");
-      }
-
-      const cleanSignature = sanitizeSignature(
-        signature,
-        options.root,
-        rootPrefixes,
-        pkgName,
-        subpath,
-        exportName,
-      );
-
-      const exportRecord = { kind, signature: cleanSignature };
-      if (members !== undefined) exportRecord.members = members;
+      const exportRecord = extract(exportSymbol, subpath, exportName);
       if (deprecated) exportRecord.deprecated = deprecated;
       entryMap[exportName] = exportRecord;
     }
@@ -701,6 +927,32 @@ function extractReportFromProgram(program, pkgJson, entries, options, deprecatio
     reportEntries[subpath] = entryMap;
   }
 
+  const referencedBySymbol = new Map();
+  for (const symbol of pending) {
+    if (referencedBySymbol.has(symbol)) continue;
+    const record = extract(symbol, "referenced", symbol.getName());
+    const { deprecated } = resolveDeprecation(
+      [symbol],
+      checker,
+      { pkgName, subpath: "referenced", symbolName: symbol.getName() },
+      deprecationErrors,
+    );
+    if (deprecated) record.deprecated = deprecated;
+    referencedBySymbol.set(symbol, record);
+  }
+  const nameCounts = new Map();
+  for (const symbol of [...exported, ...referencedBySymbol.keys()]) {
+    nameCounts.set(symbol.getName(), (nameCounts.get(symbol.getName()) ?? 0) + 1);
+  }
+  const referenced = {};
+  for (const [symbol, record] of referencedBySymbol) {
+    let name = toPosixPath(symbol.getName());
+    for (const prefix of rootPrefixes) name = name.replaceAll(`${prefix}/`, "");
+    const file = toPosixPath(symbol.getDeclarations()[0].getSourceFile().fileName);
+    const prefix = rootPrefixes.find((item) => file.startsWith(`${item}/`));
+    const key = nameCounts.get(name) > 1 ? `${name}@${file.slice(prefix.length + 1)}` : name;
+    referenced[key] = record;
+  }
   return {
     schemaVersion: 1,
     package: pkgName,
@@ -708,6 +960,9 @@ function extractReportFromProgram(program, pkgJson, entries, options, deprecatio
     version: options.version,
     frozen: options.frozen,
     entries: reportEntries,
+    referenced: Object.fromEntries(
+      Object.entries(referenced).sort((a, b) => compareCodeUnit(a[0], b[0])),
+    ),
   };
 }
 
@@ -716,15 +971,12 @@ function extractReportFromProgram(program, pkgJson, entries, options, deprecatio
  * @returns {ApiReport}
  */
 export function buildReport(options) {
-  const pkgDir = resolve(options.root, options.directory);
-  const pkgJson = JSON.parse(readFileSync(resolve(pkgDir, "package.json"), "utf8"));
-  const entries = resolvePackageEntries(pkgDir, pkgJson);
-  const { options: compilerOptions } = parsePackageTsConfig(pkgDir);
-  const program = createProgramForGroup(
-    entries.map((entry) => entry.filePath),
-    compilerOptions,
-  );
-  return extractReportFromProgram(program, pkgJson, entries, options, null);
+  return buildAllReports(
+    options.root,
+    [options],
+    { [options.governedBy]: options.version },
+    new Map([[options.directory, { frozen: options.frozen }]]),
+  ).get(options.directory).report;
 }
 
 function buildAllReports(root, packageSpecs, versions, committedByDir) {
@@ -787,12 +1039,20 @@ function readBaseReport(root, baseRef, relPath) {
 
 function countAddedExports(base, head) {
   let added = 0;
-  for (const [subpath, headEntry] of Object.entries(head.entries ?? {})) {
-    const baseEntry = base.entries?.[subpath] ?? {};
-    for (const exportName of Object.keys(headEntry)) {
-      if (!(exportName in baseEntry)) added += 1;
+  const count = (prev, next, members = false) => {
+    for (const [name, record] of Object.entries(next)) {
+      if (!(name in prev)) {
+        const counterpart = name.endsWith("?") ? name.slice(0, -1) : `${name}?`;
+        if (!members || (name.endsWith("?") && !(counterpart in prev))) added += 1;
+      } else {
+        count(prev[name].members ?? {}, record.members ?? {}, true);
+      }
     }
+  };
+  for (const [subpath, headEntry] of Object.entries(head.entries ?? {})) {
+    count(base.entries?.[subpath] ?? {}, headEntry);
   }
+  count(base.referenced ?? {}, head.referenced ?? {});
   return added;
 }
 
@@ -803,9 +1063,11 @@ function describeDrift(committed, built) {
     ...Object.keys(committed.entries),
     ...Object.keys(built.entries ?? {}),
   ]);
+  if (committed.referenced || built.referenced) subpaths.add("referenced");
   for (const subpath of [...subpaths].sort(compareCodeUnit)) {
-    const prev = committed.entries[subpath] ?? {};
-    const next = built.entries?.[subpath] ?? {};
+    const prev =
+      (subpath === "referenced" ? committed.referenced : committed.entries[subpath]) ?? {};
+    const next = (subpath === "referenced" ? built.referenced : built.entries?.[subpath]) ?? {};
     const names = new Set([...Object.keys(prev), ...Object.keys(next)]);
     for (const name of [...names].sort(compareCodeUnit)) {
       const label = subpath === "." ? name : `${subpath}:${name}`;
@@ -831,48 +1093,44 @@ function readCommittedReport(fullPath) {
   }
 }
 
-function runCli(argv) {
-  const mode = argv[0];
-  if (mode !== "--check" && mode !== "--write") {
-    console.error("Usage: node scripts/api-report.mjs <--check|--write>");
-    process.exitCode = 1;
-    return;
-  }
-
-  const versions = readPlatformVersions(REPO_ROOT);
+function prepareReports(root, packages, versions) {
   const committedByDir = new Map();
   const committedTextByDir = new Map();
-  for (const spec of REPORTED_PACKAGES) {
-    const reportPath = resolve(REPO_ROOT, spec.directory, "api-report.json");
+  for (const spec of packages) {
+    const reportPath = resolve(root, spec.directory, "api-report.json");
     const { text, json } = readCommittedReport(reportPath);
     committedByDir.set(spec.directory, json);
     committedTextByDir.set(spec.directory, text);
   }
 
-  const builtByDir = buildAllReports(REPO_ROOT, REPORTED_PACKAGES, versions, committedByDir);
+  const builtByDir = buildAllReports(root, packages, versions, committedByDir);
+  return { builtByDir, committedByDir, committedTextByDir };
+}
 
-  if (mode === "--write") {
-    const errors = [];
-    for (const spec of REPORTED_PACKAGES) {
-      const { report, deprecationErrors } = builtByDir.get(spec.directory);
-      errors.push(...deprecationErrors);
-      const reportPath = resolve(REPO_ROOT, spec.directory, "api-report.json");
-      writeFileSync(reportPath, serializeReport(report), "utf8");
-    }
-    if (errors.length > 0) {
-      for (const error of errors) console.error(error);
-      process.exitCode = 1;
-      return;
-    }
-    console.log(`Wrote API reports: ${REPORTED_PACKAGES.length} packages`);
-    return;
+/** @param {{ root: string; packages: typeof REPORTED_PACKAGES; versions: { platform: string; webPlatform: string } }} options */
+export function writeReports({ root, packages, versions }) {
+  const { builtByDir } = prepareReports(root, packages, versions);
+  const errors = [];
+  for (const spec of packages) {
+    const { report, deprecationErrors } = builtByDir.get(spec.directory);
+    errors.push(...deprecationErrors);
+    const reportPath = resolve(root, spec.directory, "api-report.json");
+    writeFileSync(reportPath, serializeReport(report), "utf8");
   }
+  return errors;
+}
 
+/** @param {{ root: string; packages: typeof REPORTED_PACKAGES; versions: { platform: string; webPlatform: string }; base?: (path: string) => ApiReport | null; today: string }} options */
+export function checkReports({ root, packages, versions, base, today }) {
+  const { builtByDir, committedByDir, committedTextByDir } = prepareReports(
+    root,
+    packages,
+    versions,
+  );
   const failures = [];
-  const baseRef = process.env.OPENMAPX_POLICY_BASE?.trim() || "";
-  const today = new Date().toISOString().slice(0, 10);
+  const notices = [];
 
-  for (const spec of REPORTED_PACKAGES) {
+  for (const spec of packages) {
     const relPath = posix.join(spec.directory, "api-report.json");
     const { report: built, deprecationErrors } = builtByDir.get(spec.directory);
     const committedText = committedTextByDir.get(spec.directory);
@@ -881,16 +1139,24 @@ function runCli(argv) {
 
     if (committedText !== expectedText) {
       const driftNames = describeDrift(committedJson, built);
-      const detail = driftNames.length > 0 ? ` (${driftNames.join(", ")})` : "";
+      const detail =
+        driftNames.length > 0
+          ? ` (${driftNames.slice(0, 20).join(", ")}${driftNames.length > 20 ? ` and ${driftNames.length - 20} more` : ""})`
+          : "";
       failures.push(
         `${relPath} is out of date. Run pnpm api-report:generate and review the diff.${detail}`,
+      );
+      const constantName =
+        spec.governedBy === "webPlatform" ? "WEB_PLATFORM_VERSION" : "PLATFORM_VERSION";
+      failures.push(
+        `Removed or changed (-, ~): breaking, needs the next major of ${constantName}. Added (+): needs the next minor before the release. Run pnpm api-report:generate and review the diff.`,
       );
     }
 
     failures.push(...deprecationErrors);
 
-    if (baseRef) {
-      const baseReport = readBaseReport(REPO_ROOT, baseRef, relPath);
+    if (base) {
+      const baseReport = base(relPath);
       if (baseReport) {
         const headForCompare = committedJson ?? built;
         failures.push(...compareReports({ base: baseReport, head: headForCompare, today }));
@@ -898,23 +1164,49 @@ function runCli(argv) {
         if (added > 0) {
           const constantName =
             spec.governedBy === "webPlatform" ? "WEB_PLATFORM_VERSION" : "PLATFORM_VERSION";
-          console.log(
-            `${added} exports added to ${headForCompare.package} since the base. Raise ${constantName} by one minor if this is the first addition since the last release.`,
+          notices.push(
+            `${added} entries or optional members added to ${headForCompare.package} since the base. Raise ${constantName} by one minor if this is the first addition since the last release.`,
           );
         }
       }
     }
   }
+  return { failures, notices };
+}
 
+function runCli(argv) {
+  const mode = argv[0];
+  if (mode !== "--check" && mode !== "--write") {
+    throw new Error("Usage: node scripts/api-report.mjs <--check|--write>");
+  }
+  const versions = readPlatformVersions(REPO_ROOT);
+  const options = { root: REPO_ROOT, packages: REPORTED_PACKAGES, versions };
+  const baseRef = process.env.OPENMAPX_POLICY_BASE?.trim();
+  const { failures, notices } =
+    mode === "--write"
+      ? { failures: writeReports(options), notices: [] }
+      : checkReports({
+          ...options,
+          today: new Date().toISOString().slice(0, 10),
+          base: baseRef ? (path) => readBaseReport(REPO_ROOT, baseRef, path) : undefined,
+        });
+  for (const notice of notices) console.log(notice);
   if (failures.length > 0) {
     for (const failure of failures) console.error(failure);
     process.exitCode = 1;
     return;
   }
 
-  console.log(`API reports match: ${REPORTED_PACKAGES.length} packages`);
+  console.log(
+    `${mode === "--write" ? "Wrote API reports:" : "API reports match:"} ${REPORTED_PACKAGES.length} packages`,
+  );
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {
-  runCli(process.argv.slice(2));
+  try {
+    runCli(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
 }

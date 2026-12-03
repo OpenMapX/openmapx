@@ -23,10 +23,10 @@
             "signature": "<T = void>(path: string, options?: ApiReadOptions | undefined) => Promise<T>"
           },
           "get": {
-            "signature": "<T>(path: string, params?: Readonly<Record<string, string | readonly string[]>> | undefined, options?: ApiReadOptions | undefined) => Promise<T>"
+            "signature": "<T>(path: string, params?: Readonly<Record<string, readonly string[] | string>> | undefined, options?: ApiReadOptions | undefined) => Promise<T>"
           },
           "getOptional": {
-            "signature": "<T>(path: string, params?: Readonly<Record<string, string | readonly string[]>> | undefined, options?: ApiReadOptions | undefined) => Promise<T | null>"
+            "signature": "<T>(path: string, params?: Readonly<Record<string, readonly string[] | string>> | undefined, options?: ApiReadOptions | undefined) => Promise<T | null>"
           },
           "patch": {
             "signature": "<T>(path: string, body: unknown, options?: ApiReadOptions | undefined) => Promise<T>"
@@ -46,33 +46,21 @@
       "ApiClientError": {
         "kind": "interface",
         "members": {
-          "cause?": {
-            "signature": "unknown"
-          },
-          "message": {
-            "signature": "string"
-          },
-          "name": {
-            "signature": "string"
-          },
           "payload": {
-            "signature": "unknown"
+            "signature": "readonly unknown"
           },
           "retryAfterSeconds": {
-            "signature": "number | null"
-          },
-          "stack?": {
-            "signature": "string | undefined"
+            "signature": "null | readonly number"
           },
           "status": {
-            "signature": "number"
+            "signature": "readonly number"
           }
         },
         "signature": "extends Error"
       },
       "ApiQueryParams": {
         "kind": "type",
-        "signature": "{ readonly [x: string]: string | readonly string[]; }"
+        "signature": "{ readonly [x: string]: readonly string[] | string; }"
       },
       "ApiReadOptions": {
         "kind": "interface",
@@ -117,7 +105,7 @@
         "kind": "interface",
         "members": {
           "acceptedStatuses?": {
-            "signature": "readonly number[] | \"all\" | undefined"
+            "signature": "\"all\" | readonly number[] | undefined"
           },
           "cache?": {
             "signature": "RequestCache | undefined"
@@ -144,7 +132,7 @@
             "signature": "string | undefined"
           },
           "licensing?": {
-            "signature": "{ version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"style\" | \"software\" | \"service\"; subject: string; license: { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: { placement: \"visible\" | \"details\"; surfaces: readonly (\"map\" | \"content\" | \"image\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"openweather\" | \"mapillary\" | \"maptiler\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; } | undefined; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; } | undefined"
+            "signature": "undefined | { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }"
           },
           "modified?": {
             "signature": "true | undefined"
@@ -156,7 +144,7 @@
             "signature": "string | undefined"
           },
           "publisher?": {
-            "signature": "{ name: string; url?: string | undefined; } | undefined"
+            "signature": "undefined | { name: string; url?: string | undefined; }"
           },
           "retrievedAt?": {
             "signature": "string | undefined"
@@ -196,7 +184,7 @@
       },
       "AttributionLogo": {
         "kind": "type",
-        "signature": "\"openweather\" | \"mapillary\" | \"maptiler\" | \"tdx\""
+        "signature": "\"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\""
       },
       "AttributionLogoAsset": {
         "kind": "interface",
@@ -218,7 +206,7 @@
       },
       "AttributionLogoRef": {
         "kind": "type",
-        "signature": "\"openweather\" | \"mapillary\" | \"maptiler\" | \"tdx\" | `source:${string}`"
+        "signature": "\"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | `source:${string}`"
       },
       "AttributionStrip": {
         "kind": "const",
@@ -231,7 +219,7 @@
             "signature": "readonly AttributionDetail[] | undefined"
           },
           "additionalLogos?": {
-            "signature": "readonly (\"openweather\" | \"mapillary\" | \"maptiler\" | \"tdx\")[] | undefined"
+            "signature": "readonly (\"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\")[] | undefined"
           },
           "attributions": {
             "signature": "Attribution[] | null | undefined"
@@ -252,10 +240,10 @@
             "signature": "boolean | undefined"
           },
           "provenanceDisplay?": {
-            "signature": "\"details\" | \"chips\" | undefined"
+            "signature": "\"chips\" | \"details\" | undefined"
           },
           "surface?": {
-            "signature": "\"map\" | \"content\" | \"image\" | undefined"
+            "signature": "\"content\" | \"image\" | \"map\" | undefined"
           },
           "variant?": {
             "signature": "AttributionStripVariant | undefined"
@@ -269,7 +257,7 @@
       },
       "AttributionSurface": {
         "kind": "type",
-        "signature": "\"map\" | \"content\" | \"image\""
+        "signature": "\"content\" | \"image\" | \"map\""
       },
       "BRAND": {
         "kind": "const",
@@ -324,19 +312,19 @@
         "kind": "interface",
         "members": {
           "date": {
-            "signature": "(value: string | number | Date, opts?: DateTimeFormatOptions | undefined) => string"
+            "signature": "(value: Date | number | string, opts?: DateTimeFormatOptions | undefined) => string"
           },
           "dateTime": {
-            "signature": "(value: string | number | Date, opts?: DateTimeFormatOptions | undefined) => string"
+            "signature": "(value: Date | number | string, opts?: DateTimeFormatOptions | undefined) => string"
           },
           "recent": {
-            "signature": "(value: string | number | Date) => string"
+            "signature": "(value: Date | number | string) => string"
           },
           "relative": {
-            "signature": "(value: string | number | Date) => string"
+            "signature": "(value: Date | number | string) => string"
           },
           "time": {
-            "signature": "(value: string | number | Date, opts?: ClockTimeFormatOptions | undefined) => string"
+            "signature": "(value: Date | number | string, opts?: ClockTimeFormatOptions | undefined) => string"
           }
         },
         "signature": ""
@@ -414,15 +402,15 @@
       },
       "ForegroundLocationResult": {
         "kind": "type",
-        "signature": "{ status: \"ok\"; fix: ForegroundFix; } | { status: \"denied\" | \"unavailable\" | \"timeout\"; }"
+        "signature": "{ status: \"denied\" | \"timeout\" | \"unavailable\"; } | { status: \"ok\"; fix: ForegroundFix; }"
       },
       "GeoJsonSourceData": {
         "kind": "type",
-        "signature": "string | GeoJSON<Geometry, GeoJsonProperties>"
+        "signature": "GeoJSON<Geometry, GeoJsonProperties> | string"
       },
       "GeoJsonSourceDataApplyResult": {
         "kind": "type",
-        "signature": "{ status: \"applied\"; } | { status: \"waiting\"; missingSourceIds: string[]; } | { status: \"incompatible\"; incompatibleSources: { sourceId: string; sourceType: string; }[]; missingSourceIds: string[]; }"
+        "signature": "{ status: \"applied\"; } | { status: \"incompatible\"; incompatibleSources: { sourceId: string; sourceType: string; }[]; missingSourceIds: string[]; } | { status: \"waiting\"; missingSourceIds: string[]; }"
       },
       "GeoJsonSourceDataBridgeHandle": {
         "kind": "interface",
@@ -449,7 +437,7 @@
         "kind": "interface",
         "members": {
           "data": {
-            "signature": "string | GeoJSON<Geometry, GeoJsonProperties>"
+            "signature": "GeoJSON<Geometry, GeoJsonProperties> | string"
           },
           "sourceId": {
             "signature": "string"
@@ -518,7 +506,7 @@
             "signature": "string"
           },
           "origin": {
-            "signature": "\"feed\" | \"crowd\" | \"federation\" | \"derived\""
+            "signature": "\"crowd\" | \"derived\" | \"federation\" | \"feed\""
           },
           "severity": {
             "signature": "RoadConditionSeverityLabel"
@@ -534,13 +522,13 @@
       },
       "InnerPadding": {
         "kind": "type",
-        "signature": "number | PaddingOptions"
+        "signature": "PaddingOptions | number"
       },
       "IntegrationStorage": {
         "kind": "interface",
         "members": {
           "get": {
-            "signature": "(name: string) => string | null"
+            "signature": "(name: string) => null | string"
           },
           "remove": {
             "signature": "(name: string) => void"
@@ -582,7 +570,7 @@
             "signature": "(bounds: MapBounds, padding?: InnerPadding | undefined, options?: FitBoundsOptions | undefined) => void"
           },
           "flyTo": {
-            "signature": "(center: LngLat, zoom?: number | undefined, motion?: { duration?: number | undefined; } | undefined) => void"
+            "signature": "(center: LngLat, zoom?: number | undefined, motion?: undefined | { duration?: number | undefined; }) => void"
           },
           "mapReady": {
             "signature": "boolean"
@@ -650,7 +638,7 @@
       },
       "MapLayerSlot": {
         "kind": "type",
-        "signature": "\"base-raster\" | \"raster-overlays\" | \"area-overlays\" | \"overlay-lines\" | \"traffic-flow\" | \"route-alt\" | \"route-active\" | \"route-congestion\" | \"scene-3d\" | \"route-ghost\" | \"conditions-lines\" | \"overlay-points\" | \"overlay-heat\" | \"overlay-markers\" | \"basemap-symbols\" | \"route-markers\" | \"nav-top\""
+        "signature": "\"area-overlays\" | \"base-raster\" | \"basemap-symbols\" | \"conditions-lines\" | \"nav-top\" | \"overlay-heat\" | \"overlay-lines\" | \"overlay-markers\" | \"overlay-points\" | \"raster-overlays\" | \"route-active\" | \"route-alt\" | \"route-congestion\" | \"route-ghost\" | \"route-markers\" | \"scene-3d\" | \"traffic-flow\""
       },
       "MapOverlayInteractionEvent": {
         "kind": "interface",
@@ -756,7 +744,7 @@
       },
       "OverlayChangeOrigin": {
         "kind": "type",
-        "signature": "{ kind: \"user\"; } | { kind: \"automation\"; owner: string; } | { kind: \"system\"; reason: string; }"
+        "signature": "{ kind: \"automation\"; owner: string; } | { kind: \"system\"; reason: string; } | { kind: \"user\"; }"
       },
       "OverlayLegend": {
         "kind": "const",
@@ -819,6 +807,9 @@
       "OverlayStore": {
         "kind": "interface",
         "members": {
+          "()": {
+            "signature": "(): T\n<U>(selector: (state: T) => U): U"
+          },
           "getInitialState": {
             "signature": "() => T"
           },
@@ -826,7 +817,7 @@
             "signature": "() => T"
           },
           "setState": {
-            "signature": "(partial: T | Partial<T> | ((state: T) => T | Partial<T>), replace?: false | undefined) => void"
+            "signature": "(partial: ((state: T) => Partial<T> | T) | Partial<T> | T, replace?: false | undefined) => void"
           },
           "subscribe": {
             "signature": "(listener: (state: T, previousState: T) => void) => () => void"
@@ -862,7 +853,7 @@
         "kind": "interface",
         "members": {
           "actions?": {
-            "signature": "((set: (partial: Partial<OverlayStoreBase & TExtra> | ((state: OverlayStoreBase & TExtra) => Partial<OverlayStoreBase & TExtra>)) => void, get: () => OverlayStoreBase & TExtra & TActions) => TActions) | undefined"
+            "signature": "((set: (partial: ((state: OverlayStoreBase & TExtra) => Partial<OverlayStoreBase & TExtra>) | Partial<OverlayStoreBase & TExtra>) => void, get: () => OverlayStoreBase & TExtra & TActions) => TActions) | undefined"
           },
           "extra": {
             "signature": "TExtra"
@@ -943,7 +934,7 @@
             "signature": "string"
           },
           "format?": {
-            "signature": "\"number\" | \"date\" | \"text\" | \"label\" | undefined"
+            "signature": "\"date\" | \"label\" | \"number\" | \"text\" | undefined"
           },
           "label?": {
             "signature": "string | undefined"
@@ -952,7 +943,7 @@
             "signature": "string | undefined"
           },
           "variant?": {
-            "signature": "\"row\" | \"chip\" | \"block\" | undefined"
+            "signature": "\"block\" | \"chip\" | \"row\" | undefined"
           }
         },
         "signature": ""
@@ -997,7 +988,7 @@
             "signature": "string | undefined"
           },
           "surface?": {
-            "signature": "\"map\" | \"content\" | \"image\" | undefined"
+            "signature": "\"content\" | \"image\" | \"map\" | undefined"
           }
         },
         "signature": ""
@@ -1055,7 +1046,7 @@
       },
       "RichTranslationValues": {
         "kind": "type",
-        "signature": "{ [x: string]: string | number | Date | ((chunks: ReactNode) => ReactNode); }"
+        "signature": "{ [x: string]: ((chunks: ReactNode) => ReactNode) | Date | number | string; }"
       },
       "RoadAlert": {
         "kind": "interface",
@@ -1064,7 +1055,7 @@
             "signature": "number"
           },
           "approach?": {
-            "signature": "{ leadSec: number; minM: number; maxM: number; } | undefined"
+            "signature": "undefined | { leadSec: number; minM: number; maxM: number; }"
           },
           "coord": {
             "signature": "LngLat"
@@ -1083,11 +1074,11 @@
       },
       "RoadAlertType": {
         "kind": "type",
-        "signature": "\"traffic_incident\" | \"speed_camera\" | \"railway_crossing\" | \"stop\" | \"give_way\" | \"pedestrian_crossing\" | \"traffic_calming\" | \"tunnel\""
+        "signature": "\"give_way\" | \"pedestrian_crossing\" | \"railway_crossing\" | \"speed_camera\" | \"stop\" | \"traffic_calming\" | \"traffic_incident\" | \"tunnel\""
       },
       "RoadConditionSeverityLabel": {
         "kind": "type",
-        "signature": "\"unknown\" | \"none\" | \"minor\" | \"moderate\" | \"major\" | \"critical\""
+        "signature": "\"critical\" | \"major\" | \"minor\" | \"moderate\" | \"none\" | \"unknown\""
       },
       "SelectedPlace": {
         "kind": "interface",
@@ -1130,7 +1121,7 @@
         "kind": "interface",
         "members": {
           "getLayer": {
-            "signature": "(id: string) => { type: string; } | undefined"
+            "signature": "(id: string) => undefined | { type: string; }"
           },
           "getLayersOrder": {
             "signature": "() => string[]"
@@ -1143,7 +1134,7 @@
       },
       "SxStyleObject": {
         "kind": "type",
-        "signature": "SystemCssProperties<Theme> | CSSPseudoSelectorProps<Theme> | CSSSelectorObjectOrCssVariables<Theme> | null"
+        "signature": "CSSPseudoSelectorProps<Theme> | CSSSelectorObjectOrCssVariables<Theme> | SystemCssProperties<Theme> | null"
       },
       "TemperatureUnit": {
         "kind": "type",
@@ -1151,11 +1142,14 @@
       },
       "TranslationValues": {
         "kind": "type",
-        "signature": "{ [x: string]: string | number | Date; }"
+        "signature": "{ [x: string]: Date | number | string; }"
       },
       "Translator": {
         "kind": "interface",
         "members": {
+          "()": {
+            "signature": "(key: string, values?: TranslationValues | undefined): string"
+          },
           "has": {
             "signature": "(key: string) => boolean"
           },
@@ -1167,7 +1161,7 @@
       },
       "UnitSystem": {
         "kind": "type",
-        "signature": "\"metric\" | \"imperial\""
+        "signature": "\"imperial\" | \"metric\""
       },
       "Units": {
         "kind": "interface",
@@ -1231,7 +1225,7 @@
       },
       "VoiceInputError": {
         "kind": "type",
-        "signature": "\"unavailable\" | \"not-allowed\" | \"language-not-supported\" | \"no-speech\" | \"audio-capture\" | \"busy\" | \"aborted\" | \"generic\""
+        "signature": "\"aborted\" | \"audio-capture\" | \"busy\" | \"generic\" | \"language-not-supported\" | \"no-speech\" | \"not-allowed\" | \"unavailable\""
       },
       "WebIntegrationModule": {
         "kind": "interface",
@@ -1297,7 +1291,7 @@
             "signature": "(props: { title: string; subtitle?: string | undefined; }) => ReactNode"
           },
           "addAttributedRasterSource": {
-            "signature": "(map: Pick<Map$1, \"getSource\" | \"addSource\">, sourceId: string, specification: RasterSourceSpecification | RasterDEMSourceSpecification, contributors: readonly Attribution[], receiptMode?: \"uniform\" | \"response\" | undefined) => void"
+            "signature": "(map: Pick<Map$1, \"addSource\" | \"getSource\">, sourceId: string, specification: RasterDEMSourceSpecification | RasterSourceSpecification, contributors: readonly Attribution[], receiptMode?: \"response\" | \"uniform\" | undefined) => void"
           },
           "addLayerInSlot": {
             "signature": "(map: Map$1, spec: AddLayerObject, slot: MapLayerSlot, order?: number | undefined) => void"
@@ -1345,10 +1339,10 @@
             "signature": "(metres: number, system?: UnitSystem | undefined) => string"
           },
           "formatRelativeTime": {
-            "signature": "(value: string | number | Date, options?: RelativeTimeOptions | undefined) => string"
+            "signature": "(value: Date | number | string, options?: RelativeTimeOptions | undefined) => string"
           },
           "getMapClickOwner": {
-            "signature": "(event: object) => string | null"
+            "signature": "(event: object) => null | string"
           },
           "haversineDistance": {
             "signature": "(a: LngLat, b: LngLat) => number"
@@ -1393,7 +1387,7 @@
             "signature": "(map: Map$1, popup: Popup) => void"
           },
           "removeSlottedLayers": {
-            "signature": "(map: Pick<Map$1, \"getLayer\" | \"removeLayer\" | \"getSource\" | \"removeSource\" | \"getLayersOrder\">, layerIds: readonly string[], sourceIds?: readonly string[] | undefined) => void"
+            "signature": "(map: Pick<Map$1, \"getLayer\" | \"getLayersOrder\" | \"getSource\" | \"removeLayer\" | \"removeSource\">, layerIds: readonly string[], sourceIds?: readonly string[] | undefined) => void"
           },
           "replaceMapOverlayPopup": {
             "signature": "(map: Map$1, popup: Popup) => void"
@@ -1432,7 +1426,7 @@
             "signature": "() => (evidence: ContributorEvidence) => Attribution[]"
           },
           "useCurrentLocation": {
-            "signature": "() => (options?: { highAccuracy?: boolean | undefined; } | undefined) => Promise<ForegroundLocationResult>"
+            "signature": "() => (options?: undefined | { highAccuracy?: boolean | undefined; }) => Promise<ForegroundLocationResult>"
           },
           "useDateTimeFormat": {
             "signature": "() => DateTimeFormatters"
@@ -1447,7 +1441,7 @@
             "signature": "() => boolean"
           },
           "useGeoJsonSourceDataBridge": {
-            "signature": "(params: Pick<MapContextValue, \"mapRef\" | \"mapReady\" | \"styleVersion\"> & { visible: boolean; }) => GeoJsonSourceDataBridgeHandle"
+            "signature": "(params: Pick<MapContextValue, \"mapReady\" | \"mapRef\" | \"styleVersion\"> & { visible: boolean; }) => GeoJsonSourceDataBridgeHandle"
           },
           "useIntegrationFetch": {
             "signature": "() => (path: string, init?: RequestInit | undefined) => Promise<Response>"
@@ -1483,7 +1477,7 @@
             "signature": "() => MapView"
           },
           "useMarkerMapAttributions": {
-            "signature": "(key: string, element: Element | null, contributors: readonly Attribution[], channel?: \"text\" | \"geometry\" | undefined) => void"
+            "signature": "(key: string, element: Element | null, contributors: readonly Attribution[], channel?: \"geometry\" | \"text\" | undefined) => void"
           },
           "useNavIncidents": {
             "signature": "() => { incidents: IncidentAlert[]; }"
@@ -1556,11 +1550,11 @@
       },
       "WindSpeedUnit": {
         "kind": "type",
-        "signature": "\"kmh\" | \"mph\" | \"ms\" | \"knots\""
+        "signature": "\"kmh\" | \"knots\" | \"mph\" | \"ms\""
       },
       "addAttributedRasterSource": {
         "kind": "const",
-        "signature": "(map: Pick<Map$1, \"getSource\" | \"addSource\">, sourceId: string, specification: RasterSourceSpecification | RasterDEMSourceSpecification, contributors: readonly Attribution[], receiptMode?: \"uniform\" | \"response\" | undefined) => void"
+        "signature": "(map: Pick<Map$1, \"addSource\" | \"getSource\">, sourceId: string, specification: RasterDEMSourceSpecification | RasterSourceSpecification, contributors: readonly Attribution[], receiptMode?: \"response\" | \"uniform\" | undefined) => void"
       },
       "addLayerInSlot": {
         "kind": "const",
@@ -1624,11 +1618,11 @@
       },
       "formatRelativeTime": {
         "kind": "const",
-        "signature": "(value: string | number | Date, options?: RelativeTimeOptions | undefined) => string"
+        "signature": "(value: Date | number | string, options?: RelativeTimeOptions | undefined) => string"
       },
       "getMapClickOwner": {
         "kind": "const",
-        "signature": "(event: object) => string | null"
+        "signature": "(event: object) => null | string"
       },
       "haversineDistance": {
         "kind": "const",
@@ -1688,7 +1682,7 @@
       },
       "removeSlottedLayers": {
         "kind": "const",
-        "signature": "(map: Pick<Map$1, \"getLayer\" | \"removeLayer\" | \"getSource\" | \"removeSource\" | \"getLayersOrder\">, layerIds: readonly string[], sourceIds?: readonly string[] | undefined) => void"
+        "signature": "(map: Pick<Map$1, \"getLayer\" | \"getLayersOrder\" | \"getSource\" | \"removeLayer\" | \"removeSource\">, layerIds: readonly string[], sourceIds?: readonly string[] | undefined) => void"
       },
       "replaceMapOverlayPopup": {
         "kind": "const",
@@ -1740,7 +1734,7 @@
       },
       "useCurrentLocation": {
         "kind": "const",
-        "signature": "() => (options?: { highAccuracy?: boolean | undefined; } | undefined) => Promise<ForegroundLocationResult>"
+        "signature": "() => (options?: undefined | { highAccuracy?: boolean | undefined; }) => Promise<ForegroundLocationResult>"
       },
       "useDateTimeFormat": {
         "kind": "const",
@@ -1760,7 +1754,7 @@
       },
       "useGeoJsonSourceDataBridge": {
         "kind": "const",
-        "signature": "(params: Pick<MapContextValue, \"mapRef\" | \"mapReady\" | \"styleVersion\"> & { visible: boolean; }) => GeoJsonSourceDataBridgeHandle"
+        "signature": "(params: Pick<MapContextValue, \"mapReady\" | \"mapRef\" | \"styleVersion\"> & { visible: boolean; }) => GeoJsonSourceDataBridgeHandle"
       },
       "useIntegrationFetch": {
         "kind": "const",
@@ -1808,7 +1802,7 @@
       },
       "useMarkerMapAttributions": {
         "kind": "const",
-        "signature": "(key: string, element: Element | null, contributors: readonly Attribution[], channel?: \"text\" | \"geometry\" | undefined) => void"
+        "signature": "(key: string, element: Element | null, contributors: readonly Attribution[], channel?: \"geometry\" | \"text\" | undefined) => void"
       },
       "useNavIncidents": {
         "kind": "const",
@@ -1927,6 +1921,97 @@
   "frozen": false,
   "governedBy": "webPlatform",
   "package": "@openmapx/web-sdk",
+  "referenced": {
+    "ATTRIBUTION_LOGOS": {
+      "kind": "const",
+      "signature": "readonly [\"openweather\", \"mapillary\", \"maptiler\", \"tdx\"]"
+    },
+    "ATTRIBUTION_SURFACES": {
+      "kind": "const",
+      "signature": "readonly [\"map\", \"content\", \"image\"]"
+    },
+    "ClockTimeFormatOptions": {
+      "kind": "interface",
+      "members": {
+        "seconds?": {
+          "signature": "boolean | undefined"
+        },
+        "timeZone?": {
+          "signature": "string | undefined"
+        }
+      },
+      "signature": "extends DateTimeFormatOptions"
+    },
+    "DateTimeFormatOptions": {
+      "kind": "interface",
+      "members": {
+        "timeZone?": {
+          "signature": "string | undefined"
+        }
+      },
+      "signature": ""
+    },
+    "Licensing": {
+      "kind": "type",
+      "signature": "{ version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }"
+    },
+    "SourceCreditMetadata": {
+      "kind": "interface",
+      "members": {
+        "attribution?": {
+          "signature": "string | undefined"
+        },
+        "licensing": {
+          "signature": "unknown"
+        },
+        "name": {
+          "signature": "string"
+        },
+        "notes?": {
+          "signature": "string | undefined"
+        },
+        "sourceId": {
+          "signature": "string"
+        },
+        "url": {
+          "signature": "string"
+        }
+      },
+      "signature": ""
+    },
+    "contributorKey@packages/extension-contracts/src/contributors.ts": {
+      "kind": "function",
+      "signature": "(receipt: Attribution): string"
+    },
+    "dataSourceToAttribution@packages/extension-contracts/src/contributors.ts": {
+      "kind": "function",
+      "signature": "<T extends SourceCreditMetadata>(ds: T): Attribution"
+    },
+    "licensingSchema": {
+      "kind": "const",
+      "signature": "ZodObject<{ version: ZodLiteral<1>; bindings: ZodReadonly<ZodArray<ZodObject<{ scope: ZodEnum<{ data: \"data\"; imagery: \"imagery\"; style: \"style\"; software: \"software\"; service: \"service\"; }>; subject: ZodString; license: ZodDiscriminatedUnion<[ZodObject<{ kind: ZodLiteral<\"spdx\">; expression: ZodString; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"custom\">; id: ZodString; namespace: ZodString; name: ZodString; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; version: ZodOptional<ZodString>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"unknown\">; raw: ZodOptional<ZodString>; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"per-item\">; raw: ZodOptional<ZodString>; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"public-domain\">; name: ZodString; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>, ZodObject<{ kind: ZodLiteral<\"status\">; id: ZodLiteral<\"CC-PDM-1.0\">; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>], \"kind\">; notice: ZodOptional<ZodString>; conditions: ZodOptional<ZodReadonly<ZodArray<ZodString>>>; attribution: ZodOptional<ZodObject<{ placement: ZodEnum<{ visible: \"visible\"; details: \"details\"; }>; surfaces: ZodReadonly<ZodArray<ZodEnum<{ map: \"map\"; content: \"content\"; image: \"image\"; }>>>; basis: ZodEnum<{ licence: \"licence\"; \"provider-terms\": \"provider-terms\"; recommendation: \"recommendation\"; unresolved: \"unresolved\"; }>; reviewedAt: ZodISODate; evidenceUrls: ZodReadonly<ZodArray<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>>; reason: ZodString; compactText: ZodOptional<ZodString>; logo: ZodOptional<ZodEnum<{ openweather: \"openweather\"; mapillary: \"mapillary\"; maptiler: \"maptiler\"; tdx: \"tdx\"; }>>; prominence: ZodOptional<ZodLiteral<\"normal\">>; includePublisher: ZodOptional<ZodLiteral<true>>; }, $strict>>; }, $strict>>>; declarations: ZodOptional<ZodReadonly<ZodArray<ZodObject<{ text: ZodOptional<ZodString>; url: ZodOptional<ZodURL & ZodType<string, string, $ZodTypeInternals<string, string>>>; }, $strict>>>>; }, $strict>"
+    },
+    "parseContributors@packages/extension-contracts/src/contributors.ts": {
+      "kind": "function",
+      "signature": "(value: unknown): Attribution[] | undefined"
+    },
+    "readCapturedContributors@packages/extension-contracts/src/contributors.ts": {
+      "kind": "function",
+      "signature": "(value: unknown): Attribution[] | undefined"
+    },
+    "serializeContributors@packages/extension-contracts/src/contributors.ts": {
+      "kind": "function",
+      "signature": "(receipts: readonly Attribution[]): string"
+    },
+    "snapshotContributors@packages/extension-contracts/src/contributors.ts": {
+      "kind": "function",
+      "signature": "(...groups: readonly (readonly Attribution[])[]): Attribution[]"
+    },
+    "withFeatureContributors@packages/extension-contracts/src/contributors.ts": {
+      "kind": "function",
+      "signature": "<T extends { properties?: Record<string, unknown> | null; }>(feature: T, receipts: readonly Attribution[]): T & { properties: Record<string, unknown> & { _mapAttributions: string; }; }"
+    }
+  },
   "schemaVersion": 1,
   "version": "1.0"
 }
