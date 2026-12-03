@@ -46,6 +46,7 @@ import {
 } from "../extension-catalog-sources";
 import {
   addExtensionSource,
+  getCatalogListing,
   getCatalogStatus,
   getExtensionCatalog,
   getKillSwitch,
@@ -480,6 +481,19 @@ describe("extension source and catalog coherence", () => {
         [extraUrl]: () => listing([entry]),
       });
       expect(await getExtensionCatalog()).toEqual([listedEntry]);
+      // Nothing of the default catalogue is in this build: no verified entry and
+      // none of its denials. It says so, and is rebuilt within the hour.
+      await expect(getCatalogStatus()).resolves.toEqual({ mode: "latest", read: "unavailable" });
+      expect(lastPublishTtl()).toBe(3600);
+    });
+    it("reads entries, denials and status from one build of the catalogue", async () => {
+      ports.available = false;
+      serve({ [LATEST_CATALOG_URL]: () => catalogWith(pinnedEntry) });
+      const listing = await getCatalogListing();
+      expect(listing.entries.map((e) => e.id)).toEqual(["openconditions"]);
+      expect(listing.catalogSource).toEqual({ mode: "latest", read: "latest" });
+      expect(listing.kill.removed).toBeInstanceOf(Map);
+      expect(fetchCount(LATEST_CATALOG_URL)).toBe(1);
     });
     it("grants verified trust to a hash-pinned entry read from main, never to the source alone", async () => {
       const { manifestSha256: _digest, ...unpinned } = pinnedEntry;

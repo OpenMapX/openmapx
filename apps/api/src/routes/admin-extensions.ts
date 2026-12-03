@@ -37,7 +37,7 @@ import {
 import {
   addExtensionSource,
   type ExtensionCatalogEntry,
-  getCatalogStatus,
+  getCatalogListing,
   getExtensionCatalog,
   getExtensionCatalogEntry,
   getExtensionCatalogWithWarnings,
@@ -331,15 +331,14 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     const { q, category, trust, type, sort = "az" } = request.query;
     let entries: ExtensionCatalogEntry[];
     let kill: KillSwitch;
-    let catalogSource: Awaited<ReturnType<typeof getCatalogStatus>>;
+    let catalogSource: Awaited<ReturnType<typeof getCatalogListing>>["catalogSource"];
     try {
-      entries = await getExtensionCatalog();
-      kill = await getKillSwitch();
-      catalogSource = await getCatalogStatus();
+      ({ entries, kill, catalogSource } = await getCatalogListing());
     } catch (error) {
       // No catalogue could be read (offline, say): the store says so, while
-      // the installed list, which does not need one, still answers.
-      if (error instanceof ExtensionStoreError) {
+      // the installed list, which does not need one, still answers. A fault of
+      // the store itself stays a server error.
+      if (error instanceof ExtensionStoreError && error.category === "catalog_acquisition_failed") {
         request.log.warn({ errorClass: safeErrorClass(error) }, "Extension catalog unavailable");
         return reply.status(400).send({ error: error.message });
       }

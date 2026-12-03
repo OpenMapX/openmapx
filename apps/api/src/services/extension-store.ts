@@ -91,8 +91,8 @@ export interface ExtensionCatalogEntry {
   /** Filled in by the resolver — never trusted from the document itself. */
   trust?: ExtensionTrust;
   /**
-   * Exact SHA-256 of the manifest bytes this entry authorizes. Present only on
-   * verified entries; it is what makes the entry immutable.
+   * When present, resolution accepts only manifest bytes with this SHA-256; on
+   * a verified entry it is required.
    */
   manifestSha256?: string;
 }
@@ -412,8 +412,11 @@ interface CachedCatalog {
   warnings?: string[];
   /** The sources the catalogue was built from (`sourcesKey`); a cached one is used only for the same. */
   sourcesKey: string;
-  /** Which address of the default catalogue the entries came from. */
-  defaultSourceRead: "latest" | "pinned" | "pinned-fallback" | "override";
+  /**
+   * Which address of the default catalogue the entries came from;
+   * `unavailable` when neither could be read and only other sources are listed.
+   */
+  defaultSourceRead: "latest" | "pinned" | "pinned-fallback" | "override" | "unavailable";
 }
 
 const DEFAULT_SOURCE_READS = new Set<CachedCatalog["defaultSourceRead"]>([
@@ -421,6 +424,7 @@ const DEFAULT_SOURCE_READS = new Set<CachedCatalog["defaultSourceRead"]>([
   "pinned",
   "pinned-fallback",
   "override",
+  "unavailable",
 ]);
 
 function logCatalogFailure(url: string, err: unknown): void {
@@ -444,7 +448,7 @@ function logCatalogFailure(url: string, err: unknown): void {
 async function fetchDefaultCatalog(source: DefaultCatalogSource): Promise<{
   fetched: FetchedCatalog;
   url: string;
-  read: CachedCatalog["defaultSourceRead"];
+  read: Exclude<CachedCatalog["defaultSourceRead"], "unavailable">;
 } | null> {
   try {
     return { fetched: await fetchCatalogFromUrl(source.url), url: source.url, read: source.mode };
@@ -557,8 +561,8 @@ async function buildCatalog(
     ...(warnings.length > 0 ? { warnings } : {}),
     sourcesKey: key,
     // With the default catalogue unreadable, the build is the other sources
-    // only; it is named by the mode, and its warning says what is missing.
-    defaultSourceRead: fromDefault?.read ?? defaultSource.mode,
+    // only: no verified entry and none of the default catalogue's denials.
+    defaultSourceRead: fromDefault?.read ?? "unavailable",
   };
 }
 
@@ -592,7 +596,30 @@ export async function getExtensionCatalogWithWarnings(
  * says the feed was not checked.
  */
 export async function getKillSwitch(options: { maxAgeMs?: number } = {}): Promise<KillSwitch> {
-  const cached = await getCatalogCached(false);
+  return killSwitchOf(await getCatalogCached(false), options);
+}
+
+/**
+ * The catalogue list's inputs from one build: the entries, the denials and
+ * the status agree, and the catalogue is read once.
+ */
+export async function getCatalogListing(): Promise<{
+  entries: SelectedCatalogEntry[];
+  kill: KillSwitch;
+  catalogSource: { mode: CatalogSourceMode; read: CachedCatalog["defaultSourceRead"] };
+}> {
+  const { catalog, mode } = await getCatalogAndMode(false);
+  return {
+    entries: selectCatalogEntries(catalog.entries, await prereleaseOptIns()),
+    kill: await killSwitchOf(catalog),
+    catalogSource: { mode, read: catalog.defaultSourceRead },
+  };
+}
+
+async function killSwitchOf(
+  cached: CachedCatalog,
+  options: { maxAgeMs?: number } = {},
+): Promise<KillSwitch> {
   const revocations = await readRevocations({
     maxAgeMs: options.maxAgeMs ?? KILL_SWITCH_MAX_AGE_MS,
   });
@@ -658,15 +685,22 @@ function cachedCatalogFor(observed: string, key: string): CachedCatalog | null {
 }
 
 async function getCatalogCached(forceRefresh: boolean): Promise<CachedCatalog> {
+  return (await getCatalogAndMode(forceRefresh)).catalog;
+}
+
+async function getCatalogAndMode(
+  forceRefresh: boolean,
+): Promise<{ catalog: CachedCatalog; mode: CatalogSourceMode }> {
   if (forceRefresh && !redis) throw new ExtensionStoreError("source_storage_unavailable");
   const defaultSource = await defaultCatalogSource();
+  const mode = defaultSource.mode;
   const operator = await listOperatorSources();
   const key = sourcesKey(defaultSource, operator);
   // Redis only caches: without it every read builds the catalogue.
   const observedCatalog = redis ? await readExtensionSnapshot(redis, CATALOG_CACHE_KEY) : null;
   if (!forceRefresh && observedCatalog !== null) {
     const cached = cachedCatalogFor(observedCatalog, key);
-    if (cached) return cached;
+    if (cached) return { catalog: cached, mode };
   }
   const built = await buildCatalog(defaultSource, operator, key);
   if (redis) {
@@ -677,12 +711,13 @@ async function getCatalogCached(forceRefresh: boolean): Promise<CachedCatalog> {
       CATALOG_CACHE_KEY,
       observedCatalog,
       JSON.stringify(built),
-      built.defaultSourceRead === "pinned-fallback"
+      // A degraded build is retried within the hour, not kept for a day.
+      built.defaultSourceRead === "pinned-fallback" || built.defaultSourceRead === "unavailable"
         ? FALLBACK_CATALOG_CACHE_TTL
         : CATALOG_CACHE_TTL,
     );
   }
-  return built;
+  return { catalog: built, mode };
 }
 
 /** Which default catalogue the store reads, and which address its entries came from. */
@@ -690,8 +725,8 @@ export async function getCatalogStatus(): Promise<{
   mode: CatalogSourceMode;
   read: CachedCatalog["defaultSourceRead"];
 }> {
-  const catalog = await getCatalogCached(false);
-  return { mode: (await defaultCatalogSource()).mode, read: catalog.defaultSourceRead };
+  const { catalog, mode } = await getCatalogAndMode(false);
+  return { mode, read: catalog.defaultSourceRead };
 }
 
 export async function getExtensionCatalogEntry(id: string): Promise<SelectedCatalogEntry | null> {

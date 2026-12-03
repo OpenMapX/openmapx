@@ -9,4 +9,5 @@ export const ListAdminExtensionCatalog200CatalogSourceRead = {
   pinned: "pinned",
   "pinned-fallback": "pinned-fallback",
   override: "override",
+  unavailable: "unavailable",
 } as const;

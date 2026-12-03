@@ -81501,7 +81501,8 @@
                             "latest",
                             "pinned",
                             "pinned-fallback",
-                            "override"
+                            "override",
+                            "unavailable"
                           ]
                         }
                       },

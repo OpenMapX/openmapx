@@ -99,11 +99,13 @@ export const adminExtensionCatalogSchema = z.strictObject({
    * setting or `override` for `EXTENSION_CATALOG_URL`) and which address the
    * entries came from. `read` is `pinned-fallback` when the catalogue's default
    * branch could not be used and the commit this release records was read
-   * instead: the store shows an older catalogue and says so.
+   * instead: the store shows an older catalogue and says so. It is
+   * `unavailable` when neither address could be read and only the operator's
+   * sources are listed, without any verified entry.
    */
   catalogSource: z.strictObject({
     mode: z.enum(["latest", "pinned", "override"]),
-    read: z.enum(["latest", "pinned", "pinned-fallback", "override"]),
+    read: z.enum(["latest", "pinned", "pinned-fallback", "override", "unavailable"]),
   }),
 });
 

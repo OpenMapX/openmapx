@@ -215,6 +215,11 @@ vi.mock("../../services/extension-store.js", () => ({
   getExtensionCatalogEntry: (...a: unknown[]) => mockGetEntry(...a),
   getKillSwitch: (...a: unknown[]) => mockKillSwitch(...a),
   getCatalogStatus: (...a: unknown[]) => mockCatalogStatus(...a),
+  getCatalogListing: async () => ({
+    entries: await mockGetCatalog(),
+    kill: await mockKillSwitch(),
+    catalogSource: await mockCatalogStatus(),
+  }),
   resolveExtensionManifest: (...a: unknown[]) => mockResolveManifest(...a),
   resolveDirectExtensionManifest: (...a: unknown[]) => mockResolveManifest(...a),
   isExtensionCompatible: vi.fn().mockReturnValue(true),
@@ -278,6 +283,20 @@ describe("GET /admin/extensions/catalog", () => {
     const res = await app.inject({ method: "GET", url: "/admin/extensions/catalog" });
     expect(res.statusCode).toBe(200);
     expect(res.json().catalogSource).toEqual({ mode: "latest", read: "pinned-fallback" });
+  });
+
+  it("says when no default catalogue could be read and only other sources are listed", async () => {
+    mockCatalogStatus.mockResolvedValueOnce({ mode: "latest", read: "unavailable" });
+    const res = await app.inject({ method: "GET", url: "/admin/extensions/catalog" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().catalogSource).toEqual({ mode: "latest", read: "unavailable" });
+  });
+
+  it("keeps a fault of the catalogue store a server error, not a client one", async () => {
+    const { ExtensionStoreError } = await import("../../services/extension-store-error.js");
+    mockGetCatalog.mockRejectedValueOnce(new ExtensionStoreError("invalid_catalog_snapshot"));
+    const res = await app.inject({ method: "GET", url: "/admin/extensions/catalog" });
+    expect(res.statusCode).toBe(500);
   });
 
   it("answers with an error when neither catalogue address can be read, while the installed list answers", async () => {
