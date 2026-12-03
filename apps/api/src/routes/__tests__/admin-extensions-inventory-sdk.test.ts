@@ -38,7 +38,7 @@ vi.mock("@openmapx/core/server", async (original) => ({
   safeFetchJson: (...args: unknown[]) => ports.fetch(...args),
 }));
 vi.mock("../../auth", () => ({ auth: { api: { getSession: async () => mockAdminSession() } } }));
-vi.mock("../../services/extension-installer", () => ({ previewExtensionInstall: vi.fn() }));
+vi.mock("../../services/extension-preview", () => ({ reviewExtensionInstallRequest: vi.fn() }));
 // The settings routes are not exercised here.
 vi.mock("../../services/extension-settings", () => ({
   describeExtensionSettings: vi.fn(),

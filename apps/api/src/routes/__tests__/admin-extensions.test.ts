@@ -97,8 +97,13 @@ const INSTALL_PREVIEW = {
   confirmation: "b".repeat(64) as string | null,
 };
 const mockPreviewExtensionInstall = vi.fn().mockResolvedValue(INSTALL_PREVIEW);
-vi.mock("../../services/extension-installer.js", () => ({
-  previewExtensionInstall: (...a: unknown[]) => mockPreviewExtensionInstall(...a),
+/** The inspected fields the review's settings go to; none unless a test gives some. */
+const mockReviewTargets = vi.fn(() => ({ services: new Map(), integrations: new Map() }));
+vi.mock("../../services/extension-preview.js", () => ({
+  reviewExtensionInstallRequest: async (...a: unknown[]) => ({
+    preview: await mockPreviewExtensionInstall(...a),
+    targets: mockReviewTargets(),
+  }),
 }));
 
 vi.mock("@openmapx/core/server", async (original) => {
@@ -438,6 +443,7 @@ describe("POST /admin/extensions/install", () => {
     });
     expect(stale.statusCode).toBe(400);
     expect(stale.json()).toEqual({
+      code: "EXTENSION_REVIEW_STALE",
       error: "This extension needs a fresh review and explicit confirmation",
     });
     mockPreviewExtensionInstall.mockResolvedValueOnce({
@@ -457,8 +463,184 @@ describe("POST /admin/extensions/install", () => {
       },
     });
     expect(refused.statusCode).toBe(400);
+    expect(refused.json().code).toBe("EXTENSION_REVIEW_PROBLEMS");
     expect(refused.json().error).toContain("at most 512");
     expect(mockEnqueue).not.toHaveBeenCalled();
+  });
+
+  describe("a refusal raised before the review", () => {
+    it.each([
+      [
+        "EXTENSION_ID_RESERVED",
+        'Extension id "catalog" is reserved: /api/admin/extensions/catalog is a fixed path of the admin API',
+      ],
+      [
+        "EXTENSION_NAME_OWNED",
+        "Component(s) already installed by another extension: service:oc-ingest",
+      ],
+      [
+        "EXTENSION_REPOSITORY_REJECTED",
+        "Service repository https://github.com/openconditions/openconditions was rejected: service.json: requests host path /var/run/docker.sock",
+      ],
+    ] as const)("tells the preview and the install why: %s", async (code, message) => {
+      const { ExtensionPreflightError } = await import("../../services/extension-errors.js");
+      mockPreviewExtensionInstall.mockRejectedValueOnce(new ExtensionPreflightError(message, code));
+      const preview = await app.inject({
+        method: "POST",
+        url: "/admin/extensions/install-preview",
+        payload: { id: "openconditions" },
+      });
+      expect(preview.statusCode).toBe(400);
+      expect(preview.json()).toEqual({ code, error: message });
+      mockPreviewExtensionInstall.mockRejectedValueOnce(new ExtensionPreflightError(message, code));
+      const install = await app.inject({
+        method: "POST",
+        url: "/admin/extensions/install",
+        payload: {
+          id: "openconditions",
+          confirmation: "b".repeat(64),
+          settings: { instanceId: "x" },
+        },
+      });
+      expect(install.statusCode).toBe(400);
+      expect(install.json()).toEqual({ code, error: message });
+      expect(mockEnqueue).not.toHaveBeenCalled();
+    });
+
+    it("names a component another extension installed, raised by the ownership check", async () => {
+      const { ExtensionComponentOwnershipError } = await import(
+        "../../services/extension-component-ownership.js"
+      );
+      mockPreviewExtensionInstall.mockRejectedValueOnce(
+        new ExtensionComponentOwnershipError(
+          "Component(s) already installed by another extension: service:oc-ingest",
+        ),
+      );
+      const res = await app.inject({
+        method: "POST",
+        url: "/admin/extensions/install-preview",
+        payload: { id: "openconditions" },
+      });
+      expect(res.json()).toEqual({
+        code: "EXTENSION_NAME_OWNED",
+        error: "Component(s) already installed by another extension: service:oc-ingest",
+      });
+    });
+
+    it("tells a confirmed update why", async () => {
+      const { ExtensionPreflightError } = await import("../../services/extension-errors.js");
+      mockInstalledManifest.mockResolvedValue(MANIFEST);
+      onTestFinished(() => {
+        mockInstalledManifest.mockResolvedValue(null);
+      });
+      mockPreviewExtensionInstall.mockRejectedValueOnce(
+        new ExtensionPreflightError(
+          'Extension "openconditions" is delisted: abandoned',
+          "EXTENSION_REVOKED",
+        ),
+      );
+      const res = await app.inject({
+        method: "POST",
+        url: "/admin/extensions/openconditions/update",
+        payload: { confirmation: "b".repeat(64) },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({
+        code: "EXTENSION_REVOKED",
+        error: 'Extension "openconditions" is delisted: abandoned',
+      });
+    });
+
+    it("keeps an unexpected failure generic", async () => {
+      mockPreviewExtensionInstall.mockRejectedValueOnce(
+        new Error("connect ECONNREFUSED /run/openmapx/ops-agent.sock token=fixture-secret"),
+      );
+      const res = await app.inject({
+        method: "POST",
+        url: "/admin/extensions/install-preview",
+        payload: { id: "openconditions" },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual({ error: "Unable to preview extension installation" });
+    });
+
+    it("gives the catalogue's own admission refusal a code too", async () => {
+      mockKillSwitch.mockResolvedValueOnce({
+        removed: new Map([["openconditions", "abandoned"]]),
+        critical: new Map(),
+        stale: false,
+      });
+      const res = await app.inject({
+        method: "POST",
+        url: "/admin/extensions/install-preview",
+        payload: { id: "openconditions" },
+      });
+      expect(res.json()).toEqual({ code: "EXTENSION_REVOKED", error: "Extension delisted" });
+    });
+  });
+
+  describe("a value its target field refuses", () => {
+    const targets = () => ({
+      services: new Map([
+        [
+          "oc-ingest",
+          {
+            configSchema: {
+              type: "object",
+              properties: {
+                OPENCONDITIONS_INSTANCE_ID: { type: "string", pattern: "^[a-z.]+$" },
+              },
+            },
+          },
+        ],
+      ]),
+      integrations: new Map(),
+    });
+    const refusal = {
+      code: "INVALID_EXTENSION_SETTING",
+      error: expect.stringMatching(
+        /^Setting "instanceId": service "oc-ingest" refuses it: "OPENCONDITIONS_INSTANCE_ID" /,
+      ),
+    };
+
+    it("is refused by the install before anything is queued, as the settings route refuses it", async () => {
+      mockReviewTargets.mockImplementationOnce(targets as never);
+      const res = await app.inject({
+        method: "POST",
+        url: "/admin/extensions/install",
+        payload: {
+          id: "openconditions",
+          confirmation: "b".repeat(64),
+          settings: { instanceId: "Not A Host 123" },
+        },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toEqual(refusal);
+      expect(res.body).not.toContain("Not A Host 123");
+      expect(mockEnqueue).not.toHaveBeenCalled();
+      expect(mockWriteAuditLog).not.toHaveBeenCalled();
+    });
+
+    it("is refused by an update, with or without a confirmation", async () => {
+      mockInstalledManifest.mockResolvedValue(MANIFEST);
+      onTestFinished(() => {
+        mockInstalledManifest.mockResolvedValue(null);
+      });
+      for (const payload of [
+        { confirmation: "b".repeat(64), settings: { instanceId: "Not A Host 123" } },
+        { settings: { instanceId: "Not A Host 123" } },
+      ]) {
+        mockReviewTargets.mockImplementationOnce(targets as never);
+        const res = await app.inject({
+          method: "POST",
+          url: "/admin/extensions/openconditions/update",
+          payload,
+        });
+        expect(res.statusCode).toBe(400);
+        expect(res.json()).toEqual(refusal);
+      }
+      expect(mockEnqueue).not.toHaveBeenCalled();
+    });
   });
 
   it("treats an empty optional value as not set, never storing an empty secret", async () => {
@@ -507,6 +689,7 @@ describe("POST /admin/extensions/install", () => {
       });
       expect(stale.statusCode).toBe(400);
       expect(stale.json()).toEqual({
+        code: "EXTENSION_REVIEW_STALE",
         error: "This extension needs a fresh review and explicit confirmation",
       });
       const res = await app.inject({

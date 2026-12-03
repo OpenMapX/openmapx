@@ -465,6 +465,115 @@ describe("actual extension forms and SDK ownership", () => {
     expect(screen.queryByText("may hold at most 8192 characters")).toBeNull();
     expect(screen.getByLabelText(/instanceId/)).toHaveAttribute("aria-invalid", "false");
   });
+  it("says why the platform refused a preview, in the reader's words with the platform's reason", async () => {
+    const reason =
+      'Extension id "catalog" is reserved: /api/admin/extensions/catalog is a fixed path of the admin API';
+    intercept = (u) =>
+      u.pathname.endsWith("/install-preview")
+        ? Response.json({ code: "EXTENSION_ID_RESERVED", error: reason }, { status: 400 })
+        : undefined;
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("This extension cannot be installed here")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("OpenMapX reserves this extension's id, so it cannot be installed."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText("Extension preview failed")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+  it("lists each problem of a rejected repository", async () => {
+    intercept = (u) =>
+      u.pathname.endsWith("/install-preview")
+        ? Response.json(
+            {
+              code: "EXTENSION_REPOSITORY_REJECTED",
+              error:
+                "Service repository https://git.test/demo was rejected: service.json: requests host path /var/run/docker.sock; service.json: more than 8 schemas",
+            },
+            { status: 400 },
+          )
+        : undefined;
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        "A service repository of this extension breaks the rules for community services.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("service.json: requests host path /var/run/docker.sock"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("service.json: more than 8 schemas")).toBeInTheDocument();
+  });
+  it("words a stale confirmation for the dialog, not for the command line", async () => {
+    intercept = (u) =>
+      u.pathname.endsWith("/install")
+        ? Response.json(
+            {
+              code: "EXTENSION_REVIEW_STALE",
+              error: "This extension needs a fresh review and explicit confirmation",
+            },
+            { status: 400 },
+          )
+        : undefined;
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await acknowledge();
+    fireEvent.click(screen.getByRole("button", { name: "Install extension" }));
+    expect(
+      await screen.findByText(
+        "This review is out of date. Close it and review the extension again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/explicit confirmation/)).toBeNull();
+  });
+  it("puts a value its target field refuses on that field", async () => {
+    intercept = (u) => {
+      if (u.pathname.endsWith("/install-preview"))
+        return Response.json(
+          preview({
+            settings: [
+              {
+                key: "logLevel",
+                secret: false,
+                generated: false,
+                required: false,
+                hasValue: false,
+                targets: [{ component: "service:service-demo", key: "LOG_LEVEL" }],
+              },
+            ],
+          }),
+        );
+      if (u.pathname.endsWith("/install"))
+        return Response.json(
+          {
+            code: "INVALID_EXTENSION_SETTING",
+            error:
+              'Setting "logLevel": service "service-demo" refuses it: "LOG_LEVEL" must be one of: info, debug',
+          },
+          { status: 400 },
+        );
+      return undefined;
+    };
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await acknowledge();
+    fireEvent.change(screen.getByLabelText(/logLevel/), { target: { value: "trace" } });
+    fireEvent.click(screen.getByRole("button", { name: "Install extension" }));
+    expect(
+      await screen.findByText(
+        'service "service-demo" refuses it: "LOG_LEVEL" must be one of: info, debug',
+      ),
+    ).toHaveAttribute("role", "alert");
+    expect(screen.getByLabelText(/logLevel/)).toHaveAttribute("aria-invalid", "true");
+    expect(
+      screen.getByText("A setting was refused. The marked field says why."),
+    ).toBeInTheDocument();
+  });
   it("follows a job pending recovery as that, not as running", async () => {
     intercept = (u) => {
       if (u.pathname.endsWith("/install"))

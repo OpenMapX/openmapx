@@ -54,8 +54,11 @@ vi.mock("../../services/extension-store", () => ({
   PLATFORM_VERSION: "1.0",
 }));
 const inspect = vi.fn();
-vi.mock("../../services/extension-installer", () => ({
-  previewExtensionInstall: (...a: unknown[]) => inspect(...a),
+vi.mock("../../services/extension-preview", () => ({
+  reviewExtensionInstallRequest: async (...a: unknown[]) => ({
+    preview: await inspect(...a),
+    targets: { services: new Map(), integrations: new Map() },
+  }),
 }));
 const enqueue = vi.fn();
 const audit = vi.fn();

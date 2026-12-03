@@ -172,12 +172,16 @@ export async function assertNotRevoked(
   const kill = await getKillSwitch();
   const removed = kill.removed.get(extensionId);
   if (removed !== undefined) {
-    throw new ExtensionPreflightError(`Extension "${extensionId}" is delisted: ${removed}`);
+    throw new ExtensionPreflightError(
+      `Extension "${extensionId}" is delisted: ${removed}`,
+      "EXTENSION_REVOKED",
+    );
   }
   const critical = criticalAdvisoryFor(kill, extensionId, version);
   if (critical) {
     throw new ExtensionPreflightError(
       `Extension "${extensionId}" is flagged critical: ${critical.reason}`,
+      "EXTENSION_REVOKED",
     );
   }
 }
@@ -203,6 +207,7 @@ export async function preflightExtensionInstall(
   if (!satisfiesPlatformVersion(manifest.platform)) {
     throw new ExtensionPreflightError(
       `Extension "${manifest.id}" requires platform >= ${manifest.platform} (this is ${PLATFORM_VERSION}).`,
+      "EXTENSION_PLATFORM_UNSUPPORTED",
     );
   }
   const components = coreServices.extensionComponentSummary(manifest);
@@ -212,6 +217,7 @@ export async function preflightExtensionInstall(
     if (seen.has(key)) {
       throw new ExtensionPreflightError(
         `Extension "${manifest.id}" declares component ${key} more than once`,
+        "EXTENSION_MANIFEST_INVALID",
       );
     }
     seen.add(key);
@@ -221,6 +227,7 @@ export async function preflightExtensionInstall(
     if (refs.has(component.repo) && refs.get(component.repo) !== component.ref) {
       throw new ExtensionPreflightError(
         `Extension service repository "${component.repo}" is requested at conflicting refs`,
+        "EXTENSION_MANIFEST_INVALID",
       );
     }
     refs.set(component.repo, component.ref);
@@ -256,6 +263,7 @@ export async function inspectExtensionServiceRepos(
     if (!inspection.valid) {
       throw new ExtensionPreflightError(
         `Service repository ${inspection.url} was rejected: ${inspection.problems.join("; ")}`,
+        "EXTENSION_REPOSITORY_REJECTED",
       );
     }
     inspections.set(component.repo, inspection);
@@ -290,11 +298,13 @@ export async function inspectExtensionIntegrations(
     if (!result.valid || !result.manifest) {
       throw new ExtensionPreflightError(
         `Integration archive ${integration.id} was rejected: ${result.problems.join("; ") || "it is not valid"}`,
+        "EXTENSION_INTEGRATION_REJECTED",
       );
     }
     if (result.integrationId !== integration.id) {
       throw new ExtensionPreflightError(
         `Integration archive declares "${result.integrationId}" but the manifest declared "${integration.id}"`,
+        "EXTENSION_INTEGRATION_REJECTED",
       );
     }
     const manifest = result.manifest as Record<string, unknown>;
@@ -325,6 +335,7 @@ export function inspectedServices(
     if (!inspection) {
       throw new ExtensionPreflightError(
         `Extension service "${component.service}" has no inspected repository`,
+        "EXTENSION_MANIFEST_INVALID",
       );
     }
     const service = inspection.services.find(
@@ -333,6 +344,7 @@ export function inspectedServices(
     if (!service) {
       throw new ExtensionPreflightError(
         `Extension service "${component.service}" was not found in its validated repository`,
+        "EXTENSION_MANIFEST_INVALID",
       );
     }
     services.set(component.service, {
@@ -683,6 +695,21 @@ export async function reviewExtensionInstall(
 export async function previewExtensionInstall(
   opts: InstallExtensionOptions,
 ): Promise<ExtensionInstallPreview> {
+  return (await reviewExtensionInstallRequest(opts)).preview;
+}
+
+/**
+ * The review, with the inspected fields its settings are projected onto: an
+ * install or update checks the entered values against them before it queues,
+ * as the job checks them again.
+ */
+export async function reviewExtensionInstallRequest(opts: InstallExtensionOptions): Promise<{
+  preview: ExtensionInstallPreview;
+  targets: {
+    services: Map<string, ServiceManifest>;
+    integrations: Map<string, { configSchema?: Record<string, unknown> }>;
+  };
+}> {
   const normalized = normalizedInstallOptions(opts);
   await preflightExtensionInstall(normalized);
   await assertNotRevoked(normalized.manifest.id, normalized.manifest.version);
@@ -695,10 +722,24 @@ export async function previewExtensionInstall(
     namespace: "extension.preview.integration",
     identity,
   });
-  return reviewExtensionInstall(
+  const preview = await reviewExtensionInstall(
     normalized,
     inspections,
     integrations,
     await readReviewState(normalized.manifest),
   );
+  return {
+    preview,
+    targets: {
+      services: new Map(
+        [...inspectedServices(normalized, inspections)].map(([id, { manifest }]) => [id, manifest]),
+      ),
+      integrations: new Map(
+        [...integrations].map(([id, { configSchema }]) => [
+          id,
+          configSchema ? { configSchema } : {},
+        ]),
+      ),
+    },
+  };
 }

@@ -198,6 +198,17 @@ release can be installed on, or keeps working on, this version of OpenMapX.
   `IDEMPOTENCY_KEY_REUSED`), and `POST /api/admin/jobs/:id/retry-recovery`.
 - New refusal codes: `MANAGED_BY_EXTENSION_SETTING`, `MANAGED_BY_PLATFORM`,
   `INVALID_EXTENSION_SETTING`, `IDEMPOTENCY_KEY_REUSED`.
+- The preview, install and update routes answer a refusal the platform raises
+  before the review with a `code` and its reason as `error`, instead of a
+  generic text: `EXTENSION_ID_RESERVED`, `EXTENSION_PLATFORM_UNSUPPORTED`,
+  `EXTENSION_REVOKED`, `EXTENSION_MANIFEST_INVALID`, `EXTENSION_NAME_OWNED`,
+  `EXTENSION_REPOSITORY_REJECTED` (with the repository's problems),
+  `EXTENSION_INTEGRATION_REJECTED` and `EXTENSION_REFUSED`. Install and update
+  also answer `EXTENSION_REVIEW_PROBLEMS` and `EXTENSION_REVIEW_STALE`, and
+  check entered values against the fields they reach before they queue a job,
+  with the settings route's `400 INVALID_EXTENSION_SETTING`; an update without a
+  confirmation reads the review for that when it is given values. Other
+  failures keep the generic text.
 - Admin service summaries and details gain `health` (`healthy`, `unhealthy`,
   `starting`, `none` or `unknown`); a resolved configuration value can have the
   source `extension`.

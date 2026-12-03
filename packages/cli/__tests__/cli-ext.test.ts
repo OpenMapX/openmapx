@@ -453,6 +453,42 @@ describe("extension CLI through the final generated SDK", () => {
     expect(stderr()).toContain(`HTTP 400: ${shown}`);
   });
 
+  it.each([
+    [
+      "preview",
+      "EXTENSION_ID_RESERVED",
+      'Extension id "catalog" is reserved: /api/admin/extensions/catalog is a fixed path of the admin API',
+    ],
+    [
+      "install",
+      "EXTENSION_REPOSITORY_REJECTED",
+      "Service repository https://git.test/demo was rejected: service.json: requests host path /var/run/docker.sock",
+    ],
+  ])("prints why %s was refused for a refusal the platform names", async (action, code, reason) => {
+    fetchMock.mockResolvedValueOnce(respond({ code, error: reason }, 400));
+    await expectFailure([action, "synthetic"]);
+    expect(stderr()).toContain(`HTTP 400 ${code}: ${JSON.stringify(reason)}`);
+  });
+
+  it("prints the reason a target field refuses a setting with, and escapes it for the terminal", async () => {
+    const reason =
+      'Setting "instanceId": service "synthetic-service" refuses it: "INSTANCE_ID" must match \u001b[31m^[a-z]+$';
+    fetchMock
+      .mockResolvedValueOnce(respond(preview))
+      .mockResolvedValueOnce(respond({ code: "INVALID_EXTENSION_SETTING", error: reason }, 400));
+    await expectFailure(["install", "synthetic", "--set", "instanceId=X"], 2);
+    expect(stderr()).toContain(`HTTP 400 INVALID_EXTENSION_SETTING: ${JSON.stringify(reason)}`);
+    expect(stderr()).not.toContain("\u001b");
+  });
+
+  it("keeps the text of a refusal with a code it does not know to itself", async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond({ code: "SOMETHING_ELSE", error: "SECRET_SENTINEL" }, 400),
+    );
+    await expectFailure(["preview", "synthetic"]);
+    expect(stderr()).toContain("HTTP 400: Extension request rejected");
+  });
+
   it("refuses an install without --confirmation before any request", async () => {
     const program = makeProgram();
     await expect(

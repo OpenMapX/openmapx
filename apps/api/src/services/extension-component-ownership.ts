@@ -2,9 +2,14 @@ import type { services as coreServices } from "@openmapx/core/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db";
 import { installedExtensionComponent } from "../db/schema";
+import { ExtensionPreflightError } from "./extension-errors";
 
-export class ExtensionComponentOwnershipError extends Error {
+/** A refusal before anything is changed, so the admin reads it as the reason. */
+export class ExtensionComponentOwnershipError extends ExtensionPreflightError {
   override readonly name = "ExtensionComponentOwnershipError";
+  constructor(message: string) {
+    super(message, "EXTENSION_NAME_OWNED");
+  }
 }
 
 type Reader = Pick<typeof db, "select">;

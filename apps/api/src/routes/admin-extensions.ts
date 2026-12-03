@@ -11,8 +11,9 @@ import {
   parseDirectOpsIdempotency,
 } from "../services/direct-ops-idempotency";
 import { criticalAdvisoryFor } from "../services/extension-critical-advisory";
+import { ExtensionPreflightError, type ExtensionRefusalCode } from "../services/extension-errors";
 import { normalizeExtensionInstallPayload } from "../services/extension-install-payload";
-import { previewExtensionInstall } from "../services/extension-installer";
+import { reviewExtensionInstallRequest } from "../services/extension-preview";
 import {
   describeExtensionSettings,
   extensionSettingValueProblems,
@@ -97,30 +98,75 @@ class ExtensionInstallRequestError extends Error {
   constructor(
     message: string,
     readonly statusCode: 400 | 404 = 400,
+    readonly code?: ExtensionRefusalCode,
   ) {
     super(message);
   }
 }
 
-function installFailure(request: FastifyRequest, error: unknown, fallback: string) {
+/** A refusal's answer: a stable code where there is one, and the reason. */
+interface RefusalBody {
+  code?: string;
+  error: string;
+}
+
+/**
+ * The answer to a failed resolution or review. Refusals the platform raises
+ * deliberately carry their code and their reason: the extension's id, its
+ * names, its repository's or archive's validation problems and the
+ * catalogue's verdict, all of which these administrator-only routes may show.
+ * Anything else is unexpected and stays the generic text.
+ */
+function installFailure(
+  request: FastifyRequest,
+  error: unknown,
+  fallback: string,
+): { statusCode: 400 | 404; body: RefusalBody } {
   request.log.warn({ errorClass: safeErrorClass(error) }, fallback);
+  if (error instanceof ExtensionInstallRequestError)
+    return {
+      statusCode: error.statusCode,
+      body: { ...(error.code ? { code: error.code } : {}), error: error.message },
+    };
+  if (error instanceof ExtensionPreflightError)
+    return { statusCode: 400, body: { code: error.code, error: error.message } };
   return {
-    statusCode: error instanceof ExtensionInstallRequestError ? error.statusCode : (400 as const),
-    body: {
-      error:
-        error instanceof ExtensionInstallRequestError || error instanceof ExtensionStoreError
-          ? error.message
-          : fallback,
-    },
+    statusCode: 400,
+    body: { error: error instanceof ExtensionStoreError ? error.message : fallback },
   };
 }
 
 function assertAdmission(entry: ExtensionCatalogEntry, kill: KillSwitch): void {
-  if (kill.removed.has(entry.id)) throw new ExtensionInstallRequestError("Extension delisted");
+  if (kill.removed.has(entry.id))
+    throw new ExtensionInstallRequestError("Extension delisted", 400, "EXTENSION_REVOKED");
   if (criticalAdvisoryFor(kill, entry.id, entry.version))
-    throw new ExtensionInstallRequestError("Extension flagged critical");
+    throw new ExtensionInstallRequestError("Extension flagged critical", 400, "EXTENSION_REVOKED");
   if (!isExtensionCompatible(entry))
-    throw new ExtensionInstallRequestError("Extension requires a newer platform version");
+    throw new ExtensionInstallRequestError(
+      "Extension requires a newer platform version",
+      400,
+      "EXTENSION_PLATFORM_UNSUPPORTED",
+    );
+}
+
+/**
+ * The refusal of values their target fields refuse, as every route that
+ * takes extension settings answers it: each key with its reason, never the
+ * value.
+ */
+function settingValueRefusal(
+  manifest: coreServices.ExtensionManifest,
+  values: Record<string, string>,
+  services: ReadonlyMap<string, coreServices.ServiceManifest>,
+  integrations: ReadonlyMap<string, { configSchema?: Record<string, unknown> }>,
+): RefusalBody | null {
+  const problems = extensionSettingValueProblems(manifest, values, services, integrations);
+  return problems.length > 0
+    ? {
+        code: "INVALID_EXTENSION_SETTING",
+        error: problems.map(({ key, reason }) => `Setting "${key}": ${reason}`).join("; "),
+      }
+    : null;
 }
 
 /**
@@ -151,30 +197,45 @@ function enteredSettings(values: Record<string, string> | undefined): Record<str
   return Object.fromEntries(Object.entries(values ?? {}).filter(([, value]) => value !== ""));
 }
 
+type Review = Awaited<ReturnType<typeof reviewExtensionInstallRequest>>;
+
 /**
  * Why a reviewed install or update cannot be queued: problems of the review,
- * a confirmation of another snapshot, a value that cannot be accepted, or a
- * required value that is missing.
+ * a confirmation of another snapshot, a value that cannot be accepted or
+ * that its target field refuses, or a required value that is missing.
  */
 function reviewRefusal(
-  preview: Awaited<ReturnType<typeof previewExtensionInstall>>,
+  { preview, targets }: Review,
   confirmation: string,
   manifest: coreServices.ExtensionManifest,
   values: Record<string, string>,
-): string | null {
-  if (preview.problems.length > 0) return preview.problems.join("; ");
+): RefusalBody | null {
+  if (preview.problems.length > 0)
+    return { code: "EXTENSION_REVIEW_PROBLEMS", error: preview.problems.join("; ") };
   if (confirmation !== preview.confirmation)
-    return "This extension needs a fresh review and explicit confirmation";
+    return {
+      code: "EXTENSION_REVIEW_STALE",
+      error: "This extension needs a fresh review and explicit confirmation",
+    };
   const inputProblem = settingsInputProblem(manifest, values);
-  if (inputProblem) return inputProblem;
+  if (inputProblem) return { error: inputProblem };
+  const valueRefusal = settingValueRefusal(
+    manifest,
+    values,
+    targets.services,
+    targets.integrations,
+  );
+  if (valueRefusal) return valueRefusal;
   const missing = preview.settings
     .filter((setting) => setting.required && !setting.hasValue && !values[setting.key])
     .map((setting) => setting.key);
-  return missing.length > 0 ? `Required settings are missing: ${missing.join(", ")}` : null;
+  return missing.length > 0
+    ? { error: `Required settings are missing: ${missing.join(", ")}` }
+    : null;
 }
 
 /** The grants a review approves, per service, for the audit row. */
-function approvedGrantIds(preview: Awaited<ReturnType<typeof previewExtensionInstall>>) {
+function approvedGrantIds(preview: Review["preview"]) {
   return Object.fromEntries(
     preview.services.map((service) => [service.id, service.grants.map((grant) => grant.id)]),
   );
@@ -409,7 +470,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     async (request, reply) => {
       try {
         const resolved = await resolveInstallRequest(request.body ?? {});
-        return await previewExtensionInstall(resolved);
+        return (await reviewExtensionInstallRequest(resolved)).preview;
       } catch (error) {
         const failure = installFailure(request, error, "Unable to preview extension installation");
         return reply.status(failure.statusCode).send(failure.body);
@@ -426,21 +487,22 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       const body = request.body;
       const adminSession = getAdminSession(request);
       let resolved: Awaited<ReturnType<typeof resolveInstallRequest>>;
-      let preview: Awaited<ReturnType<typeof previewExtensionInstall>>;
+      let review: Review;
       try {
         resolved = await resolveInstallRequest(body);
         // The review again, from the same inputs: it names the required
         // settings, and a confirmation of another snapshot is refused here.
-        preview = await previewExtensionInstall(resolved);
+        review = await reviewExtensionInstallRequest(resolved);
       } catch (error) {
         const failure = installFailure(request, error, "Unable to resolve extension installation");
         return reply.status(failure.statusCode).send(failure.body);
       }
 
       const { manifest, sourceUrl, sourceTrust } = resolved;
+      const { preview } = review;
       const values = enteredSettings(body.settings);
-      const refusal = reviewRefusal(preview, body.confirmation, manifest, values);
-      if (refusal) return reply.status(400).send({ error: refusal });
+      const refusal = reviewRefusal(review, body.confirmation, manifest, values);
+      if (refusal) return reply.status(400).send(refusal);
 
       const jobId = await jobRunner.enqueue(
         "extension.install",
@@ -513,17 +575,32 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       if (body.confirmation === undefined) {
         const inputProblem = settingsInputProblem(manifest, values);
         if (inputProblem) return reply.status(400).send({ error: inputProblem });
-      } else {
-        let preview: Awaited<ReturnType<typeof previewExtensionInstall>>;
+      }
+      // Entered values are checked against the fields they go to before the
+      // job is queued, so a refused value is never typed for nothing; that
+      // needs the inspected manifests. Without a confirmation and without
+      // values, the job inspects the repositories itself.
+      if (body.confirmation !== undefined || Object.keys(values).length > 0) {
+        let review: Review;
         try {
-          preview = await previewExtensionInstall(resolved);
+          review = await reviewExtensionInstallRequest(resolved);
         } catch (error) {
           const failure = installFailure(request, error, "Unable to review extension update");
           return reply.status(failure.statusCode).send(failure.body);
         }
-        const refusal = reviewRefusal(preview, body.confirmation, manifest, values);
-        if (refusal) return reply.status(400).send({ error: refusal });
-        grants = approvedGrantIds(preview);
+        if (body.confirmation === undefined) {
+          const valueRefusal = settingValueRefusal(
+            manifest,
+            values,
+            review.targets.services,
+            review.targets.integrations,
+          );
+          if (valueRefusal) return reply.status(400).send(valueRefusal);
+        } else {
+          const refusal = reviewRefusal(review, body.confirmation, manifest, values);
+          if (refusal) return reply.status(400).send(refusal);
+          grants = approvedGrantIds(review.preview);
+        }
       }
 
       const jobId = await jobRunner.enqueue(
@@ -648,12 +725,8 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
           .send({ error: `Setting "${key}" may hold at most ${limit} characters` });
     }
     const { services, integrations } = await settingComponents(manifest);
-    const problems = extensionSettingValueProblems(manifest, values, services, integrations);
-    if (problems.length > 0)
-      return reply.status(400).send({
-        code: "INVALID_EXTENSION_SETTING",
-        error: problems.map(({ key, reason }) => `Setting "${key}": ${reason}`).join("; "),
-      });
+    const valueRefusal = settingValueRefusal(manifest, values, services, integrations);
+    if (valueRefusal) return reply.status(400).send(valueRefusal);
     const adminSession = getAdminSession(request);
     const actorId = adminSession.user.id;
     const keys = Object.keys(values).sort();

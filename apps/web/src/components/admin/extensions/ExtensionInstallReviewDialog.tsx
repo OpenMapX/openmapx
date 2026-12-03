@@ -29,6 +29,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { JobRecoveryRetry, type PendingRecovery } from "../activity/JobRecoveryRetry";
 import { ExtensionSettingsForm, missingRequiredSettings } from "./ExtensionSettingsForm";
+import type { ExtensionRefusal } from "./extensionRefusal";
 
 type Preview = AdminExtensionInstallPreview;
 type Grant = Preview["services"][number]["grants"][number];
@@ -506,6 +507,55 @@ function JobOutcome({
   );
 }
 
+/** A refusal: the platform's server text, or a coded refusal in the reader's words with its detail. */
+function RefusalAlert({ refusal }: { refusal: string | ExtensionRefusal }) {
+  const t = useTranslations("adminExtensions");
+  if (typeof refusal === "string") return <Alert severity="error">{refusal}</Alert>;
+  const [first, ...more] = refusal.detail;
+  return (
+    <Alert severity="error">
+      {first === undefined ? (
+        t(refusal.message)
+      ) : (
+        <>
+          <AlertTitle>{t(refusal.message)}</AlertTitle>
+          <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
+            {first}
+          </Typography>
+          {more.length > 0 && plainList(more)}
+        </>
+      )}
+    </Alert>
+  );
+}
+
+/** Why the platform refused to review an extension at all, before there is a review to show. */
+export function ExtensionRefusalDialog({
+  refusal,
+  onClose,
+}: {
+  refusal: ExtensionRefusal | null;
+  onClose: () => void;
+}) {
+  const t = useTranslations("adminExtensions");
+  const tCommon = useTranslations("common");
+  // The last refusal stays rendered while the dialog fades out.
+  const last = useRef(refusal);
+  if (refusal) last.current = refusal;
+  const shown = refusal ?? last.current;
+  return (
+    <Dialog open={refusal !== null} onClose={onClose} fullWidth maxWidth="sm" scroll="paper">
+      <DialogTitle>{t("cannotInstallTitle")}</DialogTitle>
+      <DialogContent>{shown && <RefusalAlert refusal={shown} />}</DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} autoFocus>
+          {tCommon("close")}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 /** Says it was undone only when the rollback says so. */
 function RollbackOutcome({ rollback }: { rollback: ExtensionInstallJobView["rollback"] }) {
   const t = useTranslations("adminExtensions");
@@ -551,7 +601,7 @@ function ReviewContent({
     backup?: boolean;
   }) => void;
   job?: ExtensionInstallJobView | null;
-  error?: string | null;
+  error?: string | ExtensionRefusal | null;
   fieldErrors?: Readonly<Record<string, string>>;
   onEdit?: () => void;
 }) {
@@ -753,7 +803,7 @@ function ReviewContent({
             />
           )}
 
-          {error && <Alert severity="error">{error}</Alert>}
+          {error && <RefusalAlert refusal={error} />}
         </Stack>
       </DialogContent>
       <DialogActions>
@@ -800,7 +850,7 @@ export function ExtensionInstallReviewDialog({
   /** The job the confirmation started, once it was accepted. */
   job?: ExtensionInstallJobView | null;
   /** Why the last confirmation was refused. */
-  error?: string | null;
+  error?: string | ExtensionRefusal | null;
   /** Refusals of entered settings, by key. */
   fieldErrors?: Readonly<Record<string, string>>;
   /** Called when a setting is edited: the last refusal no longer describes what is entered. */

@@ -44,13 +44,16 @@ export async function runExtensionAction(action: () => Promise<void>): Promise<v
         "Extension request ended without a confirmed result. Work may still be running; this does not cancel a host job. Check Admin → Activity before deliberately retrying. No automatic retry was made.",
       );
     } else if (error instanceof ApiClientError) {
+      const coded = error.status === 400 ? codedRefusal(error.payload) : null;
       const refusal = error.status === 400 ? settingRefusal(error.payload) : null;
       log.err(
         error.status === 429
           ? `HTTP 429: Extension request rate limited. Respect Retry-After${error.retryAfterSeconds === null ? "" : ` (${error.retryAfterSeconds}s)`}; review before a deliberate retry. No automatic retry was made.`
-          : refusal
-            ? `HTTP 400: ${refusal}`
-            : `HTTP ${error.status}: Extension request rejected. Check administrator access, extension policy and the requested action.`,
+          : coded
+            ? `HTTP 400 ${coded}`
+            : refusal
+              ? `HTTP 400: ${refusal}`
+              : `HTTP ${error.status}: Extension request rejected. Check administrator access, extension policy and the requested action.`,
       );
     } else {
       log.err(
@@ -227,6 +230,33 @@ function settingRefusal(payload: unknown): string | null {
       : `Setting "${refused[1]}" was refused`;
   }
   return null;
+}
+
+/**
+ * The refusals the platform names with a code: its reason is written for an
+ * administrator (the extension's id and names, the rules a repository or
+ * archive breaks, the field a setting goes to), so it is shown, JSON-escaped
+ * like the review, so no control character reaches the terminal.
+ */
+const NAMED_REFUSALS = new Set([
+  "EXTENSION_ID_RESERVED",
+  "EXTENSION_PLATFORM_UNSUPPORTED",
+  "EXTENSION_REVOKED",
+  "EXTENSION_MANIFEST_INVALID",
+  "EXTENSION_NAME_OWNED",
+  "EXTENSION_REPOSITORY_REJECTED",
+  "EXTENSION_INTEGRATION_REJECTED",
+  "EXTENSION_REFUSED",
+  "EXTENSION_REVIEW_PROBLEMS",
+  "EXTENSION_REVIEW_STALE",
+  "INVALID_EXTENSION_SETTING",
+]);
+
+function codedRefusal(payload: unknown): string | null {
+  const { code, error } = (payload ?? {}) as { code?: unknown; error?: unknown };
+  if (typeof code !== "string" || !NAMED_REFUSALS.has(code) || typeof error !== "string")
+    return null;
+  return `${code}: ${JSON.stringify(error)}`;
 }
 
 /** Repeatable option values. */
