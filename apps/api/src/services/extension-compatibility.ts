@@ -4,7 +4,9 @@ import {
   type Incompatibility,
   incompatibleRequirements,
 } from "@openmapx/extension-contracts/platform";
-import { installedExtensionManifests } from "./extension-state";
+import { getIntegration } from "../integration-host";
+import { readCommunityServices } from "./community-service-inventory";
+import { installedExtensionManifests, installedExtensionRecord } from "./extension-state";
 
 /**
  * Why this release cannot run an installed integration, or null when it can.
@@ -12,22 +14,24 @@ import { installedExtensionManifests } from "./extension-state";
  * protocol is compared only for an integration that ships web code; one that
  * states no protocol needs one this release cannot satisfy.
  */
-export function integrationIncompatibility(manifest: {
+export function integrationIncompatibility(manifest: IntegrationProtocols): Incompatibility | null {
+  return incompatibleRequirements([integrationRequirement(manifest)])[0] ?? null;
+}
+
+interface IntegrationProtocols {
   id: string;
   platform?: string;
   webPlatform?: string;
   frontend?: { entry?: string };
-}): Incompatibility | null {
-  return (
-    incompatibleRequirements([
-      {
-        kind: "integration",
-        id: manifest.id,
-        platform: manifest.platform ?? "",
-        ...(manifest.frontend?.entry ? { webPlatform: manifest.webPlatform ?? "" } : {}),
-      },
-    ])[0] ?? null
-  );
+}
+
+function integrationRequirement(manifest: IntegrationProtocols): ComponentRequirement {
+  return {
+    kind: "integration",
+    id: manifest.id,
+    platform: manifest.platform ?? "",
+    ...(manifest.frontend?.entry ? { webPlatform: manifest.webPlatform ?? "" } : {}),
+  };
 }
 
 /**
@@ -44,6 +48,60 @@ export function extensionManifestRequirement(id: string, manifest: unknown): Com
     platform: typeof declared.platform === "string" ? declared.platform : "",
     ...(typeof declared.webPlatform === "string" ? { webPlatform: declared.webPlatform } : {}),
   };
+}
+
+/**
+ * What the extension and each of its components require, from what this
+ * release holds for them:
+ * - the extension: its stored `extension.json`;
+ * - a service: the `platform` of the manifest the operations agent loaded, the
+ *   `platform` a set-aside repository's manifest requires, or "" when this
+ *   release's manifest rules refuse it (never met, so always incompatible);
+ * - an integration: the manifest the integration loader holds, also for one it
+ *   left out as disabled or incompatible, with `webPlatform` only when the
+ *   integration ships web code.
+ * A component this release holds nothing for is left out; enabling it then
+ * fails where it is selected or loaded.
+ */
+export async function extensionRequirements(extensionId: string): Promise<ComponentRequirement[]> {
+  const extension = await installedExtensionRecord(extensionId);
+  if (!extension) return [];
+  const requirements: ComponentRequirement[] = [
+    extensionManifestRequirement(extensionId, extension.manifest),
+  ];
+  const serviceIds = extension.components
+    .filter((component) => component.kind === "service")
+    .map((component) => component.componentId);
+  if (serviceIds.length > 0) {
+    const community = await readCommunityServices();
+    for (const id of serviceIds) {
+      const loaded = community.services.find((service) => service.manifest.id === id);
+      const setAside = community.incompatible.find((service) => service.serviceId === id);
+      if (loaded) {
+        const platform = (loaded.manifest as { platform?: unknown }).platform;
+        requirements.push({
+          kind: "service",
+          id,
+          platform: typeof platform === "string" ? platform : "",
+        });
+      } else if (setAside) {
+        requirements.push({
+          kind: "service",
+          id,
+          platform: setAside.reason === "platform" ? setAside.requiredPlatform : "",
+        });
+      }
+    }
+  }
+  for (const component of extension.components) {
+    if (component.kind !== "integration") continue;
+    const manifest = getIntegration(component.componentId)?.manifest as
+      | Omit<IntegrationProtocols, "id">
+      | undefined;
+    if (manifest)
+      requirements.push(integrationRequirement({ ...manifest, id: component.componentId }));
+  }
+  return requirements;
 }
 
 /**

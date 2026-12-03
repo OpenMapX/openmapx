@@ -2158,6 +2158,38 @@ describe("installExtension", () => {
     for (const order of writeOrders) expect(order).toBeGreaterThan(txOrder);
   });
 
+  it("leaves an updated extension enabled and resolves its incompatibility once the record is committed", async () => {
+    // The installed copy was disabled; an update is how it comes back.
+    installedState.manifest = MANIFEST;
+    await installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
+    const parentIndex = dbMock.db.insert.mock.calls.findIndex(
+      ([table]) => table === installedExtension,
+    );
+    const parentInsert = dbMock.db.insert.mock.results[parentIndex]?.value as {
+      values: ReturnType<typeof vi.fn>;
+      onConflictDoUpdate: ReturnType<typeof vi.fn>;
+    };
+    expect(parentInsert.values.mock.calls[0]?.[0]).toMatchObject({ enabled: true });
+    expect(parentInsert.onConflictDoUpdate.mock.calls[0]?.[0]).toMatchObject({
+      set: { enabled: true },
+    });
+    expect(vi.mocked(resolveAttention).mock.calls).toEqual([["extension-incompatible:bundle-x"]]);
+    const lastBookkeepingWrite = Math.max(
+      ...dbMock.db.insert.mock.invocationCallOrder,
+      ...dbMock.db.delete.mock.invocationCallOrder,
+    );
+    expect(vi.mocked(resolveAttention).mock.invocationCallOrder[0]).toBeGreaterThan(
+      lastBookkeepingWrite,
+    );
+  });
+
+  it("does not fail an install whose incompatibility cannot be resolved", async () => {
+    vi.mocked(resolveAttention).mockRejectedValueOnce(new Error("database unavailable"));
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).resolves.toEqual({ id: "bundle-x", components: 2 });
+  });
+
   it("canonicalizes every locator before host calls and durable bookkeeping", async () => {
     const manifest = {
       ...MANIFEST,

@@ -121,7 +121,10 @@ import {
   handleExtensionInstallJob,
   handleExtensionRemoveJob,
 } from "./services/extension-installer";
-import { handleExtensionDisableJob } from "./services/extension-lifecycle";
+import {
+  handleExtensionDisableJob,
+  handleExtensionEnableJob,
+} from "./services/extension-lifecycle";
 import {
   recoverInterruptedExtensionChanges,
   withExtensionChangeLock,
@@ -614,6 +617,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   jobRunner.register("extension.install", handleExtensionInstallJob);
   jobRunner.register("extension.remove", handleExtensionRemoveJob);
   jobRunner.register("extension.disable", handleExtensionDisableJob);
+  jobRunner.register("extension.enable", handleExtensionEnableJob);
 
   // Sanity check: ensure integrations were discovered
   const loadedCount = getAllIntegrations().length;

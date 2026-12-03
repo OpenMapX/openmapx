@@ -54,6 +54,8 @@ export async function installedExtensionRecord(id: string): Promise<{
   name: string;
   installationKind: "catalog" | "standalone";
   enabled: boolean;
+  /** The stored `extension.json` of the installed version. */
+  manifest: unknown;
   components: Array<{ kind: "service" | "integration"; componentId: string }>;
 } | null> {
   const [row] = await db
@@ -62,6 +64,7 @@ export async function installedExtensionRecord(id: string): Promise<{
       name: installedExtension.name,
       installationKind: installedExtension.installationKind,
       enabled: installedExtension.enabled,
+      manifest: installedExtension.manifest,
     })
     .from(installedExtension)
     .where(eq(installedExtension.id, id))

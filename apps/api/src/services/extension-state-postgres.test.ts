@@ -20,6 +20,8 @@ import {
   activeExtensionJobIds,
   disabledIntegrationIds,
   extensionEnabled,
+  installedExtensionManifests,
+  installedExtensionRecord,
   setExtensionEnabled,
 } from "./extension-state";
 
@@ -73,6 +75,33 @@ dbDescribe("extension state", () => {
       { type: "service.start", status: "running", payload: { id: "not-an-extension" } },
     ]);
     expect(await activeExtensionJobIds()).toEqual(new Set(["installing", "disabling"]));
+  });
+
+  it("reads the stored manifests of catalogue extensions, not of standalone integrations", async () => {
+    const db = state.fixture?.db;
+    if (!db) throw Error("no fixture");
+    const manifest = { id: "acme", platform: "1.0", services: [{ service: "acme-tiles" }] };
+    await db.update(installedExtension).set({ manifest });
+    await db.insert(installedExtension).values({
+      id: "local-00000000-0000-4000-8000-000000000001",
+      name: "Local",
+      installedVersion: "1.0.0",
+      sourceTrust: "community",
+      installationKind: "standalone",
+      provenance: { kind: "artifact", contentDigest: "c".repeat(64) } as never,
+      manifest: { id: "local" },
+    });
+    expect(await installedExtensionManifests()).toEqual([
+      { id: "acme", manifest },
+      { id: "other", manifest },
+    ]);
+    expect(await installedExtensionRecord("acme")).toMatchObject({
+      manifest,
+      components: [
+        { kind: "integration", componentId: "acme-places" },
+        { kind: "service", componentId: "acme-tiles" },
+      ],
+    });
   });
 
   it("keeps one acknowledgement per advisory", async () => {

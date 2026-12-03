@@ -9,8 +9,12 @@ import type { JobContext } from "../job-runner";
 const REPO = "0123456789abcdef";
 const SNAPSHOT_BEFORE = new Map([["data-manager", '["before"]']]);
 
+const RENDERED_REVISION = `cfg1_${"a".repeat(43)}`;
+
 const state = vi.hoisted(() => ({
   enabled: new Map<string, boolean>(),
+  acks: new Map<string, Set<string>>(),
+  manifests: new Map<string, { services: Array<{ service: string; optional?: boolean }> }>(),
   extensions: new Map<
     string,
     {
@@ -47,19 +51,45 @@ vi.mock("../extension-workflow", () => ({
     ) => write({ transaction: true }),
   ),
 }));
+const requirements = vi.hoisted(
+  () =>
+    new Map<string, Array<{ kind: string; id: string; platform: string; webPlatform?: string }>>(),
+);
 vi.mock("../extension-state", () => ({
   installedExtensionRecord: vi.fn(async (id: string) => {
     const extension = state.extensions.get(id);
-    return extension ? { id, ...extension, enabled: state.enabled.get(id) ?? true } : null;
+    return extension
+      ? {
+          id,
+          ...extension,
+          enabled: state.enabled.get(id) ?? true,
+          manifest: structuredClone(state.manifests.get(id) ?? null),
+        }
+      : null;
   }),
   setExtensionEnabled: vi.fn(async (_tx: unknown, id: string, enabled: boolean) => {
     state.order.push("setExtensionEnabled");
     state.enabled.set(id, enabled);
   }),
+  acknowledgeAdvisory: vi.fn(async (_tx: unknown, id: string, key: string) => {
+    state.order.push("acknowledgeAdvisory");
+    state.acks.set(id, new Set([...(state.acks.get(id) ?? []), key]));
+  }),
+}));
+vi.mock("../extension-compatibility", () => ({
+  extensionRequirements: vi.fn(async (id: string) => {
+    state.order.push("extensionRequirements");
+    return requirements.get(id) ?? [];
+  }),
+}));
+vi.mock("../extension-health-wait", () => ({
+  waitForExtensionServicesHealthy: vi.fn(async () => {
+    state.order.push("waitForExtensionServicesHealthy");
+  }),
 }));
 vi.mock("../extension-installer", async () => {
   const { dockerComposeAction } = await import("../../utils/docker-compose");
-  const { renderAndPersistCompose } = await import("../admin-ops");
+  const { renderAndPersistCompose, serviceStart } = await import("../admin-ops");
   return {
     applySelectionRoots: vi.fn(async (_ctx: unknown, roots: string[]) => {
       state.order.push("applySelectionRoots");
@@ -73,6 +103,7 @@ vi.mock("../extension-installer", async () => {
       ) => dockerComposeAction(service, action, options),
       renderAndPersistCompose: (options: Parameters<typeof renderAndPersistCompose>[0]) =>
         renderAndPersistCompose(options),
+      serviceStart: (service: string, ctx: JobContext) => serviceStart(service, ctx),
     })),
     recoverBeforeExtensionChange: vi.fn(async () => {
       state.order.push("recover");
@@ -90,6 +121,10 @@ vi.mock("../admin-ops", () => ({
     state.order.push("renderAndPersistCompose");
     return { revisionId: `cfg1_${"a".repeat(43)}` };
   }),
+  serviceStart: vi.fn(async (service: string) => {
+    state.order.push(`serviceStart:${service}`);
+    return { changed: true };
+  }),
 }));
 vi.mock("../community-repositories", () => ({
   readCommunityServices: vi.fn(async () => {
@@ -101,7 +136,13 @@ vi.mock("../admin-cli", () => ({
   getServiceSelectionSummary: vi.fn(async () => structuredClone(selection)),
 }));
 vi.mock("../service-registry", () => ({
-  getServiceRegistry: vi.fn(() => ({})),
+  getServiceRegistry: vi.fn(() => ({
+    get: (id: string) => ({
+      manifest: {
+        container: id === "maps-tiles" ? { healthcheck: { test: ["CMD", "true"] } } : {},
+      },
+    }),
+  })),
   initServiceRegistry: vi.fn(async () => undefined),
 }));
 vi.mock("../../integration-host", () => ({
@@ -125,14 +166,30 @@ vi.mock("../capability-consumers", () => ({
 
 import { reloadIntegrations } from "../../integration-host";
 import { dockerComposeAction } from "../../utils/docker-compose";
-import { renderAndPersistCompose } from "../admin-ops";
+import { JobObservationPending } from "../admin-job-failure";
+import { renderAndPersistCompose, serviceStart } from "../admin-ops";
 import { applyChangedCapabilityConsumers } from "../capability-consumers";
 import { readCommunityServices } from "../community-repositories";
+import { waitForExtensionServicesHealthy } from "../extension-health-wait";
 import { recoverBeforeExtensionChange } from "../extension-installer";
-import { disableExtension, handleExtensionDisableJob } from "../extension-lifecycle";
+import {
+  disableExtension,
+  enableExtension,
+  handleExtensionDisableJob,
+  handleExtensionEnableJob,
+} from "../extension-lifecycle";
 import { withExtensionChangeLock } from "../extension-recovery";
 import { setExtensionEnabled } from "../extension-state";
 import { ApiOpsError } from "../ops-client";
+
+const appliedRoots = {
+  at: (index: number) => state.appliedRoots.at(index),
+};
+const storedManifest = (id: string) => {
+  const manifest = state.manifests.get(id);
+  if (!manifest) throw new Error(`no stored manifest for ${id}`);
+  return manifest;
+};
 
 const ctx = {
   jobId: "00000000-0000-4000-8000-000000000001",
@@ -175,6 +232,12 @@ beforeEach(() => {
   ]);
   state.order = [];
   state.appliedRoots = [];
+  state.acks = new Map();
+  state.manifests = new Map([
+    ["maps", { services: [{ service: "maps-tiles" }, { service: "maps-geocoder" }] }],
+    ["wx", { services: [] }],
+  ]);
+  requirements.clear();
   communityServices.services = [
     { manifest: { id: "maps-tiles" } },
     { manifest: { id: "maps-geocoder" } },
@@ -396,5 +459,240 @@ describe("handleExtensionDisableJob", () => {
       handleExtensionDisableJob({ ...ctx, payload: { id: "wx", reason: "whim" } } as JobContext),
     ).rejects.toThrow();
     expect(state.enabled.get("wx")).toBe(true);
+  });
+});
+
+describe("enableExtension", () => {
+  beforeEach(() => {
+    state.enabled.set("maps", false);
+    state.enabled.set("wx", false);
+    selection.selectedRoots = ["api", "web"];
+    selection.effectiveIds = ["api", "web", "postgis"];
+  });
+
+  it("refuses to enable an extension this release cannot run", async () => {
+    requirements.set("maps", [{ kind: "service", id: "maps-tiles", platform: "9.0" }]);
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      'Extension "maps": service maps-tiles needs platform 9.0; this release provides 1.0',
+    );
+    expect(state.enabled.get("maps")).toBe(false);
+  });
+
+  it("names the extension's own requirement and a component this release's rules refuse", async () => {
+    requirements.set("maps", [
+      { kind: "extension", id: "maps", platform: "1.0", webPlatform: "2.0" },
+    ]);
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      'Extension "maps" needs webPlatform 2.0; this release provides 1.0',
+    );
+    requirements.set("maps", [{ kind: "service", id: "maps-tiles", platform: "" }]);
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      'Extension "maps": service maps-tiles is not accepted by this release',
+    );
+    expect(state.order).not.toContain("setExtensionEnabled");
+    expect(dockerComposeAction).not.toHaveBeenCalled();
+  });
+
+  it("selects, pulls and starts every required service and reloads integrations", async () => {
+    await enableExtension(ctx, { id: "maps", actorId: "u1" });
+    expect(state.enabled.get("maps")).toBe(true);
+    expect(appliedRoots.at(-1)).toEqual(["api", "web", "maps-tiles", "maps-geocoder"]);
+    expect(
+      vi
+        .mocked(dockerComposeAction)
+        .mock.calls.map(([svc, action, options]) => [
+          svc,
+          action,
+          options?.expectedConfigurationRevisionId,
+        ]),
+    ).toEqual([
+      ["maps-tiles", "pull", RENDERED_REVISION],
+      ["maps-geocoder", "pull", RENDERED_REVISION],
+    ]);
+    expect(vi.mocked(serviceStart).mock.calls.map(([svc]) => svc)).toEqual([
+      "maps-tiles",
+      "maps-geocoder",
+    ]);
+    expect(waitForExtensionServicesHealthy).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves an optional service unselected", async () => {
+    const service = storedManifest("maps").services[1];
+    if (service) service.optional = true; // maps-geocoder
+    await enableExtension(ctx, { id: "maps", actorId: "u1" });
+    expect(appliedRoots.at(-1)).toEqual(["api", "web", "maps-tiles"]);
+    expect(vi.mocked(serviceStart).mock.calls.map(([svc]) => svc)).toEqual(["maps-tiles"]);
+  });
+
+  it("goes back to disabled when a service cannot be pulled", async () => {
+    vi.mocked(dockerComposeAction).mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "" });
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      "Failed to pull",
+    );
+    expect(state.enabled.get("maps")).toBe(false);
+    expect(appliedRoots.at(-1)).toEqual(["api", "web"]);
+  });
+
+  it("still reports the pull failure when the revert cannot render", async () => {
+    vi.mocked(dockerComposeAction).mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "" });
+    vi.mocked(renderAndPersistCompose)
+      .mockResolvedValueOnce({ revisionId: RENDERED_REVISION } as never)
+      .mockRejectedValueOnce(new Error("render failed"));
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      "Failed to pull",
+    );
+    expect(state.enabled.get("maps")).toBe(false);
+  });
+
+  it("stores the acknowledgement together with the enabled state", async () => {
+    await enableExtension(ctx, {
+      id: "maps",
+      actorId: "u1",
+      acknowledgedAdvisoryKey: "a".repeat(64),
+    });
+    expect(state.acks.get("maps")).toEqual(new Set(["a".repeat(64)]));
+  });
+
+  it("removes the containers it started and keeps the acknowledgement when the services do not become healthy", async () => {
+    vi.mocked(waitForExtensionServicesHealthy).mockImplementationOnce(async () => {
+      state.order.push("waitForExtensionServicesHealthy");
+      throw new Error("maps-geocoder kept restarting");
+    });
+    await expect(
+      enableExtension(ctx, { id: "maps", actorId: "u1", acknowledgedAdvisoryKey: "b".repeat(64) }),
+    ).rejects.toThrow("maps-geocoder kept restarting");
+    expect(
+      vi
+        .mocked(dockerComposeAction)
+        .mock.calls.filter(([, action]) => action === "remove")
+        .map(([svc, , options]) => [svc, options?.operationKey]),
+    ).toEqual([
+      ["maps-tiles", expect.stringMatching(/^opk1_/)],
+      ["maps-geocoder", expect.stringMatching(/^opk1_/)],
+    ]);
+    expect(state.enabled.get("maps")).toBe(false);
+    expect(state.acks.get("maps")).toEqual(new Set(["b".repeat(64)]));
+    expect(state.order.slice(state.order.indexOf("waitForExtensionServicesHealthy"))).toEqual([
+      "waitForExtensionServicesHealthy",
+      "dockerComposeAction",
+      "dockerComposeAction",
+      "applySelectionRoots",
+      "renderAndPersistCompose",
+      "setExtensionEnabled",
+    ]);
+  });
+
+  it("resumes rather than undoes an operation the agent has not settled", async () => {
+    vi.mocked(serviceStart).mockRejectedValueOnce(new JobObservationPending("recovery_required"));
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toBeInstanceOf(
+      JobObservationPending,
+    );
+    expect(state.enabled.get("maps")).toBe(true);
+    expect(vi.mocked(dockerComposeAction).mock.calls.map(([, action]) => action)).toEqual(["pull"]);
+  });
+
+  it("passes whether each service has a health check to the wait", async () => {
+    await enableExtension(ctx, { id: "maps", actorId: "u1" });
+    expect(waitForExtensionServicesHealthy).toHaveBeenCalledWith(
+      [
+        { id: "maps-tiles", hasHealthcheck: true },
+        { id: "maps-geocoder", hasHealthcheck: false },
+      ],
+      expect.anything(),
+    );
+  });
+
+  it("goes back to disabled when the integrations cannot be reloaded", async () => {
+    vi.mocked(reloadIntegrations).mockRejectedValueOnce(new Error("reload failed"));
+    await expect(enableExtension(ctx, { id: "wx", actorId: "u1" })).rejects.toThrow(
+      "reload failed",
+    );
+    expect(state.enabled.get("wx")).toBe(false);
+    expect(dockerComposeAction).not.toHaveBeenCalled();
+  });
+
+  it("fails with the revert's own error when the disabled state cannot be written back", async () => {
+    vi.mocked(dockerComposeAction).mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "" });
+    vi.mocked(setExtensionEnabled)
+      .mockImplementationOnce(async (_tx, id, enabled) => {
+        state.enabled.set(id, enabled);
+      })
+      .mockRejectedValueOnce(new Error("database unavailable"));
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      "database unavailable",
+    );
+  });
+
+  it("follows the job's order: snapshot, recovery, compatibility, state, services, reload, consumers", async () => {
+    await enableExtension(ctx, { id: "maps", actorId: "u1" });
+    expect(state.order).toEqual([
+      "capabilityEndpointSnapshot",
+      "recover",
+      "extensionRequirements",
+      "setExtensionEnabled",
+      "applySelectionRoots",
+      "renderAndPersistCompose",
+      "dockerComposeAction",
+      "serviceStart:maps-tiles",
+      "dockerComposeAction",
+      "serviceStart:maps-geocoder",
+      "waitForExtensionServicesHealthy",
+      "reloadIntegrations",
+      "applyChangedCapabilityConsumers",
+    ]);
+    expect(withExtensionChangeLock).toHaveBeenCalledTimes(1);
+    expect(recoverBeforeExtensionChange).toHaveBeenCalledWith(ctx, {
+      proceedPastOtherExtension: "maps",
+    });
+  });
+
+  it("changes nothing while a change of the same extension waits for its recovery", async () => {
+    vi.mocked(recoverBeforeExtensionChange).mockRejectedValueOnce(
+      new Error('Job 7 has not finished undoing a change of extension "maps"'),
+    );
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      "has not finished undoing",
+    );
+    expect(state.order).not.toContain("setExtensionEnabled");
+    expect(state.enabled.get("maps")).toBe(false);
+  });
+
+  it("refuses an extension that is not installed, and a standalone integration", async () => {
+    await expect(enableExtension(ctx, { id: "missing", actorId: "u1" })).rejects.toThrow(
+      'Extension "missing" is not installed',
+    );
+    state.extensions.set("local-1", {
+      name: "Local",
+      installationKind: "standalone",
+      components: [{ kind: "integration", componentId: "local-one" }],
+    });
+    await expect(enableExtension(ctx, { id: "local-1", actorId: "u1" })).rejects.toThrow(
+      "standalone",
+    );
+    expect(state.order).not.toContain("setExtensionEnabled");
+  });
+});
+
+describe("handleExtensionEnableJob", () => {
+  it("enables the extension its payload names", async () => {
+    state.enabled.set("wx", false);
+    await expect(
+      handleExtensionEnableJob({ ...ctx, payload: { id: "wx", actorId: "u1" } } as JobContext),
+    ).resolves.toEqual({ id: "wx", services: 0, integrations: 1 });
+    expect(state.enabled.get("wx")).toBe(true);
+  });
+
+  it("refuses a payload without an extension or with a malformed acknowledgement", async () => {
+    state.enabled.set("wx", false);
+    await expect(
+      handleExtensionEnableJob({ ...ctx, payload: { actorId: "u1" } } as JobContext),
+    ).rejects.toThrow("extension enable job is missing id");
+    await expect(
+      handleExtensionEnableJob({
+        ...ctx,
+        payload: { id: "wx", actorId: "u1", acknowledgedAdvisoryKey: "nope" },
+      } as JobContext),
+    ).rejects.toThrow();
+    expect(state.enabled.get("wx")).toBe(false);
   });
 });

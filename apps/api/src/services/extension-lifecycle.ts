@@ -3,24 +3,39 @@
  * removing it. Each runs under the extension change lock as a journalled
  * extension workflow, like the install and remove jobs.
  */
+import type { services as coreServices } from "@openmapx/core/server";
+import {
+  HOST_PLATFORM_VERSIONS,
+  type Incompatibility,
+  incompatibleRequirements,
+} from "@openmapx/extension-contracts/platform";
 import { reloadIntegrations } from "../integration-host";
 import { sanitizeExtensionOutputString } from "../utils/safe-log-fields";
 import { getServiceSelectionSummary } from "./admin-cli";
+import { JobObservationPending } from "./admin-job-failure";
+import { JobOwnershipLost } from "./admin-job-state";
 import {
   applyChangedCapabilityConsumers,
   capabilityEndpointSnapshot,
 } from "./capability-consumers";
 import { readCommunityServices } from "./community-repositories";
+import { extensionRequirements } from "./extension-compatibility";
+import { ExtensionPreflightError } from "./extension-errors";
+import { waitForExtensionServicesHealthy } from "./extension-health-wait";
 import {
   applySelectionRoots,
   extensionEffects,
   recoverBeforeExtensionChange,
 } from "./extension-installer";
 import { withExtensionChangeLock } from "./extension-recovery";
-import { installedExtensionRecord, setExtensionEnabled } from "./extension-state";
+import {
+  acknowledgeAdvisory,
+  installedExtensionRecord,
+  setExtensionEnabled,
+} from "./extension-state";
 import { extensionDatabaseStep, extensionStep, openExtensionWorkflow } from "./extension-workflow";
 import type { JobContext } from "./job-runner";
-import { ApiOpsError, createDurableOpsKey } from "./ops-client";
+import { ApiOpsError, createDurableOpsKey, OpsObservationPending } from "./ops-client";
 import { getServiceRegistry, initServiceRegistry } from "./service-registry";
 
 export type ExtensionDisableReason = "admin" | "advisory" | "incompatible";
@@ -188,4 +203,275 @@ function disablePayload(value: unknown): ExtensionDisablePayload {
 
 export async function handleExtensionDisableJob(ctx: JobContext): Promise<Record<string, unknown>> {
   return disableExtension(ctx, disablePayload(ctx.payload));
+}
+
+export interface ExtensionEnablePayload {
+  id: string;
+  actorId: string;
+  acknowledgedAdvisoryKey?: string;
+}
+
+/** Why this release cannot run the extension, in the words the job fails with. */
+function incompatibilitySentence(extensionId: string, problem: Incompatibility): string {
+  const current = HOST_PLATFORM_VERSIONS[problem.reason];
+  if (problem.kind === "extension")
+    return problem.required === ""
+      ? `Extension "${extensionId}" is not accepted by this release`
+      : `Extension "${extensionId}" needs ${problem.reason} ${problem.required}; this release provides ${current}`;
+  return problem.required === ""
+    ? `Extension "${extensionId}": ${problem.kind} ${problem.id} is not accepted by this release`
+    : `Extension "${extensionId}": ${problem.kind} ${problem.id} needs ${problem.reason} ${problem.required}; this release provides ${current}`;
+}
+
+/**
+ * Enable a disabled extension: its required services are selected, started and
+ * waited for, and its integrations load again. Enabling grants nothing: the
+ * services run with what the administrator approved at install. When a service
+ * cannot be started or does not become healthy, or the integrations cannot be
+ * reloaded, the containers this run started are removed and the extension is
+ * disabled again, so its recorded state matches what runs.
+ */
+export function enableExtension(
+  ctx: JobContext,
+  payload: ExtensionEnablePayload,
+): Promise<{ id: string; services: number; integrations: number }> {
+  return withExtensionChangeLock(() => enableExtensionNow(ctx, payload));
+}
+
+async function enableExtensionNow(
+  ctx: JobContext,
+  payload: ExtensionEnablePayload,
+): Promise<{ id: string; services: number; integrations: number }> {
+  const { id, acknowledgedAdvisoryKey } = payload;
+  const workflow = await openExtensionWorkflow(ctx, payload);
+  const { dockerComposeAction, renderAndPersistCompose, serviceStart } = extensionEffects(
+    workflow,
+    ctx,
+  );
+  const before = new Map(
+    Object.entries(
+      await extensionStep(workflow, "enable.capabilities", {}, async () =>
+        Object.fromEntries(await capabilityEndpointSnapshot()),
+      ),
+    ),
+  );
+  // Before anything is read or changed: an unfinished change of this extension
+  // refuses the job, while another extension's unfinished undo works from the
+  // selection as it then is and keeps what this job adds.
+  await recoverBeforeExtensionChange(ctx, { proceedPastOtherExtension: id });
+
+  const snapshot = await extensionStep(workflow, "enable.snapshot", { id }, async () => {
+    const extension = await installedExtensionRecord(id);
+    if (!extension) throw new Error(`Extension "${id}" is not installed`);
+    if (extension.installationKind === "standalone")
+      throw new Error(
+        `"${id}" is a standalone integration, not an extension; it has no state to enable`,
+      );
+    const declared =
+      (extension.manifest as Partial<coreServices.ExtensionManifest> | null)?.services ?? [];
+    const optional = new Set(
+      declared.filter((service) => service.optional === true).map((service) => service.service),
+    );
+    return {
+      name: extension.name,
+      components: extension.components,
+      requiredServiceIds: extension.components
+        .filter((component) => component.kind === "service" && !optional.has(component.componentId))
+        .map((component) => component.componentId),
+    };
+  });
+  const integrationIds = snapshot.components
+    .filter((component) => component.kind === "integration")
+    .map((component) => component.componentId);
+  const serviceIds = snapshot.requiredServiceIds;
+
+  // A disabled extension this release cannot run can only be updated or removed.
+  await extensionStep(workflow, "enable.compatibility", { id }, async () => {
+    const [problem] = incompatibleRequirements(await extensionRequirements(id));
+    if (problem) throw new ExtensionPreflightError(incompatibilitySentence(id, problem));
+    return null;
+  });
+
+  await extensionDatabaseStep(
+    workflow,
+    "enable.state",
+    { id, acknowledgedAdvisoryKey: acknowledgedAdvisoryKey ?? null },
+    async (tx) => {
+      await setExtensionEnabled(tx, id, true);
+      if (acknowledgedAdvisoryKey) await acknowledgeAdvisory(tx, id, acknowledgedAdvisoryKey);
+      return null;
+    },
+  );
+  await ctx.setProgress(10);
+
+  let selectionBefore: { roots: string[]; wasDefault: boolean; changed: boolean } | null = null;
+  const started: string[] = [];
+  try {
+    if (serviceIds.length > 0) {
+      const summary = await extensionStep(workflow, "enable.selection.before", {}, async () => {
+        const selection = await getServiceSelectionSummary(getServiceRegistry());
+        return { roots: [...selection.selectedRoots], wasDefault: selection.source === "default" };
+      });
+      const added = serviceIds.filter((svc) => !summary.roots.includes(svc));
+      selectionBefore = { ...summary, changed: added.length > 0 };
+      if (added.length > 0)
+        await extensionStep(workflow, "enable.selection", [...summary.roots, ...added], () =>
+          applySelectionRoots(
+            ctx,
+            [...summary.roots, ...added],
+            false,
+            createDurableOpsKey("extension.selection.enable", `${ctx.jobId}:${id}`),
+            ctx.signal,
+          ),
+        );
+      await initServiceRegistry({ strict: true });
+      const rendered = await renderAndPersistCompose({
+        ctx,
+        operationKey: createDurableOpsKey("extension.enable.render", `${ctx.jobId}:${id}`),
+        signal: ctx.signal,
+      });
+      for (const svc of serviceIds) {
+        // As at install: starting a cached image would run an artifact this
+        // release never acquired for the recorded version.
+        const pulled = await dockerComposeAction(svc, "pull", {
+          expectedConfigurationRevisionId: rendered.revisionId,
+          ctx,
+          operationKey: createDurableOpsKey("extension.service.pull", `${ctx.jobId}:${id}:${svc}`),
+          signal: ctx.signal,
+        });
+        if (pulled.exitCode !== 0) throw new Error(`Failed to pull community service image ${svc}`);
+        started.push(svc);
+        await serviceStart(svc, ctx);
+      }
+      await extensionStep(workflow, "enable.health.wait", serviceIds, async () => {
+        await waitForExtensionServicesHealthy(
+          serviceIds.map((svc) => ({
+            id: svc,
+            hasHealthcheck: getServiceRegistry().get(svc)?.manifest.container.healthcheck != null,
+          })),
+          { signal: ctx.signal },
+        );
+        return null;
+      });
+    }
+    await ctx.setProgress(80);
+    // Erasures requested while the extension was disabled run when its
+    // integrations load.
+    if (integrationIds.length > 0) await reloadIntegrations();
+  } catch (error) {
+    // An operation whose outcome the agent has not settled yet is resumed with
+    // the job, not undone.
+    if (
+      ctx.signal.aborted ||
+      error instanceof JobObservationPending ||
+      error instanceof OpsObservationPending ||
+      error instanceof JobOwnershipLost
+    )
+      throw error;
+    await revertEnable(ctx, workflow, id, started, selectionBefore, serviceIds.length > 0, {
+      dockerComposeAction,
+      renderAndPersistCompose,
+    });
+    throw error;
+  }
+
+  await applyChangedCapabilityConsumers(ctx, before, snapshot.name);
+  await ctx.setProgress(100);
+  await ctx.log(`Extension "${id}" enabled.`);
+  return { id, services: serviceIds.length, integrations: integrationIds.length };
+}
+
+/**
+ * Undo a failed enable: remove the containers this run started, give the
+ * selection back and render. Those are logged and swallowed when they fail, so
+ * the job reports the failure that stopped it; the disabled state written last
+ * is what counts, and its failure fails the job. An acknowledgement the
+ * administrator gave stays.
+ */
+async function revertEnable(
+  ctx: JobContext,
+  workflow: Awaited<ReturnType<typeof openExtensionWorkflow>>,
+  id: string,
+  started: readonly string[],
+  selectionBefore: { roots: string[]; wasDefault: boolean; changed: boolean } | null,
+  hasServices: boolean,
+  effects: Pick<
+    ReturnType<typeof extensionEffects>,
+    "dockerComposeAction" | "renderAndPersistCompose"
+  >,
+): Promise<void> {
+  const attempt = async (what: string, work: () => Promise<unknown>) => {
+    try {
+      await work();
+    } catch (error) {
+      await ctx
+        .log(`Undoing the enable could not ${what}: ${(error as Error).message}`, "stderr")
+        .catch(() => {});
+    }
+  };
+  for (const svc of started)
+    await attempt(`remove the container of ${svc}`, async () => {
+      const removed = await effects.dockerComposeAction(svc, "remove", {
+        ctx,
+        operationKey: createDurableOpsKey("extension.service.enable-revert", `${ctx.jobId}:${svc}`),
+        signal: ctx.signal,
+      });
+      if (removed.exitCode !== 0)
+        throw new Error(`the agent answered exit code ${removed.exitCode}`);
+    });
+  if (selectionBefore?.changed) {
+    const { roots, wasDefault } = selectionBefore;
+    await attempt("give the service selection back", () =>
+      extensionStep(workflow, "enable.selection.revert", roots, () =>
+        applySelectionRoots(
+          ctx,
+          roots,
+          true,
+          createDurableOpsKey("extension.selection.enable-revert", `${ctx.jobId}:${id}`),
+          ctx.signal,
+          wasDefault,
+        ),
+      ),
+    );
+  }
+  if (hasServices)
+    await attempt("render the services without the extension", async () => {
+      await initServiceRegistry({ strict: true });
+      await effects.renderAndPersistCompose({
+        ctx,
+        operationKey: createDurableOpsKey("extension.enable.revert-render", `${ctx.jobId}:${id}`),
+        signal: ctx.signal,
+      });
+    });
+  await extensionDatabaseStep(workflow, "enable.revert", { id }, async (tx) => {
+    await setExtensionEnabled(tx, id, false);
+    return null;
+  });
+}
+
+const ADVISORY_KEY = /^[a-f0-9]{64}$/;
+
+function enablePayload(value: unknown): ExtensionEnablePayload {
+  const payload = (value ?? {}) as Record<string, unknown>;
+  if (typeof payload.id !== "string" || payload.id.length === 0)
+    throw new Error("extension enable job is missing id");
+  if (typeof payload.actorId !== "string" || payload.actorId.length === 0)
+    throw new Error("extension enable job is missing its actor");
+  if (
+    payload.acknowledgedAdvisoryKey !== undefined &&
+    (typeof payload.acknowledgedAdvisoryKey !== "string" ||
+      !ADVISORY_KEY.test(payload.acknowledgedAdvisoryKey))
+  )
+    throw new Error("extension enable job has a malformed advisory acknowledgement");
+  return {
+    id: payload.id,
+    actorId: payload.actorId,
+    ...(typeof payload.acknowledgedAdvisoryKey === "string"
+      ? { acknowledgedAdvisoryKey: payload.acknowledgedAdvisoryKey }
+      : {}),
+  };
+}
+
+export async function handleExtensionEnableJob(ctx: JobContext): Promise<Record<string, unknown>> {
+  return enableExtension(ctx, enablePayload(ctx.payload));
 }

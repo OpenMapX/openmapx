@@ -1062,6 +1062,13 @@ async function installExtensionNow(
     // Job-reporting failures must not roll back external state while leaving
     // committed extension rows behind.
     await ctx.setProgress(100).catch(() => {});
+    // An update is how an extension this release could not run comes back, so
+    // the notice that it could not goes with the committed record.
+    await resolveAttention(`extension-incompatible:${manifest.id}`).catch((error) =>
+      ctx
+        .log(`The incompatibility notice could not be cleared: ${safeDiagnostic(error)}`, "stderr")
+        .catch(() => {}),
+    );
     // The install is committed; let the agent drop the previous checkouts and
     // integration copies. A failure here leaves the transaction pending, and
     // recovery commits it.
