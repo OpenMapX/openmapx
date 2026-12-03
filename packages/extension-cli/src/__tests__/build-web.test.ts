@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -13,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { packageIntegration } from "@openmapx/integration-framework/installer";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   classifySpecifier,
@@ -20,6 +22,7 @@ import {
   SHARED_PRELUDE,
 } from "../build/shared-modules.js";
 import { runBuild } from "../commands/build.js";
+import { validateAuthoringInput } from "../commands/validate.js";
 
 const tempDirs: string[] = [];
 
@@ -469,4 +472,411 @@ it("rewrites every static import form while preserving multiline source position
   );
   expect(child.status, child.stderr).toBe(0);
   expect(JSON.parse(child.stdout)).toEqual([true, "19", 4, "theme"]);
+});
+
+it("builds a pnpm-style symlinked node_modules tree with transitive dependencies deterministically", async () => {
+  const createPnpmProject = (): string => {
+    const source = project({
+      "src/web/index.tsx": 'import { run } from "pkg-a"; export default { run };',
+      "package.json": '{"name":"p","dependencies":{"pkg-a":"1.0.0"}}',
+      "node_modules/.pnpm/pkg-a@1.0.0/node_modules/pkg-a/package.json":
+        '{"name":"pkg-a","version":"1.0.0","module":"index.js"}',
+      "node_modules/.pnpm/pkg-a@1.0.0/node_modules/pkg-a/index.js":
+        'import { value } from "pkg-b"; export const run = () => "web+" + value;',
+      "node_modules/.pnpm/pkg-b@1.0.0/node_modules/pkg-b/package.json":
+        '{"name":"pkg-b","version":"1.0.0","module":"index.js"}',
+      "node_modules/.pnpm/pkg-b@1.0.0/node_modules/pkg-b/index.js": 'export const value = "b";',
+    });
+    symlinkSync(".pnpm/pkg-a@1.0.0/node_modules/pkg-a", join(source, "node_modules/pkg-a"), "dir");
+    symlinkSync(
+      "../../pkg-b@1.0.0/node_modules/pkg-b",
+      join(source, "node_modules/.pnpm/pkg-a@1.0.0/node_modules/pkg-b"),
+      "dir",
+    );
+    return source;
+  };
+
+  const first = createPnpmProject();
+  const second = createPnpmProject();
+  const reportFirst = (await runBuild({ source: first })).web;
+  const reportSecond = (await runBuild({ source: second })).web;
+  expect(reportFirst?.bundledPackages).toEqual(["pkg-a", "pkg-b"]);
+  expect(load(first, "m.default.run()")).toBe("web+b");
+  const firstCode = readFileSync(join(first, "dist/web/index.mjs"), "utf8");
+  expect(firstCode).not.toContain(first);
+  expect(firstCode).not.toContain(realpathSync(first));
+  expect(reportFirst?.sha256).toBe(reportSecond?.sha256);
+  expect(firstCode).toBe(readFileSync(join(second, "dist/web/index.mjs"), "utf8"));
+});
+
+describe.each([true, false])("dynamic import of shared modules, minify %s", (minify) => {
+  it("matches static import shape in a type-module project and dependency for ES and CJS registry entries", async () => {
+    const source = project({
+      "package.json": '{"name":"p","type":"module","dependencies":{"dyn-dep":"1.0.0"}}',
+      "src/web/index.tsx": `
+        import React from "react";
+        import Box from "@mui/material/Box";
+        import { lazyReact, lazyBox } from "dyn-dep";
+        export default {
+          async checkOwn() {
+            const m = await import("react");
+            const lazy = await import("@mui/material/Box");
+            return [
+              m.default === React && m.useState === React.useState,
+              lazy.default === Box,
+              lazy.boxClasses,
+            ];
+          },
+          async checkDep() {
+            const m = await lazyReact();
+            const lazy = await lazyBox();
+            return [
+              m.default === React && m.useState === React.useState,
+              lazy.default === Box,
+              lazy.boxClasses,
+            ];
+          },
+        };`,
+      "node_modules/dyn-dep/package.json":
+        '{"name":"dyn-dep","version":"1.0.0","type":"module","main":"index.js"}',
+      "node_modules/dyn-dep/index.js": `
+        export const lazyReact = () => import("react");
+        export const lazyBox = () => import("@mui/material/Box");`,
+    });
+    await runBuild({ source, minify });
+    expect(load(source, "[await m.default.checkOwn(), await m.default.checkDep()]")).toEqual([
+      [true, true, "box-classes"],
+      [true, true, "box-classes"],
+    ]);
+    // CommonJS-shaped registry entry without a default property
+    const cjsRegistrySetup = `
+      const cjsReact = Object.freeze({ useState: (v) => [v, () => {}], version: "19" });
+      globalThis.__openmapxShared = Object.freeze(Object.assign(Object.create(null), {
+        react: cjsReact,
+        "@mui/material/Box": component("Box"),
+      }));`;
+    expect(
+      load(source, "[await m.default.checkOwn(), await m.default.checkDep()]", cjsRegistrySetup),
+    ).toEqual([
+      [true, true, "box-classes"],
+      [true, true, "box-classes"],
+    ]);
+  });
+});
+
+it("scopes CSS module class names per integration id and keeps them deterministic", async () => {
+  const css = `.title { color: red; } .row { color: blue; } @keyframes spin { from { opacity: 0; } to { opacity: 1; } }`;
+  const entry = `import styles from "./style.module.css"; export default { styles };`;
+  const makeFixture = (id: string): string => {
+    const dir = project({ "src/web/index.tsx": entry, "src/web/style.module.css": css });
+    patchManifest(dir, (m) => {
+      m.id = id;
+    });
+    return dir;
+  };
+  const alphaOne = makeFixture("alpha-one");
+  const alphaTwo = makeFixture("alpha-one");
+  const betaOne = makeFixture("beta-one");
+
+  await runBuild({ source: alphaOne });
+  await runBuild({ source: alphaTwo });
+  await runBuild({ source: betaOne });
+
+  const domSetup = `
+    const styles = [];
+    globalThis.document = {
+      getElementById: (id) => styles.find((s) => s.id === id),
+      createElement: () => ({ replaceWith(s) { styles.splice(styles.indexOf(this), 1, s); } }),
+      head: { appendChild: (s) => styles.push(s) },
+    };`;
+  const a1 = load(alphaOne, "[m.default.styles, styles[0].textContent]", domSetup) as [
+    Record<string, string>,
+    string,
+  ];
+  const a2 = load(alphaTwo, "[m.default.styles, styles[0].textContent]", domSetup) as [
+    Record<string, string>,
+    string,
+  ];
+  const b1 = load(betaOne, "[m.default.styles, styles[0].textContent]", domSetup) as [
+    Record<string, string>,
+    string,
+  ];
+
+  expect(a1[0]).toEqual(a2[0]);
+  expect(a1[1]).toBe(a2[1]);
+  expect(a1[0].title).not.toBe(b1[0].title);
+  expect(a1[0].row).not.toBe(b1[0].row);
+  expect(a1[0].spin).not.toBe(b1[0].spin);
+  expect(a1[0].title?.length).toBeGreaterThan(3);
+  expect(b1[0].title?.length).toBeGreaterThan(3);
+  expect(a1[0].title).toContain("alpha_one");
+  expect(b1[0].title).toContain("beta_one");
+  expect(a1[1]).toContain(`.${a1[0].title}`);
+  expect(b1[1]).toContain(`.${b1[0].title}`);
+  expect(readFileSync(join(alphaOne, "dist/web/index.mjs"), "utf8")).toBe(
+    readFileSync(join(alphaTwo, "dist/web/index.mjs"), "utf8"),
+  );
+});
+
+it("allows validate and package after build --sourcemap without shipping source maps", async () => {
+  const source = project({
+    "src/backend/index.ts": "export function setup() {}",
+    "src/web/index.tsx":
+      'import Box from "@mui/material/Box"; export default { legend: () => Box };',
+  });
+  patchManifest(source, (m) => {
+    m.backend = { entry: "dist/backend/index.mjs" };
+  });
+  await runBuild({ source, sourcemap: true });
+  expect(existsSync(join(source, "dist/backend/index.mjs.map"))).toBe(true);
+  expect(existsSync(join(source, "dist/web/index.mjs.map"))).toBe(true);
+
+  const validation = await validateAuthoringInput(source, "integration");
+  expect(validation).toEqual({ valid: true, errors: [] });
+
+  const outFile = join(source, "artifact.tar.gz");
+  const packaged = await packageIntegration({ rootDir: source, source, outFile });
+  expect(packaged.files).toContain("dist/web/index.mjs");
+  expect(packaged.files).toContain("dist/backend/index.mjs");
+  expect(packaged.files?.some((file) => file.endsWith(".map"))).toBe(false);
+
+  const listed = spawnSync("tar", ["-tzf", outFile], { encoding: "utf8" });
+  expect(listed.status, listed.stderr).toBe(0);
+  const archiveEntries = listed.stdout.trim().split("\n");
+  expect(archiveEntries.some((entry) => entry.endsWith(".map"))).toBe(false);
+  expect(archiveEntries).toContain("dist/web/index.mjs");
+});
+
+it("warns when a dependency has a nested shared library at a different version and uses the host copy", async () => {
+  const source = project({
+    "package.json": '{"name":"p","dependencies":{"legacy-widget":"1.0.0"}}',
+    "src/web/index.tsx": 'import { version } from "legacy-widget"; export default { version };',
+    "node_modules/react/package.json": '{"name":"react","version":"19.3.1"}',
+    "node_modules/legacy-widget/package.json":
+      '{"name":"legacy-widget","version":"1.0.0","main":"index.js"}',
+    "node_modules/legacy-widget/index.js":
+      'const React = require("react"); exports.version = () => React.version;',
+    "node_modules/legacy-widget/node_modules/react/package.json":
+      '{"name":"react","version":"17.0.2","main":"index.js"}',
+    "node_modules/legacy-widget/node_modules/react/index.js":
+      'exports.version = "NESTED_REACT_17_MARKER";',
+  });
+  const logs: string[] = [];
+  const report = (await runBuild({ source, onLog: (line) => logs.push(line) })).web;
+  expect(report?.warnings.length).toBe(1);
+  expect(report?.warnings[0]).toContain("legacy-widget");
+  expect(report?.warnings[0]).toContain("react");
+  expect(report?.warnings[0]).toContain("17.0.2");
+  expect(report?.warnings[0]).toContain("19.3.1");
+  expect(logs.some((line) => line.startsWith("warning: ") && line.includes("17.0.2"))).toBe(true);
+  expect(readFileSync(join(source, "dist/web/index.mjs"), "utf8")).not.toContain(
+    "NESTED_REACT_17_MARKER",
+  );
+  expect(load(source, "m.default.version()")).toBe("19");
+});
+
+it("does not warn when a nested shared library matches the project version", async () => {
+  const source = project({
+    "package.json": '{"name":"p","dependencies":{"same-widget":"1.0.0"}}',
+    "src/web/index.tsx": 'import { version } from "same-widget"; export default { version };',
+    "node_modules/react/package.json": '{"name":"react","version":"19.3.1"}',
+    "node_modules/same-widget/package.json":
+      '{"name":"same-widget","version":"1.0.0","main":"index.js"}',
+    "node_modules/same-widget/index.js":
+      'const React = require("react"); exports.version = () => React.version;',
+    "node_modules/same-widget/node_modules/react/package.json":
+      '{"name":"react","version":"19.3.1","main":"index.js"}',
+    "node_modules/same-widget/node_modules/react/index.js": 'exports.version = "19.3.1";',
+  });
+  const report = (await runBuild({ source })).web;
+  expect(report?.warnings).toEqual([]);
+});
+
+it("warns on a pnpm sibling shared library at a different version even without top-level react", async () => {
+  const source = project({
+    "package.json": '{"name":"p","dependencies":{"pnpm-legacy":"1.0.0"}}',
+    "src/web/index.tsx": 'import { version } from "pnpm-legacy"; export default { version };',
+    "node_modules/.pnpm/pnpm-legacy@1.0.0/node_modules/pnpm-legacy/package.json":
+      '{"name":"pnpm-legacy","version":"1.0.0","main":"index.js"}',
+    "node_modules/.pnpm/pnpm-legacy@1.0.0/node_modules/pnpm-legacy/index.js":
+      'const React = require("react"); exports.version = () => React.version;',
+    "node_modules/.pnpm/react@17.0.2/node_modules/react/package.json":
+      '{"name":"react","version":"17.0.2","main":"index.js"}',
+    "node_modules/.pnpm/react@17.0.2/node_modules/react/index.js":
+      'exports.version = "PNPM_NESTED_17";',
+  });
+  symlinkSync(
+    ".pnpm/pnpm-legacy@1.0.0/node_modules/pnpm-legacy",
+    join(source, "node_modules/pnpm-legacy"),
+    "dir",
+  );
+  symlinkSync(
+    "../../react@17.0.2/node_modules/react",
+    join(source, "node_modules/.pnpm/pnpm-legacy@1.0.0/node_modules/react"),
+    "dir",
+  );
+  const report = (await runBuild({ source })).web;
+  expect(report?.warnings).toHaveLength(1);
+  expect(report?.warnings[0]).toContain("pnpm-legacy");
+  expect(report?.warnings[0]).toContain("react");
+  expect(report?.warnings[0]).toContain("17.0.2");
+  expect(report?.warnings[0]).toContain("19.3.1");
+  expect(load(source, "m.default.version()")).toBe("19");
+});
+
+it("pins rewrite behavior for namespace, side-effect, default-as, string-literal, dynamic, and reserved bindings", () => {
+  const nsSource = rewriteSharedImports(
+    'import * as ReactNS from "react"; export default { ns: ReactNS };',
+  );
+  expect(nsSource.head).not.toContain("__omxDefault");
+  expect(nsSource.head).toContain('const ReactNS=__omx("react");');
+
+  const sideEffect = rewriteSharedImports('import "@mui/material/Button"; export default {};');
+  expect(sideEffect.head).toContain('__omx("@mui/material/Button");');
+
+  const defaultAs = rewriteSharedImports(
+    'import { default as Styles } from "@mui/material/styles"; export default { Styles };',
+  );
+  const defaultAsUrl = `data:text/javascript,${encodeURIComponent(`${SHARED_PRELUDE}${defaultAs.head}\n${defaultAs.body}`)}`;
+  const defaultAsChild = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `${REGISTRY}\nconst m = await import(${JSON.stringify(defaultAsUrl)}); console.log(JSON.stringify(m.default.Styles.useTheme()));`,
+    ],
+    { encoding: "utf8" },
+  );
+  expect(defaultAsChild.status, defaultAsChild.stderr).toBe(0);
+  expect(JSON.parse(defaultAsChild.stdout)).toBe("theme");
+
+  const stringNamed = rewriteSharedImports(
+    'import { "foo-bar" as fb } from "react"; export default { fb };',
+  );
+  expect(stringNamed.head).toContain('"foo-bar":fb');
+
+  expect(() => rewriteSharedImports("const __omxI = 1;")).toThrow(/reserved for the build/);
+  expect(() => rewriteSharedImports('import __omxI from "react";')).toThrow(
+    /reserved for the build/,
+  );
+  expect(() => rewriteSharedImports('export default () => import("unshared");')).toThrow(
+    'The bundle still imports "unshared".',
+  );
+});
+
+it("executes side-effect shared imports and keeps namespace imports unwrapped at runtime", async () => {
+  const sideEffectProject = project({
+    "src/web/index.tsx": 'import "@mui/material/Button"; export default {};',
+  });
+  await runBuild({ source: sideEffectProject });
+  expect(() => load(sideEffectProject, "m.default")).toThrow(/"@mui\/material\/Button"/);
+
+  const nsProject = project({
+    "src/web/index.tsx":
+      'import React from "react"; import * as ReactNS from "react"; export default { same: () => ReactNS.default === React && ReactNS !== React };',
+  });
+  await runBuild({ source: nsProject });
+  expect(load(nsProject, "m.default.same()")).toBe(true);
+});
+
+it("refuses leftover URL dynamic imports and unresolved optional requires in the web bundle", async () => {
+  const urlSource = project({
+    "src/web/index.tsx": 'export default { load: () => import("https://example.com/pkg.js") };',
+  });
+  await expect(runBuild({ source: urlSource })).rejects.toThrow(
+    'The bundle still imports "https://example.com/pkg.js".',
+  );
+  const optSource = project({
+    "src/web/index.tsx":
+      'export default { load: () => { try { return require("opt-x"); } catch { return null; } } };',
+  });
+  await expect(runBuild({ source: optSource })).rejects.toThrow(
+    'The bundle still imports "opt-x".',
+  );
+});
+
+it("pins NODE_ENV production define, es2022 target lowering, legalComments stripping, minify default, mainFields, asset loaders, document guard, and manifest frontend.entry message", async () => {
+  const source = project({
+    "package.json": '{"name":"p","dependencies":{"field-dep":"1.0.0"}}',
+    "src/web/index.tsx": `
+      import "./style.css";
+      import { fromDep } from "field-dep";
+      import svg from "./a.svg";
+      import png from "./a.png";
+      import jpg from "./a.jpg";
+      import webp from "./a.webp";
+      import woff2 from "./a.woff2";
+      const env = process.env.NODE_ENV;
+      const devDead = process.env.NODE_ENV === "development" ? require("./never-exists") : "ok";
+      const re = /[a-z]/v;
+      export default { env, devDead, fromDep, re: re.test("a"), assets: [svg, png, jpg, webp, woff2] };`,
+    "src/web/style.css": ".guard-test { color: green; }",
+    "src/web/a.svg": "<svg/>",
+    "src/web/a.png": "PNG",
+    "src/web/a.jpg": "JPG",
+    "src/web/a.webp": "WEBP",
+    "src/web/a.woff2": "WOFF2",
+    "node_modules/field-dep/package.json":
+      '{"name":"field-dep","version":"1.0.0","browser":"browser.js","module":"module.js","main":"main.cjs"}',
+    "node_modules/field-dep/browser.js":
+      '/*! WEB_LICENCE_MARKER */ export const fromDep = "browser";',
+    "node_modules/field-dep/module.js": 'export const fromDep = "module";',
+    "node_modules/field-dep/main.cjs": 'exports.fromDep = "main";',
+  });
+
+  await runBuild({ source });
+  const minifiedCode = readFileSync(join(source, "dist/web/index.mjs"), "utf8");
+  expect(minifiedCode).not.toContain("WEB_LICENCE_MARKER");
+  expect(minifiedCode).not.toContain("/[a-z]/v");
+  expect(minifiedCode).not.toContain("// src/web/index.tsx");
+  expect(readdirSync(join(source, "dist/web"))).toEqual(["index.mjs"]);
+  // Loads cleanly without globalThis.document defined (guards style injection)
+  expect(
+    load(
+      source,
+      "[m.default.env, m.default.devDead, m.default.fromDep, m.default.re, m.default.assets.every((a) => a.startsWith('data:'))]",
+    ),
+  ).toEqual(["production", "ok", "browser", true, true]);
+
+  await runBuild({ source, minify: false });
+  const unminifiedCode = readFileSync(join(source, "dist/web/index.mjs"), "utf8");
+  expect(unminifiedCode.length).toBeGreaterThan(minifiedCode.length);
+  expect(unminifiedCode).toContain("// src/web/index.tsx");
+
+  patchManifest(source, (m) => {
+    m.frontend = { entry: "dist/web/custom.mjs" };
+  });
+  await expect(runBuild({ source })).rejects.toThrow(
+    /the only accepted value is "dist\/web\/index\.mjs"/,
+  );
+});
+
+it.each([
+  "react",
+  "react-dom",
+  "scheduler",
+  "maplibre-gl",
+  "@emotion/react",
+  "@emotion/styled",
+  "@emotion/cache",
+  "@mui/material",
+  "@mui/system",
+  "@mui/private-theming",
+  "@mui/styled-engine",
+  "@tanstack/react-query",
+  "@tanstack/query-core",
+  "@openmapx/web-sdk",
+])("refuses a bundled private copy of %s", async (pkg) => {
+  const source = project({
+    "src/web/index.tsx": `import { x } from "../../node_modules/${pkg}/index.js"; export default { x };`,
+    [`node_modules/${pkg}/package.json`]: JSON.stringify({
+      name: pkg,
+      version: "1.0.0",
+      module: "index.js",
+    }),
+    [`node_modules/${pkg}/index.js`]: "export const x = 1;",
+  });
+  await expect(runBuild({ source })).rejects.toThrow(
+    new RegExp(`its own copy of ${pkg.replace("/", "\\/")}`),
+  );
 });

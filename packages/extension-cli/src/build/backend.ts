@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { isBuiltin } from "node:module";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   BACKEND_ENTRY_PATH,
   INTEGRATION_ARCHIVE_LIMITS,
@@ -45,8 +45,28 @@ interface ProjectPackageJson {
   devDependencies?: Record<string, string>;
 }
 
-function hasNodeModulesSegment(filePath: string): boolean {
-  return filePath.replaceAll("\\", "/").split("/").includes("node_modules");
+export interface ResolvedPackageInfo {
+  name: string;
+  version?: string;
+  dir?: string;
+}
+
+function isVirtualInput(inputPath: string): boolean {
+  return /^[a-zA-Z0-9_-]{2,}:/.test(inputPath);
+}
+
+function barePackageName(specifier: string): string | null {
+  if (specifier.startsWith(".") || specifier.startsWith("/")) return null;
+  const parts = specifier.split("/");
+  if (specifier.startsWith("@")) {
+    return parts.length >= 2 && parts[1] ? `${parts[0]}/${parts[1]}` : null;
+  }
+  return parts[0] || null;
+}
+
+function canonicalDir(dir: string): string {
+  const resolved = resolve(dir);
+  return existsSync(resolved) ? realpathSync(resolved) : resolved;
 }
 
 export function packageNameFromNodeModulesPath(filePath: string): string | null {
@@ -60,6 +80,47 @@ export function packageNameFromNodeModulesPath(filePath: string): string | null 
     return second ? `${first}/${second}` : null;
   }
   return first;
+}
+
+/**
+ * Resolve the owning third-party package of an esbuild input path by reading the
+ * nearest `package.json` with a `name` above its real path, stopping at the
+ * extension's own root directory. Falls back to `node_modules` path segments for
+ * synthetic metafiles whose files do not exist on disk.
+ */
+export function packageInfoForInput(source: string, inputPath: string): ResolvedPackageInfo | null {
+  if (isVirtualInput(inputPath)) return null;
+  const absSource = canonicalDir(source);
+  const absFile = resolve(absSource, inputPath);
+  if (existsSync(absFile)) {
+    let dir = dirname(realpathSync(absFile));
+    while (true) {
+      if (dir === absSource) break;
+      const pkgPath = join(dir, "package.json");
+      if (existsSync(pkgPath)) {
+        try {
+          const parsed = JSON.parse(readFileSync(pkgPath, "utf8")) as {
+            name?: unknown;
+            version?: unknown;
+          };
+          if (typeof parsed.name === "string" && parsed.name.length > 0) {
+            return {
+              name: parsed.name,
+              version: typeof parsed.version === "string" ? parsed.version : undefined,
+              dir,
+            };
+          }
+        } catch {
+          // Ignore unreadable intermediate package.json files and keep walking up.
+        }
+      }
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  const fromPath = packageNameFromNodeModulesPath(inputPath);
+  return fromPath ? { name: fromPath } : null;
 }
 
 function isAllowedBackendExternal(specifier: string): boolean {
@@ -99,7 +160,8 @@ export function undeclaredBundledPackages(options: {
   source: string;
   metafile: Metafile;
 }): string[] {
-  const pkg = readProjectPackageJson(options.source);
+  const absSource = canonicalDir(options.source);
+  const pkg = readProjectPackageJson(absSource);
   if (!pkg) return [];
 
   const declared = new Set<string>([
@@ -109,12 +171,15 @@ export function undeclaredBundledPackages(options: {
 
   const undeclared = new Set<string>();
   for (const [inputPath, input] of Object.entries(options.metafile.inputs)) {
-    if (hasNodeModulesSegment(inputPath)) continue;
+    if (isVirtualInput(inputPath)) continue;
+    if (packageInfoForInput(absSource, inputPath) !== null) continue;
     for (const imp of input.imports) {
-      if (imp.external) continue;
-      const packageName = packageNameFromNodeModulesPath(imp.path);
-      if (packageName && !declared.has(packageName)) {
-        undeclared.add(packageName);
+      if (imp.external || isVirtualInput(imp.path)) continue;
+      const pkgInfo = packageInfoForInput(absSource, imp.path);
+      if (!pkgInfo) continue;
+      const originalPkg = imp.original ? barePackageName(imp.original) : null;
+      if (!declared.has(pkgInfo.name) && !(originalPkg && declared.has(originalPkg))) {
+        undeclared.add(pkgInfo.name);
       }
     }
   }
@@ -127,7 +192,7 @@ export async function buildBackend(options: {
   entry: string;
   sourcemap: boolean;
 }): Promise<BundleReport> {
-  const absSource = resolve(options.source);
+  const absSource = canonicalDir(options.source);
   const outPath = join(absSource, BACKEND_ENTRY_PATH);
   const mapPath = `${outPath}.map`;
 
@@ -139,7 +204,6 @@ export async function buildBackend(options: {
     entryPoints: [options.entry],
     outfile: BACKEND_ENTRY_PATH,
     bundle: true,
-    preserveSymlinks: true,
     format: "esm",
     platform: "node",
     target: "node24",
@@ -275,7 +339,7 @@ export async function buildBackend(options: {
 
     const bundledSet = new Set<string>();
     for (const inputPath of Object.keys(result.metafile.inputs)) {
-      const packageName = packageNameFromNodeModulesPath(inputPath);
+      const packageName = packageInfoForInput(absSource, inputPath)?.name;
       if (packageName) bundledSet.add(packageName);
     }
 

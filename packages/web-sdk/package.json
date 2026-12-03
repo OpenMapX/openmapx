@@ -18,7 +18,8 @@
     "./testing": {
       "types": "./src/testing.ts",
       "default": "./src/testing.ts"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "scripts": {
     "build": "tsup",

@@ -83,7 +83,7 @@ program
 
 program
   .command("build [source]")
-  .description("Build the backend bundle of an integration")
+  .description("Build the backend and web bundles of an integration")
   .option("--backend-entry <file>", "Backend source entry file (default: src/backend/index.ts)")
   .option(
     "--web-entry <file>",

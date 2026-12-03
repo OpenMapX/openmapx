@@ -2743,10 +2743,11 @@ function assertInstallableMessages(directory: string): void {
 /**
  * Nothing below `dist/web/` but the entry. An installed tree is published as
  * it is, so a chunk or source map there would reach every visitor outside the
- * entry's size limit; a source tree is refused too, because packaging would
- * leave the file behind and the bundle would then fail in visitors' browsers.
+ * entry's size limit; a source tree ignores the sibling `dist/web/index.mjs.map`
+ * written by `build --sourcemap` (packaging never collects it, matching the
+ * backend map), while still refusing chunks and other unexpected files.
  */
-function assertOnlyWebEntry(directory: string): void {
+function assertOnlyWebEntry(directory: string, tree: "installed" | "source"): void {
   const web = join(directory, WEB_DIRECTORY);
   if (lstatOrNull(web) === null) return;
   // Packaging would otherwise follow a linked directory and silently leave
@@ -2755,6 +2756,7 @@ function assertOnlyWebEntry(directory: string): void {
   for (const name of readdirSync(web).sort()) {
     const path = `${WEB_DIRECTORY}/${name}`;
     if (integrationArchiveEntryKind(path) === "web-entry") continue;
+    if (tree === "source" && path === `${WEB_ENTRY_PATH}.map`) continue;
     throw new Error(
       `${path} is not part of the archive layout; an extension's browser code must be one bundled file, ${WEB_ENTRY_PATH}`,
     );
@@ -2797,17 +2799,10 @@ function assertShippedSourceLogos(directory: string, manifest: Record<string, un
   }
 }
 
-/**
- * Refuses a tree whose browser code, messages or source logos the web app
- * could not load: a web bundle the manifest does not declare (or the
- * reverse), a slot that needs code without the bundle, an oversized bundle,
- * the retired bundle path, message files outside the archive layout, and a
- * declared source logo the tree does not ship. Unbundled UI source at the
- * root (`map-layer.tsx` and the like) is neither refused nor served.
- */
-export function assertInstallableFrontend(
+function assertFrontendLayout(
   directory: string,
   manifest: Record<string, unknown>,
+  tree: "installed" | "source",
 ): void {
   const declared = manifestDeclaresWebEntry(manifest);
   if (!declared && manifestDeclaresCodeSlot(manifest)) {
@@ -2830,12 +2825,27 @@ export function assertInstallableFrontend(
   if (bundle && bundle.size > INTEGRATION_ARCHIVE_LIMITS.webEntryBytes) {
     throw new Error(`${WEB_ENTRY_PATH} exceeds ${INTEGRATION_ARCHIVE_LIMITS.webEntryBytes} bytes`);
   }
-  assertOnlyWebEntry(directory);
+  assertOnlyWebEntry(directory, tree);
   if (lstatOrNull(join(directory, RETIRED_FRONTEND_BUNDLE_PATH)) !== null) {
     throw new Error(`${RETIRED_FRONTEND_BUNDLE_PATH} is not supported; build ${WEB_ENTRY_PATH}`);
   }
   assertInstallableMessages(directory);
   assertShippedSourceLogos(directory, manifest);
+}
+
+/**
+ * Refuses a tree whose browser code, messages or source logos the web app
+ * could not load: a web bundle the manifest does not declare (or the
+ * reverse), a slot that needs code without the bundle, an oversized bundle,
+ * the retired bundle path, message files outside the archive layout, and a
+ * declared source logo the tree does not ship. Unbundled UI source at the
+ * root (`map-layer.tsx` and the like) is neither refused nor served.
+ */
+export function assertInstallableFrontend(
+  directory: string,
+  manifest: Record<string, unknown>,
+): void {
+  assertFrontendLayout(directory, manifest, "installed");
 }
 
 export function integrationBackendBundlePath(directory: string): string {
@@ -2909,7 +2919,7 @@ export async function packageIntegration(opts: PackageOptions): Promise<PackageR
   }
   assertCompatibleManifestProtocol(manifest);
   resolveLayerSelectorPreview(directory, manifest);
-  assertInstallableFrontend(directory, manifest);
+  assertFrontendLayout(directory, manifest, "source");
   assertBackendLayout(directory, manifest, "source");
 
   // Authoring dependencies and sources may exist in the source tree. The

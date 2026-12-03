@@ -1,13 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { INTEGRATION_ARCHIVE_LIMITS, WEB_ENTRY_PATH } from "@openmapx/extension-contracts/archive";
-import { build } from "esbuild";
-import {
-  type BundleReport,
-  packageNameFromNodeModulesPath,
-  undeclaredBundledPackages,
-} from "./backend.js";
+import { build, type Loader, type Plugin } from "esbuild";
+import { type BundleReport, packageInfoForInput, undeclaredBundledPackages } from "./backend.js";
 import {
   classifySpecifier,
   rewriteSharedImports,
@@ -15,8 +11,118 @@ import {
   sharedModulesPlugin,
 } from "./shared-modules.js";
 
-const PRIVATE_SHARED_INPUT =
-  /node_modules\/(react|react-dom|scheduler|maplibre-gl|@emotion\/(react|styled|cache)|@mui\/(material|system|private-theming|styled-engine)|@tanstack\/(react-query|query-core)|@openmapx\/web-sdk)\//;
+const PRIVATE_SHARED_PACKAGES = new Set([
+  "react",
+  "react-dom",
+  "scheduler",
+  "maplibre-gl",
+  "@emotion/react",
+  "@emotion/styled",
+  "@emotion/cache",
+  "@mui/material",
+  "@mui/system",
+  "@mui/private-theming",
+  "@mui/styled-engine",
+  "@tanstack/react-query",
+  "@tanstack/query-core",
+  "@openmapx/web-sdk",
+]);
+
+const ASSET_LOADERS: Record<string, Loader> = {
+  ".svg": "dataurl",
+  ".png": "dataurl",
+  ".jpg": "dataurl",
+  ".webp": "dataurl",
+  ".woff2": "dataurl",
+};
+
+function cssModulePrefix(source: string, integrationId: string, filePath: string): string {
+  const realFile = existsSync(filePath) ? realpathSync(filePath) : resolve(filePath);
+  const pkgInfo = packageInfoForInput(source, relative(source, realFile));
+  const logicalPath = (
+    pkgInfo?.dir ? `${pkgInfo.name}/${relative(pkgInfo.dir, realFile)}` : relative(source, realFile)
+  ).replaceAll("\\", "/");
+  const safeId = integrationId.replace(/[^a-zA-Z0-9]/g, "_");
+  const hash = createHash("sha256").update(logicalPath).digest("hex").slice(0, 8);
+  return `omx_${safeId}_${hash}`;
+}
+
+function scopedCssModulesPlugin(source: string, integrationId: string, minify: boolean): Plugin {
+  const cssByVirtualId = new Map<string, string>();
+  return {
+    name: "openmapx-scoped-css-modules",
+    setup(pluginBuild) {
+      pluginBuild.onResolve({ filter: /^openmapx-scoped-css:/ }, (args) => ({
+        path: args.path,
+        namespace: "openmapx-scoped-css",
+      }));
+      pluginBuild.onLoad({ filter: /.*/, namespace: "openmapx-scoped-css" }, (args) => ({
+        contents: cssByVirtualId.get(args.path) ?? "",
+        loader: "css",
+      }));
+      pluginBuild.onLoad({ filter: /\.module\.css$/, namespace: "file" }, async (args) => {
+        const entryPrefix = cssModulePrefix(source, integrationId, args.path);
+        const entryDir = dirname(args.path);
+        const sub = await build({
+          stdin: {
+            contents: `import s from "./__omx_css_module_entry__"; export default s;`,
+            resolveDir: entryDir,
+            loader: "js",
+          },
+          bundle: true,
+          write: false,
+          format: "esm",
+          platform: "browser",
+          target: ["es2022"],
+          outdir: "out",
+          minifyWhitespace: minify,
+          minifySyntax: minify,
+          minifyIdentifiers: false,
+          legalComments: "none",
+          logLevel: "silent",
+          loader: ASSET_LOADERS,
+          plugins: [
+            {
+              name: "openmapx-css-module-prefix",
+              setup(subBuild) {
+                const realPaths = new Map<string, string>();
+                subBuild.onResolve({ filter: /^\.\/__omx_css_module_entry__$/ }, () => {
+                  const virtualName = `${entryPrefix}.module.css`;
+                  realPaths.set(virtualName, args.path);
+                  return { path: virtualName, namespace: "omx-local-css" };
+                });
+                subBuild.onResolve({ filter: /\.module\.css$/ }, (subArgs) => {
+                  const target = resolve(subArgs.resolveDir, subArgs.path);
+                  const prefix = cssModulePrefix(source, integrationId, target);
+                  const virtualName = `${prefix}.module.css`;
+                  realPaths.set(virtualName, target);
+                  return { path: virtualName, namespace: "omx-local-css" };
+                });
+                subBuild.onLoad({ filter: /.*/, namespace: "omx-local-css" }, (subArgs) => {
+                  const realFile = realPaths.get(subArgs.path) ?? args.path;
+                  return {
+                    contents: readFileSync(realFile, "utf8"),
+                    loader: "local-css",
+                    resolveDir: dirname(realFile),
+                  };
+                });
+              },
+            },
+          ],
+        });
+        const jsFile = sub.outputFiles.find((file) => file.path.endsWith(".js"));
+        const cssFile = sub.outputFiles.find((file) => file.path.endsWith(".css"));
+        let contents = jsFile?.text ?? "export default {};";
+        if (cssFile) {
+          const virtualId = `openmapx-scoped-css:${entryPrefix}`;
+          cssByVirtualId.set(virtualId, cssFile.text);
+          contents = `import ${JSON.stringify(virtualId)};\n${contents}`;
+        }
+        return { contents, loader: "js", resolveDir: entryDir };
+      });
+    },
+  };
+}
 
 export async function buildWeb(options: {
   source: string;
@@ -30,6 +136,7 @@ export async function buildWeb(options: {
   const mapPath = `${outPath}.map`;
   rmSync(outPath, { force: true });
   rmSync(mapPath, { force: true });
+  const pluginWarnings: string[] = [];
   const result = await build({
     absWorkingDir: source,
     entryPoints: [options.entry],
@@ -38,7 +145,6 @@ export async function buildWeb(options: {
     outExtension: { ".js": ".mjs" },
     write: false,
     bundle: true,
-    preserveSymlinks: true,
     format: "esm",
     platform: "browser",
     target: ["es2022"],
@@ -61,14 +167,15 @@ export async function buildWeb(options: {
     mainFields: ["browser", "module", "main"],
     loader: {
       ".css": "css",
-      ".module.css": "local-css",
-      ".svg": "dataurl",
-      ".png": "dataurl",
-      ".jpg": "dataurl",
-      ".webp": "dataurl",
-      ".woff2": "dataurl",
+      ...ASSET_LOADERS,
     },
-    plugins: [sharedModulesPlugin()],
+    plugins: [
+      sharedModulesPlugin({
+        source,
+        onWarning: (warning) => pluginWarnings.push(warning),
+      }),
+      scopedCssModulesPlugin(source, options.integrationId, options.minify),
+    ],
   });
 
   const output = result.metafile.outputs[WEB_ENTRY_PATH];
@@ -85,14 +192,14 @@ export async function buildWeb(options: {
     }
   }
   for (const input of Object.keys(result.metafile.inputs)) {
-    const match = input.replaceAll("\\", "/").match(PRIVATE_SHARED_INPUT);
-    if (!match) continue;
+    const pkgInfo = packageInfoForInput(source, input);
+    if (!pkgInfo || !PRIVATE_SHARED_PACKAGES.has(pkgInfo.name)) continue;
     const importer =
       Object.entries(result.metafile.inputs).find(([, metadata]) =>
         metadata.imports.some((imp) => imp.path === input),
       )?.[0] ?? options.entry;
     throw new Error(
-      `The bundle contains its own copy of ${match[1]}. It must come from OpenMapX; remove the direct import of ${importer}.`,
+      `The bundle contains its own copy of ${pkgInfo.name}. It must come from OpenMapX; remove the direct import of ${importer}.`,
     );
   }
   const [undeclared] = undeclaredBundledPackages({ source, metafile: result.metafile });
@@ -121,17 +228,17 @@ export async function buildWeb(options: {
       `${WEB_ENTRY_PATH} is ${bytes.length} bytes, which exceeds the ${INTEGRATION_ARCHIVE_LIMITS.webEntryBytes}-byte limit.`,
     );
   }
-  const warnings =
-    bytes.length > 1024 * 1024
-      ? [
-          `${WEB_ENTRY_PATH} is ${Math.ceil(bytes.length / 1024)} KiB. Every visitor of the map downloads it.`,
-        ]
-      : [];
+  const warnings = [...pluginWarnings];
+  if (bytes.length > 1024 * 1024) {
+    warnings.push(
+      `${WEB_ENTRY_PATH} is ${Math.ceil(bytes.length / 1024)} KiB. Every visitor of the map downloads it.`,
+    );
+  }
   const bundledPackages = [
     ...new Set(
       Object.keys(result.metafile.inputs)
-        .map(packageNameFromNodeModulesPath)
-        .filter((name) => name !== null),
+        .map((input) => packageInfoForInput(source, input)?.name ?? null)
+        .filter((name): name is string => name !== null),
     ),
   ].sort();
   try {

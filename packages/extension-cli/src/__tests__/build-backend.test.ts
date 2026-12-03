@@ -505,4 +505,44 @@ describe("build backend", () => {
     expect((await runBuild({ source })).backend?.bundledPackages).toEqual(["linked-dep"]);
     expect(load(source)).toBe(42);
   });
+
+  it("builds a pnpm-style symlinked node_modules tree with transitive dependencies deterministically", async () => {
+    const createPnpmProject = (): string => {
+      const source = project({
+        "src/backend/index.ts":
+          'import { run } from "pkg-a"; export function setup() { return run(); }',
+        "package.json": '{"name":"p","dependencies":{"pkg-a":"1.0.0"}}',
+        "node_modules/.pnpm/pkg-a@1.0.0/node_modules/pkg-a/package.json":
+          '{"name":"pkg-a","version":"1.0.0","main":"index.js"}',
+        "node_modules/.pnpm/pkg-a@1.0.0/node_modules/pkg-a/index.js":
+          'const b = require("pkg-b"); exports.run = () => "a+" + b.value;',
+        "node_modules/.pnpm/pkg-b@1.0.0/node_modules/pkg-b/package.json":
+          '{"name":"pkg-b","version":"1.0.0","main":"index.js"}',
+        "node_modules/.pnpm/pkg-b@1.0.0/node_modules/pkg-b/index.js": 'exports.value = "b";',
+      });
+      symlinkSync(
+        ".pnpm/pkg-a@1.0.0/node_modules/pkg-a",
+        join(source, "node_modules/pkg-a"),
+        "dir",
+      );
+      symlinkSync(
+        "../../pkg-b@1.0.0/node_modules/pkg-b",
+        join(source, "node_modules/.pnpm/pkg-a@1.0.0/node_modules/pkg-b"),
+        "dir",
+      );
+      return source;
+    };
+
+    const first = createPnpmProject();
+    const second = createPnpmProject();
+    const reportFirst = (await runBuild({ source: first })).backend;
+    const reportSecond = (await runBuild({ source: second })).backend;
+    expect(reportFirst?.bundledPackages).toEqual(["pkg-a", "pkg-b"]);
+    expect(load(first)).toBe("a+b");
+    const firstCode = readFileSync(join(first, "dist/backend/index.mjs"), "utf8");
+    expect(firstCode).not.toContain(first);
+    expect(firstCode).not.toContain(realpathSync(first));
+    expect(reportFirst?.sha256).toBe(reportSecond?.sha256);
+    expect(firstCode).toBe(readFileSync(join(second, "dist/backend/index.mjs"), "utf8"));
+  });
 });
