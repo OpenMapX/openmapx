@@ -386,9 +386,9 @@ describe("the install review", () => {
       />,
     );
     expect(screen.getByText("This extension cannot be installed here")).toBeInTheDocument();
-    expect(
-      screen.getByText('Service "demo": a role may create at most 8 schemas'),
-    ).toBeInTheDocument();
+    const problem = screen.getByText('Service "demo": a role may create at most 8 schemas');
+    // Each problem is marked, so wrapped problems do not run together.
+    expect(problem.closest("ul")).toHaveStyle({ listStyleType: "disc" });
     expect(screen.queryByRole("button", { name: "Install extension" })).toBeNull();
     expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
   });

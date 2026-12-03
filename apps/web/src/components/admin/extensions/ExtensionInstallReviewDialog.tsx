@@ -238,7 +238,8 @@ function GrantLine({ grant, note }: { grant: Grant; note: GrantNote | null }) {
 
 function plainList(items: readonly string[]) {
   return (
-    <Box component="ul" sx={{ my: 0.5, pl: 2.5 }}>
+    // A marker per item: wrapped problems would otherwise read as one paragraph.
+    <Box component="ul" sx={{ my: 0.5, pl: 2.5, listStyleType: "disc" }}>
       {items.map((item) => (
         <Typography component="li" variant="body2" key={item} sx={{ overflowWrap: "anywhere" }}>
           {item}
