@@ -289,6 +289,39 @@ describe("Activity generated SDK consumers", () => {
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 
+  it("offers the recovery of a job whose cancel was asked for before it began recovering", async () => {
+    const jobId = "0193e4a0-0000-7000-8001-000000000004";
+    const posts: string[] = [];
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (init.method === "POST") {
+        posts.push(new URL(input).pathname);
+        return Response.json({ ok: true });
+      }
+      return Response.json(
+        job({
+          id: jobId,
+          type: "extension.install",
+          status: "cancel_pending",
+          cancelable: false,
+          result: {
+            failedStep: "health.wait",
+            rollback: { outcome: "incomplete", leftBehind: ["service selection"] },
+            configuration: null,
+            observation: {
+              state: "unknown",
+              reason: "recovery_required",
+              nextCheckAt: "2026-12-01T10:00:00.000Z",
+            },
+          },
+        }),
+      );
+    });
+    mount(<JobDetail jobId={jobId} source="application" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry recovery" }));
+    await waitFor(() => expect(posts).toEqual([`/api/admin/jobs/${jobId}/retry-recovery`]));
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
   it("says why a cancel was refused for a job that began recovering meanwhile, and shows its recovery", async () => {
     const jobId = "0193e4a0-0000-7000-8001-000000000003";
     let reads = 0;

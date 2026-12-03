@@ -30,7 +30,13 @@ export function pendingRecovery(job: {
   status: string;
   result: unknown;
 }): PendingRecovery | null {
-  if (job.type !== "extension.install" || job.status !== "running") return null;
+  // A cancel asked for before the rollback stalled leaves it `cancel_pending`;
+  // the platform still recovers it rather than ending it cancelled.
+  if (
+    job.type !== "extension.install" ||
+    (job.status !== "running" && job.status !== "cancel_pending")
+  )
+    return null;
   const result = job.result as {
     observation?: unknown;
     rollback?: { outcome?: unknown; leftBehind?: unknown; nextAttemptAt?: unknown };
