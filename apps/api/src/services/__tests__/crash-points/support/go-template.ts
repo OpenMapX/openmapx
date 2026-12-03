@@ -1,7 +1,8 @@
 /** The subset of Go text/template that Docker `--format` arguments use in this
  * repository: field paths, `json`, `index`, `split`, `join`, `println`, `len`,
- * `range` and `if`/`else`. Anything else is refused so an unexpected format
- * fails loudly instead of answering something Docker never would. */
+ * `range`, `if`/`else` and `with`/`else`. Anything else is refused so an
+ * unexpected format fails loudly instead of answering something Docker never
+ * would. */
 
 import { itemAt } from "@openmapx/core/item-at";
 
@@ -10,7 +11,7 @@ type Node =
   | { type: "text"; text: string }
   | { type: "action"; expr: Expr }
   | { type: "range"; expr: Expr; body: Node[] }
-  | { type: "if"; expr: Expr; body: Node[]; otherwise: Node[] };
+  | { type: "if" | "with"; expr: Expr; body: Node[]; otherwise: Node[] };
 type Expr =
   | { type: "field"; path: string[] }
   | { type: "string"; value: string }
@@ -97,8 +98,11 @@ function parseExpr(tokens: string[]): Expr {
 
 function parse(source: string): Node[] {
   const root: Node[] = [];
-  const stack: Array<{ nodes: Node[]; node?: Node & { type: "range" | "if" }; inElse?: boolean }> =
-    [{ nodes: root }];
+  const stack: Array<{
+    nodes: Node[];
+    node?: Node & { type: "range" | "if" | "with" };
+    inElse?: boolean;
+  }> = [{ nodes: root }];
   let index = 0;
   while (index < source.length) {
     const open = source.indexOf("{{", index);
@@ -121,16 +125,25 @@ function parse(source: string): Node[] {
       stack.pop();
     } else if (action === "else") {
       const frame = stack.at(-1);
-      if (frame?.node?.type !== "if") throw new Error("Template else outside if");
+      if ((frame?.node?.type !== "if" && frame?.node?.type !== "with") || frame.inElse)
+        throw new Error("Template else outside if or with");
       frame.inElse = true;
       frame.nodes = frame.node.otherwise;
-    } else if (action.startsWith("range ") || action.startsWith("if ")) {
-      const keyword = action.startsWith("range ") ? "range" : "if";
+    } else if (
+      action.startsWith("range ") ||
+      action.startsWith("if ") ||
+      action.startsWith("with ")
+    ) {
+      const keyword = action.startsWith("range ")
+        ? "range"
+        : action.startsWith("if ")
+          ? "if"
+          : "with";
       const expr = parseExpr(tokenize(action.slice(keyword.length + 1)));
-      const node: Node & { type: "range" | "if" } =
+      const node: Node & { type: "range" | "if" | "with" } =
         keyword === "range"
           ? { type: "range", expr, body: [] }
-          : { type: "if", expr, body: [], otherwise: [] };
+          : { type: keyword, expr, body: [], otherwise: [] };
       current.nodes.push(node);
       stack.push({ nodes: node.body, node });
     } else current.nodes.push({ type: "action", expr: parseExpr(tokenize(action)) });
@@ -223,12 +236,21 @@ function render(nodes: Node[], dot: Value): string {
           ? Object.values(value)
           : [];
       for (const item of items) output += render(node.body, item);
-    } else
-      output += truthy(evaluate(node.expr, dot))
-        ? render(node.body, dot)
+    } else {
+      const value = evaluate(node.expr, dot);
+      // `with` runs its body with the value as dot; `if` and both else
+      // branches keep the enclosing dot.
+      output += truthy(value)
+        ? render(node.body, node.type === "with" ? value : dot)
         : render(node.otherwise, dot);
+    }
   }
   return output;
+}
+
+/** Reads a Docker `--format` template and throws on anything this subset refuses. */
+export function parseGoTemplate(source: string): void {
+  parse(source);
 }
 
 /** Renders a Docker `--format` template against one object. */
