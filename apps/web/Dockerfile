@@ -84,8 +84,15 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# The pinned base predates Alpine's OpenSSL fix for CVE-2026-14456.
-RUN apk upgrade --no-cache libcrypto3 libssl3 && \
+# The pinned base predates Alpine's OpenSSL fix for CVE-2026-14456. Its BusyBox
+# (busybox, busybox-binsh, ssl_client) 1.37.0-r32 fixes CVE-2026-140044. A
+# build can restore this layer from the build cache with the packages it held
+# then. The version floor checked after the upgrade changes this instruction,
+# which keeps such a layer from being reused; it also fails the build on a
+# mirror that doesn't have the fix yet.
+RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client && \
+    busybox="$(apk query --fields version busybox)" && busybox="${busybox#Version: }" && \
+    test -n "$busybox" && test "$(apk version -t "$busybox" 1.37.0-r32)" != "<" && \
     addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs && \
     rm -rf /usr/local/lib/node_modules/npm && \
