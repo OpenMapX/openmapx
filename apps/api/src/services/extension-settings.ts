@@ -331,12 +331,11 @@ function valueColumns(
  * reaches nothing: opening it into clear storage is not done silently, so an
  * administrator enters the value again. Returns the keys it inserted.
  *
- * With `reconcile: false` (an install job staging values before its commit
- * point) it only adds missing generated and default values, and stores the
- * supplied ones it is given. It deletes nothing and leaves the targets and
- * stored form of existing rows alone; an update passes only values for
- * entries the installed version does not declare, so a rolled-back update
- * leaves that version's rows as they were.
+ * With `reconcile: false` (an update staging values before its commit point)
+ * it only inserts rows: missing generated and default values, and the
+ * supplied values of keys that have no row. It changes and deletes nothing,
+ * so deleting the keys it returns undoes it; the caller holds back the other
+ * supplied values until its commit point.
  */
 export async function stageExtensionSettings(
   tx: Transaction,
@@ -368,6 +367,7 @@ export async function stageExtensionSettings(
     if (entry.generated === true)
       throw new ExtensionPreflightError(`Setting "${entry.key}" is generated`);
     suppliedKeys.add(entry.key);
+    if (!reconcile && stored.has(entry.key)) continue;
     const columns = valueColumns(extensionId, entry, value);
     await tx
       .insert(extensionSetting)

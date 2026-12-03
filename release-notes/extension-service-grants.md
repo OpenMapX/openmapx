@@ -105,6 +105,8 @@ schemas.
 An extension manifest's `config[]` entries are now settings of the whole
 extension. The review asks for the required ones; a generated secret is
 created once, at the first install, and kept across updates and reinstalls.
+An update that fails and is rolled back leaves the settings exactly as they
+were: the rows it added, a generated secret included, are removed.
 Values reach every service, integration and capability consumer their entry
 targets; secrets reach services as Docker secrets and integrations through
 `ctx.secrets.get`. A component key an extension setting manages cannot be

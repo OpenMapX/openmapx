@@ -542,22 +542,25 @@ async function installExtensionNow(
 
     // Settings first: generated values exist once, before any service could
     // start with them, and a resumed job finds the same ones.
-    // An update holds back the values of entries the installed version
-    // declares until its commit point, so a rollback leaves that version's
-    // rows as they were; the job's own reads see them through `install`.
+    // An update only inserts rows before its commit point and holds back every
+    // value that would change a stored row, so its rollback deletes what it
+    // inserted and leaves the rows exactly as they were; the job's own reads
+    // see the held-back values through `install`.
     step = "settings.stage";
     rollbackRequired = true;
     const supplied = opts.settings ?? [];
-    const heldBack = installedBefore
-      ? supplied.filter((setting) => installedSettingKeys.includes(setting.key))
-      : [];
-    const stagedNow = supplied.filter((setting) => !heldBack.includes(setting));
+    const stagedNow = installedBefore
+      ? supplied.filter((setting) => !installedSettingKeys.includes(setting.key))
+      : supplied;
     ledger.stagedSettingKeys = await extensionDatabaseStep(
       workflow,
       "settings.stage",
       { keys: stagedNow.map((setting) => setting.key) },
       (tx) => stageExtensionSettings(tx, manifest, stagedNow, { reconcile: !installedBefore }),
     );
+    const heldBack = installedBefore
+      ? supplied.filter((setting) => !ledger.stagedSettingKeys.includes(setting.key))
+      : [];
     install.pendingRows = await pendingExtensionSettingRows(manifest, heldBack);
 
     // Names before anything that carries them: a purge of an interrupted
@@ -1167,8 +1170,10 @@ async function reportUnfinishedRollback(
  * failed operation replays its failure under its own key. An undo step that
  * fails stops the steps that depend on it; the attempt then throws
  * `RollbackIncomplete` naming what is left. The repository changes are
- * released, and the claims and staged settings removed, only once everything
- * before them is undone, so the job keeps what it needs to finish later.
+ * released, and the claims and a first install's settings removed, only once
+ * everything before them is undone, so the job keeps what it needs to finish
+ * later. An update's inserted settings go once its services are undone,
+ * before the installed version is rendered again.
  */
 async function rollbackInstall(
   ctx: JobContext,
@@ -1203,6 +1208,7 @@ async function rollbackInstall(
     ...ledger.enabledServiceIds.map((id) => `container of ${id}`),
     ...(firstInstall && selectionChanged ? ["volumes and networks"] : []),
     ...ledger.publishedRepositories.map(({ repository }) => `service repository ${repository}`),
+    ...(!firstInstall && ledger.stagedSettingKeys.length > 0 ? ["settings"] : []),
     ...roles.map((role) => `database role ${role}`),
     ...(ledger.installedBefore ? ["previous database role definitions"] : []),
     ...(restoresSelection ? ["service selection"] : []),
@@ -1244,6 +1250,19 @@ async function rollbackInstall(
   };
   const stopIfUnfinished = () => {
     if (unfinished) throw new RollbackIncomplete([...remaining]);
+  };
+  // Every row this run inserted, a generated value included: the version that
+  // stays never had it, and a later attempt generates its own.
+  const undoSettings = async () => {
+    if (ledger.stagedSettingKeys.length > 0)
+      await undo("settings", ["settings"], () =>
+        extensionDatabaseStep(
+          workflow,
+          "rollback.settings",
+          { keys: ledger.stagedSettingKeys },
+          (tx) => deleteExtensionSettings(tx, extensionId, ledger.stagedSettingKeys),
+        ),
+      );
   };
 
   // Integrations first (cheap), then services. Newest first: the agent
@@ -1319,6 +1338,9 @@ async function rollbackInstall(
           },
         ),
     );
+  // An update's rows go before the installed version is provisioned and
+  // rendered again, so it starts with the configuration it had.
+  if (!firstInstall) await undoSettings();
   stopIfBlocked();
 
   // Roles this run created go, before their claims are released, so a purge
@@ -1402,16 +1424,7 @@ async function rollbackInstall(
         releaseNameClaims(tx, extensionId, ledger.claimedNames),
       ),
     );
-  // A failed update keeps what it generated, so a retry reuses it.
-  if (firstInstall && ledger.stagedSettingKeys.length > 0)
-    await undo("settings", ["settings"], () =>
-      extensionDatabaseStep(
-        workflow,
-        "rollback.settings",
-        { keys: ledger.stagedSettingKeys },
-        (tx) => deleteExtensionSettings(tx, extensionId, ledger.stagedSettingKeys),
-      ),
-    );
+  if (firstInstall) await undoSettings();
   stopIfUnfinished();
 }
 

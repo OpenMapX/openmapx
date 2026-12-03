@@ -89,6 +89,8 @@ const demoManifest = (id: string) => ({
     properties: {
       DEMO_SECRETS_KEY: { type: "string", "x-openmapx-secret": true },
       DEMO_INSTANCE_ID: { type: "string" },
+      DEMO_SESSION_KEY: { type: "string", "x-openmapx-secret": true },
+      DEMO_LEGACY_TOKEN: { type: "string", "x-openmapx-secret": true },
     },
     required: ["DEMO_SECRETS_KEY"],
   },
@@ -327,6 +329,76 @@ describe.skipIf(!enabled)("the install job on migrated PostgreSQL", () => {
     // The update's start saw its value; the rollback renders the installed one.
     expect(rendered).toEqual(["next.example.org", "maps.example.org"]);
     expect(await stored()).toEqual(before);
+  }, 60_000);
+
+  it("removes the rows a failed update added and restores a row it would have changed", async () => {
+    const fixture = state.fixture;
+    if (!fixture) throw Error("no fixture");
+    await fixture.db.delete(schema.installedExtension);
+    await fixture.db.delete(schema.extensionNameClaim);
+    const target = (key: string) => [{ component: "service:demo", key }];
+    const installedVersion: coreServices.ExtensionManifest = {
+      ...extension("added-ext"),
+      config: [
+        ...(extension("added-ext").config ?? []),
+        { key: "instanceId", targets: target("DEMO_INSTANCE_ID") },
+      ],
+    };
+    const nextVersion: coreServices.ExtensionManifest = {
+      ...installedVersion,
+      version: "1.1.0",
+      config: [
+        ...(extension("added-ext").config ?? []),
+        { key: "instanceId", default: "eu.example.org", targets: target("DEMO_INSTANCE_ID") },
+        { key: "sessionKey", secret: true, generated: true, targets: target("DEMO_SESSION_KEY") },
+        { key: "legacyToken", secret: true, targets: target("DEMO_LEGACY_TOKEN") },
+      ],
+    };
+    await installer.handleExtensionInstallJob(await job(await confirmed(installedVersion)));
+    // A generated value an older version created and the installed one dropped.
+    const { listExtensionSettingRows, sealExtensionSettings } = await import(
+      "./extension-settings"
+    );
+    const [legacy] = sealExtensionSettings(nextVersion, { legacyToken: "kept-from-before" });
+    if (!legacy?.sealed) throw Error("not sealed");
+    await fixture.db.insert(schema.extensionSetting).values({
+      extensionId: "added-ext",
+      key: "legacyToken",
+      targets: target("DEMO_LEGACY_TOKEN"),
+      generated: true,
+      ...legacy.sealed,
+    });
+    const stored = () =>
+      fixture.db
+        .select()
+        .from(schema.extensionSetting)
+        .where(eq(schema.extensionSetting.extensionId, "added-ext"))
+        .orderBy(schema.extensionSetting.key);
+    const before = await stored();
+    expect(before.map((row) => [row.key, row.value])).toEqual([
+      ["legacyToken", null],
+      ["secretsKey", null],
+    ]);
+
+    const rendered: Array<string | null | undefined> = [];
+    state.onRender = async () => {
+      const rows = await listExtensionSettingRows();
+      rendered.push(
+        rows.find((row) => row.extensionId === "added-ext" && row.key === "instanceId")?.value,
+      );
+    };
+    state.healthFailure = new Error("Services did not become healthy within 15 minutes: demo");
+    const update = await job({
+      ...(await confirmed(nextVersion)),
+      backup: false,
+      settings: [{ key: "legacyToken", value: "entered-for-the-update" }],
+    });
+    await expect(installer.handleExtensionInstallJob(update)).rejects.toThrow(
+      'Install failed at step "health.wait"',
+    );
+    expect(await stored()).toEqual(before);
+    // The update's start saw its default; the installed version renders without it.
+    expect(rendered).toEqual(["eu.example.org", undefined]);
   }, 60_000);
 
   it("refuses a second extension that asks for a retained name, before any mutation", async () => {
