@@ -93,6 +93,18 @@ export const adminExtensionInstallPreviewSchema = z.strictObject({
   ),
   /** Requested host directories that do not exist on this host; each is also a problem. */
   missingHostPaths: z.array(z.string()),
+  /**
+   * Each capability the services provide, with the other installed
+   * extensions' services that already provide it. The platform reads one
+   * provider of a capability, so a non-empty `otherProviders` is also a warning.
+   */
+  providedCapabilities: z.array(
+    z.strictObject({
+      capability: z.string(),
+      serviceIds: z.array(z.string()),
+      otherProviders: z.array(z.strictObject({ extensionId: z.string(), serviceId: z.string() })),
+    }),
+  ),
   settings: z.array(
     z.strictObject({
       key: z.string(),

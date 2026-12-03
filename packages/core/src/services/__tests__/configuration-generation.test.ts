@@ -748,6 +748,25 @@ describe("provisioned database credentials", () => {
     });
   });
 
+  it("commits the other services when one extension's role state cannot be read", async () => {
+    const { infraDir } = checkout();
+    writeRoleState(infraDir);
+    const file = join(agentStatePaths(infraDir).extensionDatabase, "demo_writer.json");
+    chmodSync(file, 0o644);
+    const committed = await commitConfigurationGeneration({
+      infraDir,
+      services: [...services, demo],
+      input: input({ selectedRoots: ["demo"] }),
+    });
+    const generation = join(infraDir, CONFIGURATION_GENERATIONS, committed.revisionId);
+    expect(existsSync(join(generation, GENERATED_SECRETS_DIRNAME, "demo", "DATABASE_URL"))).toBe(
+      false,
+    );
+    expect(committed.warnings).toContainEqual(
+      `The database role state of extension "demo-ext" cannot be read (role demo_writer, ${file}), so service demo is written without its database connection and cannot start; give the file back to the operations agent's user with mode 0600, or provision the extension's roles again`,
+    );
+  });
+
   it("skips a disabled service's role", async () => {
     const { infraDir } = checkout();
     await expect(

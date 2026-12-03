@@ -15,6 +15,7 @@ import {
 import { services as coreServices } from "@openmapx/core/server";
 import {
   databaseRequestProblems,
+  getProvidedCapabilityNames,
   hostPathProblems,
   planDatabaseRoles,
 } from "@openmapx/extension-contracts/service";
@@ -30,6 +31,7 @@ import {
   assertNamesClaimable,
   assertNoForeignConfigurationRows,
   extensionNameClaims,
+  serviceClaimsOfOtherExtensions,
 } from "./extension-name-claims";
 import {
   describeExtensionSettings,
@@ -483,6 +485,86 @@ function reviewChanges(
 }
 
 /**
+ * Volume names that are another extension's. A volume is named
+ * `openmapx-<serviceId>-<suffix>` and nothing claims the name itself, so a
+ * service whose id another extension's service id begins with can name that
+ * service's volume. Refused: a name another extension's service declares,
+ * and a name in the space of a service id another extension claims, since a
+ * claim stays with the data an uninstall kept and its volumes may exist.
+ */
+async function volumeProblems(
+  extensionId: string,
+  manifests: ReadonlyMap<string, ServiceManifest>,
+  state: ReviewState,
+): Promise<string[]> {
+  if (![...manifests.values()].some((manifest) => (manifest.volumes ?? []).length > 0)) return [];
+  const declared = new Map<string, { serviceId: string; extensionId: string }>();
+  for (const service of state.registered) {
+    const owner = service.extension?.id;
+    if (service.isBuiltIn || !owner || owner === extensionId) continue;
+    for (const volume of service.manifest.volumes ?? [])
+      declared.set(volume.name, { serviceId: service.manifest.id, extensionId: owner });
+  }
+  const claims = (await serviceClaimsOfOtherExtensions(extensionId)).filter(
+    (claim) => !manifests.has(claim.name),
+  );
+  const problems: string[] = [];
+  for (const [id, manifest] of manifests)
+    for (const { name } of manifest.volumes ?? []) {
+      const owner = declared.get(name);
+      if (owner) {
+        problems.push(
+          `Volume "${name}" of service "${id}" is a volume of service "${owner.serviceId}" of extension "${owner.extensionId}"`,
+        );
+        continue;
+      }
+      const claim = claims.find((candidate) => name.startsWith(`openmapx-${candidate.name}-`));
+      if (claim)
+        problems.push(
+          `Volume "${name}" of service "${id}" is named like the volumes of service "${claim.name}", which extension "${claim.extensionId}" claims`,
+        );
+    }
+  return problems;
+}
+
+/**
+ * Each capability the services provide, with the services of other installed
+ * extensions that already provide it. The platform reads one provider of a
+ * capability, so the administrator sees which extension the install would
+ * compete with.
+ */
+function providedCapabilities(
+  extensionId: string,
+  manifests: ReadonlyMap<string, ServiceManifest>,
+  state: ReviewState,
+): ExtensionInstallPreview["providedCapabilities"] {
+  const order = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
+  const providers = new Map<string, string[]>();
+  for (const [id, manifest] of manifests)
+    for (const capability of getProvidedCapabilityNames(manifest.provides))
+      providers.set(capability, [...(providers.get(capability) ?? []), id]);
+  return [...providers]
+    .sort(([left], [right]) => order(left, right))
+    .map(([capability, serviceIds]) => ({
+      capability,
+      serviceIds: [...new Set(serviceIds)].sort(order),
+      otherProviders: state.registered
+        .flatMap((service) =>
+          !service.isBuiltIn &&
+          service.extension &&
+          service.extension.id !== extensionId &&
+          getProvidedCapabilityNames(service.manifest.provides).includes(capability)
+            ? [{ extensionId: service.extension.id, serviceId: service.manifest.id }]
+            : [],
+        )
+        .sort(
+          (left, right) =>
+            order(left.extensionId, right.extensionId) || order(left.serviceId, right.serviceId),
+        ),
+    }));
+}
+
+/**
  * Every static limit the configuration path enforces, checked before anything
  * is installed, so a review never offers to confirm an install that cannot
  * work on this instance.
@@ -531,6 +613,7 @@ async function reviewProblems(
     problems.push(
       `This instance would hold ${community.size} community services; at most ${MAX_COMMUNITY_SERVICES} can be installed`,
     );
+  problems.push(...(await volumeProblems(opts.manifest.id, manifests, state)));
   const missing = new Set(
     [...inspections.values()].flatMap((inspection) => inspection.missingHostPaths),
   );
@@ -635,6 +718,9 @@ export async function reviewExtensionInstall(
   const missingHostPaths = [
     ...new Set([...inspections.values()].flatMap((inspection) => inspection.missingHostPaths)),
   ].sort();
+  // Which other extension the install would compete with for a capability is
+  // part of what is approved, though it depends on the instance.
+  const capabilities = providedCapabilities(opts.manifest.id, manifests, state);
   const sourceUrl = opts.sourceUrl ?? null;
   const fingerprint = createHash("sha256")
     .update(
@@ -647,6 +733,7 @@ export async function reviewExtensionInstall(
         services,
         databaseRoles,
         missingHostPaths,
+        providedCapabilities: capabilities,
         settings: settings.map(({ key, secret, generated, required, targets }) => ({
           key,
           secret,
@@ -671,9 +758,20 @@ export async function reviewExtensionInstall(
     services,
     databaseRoles,
     missingHostPaths,
+    providedCapabilities: capabilities,
     settings,
     changes: state.installed ? reviewChanges(opts, inspected, integrations, settings, state) : null,
-    warnings: reviewWarnings(inspected, state),
+    warnings: [
+      ...reviewWarnings(inspected, state),
+      ...capabilities.flatMap(({ capability, serviceIds, otherProviders }) =>
+        serviceIds.flatMap((serviceId) =>
+          otherProviders.map(
+            (other) =>
+              `Service "${serviceId}" provides "${capability}", which extension "${other.extensionId}" already provides with service "${other.serviceId}"; the platform reads one provider of a capability`,
+          ),
+        ),
+      ),
+    ],
     problems,
     confirmation: problems.length > 0 ? null : fingerprint,
   };

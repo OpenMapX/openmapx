@@ -174,6 +174,7 @@ export const extensionPreviewFixture: AdminExtensionInstallPreview = {
   ],
   databaseRoles: [],
   missingHostPaths: [],
+  providedCapabilities: [],
   settings: [
     {
       key: "instanceId",

@@ -242,6 +242,22 @@ export async function claimsOf(
 }
 
 /**
+ * The service names other extensions claim, installed or not: a claim stays
+ * with data an uninstall kept, so its volumes may still exist.
+ */
+export async function serviceClaimsOfOtherExtensions(
+  extensionId: string,
+): Promise<Array<{ name: string; extensionId: string }>> {
+  return db
+    .select({ name: extensionNameClaim.name, extensionId: extensionNameClaim.extensionId })
+    .from(extensionNameClaim)
+    .where(
+      and(eq(extensionNameClaim.kind, "service"), ne(extensionNameClaim.extensionId, extensionId)),
+    )
+    .orderBy(asc(extensionNameClaim.name));
+}
+
+/**
  * Distinct extension ids in extension_name_claim and extension_setting, sorted.
  * Without the installed ones, these are the extensions whose data was kept
  * (or that an install which never committed left behind).

@@ -578,12 +578,28 @@ async function installExtensionNow(
 
     // The volumes the extension already has, such as the data an uninstall
     // kept, belong to no run: a rollback removes only the ones this run made.
-    // Recorded once, so a resumed job keeps what its first attempt found.
+    // Recorded once, so a resumed job keeps what its first attempt found. A
+    // volume the services declare that exists with another extension's label
+    // is that extension's data, which Compose would attach: refused here,
+    // before anything changes.
     if (serviceComponents.length > 0) {
       step = "volumes.before";
-      ledger.volumesBefore = await extensionStep(workflow, "volumes.before", {}, () =>
-        readExtensionVolumes(manifest.id, { signal: ctx.signal }),
-      );
+      ledger.volumesBefore = await extensionStep(workflow, "volumes.before", {}, async () => {
+        const volumes = await readExtensionVolumes(manifest.id, {
+          signal: ctx.signal,
+          volumes: [...services.values()].flatMap(({ manifest: service }) =>
+            (service.volumes ?? []).map((volume) => volume.name),
+          ),
+        });
+        const [foreign] = volumes.foreign;
+        if (foreign)
+          throw new ExtensionPreflightError(
+            foreign.extensionId
+              ? `Volume "${foreign.volume}" already exists and belongs to extension "${foreign.extensionId}"`
+              : `Volume "${foreign.volume}" already exists and is labelled for something other than an extension`,
+          );
+        return [...volumes.labelled];
+      });
     }
 
     // The update's safety net: today's full backup, before anything changes.

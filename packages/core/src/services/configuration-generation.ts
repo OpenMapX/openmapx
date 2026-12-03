@@ -73,6 +73,7 @@ import {
   provisionedDatabaseRoles,
   provisionedSecretKeys,
   readProvisionedDatabaseSecrets,
+  type UnreadableRoleState,
 } from "./provisioned-secrets";
 import {
   canonicalReleaseManifest,
@@ -1553,16 +1554,30 @@ function releaseReportedVersion(release: ReleaseManifest): string | undefined {
  * The stored secrets with each enabled service's provisioned connection
  * strings, read from the agent's state. A role whose provisioning did not
  * finish fails the commit: the service would start without its database.
+ *
+ * A state file the agent's checks refuse to read (an operator who copied it
+ * back with another owner or mode) affects only the services of its
+ * extension: they are written without their connection, so they cannot start,
+ * and a warning names the file, while every other service is committed.
  */
 function withProvisionedSecrets(
   infraDir: string,
   stored: ReadonlyMap<string, Record<string, string>>,
   enabled: readonly LoadedService[],
-): Map<string, Record<string, string>> {
+): { secrets: Map<string, Record<string, string>>; warnings: string[] } {
   const secrets = new Map(stored);
-  const provisioned = readProvisionedDatabaseSecrets(infraDir, enabled);
+  const unreadable: UnreadableRoleState[] = [];
+  const provisioned = readProvisionedDatabaseSecrets(infraDir, enabled, unreadable);
+  const left = new Set(unreadable.map((entry) => entry.serviceId));
+  const warnings = [...new Set(unreadable.map((entry) => entry.extensionId))].map((extensionId) => {
+    const entries = unreadable.filter((entry) => entry.extensionId === extensionId);
+    const files = [...new Set(entries.map((entry) => `role ${entry.role}, ${entry.file}`))];
+    const ids = [...new Set(entries.map((entry) => entry.serviceId))];
+    return `The database role state of extension "${extensionId}" cannot be read (${files.join("; ")}), so ${ids.length === 1 ? "service" : "services"} ${ids.join(", ")} ${ids.length === 1 ? "is" : "are"} written without ${ids.length === 1 ? "its" : "their"} database connection and cannot start; give the file back to the operations agent's user with mode 0600, or provision the extension's roles again`;
+  });
   for (const service of enabled) {
     const id = service.manifest.id;
+    if (left.has(id)) continue;
     for (const { role, key } of provisionedDatabaseRoles(service)) {
       const value = provisioned.get(id)?.[key];
       if (value === undefined)
@@ -1570,7 +1585,7 @@ function withProvisionedSecrets(
       secrets.set(id, { ...secrets.get(id), [key]: value });
     }
   }
-  return secrets;
+  return { secrets, warnings };
 }
 
 /** Each service's secret keys: the stored ones, then those the platform provisions. */
@@ -1720,7 +1735,11 @@ async function commitOwnedConfigurationFiles(
 ): Promise<CommittedConfiguration> {
   const { infraDir, input } = options;
   const { resolved, context, rendered, serviceFiles, overrides, release: pinned } = prepared;
-  const secrets = withProvisionedSecrets(infraDir, resolved.serviceSecrets, resolved.enabled);
+  const { secrets, warnings: secretWarnings } = withProvisionedSecrets(
+    infraDir,
+    resolved.serviceSecrets,
+    resolved.enabled,
+  );
   const generations = join(infraDir, CONFIGURATION_GENERATIONS);
   await retainConfigurationGenerations(
     infraDir,
@@ -1888,7 +1907,7 @@ async function commitOwnedConfigurationFiles(
       committed = {
         revisionId,
         enabledServiceIds: resolved.enabledIdsOrdered,
-        warnings: rendered.warnings ?? [],
+        warnings: [...(rendered.warnings ?? []), ...secretWarnings],
         stackFileProblems: [],
         serviceFileReport: [],
       };
@@ -1897,7 +1916,7 @@ async function commitOwnedConfigurationFiles(
       committed = {
         revisionId,
         enabledServiceIds: resolved.enabledIdsOrdered,
-        warnings: rendered.warnings ?? [],
+        warnings: [...(rendered.warnings ?? []), ...secretWarnings],
         stackFileProblems: [],
         serviceFileReport: [],
       };

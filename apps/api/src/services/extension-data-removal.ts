@@ -114,18 +114,25 @@ export async function removeExtensionDatabase(
   return { removedRoles: result.removedRoles, removedSchemas: result.removedSchemas };
 }
 
-/** Docker's names of the volumes that carry the extension's label now. Changes nothing. */
+/**
+ * Docker's names of the volumes that carry the extension's label now, and
+ * which of the `volumes` its services declare exist with another extension's
+ * label. Changes nothing.
+ */
 export async function readExtensionVolumes(
   extensionId: string,
-  options: { signal?: AbortSignal } = {},
-): Promise<string[]> {
-  const result = await executeAndWait(
+  options: { signal?: AbortSignal; volumes?: readonly string[] } = {},
+): Promise<OpsResultFor<"extensionVolumes.inspect">> {
+  return executeAndWait(
     createApiOpsClient(),
-    { kind: "extensionVolumes.inspect", extensionId },
+    {
+      kind: "extensionVolumes.inspect",
+      extensionId,
+      ...(options.volumes && options.volumes.length > 0 ? { volumes: [...options.volumes] } : {}),
+    },
     createDurableOpsKey("extension.volumes.inspect", randomUUID()),
     { signal: options.signal },
   );
-  return [...result.labelled];
 }
 
 /**

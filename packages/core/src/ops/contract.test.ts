@@ -1204,6 +1204,20 @@ describe("ops contract", () => {
         JSON.stringify(roles),
       ).toThrow(OpsContractError);
     }
+    expect(
+      parseOpsRequest(
+        request({
+          kind: "extensionVolumes.inspect",
+          extensionId: "demo-ext",
+          volumes: ["openmapx-demo-data"],
+        }),
+        { role: "api" },
+      ).operation,
+    ).toEqual({
+      kind: "extensionVolumes.inspect",
+      extensionId: "demo-ext",
+      volumes: ["openmapx-demo-data"],
+    });
     const keep = { kind: "extensionVolumes.remove", extensionId: "demo-ext" } as const;
     expect(
       parseOpsRequest(request({ ...keep, keep: ["openmapx_openmapx-demo-data"] }), { role: "api" })
@@ -1240,9 +1254,14 @@ describe("ops contract", () => {
       removed: [],
       inUse: ["b"],
     });
-    expect(
-      parseOpsResult("extensionVolumes.inspect", { labelled: ["openmapx_openmapx-demo-data"] }),
-    ).toEqual({ labelled: ["openmapx_openmapx-demo-data"] });
+    const inspected = {
+      labelled: ["openmapx_openmapx-demo-data"],
+      foreign: [
+        { volume: "openmapx-demo-db-data", extensionId: "other-ext" },
+        { volume: "openmapx-demo-odd", extensionId: null },
+      ],
+    };
+    expect(parseOpsResult("extensionVolumes.inspect", inspected)).toEqual(inspected);
     for (const [kind, result] of [
       ["extensionDatabase.provision", { roles: [], refused: [{ role: "x", reason: "taken" }] }],
       ["extensionDatabase.provision", { roles: [], refused: [], password: "a".repeat(64) }],
@@ -1251,7 +1270,12 @@ describe("ops contract", () => {
         { removedRoles: ["Robert'); DROP"], removedSchemas: [], refused: [] },
       ],
       ["extensionVolumes.remove", { removed: [], inUse: [] }],
-      ["extensionVolumes.inspect", { labelled: ["../escape"] }],
+      ["extensionVolumes.inspect", { labelled: ["../escape"], foreign: [] }],
+      ["extensionVolumes.inspect", { labelled: [] }],
+      [
+        "extensionVolumes.inspect",
+        { labelled: [], foreign: [{ volume: "v", extensionId: "Not An Id" }] },
+      ],
     ] as const) {
       expect(() => parseOpsResult(kind, result), JSON.stringify(result)).toThrow();
     }

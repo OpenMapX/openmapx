@@ -160,7 +160,47 @@ describe("extension resources runtime", () => {
     ];
     await expect(
       run({ kind: "extensionVolumes.inspect", extensionId: "demo-ext" }),
-    ).resolves.toEqual({ labelled: ["openmapx_openmapx-demo-a", "openmapx_openmapx-demo-b"] });
+    ).resolves.toEqual({
+      labelled: ["openmapx_openmapx-demo-a", "openmapx_openmapx-demo-b"],
+      foreign: [],
+    });
+    expect(calls.some((call) => call.args[1] === "rm")).toBe(false);
+  });
+
+  it("names the volumes the services declare that carry another extension's label", async () => {
+    const compose = (name: string, extensionId?: string) => ({
+      name: `${STACK_PROJECT}_${name}`,
+      labels: {
+        "com.docker.compose.project": STACK_PROJECT,
+        "com.docker.compose.volume": name,
+        ...(extensionId ? { "org.openmapx.extension": extensionId } : {}),
+      },
+    });
+    docker.volumes = [
+      compose("openmapx-a-db-data", "other-ext"),
+      compose("openmapx-a-own", "demo-ext"),
+      compose("openmapx-a-old"),
+      compose("openmapx-a-odd", "Not An Id"),
+    ];
+    await expect(
+      run({
+        kind: "extensionVolumes.inspect",
+        extensionId: "demo-ext",
+        volumes: [
+          "openmapx-a-db-data",
+          "openmapx-a-own",
+          "openmapx-a-old",
+          "openmapx-a-odd",
+          "openmapx-a-new",
+        ],
+      }),
+    ).resolves.toEqual({
+      labelled: [`${STACK_PROJECT}_openmapx-a-own`],
+      foreign: [
+        { volume: "openmapx-a-db-data", extensionId: "other-ext" },
+        { volume: "openmapx-a-odd", extensionId: null },
+      ],
+    });
     expect(calls.some((call) => call.args[1] === "rm")).toBe(false);
   });
 

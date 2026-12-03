@@ -73,6 +73,7 @@ const INSTALL_PREVIEW = {
   ],
   databaseRoles: [],
   missingHostPaths: [],
+  providedCapabilities: [],
   settings: [
     {
       key: "instanceId",

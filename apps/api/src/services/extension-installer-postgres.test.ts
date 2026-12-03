@@ -77,8 +77,10 @@ vi.mock("./extension-data-removal", async (actual) => ({
   ...(await actual<typeof import("./extension-data-removal")>()),
   provisionExtensionDatabase: async () => [],
   removeExtensionDatabase: async () => ({ removedRoles: [], removedSchemas: [] }),
-  readExtensionVolumes: async (extensionId: string) =>
-    [...state.volumes].filter(([, owner]) => owner === extensionId).map(([name]) => name),
+  readExtensionVolumes: async (extensionId: string) => ({
+    labelled: [...state.volumes].filter(([, owner]) => owner === extensionId).map(([name]) => name),
+    foreign: [],
+  }),
   removeExtensionVolumes: async (extensionId: string, options: { keep?: readonly string[] }) => {
     const removed = [...state.volumes]
       .filter(([name, owner]) => owner === extensionId && !options.keep?.includes(name))

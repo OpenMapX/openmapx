@@ -90,6 +90,11 @@ function statePath(infraDir: string, role: string): string {
   return join(stateDirectory(infraDir), `${roleName.parse(role)}.json`);
 }
 
+/** The file the agent keeps a role's state in, to name it in a message. */
+export function provisionedRoleStateFile(infraDir: string, role: string): string {
+  return statePath(infraDir, role);
+}
+
 /** A role's state file, or null when it has none. Refuses one the agent did not write. */
 function readRoleState(path: string, uid: number): RoleState | null {
   let descriptor: number;
@@ -195,8 +200,9 @@ function approvedDatabaseRequests(rootDir: string, extensionId: string): Service
 /**
  * Creates or updates the database roles an extension's installation approved,
  * each tagged with the extension, and keeps each role's password in the
- * agent's state. The agent's `extensionDatabase.provision` and the host CLI's
- * restore both run this, each with its own way to reach the helper.
+ * agent's state. The agent's `extensionDatabase.provision` runs this; no
+ * restore provisions roles yet, so a whole-instance restore onto a new host
+ * lacks them.
  *
  * A password is generated only for a role without a state file and is written
  * before the role is provisioned, so an interrupted run that resumes uses the

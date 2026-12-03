@@ -1,3 +1,4 @@
+import { isComponentId } from "@openmapx/core/component-id";
 import { services } from "@openmapx/core/server";
 import type { OpsRuntime } from "./runtime";
 import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
@@ -19,6 +20,8 @@ const MAX_LISTED = 256;
 /** A name Docker gives a volume or network. */
 const DOCKER_OBJECT_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/;
 const COMPOSE_PROJECT_LABEL = "com.docker.compose.project";
+/** The name a Compose file gives a volume, which Compose records on it. */
+const COMPOSE_VOLUME_LABEL = "com.docker.compose.volume";
 
 function lines(stdout: string): string[] {
   return stdout
@@ -188,8 +191,66 @@ export function installExtensionResourcesRuntime(
     return owned;
   };
 
+  /**
+   * The declared volumes that exist in the stack's project with another
+   * extension's label: Compose would attach the service to that data. Found by
+   * Compose's own label for the name the manifest gives the volume.
+   */
+  const foreignVolumes = async (
+    extensionId: string,
+    declared: readonly string[],
+    signal: AbortSignal,
+  ) => {
+    const foreign: Array<{ volume: string; extensionId: string | null }> = [];
+    for (const volume of [...new Set(declared)].sort()) {
+      const names = lines(
+        await docker(
+          [
+            "volume",
+            "ls",
+            "--format",
+            "{{.Name}}",
+            "--filter",
+            `label=${COMPOSE_PROJECT_LABEL}=${services.STACK_PROJECT}`,
+            "--filter",
+            `label=${COMPOSE_VOLUME_LABEL}=${volume}`,
+          ],
+          signal,
+        ),
+      );
+      if (names.length > MAX_LISTED || names.some((name) => !DOCKER_OBJECT_NAME.test(name)))
+        throw new Error("Docker listed unexpected objects");
+      for (const name of [...new Set(names)]) {
+        let labels: unknown;
+        try {
+          labels = JSON.parse(
+            (
+              await docker(["volume", "inspect", "--format", "{{json .Labels}}", name], signal)
+            ).trim(),
+          );
+        } catch {
+          continue;
+        }
+        const record =
+          labels && typeof labels === "object" ? (labels as Record<string, unknown>) : {};
+        if (record[COMPOSE_VOLUME_LABEL] !== volume) continue;
+        const owner = record[services.EXTENSION_LABEL];
+        // A volume without the label is one an extension's service made
+        // before volumes carried it; only a named other owner is refused.
+        if (owner === undefined || owner === extensionId) continue;
+        foreign.push({
+          volume,
+          extensionId: typeof owner === "string" && isComponentId(owner) ? owner : null,
+        });
+        break;
+      }
+    }
+    return foreign;
+  };
+
   runtime["extensionVolumes.inspect"] = async (operation, context) => ({
     labelled: await ownedVolumes(operation.extensionId, context.signal),
+    foreign: await foreignVolumes(operation.extensionId, operation.volumes ?? [], context.signal),
   });
 
   runtime["extensionVolumes.remove"] = async (operation, context) => {

@@ -59,6 +59,7 @@ export function preview(
     ],
     databaseRoles: [],
     missingHostPaths: [],
+    providedCapabilities: [],
     settings: [],
     changes: null,
     warnings: [],

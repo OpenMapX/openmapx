@@ -5,6 +5,7 @@ import type { PreviewAdminExtensionInstall200Code } from "./previewAdminExtensio
 import type { PreviewAdminExtensionInstall200DatabaseRolesItem } from "./previewAdminExtensionInstall200DatabaseRolesItem";
 import type { PreviewAdminExtensionInstall200Extension } from "./previewAdminExtensionInstall200Extension";
 import type { PreviewAdminExtensionInstall200IntegrationsItem } from "./previewAdminExtensionInstall200IntegrationsItem";
+import type { PreviewAdminExtensionInstall200ProvidedCapabilitiesItem } from "./previewAdminExtensionInstall200ProvidedCapabilitiesItem";
 import type { PreviewAdminExtensionInstall200ServicesItem } from "./previewAdminExtensionInstall200ServicesItem";
 import type { PreviewAdminExtensionInstall200SettingsItem } from "./previewAdminExtensionInstall200SettingsItem";
 import type { PreviewAdminExtensionInstall200SourceTrust } from "./previewAdminExtensionInstall200SourceTrust";
@@ -21,6 +22,7 @@ export type PreviewAdminExtensionInstall200 = {
   services: PreviewAdminExtensionInstall200ServicesItem[];
   databaseRoles: PreviewAdminExtensionInstall200DatabaseRolesItem[];
   missingHostPaths: string[];
+  providedCapabilities: PreviewAdminExtensionInstall200ProvidedCapabilitiesItem[];
   settings: PreviewAdminExtensionInstall200SettingsItem[];
   changes: PreviewAdminExtensionInstall200Changes;
   warnings: string[];

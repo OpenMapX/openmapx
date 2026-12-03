@@ -109,7 +109,7 @@ vi.mock("../extension-data-removal", async (actual) => ({
   ...(await actual<typeof import("../extension-data-removal")>()),
   provisionExtensionDatabase: vi.fn(async () => []),
   removeExtensionDatabase: vi.fn(async () => ({ removedRoles: [], removedSchemas: [] })),
-  readExtensionVolumes: vi.fn(async () => []),
+  readExtensionVolumes: vi.fn(async () => ({ labelled: [], foreign: [] })),
   removeExtensionVolumes: vi.fn(async () => ({ removed: [] })),
   removeExtensionNetworks: vi.fn(async () => ({ removed: [], inUse: [] })),
 }));
@@ -599,7 +599,7 @@ beforeEach(() => {
   vi.mocked(stageExtensionSettings).mockResolvedValue([]);
   vi.mocked(claimNames).mockResolvedValue([]);
   vi.mocked(removeExtensionNetworks).mockResolvedValue({ removed: [], inUse: [] });
-  vi.mocked(readExtensionVolumes).mockResolvedValue([]);
+  vi.mocked(readExtensionVolumes).mockResolvedValue({ labelled: [], foreign: [] });
   vi.mocked(getServiceSelectionSummary).mockReturnValue({ selectedRoots: [] } as never);
   vi.mocked(getServiceRegistry).mockReturnValue({
     list: () => [SVC_DEF, SVC_TWO_DEF],
@@ -1122,7 +1122,10 @@ describe("installExtension", () => {
 
   it("keeps the volumes an earlier installation left when a reinstall fails", async () => {
     // An uninstall keeps the data; the reinstall's rollback removes only what it created.
-    vi.mocked(readExtensionVolumes).mockResolvedValue(["openmapx_openmapx-svc-one-data"]);
+    vi.mocked(readExtensionVolumes).mockResolvedValue({
+      labelled: ["openmapx_openmapx-svc-one-data"],
+      foreign: [],
+    });
     vi.mocked(waitForExtensionServicesHealthy).mockRejectedValue(new Error("unhealthy"));
     await expect(
       installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
@@ -1138,7 +1141,10 @@ describe("installExtension", () => {
   });
 
   it("keeps the first attempt's record of existing volumes when a resumed job rolls back", async () => {
-    vi.mocked(readExtensionVolumes).mockResolvedValueOnce(["openmapx_openmapx-svc-one-data"]);
+    vi.mocked(readExtensionVolumes).mockResolvedValueOnce({
+      labelled: ["openmapx_openmapx-svc-one-data"],
+      foreign: [],
+    });
     vi.mocked(waitForExtensionServicesHealthy).mockRejectedValueOnce(
       new JobObservationPending("recovery_required"),
     );
@@ -1147,10 +1153,10 @@ describe("installExtension", () => {
       installExtension(ctx, { manifest: MANIFEST, sourceTrust: "community" }),
     ).rejects.toBeInstanceOf(JobObservationPending);
     // By the resumed run, the failed install's new volume carries the label too.
-    vi.mocked(readExtensionVolumes).mockResolvedValue([
-      "openmapx_openmapx-svc-one-data",
-      "openmapx_openmapx-svc-one-cache",
-    ]);
+    vi.mocked(readExtensionVolumes).mockResolvedValue({
+      labelled: ["openmapx_openmapx-svc-one-data", "openmapx_openmapx-svc-one-cache"],
+      foreign: [],
+    });
     vi.mocked(waitForExtensionServicesHealthy).mockRejectedValue(new Error("unhealthy"));
     const resumed = makeCtx();
     resumed.checkpointResult = ctx.checkpointResult;
@@ -1162,6 +1168,37 @@ describe("installExtension", () => {
       "bundle-x",
       expect.objectContaining({ keep: ["openmapx_openmapx-svc-one-data"] }),
     );
+  });
+
+  it("refuses a declared volume that exists with another extension's label, before any mutation", async () => {
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                volumes: [{ name: "openmapx-svc-one-data", mountAt: "/data" }],
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    vi.mocked(readExtensionVolumes).mockResolvedValue({
+      labelled: [],
+      foreign: [{ volume: "openmapx-svc-one-data", extensionId: "other-ext" }],
+    });
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow(
+      'Volume "openmapx-svc-one-data" already exists and belongs to extension "other-ext"',
+    );
+    expect(readExtensionVolumes).toHaveBeenCalledWith(
+      "bundle-x",
+      expect.objectContaining({ volumes: ["openmapx-svc-one-data"] }),
+    );
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
   });
 
   it("restores a default selection as the default, not as a file", async () => {

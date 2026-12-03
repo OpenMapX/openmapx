@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # The database roles of extension services. This script is the only place
-# their SQL lives; the operations agent and the host CLI run it inside the
-# PostGIS container:
+# their SQL lives; the operations agent runs it inside the PostGIS container:
 #
 #   openmapx-extension-roles provision <role> <extensionId> <schemasCsv|-> <searchPathCsv>
 #       stdin: the password's SCRAM-SHA-256 verifier, one line

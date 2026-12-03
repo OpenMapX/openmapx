@@ -14,7 +14,9 @@ import { COMPONENT_ID_PATTERN } from "../component-id";
 import { agentStatePaths } from "./agent-state";
 import { readRegularFileBytes } from "./built-in-service-source";
 import { communityServiceManifestProblems } from "./community-manifest";
+import { DEFAULT_EXTENSIONS_SUBNET, EXTENSION_PLATFORM_MEMBER_IDS } from "./extension-networks";
 import { RELEASE_BUILT_IN_SERVICE_IDS } from "./release-authority-inventory";
+import { MAX_BUILT_IN_SERVICES, MAX_STACK_SERVICES } from "./service-limits";
 import type { LoadedService, ServiceManifest } from "./types";
 
 /**
@@ -33,11 +35,25 @@ import type { LoadedService, ServiceManifest } from "./types";
 export const COMMUNITY_RECORD_VERSION = 1;
 
 /**
- * The most community services one instance holds: the agent reports every
- * installed manifest in one bounded result, and the install review refuses
- * an extension that would pass this.
+ * The members the default extensions subnet takes besides the platform's own:
+ * its addresses less the network, broadcast and gateway addresses.
  */
-export const MAX_COMMUNITY_SERVICES = 256;
+const DEFAULT_SUBNET_COMMUNITY_MEMBERS =
+  2 ** (32 - Number(DEFAULT_EXTENSIONS_SUBNET.split("/")[1])) -
+  3 -
+  EXTENSION_PLATFORM_MEMBER_IDS.length;
+
+/**
+ * The most community services one instance holds, 192: with the built-ins
+ * they fit every listing of all services, and each could join the default
+ * extensions subnet. The agent reports every installed manifest in one
+ * bounded result, and both the install review and the agent refuse an
+ * extension that would pass this.
+ */
+export const MAX_COMMUNITY_SERVICES = Math.min(
+  MAX_STACK_SERVICES - MAX_BUILT_IN_SERVICES,
+  DEFAULT_SUBNET_COMMUNITY_MEMBERS,
+);
 
 const REPOSITORY = /^[a-f0-9]{16}$/;
 const TRANSACTION = /^txn1_[a-f0-9]{24}$/;

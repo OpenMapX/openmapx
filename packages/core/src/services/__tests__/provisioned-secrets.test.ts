@@ -8,6 +8,7 @@ import {
   PLATFORM_DATABASE_NAME,
   provisionedSecretKeys,
   readProvisionedDatabaseSecrets,
+  type UnreadableRoleState,
 } from "../provisioned-secrets";
 import type { LoadedService } from "../types";
 
@@ -148,6 +149,33 @@ describe("provisioned secrets", () => {
     expect(() => readProvisionedDatabaseSecrets(infraDir, [service])).toThrow(
       "Extension database state unavailable",
     );
+  });
+
+  it("reports an unreadable state file and reads the other extensions' roles", () => {
+    writeRoleState({ role: "demo_writer", extensionId: "demo-ext", password: "ab".repeat(32) });
+    writeRoleState({ role: "other_writer", extensionId: "other-ext", password: "cd".repeat(32) });
+    const file = join(agentStatePaths(infraDir).extensionDatabase, "demo_writer.json");
+    const content = readFileSync(file);
+    rmSync(file);
+    writeFileSync(file, content, { mode: 0o644 });
+    const other = community(
+      "other",
+      {
+        requests: {
+          database: { roles: [{ name: "other_writer", privileges: ["create-schema:other"] }] },
+        },
+      },
+      { extension: { id: "other-ext", approvedGrants: ["database-role:other_writer"] } },
+    );
+    const unreadable: UnreadableRoleState[] = [];
+    const secrets = readProvisionedDatabaseSecrets(infraDir, [service, other], unreadable);
+    expect(secrets.get("demo")).toBeUndefined();
+    expect(secrets.get("other")).toEqual({
+      DATABASE_URL: `postgresql://other_writer:${"cd".repeat(32)}@openmapx-postgis:5432/openmapx`,
+    });
+    expect(unreadable).toEqual([
+      { serviceId: "demo", extensionId: "demo-ext", role: "demo_writer", file },
+    ]);
   });
 
   it("names the database PostGIS creates", () => {

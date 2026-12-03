@@ -26,6 +26,7 @@ import { BACKUP_FORMAT_VERSION } from "../services/backup-format";
 import { CORE_RESTART_SERVICE_IDS, RELEASE_PINNED_SERVICE_IDS } from "../services/core-service-ids";
 import { MAX_RECORDED_FILES } from "../services/integration-records";
 import { platformConfigurationSchema } from "../services/platform-configuration";
+import { MAX_STACK_SERVICES } from "../services/service-limits";
 import {
   artifactTransferOperationSchemas,
   artifactTransferResultSchemas,
@@ -690,8 +691,14 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     extensionId: serviceIdSchema,
     roles: z.array(z.string().regex(DATABASE_ROLE_NAME_PATTERN)).min(1).max(64).optional(),
   }),
-  // The extension's labelled volumes, read-only: what exists before a change.
-  z.strictObject({ kind: z.literal("extensionVolumes.inspect"), extensionId: serviceIdSchema }),
+  // The extension's labelled volumes, read-only: what exists before a change,
+  // and which of the volumes its services declare (`volumes`, by the name the
+  // manifest gives them) already carry another extension's label.
+  z.strictObject({
+    kind: z.literal("extensionVolumes.inspect"),
+    extensionId: serviceIdSchema,
+    volumes: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES).optional(),
+  }),
   z.strictObject({
     kind: z.literal("extensionVolumes.remove"),
     extensionId: serviceIdSchema,
@@ -1186,7 +1193,7 @@ export const OPS_RESULT_SCHEMAS = {
           restartCount: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
         }),
       )
-      .max(256),
+      .max(MAX_STACK_SERVICES),
   }),
   "stack.status": z.strictObject({
     services: z
@@ -1197,7 +1204,7 @@ export const OPS_RESULT_SCHEMAS = {
           health: z.enum(["healthy", "unhealthy", "starting", "none", "unknown"]).optional(),
         }),
       )
-      .max(256),
+      .max(MAX_STACK_SERVICES),
   }),
   "configuration.hardlinks.inspect": z.strictObject({
     revisionId: configurationGenerationRevisionSchema,
@@ -1467,6 +1474,15 @@ export const OPS_RESULT_SCHEMAS = {
   "extensionVolumes.inspect": z.strictObject({
     /** Docker's names of the volumes labelled for the extension in the stack's project. */
     labelled: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES),
+    /**
+     * Declared volumes that exist with another extension's label; a null
+     * `extensionId` is a label that names no extension id.
+     */
+    foreign: z
+      .array(
+        z.strictObject({ volume: dockerVolumeNameSchema, extensionId: serviceIdSchema.nullable() }),
+      )
+      .max(MAX_EXTENSION_VOLUMES),
   }),
   "extensionVolumes.remove": z.strictObject({
     removed: z.array(z.string().max(255)).max(256),

@@ -49,6 +49,7 @@ const preview: AdminExtensionInstallPreview = {
   services: [previewService],
   databaseRoles: [],
   missingHostPaths: [],
+  providedCapabilities: [],
   settings: [
     {
       key: "instanceId",

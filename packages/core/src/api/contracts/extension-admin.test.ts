@@ -110,6 +110,7 @@ const preview = {
     },
   ],
   missingHostPaths: [],
+  providedCapabilities: [],
   settings: [
     {
       key: "instanceId",

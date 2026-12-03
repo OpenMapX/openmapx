@@ -102,6 +102,8 @@ export * from "./previewAdminExtensionInstall200Code";
 export * from "./previewAdminExtensionInstall200DatabaseRolesItem";
 export * from "./previewAdminExtensionInstall200Extension";
 export * from "./previewAdminExtensionInstall200IntegrationsItem";
+export * from "./previewAdminExtensionInstall200ProvidedCapabilitiesItem";
+export * from "./previewAdminExtensionInstall200ProvidedCapabilitiesItemOtherProvidersItem";
 export * from "./previewAdminExtensionInstall200ServicesItem";
 export * from "./previewAdminExtensionInstall200ServicesItemGrantsItem";
 export * from "./previewAdminExtensionInstall200ServicesItemGrantsItemRisk";

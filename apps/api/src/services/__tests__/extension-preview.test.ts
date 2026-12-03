@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
   storedKeys: [] as string[],
   sealedKeys: [] as string[],
   claimRefusal: null as string | null,
+  /** Service names other extensions claim: their data may outlive their installation. */
+  foreignServiceClaims: [] as Array<{ name: string; extensionId: string }>,
   missingHostPaths: [] as string[],
   inspectedRepositories: [] as Array<{ url: string; serviceIds?: readonly string[] }>,
 }));
@@ -77,6 +79,7 @@ vi.mock("../extension-settings", async (actual) => ({
 vi.mock("../extension-name-claims", async (actual) => ({
   ...(await actual<typeof import("../extension-name-claims")>()),
   assertNoForeignConfigurationRows: async () => undefined,
+  serviceClaimsOfOtherExtensions: async () => state.foreignServiceClaims,
   assertNamesClaimable: async () => {
     if (state.claimRefusal) {
       const { ExtensionPreflightError } = await import("../extension-errors");
@@ -160,6 +163,7 @@ afterEach(() => {
   state.storedKeys = [];
   state.sealedKeys = [];
   state.claimRefusal = null;
+  state.foreignServiceClaims = [];
   state.missingHostPaths = [];
   state.inspectedRepositories = [];
 });
@@ -497,6 +501,81 @@ describe("previewExtensionInstall", () => {
     expect(preview.warnings).toContain(
       'Service "demo" mounts the host directory /srv/demo (read-only), which must exist on the host before the install',
     );
+  });
+
+  it("refuses an install that would pass the instance's limit of community services, naming it", async () => {
+    for (let index = 0; index < 192; index++)
+      state.registered.push({
+        manifest: { ...demoService(), id: `other-${index}` },
+        isBuiltIn: false,
+        enabled: true,
+        extension: { id: "other-ext", approvedGrants: [] },
+      });
+    const preview = await previewExtensionInstall(options());
+    expect(preview.confirmation).toBeNull();
+    expect(preview.problems).toContain(
+      "This instance would hold 193 community services; at most 192 can be installed",
+    );
+  });
+
+  it("refuses a volume name that belongs to another extension's service", async () => {
+    state.registered.push({
+      manifest: {
+        ...demoService(),
+        id: "demo-db",
+        volumes: [{ name: "openmapx-demo-db-data", mountAt: "/data" }],
+      },
+      isBuiltIn: false,
+      enabled: true,
+      extension: { id: "other-ext", approvedGrants: [] },
+    });
+    // Uninstalled with its data kept: only its claim of the name is left.
+    state.foreignServiceClaims = [{ name: "demo-cache", extensionId: "kept-ext" }];
+    state.services.set(
+      "demo",
+      demoService({
+        volumes: [
+          { name: "openmapx-demo-db-data", mountAt: "/db" },
+          { name: "openmapx-demo-cache-index", mountAt: "/cache" },
+          { name: "openmapx-demo-own", mountAt: "/own" },
+        ],
+      }),
+    );
+    const preview = await previewExtensionInstall(options());
+    expect(preview.confirmation).toBeNull();
+    expect(preview.problems).toEqual(
+      expect.arrayContaining([
+        'Volume "openmapx-demo-db-data" of service "demo" is a volume of service "demo-db" of extension "other-ext"',
+        'Volume "openmapx-demo-cache-index" of service "demo" is named like the volumes of service "demo-cache", which extension "kept-ext" claims',
+      ]),
+    );
+    expect(preview.problems.filter((problem) => problem.includes("openmapx-demo-own"))).toEqual([]);
+  });
+
+  it("names the installed extensions that already provide a capability the services provide", async () => {
+    state.services.set("demo", demoService({ provides: ["road-conditions-feed"] }));
+    const alone = await previewExtensionInstall(options());
+    expect(alone.providedCapabilities).toEqual([
+      { capability: "road-conditions-feed", serviceIds: ["demo"], otherProviders: [] },
+    ]);
+    state.registered.push({
+      manifest: { ...demoService(), id: "feed", provides: ["road-conditions-feed"] },
+      isBuiltIn: false,
+      enabled: true,
+      extension: { id: "feed-ext", approvedGrants: ["reachable-by-platform"] },
+    });
+    const preview = await previewExtensionInstall(options());
+    expect(preview.providedCapabilities).toEqual([
+      {
+        capability: "road-conditions-feed",
+        serviceIds: ["demo"],
+        otherProviders: [{ extensionId: "feed-ext", serviceId: "feed" }],
+      },
+    ]);
+    expect(preview.warnings).toContain(
+      'Service "demo" provides "road-conditions-feed", which extension "feed-ext" already provides with service "feed"; the platform reads one provider of a capability',
+    );
+    expect(preview.confirmation).not.toBe(alone.confirmation);
   });
 
   it("lists the problems instead of a confirmation when the install cannot work here", async () => {

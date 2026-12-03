@@ -8,11 +8,15 @@ import {
   type CommunityRepositoryRecord,
   communityRecordFileName,
   loadRecordedCommunityServices,
+  MAX_COMMUNITY_SERVICES,
   manifestSha256,
   parseCommunityRepositoryRecord,
   readCommunityRepositoryRecord,
   verifyRecordedRepository,
 } from "../community-repository-records";
+import { DEFAULT_EXTENSIONS_SUBNET, EXTENSION_PLATFORM_MEMBER_IDS } from "../extension-networks";
+import { RELEASE_BUILT_IN_SERVICE_IDS } from "../release-authority-inventory";
+import { MAX_BUILT_IN_SERVICES, MAX_STACK_SERVICES } from "../service-limits";
 import { writeRecordedRepository } from "./__fixtures__/recorded-repository";
 
 const REPOSITORY = "0123456789abcdef";
@@ -388,5 +392,25 @@ describe("community repository records", () => {
     const root = mkdtempSync(join(tmpdir(), "openmapx-community-records-empty-"));
     roots.push(root);
     expect(loadRecordedCommunityServices(root)).toEqual([]);
+  });
+});
+
+describe("how many community services one instance holds", () => {
+  it("fits every service listing and the default extensions subnet with the built-ins", () => {
+    // Every listing of all services (the services' state, the stack status,
+    // a maintenance's containers) holds MAX_STACK_SERVICES entries.
+    expect(MAX_COMMUNITY_SERVICES + MAX_BUILT_IN_SERVICES).toBeLessThanOrEqual(MAX_STACK_SERVICES);
+    // A /24 less its network, broadcast and gateway addresses and the
+    // platform's members of the network.
+    const prefix = Number(DEFAULT_EXTENSIONS_SUBNET.split("/")[1]);
+    expect(MAX_COMMUNITY_SERVICES).toBeLessThanOrEqual(
+      2 ** (32 - prefix) - 3 - EXTENSION_PLATFORM_MEMBER_IDS.length,
+    );
+    expect(MAX_COMMUNITY_SERVICES).toBe(192);
+  });
+
+  it("keeps room for every built-in service of this release", () => {
+    expect(RELEASE_BUILT_IN_SERVICE_IDS.length).toBeGreaterThan(0);
+    expect(RELEASE_BUILT_IN_SERVICE_IDS.length).toBeLessThanOrEqual(MAX_BUILT_IN_SERVICES);
   });
 });
