@@ -64,7 +64,12 @@ function installed(rows: Installed[]): void {
 }
 function feed(
   document: { critical?: Critical[]; removed?: [string, string][] },
-  read: { stale?: boolean; fetchedAtMs?: number | null; lastAttemptAtMs?: number | null } = {},
+  read: {
+    stale?: boolean;
+    fetchedAtMs?: number | null;
+    lastAttemptAtMs?: number | null;
+    unverified?: boolean;
+  } = {},
 ): void {
   readRevocations.mockResolvedValue({
     document: { removed: document.removed ?? [], critical: document.critical ?? [] },
@@ -72,6 +77,7 @@ function feed(
     lastAttemptAtMs: read.lastAttemptAtMs ?? null,
     stale: read.stale ?? false,
     changed: false,
+    unverified: read.unverified ?? false,
   });
 }
 function setting(key: string, value: boolean): void {
@@ -306,14 +312,30 @@ describe("enforcing the revocation feed on installed copies", () => {
     await expect(enforceRevocations()).resolves.toMatchObject({ disabled: ["maps"] });
   });
 
-  it("leaves an extension alone while one of its jobs is active", async () => {
+  it("raises items but queues no disable while another job of the extension is active", async () => {
     activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
     feed({ critical: [["maps", advisory]] });
+    await expect(enforceRevocations()).resolves.toEqual({
+      disabled: [],
+      flagged: ["maps"],
+      cleared: [],
+    });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(raiseAttention).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "extension-advisory:maps", occurrenceRef: key }),
+    );
+  });
+
+  it("changes nothing and clears no attention items when the revocation snapshot is unverified", async () => {
+    feed({}, { unverified: true, stale: true, fetchedAtMs: null });
     await expect(enforceRevocations()).resolves.toEqual({
       disabled: [],
       flagged: [],
       cleared: [],
     });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(raiseAttention).not.toHaveBeenCalled();
+    expect(resolveAttention).not.toHaveBeenCalled();
   });
 
   it("raises its item but queues no second job while a disable of the extension is queued", async () => {

@@ -32,8 +32,13 @@ export const adminExtensionCriticalAdvisorySchema = z.strictObject({
   reason: z.string(),
   maxVersion: z.string().optional(),
 });
+/** Lower-case SHA-256 hex pattern for an advisory identity key. */
+export const ADVISORY_KEY_PATTERN = /^[a-f0-9]{64}$/;
+/** Closed set of reasons an installed extension is disabled. */
+export const EXTENSION_DISABLED_REASONS = ["admin", "advisory", "incompatible"] as const;
+export type ExtensionDisabledReason = (typeof EXTENSION_DISABLED_REASONS)[number];
 /** An advisory key: SHA-256 in lower-case hexadecimal of the advisory's identity. */
-export const adminExtensionAdvisoryKeySchema = z.string().regex(/^[a-f0-9]{64}$/);
+export const adminExtensionAdvisoryKeySchema = z.string().regex(ADVISORY_KEY_PATTERN);
 /**
  * Why an enable was refused. Under a security advisory the answer names the
  * advisory, so the administrator can read it and acknowledge exactly it.
@@ -41,9 +46,10 @@ export const adminExtensionAdvisoryKeySchema = z.string().regex(/^[a-f0-9]{64}$/
 export const enableConflictSchema = z.union([
   httpErrorSchema,
   z.strictObject({
+    code: z.literal("EXTENSION_ADVISORY_UNACKNOWLEDGED"),
     error: z.string(),
     advisory: z.strictObject({
-      key: z.string().regex(/^[a-f0-9]{64}$/),
+      key: adminExtensionAdvisoryKeySchema,
       reason: z.string(),
       maxVersion: z.string().nullable(),
     }),
@@ -51,6 +57,7 @@ export const enableConflictSchema = z.union([
 ]);
 /** A keep-data uninstall refused while erasures of the extension's data are owed. */
 export const removeConflictSchema = z.strictObject({
+  code: z.literal("EXTENSION_ERASURES_PENDING"),
   error: z.string(),
   pendingErasures: z.number().int().min(1),
 });

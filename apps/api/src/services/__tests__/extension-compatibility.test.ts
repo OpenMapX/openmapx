@@ -28,6 +28,7 @@ const selection = vi.hoisted(() => ({
   roots: [] as string[],
 }));
 const activeJobList = vi.hoisted(() => [] as Array<{ type: string; status: string }>);
+const feedCritical = vi.hoisted(() => [] as [string, { reason: string; maxVersion?: string }][]);
 const readCommunityServices = vi.hoisted(() => vi.fn());
 const activeExtensionJobIds = vi.hoisted(() => vi.fn());
 const raiseAttention = vi.hoisted(() => vi.fn());
@@ -62,11 +63,23 @@ vi.mock("../admin-cli", () => ({
   }),
 }));
 vi.mock("../service-registry", () => ({ getServiceRegistry: () => ({}) }));
+vi.mock("../extension-revocations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../extension-revocations")>()),
+  readRevocations: vi.fn(async () => ({
+    document: { removed: [], critical: structuredClone(feedCritical) },
+    fetchedAtMs: 1,
+    lastAttemptAtMs: null,
+    stale: false,
+    changed: false,
+    unverified: false,
+  })),
+}));
 vi.mock("../../process-logger", () => ({
   processLogger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
 
 const { incompatibleRequirements } = await import("@openmapx/extension-contracts/platform");
+const { advisoryKey } = await import("../extension-revocations");
 const {
   extensionManifestIncompatibilities,
   extensionManifestRequirement,
@@ -88,6 +101,7 @@ function resetState(): void {
   selection.source = "file";
   selection.roots = [];
   activeJobList.splice(0, activeJobList.length);
+  feedCritical.splice(0, feedCritical.length);
   for (const mock of [
     readCommunityServices,
     activeExtensionJobIds,
@@ -583,6 +597,26 @@ describe("reconcileExtensionState", () => {
     expect(enqueue).toHaveBeenCalledWith(
       "extension.disable",
       { id: "maps", actorId: null, reason: "admin" },
+      null,
+    );
+  });
+
+  it("resumes an advisory-covered disabled extension with reason advisory and its advisoryKey", async () => {
+    const advisory = { reason: "credential theft", maxVersion: "1.2.0" };
+    const key = advisoryKey("critical", "maps", advisory);
+    installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
+    const rec = records.get("maps");
+    if (rec) (rec as { installedVersion?: string }).installedVersion = "1.2.0";
+    selectionRoots(["api", "maps-tiles"]);
+    feedCritical.push(["maps", advisory]);
+    await expect(reconcileExtensionState()).resolves.toEqual({
+      disabled: [],
+      resumed: ["maps"],
+      retry: false,
+    });
+    expect(enqueue).toHaveBeenCalledWith(
+      "extension.disable",
+      { id: "maps", actorId: null, reason: "advisory", advisoryKey: key },
       null,
     );
   });

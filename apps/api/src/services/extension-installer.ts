@@ -1960,31 +1960,42 @@ async function removeExtensionNow(
 
 export async function handleExtensionInstallJob(ctx: JobContext): Promise<Record<string, unknown>> {
   const payload = normalizeExtensionInstallPayload(ctx.payload);
-  const installed = await installExtension(ctx, {
-    manifest: payload.manifest,
-    sourceUrl: payload.sourceUrl,
-    sourceTrust: payload.sourceTrust,
-    actorId: payload.actorId,
-    confirmation: payload.confirmation,
-    settings: payload.settings,
-    backup: payload.backup,
-  });
-  // The version now installed against a fresh read of the feed: an update past
-  // an advisory's bound clears its item, one it still covers is acted on. The
-  // install itself is committed, so a failure here only leaves this to the
-  // daily check.
+  let resumeLater = false;
   try {
-    const { enforceRevocations } = await import("./extension-revocation-check");
-    await enforceRevocations({ only: payload.manifest.id, maxAgeMs: 0, exceptJobId: ctx.jobId });
+    return await installExtension(ctx, {
+      manifest: payload.manifest,
+      sourceUrl: payload.sourceUrl,
+      sourceTrust: payload.sourceTrust,
+      actorId: payload.actorId,
+      confirmation: payload.confirmation,
+      settings: payload.settings,
+      backup: payload.backup,
+    });
   } catch (error) {
-    await ctx
-      .log(
-        `The revocation feed could not be checked for this extension: ${safeDiagnostic(error)}`,
-        "stderr",
-      )
-      .catch(() => {});
+    resumeLater = isPending(error) || ctx.signal.aborted;
+    throw error;
+  } finally {
+    // Also on terminal failures: a daily check that ran while this job held
+    // the extension skipped queuing a disable, so re-evaluate once this job
+    // finishes (not when it yields to resume later).
+    if (!resumeLater) {
+      try {
+        const { enforceRevocations } = await import("./extension-revocation-check");
+        await enforceRevocations({
+          only: payload.manifest.id,
+          maxAgeMs: 0,
+          exceptJobId: ctx.jobId,
+        });
+      } catch (error) {
+        await ctx
+          .log(
+            `The revocation feed could not be checked for this extension: ${safeDiagnostic(error)}`,
+            "stderr",
+          )
+          .catch(() => {});
+      }
+    }
   }
-  return installed;
 }
 
 export async function handleExtensionRemoveJob(ctx: JobContext): Promise<Record<string, unknown>> {

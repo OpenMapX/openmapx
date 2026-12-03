@@ -3,10 +3,12 @@
  * the state the installed list reports. Each answer is read now; the jobs check
  * again under the extension change lock before they change anything.
  */
+import type { ExtensionDisabledReason } from "@openmapx/core/api-contracts";
 import {
   type ComponentRequirement,
   incompatibleRequirements,
 } from "@openmapx/extension-contracts/platform";
+import { REVOCATION_UNVERIFIED_MESSAGE } from "./extension-errors";
 import { type FeedAdvisory, feedAdvisoryFor, readRevocations } from "./extension-revocations";
 import { findExtensionJobPendingRecovery } from "./extension-rollback-retry";
 import {
@@ -16,7 +18,7 @@ import {
   installedExtensionRecord,
 } from "./extension-state";
 
-export type ExtensionDisabledReason = "admin" | "advisory" | "incompatible";
+export type { ExtensionDisabledReason };
 
 /** Loaded on use: the comparison reads the integration loader, which pulls in the whole runtime. */
 async function requirementsOf(
@@ -72,8 +74,8 @@ export interface ExtensionAdminRefusal {
   status: 404 | 409;
   body:
     | { code: string; error: string }
-    | { error: string; advisory: AdvisoryAnswer }
-    | { error: string; pendingErasures: number };
+    | { code: "EXTENSION_ADVISORY_UNACKNOWLEDGED"; error: string; advisory: AdvisoryAnswer }
+    | { code: "EXTENSION_ERASURES_PENDING"; error: string; pendingErasures: number };
 }
 type AdvisoryAnswer = Pick<FeedAdvisory, "key" | "reason" | "maxVersion">;
 
@@ -132,7 +134,11 @@ export async function admitEnable(
     };
   const busy = (await pendingRecovery(id)) ?? (await activeJobRefusal(id));
   if (busy) return { refusal: busy };
-  const { document } = await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
+  const { document, unverified } = await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
+  if (unverified)
+    return {
+      refusal: refusal(409, "EXTENSION_REVOCATION_UNVERIFIED", REVOCATION_UNVERIFIED_MESSAGE),
+    };
   const advisory = feedAdvisoryFor(document, id, extension.installedVersion);
   if (!advisory || (await acknowledgedAdvisoryKeys(id)).has(advisory.key)) return {};
   if (acknowledgeAdvisory === advisory.key) return { acknowledgedAdvisoryKey: advisory.key };
@@ -140,6 +146,7 @@ export async function admitEnable(
     refusal: {
       status: 409,
       body: {
+        code: "EXTENSION_ADVISORY_UNACKNOWLEDGED",
         error: "Extension is under a security advisory",
         advisory: { key: advisory.key, reason: advisory.reason, maxVersion: advisory.maxVersion },
       },
@@ -171,7 +178,11 @@ export async function admitRemove(
     if (pendingErasures > 0)
       return {
         status: 409,
-        body: { error: "Erasure requests for this extension's data are pending", pendingErasures },
+        body: {
+          code: "EXTENSION_ERASURES_PENDING",
+          error: "Erasure requests for this extension's data are pending",
+          pendingErasures,
+        },
       };
   }
   return (await pendingRecovery(id)) ?? (await activeJobRefusal(id));

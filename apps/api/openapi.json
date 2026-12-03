@@ -90697,6 +90697,12 @@
                     {
                       "type": "object",
                       "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "EXTENSION_ERASURES_PENDING"
+                          ]
+                        },
                         "error": {
                           "type": "string"
                         },
@@ -90707,6 +90713,7 @@
                         }
                       },
                       "required": [
+                        "code",
                         "error",
                         "pendingErasures"
                       ],
@@ -92718,6 +92725,12 @@
                     {
                       "type": "object",
                       "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "EXTENSION_ADVISORY_UNACKNOWLEDGED"
+                          ]
+                        },
                         "error": {
                           "type": "string"
                         },
@@ -92747,6 +92760,7 @@
                         }
                       },
                       "required": [
+                        "code",
                         "error",
                         "advisory"
                       ],

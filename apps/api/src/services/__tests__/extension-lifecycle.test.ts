@@ -78,15 +78,17 @@ const requirements = vi.hoisted(
 const feedDocument = vi.hoisted(() => ({
   removed: [] as [string, string][],
   critical: [] as [string, { reason: string; maxVersion?: string }][],
+  unverified: false,
 }));
 vi.mock("../extension-revocations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../extension-revocations")>()),
   readRevocations: vi.fn(async () => ({
-    document: structuredClone(feedDocument),
+    document: structuredClone({ removed: feedDocument.removed, critical: feedDocument.critical }),
     fetchedAtMs: 1,
     lastAttemptAtMs: null,
     stale: false,
     changed: false,
+    unverified: feedDocument.unverified,
   })),
 }));
 const enforceRevocations = vi.hoisted(() => vi.fn());
@@ -310,6 +312,7 @@ beforeEach(() => {
   journal.steps.clear();
   feedDocument.removed = [];
   feedDocument.critical = [];
+  feedDocument.unverified = false;
 });
 afterEach(() => {
   vi.clearAllMocks();
@@ -342,6 +345,76 @@ describe("disableExtension", () => {
     expect(state.enabled.get("maps")).toBe(false);
   });
 
+  it("reloads integrations immediately after committing disabled, even when recovery, inspection, removal or render fails", async () => {
+    vi.mocked(recoverBeforeExtensionChange).mockRejectedValueOnce(
+      new Error('Job 7 has not finished undoing a change of extension "maps"'),
+    );
+    await expect(
+      disableExtension(ctx, { id: "maps", actorId: null, reason: "advisory" }),
+    ).rejects.toThrow("has not finished undoing");
+    expect(state.enabled.get("maps")).toBe(false);
+    expect(reloadIntegrations).toHaveBeenCalledTimes(1);
+    expect(state.order).toEqual([
+      "capabilityEndpointSnapshot",
+      "setExtensionEnabled",
+      "reloadIntegrations",
+    ]);
+    expect(vi.mocked(reloadIntegrations).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(recoverBeforeExtensionChange).mock.invocationCallOrder[0] ?? 0,
+    );
+
+    vi.clearAllMocks();
+    state.order = [];
+    state.enabled.set("maps", true);
+    vi.mocked(readCommunityServices).mockRejectedValueOnce(new Error("agent unreachable"));
+    await expect(
+      disableExtension(ctx, { id: "maps", actorId: null, reason: "advisory" }),
+    ).rejects.toThrow("agent unreachable");
+    expect(state.enabled.get("maps")).toBe(false);
+    expect(reloadIntegrations).toHaveBeenCalledTimes(1);
+
+    vi.clearAllMocks();
+    state.order = [];
+    state.enabled.set("maps", true);
+    vi.mocked(dockerComposeAction).mockRejectedValueOnce(new Error("container removal failed"));
+    await expect(
+      disableExtension(ctx, { id: "maps", actorId: null, reason: "advisory" }),
+    ).rejects.toThrow("container removal failed");
+    expect(state.enabled.get("maps")).toBe(false);
+    expect(reloadIntegrations).toHaveBeenCalledTimes(1);
+
+    vi.clearAllMocks();
+    state.order = [];
+    state.enabled.set("maps", true);
+    vi.mocked(renderAndPersistCompose).mockRejectedValueOnce(new Error("render refused"));
+    await expect(
+      disableExtension(ctx, { id: "maps", actorId: null, reason: "advisory" }),
+    ).rejects.toThrow("render refused");
+    expect(state.enabled.get("maps")).toBe(false);
+    expect(reloadIntegrations).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps removing services if the early integration reload throws, then fails if the final reload still throws", async () => {
+    vi.mocked(reloadIntegrations).mockRejectedValueOnce(new Error("first reload failed"));
+    await expect(
+      disableExtension(ctx, { id: "maps", actorId: "u1", reason: "admin" }),
+    ).resolves.toMatchObject({ id: "maps" });
+    expect(renderAndPersistCompose).toHaveBeenCalledTimes(1);
+    expect(reloadIntegrations).toHaveBeenCalledTimes(2);
+
+    vi.clearAllMocks();
+    state.enabled.set("maps", true);
+    vi.mocked(reloadIntegrations).mockRejectedValue(new Error("still broken"));
+    try {
+      await expect(
+        disableExtension(ctx, { id: "maps", actorId: "u1", reason: "admin" }),
+      ).rejects.toThrow("still broken");
+      expect(renderAndPersistCompose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.mocked(reloadIntegrations).mockReset();
+    }
+  });
+
   it("removes each selected service container, deselects them and renders once", async () => {
     await disableExtension(ctx, { id: "maps", actorId: "u1", reason: "admin" });
     expect(vi.mocked(dockerComposeAction).mock.calls.map(([svc, action]) => [svc, action])).toEqual(
@@ -352,10 +425,11 @@ describe("disableExtension", () => {
     );
     expect(state.appliedRoots.at(-1)).toEqual(["api", "web"]); // the roots before, minus the two services
     expect(renderAndPersistCompose).toHaveBeenCalledTimes(1);
-    expect(reloadIntegrations).toHaveBeenCalledTimes(1);
+    expect(reloadIntegrations).toHaveBeenCalledTimes(2);
     expect(state.order).toEqual([
       "capabilityEndpointSnapshot",
       "setExtensionEnabled",
+      "reloadIntegrations",
       "recover",
       "readCommunityServices",
       "dockerComposeAction",
@@ -563,6 +637,15 @@ describe("enableExtension", () => {
       'Extension "maps": service maps-tiles needs platform 9.0; this release provides 1.0',
     );
     expect(state.enabled.get("maps")).toBe(false);
+  });
+
+  it("refuses to enable when the revocation snapshot cannot be read", async () => {
+    feedDocument.unverified = true;
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toMatchObject({
+      code: "EXTENSION_REVOCATION_UNVERIFIED",
+    });
+    expect(state.enabled.get("maps")).toBe(false);
+    expect(state.order).not.toContain("setExtensionEnabled");
   });
 
   it("refuses to enable an extension a current advisory covers until that advisory is acknowledged", async () => {
@@ -950,7 +1033,7 @@ describe("handleExtensionEnableJob", () => {
     expect(withExtensionChangeLock).toHaveBeenCalledTimes(1);
   });
 
-  it("succeeds when the notice cannot be brought up to date, and leaves it alone after a failed enable", async () => {
+  it("succeeds when the notice cannot be brought up to date, enforces after a terminal failure, and skips on resume-later", async () => {
     state.enabled.set("wx", false);
     enforceRevocations.mockRejectedValueOnce(new Error("database down"));
     await expect(
@@ -960,12 +1043,22 @@ describe("handleExtensionEnableJob", () => {
       "The advisory notice could not be brought up to date: database down",
       "stderr",
     );
+
     enforceRevocations.mockClear();
     state.enabled.set("maps", false);
     feedDocument.critical = [["maps", { reason: "credential theft" }]];
     await expect(
       handleExtensionEnableJob({ ...ctx, payload: { id: "maps", actorId: "u1" } } as JobContext),
     ).rejects.toThrow("is under a security advisory");
+    expect(enforceRevocations).toHaveBeenCalledWith({ only: "maps", exceptJobId: ctx.jobId });
+
+    enforceRevocations.mockClear();
+    feedDocument.critical = [];
+    state.enabled.set("maps", false);
+    vi.mocked(serviceStart).mockRejectedValueOnce(new JobObservationPending("recovery_required"));
+    await expect(
+      handleExtensionEnableJob({ ...ctx, payload: { id: "maps", actorId: "u1" } } as JobContext),
+    ).rejects.toBeInstanceOf(JobObservationPending);
     expect(enforceRevocations).not.toHaveBeenCalled();
   });
 

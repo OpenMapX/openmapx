@@ -3,6 +3,7 @@
 
 export type RemoveAdminExtension409 =
   | {
+      code: "EXTENSION_ERASURES_PENDING";
       error: string;
       /**
        * @minimum 1

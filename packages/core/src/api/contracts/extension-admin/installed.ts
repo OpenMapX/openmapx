@@ -6,6 +6,7 @@ import {
   adminExtensionCriticalAdvisorySchema,
   adminExtensionSecurityRatingSchema,
   adminExtensionTrustSchema,
+  EXTENSION_DISABLED_REASONS,
 } from "./common";
 
 export const adminExtensionInstalledSchema = z.strictObject({
@@ -37,7 +38,7 @@ export const adminExtensionInstalledSchema = z.strictObject({
    * the revocation feed covers the installed version, else `admin`; null
    * while it is enabled.
    */
-  disabledReason: z.enum(["admin", "advisory", "incompatible"]).nullable(),
+  disabledReason: z.enum(EXTENSION_DISABLED_REASONS).nullable(),
   /** The key of the feed's critical advisory that covers the installed version. */
   advisoryKey: adminExtensionAdvisoryKeySchema.nullable(),
   /** An administrator acknowledged that very advisory. */

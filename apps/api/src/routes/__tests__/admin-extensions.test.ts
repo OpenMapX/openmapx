@@ -241,6 +241,7 @@ const lifecycle = vi.hoisted(() => ({
   pendingErasures: new Map<string, number>(),
   requirements: new Map<string, Array<{ kind: string; id: string; platform: string }>>(),
   feedCritical: [] as [string, { reason: string; maxVersion?: string }][],
+  feedUnverified: false,
   stuck: null as { id: string; extensionId: string | null } | null,
   retained: [] as string[],
   activeJobs: new Set<string>(),
@@ -277,6 +278,7 @@ vi.mock("../../services/extension-revocations.js", async (original) => ({
     lastAttemptAtMs: null,
     stale: false,
     changed: false,
+    unverified: lifecycle.feedUnverified,
   }),
 }));
 vi.mock("../../services/extension-rollback-retry.js", () => ({
@@ -314,6 +316,7 @@ afterEach(() => {
   lifecycle.pendingErasures.clear();
   lifecycle.requirements.clear();
   lifecycle.feedCritical = [];
+  lifecycle.feedUnverified = false;
   lifecycle.stuck = null;
   lifecycle.retained = [];
   lifecycle.activeJobs.clear();
@@ -413,7 +416,10 @@ describe("GET /admin/extensions/catalog", () => {
     try {
       const catalog = await app.inject({ method: "GET", url: "/admin/extensions/catalog" });
       expect(catalog.statusCode).toBe(400);
-      expect(catalog.json()).toEqual({ error: "Catalog acquisition failed" });
+      expect(catalog.json()).toEqual({
+        code: "EXTENSION_CATALOG_UNAVAILABLE",
+        error: "Catalog acquisition failed",
+      });
       const installed = await app.inject({ method: "GET", url: "/admin/extensions/installed" });
       expect(installed.statusCode).toBe(200);
     } finally {
@@ -1045,6 +1051,7 @@ describe("enabling, disabling, removing and purging", () => {
       payload: {},
     });
     expect(refused.statusCode).toBe(409);
+    expect(refused.json().code).toBe("EXTENSION_ADVISORY_UNACKNOWLEDGED");
     expect(refused.json().error).toBe("Extension is under a security advisory");
     const { advisory } = refused.json();
     expect(advisory).toEqual({
@@ -1071,6 +1078,23 @@ describe("enabling, disabling, removing and purging", () => {
         details: { jobId: "job-ext-1", advisoryKey: advisory.key },
       }),
     );
+  });
+
+  it("refuses to enable when the revocation snapshot is unverified", async () => {
+    disabled("bad-ext");
+    lifecycle.feedUnverified = true;
+    const response = await app.inject({
+      method: "POST",
+      url: "/admin/extensions/bad-ext/enable",
+      payload: {},
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({
+      code: "EXTENSION_REVOCATION_UNVERIFIED",
+      error:
+        "The revocation list could not be checked: neither its stored copy nor the feed could be read. Try again in a few minutes.",
+    });
+    expect(mockEnqueue).not.toHaveBeenCalled();
   });
 
   it("refuses an acknowledgement of another advisory than the current one", async () => {
@@ -1298,6 +1322,7 @@ describe("enabling, disabling, removing and purging", () => {
     });
     expect(response.statusCode).toBe(409);
     expect(response.json()).toEqual({
+      code: "EXTENSION_ERASURES_PENDING",
       error: "Erasure requests for this extension's data are pending",
       pendingErasures: 3,
     });

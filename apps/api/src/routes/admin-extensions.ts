@@ -363,7 +363,10 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       // the store itself stays a server error.
       if (error instanceof ExtensionStoreError && error.category === "catalog_acquisition_failed") {
         request.log.warn({ errorClass: safeErrorClass(error) }, "Extension catalog unavailable");
-        return reply.status(400).send({ error: error.message });
+        return reply.status(400).send({
+          code: "EXTENSION_CATALOG_UNAVAILABLE",
+          error: error.message,
+        });
       }
       throw error;
     }

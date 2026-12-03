@@ -1,3 +1,4 @@
+import type { ExtensionDisabledReason } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
 import {
   type ComponentRequirement,
@@ -14,7 +15,7 @@ import {
   type CommunityServicesSnapshot,
   readCommunityServices,
 } from "./community-service-inventory";
-import type { ExtensionDisableReason } from "./extension-lifecycle";
+import { feedAdvisoryFor, readRevocations } from "./extension-revocations";
 import {
   activeExtensionJobIds,
   installedExtensionManifests,
@@ -314,18 +315,28 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
       reportRetiredEnvironmentSelection(namedRetired),
     );
     // Checked again until the operator has edited the variable, so the item
-    // clears soon after. Meanwhile every render is refused: a disable queued
-    // because the variable still selects a service would fail on each run, so
-    // the first run after the edit queues it.
+    // clears soon after. An enabled incompatible extension is still disabled
+    // once below (committing disabled and removing its container); excluding
+    // `namedRetired` from `roots` stops subsequent runs from re-queuing a
+    // resuming disable every five minutes while renders remain refused.
     if (namedRetired.length > 0) result.retry = true;
     const roots = new Set(selection.selectedRoots.filter((id) => !namedRetired.includes(id)));
     const leftContainers = new Set(
       community.incompatible.filter((entry) => entry.hasContainer).map((entry) => entry.serviceId),
     );
-    const disable = (id: string, reason: ExtensionDisableReason) =>
+    const disable = (id: string, reason: ExtensionDisabledReason, advisoryKey?: string) =>
       attempt(`The disable of extension ${id} could not be queued`, () =>
-        jobRunner.enqueue("extension.disable", { id, actorId: null, reason }, null),
+        jobRunner.enqueue(
+          "extension.disable",
+          { id, actorId: null, reason, ...(advisoryKey ? { advisoryKey } : {}) },
+          null,
+        ),
       );
+    let revocationsPromise: ReturnType<typeof readRevocations> | undefined;
+    const currentRevocations = () => {
+      revocationsPromise ??= readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
+      return revocationsPromise;
+    };
     // An extension whose only job is a disable (the revocation check's, say)
     // still gets its item, but no second disable.
     const disabling = await activeExtensionJobIds({ types: ["extension.disable"] });
@@ -363,8 +374,21 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
           component.kind === "service" &&
           (roots.has(component.componentId) || leftContainers.has(component.componentId)),
       );
-      if (unfinished && (await disable(id, problem ? "incompatible" : "admin")))
-        result.resumed.push(id);
+      if (unfinished) {
+        let reason: ExtensionDisabledReason = problem ? "incompatible" : "admin";
+        let advisoryKey: string | undefined;
+        if (!problem) {
+          const revocations = await currentRevocations();
+          if (!revocations.unverified) {
+            const advisory = feedAdvisoryFor(revocations.document, id, extension.installedVersion);
+            if (advisory) {
+              reason = "advisory";
+              advisoryKey = advisory.key;
+            }
+          }
+        }
+        if (await disable(id, reason, advisoryKey)) result.resumed.push(id);
+      }
     }
     return result;
   } catch (error) {

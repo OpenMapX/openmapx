@@ -66,9 +66,10 @@ function boundText(maxVersion: string | undefined): string {
  * disable job, unless an administrator acknowledged that very advisory and
  * enabled it again. The denials are the feed's stored copy, fresh or stale,
  * so an earlier denial stays in force while the feed cannot be read. An
- * extension a job is changing is left to that job; one whose only job is a
- * disable gets its items but no second disable. `exceptJobId` is the job that
- * asks, which holds the extension itself.
+ * extension a job is changing still gets its attention items, while that job
+ * finishes before any disable is queued; one whose only job is a disable
+ * likewise gets its items without a second disable. `exceptJobId` is the job
+ * that asks, which holds the extension itself.
  */
 export async function enforceRevocations(
   options: { only?: string; maxAgeMs?: number; exceptJobId?: string } = {},
@@ -76,7 +77,8 @@ export async function enforceRevocations(
   const { only, maxAgeMs = Number.POSITIVE_INFINITY, exceptJobId } = options;
   return serializeExtensionChecks(async () => {
     const result = { disabled: [] as string[], flagged: [] as string[], cleared: [] as string[] };
-    const { document } = await readRevocations({ maxAgeMs });
+    const { document, unverified } = await readRevocations({ maxAgeMs });
+    if (unverified) return result;
     const removed = new Map(document.removed);
     const kill = { critical: mergeCriticalAdvisories(document.critical) };
     const { remoteDisable } = await readExtensionPolicy();
@@ -91,7 +93,6 @@ export async function enforceRevocations(
     for (const extension of await listInstalledExtensions()) {
       const { id, name } = extension;
       if (only !== undefined && id !== only) continue;
-      if (held.has(id)) continue;
       const withdrawnKey = `extension-withdrawn:${id}`;
       const advisoryAttentionKey = `extension-advisory:${id}`;
       let flagged = false;
@@ -148,7 +149,7 @@ export async function enforceRevocations(
             action: EXTENSIONS_ACTION,
             occurrenceRef: key,
           });
-          if (remoteDisable && extension.enabled && !disabling.has(id)) {
+          if (remoteDisable && extension.enabled && !disabling.has(id) && !held.has(id)) {
             await jobRunner.enqueue(
               "extension.disable",
               { id, actorId: null, reason: "advisory", advisoryKey: key },

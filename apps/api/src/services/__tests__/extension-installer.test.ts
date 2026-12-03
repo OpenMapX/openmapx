@@ -117,6 +117,12 @@ vi.mock("../extension-data-removal", async (actual) => ({
   removeExtensionData: vi.fn(async () => ({ removed: ["volume openmapx-bundle-x-data"] })),
 }));
 const pendingErasures = vi.hoisted(() => new Map<string, number>());
+const enforceRevocationsMock = vi.hoisted(() =>
+  vi.fn(async () => ({ disabled: [], flagged: [], cleared: [] })),
+);
+vi.mock("../extension-revocation-check", () => ({
+  enforceRevocations: enforceRevocationsMock,
+}));
 vi.mock("../extension-state", () => ({
   extensionPendingErasures: vi.fn(async (id: string) => pendingErasures.get(id) ?? 0),
 }));
@@ -233,6 +239,7 @@ let installExtension: (
 let previewExtensionInstall: typeof import("../extension-installer.js").previewExtensionInstall;
 let preflightExtensionInstall: typeof import("../extension-installer.js").preflightExtensionInstall;
 let removeExtension: typeof import("../extension-installer.js").removeExtension;
+let handleExtensionInstallJob: typeof import("../extension-installer.js").handleExtensionInstallJob;
 let handleExtensionRemoveJob: typeof import("../extension-installer.js").handleExtensionRemoveJob;
 let ExtensionReviewRequiredError: typeof import("../extension-installer.js").ExtensionReviewRequiredError;
 let confirmationFor: (opts: InstallOptions) => Promise<string | undefined>;
@@ -245,6 +252,7 @@ beforeAll(async () => {
     previewExtensionInstall,
     preflightExtensionInstall,
     removeExtension,
+    handleExtensionInstallJob,
     handleExtensionRemoveJob,
     ExtensionReviewRequiredError,
   } = installer);
@@ -3399,4 +3407,45 @@ it("finishes original committed bookkeeping despite a later revocation without r
     expect.objectContaining({ outcome: "rollback" }),
     expect.anything(),
   );
+});
+
+describe("handleExtensionInstallJob", () => {
+  it("enforces revocations on terminal failure and skips enforcement on resume-later errors", async () => {
+    enforceRevocationsMock.mockClear();
+    const { JobObservationPending } = await import("../admin-job-failure.js");
+    const confirmation = await confirmationFor({
+      manifest: INTEGRATION_ONLY,
+      sourceTrust: "community",
+    });
+    const makePayloadCtx = () => ({
+      ...makeCtx("extension.install"),
+      payload: {
+        manifest: INTEGRATION_ONLY,
+        sourceTrust: "community",
+        confirmation,
+      },
+    });
+
+    vi.mocked(getKillSwitch).mockResolvedValueOnce({
+      removed: new Map(),
+      critical: new Map([["bundle-x", { reason: "revoked before install" }]]),
+      stale: false,
+      checkedAtMs: null,
+    });
+    const terminalCtx = makePayloadCtx();
+    await expect(handleExtensionInstallJob(terminalCtx)).rejects.toThrow("revoked before install");
+    expect(enforceRevocationsMock).toHaveBeenCalledWith({
+      only: "bundle-x",
+      maxAgeMs: 0,
+      exceptJobId: terminalCtx.jobId,
+    });
+
+    enforceRevocationsMock.mockClear();
+    publishIntegrationMock.mockRejectedValueOnce(new JobObservationPending("transport"));
+    const pendingCtx = makePayloadCtx();
+    await expect(handleExtensionInstallJob(pendingCtx)).rejects.toBeInstanceOf(
+      JobObservationPending,
+    );
+    expect(enforceRevocationsMock).not.toHaveBeenCalled();
+  });
 });

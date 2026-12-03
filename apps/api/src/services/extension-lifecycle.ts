@@ -3,6 +3,11 @@
  * removing it. Each runs under the extension change lock as a journalled
  * extension workflow, like the install and remove jobs.
  */
+import {
+  ADVISORY_KEY_PATTERN,
+  EXTENSION_DISABLED_REASONS,
+  type ExtensionDisabledReason,
+} from "@openmapx/core/api-contracts";
 import type { services as coreServices } from "@openmapx/core/server";
 import {
   HOST_PLATFORM_VERSIONS,
@@ -23,7 +28,7 @@ import {
 import { readCommunityServices } from "./community-repositories";
 import { extensionRequirements } from "./extension-compatibility";
 import { removeExtensionData } from "./extension-data-removal";
-import { ExtensionPreflightError } from "./extension-errors";
+import { ExtensionPreflightError, REVOCATION_UNVERIFIED_MESSAGE } from "./extension-errors";
 import { waitForExtensionServicesHealthy } from "./extension-health-wait";
 import {
   applySelectionRoots,
@@ -50,14 +55,12 @@ import type { JobContext } from "./job-runner";
 import { ApiOpsError, createDurableOpsKey, OpsObservationPending } from "./ops-client";
 import { getServiceRegistry, initServiceRegistry } from "./service-registry";
 
-export type ExtensionDisableReason = "admin" | "advisory" | "incompatible";
 export interface ExtensionDisablePayload {
   id: string;
   actorId: string | null;
-  reason: ExtensionDisableReason;
+  reason: ExtensionDisabledReason;
   advisoryKey?: string;
 }
-const DISABLE_REASONS: readonly ExtensionDisableReason[] = ["admin", "advisory", "incompatible"];
 
 /**
  * What an operation failure says an operator must do: the agent's own words
@@ -118,13 +121,24 @@ async function disableExtensionNow(
     .filter((component) => component.kind === "integration")
     .map((component) => component.componentId);
 
-  // Before anything asks the operations agent: from here on the loader leaves
-  // the extension's integrations out at every reload and start, whatever
-  // happens to the steps below, an unreachable agent included.
+  // Before anything asks the operations agent: commit disabled and reload
+  // integrations immediately so the extension's in-process code stops serving
+  // even when recovery, inspection, container removal or rendering fails below.
   await extensionDatabaseStep(workflow, "disable.state", { id }, async (tx) => {
     await setExtensionEnabled(tx, id, false);
     return null;
   });
+  let integrationsReloaded = false;
+  if (integrationIds.length > 0) {
+    try {
+      await reloadIntegrations();
+      integrationsReloaded = true;
+    } catch (error) {
+      await ctx
+        .log(`Reloading integrations after disabling failed: ${(error as Error).message}`, "stderr")
+        .catch(() => {});
+    }
+  }
   await ctx.setProgress(10);
 
   // This job only removes containers and renders without them, which no other
@@ -191,7 +205,8 @@ async function disableExtensionNow(
   await ctx.setProgress(80);
 
   // A failed reload fails the job; the disabled state already holds for the next start.
-  if (integrationIds.length > 0) await reloadIntegrations();
+  if (integrationIds.length > 0 && (!integrationsReloaded || serviceIds.length > 0))
+    await reloadIntegrations();
 
   await applyChangedCapabilityConsumers(ctx, before, snapshot.name);
   await ctx.setProgress(100);
@@ -203,12 +218,12 @@ function disablePayload(value: unknown): ExtensionDisablePayload {
   const payload = (value ?? {}) as Record<string, unknown>;
   if (typeof payload.id !== "string" || payload.id.length === 0)
     throw new Error("extension disable job is missing id");
-  if (!DISABLE_REASONS.includes(payload.reason as ExtensionDisableReason))
+  if (!EXTENSION_DISABLED_REASONS.includes(payload.reason as ExtensionDisabledReason))
     throw new Error("extension disable job has an unknown reason");
   return {
     id: payload.id,
     actorId: typeof payload.actorId === "string" ? payload.actorId : null,
-    reason: payload.reason as ExtensionDisableReason,
+    reason: payload.reason as ExtensionDisabledReason,
     ...(typeof payload.advisoryKey === "string" ? { advisoryKey: payload.advisoryKey } : {}),
   };
 }
@@ -351,7 +366,12 @@ async function enableExtensionNow(
     const [problem] = incompatibleRequirements(await extensionRequirements(id));
     if (problem) throw new ExtensionPreflightError(incompatibilitySentence(id, problem));
     const record = await installedExtensionRecord(id);
-    const { document } = await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
+    const { document, unverified } = await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
+    if (unverified)
+      throw new ExtensionPreflightError(
+        REVOCATION_UNVERIFIED_MESSAGE,
+        "EXTENSION_REVOCATION_UNVERIFIED",
+      );
     const advisory = feedAdvisoryFor(document, id, record?.installedVersion);
     if (
       advisory &&
@@ -560,7 +580,14 @@ async function revertEnable(
     await attempt("reload the integrations without the extension", () => reloadIntegrations());
 }
 
-const ADVISORY_KEY = /^[a-f0-9]{64}$/;
+function isResumeLater(ctx: JobContext, error: unknown): boolean {
+  return (
+    ctx.signal.aborted ||
+    error instanceof JobObservationPending ||
+    error instanceof OpsObservationPending ||
+    error instanceof JobOwnershipLost
+  );
+}
 
 function enablePayload(value: unknown): ExtensionEnablePayload {
   const payload = (value ?? {}) as Record<string, unknown>;
@@ -571,7 +598,7 @@ function enablePayload(value: unknown): ExtensionEnablePayload {
   if (
     payload.acknowledgedAdvisoryKey !== undefined &&
     (typeof payload.acknowledgedAdvisoryKey !== "string" ||
-      !ADVISORY_KEY.test(payload.acknowledgedAdvisoryKey))
+      !ADVISORY_KEY_PATTERN.test(payload.acknowledgedAdvisoryKey))
   )
     throw new Error("extension enable job has a malformed advisory acknowledgement");
   return {
@@ -585,24 +612,30 @@ function enablePayload(value: unknown): ExtensionEnablePayload {
 
 export async function handleExtensionEnableJob(ctx: JobContext): Promise<Record<string, unknown>> {
   const payload = enablePayload(ctx.payload);
-  const enabled = await enableExtension(ctx, payload);
-  // The notice of an advisory the administrator has just acknowledged would
-  // otherwise read as unanswered until the daily check. The enabled state and
-  // the acknowledgement are stored, so a failure here only leaves the notice
-  // to that check. The stored copy of the feed is enough: the acknowledgement
-  // was checked against it.
+  let resumeLater = false;
   try {
-    const { enforceRevocations } = await import("./extension-revocation-check");
-    await enforceRevocations({ only: payload.id, exceptJobId: ctx.jobId });
+    return await enableExtension(ctx, payload);
   } catch (error) {
-    await ctx
-      .log(
-        `The advisory notice could not be brought up to date: ${(error as Error).message}`,
-        "stderr",
-      )
-      .catch(() => {});
+    resumeLater = isResumeLater(ctx, error);
+    throw error;
+  } finally {
+    // Also on terminal failures: a daily check that ran while this job held
+    // the extension skipped queuing a disable, so re-evaluate once this job
+    // finishes (not when it yields to resume later).
+    if (!resumeLater) {
+      try {
+        const { enforceRevocations } = await import("./extension-revocation-check");
+        await enforceRevocations({ only: payload.id, exceptJobId: ctx.jobId });
+      } catch (error) {
+        await ctx
+          .log(
+            `The advisory notice could not be brought up to date: ${(error as Error).message}`,
+            "stderr",
+          )
+          .catch(() => {});
+      }
+    }
   }
-  return enabled;
 }
 
 /** Extension ids that still own data and are not installed: claimed ids without an `installed_extension` row. */

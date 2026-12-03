@@ -39,6 +39,7 @@ export type EnableAdminExtension409 =
       code?: string;
     }
   | {
+      code: "EXTENSION_ADVISORY_UNACKNOWLEDGED";
       error: string;
       advisory: {
         /** @pattern ^[a-f0-9]{64}$ */
