@@ -376,7 +376,7 @@ files into the store by hand and they are ignored.
 
 For distribution, wrap the artifact in an [`extension.json`](#bundle-it-as-an-extension)
 so an operator installs it from the **Extensions** store (or
-`pnpm openmapx ext install <extension.json-url>`): that's the recommended path,
+`pnpm openmapx ext install <extension.json-url> --confirmation <fingerprint>`): that's the recommended path,
 and it's required once your extension also ships a companion service. The operator
 CLI previews before queuing an install. First inspect
 `pnpm openmapx ext preview <extension.json-url>` and deliberately pass its exact
@@ -479,7 +479,7 @@ openmapx-ext bundle --input extension.source.json --out extension.json
 openmapx-ext validate extension.json --kind extension
 ```
 
-Sign in as an administrator on that disposable full stack, open **Admin → Extensions → Install from URL**, and enter the controlled HTTPS URL of your `extension.json`. Review and confirm the community extension preview. From the stack's checkout, `pnpm openmapx ext install <url> --session-file <file>` does the same as that administrator, with the session cookie in a private file (see the [CLI reference](./cli-reference.md)).
+Sign in as an administrator on that disposable full stack, open **Admin → Extensions → Install from URL**, and enter the controlled HTTPS URL of your `extension.json`. Review and confirm the community extension preview. From the stack's checkout, `pnpm openmapx ext preview <url> --session-file <file>` followed by `pnpm openmapx ext install <url> --confirmation <fingerprint> --session-file <file>` does the same as that administrator, with the session cookie in a private file (see the [CLI reference](./cli-reference.md)).
 
 Verify configuration forwarding, actual service readiness and displayed data, required attribution, reinstall/update behavior, and recovery from an intentionally failing candidate. A manifest-only integration does not register a provider or introduce executable UI. Passing author CI or showing a healthy manifest does not establish those runtime results.
 
@@ -646,11 +646,116 @@ openmapx-ext bundle --input extension.source.json --out extension.json
 openmapx-ext validate extension.json --kind extension
 ```
 
-The input can include `config`. Do not combine `--input` with metadata or component flags. Validation finishes before the output file is written.
+The input can include `config`, the extension's settings (see
+[below](#extension-settings-config)). Do not combine `--input` with metadata or component flags. Validation finishes before the output file is written.
 
 Publish `extension.json` at an HTTPS URL after the artifacts and service revision it references are available. Catalog verification binds the exact manifest bytes to a SHA-256 pin; a moving URL or catalog inclusion alone does not establish verified trust. Updates to verified content require reviewed pins for the new version. Direct-URL installs remain community trust. See [Community extensions](../administration/community-extensions.md) for the current catalog and update rules.
 
 Manifest, integration-artifact, service-repository, and custom-catalog URLs must use HTTPS and must not contain a username, password, query, or fragment. Put authentication in a reviewed runtime credential flow instead of a signed or credential-bearing acquisition URL; OpenMapX persists extension provenance and does not support request-only secrets for extension downloads. Service repositories are also limited to the supported public Git hosts and default HTTPS port. The authoring CLI applies the same locator contract when validating or emitting a bundle.
+
+### Extension settings (`config[]`)
+
+An extension's settings are the entries of its manifest's `config` array. Each
+entry is one value, entered or generated once for the whole extension, that
+reaches every target the entry names:
+
+```json
+"config": [
+  {
+    "key": "instanceId",
+    "targets": [
+      { "component": "service:conditions-ingest", "key": "CONDITIONS_INSTANCE_ID" },
+      { "component": "integration:conditions", "key": "instanceId" }
+    ]
+  },
+  {
+    "key": "feedToken",
+    "secret": true,
+    "generated": true,
+    "targets": [
+      { "component": "service:conditions-ingest", "key": "FEED_TOKEN" },
+      { "capability": "road-conditions-feed" }
+    ]
+  }
+]
+```
+
+Admission refuses a manifest that breaks any of these rules:
+
+- A `key` is lowerCamel (`instanceId`), at most 64 characters, and unique; a
+  manifest has at most 64 entries.
+- `targets` holds 1 to 16 targets, each one of:
+  - `{ "component": "service:<id>", "key": "<KEY>" }`: a key of that service's
+    `configSchema`, in its `UPPER_SNAKE` style;
+  - `{ "component": "integration:<id>", "key": "<key>" }`: a key of that
+    integration's `configSchema`, in its lowerCamel style;
+  - `{ "capability": "<name>" }`: the platform services that consume the
+    capability. It must be a capability a platform service consumes (today
+    only `road-conditions-feed`, which data-manager reads) and that a service
+    of the same extension provides; see
+    [Providing a capability to the platform](./service-manifest.md#providing-a-capability-to-the-platform).
+- A component target names a component the same manifest declares, and each
+  component key, like each capability, receives at most one entry.
+- `secret` matches the target field: a field marked `"x-openmapx-secret": true`
+  needs a secret entry, any other field a non-secret one, and a non-secret
+  field must be a `string` field. A capability target needs `secret`.
+- `generated: true` needs `secret`. A secret takes no `default`; a `default`
+  has at most 4,096 characters and must be accepted by every field it reaches.
+- Every key that a service which is not `optional` lists as `required` is set
+  by an entry or has a default in that service's schema.
+
+An entry is **required** when it is neither generated nor has a default and it
+reaches a required key of a service that is not optional. The install review
+asks for every required value and offers the others. A value has at most 8,192
+characters, a secret at most 16,384. Each value is checked against the schema
+of every field it reaches, with the validator of that component's own settings
+form, before any job is queued: a refusal is `400 INVALID_EXTENSION_SETTING`
+with the key and the reason, never the value. An empty value means "not set"
+for an entry that is not required.
+
+A **generated** value is 64 lower-case hexadecimal characters (32 random
+bytes). The platform creates it once, at the first install, and keeps it across
+updates and reinstalls, so a service may seal data with it.
+
+How a value arrives:
+
+- A service gets a non-secret value as the environment variable of its key,
+  and a secret as the Docker secret `/run/secrets/<KEY>` with `<KEY>_FILE`
+  naming it, as any other value of its `configSchema`.
+- An integration gets a non-secret value in its resolved configuration and
+  reads a secret with `ctx.secrets.get("<key>")`.
+- A consuming platform service gets a capability's value as a secret file
+  beside the provider's address.
+- A component key an entry targets is managed by the extension: the service
+  and integration forms label it **extension setting** and refuse to change it
+  (`409 MANAGED_BY_EXTENSION_SETTING`, with the extension id and the setting
+  key).
+
+What an update does to stored values:
+
+- Stored values stay; their targets follow the new version's manifest.
+- An entry the new version drops is deleted, except a generated value: it
+  stays, reaching nothing, so a later version that declares the entry again
+  gets the same value.
+- An entry that becomes secret has its stored value sealed. An entry that stops
+  being secret keeps its sealed value but delivers nothing until an
+  administrator enters it again; the review counts it as not set, so it asks
+  for a required one.
+- A new required entry needs a fresh review: an update without a confirmation
+  is refused before it changes anything, naming the setting.
+- An update that fails and is rolled back leaves the settings as they were,
+  including a generated value it created.
+
+After the install, this release changes settings only through
+`PUT /api/admin/extensions/<id>/settings`; the admin panel opens no settings
+dialog yet and the CLI has no command for it.
+
+Names an extension uses are claimed for it. Its service ids, integration ids,
+database roles and schemas belong to the extension that first installed them,
+also after an uninstall that keeps its data, and another extension that asks
+for one is refused before anything changes. The extension ids `catalog`,
+`install`, `install-preview`, `installed`, `refresh-catalog`, `sources` and
+`update` are reserved for the admin API's own paths.
 
 ### End-to-end install
 
@@ -675,7 +780,8 @@ For the operator, updating is `pnpm openmapx ext update <id>` (or the **Update**
 action in the admin panel, offered once the store sees your newer release); it
 applies the new component set as one job. The companion service remains
 responsible for schema compatibility and migration recovery. Something installed directly by URL (not via a
-catalog) is updated by re-running `pnpm openmapx ext install <newer extension.json url>`.
+catalog) is updated by previewing and installing the newer `extension.json` URL again, with
+`pnpm openmapx ext install <newer extension.json url> --confirmation <fingerprint>`.
 For a catalog update that asks for a new grant, host port, required setting or
 integration, adds code that runs in the API or the browser to an integration
 that had none, or comes from a source of another trust level, run `pnpm openmapx ext preview <id>` first, review its changes, commits, grants,

@@ -114,7 +114,10 @@ changed in the service or integration forms (`409 MANAGED_BY_EXTENSION_SETTING`,
 with the extension id and the setting key). `GET` and
 `PUT /api/admin/extensions/:id/settings` read and change them; a change is
 checked against the fields it reaches (`400 INVALID_EXTENSION_SETTING`) and
-applies every enabled service it reaches.
+applies every enabled service it reaches. After the install, that route is the
+only way to change a setting in this release: the admin panel opens no
+settings dialog yet, and the CLI has no command for it. The service and
+integration forms label a field an extension setting manages as such.
 
 Service ids, integration ids, database roles and schemas now belong to the
 extension that first installed them, and another extension that asks for one
@@ -143,7 +146,8 @@ is rolled back. When an undo step cannot finish, the job stays pending
 recovery, retries after 2, 10 and 30 minutes, and every other extension
 change is refused meanwhile with a message naming that job; after the
 automatic retries, **Retry recovery** on the job in Activity or
-`pnpm openmapx ext recover <jobId>` tries again.
+`pnpm openmapx extensions recover <jobId>` tries again. Activity offers no
+**Cancel** for a job pending recovery.
 
 ### Road-conditions feed
 
@@ -175,8 +179,8 @@ release can be installed on, or keeps working on, this version of OpenMapX.
 - A service may now have 512 configuration fields instead of 128.
 - The audit log has the actions `extension.settings.update` and
   `job.recovery.retry`.
-- Secrets typed into the review or settings dialog are sent at once or fail
-  while offline, and are never kept in the browser's offline cache.
+- Secrets typed into the review dialog are sent at once or fail while
+  offline, and are never kept in the browser's offline cache.
 
 ### API changes
 
@@ -209,6 +213,11 @@ release can be installed on, or keeps working on, this version of OpenMapX.
   with the settings route's `400 INVALID_EXTENSION_SETTING`; an update without a
   confirmation reads the review for that when it is given values. Other
   failures keep the generic text.
+- In the `missingSettings` list that `REQUIRED_SETTINGS_MISSING` error bodies
+  carry, each service's `keys` may now hold 512 keys instead of 64. The
+  shared error schema of nearly every operation in the OpenAPI document widens
+  accordingly; a client that validates responses strictly sees the larger
+  bound.
 - Admin service summaries and details gain `health` (`healthy`, `unhealthy`,
   `starting`, `none` or `unknown`); a resolved configuration value can have the
   source `extension`.
@@ -223,7 +232,7 @@ OpenMapX precedes this baseline.
 ## Who is affected
 
 Operators who install community extensions, and anyone running OpenConditions
-on the development branch; authors of community services and extensions;
+with an earlier version of OpenMapX; authors of community services and extensions;
 maintainers of clients of the extension administration API and of the admin
 service API; developers with a local database.
 

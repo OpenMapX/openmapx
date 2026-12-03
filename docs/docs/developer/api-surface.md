@@ -525,9 +525,13 @@ internal service credentials or data-manager destinations.
 
 ## Activity administration
 
-The `activity-admin` family adopts exactly five core operations: list jobs, inspect
-one source-qualified job, cancel an application job, read stream metrics and open
-an application-job SSE connection. `activityAdminOperations` in
+The `activity-admin` family adopts exactly six core operations: list jobs, inspect
+one source-qualified job, cancel an application job, retry the recovery of an
+extension job pending recovery (`retryAdminActivityJobRecovery`,
+`POST /api/admin/jobs/:id/retry-recovery`, answering 404 for an unknown job and
+409 for one that is not pending recovery or is being run), read stream metrics
+and open an application-job SSE connection. A job pending recovery is not
+cancelable. `activityAdminOperations` in
 `@openmapx/core/api-contracts` supplies their request/response schemas. Routes use
 the shared administration registrar after their inherited admin guard; the older
 data-manager family retains its existing validation phase and hooks.
@@ -621,8 +625,9 @@ this family. Host configuration revision ownership is documented in
 
 ## Extension administration
 
-`extensionAdminOperations` owns all eleven catalog, installed-extension, preview,
-install/update/remove, source and refresh operations. Producers use the shared
+`extensionAdminOperations` owns all thirteen catalog, installed-extension, preview,
+install/update/remove, settings (`GET` and `PUT /api/admin/extensions/:id/settings`),
+source and refresh operations. Producers use the shared
 administration registrar after the inherited admin guard. The independent
 extension preview limiter and the shared install/update store limiter run before
 structural validation; global CSRF, public rate limits
@@ -677,6 +682,35 @@ class. Never return or log arbitrary dependency messages, URLs, schema values or
 filesystem paths. Detail resolution failure retains its 200/empty-component
 fallback with safe diagnostics. The canonical wire schemas and generated SDK
 signatures are unchanged by these domain corrections.
+
+The preview's review carries per-service `grants` (with their `risk`),
+`databaseRoles`, `missingHostPaths`, `integrations`, `code`, `settings` (with
+their `targets`), `changes` for an update, `warnings`, `problems` and a
+`confirmation` that is null while there are problems. Install and update
+check the request against a fresh review. A refusal the platform raises
+deliberately before or in that review is answered `400 { code, error }`, where
+`error` is the platform's reason, written for the administrator these routes
+serve: the extension id, the names another extension owns, a service
+repository's or integration archive's validation problems, the catalogue's
+verdict. That is the one deliberate exception to the fixed messages above;
+any other failure keeps the generic operation message. The codes are
+`EXTENSION_ID_RESERVED`, `EXTENSION_PLATFORM_UNSUPPORTED`, `EXTENSION_REVOKED`,
+`EXTENSION_MANIFEST_INVALID`, `EXTENSION_NAME_OWNED`,
+`EXTENSION_REPOSITORY_REJECTED`, `EXTENSION_INTEGRATION_REJECTED` and
+`EXTENSION_REFUSED`, and for install and update also
+`EXTENSION_REVIEW_PROBLEMS` and `EXTENSION_REVIEW_STALE`. Install, update and
+the settings `PUT` refuse a value that a field it reaches refuses with
+`400 INVALID_EXTENSION_SETTING` and `Setting "<key>": <reason>`, never the
+value, before anything is queued or stored.
+
+The settings `PUT` needs an `Idempotency-Key` header: a retry with the same key
+and values finds the first attempt's jobs, and the same key with other values
+answers `409 IDEMPOTENCY_KEY_REUSED`. A component key an extension setting
+manages is refused by the service and integration configuration and credential
+routes with `409 { code: "MANAGED_BY_EXTENSION_SETTING", extensionId, key }`,
+and a role's connection key with `409 MANAGED_BY_PLATFORM`. Admin service
+summaries and details carry `health`, and a resolved configuration value can
+have the source `extension`.
 
 The browser extension consumer uses the generated family and canonical inferred
 contracts, including separate catalog list/detail projections and inert unknown

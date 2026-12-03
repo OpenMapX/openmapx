@@ -50,7 +50,7 @@ and stage repositories. Deliberately supply the inspected fingerprint with
 `ext install <idOrUrl> --confirmation <fingerprint>`, which every install needs,
 or `ext update <id> --confirmation <fingerprint>` after previewing that same
 catalog ID, which an update needs when it asks for anything new. Because
-install, and update with `--confirmation`, obtain another preview, respect the
+install, and update with `--confirmation` or `--set`, obtain another preview, respect the
 one-preview-per-30-seconds limit after `ext preview`; a 429 exits without
 retrying. Wait for `Retry-After` before a deliberate new invocation.
 

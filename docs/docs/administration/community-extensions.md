@@ -165,12 +165,14 @@ The same operations are available on the CLI:
 ```bash
 SESSION="$HOME/.local/state/openmapx/admin-session"
 pnpm openmapx ext browse --session-file "$SESSION"                 # list the catalog
-pnpm openmapx ext preview openconditions --session-file "$SESSION" # inspect bindings and fingerprint
-pnpm openmapx ext install <catalog-id> --session-file "$SESSION"    # acquire preview, then queue if consent permits
-pnpm openmapx ext install https://example.com/my-ext/extension.json --session-file "$SESSION"
+pnpm openmapx ext preview <catalog-id> --session-file "$SESSION"   # inspect the review and its fingerprint
+pnpm openmapx ext install <catalog-id> --confirmation <fingerprint> --session-file "$SESSION"
+pnpm openmapx ext preview https://example.com/my-ext/extension.json --session-file "$SESSION"
+pnpm openmapx ext install https://example.com/my-ext/extension.json --confirmation <fingerprint> --session-file "$SESSION"
 pnpm openmapx ext list --session-file "$SESSION"                   # what's installed
-pnpm openmapx ext update <id> --session-file "$SESSION"            # update to the currently authorized version
+pnpm openmapx ext update <id> --session-file "$SESSION"            # update when it asks for nothing new
 pnpm openmapx ext remove <id> --session-file "$SESSION"            # uninstall (removes its services + integrations)
+pnpm openmapx extensions recover <jobId> --session-file "$SESSION" # retry a job pending recovery
 ```
 
 The CLI acts as your administrator session, exactly as `pnpm openmapx system
@@ -222,6 +224,16 @@ one-preview-per-30-seconds limit after an explicit `ext preview` before
 invoking them. A 429 exits without retrying; wait for its `Retry-After` before
 a deliberate new invocation.
 
+When the platform refuses an extension before there is a review (a reserved
+id, a name or component another extension owns, a service repository or
+integration archive that breaks the rules, a platform that is too old, a
+delisted or critical extension), preview, install and update print its code
+and its reason, for example `HTTP 400 EXTENSION_ID_RESERVED: "Extension id
+\"catalog\" is reserved: …"`; the admin panel shows the same reason under
+**This extension cannot be installed here**. A value a setting's target field
+refuses is answered `INVALID_EXTENSION_SETTING` with the key and the reason,
+before anything is queued.
+
 Missing or mismatched confirmation fails with a nonzero exit before the write.
 If the snapshot moves between inspection and install/update, run a new explicit
 preview and review it before supplying its fingerprint. The CLI never copies a
@@ -251,8 +263,10 @@ steps again 2, 10 and 30 minutes later. Every other extension change is refused
 meanwhile, with a message that names the job. Once the automatic retries have
 ended, resolve what blocks it (the job's log names each undo that failed), then
 choose **Retry recovery** on the job in **Admin → Activity** or run
-`openmapx extensions recover <jobId>`. Its next run tries at once, with a fresh
-deadline for the operations it sends, and the retry schedule starts again.
+`pnpm openmapx extensions recover <jobId>`. Its next run tries at once, with a
+fresh deadline for the operations it sends, and the retry schedule starts
+again. Such a job cannot be cancelled: Activity offers no **Cancel** for it,
+because cancelling would leave its changes in place with nothing to undo them.
 
 The normal sequence is:
 
@@ -543,8 +557,16 @@ A storage or refresh error is not evidence that the catalog is empty.
   Standalone installs of the same component are left alone. It keeps the
   extension's data: its settings (generated secrets included), database roles
   and their schemas, named volumes and the names it claimed, so installing it
-  again finds them, and no other extension can take those names. No admin
-  action removes them yet.
+  again finds them, and no other extension can take those names. This release
+  has no action that removes an extension's data, in the admin panel, the API
+  or the CLI; a later release adds one.
+- **Settings** of an extension are entered in its install or update review.
+  After the install, this release changes them only through
+  `PUT /api/admin/extensions/<id>/settings` (with an `Idempotency-Key` header);
+  the admin panel opens no settings dialog yet and the CLI has no command for
+  it. A component field or credential that an extension setting manages is
+  labelled **extension setting** in the service and integration forms, which
+  refuse to change it.
 - The catalog and a separate **revocation feed** can carry a **kill-switch**. An
   extension listed as `removed` is shown as delisted and cannot be installed or
   updated. One listed as `critical` refuses preview, new installation and update
@@ -634,184 +656,90 @@ road weather, service vehicles and border-crossing data. The companion
 contributions API accepts crowd reports. Which data is usable depends on the
 installed release, feed credentials, source policy and publication state.
 
-:::caution[No OpenConditions release runs on the development branch yet]
+:::caution[No OpenConditions release can be installed on this version]
 The published OpenConditions releases rely on per-service network bridges that
-OpenMapX no longer has, and they request none of the grants that replace them.
-Until an OpenConditions release that requests its grants is published, no
-OpenConditions release runs on the development branch. The steps below describe
-the released versions of OpenMapX.
+this version of OpenMapX no longer has, and they request none of the grants
+that replace them. No published OpenConditions release can be installed on, or
+keeps working on, this version; an OpenConditions release that requests its
+grants (0.9.0) is needed. Until it is published, do not install the
+OpenConditions entry of the default catalog. The
+manual steps of earlier OpenMapX versions (database roles created by hand, a
+`DATABASE_URL` credential, bridges to built-in services) do not apply to this
+version; they are in the documentation of those versions.
 :::
 
-Inspect the currently authorized catalog entry and pinned service manifests;
-do not assume that a moving upstream release matches an older deployment.
+Once such a release is in the catalog, it is installed like any other
+community extension, and this version of OpenMapX does for it what earlier
+versions left to the operator:
+
+1. Inspect the review. It names each service's grants, for example
+   `platform-service:postgis`, `reachable-by-platform` and the database roles
+   the services ask for with the schemas they create, and the settings the
+   release declares with where each value goes. Confirm only what you
+   reviewed:
+
+   ```bash
+   SESSION="$HOME/.local/state/openmapx/admin-session"   # your administrator session cookie
+   pnpm openmapx ext preview openconditions --session-file "$SESSION"
+   # After reviewing the preview, wait for its preview rate-limit window if needed:
+   pnpm openmapx ext install openconditions --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
+   ```
+
+   In the admin panel, the same review asks for the required settings and the
+   acknowledgement. Secrets the release marks as generated are created once by
+   the platform and kept across updates.
+
+2. The install provisions each requested database role with a password the
+   operations agent generates, hands the service its connection string as a
+   Docker secret, starts the services and waits until they are healthy. Do not
+   create roles or set `DATABASE_URL` yourself.
+3. Data Manager reads live traffic from the installed service that provides
+   `road-conditions-feed` (see below), with the token the release's settings
+   give it.
+4. The API's built-in `openconditions` integration still reads its endpoints
+   and tokens from `infra/docker/.env` (below); set them and recreate the API.
+
+Follow the job in **Activity**. A completed installation does not prove that
+the feed credentials are valid; check each service's health and logs.
+OpenConditions' own rules still apply, for example that an instance id, once
+recorded, must never change; read the release's own documentation before the
+first start.
+
+### What OpenMapX reads from OpenConditions
+
+This describes the current behaviour of this version; it does not depend on an
+OpenConditions release.
+
+The API's built-in `openconditions` integration and its contributions relay
+read their endpoints and tokens from `infra/docker/.env`:
 
 ```bash
-SESSION="$HOME/.local/state/openmapx/admin-session"   # your administrator session cookie
-pnpm openmapx ext preview openconditions --session-file "$SESSION"
-# After reviewing the preview, wait for its preview rate-limit window if needed:
-pnpm openmapx ext install openconditions --confirmation <fingerprint> --session-file "$SESSION"
+OPENCONDITIONS_URL=http://openmapx-openconditions-ingest:4100
+OPENCONDITIONS_CONTRIBUTIONS_URL=http://openmapx-openconditions-contributions-api:4200
+OPENCONDITIONS_OPERATOR_TOKEN=
+OPENCONDITIONS_RELAY_TOKEN=<the contributions service's relay token>
 ```
 
-Pass each setting the preview lists as required with `--set <key>=<value>`, a
-secret one with `--set-file <key>=<path>`; the published releases declare none.
-Use the exact fingerprint from the reviewed output. Check **Activity**, then configure the installed services. A completed
-installation does not prove that their database and feed credentials are valid.
-
-### Configuring the OpenConditions services
-
-1. Open **System → Services → openconditions-ingest** and
-   **openconditions-contributions-api**. Read each installed manifest's fields
-   and setup guides.
-2. Set secrets on **Credentials**. The API vault needs the secrets key that
-   `pnpm openmapx compose render` generates; generated containers receive private secret files through
-   `<KEY>_FILE`. The ingest and contributions services need `DATABASE_URL`.
-   Never give a community service the PostgreSQL superuser's URL, even when its
-   own documentation suggests one, nor the `openmapx_api` and
-   `openmapx_data_manager` roles: any of them would let it read and change
-   accounts and the platform's configuration. The superuser is worse still: it
-   can change every role and run commands in the database container. Create a
-   dedicated role for each service with only
-   what it needs, as shown below, and use
-   `postgresql://<role>:<password>@openmapx-postgis:5432/openmapx` with a correctly
-   URL-encoded password. The contributions service also declares
-   `OPENCONDITIONS_GRANT_SECRET` and `OPENCONDITIONS_REVIEWER_TOKEN`; generate
-   separate values with `openssl rand -hex 32`. `OPENCONDITIONS_SECRETS_KEY`
-   encrypts the OAuth grants and private keys OpenConditions stores in the
-   database: generate one value with `openssl rand -hex 32` (64 hexadecimal
-   characters) for **openconditions-ingest**, and copy that same value, never a
-   newly generated one, into the **Credentials** of every other OpenConditions
-   service that declares it: the contributions service and, when enabled, the
-   heavy-feeds process `openconditions-ingest-heavy`. A federation service
-   started from its own compose file gets the copy as a mounted file, as
-   OpenConditions'
-   [federation guide](https://github.com/openconditions/openconditions/blob/main/docs/federation-onboarding.md)
-   shows. The first ingest process to start seals its key in
-   `conditions.secrets_key_check`, and every other service refuses to start
-   with a different key, with an error naming that table; start the ingest
-   service first. A lost key means deleting the sealed rows and logging in to
-   every OAuth feed again; see OpenConditions'
-   [secrets encrypted at rest](https://github.com/openconditions/openconditions#secrets-encrypted-at-rest).
-   OpenMapX's vault stores the key in `public.service_secret`, encrypted with
-   OpenMapX's secrets key file `infra/docker/secrets/secrets-key`, so a full
-   database backup holds it, encrypted, next to the values it protects. Such a
-   backup is safe for them only while that key file stays out of it. Keep both
-   keys, the OpenConditions secrets key and OpenMapX's `secrets-key`, in your
-   recovery set (see
-   [Backup & restore](./backup-and-restore.md#what-gets-skipped-and-why)).
-   A role is created once, as the superuser, in the `postgis` container. A
-   service that creates its own schemas needs `CREATE` on the database; it then
-   owns those schemas. The ingest service checks that right at every start,
-   since it runs `CREATE SCHEMA IF NOT EXISTS conditions` each time, so do not
-   revoke it after installation. Give each role a search path of its own schemas and
-   `extensions`, where PostGIS lives; leave out `public`, which the API's role
-   owns. Create both OpenConditions roles before the ingest service first
-   starts:
-
-   ```bash
-   docker exec -it openmapx-postgis psql -U postgres -d openmapx
-   ```
-
-   ```sql
-   CREATE ROLE openconditions_ingest LOGIN PASSWORD '<openssl rand -hex 32>';
-   ALTER ROLE openconditions_ingest SET search_path = conditions, extensions;
-   GRANT CREATE ON DATABASE openmapx TO openconditions_ingest;
-   CREATE ROLE openconditions_contributions LOGIN PASSWORD '<openssl rand -hex 32>';
-   ALTER ROLE openconditions_contributions SET search_path = conditions, extensions;
-   ```
-
-   Grant nothing in `conditions` yourself. Only the ingest service migrates,
-   with its heavy-feeds process when that is enabled: it creates the
-   `conditions` schema and owns it. At every start, after
-   migrating, it grants `openconditions_contributions` exactly what the
-   contributions service uses, and `openmapx_tiles_owner`, the role Martin's
-   traffic tiles run as, read access to `road_segment`, `segment_speed`,
-   `source` and `public_license_policy` and the use of `segment_flow`,
-   `flow_public_licenses` and `flow_osm_credit`. It grants only roles that
-   exist; create both first, so the contributions service finds its grants on
-   its first start. A role created later, or dropped and created again, gets
-   its grants once the ingest service restarts. The optional heavy-feeds
-   process and federation service connect with the ingest service's role and
-   `DATABASE_URL`, never with a role of their own. The contributions service
-   waits until the ingest service has migrated, for at most
-   `OPENCONDITIONS_SCHEMA_WAIT_TIMEOUT_MS` (five minutes by default), and then
-   stops; after that it waits for the sealed key check. While a first
-   migration takes longer than about three minutes, it reports unhealthy, and
-   it recovers once the migration finishes. No OpenMapX role can read
-   OpenConditions' credentials or crowd reports. The roles live outside the
-   database, so a backup restore keeps their grants only while the roles still
-   exist, and those roles must be able to log in. After restoring into a
-   cluster where you had to create the roles again, restart the ingest
-   service, which grants them again.
-
-   A `conditions` schema created by an OpenConditions build from before its
-   migration baseline is not upgraded: the ingest service's migrations fail
-   with "relation already exists". Drop the `conditions` schema before the
-   first start of a release with the baseline; the old history table
-   `drizzle.__drizzle_migrations_oc` is no longer read and can be dropped too.
-   See OpenConditions'
-   [release note](https://github.com/openconditions/openconditions/blob/main/docs/release-notes/database-baseline.md).
-
-3. Set `OPENCONDITIONS_INSTANCE_ID` before any OpenConditions service first
-   starts. It is required and names this instance in every record id it
-   creates (`oc:<class>:<instanceId>:<localId>`), in crowd reports and in the
-   signatures over them, so set it once and never change it: a later change
-   would orphan or invalidate everything stored. Use a stable name you
-   control, such as the instance's domain (`maps.example.org`). Give every
-   OpenConditions service the same value: the ingest service, the
-   contributions service and, when enabled, the heavy-feeds process and a
-   federation service. The ingest service records it at its first start, and
-   every service refuses to start with a different one.
-
-   If a wrong value was recorded, the shared `openmapx` database cannot simply
-   be started empty. Stop every OpenConditions service, then drop the
-   `conditions` schema (`DROP SCHEMA conditions CASCADE;` as the database
-   owner), set the right value and start the services again; the ingest
-   service recreates the schema and records the new value. This deletes every
-   OpenConditions record, report and vote, so do it before the instance is in
-   use.
-
-4. Set the relay token on both sides. OpenMapX's API relays crowd reports from
-   browsers to the contributions service and never forwards the reporter's
-   address, so the contributions service would otherwise count every report
-   against one address. With the token, it recognises the API's requests and
-   rate-limits them in a relay bucket, while the API rate-limits each client
-   address itself. Generate one value of at least 32 characters
-   (`openssl rand -hex 32`) and set it as `OPENCONDITIONS_RELAY_TOKEN` in the
-   **Credentials** of **openconditions-contributions-api** and, for the API, in
-   `infra/docker/.env` (step 7). Use the same value on both sides; a set but
-   shorter token stops the contributions service from starting. Neither side
-   reports a mismatch: with two different values, the contributions service
-   treats every relayed request as the API's one address, so enrollment for
-   the whole instance stops at that service's per-address limit (ten a minute
-   by default). If reporters see enrollments refused with `429` under ordinary
-   use, compare the two values.
-5. Set non-secret options in **Configuration**, or use
-   `SERVICE_OPENCONDITIONS_INGEST_<KEY>` and
-   `SERVICE_OPENCONDITIONS_CONTRIBUTIONS_API_<KEY>` host overrides. Environment
-   values take precedence. Community manifest `container.environment` values
-   are literal; `${VAR}` there does not grant access to deployment secrets.
-6. Apply changes, follow every returned job and check health and startup logs.
-7. Set the API's endpoints and relay token in `infra/docker/.env`. Data
-   Manager reads none of these: it reads live traffic from whichever installed
-   service provides the `road-conditions-feed` capability, at the address the
-   platform renders into its `OPENMAPX_CAPABILITY_ENDPOINTS`:
-
-   ```bash
-   OPENCONDITIONS_URL=http://openmapx-openconditions-ingest:4100
-   OPENCONDITIONS_CONTRIBUTIONS_URL=http://openmapx-openconditions-contributions-api:4200
-   OPENCONDITIONS_OPERATOR_TOKEN=
-   OPENCONDITIONS_RELAY_TOKEN=<the value from step 4>
-   ```
-
-8. Recreate the consumers as described under [Applying a change](#applying-a-change).
-
-The blank operator token above does not enable restricted feeds. Configure it
+The relay token must equal the one the contributions service has: the API
+relays crowd reports from browsers and never forwards the reporter's address,
+and with the token the contributions service counts the API's requests in a
+relay bucket instead of as one address. With two different values, enrollment
+for the whole instance stops at that service's per-address limit. After a
+change, recreate the API as described under [Applying a change](#applying-a-change).
+A blank operator token does not enable restricted feeds; configure it
 deliberately on both sides when your source terms permit operator-scope access.
 
+Data Manager reads none of these. It reads live traffic from whichever
+installed service provides the `road-conditions-feed` capability, at the
+address the platform renders into its `OPENMAPX_CAPABILITY_ENDPOINTS`, with
+the token an extension setting gives it (see
+[Providing a capability to the platform](../developer/service-manifest.md#providing-a-capability-to-the-platform)).
+
 Data Manager treats the feed as input from a community container: it stops
-reading a document that grows past its size limit, stalls or takes too long,
-does not follow redirects, and refuses a document of unexpected shape or a
-conditions document of more than 10,000 rows. Its log
+reading a document that grows past its size limit (32 MiB, 64 MiB for the
+predicted profiles), stalls or takes too long, does not follow redirects, and
+refuses a document of unexpected shape, a conditions document of more than
+10,000 rows or a profiles document of more than 65,536 profiles. Its log
 then names the capability and the providing service, and the live writer keeps
 the last good conditions for a few minutes. A malformed
 `OPENMAPX_CAPABILITY_ENDPOINTS` stops Data Manager at start; applying the
@@ -877,7 +805,8 @@ defaults. An unpublished database edit is not available to the CLI. Environment
 overrides come from the host during CLI rendering; an API process cannot see
 new `.env` lines until it is recreated.
 
-For heavier OSM acquisition, point the ingest service at a self-hosted Overpass.
+Once an installable OpenConditions release runs, for heavier OSM acquisition,
+point its ingest service at a self-hosted Overpass.
 OpenMapX's own `OVERPASS_URL` does not configure that service. Set its base URL
 (or full interpreter URL) and allow the private host in the service's egress
 settings:
