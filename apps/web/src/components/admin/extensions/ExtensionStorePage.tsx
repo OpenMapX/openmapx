@@ -172,7 +172,13 @@ function WhatsNewLink({ href }: { href: string | null | undefined }) {
   const t = useTranslations("adminExtensions");
   if (!href?.startsWith("https://")) return null;
   return (
-    <Link href={href} target="_blank" rel="noopener noreferrer" variant="caption" sx={{ ml: 1 }}>
+    <Link
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      variant="caption"
+      sx={{ ml: 1, whiteSpace: "nowrap" }}
+    >
       {t("whatsNew")}
     </Link>
   );
@@ -206,7 +212,11 @@ function PrereleaseSwitch({
           slotProps={{ input: { role: "switch" } }}
         />
       }
-      label={<Typography variant="caption">{t("showPrereleases")}</Typography>}
+      label={
+        <Typography variant="caption" sx={{ whiteSpace: "nowrap" }}>
+          {t("showPrereleases")}
+        </Typography>
+      }
     />
   );
 }
@@ -869,6 +879,91 @@ function ExtensionStateDetail({ ext }: { ext: AdminInstalledExtension }) {
   );
 }
 
+/**
+ * The actions an installed extension's state allows: the changes one below
+ * the other, then its settings and the uninstall. `current` is false while the list
+ * shown is a stale copy, which offers only the uninstall.
+ */
+function InstalledRowActions({
+  ext,
+  current,
+  blocked,
+  preparing,
+  enabling,
+  disabling,
+  onUpdate,
+  onEnable,
+  onDisable,
+  onSettings,
+  onUninstall,
+}: {
+  ext: AdminInstalledExtension;
+  current: boolean;
+  blocked: boolean;
+  preparing: boolean;
+  enabling: boolean;
+  disabling: boolean;
+  onUpdate: () => void;
+  onEnable: () => void;
+  onDisable: () => void;
+  onSettings: () => void;
+  onUninstall: () => void;
+}) {
+  const t = useTranslations("adminExtensions");
+  return (
+    <Stack sx={{ gap: 0.5, alignItems: "flex-end" }}>
+      {current && (
+        <Stack sx={{ gap: 0.5, alignItems: "flex-end", whiteSpace: "nowrap" }}>
+          {ext.hasUpdate === true && (
+            <Button size="small" disabled={blocked || preparing} onClick={onUpdate}>
+              {t("update")}
+            </Button>
+          )}
+          {ext.enabled ? (
+            <Button size="small" disabled={blocked || disabling} onClick={onDisable}>
+              {t("disable")}
+            </Button>
+          ) : (
+            // This release cannot run an incompatible extension; an enable
+            // would only be refused.
+            ext.disabledReason !== "incompatible" && (
+              <Button size="small" disabled={blocked || enabling} onClick={onEnable}>
+                {t("enable")}
+              </Button>
+            )
+          )}
+        </Stack>
+      )}
+      <Stack direction="row" sx={{ gap: 0.5 }}>
+        {ext.hasSettings && (
+          <Tooltip title={t("settingsOfName", { name: ext.name })}>
+            <IconButton
+              size="small"
+              aria-label={t("settingsOfName", { name: ext.name })}
+              onClick={onSettings}
+            >
+              <SettingsIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
+        <Tooltip title={t("uninstall")}>
+          <span>
+            <IconButton
+              size="small"
+              color="error"
+              aria-label={t("uninstall")}
+              disabled={blocked}
+              onClick={onUninstall}
+            >
+              <DeleteIcon fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
+      </Stack>
+    </Stack>
+  );
+}
+
 /** The names of the rows in one state, in the reader's list format. */
 function namesIn(
   rows: readonly AdminInstalledExtension[],
@@ -1147,7 +1242,14 @@ function InstalledTab() {
                       {ext.id}
                     </Typography>
                   </TableCell>
-                  <TableCell>
+                  <TableCell
+                    sx={{
+                      maxWidth: 300,
+                      // A long state wraps inside its chip instead of widening the table.
+                      "& .MuiChip-root": { height: "auto", maxWidth: "100%", py: 0.25 },
+                      "& .MuiChip-label": { whiteSpace: "normal" },
+                    }}
+                  >
                     <ExtensionStateChip ext={ext} working={lifecycle.working(ext.id)} />
                     <ExtensionStateDetail ext={ext} />
                   </TableCell>
@@ -1209,92 +1311,30 @@ function InstalledTab() {
                     </Stack>
                   </TableCell>
                   <TableCell align="right">
-                    <Stack
-                      direction="row"
-                      sx={{ gap: 0.5, justifyContent: "flex-end", flexWrap: "wrap" }}
-                    >
-                      {!isError && ext.hasUpdate === true && (
-                        <Button
-                          size="small"
-                          disabled={
-                            flow.preparing ||
-                            flow.busy ||
-                            remove.isPendingFor(ext.id) ||
-                            lifecycle.working(ext.id)
-                          }
-                          onClick={() => {
-                            void flow.start({ id: ext.id });
-                          }}
-                        >
-                          {t("update")}
-                        </Button>
-                      )}
-                      {!isError &&
-                        (ext.enabled ? (
-                          <Button
-                            size="small"
-                            disabled={
-                              disable.isPending ||
-                              flow.busy ||
-                              remove.isPendingFor(ext.id) ||
-                              lifecycle.working(ext.id)
-                            }
-                            onClick={() => requestDisable(ext)}
-                          >
-                            {t("disable")}
-                          </Button>
-                        ) : (
-                          // This release cannot run an incompatible extension; an
-                          // enable would only be refused.
-                          ext.disabledReason !== "incompatible" && (
-                            <Button
-                              size="small"
-                              disabled={
-                                enable.isPending ||
-                                flow.busy ||
-                                remove.isPendingFor(ext.id) ||
-                                lifecycle.working(ext.id)
-                              }
-                              onClick={() => requestEnable(ext)}
-                            >
-                              {t("enable")}
-                            </Button>
-                          )
-                        ))}
-                      {ext.hasSettings && (
-                        <Tooltip title={t("settingsOfName", { name: ext.name })}>
-                          <IconButton
-                            size="small"
-                            aria-label={t("settingsOfName", { name: ext.name })}
-                            onClick={() => {
-                              flow.retire();
-                              setSettingsOf(ext);
-                            }}
-                          >
-                            <SettingsIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
-                      )}
-                      <Tooltip title={t("uninstall")}>
-                        <span>
-                          <IconButton
-                            size="small"
-                            color="error"
-                            aria-label={t("uninstall")}
-                            disabled={
-                              remove.isPendingFor(ext.id) || flow.busy || lifecycle.working(ext.id)
-                            }
-                            onClick={() => {
-                              if (remove.isPendingFor(ext.id)) return;
-                              flow.retire();
-                              setUninstalling(ext);
-                            }}
-                          >
-                            <DeleteIcon fontSize="small" />
-                          </IconButton>
-                        </span>
-                      </Tooltip>
-                    </Stack>
+                    <InstalledRowActions
+                      ext={ext}
+                      current={!isError}
+                      blocked={
+                        remove.isPendingFor(ext.id) || flow.busy || lifecycle.working(ext.id)
+                      }
+                      preparing={flow.preparing}
+                      enabling={enable.isPending}
+                      disabling={disable.isPending}
+                      onUpdate={() => {
+                        void flow.start({ id: ext.id });
+                      }}
+                      onEnable={() => requestEnable(ext)}
+                      onDisable={() => requestDisable(ext)}
+                      onSettings={() => {
+                        flow.retire();
+                        setSettingsOf(ext);
+                      }}
+                      onUninstall={() => {
+                        if (remove.isPendingFor(ext.id)) return;
+                        flow.retire();
+                        setUninstalling(ext);
+                      }}
+                    />
                   </TableCell>
                 </TableRow>
               ))}
@@ -1369,10 +1409,14 @@ function DefaultCatalogMode() {
   return (
     <Stack sx={{ gap: 0.5, mt: 1, maxWidth: 320 }}>
       <FormControl size="small" disabled={source.mode === "override" || save.isPending}>
-        <InputLabel id={labelId}>{t("catalogSourceLabel")}</InputLabel>
+        {/* Kept small: an overridden source shows its text with no value selected. */}
+        <InputLabel id={labelId} shrink>
+          {t("catalogSourceLabel")}
+        </InputLabel>
         <Select
           labelId={labelId}
           label={t("catalogSourceLabel")}
+          notched
           value={mode === "override" ? "" : mode}
           displayEmpty={mode === "override"}
           renderValue={(value) =>
