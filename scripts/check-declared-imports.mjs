@@ -35,6 +35,16 @@ export const toolingFiles = [
     reason:
       "the schema generator and checker runs with node from the package scripts; no tsup entry lists it",
   },
+  {
+    path: "packages/integration-sdk/tsup.config.ts",
+    reason:
+      "the SDK build runs from its package script; the CLI bundles only its package.json export metadata",
+  },
+  {
+    path: "packages/integration-sdk/rollup.config.mjs",
+    reason:
+      "the SDK declaration bundler runs from its package script; no CLI entry imports this configuration",
+  },
 ];
 /**
  * Non-literal dynamic imports and requires that may stay, matched by file and

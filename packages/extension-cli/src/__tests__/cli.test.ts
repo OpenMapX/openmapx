@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -178,6 +178,40 @@ describe("CLI binary (integration + validate + package)", () => {
 
     expect(output).not.toContain("--no-build");
     expect(output).not.toContain("dist/");
+  });
+
+  it("builds from the current directory with an explicit backend entry and source map", () => {
+    const directory = scaffoldIntegration({ id: "build-demo", domain: "knowledge", outDir: tmp });
+    const manifestPath = join(directory, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({ ...manifest, backend: { entry: "dist/backend/index.mjs" } }),
+    );
+    writeFileSync(join(directory, "backend.js"), "export function setup() { return 42; }");
+
+    const output = execFileSync(
+      process.execPath,
+      [CLI, "build", "--backend-entry", "backend.js", "--sourcemap", "--no-minify"],
+      {
+        cwd: directory,
+        encoding: "utf8",
+      },
+    );
+    expect(output).toMatch(
+      /^dist\/backend\/index\.mjs {2}\d+ bytes {2}sha256 [a-f0-9]{64} {2}bundled: none\n$/,
+    );
+    expect(existsSync(join(directory, "dist/backend/index.mjs"))).toBe(true);
+    expect(existsSync(join(directory, "dist/backend/index.mjs.map"))).toBe(true);
+  });
+
+  it("reports build failures on stderr with exit status one", () => {
+    const directory = scaffoldIntegration({ id: "empty-demo", domain: "knowledge", outDir: tmp });
+    const result = spawnSync(process.execPath, [CLI, "build", directory], { encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe(
+      "build failed: Nothing to build: manifest.json declares neither backend.entry nor frontend.entry.\n",
+    );
   });
 
   it("uses bundle --version as extension metadata and preserves global version reporting", () => {

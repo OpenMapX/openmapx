@@ -1,0 +1,265 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { isBuiltin } from "node:module";
+import { join, resolve } from "node:path";
+import {
+  BACKEND_ENTRY_PATH,
+  INTEGRATION_ARCHIVE_LIMITS,
+} from "@openmapx/extension-contracts/archive";
+import sdkPackage from "@openmapx/integration-sdk/package.json";
+import { build, type Message, type Metafile } from "esbuild";
+
+const BACKEND_EXTERNALS = [
+  "@openmapx/integration-sdk",
+  "@openmapx/integration-sdk/*",
+  "zod",
+  "zod/*",
+];
+
+const BACKEND_BANNER =
+  'import { createRequire as __openmapxCreateRequire } from "node:module";\nconst require = __openmapxCreateRequire(import.meta.url);';
+
+const SURFACED_WARNING_IDS = new Set(["unsupported-dynamic-import", "unsupported-require-call"]);
+
+// Match the host's exported SDK entries; arbitrary subpaths cannot load there.
+const SDK_SPECIFIERS = new Set(
+  Object.keys(sdkPackage.exports)
+    .filter((entry) => entry === "." || (entry.startsWith("./") && entry !== "./package.json"))
+    .map((entry) =>
+      entry === "." ? "@openmapx/integration-sdk" : `@openmapx/integration-sdk/${entry.slice(2)}`,
+    ),
+);
+
+export interface BundleReport {
+  outFile: string;
+  bytes: number;
+  sha256: string;
+  bundledPackages: string[];
+  warnings: string[];
+}
+
+interface ProjectPackageJson {
+  dependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+}
+
+function hasNodeModulesSegment(filePath: string): boolean {
+  return filePath.replaceAll("\\", "/").split("/").includes("node_modules");
+}
+
+function packageNameFromNodeModulesPath(filePath: string): string | null {
+  const segments = filePath.replaceAll("\\", "/").split("/");
+  const lastIndex = segments.lastIndexOf("node_modules");
+  if (lastIndex === -1 || lastIndex + 1 >= segments.length) return null;
+  const first = segments[lastIndex + 1];
+  if (!first || first.startsWith(".")) return null;
+  if (first.startsWith("@")) {
+    const second = segments[lastIndex + 2];
+    return second ? `${first}/${second}` : null;
+  }
+  return first;
+}
+
+function isAllowedBackendExternal(specifier: string): boolean {
+  if (
+    specifier === "@openmapx/integration-sdk" ||
+    specifier.startsWith("@openmapx/integration-sdk/")
+  ) {
+    return SDK_SPECIFIERS.has(specifier);
+  }
+  if (specifier === "zod" || specifier.startsWith("zod/")) {
+    return true;
+  }
+  return isBuiltin(specifier);
+}
+
+function readProjectPackageJson(source: string): ProjectPackageJson | null {
+  const pkgPath = join(source, "package.json");
+  if (!existsSync(pkgPath)) return null;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(pkgPath, "utf8"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new Error("package.json must contain a JSON object.");
+    }
+    return parsed as ProjectPackageJson;
+  } catch (error) {
+    throw new Error(`Failed to read package.json: ${(error as Error).message}`);
+  }
+}
+
+function formatWarning(warning: Message): string {
+  const loc = warning.location;
+  const prefix = loc ? `${loc.file}:${loc.line}:${loc.column}: ` : "";
+  return `${prefix}${warning.text} [${warning.id}]`;
+}
+
+export function undeclaredBundledPackages(options: {
+  source: string;
+  metafile: Metafile;
+}): string[] {
+  const pkg = readProjectPackageJson(options.source);
+  if (!pkg) return [];
+
+  const declared = new Set<string>([
+    ...Object.keys(pkg.dependencies ?? {}),
+    ...Object.keys(pkg.optionalDependencies ?? {}),
+  ]);
+
+  const undeclared = new Set<string>();
+  for (const [inputPath, input] of Object.entries(options.metafile.inputs)) {
+    if (hasNodeModulesSegment(inputPath)) continue;
+    for (const imp of input.imports) {
+      if (imp.external) continue;
+      const packageName = packageNameFromNodeModulesPath(imp.path);
+      if (packageName && !declared.has(packageName)) {
+        undeclared.add(packageName);
+      }
+    }
+  }
+
+  return [...undeclared].sort();
+}
+
+export async function buildBackend(options: {
+  source: string;
+  entry: string;
+  sourcemap: boolean;
+}): Promise<BundleReport> {
+  const absSource = resolve(options.source);
+  const outPath = join(absSource, BACKEND_ENTRY_PATH);
+  const mapPath = `${outPath}.map`;
+
+  const result = await build({
+    absWorkingDir: absSource,
+    entryPoints: [options.entry],
+    outfile: BACKEND_ENTRY_PATH,
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    target: "node24",
+    splitting: false,
+    minify: false,
+    legalComments: "none",
+    sourcemap: options.sourcemap ? "external" : false,
+    metafile: true,
+    logLevel: "silent",
+    logOverride: {
+      "unsupported-dynamic-import": "warning",
+      "unsupported-require-call": "warning",
+    },
+    mainFields: ["module", "main"],
+    external: BACKEND_EXTERNALS,
+    banner: {
+      js: BACKEND_BANNER,
+    },
+    plugins: [
+      {
+        name: "refuse-native-addons",
+        setup(build) {
+          build.onLoad({ filter: /\.node$/ }, (args) => ({
+            errors: [
+              { text: `Native add-ons cannot be shipped in an integration (${args.path}).` },
+            ],
+          }));
+        },
+      },
+    ],
+  });
+
+  if (!options.sourcemap) {
+    rmSync(mapPath, { force: true });
+  }
+
+  try {
+    const output =
+      result.metafile.outputs[BACKEND_ENTRY_PATH] ??
+      Object.entries(result.metafile.outputs).find(([key]) => !key.endsWith(".map"))?.[1];
+    if (!output) {
+      throw new Error(`esbuild did not produce ${BACKEND_ENTRY_PATH}.`);
+    }
+
+    if (!output.exports.includes("setup")) {
+      throw new Error(`${options.entry} must export a function named setup.`);
+    }
+
+    for (const imp of output.imports) {
+      if (!isAllowedBackendExternal(imp.path)) {
+        throw new Error(
+          `The bundle still imports "${imp.path}". Installed integrations cannot load packages at run time; add it to dependencies so it is bundled.`,
+        );
+      }
+    }
+
+    for (const inputPath of Object.keys(result.metafile.inputs)) {
+      if (inputPath.endsWith(".node")) {
+        throw new Error(`Native add-ons cannot be shipped in an integration (${inputPath}).`);
+      }
+    }
+
+    const bytes = readFileSync(outPath);
+    if (bytes.byteLength > INTEGRATION_ARCHIVE_LIMITS.backendEntryBytes) {
+      throw new Error(
+        `${BACKEND_ENTRY_PATH} is ${bytes.byteLength} bytes, which exceeds the ${INTEGRATION_ARCHIVE_LIMITS.backendEntryBytes}-byte limit.`,
+      );
+    }
+
+    const syntaxCheck = spawnSync(process.execPath, ["--check", outPath], {
+      encoding: "utf8",
+    });
+    if (syntaxCheck.error) {
+      throw new Error(`Failed to syntax-check ${BACKEND_ENTRY_PATH}: ${syntaxCheck.error.message}`);
+    }
+    if (syntaxCheck.status !== 0) {
+      const detail = (
+        syntaxCheck.stderr ||
+        syntaxCheck.stdout ||
+        `exit code ${syntaxCheck.status}`
+      ).trim();
+      throw new Error(`${BACKEND_ENTRY_PATH} failed syntax check:\n${detail}`);
+    }
+
+    const undeclared = undeclaredBundledPackages({
+      source: absSource,
+      metafile: result.metafile,
+    });
+    const [firstUndeclared] = undeclared;
+    if (firstUndeclared) {
+      const pkg = readProjectPackageJson(absSource);
+      const devDeps = new Set(Object.keys(pkg?.devDependencies ?? {}));
+      if (devDeps.has(firstUndeclared)) {
+        throw new Error(
+          `${firstUndeclared} is bundled but listed in devDependencies. Move it to dependencies so its licence is recorded in dist/licenses.json.`,
+        );
+      }
+      throw new Error(
+        `${firstUndeclared} is bundled but not listed in dependencies. Add it to dependencies so its licence is recorded in dist/licenses.json.`,
+      );
+    }
+
+    const bundledSet = new Set<string>();
+    for (const inputPath of Object.keys(result.metafile.inputs)) {
+      const packageName = packageNameFromNodeModulesPath(inputPath);
+      if (packageName) bundledSet.add(packageName);
+    }
+
+    const warnings = result.warnings
+      .filter((warning) => SURFACED_WARNING_IDS.has(warning.id))
+      .map(formatWarning);
+
+    return {
+      outFile: BACKEND_ENTRY_PATH,
+      bytes: bytes.byteLength,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      bundledPackages: [...bundledSet].sort(),
+      warnings,
+    };
+  } catch (error) {
+    rmSync(outPath, { force: true });
+    if (options.sourcemap) {
+      rmSync(mapPath, { force: true });
+    }
+    throw error;
+  }
+}

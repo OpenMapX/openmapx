@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { Command } from "commander";
 import packageInfo from "../package.json";
+import { runBuild } from "./commands/build.js";
 import { type BundleCommandOptions, runBundle } from "./commands/bundle.js";
 import { runPackage } from "./commands/package.js";
 import { scaffoldIntegration, scaffoldService } from "./commands/scaffold.js";
@@ -78,6 +79,42 @@ program
       process.exit(1);
     }
   });
+
+program
+  .command("build [source]")
+  .description("Build the backend bundle of an integration")
+  .option("--backend-entry <file>", "Backend source entry file (default: src/backend/index.ts)")
+  .option(
+    "--web-entry <file>",
+    "Web source entry file (default: src/web/index.tsx or src/web/index.ts)",
+  )
+  .option("--no-minify", "Disable minification for the web bundle")
+  .option("--sourcemap", "Write external source maps beside the bundles")
+  .action(
+    async (
+      source: string | undefined,
+      options: {
+        backendEntry?: string;
+        webEntry?: string;
+        minify?: boolean;
+        sourcemap?: boolean;
+      },
+    ) => {
+      try {
+        await runBuild({
+          source: source ?? ".",
+          backendEntry: options.backendEntry,
+          webEntry: options.webEntry,
+          minify: options.minify,
+          sourcemap: options.sourcemap,
+          onLog: (line) => console.log(line),
+        });
+      } catch (err) {
+        console.error(`build failed: ${(err as Error).message}`);
+        process.exit(1);
+      }
+    },
+  );
 
 program
   .command("validate <source>")

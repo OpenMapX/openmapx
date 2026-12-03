@@ -1,0 +1,73 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { BACKEND_ENTRY_PATH } from "@openmapx/extension-contracts/archive";
+import { type BundleReport, buildBackend } from "../build/backend.js";
+import { type BuildManifest, readBuildManifest } from "../build/manifest.js";
+
+const DEFAULT_BACKEND_ENTRY = "src/backend/index.ts";
+
+export interface BuildOptions {
+  source: string;
+  backendEntry?: string;
+  webEntry?: string;
+  minify?: boolean;
+  sourcemap?: boolean;
+  onLog?: (line: string) => void;
+}
+
+export interface BuildResult {
+  backend?: BundleReport;
+  web?: BundleReport;
+}
+
+function formatSummary(report: BundleReport): string {
+  const bundled = report.bundledPackages.length > 0 ? report.bundledPackages.join(", ") : "none";
+  return `${report.outFile}  ${report.bytes} bytes  sha256 ${report.sha256}  bundled: ${bundled}`;
+}
+
+function checkBackendPlan(
+  absSource: string,
+  manifest: BuildManifest,
+  backendEntry: string,
+): boolean {
+  const sourceExists = existsSync(resolve(absSource, backendEntry));
+  if (manifest.backendEntry && !sourceExists) {
+    throw new Error(`manifest.json declares backend.entry but ${backendEntry} does not exist.`);
+  }
+  if (!manifest.backendEntry && sourceExists) {
+    throw new Error(
+      `${backendEntry} exists but manifest.json does not declare "backend": { "entry": "${BACKEND_ENTRY_PATH}" }.`,
+    );
+  }
+  return manifest.backendEntry;
+}
+
+export async function runBuild(options: BuildOptions): Promise<BuildResult> {
+  const absSource = resolve(options.source);
+  const manifest = readBuildManifest(absSource);
+  const backendEntry = options.backendEntry ?? DEFAULT_BACKEND_ENTRY;
+  const shouldBuildBackend = checkBackendPlan(absSource, manifest, backendEntry);
+
+  if (!manifest.backendEntry && !manifest.webEntry) {
+    throw new Error(
+      "Nothing to build: manifest.json declares neither backend.entry nor frontend.entry.",
+    );
+  }
+
+  const result: BuildResult = {};
+
+  if (shouldBuildBackend) {
+    const report = await buildBackend({
+      source: absSource,
+      entry: backendEntry,
+      sourcemap: options.sourcemap ?? false,
+    });
+    for (const warning of report.warnings) {
+      options.onLog?.(`warning: ${warning}`);
+    }
+    options.onLog?.(formatSummary(report));
+    result.backend = report;
+  }
+
+  return result;
+}
