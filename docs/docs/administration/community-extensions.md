@@ -267,7 +267,30 @@ choose **Retry recovery** on the job in **Admin → Activity** or run
 `pnpm openmapx extensions recover <jobId>`. Its next run tries at once, with a
 fresh deadline for the operations it sends, and the retry schedule starts
 again. Such a job cannot be cancelled: Activity offers no **Cancel** for it,
-because cancelling would leave its changes in place with nothing to undo them.
+the API answers a cancel with `409 JOB_RECOVERY_PENDING`, also right after the
+API restarts, because cancelling would leave its changes in place with nothing
+to undo them.
+
+A rollback undoes only the job's own change:
+
+- **Service selection.** It works from the selection as it is when it runs,
+  which can be long after the failure, and removes only the services the job
+  added. A change you made in between stays. A service you deselected in
+  between is left stopped instead of restarted; the job's log and result
+  (`rollback.leftStopped`) name it, and selecting it again starts it. When the
+  selection names a service that is no longer installed, the rollback stops
+  without overwriting your choice and leaves
+  `service selection: <id> is selected but no longer installed` behind:
+  deselect it or install it again, then retry the recovery.
+- **Volumes.** A failed first install removes the extension's volumes it
+  created, never the ones kept from an earlier uninstall. A failed update
+  removes the volumes the update created once the installed version runs
+  again, never the installed version's.
+- **Settings.** The rows the job added are removed and the stored rows stay as
+  they were, including those a keep-data uninstall left for a reinstall. A
+  failed update keeps a generated secret of a setting the installed version
+  does not declare: that version never reads it, and the next attempt of the
+  update gets the same value for the data its services set up with it.
 
 The normal sequence is:
 

@@ -745,8 +745,11 @@ What an update does to stored values:
   for a required one.
 - A new required entry needs a fresh review: an update without a confirmation
   is refused before it changes anything, naming the setting.
-- An update that fails and is rolled back leaves the settings as they were,
-  including a generated value it created.
+- An update that fails and is rolled back removes the rows it added and leaves
+  the others as they were. A generated value it created for a setting the
+  installed version does not declare is kept, unread by that version, so the
+  next attempt of the update gets the same value; the volumes the update
+  created are removed.
 
 After the install, this release changes settings only through
 `PUT /api/admin/extensions/<id>/settings`; the admin panel opens no settings

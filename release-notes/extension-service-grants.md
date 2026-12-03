@@ -105,8 +105,11 @@ schemas.
 An extension manifest's `config[]` entries are now settings of the whole
 extension. The review asks for the required ones; a generated secret is
 created once, at the first install, and kept across updates and reinstalls.
-An update that fails and is rolled back leaves the settings exactly as they
-were: the rows it added, a generated secret included, are removed.
+An install or update that fails and is rolled back removes the rows it added
+and leaves the stored rows as they were, including those a keep-data
+uninstall left for a reinstall. A failed update keeps only a generated secret
+of a setting the installed version does not declare, which that version never
+reads, so the next attempt meets the same value its services set up data with.
 Values reach every service, integration and capability consumer their entry
 targets; secrets reach services as Docker secrets and integrations through
 `ctx.secrets.get`. A component key an extension setting manages cannot be
@@ -146,8 +149,18 @@ is rolled back. When an undo step cannot finish, the job stays pending
 recovery, retries after 2, 10 and 30 minutes, and every other extension
 change is refused meanwhile with a message naming that job; after the
 automatic retries, **Retry recovery** on the job in Activity or
-`pnpm openmapx extensions recover <jobId>` tries again. Activity offers no
-**Cancel** for a job pending recovery.
+`pnpm openmapx extensions recover <jobId>` tries again. A job finishing its
+rollback cannot be cancelled: Activity offers no **Cancel** for it and the API
+answers `409 JOB_RECOVERY_PENDING`, also after an API restart.
+
+A rollback undoes only the job's own change. It removes from the service
+selection only the services the job added, keeping a change an administrator
+made since; a service deselected since is left stopped instead of restarted
+and named in the job's log and result. When the selection names a service
+that is no longer installed, the rollback stops pending recovery and names it
+rather than overwriting the selection. A failed first install removes the
+volumes it created, never those kept from an earlier uninstall; a failed
+update removes the volumes the update created, never the installed version's.
 
 ### Road-conditions feed
 
@@ -175,9 +188,7 @@ release can be installed on, or keeps working on, this version of OpenMapX.
 
 - The five operations-agent kinds `extensionDatabase.provision`,
   `extensionDatabase.remove`, `extensionVolumes.inspect`,
-  `extensionVolumes.remove` and `extensionNetworks.remove` are new. A failed
-  first install removes only the volumes it created, never ones kept from an
-  earlier uninstall.
+  `extensionVolumes.remove` and `extensionNetworks.remove` are new.
 - The review refuses a volume name that another extension's service declares
   or that falls in the names of a service id another extension claims, and an
   install refuses before any change when such a volume already belongs to
