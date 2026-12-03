@@ -35,21 +35,40 @@ const selection = vi.hoisted(() => ({
   effectiveIds: [] as string[],
 }));
 
+// Off by default: each step runs at once. A test of a resumed job turns it on,
+// and completed steps then answer from the journal as the real workflow does.
+const journal = vi.hoisted(() => ({ on: false, steps: new Map<string, unknown>() }));
 vi.mock("../../db", () => ({ db: {} }));
-vi.mock("../extension-workflow", () => ({
-  openExtensionWorkflow: vi.fn(async (ctx: JobContext) => ({ jobId: ctx.jobId })),
-  extensionStep: vi.fn(
-    async (_handle: unknown, _name: string, _input: unknown, effect: () => Promise<unknown>) =>
-      effect(),
-  ),
-  extensionDatabaseStep: vi.fn(
-    async (
-      _handle: unknown,
-      _name: string,
-      _input: unknown,
-      write: (tx: unknown) => Promise<unknown>,
-    ) => write({ transaction: true }),
-  ),
+vi.mock("../extension-workflow", () => {
+  const run = async (name: string, effect: () => Promise<unknown>) => {
+    if (journal.on && journal.steps.has(name)) return structuredClone(journal.steps.get(name));
+    const result = await effect();
+    if (journal.on) journal.steps.set(name, structuredClone(result ?? null));
+    return result;
+  };
+  return {
+    openExtensionWorkflow: vi.fn(async (ctx: JobContext) => ({ jobId: ctx.jobId })),
+    extensionStep: vi.fn(
+      async (_handle: unknown, name: string, _input: unknown, effect: () => Promise<unknown>) =>
+        run(name, effect),
+    ),
+    extensionDatabaseStep: vi.fn(
+      async (
+        _handle: unknown,
+        name: string,
+        _input: unknown,
+        write: (tx: unknown) => Promise<unknown>,
+      ) => run(name, () => write({ transaction: true })),
+    ),
+    completedExtensionStep: vi.fn((_handle: unknown, name: string) =>
+      journal.on && journal.steps.has(name) ? structuredClone(journal.steps.get(name)) : undefined,
+    ),
+  };
+});
+vi.mock("../attention", () => ({
+  resolveAttention: vi.fn(async () => {
+    state.order.push("resolveAttention");
+  }),
 }));
 const requirements = vi.hoisted(
   () =>
@@ -100,17 +119,22 @@ vi.mock("../extension-health-wait", () => ({
 vi.mock("../extension-installer", async () => {
   const { dockerComposeAction } = await import("../../utils/docker-compose");
   const { renderAndPersistCompose, serviceStart } = await import("../admin-ops");
+  const { extensionStep } = await import("../extension-workflow");
   return {
     applySelectionRoots: vi.fn(async (_ctx: unknown, roots: string[]) => {
       state.order.push("applySelectionRoots");
       state.appliedRoots.push(roots);
     }),
-    extensionEffects: vi.fn(() => ({
+    extensionEffects: vi.fn((workflow: { jobId: string }) => ({
+      // Journalled per operation key, as the installer's effects are.
       dockerComposeAction: (
         service: string,
         action: Parameters<typeof dockerComposeAction>[1],
         options: Parameters<typeof dockerComposeAction>[2],
-      ) => dockerComposeAction(service, action, options),
+      ) =>
+        extensionStep(workflow, `lifecycle:${options?.operationKey}`, null, () =>
+          dockerComposeAction(service, action, options),
+        ),
       renderAndPersistCompose: (options: Parameters<typeof renderAndPersistCompose>[0]) =>
         renderAndPersistCompose(options),
       serviceStart: (service: string, ctx: JobContext) => serviceStart(service, ctx),
@@ -178,6 +202,7 @@ import { reloadIntegrations } from "../../integration-host";
 import { dockerComposeAction } from "../../utils/docker-compose";
 import { JobObservationPending } from "../admin-job-failure";
 import { renderAndPersistCompose, serviceStart } from "../admin-ops";
+import { resolveAttention } from "../attention";
 import { applyChangedCapabilityConsumers } from "../capability-consumers";
 import { readCommunityServices } from "../community-repositories";
 import { removeExtensionData } from "../extension-data-removal";
@@ -260,6 +285,8 @@ beforeEach(() => {
   communityServices.incompatible = [];
   selection.selectedRoots = ["api", "web", "maps-tiles", "maps-geocoder"];
   selection.effectiveIds = ["api", "web", "postgis", "maps-tiles", "maps-geocoder"];
+  journal.on = false;
+  journal.steps.clear();
 });
 afterEach(() => {
   vi.clearAllMocks();
@@ -594,7 +621,111 @@ describe("enableExtension", () => {
       "applySelectionRoots",
       "renderAndPersistCompose",
       "setExtensionEnabled",
+      // Integrations loaded while the extension was enabled leave with it.
+      "reloadIntegrations",
     ]);
+  });
+
+  it("does nothing and succeeds when the extension is already enabled", async () => {
+    state.enabled.set("maps", true);
+    selection.selectedRoots = ["api", "web", "maps-tiles", "maps-geocoder"];
+    vi.mocked(waitForExtensionServicesHealthy).mockRejectedValue(new Error("not healthy yet"));
+    try {
+      await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).resolves.toEqual({
+        id: "maps",
+        services: 0,
+        integrations: 0,
+      });
+    } finally {
+      vi.mocked(waitForExtensionServicesHealthy).mockReset();
+    }
+    expect(state.enabled.get("maps")).toBe(true);
+    expect(dockerComposeAction).not.toHaveBeenCalled();
+    expect(state.order).not.toContain("setExtensionEnabled");
+    expect(state.order).not.toContain("applySelectionRoots");
+    expect(ctx.log).toHaveBeenCalledWith('Extension "maps" is already enabled.');
+  });
+
+  it("lets the second of two queued enables change nothing", async () => {
+    await enableExtension(ctx, { id: "maps", actorId: "u1" });
+    const calls = vi.mocked(dockerComposeAction).mock.calls.length;
+    vi.mocked(waitForExtensionServicesHealthy).mockRejectedValue(new Error("not healthy"));
+    try {
+      await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).resolves.toMatchObject({
+        services: 0,
+      });
+    } finally {
+      vi.mocked(waitForExtensionServicesHealthy).mockReset();
+    }
+    expect(vi.mocked(dockerComposeAction).mock.calls).toHaveLength(calls);
+    expect(state.enabled.get("maps")).toBe(true);
+  });
+
+  it("clears the notice that this release could not run the extension once it is enabled", async () => {
+    await enableExtension(ctx, { id: "maps", actorId: "u1" });
+    expect(resolveAttention).toHaveBeenCalledWith("extension-incompatible:maps");
+    expect(state.order.indexOf("resolveAttention")).toBeGreaterThan(
+      state.order.indexOf("setExtensionEnabled"),
+    );
+    vi.mocked(resolveAttention).mockRejectedValueOnce(new Error("database unavailable"));
+    state.enabled.set("maps", false);
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).resolves.toMatchObject({
+      id: "maps",
+    });
+  });
+
+  it("finishes the undo instead of reporting success when a job resumes after its undo began", async () => {
+    journal.on = true;
+    vi.mocked(reloadIntegrations).mockRejectedValueOnce(new Error("reload failed"));
+    // The process stops right after the disabled state was written back.
+    vi.mocked(setExtensionEnabled)
+      .mockImplementationOnce(async (_tx, id, enabled) => {
+        state.enabled.set(id, enabled);
+      })
+      .mockImplementationOnce(async (_tx, id, enabled) => {
+        state.enabled.set(id, enabled);
+        throw new JobObservationPending("transport");
+      });
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toBeInstanceOf(
+      JobObservationPending,
+    );
+    expect(state.enabled.get("maps")).toBe(false);
+    vi.mocked(dockerComposeAction).mockClear();
+    vi.mocked(serviceStart).mockClear();
+    state.order = [];
+
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      "reload failed",
+    );
+    expect(state.enabled.get("maps")).toBe(false);
+    expect(serviceStart).not.toHaveBeenCalled();
+    // The removals answer from the journal; nothing is pulled again.
+    expect(dockerComposeAction).not.toHaveBeenCalled();
+    expect(state.order).toContain("setExtensionEnabled");
+    expect(state.order.at(-1)).toBe("reloadIntegrations");
+  });
+
+  it("undoes a resumed enable whose recovery check now refuses", async () => {
+    journal.on = true;
+    vi.mocked(serviceStart).mockRejectedValueOnce(new JobObservationPending("recovery_required"));
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toBeInstanceOf(
+      JobObservationPending,
+    );
+    expect(state.enabled.get("maps")).toBe(true);
+
+    vi.mocked(recoverBeforeExtensionChange).mockRejectedValueOnce(
+      new Error('Job 7 has not finished undoing a change of extension "maps"'),
+    );
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      "has not finished undoing",
+    );
+    expect(state.enabled.get("maps")).toBe(false);
+    expect(
+      vi
+        .mocked(dockerComposeAction)
+        .mock.calls.filter(([, action]) => action === "remove")
+        .map(([svc]) => svc),
+    ).toEqual(["maps-tiles"]);
   });
 
   it("resumes rather than undoes an operation the agent has not settled", async () => {
@@ -654,6 +785,7 @@ describe("enableExtension", () => {
       "waitForExtensionServicesHealthy",
       "reloadIntegrations",
       "applyChangedCapabilityConsumers",
+      "resolveAttention",
     ]);
     expect(withExtensionChangeLock).toHaveBeenCalledTimes(1);
     expect(recoverBeforeExtensionChange).toHaveBeenCalledWith(ctx, {

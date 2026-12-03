@@ -14,6 +14,7 @@ import { sanitizeExtensionOutputString } from "../utils/safe-log-fields";
 import { getServiceSelectionSummary } from "./admin-cli";
 import { JobObservationPending } from "./admin-job-failure";
 import { JobOwnershipLost } from "./admin-job-state";
+import { resolveAttention } from "./attention";
 import {
   applyChangedCapabilityConsumers,
   capabilityEndpointSnapshot,
@@ -36,7 +37,12 @@ import {
   installedExtensionRecord,
   setExtensionEnabled,
 } from "./extension-state";
-import { extensionDatabaseStep, extensionStep, openExtensionWorkflow } from "./extension-workflow";
+import {
+  completedExtensionStep,
+  extensionDatabaseStep,
+  extensionStep,
+  openExtensionWorkflow,
+} from "./extension-workflow";
 import type { JobContext } from "./job-runner";
 import { ApiOpsError, createDurableOpsKey, OpsObservationPending } from "./ops-client";
 import { getServiceRegistry, initServiceRegistry } from "./service-registry";
@@ -231,8 +237,9 @@ function incompatibilitySentence(extensionId: string, problem: Incompatibility):
  * waited for, and its integrations load again. Enabling grants nothing: the
  * services run with what the administrator approved at install. When a service
  * cannot be started or does not become healthy, or the integrations cannot be
- * reloaded, the containers this run started are removed and the extension is
- * disabled again, so its recorded state matches what runs.
+ * reloaded, the containers this job started are removed and the extension is
+ * disabled again, so its recorded state matches what runs. An extension that is
+ * already enabled is left as it is.
  */
 export function enableExtension(
   ctx: JobContext,
@@ -251,18 +258,9 @@ async function enableExtensionNow(
     workflow,
     ctx,
   );
-  const before = new Map(
-    Object.entries(
-      await extensionStep(workflow, "enable.capabilities", {}, async () =>
-        Object.fromEntries(await capabilityEndpointSnapshot()),
-      ),
-    ),
-  );
-  // Before anything is read or changed: an unfinished change of this extension
-  // refuses the job, while another extension's unfinished undo works from the
-  // selection as it then is and keeps what this job adds.
-  await recoverBeforeExtensionChange(ctx, { proceedPastOtherExtension: id });
-
+  // First, and kept with the job: whether the extension was already enabled
+  // when this job began. A resumed run reads this answer, not the state its
+  // own first run wrote.
   const snapshot = await extensionStep(workflow, "enable.snapshot", { id }, async () => {
     const extension = await installedExtensionRecord(id);
     if (!extension) throw new Error(`Extension "${id}" is not installed`);
@@ -277,16 +275,55 @@ async function enableExtensionNow(
     );
     return {
       name: extension.name,
+      alreadyEnabled: extension.enabled,
       components: extension.components,
       requiredServiceIds: extension.components
         .filter((component) => component.kind === "service" && !optional.has(component.componentId))
         .map((component) => component.componentId),
     };
   });
+  // A second enable queued behind the first, or one queued before an update
+  // that left the extension enabled, finds it running. Starting its services
+  // again and undoing on a momentary health failure would tear it down.
+  if (snapshot.alreadyEnabled) {
+    await ctx.log(`Extension "${id}" is already enabled.`);
+    return { id, services: 0, integrations: 0 };
+  }
   const integrationIds = snapshot.components
     .filter((component) => component.kind === "integration")
     .map((component) => component.componentId);
   const serviceIds = snapshot.requiredServiceIds;
+  const thisRun: { started: string[]; selectionBefore: SelectionBefore | null } = {
+    started: [],
+    selectionBefore: null,
+  };
+  const undo = () =>
+    revertEnable(ctx, workflow, id, thisRun, serviceIds, integrationIds, {
+      dockerComposeAction,
+      renderAndPersistCompose,
+    });
+
+  // An undo that began before the job stopped is finished, never run forward.
+  const intent = completedExtensionStep<{ message: string }>(workflow, "enable.revert.intent");
+  if (intent) {
+    await undo();
+    throw new Error(intent.message);
+  }
+
+  const before = new Map(
+    Object.entries(
+      await extensionStep(workflow, "enable.capabilities", {}, async () =>
+        Object.fromEntries(await capabilityEndpointSnapshot()),
+      ),
+    ),
+  );
+  // Before anything is changed: an unfinished change of this extension refuses
+  // the job, while another extension's unfinished undo works from the selection
+  // as it then is and keeps what this job adds. A resumed job that has already
+  // written the enabled state asks again inside the undo path below, so a
+  // refusal then leaves the extension disabled.
+  const resumedEnabled = completedExtensionStep(workflow, "enable.state") !== undefined;
+  if (!resumedEnabled) await recoverBeforeExtensionChange(ctx, { proceedPastOtherExtension: id });
 
   // A disabled extension this release cannot run can only be updated or removed.
   await extensionStep(workflow, "enable.compatibility", { id }, async () => {
@@ -307,16 +344,23 @@ async function enableExtensionNow(
   );
   await ctx.setProgress(10);
 
-  let selectionBefore: { roots: string[]; wasDefault: boolean; changed: boolean } | null = null;
-  const started: string[] = [];
   try {
+    if (resumedEnabled) await recoverBeforeExtensionChange(ctx, { proceedPastOtherExtension: id });
     if (serviceIds.length > 0) {
-      const summary = await extensionStep(workflow, "enable.selection.before", {}, async () => {
-        const selection = await getServiceSelectionSummary(getServiceRegistry());
-        return { roots: [...selection.selectedRoots], wasDefault: selection.source === "default" };
-      });
+      const summary = await extensionStep(
+        workflow,
+        "enable.selection.before",
+        {},
+        async (): Promise<SelectionBefore> => {
+          const selection = await getServiceSelectionSummary(getServiceRegistry());
+          return {
+            roots: [...selection.selectedRoots],
+            wasDefault: selection.source === "default",
+          };
+        },
+      );
+      thisRun.selectionBefore = summary;
       const added = serviceIds.filter((svc) => !summary.roots.includes(svc));
-      selectionBefore = { ...summary, changed: added.length > 0 };
       if (added.length > 0)
         await extensionStep(workflow, "enable.selection", [...summary.roots, ...added], () =>
           applySelectionRoots(
@@ -343,7 +387,10 @@ async function enableExtensionNow(
           signal: ctx.signal,
         });
         if (pulled.exitCode !== 0) throw new Error(`Failed to pull community service image ${svc}`);
-        started.push(svc);
+        // Kept with the job, so an undo after a restart knows what to remove
+        // before the forward path has replayed this far.
+        await extensionStep(workflow, startedStep(svc), svc, async () => null);
+        thisRun.started.push(svc);
         await serviceStart(svc, ctx);
       }
       await extensionStep(workflow, "enable.health.wait", serviceIds, async () => {
@@ -371,38 +418,63 @@ async function enableExtensionNow(
       error instanceof JobOwnershipLost
     )
       throw error;
-    await revertEnable(ctx, workflow, id, started, selectionBefore, serviceIds.length > 0, {
-      dockerComposeAction,
-      renderAndPersistCompose,
-    });
+    const message = (error as Error).message;
+    await extensionStep(workflow, "enable.revert.intent", {}, async () => ({ message }));
+    await undo();
     throw error;
   }
 
   await applyChangedCapabilityConsumers(ctx, before, snapshot.name);
+  // The job only gets here when this release can run the extension, so the
+  // notice that it could not is over. The enabled state is committed already.
+  await resolveAttention(`extension-incompatible:${id}`).catch((error) =>
+    ctx
+      .log(`The incompatibility notice could not be cleared: ${(error as Error).message}`, "stderr")
+      .catch(() => {}),
+  );
   await ctx.setProgress(100);
   await ctx.log(`Extension "${id}" enabled.`);
   return { id, services: serviceIds.length, integrations: integrationIds.length };
 }
 
+interface SelectionBefore {
+  roots: string[];
+  wasDefault: boolean;
+}
+
+const startedStep = (svc: string) => `enable.started:${svc}`;
+
 /**
- * Undo a failed enable: remove the containers this run started, give the
+ * Undo a failed enable: remove the containers this job started, give the
  * selection back and render. Those are logged and swallowed when they fail, so
- * the job reports the failure that stopped it; the disabled state written last
- * is what counts, and its failure fails the job. An acknowledgement the
- * administrator gave stays.
+ * the job reports the failure that stopped it; the disabled state written next
+ * is what counts, and its failure fails the job. Then the integrations are
+ * reloaded, so those loaded while the extension was enabled stop serving. An
+ * acknowledgement the administrator gave stays. What to undo is read from the
+ * job's journal as well as from this run, because a resumed job may undo
+ * before its forward path has replayed.
  */
 async function revertEnable(
   ctx: JobContext,
   workflow: Awaited<ReturnType<typeof openExtensionWorkflow>>,
   id: string,
-  started: readonly string[],
-  selectionBefore: { roots: string[]; wasDefault: boolean; changed: boolean } | null,
-  hasServices: boolean,
+  thisRun: { started: readonly string[]; selectionBefore: SelectionBefore | null },
+  serviceIds: readonly string[],
+  integrationIds: readonly string[],
   effects: Pick<
     ReturnType<typeof extensionEffects>,
     "dockerComposeAction" | "renderAndPersistCompose"
   >,
 ): Promise<void> {
+  const started = serviceIds.filter(
+    (svc) =>
+      thisRun.started.includes(svc) ||
+      completedExtensionStep(workflow, startedStep(svc)) !== undefined,
+  );
+  const selectionBefore =
+    thisRun.selectionBefore ??
+    completedExtensionStep<SelectionBefore>(workflow, "enable.selection.before") ??
+    null;
   const attempt = async (what: string, work: () => Promise<unknown>) => {
     try {
       await work();
@@ -422,7 +494,7 @@ async function revertEnable(
       if (removed.exitCode !== 0)
         throw new Error(`the agent answered exit code ${removed.exitCode}`);
     });
-  if (selectionBefore?.changed) {
+  if (selectionBefore && serviceIds.some((svc) => !selectionBefore.roots.includes(svc))) {
     const { roots, wasDefault } = selectionBefore;
     await attempt("give the service selection back", () =>
       extensionStep(workflow, "enable.selection.revert", roots, () =>
@@ -437,7 +509,7 @@ async function revertEnable(
       ),
     );
   }
-  if (hasServices)
+  if (serviceIds.length > 0)
     await attempt("render the services without the extension", async () => {
       await initServiceRegistry({ strict: true });
       await effects.renderAndPersistCompose({
@@ -450,6 +522,10 @@ async function revertEnable(
     await setExtensionEnabled(tx, id, false);
     return null;
   });
+  // The disabled state already holds for the next start; a failed reload
+  // leaves the integrations to it.
+  if (integrationIds.length > 0)
+    await attempt("reload the integrations without the extension", () => reloadIntegrations());
 }
 
 const ADVISORY_KEY = /^[a-f0-9]{64}$/;
