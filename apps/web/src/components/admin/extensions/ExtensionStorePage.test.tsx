@@ -1385,6 +1385,7 @@ describe("extension state, data choices and notices", () => {
       return enables === 1
         ? Response.json(
             {
+              code: "EXTENSION_ADVISORY_UNACKNOWLEDGED",
               error: "Extension is under a security advisory",
               advisory: { key: KEY, reason: "credential theft", maxVersion: "1.2.0" },
             },
@@ -1476,7 +1477,10 @@ describe("extension state, data choices and notices", () => {
           ? { key: KEY, reason: "credential theft", maxVersion: "1.2.0" }
           : { key: wider, reason: "credential theft in every version", maxVersion: null };
       return enables <= 2
-        ? Response.json({ error: "advisory", advisory }, { status: 409 })
+        ? Response.json(
+            { code: "EXTENSION_ADVISORY_UNACKNOWLEDGED", error: "advisory", advisory },
+            { status: 409 },
+          )
         : Response.json({ jobId: "job-enable" }, { status: 202 });
     };
     await openInstalled([ADVISED]);
@@ -1605,7 +1609,10 @@ describe("extension state, data choices and notices", () => {
   it("words erasures that became pending after opening the uninstall dialog", async () => {
     intercept = (u, i) =>
       i.method === "DELETE" && u.pathname.endsWith("/maps")
-        ? Response.json({ error: "pending", pendingErasures: 2 }, { status: 409 })
+        ? Response.json(
+            { code: "EXTENSION_ERASURES_PENDING", error: "pending", pendingErasures: 2 },
+            { status: 409 },
+          )
         : undefined;
     await openInstalled([installed({ id: "maps", name: "Maps", pendingErasures: 0 })]);
     await uninstall(await rowButton("Maps", "Uninstall"));
@@ -1750,6 +1757,11 @@ describe("extension state, data choices and notices", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Sources" }));
     const select = await screen.findByRole("combobox", { name: "Catalogue" });
     expect(select).toHaveTextContent("Latest (main branch)");
+    expect(
+      screen.getByText(
+        "With Latest, the catalogue repository's main branch decides which entries are shown as verified; with Pinned, only the entries this release recorded are.",
+      ),
+    ).toBeVisible();
     fireEvent.mouseDown(select);
     fireEvent.click(
       await screen.findByRole("option", { name: "Pinned (as released with this version)" }),

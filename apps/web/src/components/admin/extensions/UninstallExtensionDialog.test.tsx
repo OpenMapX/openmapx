@@ -22,6 +22,9 @@ describe("UninstallExtensionDialog", () => {
     );
     const keep = screen.getByRole("radio", { name: /^Keep data/ });
     const remove = screen.getByRole("radio", { name: /^Remove data/ });
+    expect(
+      screen.getByText(/Only an extension with the same id can use them again\./),
+    ).toBeInTheDocument();
     expect(keep).not.toBeChecked();
     expect(remove).not.toBeChecked();
     expect(confirmButton(/^Uninstall/)).toBeDisabled();

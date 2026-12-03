@@ -1,4 +1,5 @@
 import { ApiClientError } from "@openmapx/core";
+import { ADVISORY_KEY_PATTERN } from "@openmapx/core/api-contracts";
 
 /**
  * The refusals of an extension change the platform answers with a code, and
@@ -83,8 +84,6 @@ export type LifecycleRefusal =
   | { kind: "known"; message: LifecycleRefusalMessage }
   | { kind: "other"; detail: string | null };
 
-const ADVISORY_KEY = /^[a-f0-9]{64}$/;
-
 /** The refusal a failed lifecycle request carries, or null when the request was not refused. */
 export function lifecycleRefusal(error: unknown): LifecycleRefusal | null {
   const cause = error instanceof ApiClientError ? error : (error as { cause?: unknown })?.cause;
@@ -100,7 +99,7 @@ export function lifecycleRefusal(error: unknown): LifecycleRefusal | null {
   if (
     advisory &&
     typeof advisory.key === "string" &&
-    ADVISORY_KEY.test(advisory.key) &&
+    ADVISORY_KEY_PATTERN.test(advisory.key) &&
     typeof advisory.reason === "string"
   )
     return {

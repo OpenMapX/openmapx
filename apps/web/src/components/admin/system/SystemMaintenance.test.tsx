@@ -106,7 +106,7 @@ describe("SystemMaintenance", () => {
     render(<SystemMaintenance />);
     expect(
       screen.getByText(
-        "After this update, OpenMapX will disable 2 extensions that this release cannot run: maps, solo. Update or remove them first, or continue and re-enable them once compatible versions exist.",
+        "After this update, OpenMapX will disable 2 extensions that this release cannot run: maps, solo. Update or remove them first, or continue and update them once compatible versions exist.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/cannot check your installed extensions/)).toBeNull();

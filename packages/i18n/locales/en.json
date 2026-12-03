@@ -5478,7 +5478,7 @@
     "uninstallTitle": "Uninstall {name}",
     "uninstallIntro": "Its containers are removed in either case. Choose what happens to its data.",
     "dataChoice": "What happens to its data",
-    "keepData": "Keep data. Volumes, settings, credentials, database schemas and roles stay on this server, tagged for {name}. Only {name} can use them again.",
+    "keepData": "Keep data. Volumes, settings, credentials, database schemas and roles stay on this server, tagged for {name}. Only an extension with the same id can use them again.",
     "removeData": "Remove data. Deletes its volumes, settings, credentials, its database schema, and the roles and schemas it was given. This cannot be undone.",
     "keepDataBlocked": "{count, plural, one {# erasure request} other {# erasure requests}} for this extension's data have not been carried out yet. Enable the extension so they can run, or remove its data.",
     "removeDataRemoved": "Deleted: its containers, its database roles and schemas with its own tables, its volumes, its settings and its generated secrets.",
@@ -5517,6 +5517,7 @@
     "catalogSourcePinned": "Pinned (as released with this version)",
     "catalogSourceOverride": "Set by EXTENSION_CATALOG_URL",
     "catalogSourceRead": "Read now: {read, select, latest {the latest catalogue} pinned {the pinned catalogue} fallback {the pinned catalogue, because the latest could not be read} override {the address set by EXTENSION_CATALOG_URL} other {nothing, the catalogue could not be read}}",
+    "catalogSourceHelp": "With Latest, the catalogue repository's main branch decides which entries are shown as verified; with Pinned, only the entries this release recorded are.",
     "catalogSourceSaved": "Catalogue source saved",
     "catalogSourceSaveFailed": "The catalogue source could not be saved."
   },
@@ -6839,11 +6840,11 @@
       "extensions": {
         "catalogSource": {
           "label": "Extension catalogue source",
-          "description": "Latest reads the reviewed catalogue as it is today, so a verified extension's fix arrives after its review. Pinned reads the catalogue at the commit this release recorded."
+          "description": "Latest reads the catalogue as it is today, so a verified extension's fix arrives after its review. Pinned reads the catalogue at the commit this release recorded. With Latest, the catalogue repository's main branch decides which entries are shown as verified; with Pinned, only the entries this release recorded are."
         },
         "revocationCheck": {
           "label": "Check the extension revocation list daily",
-          "description": "Once a day the instance requests the public revocation list from the catalogue's host. Turn off to make no such request; revoked extensions are then only reported when the store is opened."
+          "description": "Once a day the instance requests the public revocation list from the catalogue's host. Turn off to make no such request. The list is then read only when an administrator opens the store or previews, installs or updates an extension, and what was last read still applies."
         },
         "remoteDisable": {
           "label": "Disable an installed extension on a critical advisory",
@@ -7189,7 +7190,7 @@
       "checkedReleaseNone": "Checked release: not checked",
       "checkedReleaseUnknown": "Checked release: unknown",
       "manifest": "Manifest: {digest}",
-      "incompatibleExtensions": "After this update, OpenMapX will disable {count, plural, one {# extension} other {# extensions}} that this release cannot run: {names}. Update or remove them first, or continue and re-enable them once compatible versions exist.",
+      "incompatibleExtensions": "After this update, OpenMapX will disable {count, plural, one {# extension} other {# extensions}} that this release cannot run: {names}. Update or remove them first, or continue and update them once compatible versions exist.",
       "extensionCompatibilityUnknown": "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.",
       "releaseSelectionHelp": "Check reads the configured release manifest without downloading images or restarting services. Update downloads that exact checked release before replacing any container. Change the configured channel in the release selection above. Clearing the pin preserves that channel and all running containers; the next configuration action may resolve the configured channel again.",
       "clearPin": "Clear the release pin",

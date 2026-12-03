@@ -5379,8 +5379,8 @@
     "catalogRefreshed": "Katalog aktualisiert ({count, plural, one {# Eintrag} other {# Einträge}})",
     "noExtensionsFound": "Keine Erweiterungen gefunden. Fügen Sie im Tab „Quellen“ eine Katalogquelle hinzu oder installieren Sie direkt von einer <code>{file}</code>-URL.",
     "featured": "Empfohlen",
-    "revoked": "Widerrufen",
-    "securityStatusStaleRevocationData": "Sicherheitsstatus: veraltete Widerrufsdaten",
+    "revoked": "Gesperrt",
+    "securityStatusStaleRevocationData": "Sicherheitsstatus: veraltete Sperrlistendaten",
     "delisted": "Aus dem Katalog entfernt: {delisting}",
     "securityAdvisory": "Sicherheitshinweis: {advisory}",
     "installedVersionSecurityAdvisory": "Die installierte Version ist von einem Sicherheitshinweis betroffen: {advisory}",
@@ -5414,7 +5414,7 @@
     "removeSource": "Quelle entfernen",
     "sourceRemoved": "Quelle entfernt",
     "addCatalogSource": "Katalogquelle hinzufügen",
-    "operatorSourceTrust": "Erweiterungen aus vom Betreiber hinzugefügten Quellen werden als <strong>Community</strong> (ungeprüft) angezeigt. Einträge des Standardkatalogs behalten ihr jeweiliges Vertrauen und ihren Widerrufsstatus.",
+    "operatorSourceTrust": "Erweiterungen aus vom Betreiber hinzugefügten Quellen werden als <strong>Community</strong> (ungeprüft) angezeigt. Einträge des Standardkatalogs behalten ihr jeweiliges Vertrauen und ihren Sperrstatus.",
     "catalogUrlHttps": "Katalog-URL (HTTPS)",
     "add": "Hinzufügen",
     "sourceAdded": "Quelle hinzugefügt",
@@ -5478,7 +5478,7 @@
     "uninstallTitle": "{name} deinstallieren",
     "uninstallIntro": "Die Container der Erweiterung werden in jedem Fall entfernt. Wählen Sie, was mit den Daten der Erweiterung geschieht.",
     "dataChoice": "Was mit den Daten der Erweiterung geschieht",
-    "keepData": "Daten behalten. Volumes, Einstellungen, Zugangsdaten, Datenbankschemas und -rollen bleiben auf diesem Server und sind {name} zugeordnet. Nur {name} kann sie wieder verwenden.",
+    "keepData": "Daten behalten. Volumes, Einstellungen, Zugangsdaten, Datenbankschemas und -rollen bleiben auf diesem Server und sind {name} zugeordnet. Nur eine Erweiterung mit derselben ID kann sie wieder verwenden.",
     "removeData": "Daten entfernen. Löscht Volumes, Einstellungen, Zugangsdaten, das Datenbankschema sowie die zugewiesenen Rollen und Schemas. Das kann nicht rückgängig gemacht werden.",
     "keepDataBlocked": "{count, plural, one {# Löschanfrage} other {# Löschanfragen}} zu den Daten dieser Erweiterung wurden noch nicht ausgeführt. Aktivieren Sie die Erweiterung, damit sie ausgeführt werden, oder entfernen Sie ihre Daten.",
     "removeDataRemoved": "Gelöscht werden: ihre Container, ihre Datenbankrollen und -schemas mit ihren eigenen Tabellen, ihre Volumes, ihre Einstellungen und ihre erzeugten Geheimnisse.",
@@ -5515,8 +5515,9 @@
     "catalogSourceLabel": "Katalog",
     "catalogSourceLatest": "Aktuell (Hauptzweig)",
     "catalogSourcePinned": "Festgelegt (Stand dieser Version)",
-    "catalogSourceOverride": "Festgelegt durch EXTENSION_CATALOG_URL",
-    "catalogSourceRead": "Gelesen wird: {read, select, latest {der aktuelle Katalog} pinned {der festgelegte Katalog} fallback {der festgelegte Katalog, weil der aktuelle nicht gelesen werden konnte} override {die durch EXTENSION_CATALOG_URL festgelegte Adresse} other {nichts, der Katalog konnte nicht gelesen werden}}",
+    "catalogSourceOverride": "Vorgegeben durch EXTENSION_CATALOG_URL",
+    "catalogSourceRead": "Gelesen wird: {read, select, latest {der aktuelle Katalog} pinned {der festgelegte Katalog} fallback {der festgelegte Katalog, weil der aktuelle nicht gelesen werden konnte} override {die durch EXTENSION_CATALOG_URL vorgegebene Adresse} other {nichts, der Katalog konnte nicht gelesen werden}}",
+    "catalogSourceHelp": "Bei „Aktuell“ entscheidet der Hauptzweig des Katalog-Repositorys, welche Einträge als geprüft angezeigt werden; bei „Festgelegt“ nur die Einträge, die diese Version festgehalten hat.",
     "catalogSourceSaved": "Katalogquelle gespeichert",
     "catalogSourceSaveFailed": "Die Katalogquelle konnte nicht gespeichert werden."
   },
@@ -6839,11 +6840,11 @@
       "extensions": {
         "catalogSource": {
           "label": "Quelle des Erweiterungskatalogs",
-          "description": "„Aktuell“ liest den geprüften Katalog in seinem heutigen Stand, sodass die Korrektur einer geprüften Erweiterung nach ihrer Prüfung ankommt. „Festgelegt“ liest den Katalog in dem Stand, den diese Version beim Release festgehalten hat."
+          "description": "„Aktuell“ liest den Katalog in seinem heutigen Stand, sodass die Korrektur einer geprüften Erweiterung nach ihrer Prüfung ankommt. „Festgelegt“ liest den Katalog in dem Stand, den diese Version beim Release festgehalten hat. Bei „Aktuell“ entscheidet der Hauptzweig des Katalog-Repositorys, welche Einträge als geprüft angezeigt werden; bei „Festgelegt“ nur die Einträge, die diese Version festgehalten hat."
         },
         "revocationCheck": {
           "label": "Sperrliste für Erweiterungen täglich prüfen",
-          "description": "Einmal am Tag fragt die Instanz die öffentliche Sperrliste beim Host des Katalogs ab. Ausschalten, um diese Anfrage nicht zu stellen; gesperrte Erweiterungen werden dann nur gemeldet, wenn der Store geöffnet wird."
+          "description": "Einmal am Tag fragt die Instanz die öffentliche Sperrliste beim Host des Katalogs ab. Ausschalten, um diese Anfrage nicht zu stellen. Die Liste wird dann nur gelesen, wenn eine Administratorin oder ein Administrator den Store öffnet oder eine Erweiterung prüft, installiert oder aktualisiert, und der zuletzt gelesene Stand gilt weiter."
         },
         "remoteDisable": {
           "label": "Installierte Erweiterung bei kritischem Sicherheitshinweis deaktivieren",
@@ -7189,7 +7190,7 @@
       "checkedReleaseNone": "Geprüftes Release: nicht geprüft",
       "checkedReleaseUnknown": "Geprüftes Release: unbekannt",
       "manifest": "Manifest: {digest}",
-      "incompatibleExtensions": "Nach diesem Update deaktiviert OpenMapX {count, plural, one {# Erweiterung} other {# Erweiterungen}}, die diese Version nicht ausführen kann: {names}. Aktualisieren oder entfernen Sie sie vorher, oder fahren Sie fort und aktivieren Sie sie wieder, sobald kompatible Versionen verfügbar sind.",
+      "incompatibleExtensions": "Nach diesem Update deaktiviert OpenMapX {count, plural, one {# Erweiterung} other {# Erweiterungen}}, die diese Version nicht ausführen kann: {names}. Aktualisieren oder entfernen Sie sie vorher, oder fahren Sie fort und aktualisieren Sie sie, sobald kompatible Versionen verfügbar sind.",
       "extensionCompatibilityUnknown": "Dieser Build gibt nicht an, welche Erweiterungsversionen er unterstützt. OpenMapX kann Ihre installierten Erweiterungen daher nicht vorab prüfen. Erweiterungen, die er nicht ausführen kann, werden nach dem Update deaktiviert; es wird nichts gelöscht.",
       "releaseSelectionHelp": "Die Prüfung liest das Manifest des eingestellten Releases, ohne Images herunterzuladen oder Dienste neu zu starten. Die Aktualisierung lädt genau dieses geprüfte Release herunter, bevor ein Container ersetzt wird. Ändern Sie den eingestellten Kanal in der Release-Auswahl oben. Das Aufheben der Festlegung behält diesen Kanal und alle laufenden Container bei; die nächste Konfigurationsaktion kann den eingestellten Kanal erneut auflösen.",
       "clearPin": "Release-Festlegung aufheben",

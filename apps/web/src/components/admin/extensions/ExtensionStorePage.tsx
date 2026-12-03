@@ -1458,8 +1458,12 @@ function DefaultCatalogMode() {
   // A select key of the message is one word.
   const read = source.read === "pinned-fallback" ? "fallback" : source.read;
   return (
-    <Stack sx={{ gap: 0.5, mt: 1, maxWidth: 320 }}>
-      <FormControl size="small" disabled={source.mode === "override" || save.isPending}>
+    <Stack sx={{ gap: 0.5, mt: 1, maxWidth: 460 }}>
+      <FormControl
+        size="small"
+        disabled={source.mode === "override" || save.isPending}
+        sx={{ maxWidth: 320 }}
+      >
         {/* Kept small: an overridden source shows its text with no value selected. */}
         <InputLabel id={labelId} shrink>
           {t("catalogSourceLabel")}
@@ -1491,6 +1495,9 @@ function DefaultCatalogMode() {
       </FormControl>
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
         {t("catalogSourceRead", { read })}
+      </Typography>
+      <Typography variant="caption" sx={{ color: "text.secondary" }}>
+        {t("catalogSourceHelp")}
       </Typography>
     </Stack>
   );
