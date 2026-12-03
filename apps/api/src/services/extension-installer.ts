@@ -282,6 +282,54 @@ class RollbackIncomplete extends Error {
   }
 }
 
+/** An undo that would overwrite a change made since the run; `leftBehind` names what stays. */
+class RollbackConflict extends Error {
+  constructor(
+    readonly leftBehind: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * The service selection without what this run added to it, worked out from
+ * the selection as it is now: a rollback can run long after the failure (its
+ * own retries, or an administrator's), and a change made in between stays. A
+ * service this run added that is no longer selected needs nothing. The
+ * default selection comes back only when the selection is still exactly the
+ * one this run made of it. A selection that names a service the registry no
+ * longer has, which the rollback can neither keep nor drop without
+ * overwriting someone's choice, stops the rollback, naming the service.
+ */
+async function selectionWithoutThisRun(
+  ledger: InstallLedger,
+  registry: ReturnType<typeof getServiceRegistry>,
+): Promise<{ roots: string[]; defaultSelection: boolean }> {
+  const current = await getServiceSelectionSummary(registry);
+  if (current.source === "default")
+    return { roots: [...current.selectedRoots], defaultSelection: true };
+  const added = new Set(ledger.enabledServiceIds);
+  const roots = current.selectedRoots.filter((id) => !added.has(id));
+  const before = ledger.selectedRootsBefore ?? [];
+  if (
+    ledger.selectionWasDefault &&
+    roots.length === before.length &&
+    before.every((id) => roots.includes(id))
+  )
+    return { roots: [...before], defaultSelection: true };
+  const installed = new Set(registry.list().map((service) => service.manifest.id));
+  const missing = roots.filter((id) => !installed.has(id));
+  if (missing.length > 0) {
+    const names = missing.join(", ");
+    throw new RollbackConflict(
+      `service selection: ${names} ${missing.length === 1 ? "is" : "are"} selected but no longer installed`,
+      `The service selection changed since the install started and selects ${names}, which ${missing.length === 1 ? "is" : "are"} no longer installed; deselect ${missing.length === 1 ? "it" : "them"} or install ${missing.length === 1 ? "it" : "them"} again, then retry the recovery`,
+    );
+  }
+  return { roots, defaultSelection: false };
+}
+
 function failedInstall(
   failure: InstallFailure,
   rollback: { outcome: "completed" } | { outcome: "incomplete"; leftBehind: string[] },
@@ -1253,6 +1301,11 @@ async function rollbackInstall(
       if (isPending(error) || ctx.signal.aborted) throw error;
       if (options.blocking) blocked = true;
       unfinished = true;
+      if (error instanceof RollbackConflict)
+        for (const label of labels) {
+          const index = remaining.indexOf(label);
+          if (index !== -1) remaining[index] = error.leftBehind;
+        }
       await ctx
         .log(`Rollback: could not undo ${labels.join(", ")}: ${failureMessage(error)}`, "stderr")
         .catch(() => {});
@@ -1410,18 +1463,20 @@ async function rollbackInstall(
       { blocking: false },
     );
 
-  // With the previous checkouts back, restore the selection and runtimes. The
-  // agent keeps the recovery notes until that succeeds.
+  // With the previous checkouts back, undo this run's change of the selection
+  // and restore the runtimes. The agent keeps the recovery notes until that
+  // succeeds.
   if (restoresSelection && ledger.selectedRootsBefore)
     await undo("selection", ["service selection"], async () => {
       await initServiceRegistry({ strict: true });
+      const restored = await selectionWithoutThisRun(ledger, getServiceRegistry());
       await applySelectionRoots(
         ctx,
-        ledger.selectedRootsBefore ?? [],
+        restored.roots,
         false,
         key("extension.selection.rollback", ctx.jobId),
         ctx.signal,
-        ledger.selectionWasDefault,
+        restored.defaultSelection,
       );
       await renderAndPersistCompose({
         ctx,

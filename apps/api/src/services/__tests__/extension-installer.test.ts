@@ -299,6 +299,12 @@ const SVC_TWO_DEF = {
   enabled: false,
 } as never;
 
+const VALHALLA_DEF = {
+  manifest: { id: "valhalla", container: {} },
+  isBuiltIn: true,
+  enabled: true,
+} as never;
+
 const JOB_ID = "00000000-0000-4000-8000-000000000001";
 let currentJob: JobContext | undefined;
 
@@ -595,6 +601,11 @@ beforeEach(() => {
   vi.mocked(removeExtensionNetworks).mockResolvedValue({ removed: [], inUse: [] });
   vi.mocked(readExtensionVolumes).mockResolvedValue([]);
   vi.mocked(getServiceSelectionSummary).mockReturnValue({ selectedRoots: [] } as never);
+  vi.mocked(getServiceRegistry).mockReturnValue({
+    list: () => [SVC_DEF, SVC_TWO_DEF],
+    get: (id: string) => (id === "svc-one" ? SVC_DEF : id === "svc-two" ? SVC_TWO_DEF : undefined),
+    applyEnabledIds,
+  } as never);
 });
 
 describe("installExtension", () => {
@@ -1281,6 +1292,79 @@ describe("installExtension", () => {
         "secretsKey",
       ]);
       expect(resolveAttention).toHaveBeenCalledWith(`extension-rollback:${JOB_ID}`);
+    });
+
+    it("keeps a selection change made between the failure and a retried rollback", async () => {
+      vi.mocked(getServiceSelectionSummary).mockResolvedValue({
+        source: "file",
+        selectedRoots: ["svc-two"],
+      } as never);
+      settleMock.mockRejectedValueOnce(new Error("agent unavailable"));
+      const ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(writeSelectionMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ selectedRoots: ["svc-two", "svc-one"] }),
+      );
+      // Meanwhile the administrator deselects svc-two and selects another service.
+      vi.mocked(getServiceSelectionSummary).mockResolvedValue({
+        source: "file",
+        selectedRoots: ["svc-one", "valhalla"],
+      } as never);
+      vi.mocked(getServiceRegistry).mockReturnValue({
+        list: () => [SVC_DEF, SVC_TWO_DEF, VALHALLA_DEF],
+        get: () => undefined,
+        applyEnabledIds,
+      } as never);
+      vi.setSystemTime(Date.now() + 3 * 60_000);
+      writeSelectionMock.mockClear();
+      const error = await installExtension(resumedFrom(ctx), opts).catch(
+        (caught: unknown) => caught,
+      );
+      expect((error as { result?: unknown }).result).toMatchObject({
+        rollback: { outcome: "completed" },
+      });
+      // Only what the install added goes; the administrator's change stays.
+      expect(writeSelectionMock).toHaveBeenCalledTimes(1);
+      expect(writeSelectionMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ selectedRoots: ["valhalla"] }),
+      );
+      expect(writeSelectionMock.mock.calls[0]?.[0]).not.toHaveProperty("defaultSelection");
+    });
+
+    it("stops instead of overwriting a selection that names a service the rollback removes", async () => {
+      settleMock.mockRejectedValueOnce(new Error("agent unavailable"));
+      const ctx = makeCtx();
+      await expect(installExtension(ctx, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      // Selected meanwhile: a service the registry no longer has.
+      vi.mocked(getServiceSelectionSummary).mockResolvedValue({
+        source: "file",
+        selectedRoots: ["svc-one", "svc-two"],
+      } as never);
+      vi.mocked(getServiceRegistry).mockReturnValue({
+        list: () => [SVC_DEF],
+        get: () => undefined,
+        applyEnabledIds,
+      } as never);
+      vi.setSystemTime(Date.now() + 3 * 60_000);
+      writeSelectionMock.mockClear();
+      const resumed = resumedFrom(ctx);
+      await expect(installExtension(resumed, opts)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+      expect(writeSelectionMock).not.toHaveBeenCalled();
+      expect(resumed.checkpointResult).toMatchObject({
+        rollback: {
+          outcome: "incomplete",
+          leftBehind: expect.arrayContaining([
+            "service selection: svc-two is selected but no longer installed",
+          ]),
+        },
+      });
+      expect(releaseNameClaims).not.toHaveBeenCalled();
     });
 
     it("keeps the job pending and the repositories unsettled when a container cannot be removed", async () => {
