@@ -315,7 +315,7 @@ describe("verified trust follows the entry's hash pin", () => {
     platform: "1.0",
   };
 
-  it("grants verified trust only to a digest-pinned entry from an immutable default", () => {
+  it("grants verified trust to a digest-pinned entry of the default catalogue read at a commit", () => {
     expect(resolveEntryTrust(immutableSource, pinnedEntry).trust).toBe("verified");
   });
 
