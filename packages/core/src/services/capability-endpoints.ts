@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { serviceNetworkAlias } from "./core-service-ids";
-import type { LoadedService } from "./types";
+import { getProvidedCapabilityNames, type LoadedService } from "./types";
 
 /** Which built-in service consumes which capability another service provides. */
 export const PLATFORM_CAPABILITY_CONSUMERS: Readonly<Record<string, readonly string[]>> =
@@ -33,7 +33,9 @@ export interface CapabilityEndpoint {
  * enabled service that provides it and exposes a port on the stack's
  * networks, built in or approved as reachable by the platform. The URL is the
  * platform's own, from the service id and its first exposed port, never one
- * the provider names. Sorted by capability, then service id.
+ * the provider names. Sorted by capability, then service id. A service's
+ * capabilities are read as the install review reads them, so the review names
+ * exactly the providers a consumer is given.
  */
 export function capabilityEndpoints(
   consumerId: string,
@@ -49,7 +51,7 @@ export function capabilityEndpoints(
       const port = manifest.container.expose?.[0];
       if (
         !service.enabled ||
-        !manifest.provides?.includes(capability) ||
+        !getProvidedCapabilityNames(manifest.provides).includes(capability) ||
         port === undefined ||
         manifest.container.networkMode === "host" ||
         !(service.isBuiltIn || service.extension?.approvedGrants.includes("reachable-by-platform"))

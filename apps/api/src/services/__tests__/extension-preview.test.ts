@@ -578,6 +578,33 @@ describe("previewExtensionInstall", () => {
     expect(preview.confirmation).not.toBe(alone.confirmation);
   });
 
+  it("reads a capability declared as an object entry, as the platform's endpoint selection does", async () => {
+    state.services.set(
+      "demo",
+      demoService({
+        provides: [{ capability: "road-conditions-feed", metadata: { region: "de" } }],
+      }),
+    );
+    state.registered.push({
+      manifest: {
+        ...demoService(),
+        id: "feed",
+        provides: [{ capability: "road-conditions-feed" }],
+      },
+      isBuiltIn: false,
+      enabled: true,
+      extension: { id: "feed-ext", approvedGrants: ["reachable-by-platform"] },
+    });
+    const preview = await previewExtensionInstall(options());
+    expect(preview.providedCapabilities).toEqual([
+      {
+        capability: "road-conditions-feed",
+        serviceIds: ["demo"],
+        otherProviders: [{ extensionId: "feed-ext", serviceId: "feed" }],
+      },
+    ]);
+  });
+
   it("lists the problems instead of a confirmation when the install cannot work here", async () => {
     state.claimRefusal = 'Service id "demo" belongs to extension "other-ext"';
     state.missingHostPaths = ["/srv/missing"];

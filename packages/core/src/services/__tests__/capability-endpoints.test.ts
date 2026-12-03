@@ -97,6 +97,26 @@ describe("capability endpoints", () => {
     );
   });
 
+  it("reads a provider that declares the capability in either form the manifest allows", () => {
+    const withMetadata = {
+      ...provider,
+      manifest: {
+        ...provider.manifest,
+        provides: [{ capability: "road-conditions-feed", metadata: { region: "de" } }],
+      },
+    } as LoadedService;
+    const objectOnly = {
+      ...provider,
+      manifest: { ...provider.manifest, provides: [{ capability: "road-conditions-feed" }] },
+    } as LoadedService;
+    for (const candidate of [provider, withMetadata, objectOnly])
+      expect(
+        capabilityEndpoints("data-manager", [builtIn("data-manager"), candidate], new Map()).map(
+          (endpoint) => endpoint.serviceId,
+        ),
+      ).toEqual(["openconditions-ingest"]);
+  });
+
   it("omits the token key when the consumer holds no such secret", () => {
     expect(
       capabilityEndpoints("data-manager", [builtIn("data-manager"), provider], new Map())[0],
