@@ -135,12 +135,9 @@ describe("ops client", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    [true, "host_update_required"],
-    [false, "runtime"],
-  ])(
-    "accepts only canonical host-update errors (canonical: %s)",
-    async (canonical, expectedCode) => {
+  it.each([true, false])(
+    "reads a host-update refusal by its class and never repeats the agent's text (canonical: %s)",
+    async (canonical) => {
       const client = new ProtocolTestClient({
         baseUrl: "http://openmapx-ops-agent:4300",
         tokenFile: tokenFile(),
@@ -166,7 +163,7 @@ describe("ops client", () => {
           { operationKey: "opk1_hostUpdateRequired" },
         ),
       ).rejects.toMatchObject({
-        errorClass: expectedCode,
+        errorClass: "host_update_required",
         message: "Ops agent request failed",
       });
     },
@@ -760,6 +757,51 @@ describe("ops client", () => {
       .catch((caught) => caught);
     expect(error).toMatchObject({ errorClass: "busy" });
     expect(error).not.toHaveProperty("retryAfterMs");
+  });
+
+  it("keeps the class of a refusal whose message a later agent worded differently", async () => {
+    for (const errorClass of ["not_found", "busy", "recovery_required"] as const) {
+      const client = new ProtocolTestClient({
+        baseUrl: "http://openmapx-ops-agent:4300",
+        tokenFile: tokenFile(),
+        fetch: async (_input, init) =>
+          new Response(
+            JSON.stringify({
+              version: 1,
+              requestId: new Headers(init?.headers).get("x-ops-request-id"),
+              ok: false,
+              error: { class: errorClass, message: "Worded differently by a later release." },
+            }),
+            { status: 409 },
+          ),
+      });
+      const error = await client
+        .status("service.pull", "job1_retainedOperation0")
+        .catch((caught) => caught);
+      expect(error).toMatchObject({ errorClass });
+      // The text shown is this release's own for the class, never the agent's.
+      expect(String((error as Error).message)).not.toContain("Worded differently");
+    }
+  });
+
+  it("still reads a refusal of an unknown class as a runtime failure", async () => {
+    const client = new ProtocolTestClient({
+      baseUrl: "http://openmapx-ops-agent:4300",
+      tokenFile: tokenFile(),
+      fetch: async (_input, init) =>
+        new Response(
+          JSON.stringify({
+            version: 1,
+            requestId: new Headers(init?.headers).get("x-ops-request-id"),
+            ok: false,
+            error: { class: "rate_limited", message: "Too many requests" },
+          }),
+          { status: 429 },
+        ),
+    });
+    await expect(client.status("service.pull", "job1_retainedOperation0")).rejects.toMatchObject({
+      errorClass: "runtime",
+    });
   });
 
   it("reads the settlement of a refusal whose error object carries a key a later agent added", async () => {

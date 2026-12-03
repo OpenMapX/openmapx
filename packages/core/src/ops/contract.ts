@@ -2005,7 +2005,12 @@ const successEnvelope = z.strictObject({
 // The settlement is checked whole with its own schema, whose shape never
 // changes; the error object only says where it may appear. A settlement on any
 // class but `other_release` is a known combination and stays refused.
-const errorObject = z
+//
+// The class is what a caller acts on. The message is text for a person: the
+// agent sends the fixed text of the class, or the holder of a busy target, and
+// its own output is held to that. A caller reads the class of any message, so
+// a later agent that words a refusal differently is still understood.
+const receivedErrorObject = z
   .strictObject({
     class: errorClass,
     message: z.string(),
@@ -2015,18 +2020,20 @@ const errorObject = z
     (error) =>
       error.settlement === undefined ||
       (error.class === "other_release" && opsSettlementSchema.safeParse(error.settlement).success),
-  )
-  .refine(
-    (error) =>
-      error.message === OPS_PUBLIC_ERROR_MESSAGES[error.class] ||
-      (error.class === "busy" && isOpsBusyHolderMessage(error.message)),
   );
-const errorEnvelope = z.strictObject({
-  version: z.literal(OPS_PROTOCOL_VERSION),
-  requestId: z.string(),
-  ok: z.literal(false),
-  error: errorObject,
-});
+const errorObject = receivedErrorObject.refine(
+  (error) =>
+    error.message === OPS_PUBLIC_ERROR_MESSAGES[error.class] ||
+    (error.class === "busy" && isOpsBusyHolderMessage(error.message)),
+);
+const errorEnvelopeOf = <T extends z.ZodType>(error: T) =>
+  z.strictObject({
+    version: z.literal(OPS_PROTOCOL_VERSION),
+    requestId: z.string(),
+    ok: z.literal(false),
+    error,
+  });
+const errorEnvelope = errorEnvelopeOf(errorObject);
 const protocolOffer = z.strictObject({
   versions: z.array(z.number().int().safe()).min(1).max(MAX_OFFERED_PROTOCOL_VERSIONS),
 });
@@ -2042,7 +2049,7 @@ const protocolOffer = z.strictObject({
 export const OPS_ENVELOPE_SCHEMAS = { successEnvelope, errorEnvelope, protocolOffer } as const;
 export const OPS_RECEIVED_ENVELOPE_SCHEMAS = {
   successEnvelope: ignoringUnknownKeys(successEnvelope),
-  errorEnvelope: ignoringUnknownKeys(errorEnvelope),
+  errorEnvelope: ignoringUnknownKeys(errorEnvelopeOf(receivedErrorObject)),
   protocolOffer: ignoringUnknownKeys(protocolOffer),
 } as const;
 export function opsSuccess<TResult>(
