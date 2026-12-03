@@ -20,6 +20,8 @@
     "scripts": {
       // Discover dynamically loaded GraphQL Code Generator plugins from their real config.
       "graphql-codegen": { "config": ["entur/codegen.config.mjs"] },
+      // Fixture package read by path from scripts/api-report.test.ts.
+      "ignoreFiles": ["__fixtures__/api-report/**"],
       "entry": [
         // The Git pre-commit hook invokes this script directly.
         "check-staged.mjs",

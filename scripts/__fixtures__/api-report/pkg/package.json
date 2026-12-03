@@ -1,0 +1,9 @@
+{
+  "name": "@fixture/pkg",
+  "version": "1.0.0",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts"
+    }
+  }
+}
