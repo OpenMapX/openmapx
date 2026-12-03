@@ -283,9 +283,9 @@ describe("merge-queue validation reused by the push to main", () => {
     ])
       expect(await lookup([run], jobs)).toBeNull();
     for (const extra of [
-      [{ name: "test (node)", conclusion: "failure" }],
-      [{ name: "test (node)", conclusion: "cancelled" }],
-      [{ name: "test (node)", status: "in_progress", conclusion: undefined }],
+      [{ name: "test (node, 1/2)", conclusion: "failure" }],
+      [{ name: "test (node, 1/2)", conclusion: "cancelled" }],
+      [{ name: "test (node, 1/2)", status: "in_progress", conclusion: undefined }],
       [{ name: "lint / types / test" }],
       [{ name: "late", run_id: 601 }],
       [{ name: "late", head_sha: "c".repeat(40) }],
