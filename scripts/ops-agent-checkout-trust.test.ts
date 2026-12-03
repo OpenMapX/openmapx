@@ -21,9 +21,9 @@ import {
   OpsClient,
   type OpsOperation,
   type OpsOperationKind,
-  type OpsResultFor,
   opsExecutionBudget,
   prepareConfigurationCandidate,
+  type ReceivedOpsResultFor,
   type TrustedConfigurationPayload,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
@@ -206,7 +206,7 @@ async function executeLocalRoot<K extends OpsOperationKind>(
   operation: Extract<OpsOperation, { kind: K }>,
   identity = localRootIdentity(operation.kind),
   payload?: TrustedConfigurationPayload,
-): Promise<OpsResultFor<K>> {
+): Promise<ReceivedOpsResultFor<K>> {
   const submitted = await client.execute<K>(operation, { ...identity, payload });
   if (submitted.execution === "sync") return submitted.value;
   return waitForOpsResult<K>(client, operation.kind, submitted, {

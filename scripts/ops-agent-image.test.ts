@@ -17,9 +17,9 @@ import {
   OpsClient,
   type OpsOperation,
   type OpsOperationKind,
-  type OpsResultFor,
   opsExecutionBudget,
   prepareConfigurationCandidate,
+  type ReceivedOpsResultFor,
   type TrustedConfigurationPayload,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
@@ -266,7 +266,7 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
       operation: Extract<OpsOperation, { kind: K }>,
       identity = localRootIdentity(operation.kind),
       payload?: TrustedConfigurationPayload,
-    ): Promise<OpsResultFor<K>> {
+    ): Promise<ReceivedOpsResultFor<K>> {
       const submitted = await agent.client.execute<K>(operation, { ...identity, payload });
       if (submitted.execution === "sync") return submitted.value;
       return waitForOpsResult<K>(agent.client, operation.kind, submitted, {
