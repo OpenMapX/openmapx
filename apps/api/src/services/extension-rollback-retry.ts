@@ -31,13 +31,17 @@ const RECOVERY_STATUSES = ["running", "cancel_pending"] as const;
  * An extension job whose rollback did not finish and that waits to be
  * recovered. Such a job holds the operations agent's unfinished changes,
  * which only it can settle, so it cannot be cancelled.
+ *
+ * Decided from the job's own durable state: the unfinished rollback is
+ * recorded by the job and replaced only when the job ends. The observation's
+ * reason is not part of it: the job runner rewrites that at every API start
+ * and whenever a run of the job is interrupted.
  */
 export function extensionJobPendingRecovery(): SQL {
   return sql`(${and(
     eq(adminJob.type, "extension.install"),
     inArray(adminJob.status, [...RECOVERY_STATUSES]),
     sql`${adminJob.result}->'rollback'->>'outcome' = 'incomplete'`,
-    sql`${adminJob.result}->'observation'->>'reason' = 'recovery_required'`,
   )})`;
 }
 const pendingRecovery = extensionJobPendingRecovery;
@@ -48,15 +52,11 @@ export function isPendingRecoveryRow(job: {
   status: string;
   result: unknown;
 }): boolean {
-  const result = (job.result ?? {}) as {
-    rollback?: { outcome?: unknown };
-    observation?: { reason?: unknown };
-  };
+  const result = (job.result ?? {}) as { rollback?: { outcome?: unknown } };
   return (
     job.type === "extension.install" &&
     (RECOVERY_STATUSES as readonly string[]).includes(job.status) &&
-    result.rollback?.outcome === "incomplete" &&
-    result.observation?.reason === "recovery_required"
+    result.rollback?.outcome === "incomplete"
   );
 }
 

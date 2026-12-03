@@ -86,6 +86,18 @@ describe("cancelable on a live status update", () => {
     ).toBe(false);
   });
 
+  it("stays false while the job runner records another reason the job waits for", () => {
+    for (const reason of ["transport", "observer_deadline"]) {
+      expect(
+        reduceJobEvent(pending(), "status", {
+          type: "status",
+          status: "running",
+          result: { ...recovering, observation: { ...recovering.observation, reason } },
+        })?.cancelable,
+      ).toBe(false);
+    }
+  });
+
   it("follows the status again once the update ends the pending recovery", () => {
     expect(
       reduceJobEvent(pending(), "status", {

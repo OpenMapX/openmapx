@@ -6,7 +6,6 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import { retryAdminActivityJobRecovery, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
-import { adminJobObservationSchema } from "@openmapx/core/api-contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
@@ -22,8 +21,9 @@ export interface PendingRecovery {
 
 /**
  * Whether a job is an extension change pending recovery, from its type, status
- * and result: the job runner's observation waits for recovery, and the result
- * names a rollback that did not finish.
+ * and result: the result names a rollback that did not finish. The platform's
+ * rule: the observation's reason is left out, as the job runner rewrites it
+ * at every API start and whenever a run of the job is interrupted.
  */
 export function pendingRecovery(job: {
   type: string;
@@ -38,11 +38,8 @@ export function pendingRecovery(job: {
   )
     return null;
   const result = job.result as {
-    observation?: unknown;
     rollback?: { outcome?: unknown; leftBehind?: unknown; nextAttemptAt?: unknown };
   } | null;
-  const observation = adminJobObservationSchema.safeParse(result?.observation);
-  if (!observation.success || observation.data.reason !== "recovery_required") return null;
   if (result?.rollback?.outcome !== "incomplete") return null;
   const { leftBehind, nextAttemptAt } = result.rollback;
   return {

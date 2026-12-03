@@ -37,7 +37,21 @@ dbDescribe("retrying the recovery of an extension job on migrated PostgreSQL", (
       VALUES (
         ${overrides.type ?? "extension.install"},
         ${overrides.status ?? "running"},
-        ${JSON.stringify({ manifest: { id: "stuck-ext" } })}::jsonb,
+        ${JSON.stringify({
+          manifest: {
+            id: "stuck-ext",
+            name: "Stuck",
+            version: "1.0.0",
+            platform: "1.0",
+            integrations: [
+              {
+                id: "stuck-map",
+                artifact: "https://example.test/stuck.tar.gz",
+                sha256: "a".repeat(64),
+              },
+            ],
+          },
+        })}::jsonb,
         ${JSON.stringify(overrides.result ?? PENDING_RESULT)}::jsonb,
         ${JSON.stringify(overrides.protocol ?? PROTOCOL)}::jsonb
       )
@@ -176,6 +190,54 @@ dbDescribe("retrying the recovery of an extension job on migrated PostgreSQL", (
     expect(retried?.status).toBe("running");
     expect(retried?.protocol).not.toHaveProperty("cancelRequestedAt");
     expect(retried?.protocol).toMatchObject({ execution });
+  });
+
+  it("stays pending recovery after the API starts again and while a run of the job rewrites its observation", async () => {
+    const execution = { owner: "0193e4a0-0000-7000-8001-0000000000cc", version: 1 };
+    const id = await insertJob({ protocol: { ...PROTOCOL, execution } });
+    const { jobRunner } = await import("./job-runner");
+    const { JobObservationPending } = await import("./admin-job-failure");
+    const activity = await import("./activity-jobs");
+    const pendingEverywhere = async () => {
+      expect(await retry.isExtensionJobPendingRecovery(id)).toBe(true);
+      expect((await activity.getActivityJob(id, "application"))?.cancelable).toBe(false);
+      expect(await retry.findExtensionJobPendingRecovery()).toEqual({
+        id,
+        extensionId: "stuck-ext",
+      });
+      expect(await jobRunner.cancel(id)).toBe(false);
+      const [row] = await fixture.sql<{ status: string; protocol: Record<string, unknown> }[]>`
+        SELECT status, protocol FROM admin_job WHERE id = ${id}`;
+      expect(row?.status).toBe("running");
+      expect(row?.protocol).not.toHaveProperty("cancelRequestedAt");
+    };
+
+    // Every API start marks interrupted agent-recoverable jobs as waiting on transport.
+    await jobRunner.initialize();
+    jobRunner.stopPumping();
+    expect((await read(id)).result).toMatchObject({ observation: { reason: "transport" } });
+    await pendingEverywhere();
+
+    // A retry run holds the job and, interrupted, records the reason it waits for.
+    const during: string[] = [];
+    jobRunner.register("extension.install", async () => {
+      await pendingEverywhere();
+      during.push(await retry.retryExtensionJobRecovery(id));
+      throw new JobObservationPending("transport");
+    });
+    await fixture.sql`
+      UPDATE admin_job SET result = result || ${JSON.stringify({
+        observation: {
+          state: "unknown",
+          reason: "transport",
+          nextCheckAt: new Date(0).toISOString(),
+        },
+      })}::jsonb WHERE id = ${id}`;
+    await jobRunner.reconcile();
+    expect(during).toEqual(["running"]);
+    expect((await read(id)).result).toMatchObject({ observation: { reason: "transport" } });
+    await pendingEverywhere();
+    expect(await retry.retryExtensionJobRecovery(id)).toBe("retried");
   });
 
   it("finds the job a refused extension change names", async () => {
