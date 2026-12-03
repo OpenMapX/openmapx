@@ -12,6 +12,12 @@ const CATALOG_LOG_FIXTURE = vi.hoisted(() => {
 // by applyLiveVersions (it only calls the injected fetcher), so stub them out.
 vi.mock("../../db", () => ({ db: {} }));
 vi.mock("../../redis", () => ({ redis: null }));
+vi.mock("../extension-catalog-sources", async (original) =>
+  (await import("./support/in-memory-catalog-sources")).withInMemorySources(await original()),
+);
+vi.mock("../extension-policy", async () =>
+  (await import("./support/in-memory-catalog-sources")).inMemoryExtensionPolicy(),
+);
 vi.mock("node:dns/promises", () => ({ lookup: vi.fn() }));
 vi.mock("@openmapx/core/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core/server")>();

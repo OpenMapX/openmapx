@@ -382,6 +382,7 @@
   "/api/admin/extensions/catalog": {
     "total": 4,
     "revocationDataStale": false,
+    "catalogSource": { "mode": "latest", "read": "latest" },
     "entries": [
       {
         "id": "openmapx/charging-stations",

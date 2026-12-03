@@ -48,7 +48,12 @@ beforeEach(() => {
     if (result) return result;
     const path = url.pathname;
     if (path.endsWith("/catalog"))
-      return Response.json({ entries: [catalogEntry()], total: 1, revocationDataStale: false });
+      return Response.json({
+        entries: [catalogEntry()],
+        total: 1,
+        revocationDataStale: false,
+        catalogSource: { mode: "latest", read: "latest" },
+      });
     if (path.endsWith("/installed")) return Response.json({ extensions: [installed()] });
     if (path.endsWith("/sources"))
       return Response.json(
@@ -110,6 +115,7 @@ describe("actual extension forms and SDK ownership", () => {
           ],
           total: 1,
           revocationDataStale: false,
+          catalogSource: { mode: "latest", read: "latest" },
         });
       return undefined;
     };
@@ -213,6 +219,7 @@ describe("actual extension forms and SDK ownership", () => {
             ],
             total: 1,
             revocationDataStale: true,
+            catalogSource: { mode: "latest", read: "latest" },
           })
         : undefined;
     mount();
@@ -346,6 +353,7 @@ describe("actual extension forms and SDK ownership", () => {
           ],
           total: 1,
           revocationDataStale: false,
+          catalogSource: { mode: "latest", read: "latest" },
         });
       if (u.pathname.endsWith("/install"))
         return Response.json({ jobId: "job-install" }, { status: 202 });
@@ -791,6 +799,7 @@ describe("actual extension forms and SDK ownership", () => {
         entries: [catalogEntry({ critical: { reason: "New advisory" }, status: "revoked" })],
         total: 1,
         revocationDataStale: false,
+        catalogSource: { mode: "latest", read: "latest" },
       }),
     );
     await waitFor(() => expect(screen.queryByText(REVIEW)).toBeNull());

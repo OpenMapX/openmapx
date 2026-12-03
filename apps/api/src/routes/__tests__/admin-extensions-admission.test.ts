@@ -5,6 +5,15 @@ import * as sdk from "@openmapx/core/api-admin-sdk";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { uniformErrorHandler } from "../../server-wiring";
+import {
+  resetCatalogSources,
+  sourceStorage,
+} from "../../services/__tests__/support/in-memory-catalog-sources";
+import {
+  LATEST_CATALOG_URL,
+  PINNED_CATALOG_URL,
+  sourcesKey,
+} from "../../services/extension-catalog-sources";
 import { mockAdminSession } from "../../test/auth";
 import { storeInstallLimit } from "../../utils/rate-limit";
 import { administrationSdkFetch } from "./helpers/administration-sdk-fetch";
@@ -56,6 +65,16 @@ vi.mock("../../services/extension-settings", async (original) => ({
   ...(await original<typeof import("../../services/extension-settings")>()),
   installedExtensionManifest: async (id: string) => ({ id }),
 }));
+vi.mock("../../services/extension-catalog-sources", async (original) =>
+  (await import("../../services/__tests__/support/in-memory-catalog-sources")).withInMemorySources(
+    await original(),
+  ),
+);
+vi.mock("../../services/extension-policy", async () =>
+  (
+    await import("../../services/__tests__/support/in-memory-catalog-sources")
+  ).inMemoryExtensionPolicy(),
+);
 
 const manifest = {
   id: "safe-extension",
@@ -76,12 +95,19 @@ let advisory: {
   removed?: { id: string; reason: string }[];
   critical?: { id: string; reason: string; maxVersion?: string }[];
 };
+/** The key of the default sources, the only ones these tests read. */
+const defaultSourcesKey = sourcesKey(
+  { mode: "latest", url: LATEST_CATALOG_URL, fallbackUrl: PINNED_CATALOG_URL },
+  [],
+);
 function catalog(overrides = {}) {
   ports.cache.set(
     "extstore:catalog",
     JSON.stringify({
       entries: [{ ...manifest, manifest: url, trust: "community", ...overrides }],
       killSwitch: { removed: [], critical: [] },
+      sourcesKey: defaultSourcesKey,
+      defaultSourceRead: "latest",
     }),
   );
 }
@@ -100,6 +126,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   ports.logs.length = 0;
   ports.cache.clear();
+  resetCatalogSources();
   advisory = {};
   vi.mocked(lookup).mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
   ports.provider.mockImplementation(
@@ -455,7 +482,7 @@ describe("real resolver through extension routes and final SDK", () => {
     ).toBe(202);
     expect(ports.enqueue.mock.calls[1]?.[1].sourceTrust).toBe("verified");
   });
-  it.each(["provider", "JSON", "staging", "Redis"])(
+  it.each(["provider", "JSON", "staging", "source storage"])(
     "bounds %s failures and logs without reflecting dependency data",
     async (kind) => {
       if (kind === "provider") ports.provider.mockRejectedValue(new Error(sensitive));
@@ -467,10 +494,10 @@ describe("real resolver through extension routes and final SDK", () => {
             }),
         );
       if (kind === "staging") ports.preview.mockRejectedValue(new Error(sensitive));
-      if (kind === "Redis") ports.persist.mockRejectedValue(new Error(sensitive));
+      if (kind === "source storage") sourceStorage.failure = new Error(sensitive);
       const opts = options();
       const results = [];
-      if (kind === "Redis")
+      if (kind === "source storage")
         results.push(await sdk.addAdminExtensionSource({ url, label: "Synthetic" }, opts));
       else {
         results.push(await sdk.previewAdminExtensionInstall({ id: manifest.id }, opts));
@@ -485,7 +512,7 @@ describe("real resolver through extension routes and final SDK", () => {
         expect(result.status).toBe(400);
         expect(JSON.stringify(result.data)).not.toMatch(/sentinel-|example\.test|\/file/);
       }
-      if (kind !== "Redis" && kind !== "staging") {
+      if (kind !== "source storage" && kind !== "staging") {
         expect(await sdk.getAdminExtensionCatalogEntry(manifest.id, opts)).toMatchObject({
           status: 200,
           data: { componentList: [] },
@@ -522,6 +549,8 @@ describe("real resolver through extension routes and final SDK", () => {
   ])(
     "malformed %s catalog cannot publish or audit refresh success through the final SDK",
     async (_name, body) => {
+      // One address for the default catalogue, so each refresh reads one document.
+      resetCatalogSources("pinned");
       const denied = JSON.stringify({
         entries: [{ id: "old", name: "Old" }],
         killSwitch: { removed: [["old", "delisted"]], critical: [["old", { reason: "security" }]] },
@@ -532,17 +561,7 @@ describe("real resolver through extension routes and final SDK", () => {
       // If malformed acquisition reaches the real helper's EVAL boundary, permit
       // publication so this regression fails on false success, not a fake error.
       ports.persist.mockImplementation(
-        async (
-          _script,
-          _count,
-          _sources,
-          catalogKey,
-          _sourcePresent,
-          _sourceRaw,
-          _catalogPresent,
-          _catalogRaw,
-          next,
-        ) => {
+        async (_script, _count, catalogKey, _catalogPresent, _catalogRaw, next) => {
           ports.cache.set(catalogKey, next);
           return 1;
         },

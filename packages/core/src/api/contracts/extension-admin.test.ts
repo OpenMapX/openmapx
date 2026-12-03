@@ -230,8 +230,14 @@ describe("complete extension administration contracts", () => {
         entries: [entry],
         total: 1,
         revocationDataStale: true,
+        catalogSource: { mode: "latest", read: "pinned-fallback" },
       }),
-    ).toEqual({ entries: [entry], total: 1, revocationDataStale: true });
+    ).toEqual({
+      entries: [entry],
+      total: 1,
+      revocationDataStale: true,
+      catalogSource: { mode: "latest", read: "pinned-fallback" },
+    });
     expect(
       contracts.adminExtensionCatalogEntrySchema.parse({
         ...entry,

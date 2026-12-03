@@ -25,61 +25,96 @@ vi.mock("@openmapx/core/server", async (original) => ({
   safeFetchJson: (...args: unknown[]) => ports.fetch(...args),
 }));
 vi.mock("../app-logger", () => ({ appLogger: { add: vi.fn() } }));
+vi.mock("../extension-catalog-sources", async (original) =>
+  (await import("./support/in-memory-catalog-sources")).withInMemorySources(await original()),
+);
+vi.mock("../extension-policy", async () =>
+  (await import("./support/in-memory-catalog-sources")).inMemoryExtensionPolicy(),
+);
 
 import {
+  defaultCatalogSource,
+  LATEST_CATALOG_URL,
+  listOperatorSources,
+  PINNED_CATALOG_URL,
+  sourcesKey,
+} from "../extension-catalog-sources";
+import {
   addExtensionSource,
+  getCatalogStatus,
   getExtensionCatalog,
   getKillSwitch,
   listExtensionSources,
   removeExtensionSource,
 } from "../extension-store";
+import { PUBLISH_EXTENSION_CATALOG } from "../extension-store-cache";
+import { operatorSources, resetCatalogSources } from "./support/in-memory-catalog-sources";
 
-import { EDIT_EXTENSION_SOURCES, PUBLISH_EXTENSION_CATALOG } from "../extension-store-cache";
-
-const sourceKey = "extstore:extra_sources";
 const catalogKey = "extstore:catalog";
 const extraUrl = "https://extra.example.test/catalog.json";
-const source = { url: extraUrl, label: "Extra", isDefault: false };
 const entry = { id: "extra", name: "Extra" };
-const old = JSON.stringify({
-  entries: [{ id: "old", name: "Old" }],
-  killSwitch: { removed: [], critical: [] },
-});
-const empty = JSON.stringify({ entries: [], killSwitch: { removed: [], critical: [] } });
 /** A catalog document in the format this host reads. */
 const doc = (body: Record<string, unknown>) => ({ schemaVersion: 1, ...body });
 const listing = (extensions: unknown[]) => doc({ extensions });
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+/** The key of the sources as they are now. */
+const currentKey = async () =>
+  sourcesKey(await defaultCatalogSource(), await listOperatorSources());
+/** A cached catalogue built for the sources as they are now. */
+async function snapshot(body: Record<string, unknown> = {}): Promise<string> {
+  return JSON.stringify({
+    entries: [],
+    killSwitch: { removed: [], critical: [] },
+    ...body,
+    sourcesKey: await currentKey(),
+    defaultSourceRead: "latest",
+  });
+}
+const old = () => snapshot({ entries: [{ id: "old", name: "Old" }] });
+const cached = () => JSON.parse(ports.values.get(catalogKey) ?? "null");
+const fetchCount = (url: string) =>
+  ports.fetch.mock.calls.filter(([called]) => called === url).length;
+/** The lifetime the last publication gave the cached catalogue. */
+const lastPublishTtl = () => Number(ports.eval.mock.calls.at(-1)?.at(-1));
+function serve(responses: Record<string, () => unknown>) {
+  ports.fetch.mockImplementation(async (url: string) => {
+    const respond = responses[url];
+    return respond ? respond() : listing([]);
+  });
+}
+/** What `safeFetchJson` does with an error status: it throws. */
+const status = (code: number) => () => {
+  throw new Error(`Request failed with status ${code}`);
+};
+const pinnedEntry = {
+  id: "openconditions",
+  name: "OpenConditions",
+  version: "0.8.2",
+  manifest: "https://example.test/extension.json",
+  manifestSha256: "d".repeat(64),
+};
+const catalogWith = (...extensions: unknown[]) => listing(extensions);
 
-// The storage boundary models atomic CAS schedules, not Lua execution. The
-// separately gated pinned-Valkey suite executes the actual scripts.
-async function atomic(_script: string, count: number, ...args: string[]) {
-  expect(count).toBe(2);
-  const [sources, catalog, sourcePresent, observedSource, ...rest] = args;
-  assert(sources !== undefined && catalog !== undefined, "both keys");
-  assert(sourcePresent !== undefined && observedSource !== undefined, "the source observation");
-  const matches = (key: string, present: string, value: string) =>
-    present === "0" ? !ports.values.has(key) : ports.values.get(key) === value;
-  if (!matches(sources, sourcePresent, observedSource)) return 0;
-  if (rest.length === 1) {
-    expect(_script).toBe(EDIT_EXTENSION_SOURCES);
-    const [edited] = rest;
-    assert(edited !== undefined);
-    ports.values.delete(catalog);
-    ports.values.set(sources, edited);
-  } else {
-    expect(_script).toBe(PUBLISH_EXTENSION_CATALOG);
-    const [catalogPresent, observedCatalog, next] = rest;
-    assert(catalogPresent !== undefined && observedCatalog !== undefined && next !== undefined);
-    if (!matches(catalog, catalogPresent, observedCatalog)) return 0;
-    ports.values.set(catalog, next);
-  }
+// The storage boundary models the atomic compare-and-set on the catalogue
+// bytes, not Lua execution. The separately gated pinned-Valkey suite executes
+// the actual script.
+async function atomic(script: string, count: number, ...args: string[]) {
+  expect(script).toBe(PUBLISH_EXTENSION_CATALOG);
+  expect(count).toBe(1);
+  const [catalog, present, observed, next] = args;
+  assert(catalog !== undefined && present !== undefined && observed !== undefined, "observation");
+  assert(next !== undefined, "the new catalogue");
+  const matches =
+    present === "0" ? !ports.values.has(catalog) : ports.values.get(catalog) === observed;
+  if (!matches) return 0;
+  ports.values.set(catalog, next);
   return 1;
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
+  resetCatalogSources("latest");
   ports.available = true;
   ports.values.clear();
   ports.get.mockImplementation(async (key: string) => ports.values.get(key) ?? null);
@@ -107,7 +142,7 @@ describe("extension source and catalog coherence", () => {
   });
 
   it("normalizes partial catalog components without losing metadata or requiring a version", async () => {
-    ports.values.set(sourceKey, JSON.stringify([source]));
+    operatorSources.push({ url: extraUrl, label: "Extra" });
     const manifest = "https://MANIFEST.example.test:443/releases/../extension.json";
     const canonicalManifest = "https://manifest.example.test/extension.json";
     const emptyManifest = "https://manifest.example.test/empty.json";
@@ -141,6 +176,7 @@ describe("extension source and catalog coherence", () => {
     };
     ports.fetch.mockImplementation(async (url: string) => {
       if (url === extraUrl) return listing([item, emptyItem]);
+      if (url === LATEST_CATALOG_URL) return listing([]);
       if (url === canonicalManifest) return { version: "2.0.0" };
       if (url === emptyManifest) return { version: "3.0.0" };
       throw new Error("unexpected fixture URL");
@@ -164,23 +200,42 @@ describe("extension source and catalog coherence", () => {
   });
 
   it("add then ordinary read includes the added source instead of the old cache", async () => {
-    ports.values.set(catalogKey, old);
+    ports.values.set(catalogKey, await old());
     await addExtensionSource(extraUrl, "Extra");
     expect(await getExtensionCatalog()).toEqual([{ ...entry, trust: "community" }]);
   });
   it("remove then ordinary read excludes the removed source", async () => {
-    ports.values.set(sourceKey, JSON.stringify([source]));
-    ports.values.set(catalogKey, old);
+    operatorSources.push({ url: extraUrl, label: "Extra" });
+    ports.values.set(catalogKey, await old());
     await removeExtensionSource(extraUrl);
     expect(await getExtensionCatalog()).toEqual([]);
   });
+  it("adds and removes sources without Redis, and lists them after the default", async () => {
+    ports.available = false;
+    await addExtensionSource(extraUrl, "Extra");
+    await addExtensionSource(extraUrl, "Extra again");
+    expect(await listExtensionSources()).toEqual([
+      { url: LATEST_CATALOG_URL, label: "OpenMapX Community", isDefault: true },
+      { url: extraUrl, label: "Extra", isDefault: false },
+    ]);
+    expect(await getExtensionCatalog()).toEqual([{ ...entry, trust: "community" }]);
+    await removeExtensionSource(extraUrl);
+    await removeExtensionSource(extraUrl);
+    expect(await listExtensionSources()).toHaveLength(1);
+  });
+  it("refuses a source address that is not a public HTTPS URL, storing nothing", async () => {
+    await expect(
+      addExtensionSource("http://extra.example.test/catalog.json", "Extra"),
+    ).rejects.toMatchObject({ category: "invalid_source_url" });
+    expect(operatorSources).toEqual([]);
+  });
   it("persists a valid empty forced refresh over an old nonempty snapshot", async () => {
-    ports.values.set(catalogKey, old);
+    ports.values.set(catalogKey, await old());
     expect(await getExtensionCatalog(true)).toEqual([]);
     expect(await getExtensionCatalog()).toEqual([]);
-    expect(ports.values.get(catalogKey)).toBe(empty);
+    expect(cached()).toEqual(JSON.parse(await snapshot()));
   });
-  it("rejects a build paused across a completed source edit", async () => {
+  it("does not serve a build paused across a completed source edit once the edit is done", async () => {
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     ports.fetch.mockImplementationOnce(async () => {
@@ -189,18 +244,17 @@ describe("extension source and catalog coherence", () => {
       return listing([{ id: "obsolete", name: "Obsolete" }]);
     });
     const pending = getExtensionCatalog(true);
-    const outcome = expect(pending).rejects.toMatchObject({ category: "catalog_conflict" });
     await entered.promise;
     try {
       await addExtensionSource(extraUrl, "Extra");
     } finally {
       release.resolve();
     }
-    await outcome;
+    await pending;
     expect(await getExtensionCatalog()).toEqual([{ ...entry, trust: "community" }]);
   });
   it("rejects a slow old build after a later empty refresh with identical sources", async () => {
-    ports.values.set(catalogKey, old);
+    ports.values.set(catalogKey, await old());
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     ports.fetch.mockImplementationOnce(async () => {
@@ -219,134 +273,31 @@ describe("extension source and catalog coherence", () => {
     await outcome;
     expect(await getExtensionCatalog()).toEqual([]);
   });
-  it("rejects one concurrent edit without losing the completed edit or retrying it", async () => {
-    const results = await Promise.allSettled([
-      addExtensionSource(extraUrl, "Extra"),
-      addExtensionSource("https://second.example.test/catalog.json", "Second"),
-    ]);
-    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    expect(results.filter((r) => r.status === "rejected")).toMatchObject([
-      { reason: { category: "source_conflict" } },
-    ]);
-    expect(JSON.parse(ports.values.get(sourceKey) as string)).toHaveLength(1);
-    expect(ports.eval).toHaveBeenCalledTimes(2);
-  });
-  it.each(["add", "remove"])("%s fails closed on a source read error", async (operation) => {
-    ports.values.set(sourceKey, JSON.stringify([source]));
-    ports.values.set(catalogKey, old);
-    ports.get.mockRejectedValue(new Error("synthetic private storage details"));
-    const change =
-      operation === "add"
-        ? addExtensionSource("https://second.example.test/catalog.json", "Second")
-        : removeExtensionSource(extraUrl);
-    await expect(change).rejects.toMatchObject({ category: "source_storage_unavailable" });
-    expect(ports.values.get(sourceKey)).toBe(JSON.stringify([source]));
-    expect(ports.values.get(catalogKey)).toBe(old);
-    expect(ports.eval).not.toHaveBeenCalled();
-  });
-  it.each(["add", "remove"])("%s cannot claim success without Redis", async (operation) => {
-    ports.available = false;
-    await expect(
-      operation === "add" ? addExtensionSource(extraUrl, "Extra") : removeExtensionSource(extraUrl),
-    ).rejects.toMatchObject({ category: "source_storage_unavailable" });
-  });
-  it.each(["", "null", "{}", "[null]", '[{"url":"x","label":"X","isDefault":true}]'])(
-    "rejects corrupt source bytes %j without replacing them",
-    async (raw) => {
-      ports.values.set(sourceKey, raw);
-      await expect(addExtensionSource(extraUrl, "Extra")).rejects.toMatchObject({
-        category: "invalid_source_snapshot",
-      });
-      expect(ports.values.get(sourceKey)).toBe(raw);
-      expect(ports.eval).not.toHaveBeenCalled();
-    },
-  );
-  it("preserves absent/default removal and duplicate add no-ops without cache invalidation", async () => {
-    ports.values.set(catalogKey, old);
-    const [defaultSource] = await listExtensionSources();
-    assert.isDefined(defaultSource);
-    await removeExtensionSource(defaultSource.url);
-    await removeExtensionSource("not a URL");
-    expect(ports.values.has(sourceKey)).toBe(false);
-    ports.values.set(sourceKey, JSON.stringify([source]));
-    await addExtensionSource(extraUrl, "Changed label");
-    expect(ports.values.get(sourceKey)).toBe(JSON.stringify([source]));
-    expect(ports.values.get(catalogKey)).toBe(old);
-    expect(ports.eval).not.toHaveBeenCalled();
-  });
   it.each([false, true])(
     "rejects failed empty acquisition (previous cache: %s)",
-    async (cached) => {
-      const denied = JSON.stringify({
+    async (hasCache) => {
+      const denied = await snapshot({
         entries: [{ id: "old", name: "Old" }],
         killSwitch: { removed: [["old", "delisted"]], critical: [["old", { reason: "security" }]] },
       });
-      if (cached) ports.values.set(catalogKey, denied);
+      if (hasCache) ports.values.set(catalogKey, denied);
       ports.fetch.mockRejectedValue(new Error("synthetic provider private details"));
       await expect(getExtensionCatalog(true)).rejects.toMatchObject({
         category: "catalog_acquisition_failed",
       });
-      expect(ports.values.get(catalogKey)).toBe(cached ? denied : undefined);
+      expect(ports.values.get(catalogKey)).toBe(hasCache ? denied : undefined);
       expect(ports.eval).not.toHaveBeenCalled();
     },
   );
   it("does not certify a build when publication fails", async () => {
-    ports.values.set(catalogKey, old);
+    const before = await old();
+    ports.values.set(catalogKey, before);
     ports.eval.mockRejectedValue(new Error("synthetic storage secret"));
     await expect(getExtensionCatalog(true)).rejects.toMatchObject({
       category: "source_storage_unavailable",
     });
-    expect(ports.values.get(catalogKey)).toBe(old);
+    expect(ports.values.get(catalogKey)).toBe(before);
     expect(ports.eval).toHaveBeenCalledTimes(1);
-  });
-  it("keeps current sources and reports failure if invalidation fails", async () => {
-    ports.values.set(sourceKey, JSON.stringify([source]));
-    ports.values.set(catalogKey, old);
-    ports.eval.mockRejectedValue(new Error("synthetic invalidation failure"));
-    await expect(removeExtensionSource(extraUrl)).rejects.toMatchObject({
-      category: "source_storage_unavailable",
-    });
-    expect(ports.values.get(sourceKey)).toBe(JSON.stringify([source]));
-    expect(ports.values.get(catalogKey)).toBe(old);
-    expect(ports.eval).toHaveBeenCalledTimes(1);
-  });
-  it("reports a failed source SET after cache loss without retry or false success", async () => {
-    ports.values.set(sourceKey, JSON.stringify([source]));
-    ports.values.set(catalogKey, old);
-    ports.eval.mockImplementation(async () => {
-      ports.values.delete(catalogKey);
-      throw new Error("synthetic SET failure");
-    });
-    await expect(removeExtensionSource(extraUrl)).rejects.toMatchObject({
-      category: "source_storage_unavailable",
-    });
-    expect(ports.values.get(sourceKey)).toBe(JSON.stringify([source]));
-    expect(ports.values.has(catalogKey)).toBe(false);
-    expect(ports.eval).toHaveBeenCalledTimes(1);
-  });
-  it("treats lost acknowledgement after execution as failure, without compensation or retry", async () => {
-    ports.values.set(catalogKey, old);
-    ports.eval.mockImplementation(async (...args: Parameters<typeof atomic>) => {
-      await atomic(...args);
-      throw new Error("synthetic disconnect");
-    });
-    await expect(addExtensionSource(extraUrl, "Extra")).rejects.toMatchObject({
-      category: "source_storage_unavailable",
-    });
-    expect(ports.values.get(sourceKey)).toBe(JSON.stringify([source]));
-    expect(ports.values.has(catalogKey)).toBe(false);
-    expect(ports.eval).toHaveBeenCalledTimes(1);
-  });
-  it("keeps inert source fields and compares original bytes without normalizing them", async () => {
-    const persisted =
-      '[ { "url": "https://extra.example.test/catalog.json", "label": "Extra", "isDefault": false, "inert": { "x": 1 } } ]';
-    ports.values.set(sourceKey, persisted);
-    await addExtensionSource("https://second.example.test/catalog.json", "Second");
-    expect(JSON.parse(ports.values.get(sourceKey) as string)[0]).toEqual({
-      ...source,
-      inert: { x: 1 },
-    });
-    expect(ports.eval.mock.calls[0]?.[5]).toBe(persisted);
   });
   it.each([false, true])(
     "rejects catalog read failures without building (forced: %s)",
@@ -362,24 +313,34 @@ describe("extension source and catalog coherence", () => {
       expect(ports.eval).not.toHaveBeenCalled();
     },
   );
-  it.each(["", "null", "{}", '{"entries":[],"killSwitch":{"removed":[],"critical":[["x",null]]}}'])(
-    "does not turn corrupt catalog %j into an empty success",
-    async (raw) => {
+  it("does not turn a corrupt catalog of the current sources into an empty success", async () => {
+    const key = await currentKey();
+    for (const raw of [
+      "",
+      "{",
+      JSON.stringify({ sourcesKey: key }),
+      JSON.stringify({ sourcesKey: key, entries: [], killSwitch: null }),
+      JSON.stringify({
+        sourcesKey: key,
+        entries: [],
+        killSwitch: { removed: [], critical: [["x", null]] },
+      }),
+    ]) {
       ports.values.set(catalogKey, raw);
-      await expect(getExtensionCatalog()).rejects.toMatchObject({
+      await expect(getExtensionCatalog(), raw).rejects.toMatchObject({
         category: "invalid_catalog_snapshot",
       });
       expect(ports.values.get(catalogKey)).toBe(raw);
-      expect(ports.eval).not.toHaveBeenCalled();
-    },
-  );
+    }
+    expect(ports.eval).not.toHaveBeenCalled();
+  });
   it("can deliberately refresh a corrupt catalog using its exact observed bytes", async () => {
     ports.values.set(catalogKey, "invalid");
     expect(await getExtensionCatalog(true)).toEqual([]);
-    expect(ports.values.get(catalogKey)).toBe(empty);
+    expect(cached()).toEqual(JSON.parse(await snapshot()));
   });
-  it("preserves nonempty partial acquisition and default-only reads without configured storage", async () => {
-    ports.values.set(sourceKey, JSON.stringify([source]));
+  it("preserves nonempty partial acquisition and reads its sources without configured storage", async () => {
+    operatorSources.push({ url: extraUrl, label: "Extra" });
     ports.fetch.mockImplementation(async (url: string) => {
       if (url === extraUrl) return listing([entry]);
       throw new Error("synthetic provider failure");
@@ -387,32 +348,8 @@ describe("extension source and catalog coherence", () => {
     expect(await getExtensionCatalog(true)).toEqual([{ ...entry, trust: "community" }]);
     ports.available = false;
     ports.fetch.mockResolvedValue(listing([entry]));
-    expect(await listExtensionSources()).toHaveLength(1);
+    expect(await listExtensionSources()).toHaveLength(2);
     expect(await getExtensionCatalog()).toHaveLength(1);
-  });
-  it("rejects a pending removal when a completed add changed the observed source bytes", async () => {
-    ports.values.set(sourceKey, JSON.stringify([source]));
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    ports.eval.mockImplementationOnce(async (...args: Parameters<typeof atomic>) => {
-      entered.resolve();
-      await release.promise;
-      return atomic(...args);
-    });
-    const pending = removeExtensionSource(extraUrl);
-    const outcome = expect(pending).rejects.toMatchObject({ category: "source_conflict" });
-    await entered.promise;
-    try {
-      await addExtensionSource("https://second.example.test/catalog.json", "Second");
-    } finally {
-      release.resolve();
-    }
-    await outcome;
-    expect(JSON.parse(ports.values.get(sourceKey) as string)).toEqual([
-      source,
-      { url: "https://second.example.test/catalog.json", label: "Second", isDefault: false },
-    ]);
-    expect(ports.eval).toHaveBeenCalledTimes(2);
   });
   it("does not acknowledge an explicit refresh without configured persistence", async () => {
     ports.available = false;
@@ -421,11 +358,136 @@ describe("extension source and catalog coherence", () => {
     });
     expect(ports.fetch).not.toHaveBeenCalled();
   });
-  describe("provider document classification", () => {
-    const denied = JSON.stringify({
-      entries: [{ id: "old", name: "Old" }],
-      killSwitch: { removed: [["old", "delisted"]], critical: [["old", { reason: "security" }]] },
+  it("treats a cached catalogue without a sources key as a miss", async () => {
+    serve({ [LATEST_CATALOG_URL]: () => listing([entry]) });
+    ports.values.set(
+      catalogKey,
+      JSON.stringify({ entries: [], killSwitch: { removed: [], critical: [] } }),
+    );
+    await expect(getExtensionCatalog()).resolves.toHaveLength(1);
+    expect(fetchCount(LATEST_CATALOG_URL)).toBe(1);
+  });
+  it("ignores a cached catalogue built for another source list", async () => {
+    const other = "https://other.example.test/catalog.json";
+    await getExtensionCatalog();
+    await addExtensionSource(other, "Other");
+    await getExtensionCatalog();
+    expect(fetchCount(other)).toBe(1);
+  });
+  it("ignores a cached catalogue built in the other mode", async () => {
+    await getExtensionCatalog();
+    resetCatalogSources("pinned");
+    await getExtensionCatalog();
+    expect(fetchCount(PINNED_CATALOG_URL)).toBe(1);
+    await getExtensionCatalog();
+    expect(fetchCount(PINNED_CATALOG_URL)).toBe(1);
+  });
+  it("does not read the operator sources from Redis", async () => {
+    ports.values.set(
+      "extstore:extra_sources",
+      JSON.stringify([{ url: extraUrl, label: "Extra", isDefault: false }]),
+    );
+    expect(await getExtensionCatalog()).toEqual([]);
+    expect(ports.get).not.toHaveBeenCalledWith("extstore:extra_sources");
+  });
+
+  describe("default catalogue source", () => {
+    const fellBack = { mode: "latest", read: "pinned-fallback" };
+    it("falls back to the pinned catalogue when main cannot be read, and says so", async () => {
+      serve({
+        [LATEST_CATALOG_URL]: status(503),
+        [PINNED_CATALOG_URL]: () => catalogWith(pinnedEntry),
+      });
+      const entries = await getExtensionCatalog();
+      expect(entries.map((e) => [e.id, e.trust])).toEqual([["openconditions", "verified"]]);
+      await expect(getCatalogStatus()).resolves.toEqual(fellBack);
+      expect(lastPublishTtl()).toBe(3600);
     });
+    it("falls back when main serves a document of another schemaVersion", async () => {
+      serve({
+        [LATEST_CATALOG_URL]: () => ({ schemaVersion: 2, extensions: [entry] }),
+        [PINNED_CATALOG_URL]: () => catalogWith(pinnedEntry),
+      });
+      expect((await getExtensionCatalog()).map((e) => e.id)).toEqual(["openconditions"]);
+      await expect(getCatalogStatus()).resolves.toEqual(fellBack);
+    });
+    it("falls back when main serves something that is not a catalogue at all", async () => {
+      serve({
+        [LATEST_CATALOG_URL]: () => "<html>moved</html>",
+        [PINNED_CATALOG_URL]: () => catalogWith(pinnedEntry),
+      });
+      expect((await getExtensionCatalog()).map((e) => e.id)).toEqual(["openconditions"]);
+    });
+    it("serves the fallback without Redis", async () => {
+      ports.available = false;
+      serve({
+        [LATEST_CATALOG_URL]: status(503),
+        [PINNED_CATALOG_URL]: () => catalogWith(pinnedEntry),
+      });
+      const entries = await getExtensionCatalog();
+      expect(entries.map((e) => [e.id, e.trust])).toEqual([["openconditions", "verified"]]);
+      await expect(getCatalogStatus()).resolves.toEqual(fellBack);
+    });
+    it("keeps the catalogue read from main for a day", async () => {
+      serve({ [LATEST_CATALOG_URL]: () => catalogWith(pinnedEntry) });
+      await getExtensionCatalog();
+      await expect(getCatalogStatus()).resolves.toEqual({ mode: "latest", read: "latest" });
+      expect(lastPublishTtl()).toBe(86400);
+      expect(fetchCount(PINNED_CATALOG_URL)).toBe(0);
+    });
+    it("does not fall back in pinned mode", async () => {
+      resetCatalogSources("pinned");
+      serve({ [PINNED_CATALOG_URL]: status(503), [LATEST_CATALOG_URL]: () => listing([entry]) });
+      await expect(getExtensionCatalog()).rejects.toThrow("Catalog acquisition failed");
+      expect(fetchCount(LATEST_CATALOG_URL)).toBe(0);
+    });
+    it("reads the pinned catalogue in pinned mode and says so", async () => {
+      resetCatalogSources("pinned");
+      serve({ [PINNED_CATALOG_URL]: () => catalogWith(pinnedEntry) });
+      expect((await getExtensionCatalog()).map((e) => e.id)).toEqual(["openconditions"]);
+      await expect(getCatalogStatus()).resolves.toEqual({ mode: "pinned", read: "pinned" });
+    });
+    it("answers with the acquisition error when neither address can be read", async () => {
+      serve({
+        [LATEST_CATALOG_URL]: () => {
+          throw new Error("offline");
+        },
+        [PINNED_CATALOG_URL]: () => {
+          throw new Error("offline");
+        },
+      });
+      await expect(getExtensionCatalog()).rejects.toThrow("Catalog acquisition failed");
+    });
+    it("still lists the operator's sources when neither address can be read", async () => {
+      operatorSources.push({ url: extraUrl, label: "Extra" });
+      serve({
+        [LATEST_CATALOG_URL]: status(503),
+        [PINNED_CATALOG_URL]: status(503),
+        [extraUrl]: () => listing([entry]),
+      });
+      expect(await getExtensionCatalog()).toEqual([{ ...entry, trust: "community" }]);
+    });
+    it("grants verified trust to a hash-pinned entry read from main, never to the source alone", async () => {
+      const { manifestSha256: _digest, ...unpinned } = pinnedEntry;
+      serve({
+        [LATEST_CATALOG_URL]: () => catalogWith(pinnedEntry, { ...unpinned, id: "unpinned" }),
+      });
+      expect((await getExtensionCatalog()).map((e) => [e.id, e.trust])).toEqual([
+        ["openconditions", "verified"],
+        ["unpinned", "community"],
+      ]);
+    });
+  });
+
+  describe("provider document classification", () => {
+    // In pinned mode the default catalogue is one address, so each refresh
+    // reads exactly one document.
+    beforeEach(() => resetCatalogSources("pinned"));
+    const denied = () =>
+      snapshot({
+        entries: [{ id: "old", name: "Old" }],
+        killSwitch: { removed: [["old", "delisted"]], critical: [["old", { reason: "security" }]] },
+      });
     const malformed: [string, unknown][] = [
       ["scalar", 42],
       ["null", null],
@@ -468,14 +530,15 @@ describe("extension source and catalog coherence", () => {
     it.each(malformed)(
       "rejects %s without changing warm or cold catalog bytes",
       async (_name, payload) => {
+        const warm = await denied();
         ports.fetch.mockResolvedValue(isRecord(payload) ? doc(payload) : payload);
-        for (const cached of [true, false]) {
-          if (cached) ports.values.set(catalogKey, denied);
+        for (const hasCache of [true, false]) {
+          if (hasCache) ports.values.set(catalogKey, warm);
           else ports.values.delete(catalogKey);
           await expect(getExtensionCatalog(true)).rejects.toMatchObject({
             category: "catalog_acquisition_failed",
           });
-          expect(ports.values.get(catalogKey)).toBe(cached ? denied : undefined);
+          expect(ports.values.get(catalogKey)).toBe(hasCache ? warm : undefined);
         }
         expect(ports.eval).not.toHaveBeenCalled();
         expect(ports.fetch).toHaveBeenCalledTimes(2);
@@ -502,14 +565,14 @@ describe("extension source and catalog coherence", () => {
         editorial: { arbitrary: [null, "retained input"] },
       },
     ])("publishes supported valid empty document %j", async (payload) => {
-      ports.values.set(catalogKey, denied);
+      ports.values.set(catalogKey, await denied());
       ports.fetch.mockResolvedValue(doc(payload));
       expect(await getExtensionCatalog(true)).toEqual([]);
-      expect(ports.values.get(catalogKey)).toBe(empty);
+      expect(cached()).toMatchObject({ entries: [], killSwitch: { removed: [], critical: [] } });
       expect(await getExtensionCatalog()).toEqual([]);
     });
     it("publishes a control-only object without losing empty-string reasons or version limits", async () => {
-      ports.values.set(catalogKey, denied);
+      ports.values.set(catalogKey, await denied());
       const controls = doc({
         removed: [{ id: "removed", reason: "" }, { id: "default-reason" }],
         critical: [
@@ -519,7 +582,7 @@ describe("extension source and catalog coherence", () => {
       });
       ports.fetch.mockResolvedValue(controls);
       expect(await getExtensionCatalog(true)).toEqual([]);
-      expect(JSON.parse(ports.values.get(catalogKey) as string)).toEqual({
+      expect(cached()).toEqual({
         entries: [],
         killSwitch: {
           removed: [
@@ -531,6 +594,8 @@ describe("extension source and catalog coherence", () => {
             ["default-critical", { reason: "security advisory" }],
           ],
         },
+        sourcesKey: await currentKey(),
+        defaultSourceRead: "pinned",
       });
     });
     it("preserves inert entry metadata in catalogs", async () => {
@@ -544,7 +609,7 @@ describe("extension source and catalog coherence", () => {
       expect(await getExtensionCatalog()).toEqual([{ ...item, trust: "community" }]);
     });
     it("retains the intentional nonempty partial-source policy when another source is malformed", async () => {
-      ports.values.set(sourceKey, JSON.stringify([source]));
+      operatorSources.push({ url: extraUrl, label: "Extra" });
       ports.fetch.mockImplementation(async (url: string) =>
         url === extraUrl ? listing([entry]) : doc({ extensions: "invalid" }),
       );
@@ -552,7 +617,8 @@ describe("extension source and catalog coherence", () => {
       expect(await getExtensionCatalog()).toEqual([{ ...entry, trust: "community" }]);
     });
     it("does not change the independent moving-feed failure/stale behavior", async () => {
-      ports.values.set(catalogKey, denied);
+      const warm = await denied();
+      ports.values.set(catalogKey, warm);
       ports.values.set(
         "extstore:revocations",
         JSON.stringify({ removed: [["feed", "retained"]], critical: [], fetchedAtMs: 1 }),
@@ -563,7 +629,7 @@ describe("extension source and catalog coherence", () => {
       expect(result.removed.get("feed")).toBe("retained");
       expect(result.removed.get("old")).toBe("delisted");
       expect(result.critical.get("old")).toEqual({ reason: "security" });
-      expect(ports.values.get(catalogKey)).toBe(denied);
+      expect(ports.values.get(catalogKey)).toBe(warm);
     });
   });
 });

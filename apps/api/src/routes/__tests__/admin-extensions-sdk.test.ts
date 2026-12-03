@@ -45,6 +45,7 @@ vi.mock("../../services/extension-store", () => ({
   getExtensionCatalogEntry: (...a: unknown[]) => detail(...a),
   resolveExtensionManifest: (...a: unknown[]) => resolve(...a),
   getKillSwitch: (...a: unknown[]) => kill(...a),
+  getCatalogStatus: async () => ({ mode: "latest", read: "latest" }),
   listInstalledExtensions: (...a: unknown[]) => listInstalled(...a),
   listExtensionSources: (...a: unknown[]) => listSources(...a),
   addExtensionSource: (...a: unknown[]) => addSource(...a),

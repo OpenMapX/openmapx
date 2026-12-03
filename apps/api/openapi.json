@@ -81473,12 +81473,40 @@
                     },
                     "revocationDataStale": {
                       "type": "boolean"
+                    },
+                    "catalogSource": {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "latest",
+                            "pinned",
+                            "override"
+                          ]
+                        },
+                        "read": {
+                          "type": "string",
+                          "enum": [
+                            "latest",
+                            "pinned",
+                            "pinned-fallback",
+                            "override"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "read"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
                     "entries",
                     "total",
-                    "revocationDataStale"
+                    "revocationDataStale",
+                    "catalogSource"
                   ],
                   "additionalProperties": false
                 }

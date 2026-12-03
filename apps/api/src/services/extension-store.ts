@@ -18,28 +18,28 @@ import {
 import { redis } from "../redis";
 import { safeErrorClass, summarizeExternalUrl } from "../utils/safe-log-fields.js";
 import { appLogger } from "./app-logger.js";
+import {
+  addOperatorSource,
+  type CatalogSourceMode,
+  type DefaultCatalogSource,
+  defaultCatalogSource,
+  listOperatorSources,
+  removeOperatorSource,
+  sourcesKey,
+} from "./extension-catalog-sources";
 import { mergeCriticalAdvisories } from "./extension-critical-advisory";
 import { RESERVED_EXTENSION_IDS } from "./extension-name-claims";
-import {
-  editExtensionSources,
-  publishExtensionCatalog,
-  readExtensionSnapshot,
-} from "./extension-store-cache";
+import { publishExtensionCatalog, readExtensionSnapshot } from "./extension-store-cache";
 import { ExtensionStoreError } from "./extension-store-error";
 
 type ExtensionManifest = coreServices.ExtensionManifest;
 type ExtensionTrust = "built-in" | "verified" | "community";
 
-// The curated OpenMapX catalog. Verified trust is NOT granted by being this
-// source: each entry has to pin its manifest by hash, and that manifest each
-// service to a commit (see `resolveEntryTrust`, `assertCommitPinnedServices`).
-// The commit that binds OpenConditions to its 0.8.2 manifest bytes, pinned on
-// 2026-11-25.
-const DEFAULT_EXTENSION_CATALOG_COMMIT = "f74e629527337c810bcf4f6cceb922c55ac756e4";
-const DEFAULT_EXTENSION_CATALOG_URL = envString(
-  "EXTENSION_CATALOG_URL",
-  `https://raw.githubusercontent.com/openmapx/community-extensions/${DEFAULT_EXTENSION_CATALOG_COMMIT}/catalog.json`,
-);
+// The curated OpenMapX catalog (`defaultCatalogSource`). Verified trust is NOT
+// granted by being this source: each entry has to pin its manifest by hash, and
+// that manifest each service to a commit (see `resolveEntryTrust`,
+// `assertCommitPinnedServices`).
+const DEFAULT_SOURCE_LABEL = "OpenMapX Community";
 
 // A moving deny-only feed. It may disable extensions but can never add one,
 // change a manifest, raise trust, or select an upgrade.
@@ -59,7 +59,9 @@ const EXTENSION_FETCH_OPTIONS = {
 
 const CATALOG_CACHE_KEY = "extstore:catalog";
 const CATALOG_CACHE_TTL = 60 * 60 * 24; // 24h
-const EXTRA_SOURCES_CACHE_KEY = "extstore:extra_sources";
+// A catalogue read from the recorded commit because the default branch could
+// not be used is kept for an hour, so the default branch is read again soon.
+const FALLBACK_CATALOG_CACHE_TTL = 60 * 60;
 
 export interface ExtensionCatalogEntry {
   id: string;
@@ -207,54 +209,22 @@ async function readCachedRevocations(): Promise<RevocationSnapshot | null> {
   }
 }
 
-const catalogKeys = { sources: EXTRA_SOURCES_CACHE_KEY, catalog: CATALOG_CACHE_KEY };
-
-async function getExtraSources(): Promise<{
-  raw: string | null;
-  sources: ExtensionCatalogSource[];
-}> {
-  // Without configured persistence, read-only discovery retains the default source.
-  const raw = redis ? await readExtensionSnapshot(redis, EXTRA_SOURCES_CACHE_KEY) : null;
-  if (raw === null) return { raw, sources: [] };
-  try {
-    const sources: unknown = JSON.parse(raw);
-    if (
-      !Array.isArray(sources) ||
-      !sources.every(
-        (source) =>
-          source !== null &&
-          typeof source === "object" &&
-          typeof source.url === "string" &&
-          typeof source.label === "string" &&
-          source.isDefault === false,
-      )
-    )
-      throw new Error();
-    // Preserve inert fields and exact observed bytes; do not normalize the CAS input.
-    return { raw, sources };
-  } catch {
-    throw new ExtensionStoreError("invalid_source_snapshot");
-  }
-}
-
-function withDefaultSource(sources: ExtensionCatalogSource[]): ExtensionCatalogSource[] {
-  return [
-    { url: DEFAULT_EXTENSION_CATALOG_URL, label: "OpenMapX Community", isDefault: true },
-    ...sources,
-  ];
-}
-
-function normalizedDefaultSource(): ExtensionCatalogSource {
+/** The default catalogue as the store lists it, at the address it reads first. */
+function normalizedDefaultSource(source: DefaultCatalogSource): ExtensionCatalogSource {
   let canonical: string;
   try {
-    canonical = normalizeExtensionLocator(DEFAULT_EXTENSION_CATALOG_URL);
+    canonical = normalizeExtensionLocator(source.url);
     validatePublicUrl(canonical);
   } catch {
     throw new ExtensionStoreError("invalid_source_url");
   }
-  return { url: canonical, label: "OpenMapX Community", isDefault: true };
+  return { url: canonical, label: DEFAULT_SOURCE_LABEL, isDefault: true };
 }
 
+/**
+ * The operator's sources live in the database. A cached catalogue names the
+ * sources it was built from (`sourcesKey`), so a change needs no invalidation.
+ */
 export async function addExtensionSource(url: string, label: string): Promise<void> {
   let canonical: string;
   try {
@@ -263,31 +233,15 @@ export async function addExtensionSource(url: string, label: string): Promise<vo
   } catch {
     throw new ExtensionStoreError("invalid_source_url");
   }
-  if (!redis) throw new ExtensionStoreError("source_storage_unavailable");
-  const { raw, sources } = await getExtraSources();
-  if (sources.some((s) => s.url === canonical)) return;
-  await editExtensionSources(
-    redis,
-    catalogKeys,
-    raw,
-    JSON.stringify([...sources, { url: canonical, label, isDefault: false }]),
-  );
+  await addOperatorSource(canonical, label);
 }
 
 export async function removeExtensionSource(url: string): Promise<void> {
-  if (!redis) throw new ExtensionStoreError("source_storage_unavailable");
-  const { raw, sources } = await getExtraSources();
-  if (!sources.some((s) => s.url === url)) return;
-  await editExtensionSources(
-    redis,
-    catalogKeys,
-    raw,
-    JSON.stringify(sources.filter((s) => s.url !== url)),
-  );
+  await removeOperatorSource(url);
 }
 
 export async function listExtensionSources(): Promise<ExtensionCatalogSource[]> {
-  return [normalizedDefaultSource(), ...(await getExtraSources()).sources];
+  return [normalizedDefaultSource(await defaultCatalogSource()), ...(await listOperatorSources())];
 }
 
 /**
@@ -519,9 +473,65 @@ interface CachedCatalog {
   };
   /** Entries the build left out, and why; absent in a snapshot cached before it had any. */
   warnings?: string[];
+  /** The sources the catalogue was built from (`sourcesKey`); a cached one is used only for the same. */
+  sourcesKey: string;
+  /** Which address of the default catalogue the entries came from. */
+  defaultSourceRead: "latest" | "pinned" | "pinned-fallback" | "override";
 }
 
-async function buildCatalog(sources: ExtensionCatalogSource[]): Promise<CachedCatalog> {
+const DEFAULT_SOURCE_READS = new Set<CachedCatalog["defaultSourceRead"]>([
+  "latest",
+  "pinned",
+  "pinned-fallback",
+  "override",
+]);
+
+function logCatalogFailure(url: string, err: unknown): void {
+  appLogger.add({
+    level: "warn",
+    source: "extension-store",
+    message: "Extension catalog fetch failed",
+    time: Date.now(),
+    metadata: {
+      catalogSource: summarizeExternalUrl(url),
+      errorClass: safeErrorClass(err),
+    },
+  });
+}
+
+/**
+ * The default catalogue, from its fallback address when the first cannot be
+ * read or serves a document this host refuses (an error status, a later
+ * `schemaVersion`, something that is not a catalogue). Null when neither can.
+ */
+async function fetchDefaultCatalog(source: DefaultCatalogSource): Promise<{
+  fetched: FetchedCatalog;
+  url: string;
+  read: CachedCatalog["defaultSourceRead"];
+} | null> {
+  try {
+    return { fetched: await fetchCatalogFromUrl(source.url), url: source.url, read: source.mode };
+  } catch (err) {
+    logCatalogFailure(source.url, err);
+  }
+  if (source.fallbackUrl === null) return null;
+  try {
+    return {
+      fetched: await fetchCatalogFromUrl(source.fallbackUrl),
+      url: source.fallbackUrl,
+      read: "pinned-fallback",
+    };
+  } catch (err) {
+    logCatalogFailure(source.fallbackUrl, err);
+    return null;
+  }
+}
+
+async function buildCatalog(
+  defaultSource: DefaultCatalogSource,
+  operator: readonly ExtensionCatalogSource[],
+  key: string,
+): Promise<CachedCatalog> {
   let acquisitionFailed = false;
   const entries: ExtensionCatalogEntry[] = [];
   const seen = new Set<string>();
@@ -529,56 +539,55 @@ async function buildCatalog(sources: ExtensionCatalogSource[]): Promise<CachedCa
   const critical: [string, { reason: string; maxVersion?: string }][] = [];
   const warnings: string[] = [];
 
-  for (const source of sources) {
+  const add = (source: ExtensionCatalogSource, { entries: fetched, control }: FetchedCatalog) => {
+    for (const entry of fetched) {
+      if (seen.has(entry.id)) continue;
+      // Such an extension could never reach its own admin routes; the
+      // install refuses it too, but the store should not offer it.
+      if (RESERVED_EXTENSION_IDS.has(entry.id)) {
+        warnings.push(
+          `Catalog entry "${entry.id}" from ${source.label} was skipped: its id is reserved for a fixed path of the admin API`,
+        );
+        continue;
+      }
+      seen.add(entry.id);
+      const resolved = resolveEntryTrust(source, entry);
+      entries.push({
+        ...entry,
+        trust: resolved.trust,
+        // A verified entry's authorized version and digest come from the
+        // catalog entry that pins the manifest, not from whatever the
+        // manifest URL currently serves.
+        ...(resolved.verified
+          ? {
+              version: resolved.verified.version,
+              minPlatform: resolved.verified.platform,
+              minWebPlatform: resolved.verified.webPlatform,
+              manifestSha256: resolved.verified.manifestSha256,
+            }
+          : {}),
+      });
+    }
+    for (const r of control.removed ?? []) removed.push([r.id, r.reason ?? "delisted"]);
+    for (const c of control.critical ?? []) {
+      critical.push([c.id, { reason: c.reason ?? "security advisory", maxVersion: c.maxVersion }]);
+    }
+  };
+
+  // The default catalogue first: for an id it lists, its entry is the one shown.
+  const fromDefault = await fetchDefaultCatalog(defaultSource);
+  if (fromDefault)
+    add(
+      { url: fromDefault.url, label: DEFAULT_SOURCE_LABEL, isDefault: true },
+      fromDefault.fetched,
+    );
+  else acquisitionFailed = true;
+  for (const source of operator) {
     try {
-      const { entries: fetched, control } = await fetchCatalogFromUrl(source.url);
-      for (const entry of fetched) {
-        if (seen.has(entry.id)) continue;
-        // Such an extension could never reach its own admin routes; the
-        // install refuses it too, but the store should not offer it.
-        if (RESERVED_EXTENSION_IDS.has(entry.id)) {
-          warnings.push(
-            `Catalog entry "${entry.id}" from ${source.label} was skipped: its id is reserved for a fixed path of the admin API`,
-          );
-          continue;
-        }
-        seen.add(entry.id);
-        const resolved = resolveEntryTrust(source, entry);
-        entries.push({
-          ...entry,
-          trust: resolved.trust,
-          // A verified entry's authorized version and digest come from the
-          // catalog entry that pins the manifest, not from whatever the
-          // manifest URL currently serves.
-          ...(resolved.verified
-            ? {
-                version: resolved.verified.version,
-                minPlatform: resolved.verified.platform,
-                minWebPlatform: resolved.verified.webPlatform,
-                manifestSha256: resolved.verified.manifestSha256,
-              }
-            : {}),
-        });
-      }
-      for (const r of control.removed ?? []) removed.push([r.id, r.reason ?? "delisted"]);
-      for (const c of control.critical ?? []) {
-        critical.push([
-          c.id,
-          { reason: c.reason ?? "security advisory", maxVersion: c.maxVersion },
-        ]);
-      }
+      add(source, await fetchCatalogFromUrl(source.url));
     } catch (err) {
       acquisitionFailed = true;
-      appLogger.add({
-        level: "warn",
-        source: "extension-store",
-        message: "Extension catalog fetch failed",
-        time: Date.now(),
-        metadata: {
-          catalogSource: summarizeExternalUrl(source.url),
-          errorClass: safeErrorClass(err),
-        },
-      });
+      logCatalogFailure(source.url, err);
     }
   }
 
@@ -593,10 +602,19 @@ async function buildCatalog(sources: ExtensionCatalogSource[]): Promise<CachedCa
   // url therefore surfaces new releases without a catalog edit per release.
   await applyLiveVersions(entries);
 
+  if (!fromDefault)
+    warnings.push(
+      `The ${DEFAULT_SOURCE_LABEL} catalog could not be read; only the other sources are listed`,
+    );
+
   return {
     entries,
     killSwitch: { removed, critical },
     ...(warnings.length > 0 ? { warnings } : {}),
+    sourcesKey: key,
+    // With the default catalogue unreadable, the build is the other sources
+    // only; it is named by the mode, and its warning says what is missing.
+    defaultSourceRead: fromDefault?.read ?? defaultSource.mode,
   };
 }
 
@@ -632,58 +650,90 @@ export async function getKillSwitch(): Promise<KillSwitch> {
   return { removed, critical, stale: revocations.stale };
 }
 
+/**
+ * The cached catalogue when it was built from the sources named by `key`, null
+ * when it was built from others or names none (written before catalogues named
+ * their sources). A catalogue of these sources that is malformed is refused,
+ * not taken as empty.
+ */
+function cachedCatalogFor(observed: string, key: string): CachedCatalog | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(observed);
+  } catch {
+    throw new ExtensionStoreError("invalid_catalog_snapshot");
+  }
+  if (!isCatalogRecord(parsed) || parsed.sourcesKey !== key) return null;
+  try {
+    const cached = parsed as unknown as CachedCatalog;
+    if (
+      !DEFAULT_SOURCE_READS.has(cached.defaultSourceRead) ||
+      !Array.isArray(cached.entries) ||
+      !cached.entries.every(
+        (entry) => entry && typeof entry.id === "string" && typeof entry.name === "string",
+      ) ||
+      !Array.isArray(cached.killSwitch.removed) ||
+      !cached.killSwitch.removed.every(
+        (item) =>
+          Array.isArray(item) &&
+          item.length === 2 &&
+          typeof item[0] === "string" &&
+          typeof item[1] === "string",
+      ) ||
+      !Array.isArray(cached.killSwitch.critical) ||
+      !cached.killSwitch.critical.every(
+        (item) =>
+          Array.isArray(item) &&
+          item.length === 2 &&
+          typeof item[0] === "string" &&
+          item[1] &&
+          typeof item[1].reason === "string" &&
+          (item[1].maxVersion === undefined || typeof item[1].maxVersion === "string"),
+      )
+    ) {
+      throw new Error();
+    }
+    return cached;
+  } catch {
+    throw new ExtensionStoreError("invalid_catalog_snapshot");
+  }
+}
+
 async function getCatalogCached(forceRefresh: boolean): Promise<CachedCatalog> {
   if (forceRefresh && !redis) throw new ExtensionStoreError("source_storage_unavailable");
-  const snapshot = await getExtraSources();
+  const defaultSource = await defaultCatalogSource();
+  const operator = await listOperatorSources();
+  const key = sourcesKey(defaultSource, operator);
+  // Redis only caches: without it every read builds the catalogue.
   const observedCatalog = redis ? await readExtensionSnapshot(redis, CATALOG_CACHE_KEY) : null;
   if (!forceRefresh && observedCatalog !== null) {
-    try {
-      const cached = JSON.parse(observedCatalog) as CachedCatalog;
-      if (
-        !Array.isArray(cached.entries) ||
-        !cached.entries.every(
-          (entry) => entry && typeof entry.id === "string" && typeof entry.name === "string",
-        ) ||
-        !Array.isArray(cached.killSwitch.removed) ||
-        !cached.killSwitch.removed.every(
-          (item) =>
-            Array.isArray(item) &&
-            item.length === 2 &&
-            typeof item[0] === "string" &&
-            typeof item[1] === "string",
-        ) ||
-        !Array.isArray(cached.killSwitch.critical) ||
-        !cached.killSwitch.critical.every(
-          (item) =>
-            Array.isArray(item) &&
-            item.length === 2 &&
-            typeof item[0] === "string" &&
-            item[1] &&
-            typeof item[1].reason === "string" &&
-            (item[1].maxVersion === undefined || typeof item[1].maxVersion === "string"),
-        )
-      ) {
-        throw new Error();
-      }
-      return cached;
-    } catch {
-      throw new ExtensionStoreError("invalid_catalog_snapshot");
-    }
+    const cached = cachedCatalogFor(observedCatalog, key);
+    if (cached) return cached;
   }
-  const built = await buildCatalog(withDefaultSource(snapshot.sources));
+  const built = await buildCatalog(defaultSource, operator, key);
   if (redis) {
     // Await acknowledgement, including valid empty builds. A rejected publish
     // never returns the obsolete build as current; callers may deliberately read again.
     await publishExtensionCatalog(
       redis,
-      catalogKeys,
-      snapshot.raw,
+      CATALOG_CACHE_KEY,
       observedCatalog,
       JSON.stringify(built),
-      CATALOG_CACHE_TTL,
+      built.defaultSourceRead === "pinned-fallback"
+        ? FALLBACK_CATALOG_CACHE_TTL
+        : CATALOG_CACHE_TTL,
     );
   }
   return built;
+}
+
+/** Which default catalogue the store reads, and which address its entries came from. */
+export async function getCatalogStatus(): Promise<{
+  mode: CatalogSourceMode;
+  read: CachedCatalog["defaultSourceRead"];
+}> {
+  const catalog = await getCatalogCached(false);
+  return { mode: (await defaultCatalogSource()).mode, read: catalog.defaultSourceRead };
 }
 
 export async function getExtensionCatalogEntry(id: string): Promise<ExtensionCatalogEntry | null> {

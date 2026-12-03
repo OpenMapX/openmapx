@@ -50,7 +50,12 @@ describe("extension browser acquisition through the real generated SDK", () => {
       const calls: { url: string; init: RequestInit }[] = [];
       vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
         calls.push({ url, init });
-        return Response.json({ entries: [], total: 0, revocationDataStale: true });
+        return Response.json({
+          entries: [],
+          total: 0,
+          revocationDataStale: true,
+          catalogSource: { mode: "latest", read: "latest" },
+        });
       });
       const { result, qc } = mount(() =>
         useExtensionCatalog({

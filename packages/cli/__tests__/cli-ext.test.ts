@@ -69,6 +69,7 @@ const noPorts: AdminExtensionInstallPreview = {
   ...preview,
   services: [],
 };
+const catalogSource = { mode: "latest", read: "latest" } as const;
 const catalogEntry = {
   id: "synthetic",
   name: "Synthetic bundle",
@@ -191,7 +192,7 @@ describe("extension CLI through the final generated SDK", () => {
   });
   it("uses generated query encoding and preserves the catalog table and unknown version", async () => {
     fetchMock.mockResolvedValueOnce(
-      respond({ entries: [catalogEntry], total: 1, revocationDataStale: false }),
+      respond({ entries: [catalogEntry], total: 1, revocationDataStale: false, catalogSource }),
     );
     await run("browse", "-q", "map / %?#雪", "--trust", "community", "--type", "service");
     expect(request().url).toBe(
@@ -214,7 +215,9 @@ describe("extension CLI through the final generated SDK", () => {
     expect(stdout()).not.toContain("undefined");
   });
   it("preserves browse and installed empty states", async () => {
-    fetchMock.mockResolvedValueOnce(respond({ entries: [], total: 0, revocationDataStale: false }));
+    fetchMock.mockResolvedValueOnce(
+      respond({ entries: [], total: 0, revocationDataStale: false, catalogSource }),
+    );
     await run("browse");
     await run("list");
     expect(stdout()).toContain("(catalog is empty)");
@@ -641,7 +644,7 @@ describe("extension CLI through the final generated SDK", () => {
     async (action) => {
       if (action === "browse")
         fetchMock.mockResolvedValueOnce(
-          respond({ entries: [], total: 0, revocationDataStale: false }),
+          respond({ entries: [], total: 0, revocationDataStale: false, catalogSource }),
         );
       else if (action === "preview") fetchMock.mockResolvedValueOnce(respond(preview));
       else if (["install", "update"].includes(action)) acceptedAfter();

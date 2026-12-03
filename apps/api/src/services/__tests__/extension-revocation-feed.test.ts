@@ -19,8 +19,13 @@ vi.mock("../../redis", () => ({
 vi.mock("../extension-store-cache", () => ({
   readExtensionSnapshot: async () => null,
   publishExtensionCatalog: async () => undefined,
-  editExtensionSources: async () => undefined,
 }));
+vi.mock("../extension-catalog-sources", async (original) =>
+  (await import("./support/in-memory-catalog-sources")).withInMemorySources(await original()),
+);
+vi.mock("../extension-policy", async () =>
+  (await import("./support/in-memory-catalog-sources")).inMemoryExtensionPolicy(),
+);
 vi.mock("node:dns/promises", () => ({
   lookup: vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]),
 }));

@@ -88,6 +88,17 @@ export const adminExtensionCatalogSchema = z.strictObject({
   entries: z.array(adminExtensionCatalogEntrySchema),
   total: adminCountSchema,
   revocationDataStale: z.boolean(),
+  /**
+   * Which default catalogue the store reads (`mode`, the `extensions.catalogSource`
+   * setting or `override` for `EXTENSION_CATALOG_URL`) and which address the
+   * entries came from. `read` is `pinned-fallback` when the catalogue's default
+   * branch could not be used and the commit this release records was read
+   * instead: the store shows an older catalogue and says so.
+   */
+  catalogSource: z.strictObject({
+    mode: z.enum(["latest", "pinned", "override"]),
+    read: z.enum(["latest", "pinned", "pinned-fallback", "override"]),
+  }),
 });
 
 export type AdminExtensionCatalogQuery = z.infer<typeof adminExtensionCatalogQuerySchema>;

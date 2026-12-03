@@ -207,11 +207,13 @@ const mockResolveManifest = vi.fn().mockResolvedValue(MANIFEST);
 const emptyKill = { removed: new Map(), critical: new Map(), stale: false };
 const mockKillSwitch = vi.fn().mockResolvedValue(emptyKill);
 const mockListInstalled = vi.fn().mockResolvedValue([]);
+const mockCatalogStatus = vi.fn().mockResolvedValue({ mode: "latest", read: "latest" });
 
 vi.mock("../../services/extension-store.js", () => ({
   getExtensionCatalog: (...a: unknown[]) => mockGetCatalog(...a),
   getExtensionCatalogEntry: (...a: unknown[]) => mockGetEntry(...a),
   getKillSwitch: (...a: unknown[]) => mockKillSwitch(...a),
+  getCatalogStatus: (...a: unknown[]) => mockCatalogStatus(...a),
   resolveExtensionManifest: (...a: unknown[]) => mockResolveManifest(...a),
   resolveDirectExtensionManifest: (...a: unknown[]) => mockResolveManifest(...a),
   isExtensionCompatible: vi.fn().mockReturnValue(true),
@@ -268,6 +270,27 @@ describe("GET /admin/extensions/catalog", () => {
     const body = res.json();
     expect(body.entries[0]).toMatchObject({ status: "stale-revocation-data" });
     expect(body.revocationDataStale).toBe(true);
+  });
+
+  it("says when the catalogue shown is the one at the commit this release records", async () => {
+    mockCatalogStatus.mockResolvedValueOnce({ mode: "latest", read: "pinned-fallback" });
+    const res = await app.inject({ method: "GET", url: "/admin/extensions/catalog" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().catalogSource).toEqual({ mode: "latest", read: "pinned-fallback" });
+  });
+
+  it("answers with an error when neither catalogue address can be read, while the installed list answers", async () => {
+    const { ExtensionStoreError } = await import("../../services/extension-store-error.js");
+    mockGetCatalog.mockRejectedValue(new ExtensionStoreError("catalog_acquisition_failed"));
+    try {
+      const catalog = await app.inject({ method: "GET", url: "/admin/extensions/catalog" });
+      expect(catalog.statusCode).toBe(400);
+      expect(catalog.json()).toEqual({ error: "Catalog acquisition failed" });
+      const installed = await app.inject({ method: "GET", url: "/admin/extensions/installed" });
+      expect(installed.statusCode).toBe(200);
+    } finally {
+      mockGetCatalog.mockResolvedValue([ENTRY]);
+    }
   });
 
   describe("an advisory that covers the installed version but not the offered one", () => {

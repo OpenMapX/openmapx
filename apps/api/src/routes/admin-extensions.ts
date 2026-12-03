@@ -36,6 +36,7 @@ import {
 import {
   addExtensionSource,
   type ExtensionCatalogEntry,
+  getCatalogStatus,
   getExtensionCatalog,
   getExtensionCatalogEntry,
   getExtensionCatalogWithWarnings,
@@ -316,10 +317,24 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
   });
 
   // GET /admin/extensions/catalog
-  registerExtensionAdminRoute(app, "listAdminExtensionCatalog", async (request) => {
+  registerExtensionAdminRoute(app, "listAdminExtensionCatalog", async (request, reply) => {
     const { q, category, trust, type, sort = "az" } = request.query;
-    let entries = await getExtensionCatalog();
-    const kill = await getKillSwitch();
+    let entries: ExtensionCatalogEntry[];
+    let kill: KillSwitch;
+    let catalogSource: Awaited<ReturnType<typeof getCatalogStatus>>;
+    try {
+      entries = await getExtensionCatalog();
+      kill = await getKillSwitch();
+      catalogSource = await getCatalogStatus();
+    } catch (error) {
+      // No catalogue could be read (offline, say): the store says so, while
+      // the installed list, which does not need one, still answers.
+      if (error instanceof ExtensionStoreError) {
+        request.log.warn({ errorClass: safeErrorClass(error) }, "Extension catalog unavailable");
+        return reply.status(400).send({ error: error.message });
+      }
+      throw error;
+    }
     const installed = await listInstalledExtensions();
     const installedMap = new Map(installed.map((i) => [i.id, i]));
 
@@ -369,6 +384,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       }),
       total: entries.length,
       revocationDataStale: kill.stale,
+      catalogSource,
     };
   });
 
