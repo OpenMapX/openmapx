@@ -218,7 +218,10 @@ stops the API.
 `disabled (incompatible)`. `ext browse` marks a pre-release version as `<version> (pre-release)`.
 A refusal prints its code and the platform's reason, such as
 `HTTP 409 EXTENSION_ALREADY_ENABLED: "Extension is already enabled"`, and every
-refusal exits 1. The commands print the job they queued; follow it under Admin → Activity.
+refusal exits 1. Install, update, enable, disable, remove and purge return once the job is queued.
+Exit code 0 means the request was accepted, and the job still has to finish; it does not mean
+the change succeeded. The commands print the queued job and a reminder to follow it under
+Admin → Activity, where its progress and final outcome appear.
 While a change of an extension is queued or running, another change of the same extension
 (install, update, enable, disable, remove or purge) is refused with `EXTENSION_JOB_ACTIVE`;
 wait for the first job to finish. `ext purge` is refused with `EXTENSION_NOT_RETAINED` for

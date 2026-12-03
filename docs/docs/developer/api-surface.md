@@ -717,6 +717,7 @@ repository's or integration archive's validation problems, the catalogue's
 verdict. That is the one deliberate exception to the fixed messages above;
 any other failure keeps the generic operation message. The codes are
 `EXTENSION_ID_RESERVED`, `EXTENSION_PLATFORM_UNSUPPORTED`, `EXTENSION_REVOKED`,
+`EXTENSION_REVOCATION_UNVERIFIED` (the revocation list could not be checked; retry later),
 `EXTENSION_MANIFEST_INVALID`, `EXTENSION_NAME_OWNED`,
 `EXTENSION_REPOSITORY_REJECTED`, `EXTENSION_INTEGRATION_REJECTED` and
 `EXTENSION_REFUSED`, and for install and update also

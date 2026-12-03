@@ -68,11 +68,16 @@ export async function disableExtensionOnline(
     ).jobId;
   });
   if (jobId === undefined) return 1;
-  log.ok(`Disable queued (job ${jobId}).`);
+  printQueuedJob("Disable", jobId);
   return 0;
 }
 
 const ADVISORY_KEY = /^[a-f0-9]{64}$/;
+
+function printQueuedJob(action: string, jobId: string): void {
+  log.ok(`${action} queued (job ${jobId}).`);
+  log.info("The job still has to finish. Follow it under Admin → Activity.");
+}
 
 /**
  * The validated parts of a refusal's payload a command words itself: the
@@ -209,7 +214,7 @@ export function registerExtCommands(program: Command): void {
           process.exitCode = 1;
           return;
         }
-        log.ok(`Enable queued (job ${jobId}).`);
+        printQueuedJob("Enable", jobId);
       }),
     );
 
@@ -339,7 +344,7 @@ export function registerExtCommands(program: Command): void {
               options,
             ),
           );
-          log.ok(`Install queued (job ${jobId}). Track it under Admin → Activity.`);
+          printQueuedJob("Install", jobId);
         }),
     );
 
@@ -379,7 +384,7 @@ export function registerExtCommands(program: Command): void {
         const { jobId } = unwrapAdminResponse(
           await updateAdminExtension(id, Object.keys(body).length > 0 ? body : undefined, options),
         );
-        log.ok(`Update queued (job ${jobId}). Track it under Admin → Activity.`);
+        printQueuedJob("Update", jobId);
       }),
     );
 
@@ -431,7 +436,7 @@ export function registerExtCommands(program: Command): void {
             process.exitCode = 1;
             return;
           }
-          log.ok(`Remove queued (job ${jobId}).`);
+          printQueuedJob("Remove", jobId);
         }),
     );
 
@@ -453,7 +458,7 @@ export function registerExtCommands(program: Command): void {
             timeoutMs: EXTENSION_RESOLUTION_TIMEOUT_MS,
           }),
         );
-        log.ok(`Data removal queued (job ${jobId}).`);
+        printQueuedJob("Data removal", jobId);
       }),
     );
 

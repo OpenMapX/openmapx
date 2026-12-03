@@ -108,6 +108,16 @@ afterEach(() => {
 });
 
 describe("extension lifecycle commands", () => {
+  it.each([
+    ["disable", []],
+    ["enable", []],
+    ["remove", ["--keep-data"]],
+    ["purge", ["--yes"]],
+  ])("says that %s acceptance still needs a finished job", async (command, flags) => {
+    await run(["extensions", command as string, "maps", ...(flags as string[])]);
+    expect(stdout()).toContain("The job still has to finish. Follow it under Admin → Activity.");
+    expect(process.exitCode).toBe(0);
+  });
   it("queues the disable through the API by default and leaves --offline to the host path", async () => {
     await run(["extensions", "disable", "maps"]);
     expect(disableAdminExtension).toHaveBeenCalledWith("maps", undefined, expect.anything());

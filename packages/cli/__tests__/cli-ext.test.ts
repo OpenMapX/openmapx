@@ -366,9 +366,8 @@ describe("extension CLI through the final generated SDK", () => {
         confirmation: fingerprint,
       });
       expect(request(1).init.method).toBe("POST");
-      expect(stdout()).toContain(
-        "Install queued (job job-synthetic-1). Track it under Admin → Activity.",
-      );
+      expect(stdout()).toContain("Install queued (job job-synthetic-1).");
+      expect(stdout()).toContain("The job still has to finish. Follow it under Admin → Activity.");
       expect(fetchMock).toHaveBeenCalledTimes(2);
     },
   );
@@ -619,9 +618,8 @@ describe("extension CLI through the final generated SDK", () => {
     expect(request().init.body).toBeUndefined();
     expect(new Headers(request().init.headers).has("content-type")).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(stdout()).toContain(
-      "Update queued (job job-synthetic-1). Track it under Admin → Activity.",
-    );
+    expect(stdout()).toContain("Update queued (job job-synthetic-1).");
+    expect(stdout()).toContain("The job still has to finish. Follow it under Admin → Activity.");
   });
   it("removes keeping the data, with a single encoded ID and a validated queued ID", async () => {
     fetchMock.mockResolvedValueOnce(respond({ jobId: "job-synthetic-1" }, 202));
