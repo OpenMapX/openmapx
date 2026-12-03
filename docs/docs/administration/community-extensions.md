@@ -454,9 +454,13 @@ remains readable when optional catalog acquisition fails; update availability
 then becomes unknown (`hasUpdate: null`). Removal remains available. Unknown
 version comparison is not evidence that the installed version is current.
 
-The review dialog states that the extension gets full access to the instance
-and which code it includes, with a warning for code that runs in the API or in
-visitors' browsers, and lists each integration with its archive digest. For
+The review dialog says what the extension's code and containers can reach, from
+the facts of the review: code that runs in the API process has full access to
+the instance and its users' data; browser code runs in every visitor's page
+with the page's access; host-level grants reach what they open on the host;
+other services run in their own containers, isolated but for the access
+listed. It claims full access only for code in the API process or a host-level
+grant. It lists each integration with its archive digest and its code. For
 each service it shows the exact repository commit, the image digest, the
 rating with its factors and every grant in words, host-level grants first and
 marked by an icon, with the scope an approval of host networking, a GPU or a
@@ -465,7 +469,8 @@ role creates. It shows the effective host-port bindings (including protocol
 and bind address), the warnings, the settings with where each value goes,
 and, for an update, what changes and a ticked backup option. A community
 extension needs the acknowledgement that you trust its author before it can be
-installed; a review with problems has no confirm action. After the
+installed or updated, whatever access it asks for; a review with problems has
+no confirm action. After the
 confirmation the dialog follows the job: it says when the services are being
 waited for, explains a failure with the step and what its rollback left
 behind, and offers **Retry recovery** for a job pending recovery. Secrets

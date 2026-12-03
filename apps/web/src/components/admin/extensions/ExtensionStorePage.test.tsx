@@ -89,9 +89,7 @@ const REVIEW = "Review Demo extension v2";
 /** The default preview is a community extension: its review needs the acknowledgement. */
 async function acknowledge() {
   fireEvent.click(
-    await screen.findByRole("checkbox", {
-      name: "I trust the author of this extension and want to install it.",
-    }),
+    await screen.findByRole("checkbox", { name: /^I trust the author of this extension/ }),
   );
 }
 describe("actual extension forms and SDK ownership", () => {

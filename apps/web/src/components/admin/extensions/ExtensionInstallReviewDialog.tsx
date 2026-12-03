@@ -580,6 +580,56 @@ function RollbackOutcome({ rollback }: { rollback: ExtensionInstallJobView["roll
   );
 }
 
+/** Whether a container gets access that reaches the host. */
+function hasHostGrants(preview: Preview): boolean {
+  return preview.services.some((service) => service.grants.some((grant) => grant.risk === "host"));
+}
+
+/**
+ * Full access to the instance: code the API loads into its own process, or a
+ * container whose grants reach the host the instance runs on.
+ */
+function hasFullAccess(preview: Preview): boolean {
+  return preview.code.backend || hasHostGrants(preview);
+}
+
+/**
+ * What the extension's code and containers can reach, from the review's
+ * facts and no more: code in the API process has full access; browser code
+ * runs in every visitor's page; host-level grants reach what they open on the
+ * host; other containers stay isolated but for the access listed.
+ */
+function ConsentNotice({ preview, action }: { preview: Preview; action: "install" | "update" }) {
+  const t = useTranslations("adminExtensions");
+  const community = preview.sourceTrust === "community";
+  const full = hasFullAccess(preview);
+  const host = hasHostGrants(preview);
+  const lines = [
+    ...(preview.code.backend ? [community ? t("fullAccessBody") : t("fullAccessNotice")] : []),
+    ...(preview.code.web ? [t("consentBrowserCode")] : []),
+    ...(host ? [t("consentHostGrants")] : []),
+    ...(!host && preview.services.length > 0 ? [t("consentIsolatedContainers")] : []),
+    // The full-access sentence already ends with it.
+    ...(preview.code.backend ? [] : [t("consentTrustPublisher", { action })]),
+  ];
+  return (
+    <Alert severity={full ? "warning" : "info"}>
+      {community && (
+        <AlertTitle>
+          {full
+            ? t("fullAccessTitle", { name: preview.extension.name })
+            : t("limitedAccessTitle", { name: preview.extension.name })}
+        </AlertTitle>
+      )}
+      {lines.map((line) => (
+        <Typography key={line} variant="body2" sx={{ "& + &": { mt: 0.5 } }}>
+          {line}
+        </Typography>
+      ))}
+    </Alert>
+  );
+}
+
 function ReviewContent({
   preview,
   busy,
@@ -638,13 +688,6 @@ function ReviewContent({
   );
   const missingHostPaths = new Set(preview.missingHostPaths);
   const roles = new Map(preview.databaseRoles.map((role) => [role.name, role]));
-  const code = preview.code.backend
-    ? preview.code.web
-      ? t("codeBackendAndWeb")
-      : t("codeBackendOnly")
-    : preview.code.web
-      ? t("codeWebOnly")
-      : t("codeNone");
   const missing = missingRequiredSettings(preview.settings, values);
   const confirmation = preview.problems.length === 0 ? preview.confirmation : null;
   const ready = Boolean(confirmation) && missing.length === 0 && (!community || trusted);
@@ -685,16 +728,7 @@ function ReviewContent({
             </Alert>
           )}
 
-          <Alert severity="warning">
-            {community ? (
-              <>
-                <AlertTitle>{t("fullAccessTitle", { name: preview.extension.name })}</AlertTitle>
-                {t("fullAccessBody")}
-              </>
-            ) : (
-              t("fullAccessNotice")
-            )}
-          </Alert>
+          <ConsentNotice preview={preview} action={action} />
           {community && (
             <FormControlLabel
               control={
@@ -705,21 +739,22 @@ function ReviewContent({
                   onChange={(event) => setTrusted(event.target.checked)}
                 />
               }
-              label={t("fullAccessConfirm")}
+              label={
+                hasFullAccess(preview)
+                  ? action === "update"
+                    ? t("fullAccessConfirmUpdate")
+                    : t("fullAccessConfirm")
+                  : t("limitedAccessConfirm", { action })
+              }
             />
-          )}
-          <Typography variant="body2">{code}</Typography>
-          {preview.code.backend && (
-            <Alert severity="warning">{t("communityIntegrationCodeRunsInApi")}</Alert>
-          )}
-          {preview.code.web && (
-            <Alert severity="warning">{t("communityIntegrationCodeRunsInBrowser")}</Alert>
           )}
 
           <Box>
-            <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              {community ? t("trustCommunity") : t("trustVerified")}
-            </Typography>
+            {!community && (
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                {t("trustVerified")}
+              </Typography>
+            )}
             {changelog && (
               <Link
                 href={safeHref(changelog)}
