@@ -222,7 +222,7 @@ export function registerExtCommands(program: Command): void {
         const { jobId } = unwrapAdminResponse(
           await updateAdminExtension(id, Object.keys(body).length > 0 ? body : undefined, options),
         );
-        log.ok(`Update queued (job ${jobId}).`);
+        log.ok(`Update queued (job ${jobId}). Track it under Admin → Activity.`);
       }),
     );
 

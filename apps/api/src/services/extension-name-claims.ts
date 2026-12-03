@@ -66,6 +66,7 @@ export function assertExtensionIdRoutable(extensionId: string): void {
   if (RESERVED_EXTENSION_IDS.has(extensionId))
     throw new ExtensionPreflightError(
       `Extension id "${extensionId}" is reserved: ${ADMIN_EXTENSIONS_PATH}${extensionId} is a fixed path of the admin API`,
+      "EXTENSION_ID_RESERVED",
     );
 }
 
@@ -171,7 +172,8 @@ export async function assertNamesClaimable(
 ): Promise<void> {
   assertExtensionIdRoutable(extensionId);
   const refusals = claimRefusals(extensionId, claims, await claimRows(claims));
-  if (refusals.length > 0) throw new ExtensionPreflightError(refusals.join("; "));
+  if (refusals.length > 0)
+    throw new ExtensionPreflightError(refusals.join("; "), "EXTENSION_NAME_OWNED");
 }
 
 /**
@@ -196,7 +198,8 @@ export async function claimNames(
       source: extensionNameClaim.source,
     });
   const refusals = claimRefusals(extensionId, claims, await claimRows(claims, tx));
-  if (refusals.length > 0) throw new ExtensionPreflightError(refusals.join("; "));
+  if (refusals.length > 0)
+    throw new ExtensionPreflightError(refusals.join("; "), "EXTENSION_NAME_OWNED");
   return inserted.sort(claimOrder);
 }
 
@@ -347,6 +350,7 @@ export async function assertNoForeignConfigurationRows(
     if (foreign)
       throw new ExtensionPreflightError(
         `Stored settings of ${kind} "${foreign.id}" belong to extension "${foreign.owner}"`,
+        "EXTENSION_NAME_OWNED",
       );
   }
 }

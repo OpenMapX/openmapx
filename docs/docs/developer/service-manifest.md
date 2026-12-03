@@ -157,6 +157,11 @@ The top-level descriptive fields.
 | `privateNetworks` | name[]  |    no     | Audited first-party capability only. Names reviewed private networks (`openmapx-private-<name>`) the service joins, so a multi-container bundle can keep its traffic off `openmapx`. See [Private bundle networks](#private-bundle-networks). |
 | `platformNetwork` | boolean |    no     | Audited first-party capability only. `false` keeps the service off `openmapx`; it then needs at least one `privateNetworks` entry. Defaults to joining `openmapx`.                                                                            |
 
+A community service's `id`, like its database roles and schemas, belongs to
+the extension that first installed it. Another extension that declares the same
+id is refused before anything changes, also after the first one was
+uninstalled with its data kept.
+
 ## `container`
 
 The image and its runtime knobs. Most fields map one-to-one onto docker-compose
@@ -181,7 +186,7 @@ service keys; the renderer copies them through.
 | `stopGracePeriod` | string                 | How long Docker waits for the container to stop before killing it (`stop_grace_period`), as a duration such as `30s`, `5m` or `1m30s`. Docker's default is 10 seconds; a service that must flush state on shutdown (a database writing its buffers at its shutdown checkpoint) needs longer, or every restart is a crash it recovers from.                                                  |
 | `capAdd`          | string[]               | Linux capabilities to add, from a fixed allowlist; unknown strings are rejected. For a third-party service each entry is a grant `capability:<NAME>` the administrator approves at install; escape-class caps (`SYS_ADMIN`, `SYS_PTRACE`, `SYS_TIME`, `SYS_CHROOT`, `NET_ADMIN`, `MKNOD`, `DAC_READ_SEARCH`, `IPC_LOCK`, `AUDIT_WRITE`, …) are host-risk grants.                            |
 | `capDrop`         | string[]               | Capabilities to drop. Accepts allowlisted names plus the special `"ALL"`.                                                                                                                                                                                                                                                                                                                   |
-| `devices`         | string[]               | Host devices to pass through. Each entry must match `/dev/<name>`. For a third-party service each entry is a grant `device:<path>`.                                                                                                                                                                                                                                                         |
+| `devices`         | string[]               | Host devices to pass through. Each entry is a normalized `/dev/<path>` of letters, digits, `_`, `-` and `/`, at most 255 characters, without `//` or a trailing `/` (`/dev//sda` is refused). For a third-party service each entry is a grant `device:<path>`.                                                                                                                              |
 | `gpu`             | object                 | Device reservation with `driver` (default `nvidia`), `count` (positive integer or `"all"`, default `"all"`) and `capabilities` (default `["gpu"]`). Requires a host and container runtime configured for that device driver. For a third-party service this is the grant `gpu`.                                                                                                             |
 | `privileged`      | boolean                | Run privileged. For a third-party service this is the grant `privileged`.                                                                                                                                                                                                                                                                                                                   |
 | `networkMode`     | enum                   | `bridge` or `host`. For a third-party service `host` is the grant `host-network`, and cannot be combined with `requests.platformServices`, `requests.reachableByPlatform` or `requests.peerServices`.                                                                                                                                                                                       |
@@ -229,7 +234,10 @@ bridge.
 A third-party service asks for everything beyond that sandbox in its manifest.
 Each such request is a grant, which the administrator approves when installing
 the extension; the renderer refuses a service with a grant its installation did
-not approve.
+not approve. A service may ask for at most 64 grants and one installation for
+at most 256 over all its services; the review of an extension that asks for
+more names the problem ("more grants than an installation can approve") and
+cannot be confirmed.
 
 | Manifest field                                | Grant                   | Risk                                                                                                                                                      |
 | :-------------------------------------------- | :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -304,6 +312,7 @@ A service reachable by the platform can call the internal endpoints of the API a
 `openmapx-extensions` is IPv4-only with a fixed subnet, `OPENMAPX_EXTENSIONS_SUBNET` (default `10.231.0.0/24`), and the API never trusts forwarding headers from it: a request from there counts as coming from the container's own address for rate limits and the audit log.
 The renderer reads the subnet from `infra/docker/.env` on every render and writes it both into the network and into the API's environment, so the API always excludes the subnet the network was rendered with.
 Changing it recreates the network and every container attached to it at the next apply.
+A service granted `reachable-by-platform` must therefore tolerate being recreated, with a new address, whenever an operator moves that subnet: keep no state in the container's writable layer that a restart would lose, and let callers reach it by its `openmapx-<service-id>` name, never by address.
 A requested platform service that is not enabled gives a warning and no network. After enabling it, apply the extension's service again.
 
 ### `requests`
@@ -468,12 +477,64 @@ is reserved for future runtime layers; the platform does not read it today.
 
 Well-known capabilities: `routing-engine`, `transit-engine`,
 `transit-engine-staging`, `geocoder`, `tile-server`, `osm-query`, `database`,
-`cache`, `proxy`, `timeline`, `llm-inference`, and the data-delivery roles
+`cache`, `proxy`, `timeline`, `road-conditions-feed`, `llm-inference`, and the data-delivery roles
 `osm-data`, `gtfs-data`, `tile-asset-data`. A community service may introduce
 new capabilities, but it must namespace them as `<vendor>/<name>` (for example
 `acme/routing-engine`). A community manifest with any other capability or
 `produces`/`consumes` data type fails validation; `pnpm openmapx services
 capabilities` lists which names are well-known or namespaced.
+
+### Providing a capability to the platform
+
+Some capabilities are consumed by a platform service, which calls the
+provider itself. Today that is one: data-manager consumes
+`road-conditions-feed`, the live speeds, closures and predicted profiles it
+folds into the routing graph's traffic. A community service provides it when:
+
+- `provides` lists `road-conditions-feed`;
+- the service is enabled and its installation approved
+  `reachable-by-platform` (`requests.reachableByPlatform: true`), so it joins
+  `openmapx-extensions`, the network data-manager is on;
+- it does not use host networking;
+- `container.expose` lists a port: data-manager calls the first one, at
+  `http://openmapx-<service-id>:<port>`. The platform builds that address from
+  the service id and the port; the service cannot name another one.
+
+The platform renders the providers into data-manager's
+`OPENMAPX_CAPABILITY_ENDPOINTS` at every apply of data-manager. When several
+enabled services provide the capability, data-manager reads the one whose
+service id sorts first and logs that several provide it; the install review of
+an extension that provides a capability another installed extension already
+provides warns about it.
+
+**Token.** Data-manager sends a bearer token only when the extension gives it
+one, through an extension setting whose `config[]` entry targets the
+capability: `{ "capability": "road-conditions-feed" }`. Such an entry must be
+`secret` (usually also `generated`), may be the only entry that targets this
+capability, and is accepted only when a service of the same extension provides
+it. The platform delivers the value to data-manager as a Docker secret,
+`/run/secrets/capability-<32 hex digits>`, derived from the capability and the
+extension id. To make the service expect the same value, let the same entry
+also target the service's own secret field, for example
+`{ "component": "service:my-feed", "key": "FEED_TOKEN" }`. Without such an
+entry data-manager reads without a token.
+
+**Documents.** Data-manager reads three documents with `GET`, relative to the
+endpoint, and treats each answer as untrusted input:
+
+| Path                        | Read by                                                        | Content                                                                                                                                                                                                                                       | Limits                                                                                                                                                                                           |
+| :-------------------------- | :------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/segments/speed.csv`       | the live cycle (10 s timeout), the covered-ways refresh (30 s) | CSV whose first line is `way_id,dir,current_kph,free_flow_kph,los`                                                                                                                                                                            | 32 MiB                                                                                                                                                                                           |
+| `/segments/conditions.json` | the live cycle, the covered-ways refresh                       | a JSON object with exactly the fields `schema_version` (`2`), `complete` (`true`), `resolver_version` (string or null) and `conditions` (an array of rows)                                                                                    | 32 MiB; at most 10,000 rows, 1,000,000 objects and arrays and 2,000,000 object fields in the whole document; per row at most 1,000 spans, 10,000 points per span and 1,024 characters per string |
+| `/segments/profiles.json`   | the predicted-speed bake (120 s), the covered-ways refresh     | a JSON array of `{ way_id, dir, free_flow_kph, constrained_kph, hourly }`: `way_id` a string of 1 to 20 digits, `dir` `"f"` or `"b"`, finite speeds, `hourly` at most 1,000 numbers or nulls (a profile with other than 168 hours is skipped) | 64 MiB; at most 65,536 profiles, 327,680 object fields and 11,075,584 array values                                                                                                               |
+
+A read fails when the answer is not `2xx` (a redirect is not followed),
+declares or sends more bytes than its limit, sends nothing for 15 seconds or
+exceeds its timeout, or does not have the shape above; the counts are checked
+on the text before it is parsed. At most two reads run at once. Data-manager's
+log names the capability and the providing service in each failure, and the
+live writer keeps the last good conditions for a few minutes. Without a
+provider, its traffic crons do not start.
 
 ### Selection dependencies
 

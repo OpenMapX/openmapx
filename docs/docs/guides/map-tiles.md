@@ -317,7 +317,7 @@ ingest service grants them again. If an OpenConditions release does not grant
 them, a traffic tile request fails with
 `permission denied for schema conditions` (or for one of its tables) in
 Martin's log, and no code runs with more rights; see
-[Community extensions](../administration/community-extensions.md#configuring-the-openconditions-services).
+[Community extensions](../administration/community-extensions.md#example-openconditions).
 
 PostGIS grants every role read access to its own catalogue tables:
 `spatial_ref_sys`, `geometry_columns` and `geography_columns`. The tile roles

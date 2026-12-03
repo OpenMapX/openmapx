@@ -81,9 +81,11 @@ import { useClientPagination } from "../shared/tableHooks";
 import {
   type ExtensionInstallJobView,
   ExtensionInstallReviewDialog,
+  ExtensionRefusalDialog,
   SecurityChip,
 } from "./ExtensionInstallReviewDialog";
 import { settingRefusals } from "./ExtensionSettingsForm";
+import { type ExtensionRefusal, extensionRefusal } from "./extensionRefusal";
 import { StandaloneInstallDialog } from "./StandaloneInstallDialog";
 import { StandaloneIntegrationsPanel } from "./StandaloneIntegrationsPanel";
 
@@ -169,9 +171,11 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
   const [preparing, setPreparing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<{
-    error: string | null;
+    error: string | ExtensionRefusal | null;
     fields: Record<string, string>;
   } | null>(null);
+  // Why the platform refused to review the extension at all.
+  const [previewRefusal, setPreviewRefusal] = useState<ExtensionRefusal | null>(null);
   const [followed, setFollowed] = useState<{ jobId: string; owner: typeof ui.owner } | null>(null);
   const executing = useRef(false);
   const retire = useCallback(() => {
@@ -180,6 +184,7 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
     setPreparing(false);
     setBusy(false);
     setRefusal(null);
+    setPreviewRefusal(null);
     setFollowed(null);
   }, [ui.retire]);
   const followedJob = followed?.owner === ui.owner ? followed.jobId : undefined;
@@ -194,12 +199,14 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
   });
   const job = followedJob ? jobView(jobQuery.data, jobQuery.isError) : null;
   const priorSnapshot = useRef(snapshot);
+  // A changed list retires a review nobody confirmed yet. Once a confirmation
+  // is sent, the dialog belongs to its job: the job's own success refreshes
+  // the list, and its outcome stays until the administrator closes it.
   useLayoutEffect(() => {
-    if (priorSnapshot.current !== snapshot) {
-      priorSnapshot.current = snapshot;
-      retire();
-    }
-  }, [snapshot, retire]);
+    if (priorSnapshot.current === snapshot) return;
+    priorSnapshot.current = snapshot;
+    if (!followed && !executing.current) retire();
+  }, [snapshot, retire, followed]);
   const start = async (input: AdminExtensionPreviewRequest) => {
     if (executing.current) return;
     retire();
@@ -213,7 +220,10 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
         throw new AdminDisplayError(t("extensionPreviewFailed"));
       setBundle(Object.freeze({ request, preview: result, owner: ui.owner, action, current }));
     } catch (error) {
-      if (current()) showToast(ui.errorText(error, t("extensionPreviewFailed")), "error");
+      if (!current()) return;
+      const refused = extensionRefusal(error);
+      if (refused) setPreviewRefusal(refused);
+      else showToast(ui.errorText(error, t("extensionPreviewFailed")), "error");
     } finally {
       if (current()) setPreparing(false);
     }
@@ -249,8 +259,19 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
       setFollowed({ jobId: accepted.jobId, owner: captured.owner });
       onAccepted?.();
     } catch (error) {
-      if (captured.current())
-        setRefusal({ error: ui.errorText(error), fields: settingRefusals(error) });
+      if (captured.current()) {
+        const fields = settingRefusals(error);
+        const refused = extensionRefusal(error);
+        setRefusal({
+          // A refusal the form shows on its fields needs no detail above them.
+          error: refused
+            ? Object.keys(fields).length > 0
+              ? { ...refused, detail: [] }
+              : refused
+            : ui.errorText(error),
+          fields,
+        });
+      }
     } finally {
       executing.current = false;
       // The settled mutation would keep the entered settings, secrets included,
@@ -271,6 +292,7 @@ function useExtensionPreview(action: "install" | "update", snapshot: unknown) {
     preview: bundle?.owner === ui.owner ? bundle.preview : null,
     job,
     refusal,
+    previewRefusal,
     capture: ui.capture,
     errorText: ui.errorText,
   };
@@ -527,7 +549,12 @@ function BrowseTab() {
         ))}
       </Grid>
 
-      <Dialog open={manifestOpen && !flow.preview} onClose={closeManifest} fullWidth maxWidth="sm">
+      <Dialog
+        open={manifestOpen && !flow.preview && !flow.previewRefusal}
+        onClose={closeManifest}
+        fullWidth
+        maxWidth="sm"
+      >
         <DialogTitle>{t("installFromExtensionJsonUrl")}</DialogTitle>
         <DialogContent>
           <Alert severity="warning" sx={{ mb: 2 }}>
@@ -575,6 +602,7 @@ function BrowseTab() {
           });
         }}
       />
+      <ExtensionRefusalDialog refusal={flow.previewRefusal} onClose={flow.retire} />
     </Stack>
   );
 }
@@ -744,6 +772,7 @@ function InstalledTab() {
           void flow.confirm(input);
         }}
       />
+      <ExtensionRefusalDialog refusal={flow.previewRefusal} onClose={flow.retire} />
     </>
   );
 }

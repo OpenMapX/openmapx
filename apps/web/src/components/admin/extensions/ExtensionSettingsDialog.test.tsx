@@ -175,6 +175,27 @@ describe("the settings of an installed extension", () => {
     expect(level).toHaveValue("loud");
   });
 
+  it("keeps the request key when a retry only refills the secrets the dialog cleared", async () => {
+    let attempt = 0;
+    respond = (_url, init) => {
+      if (init.method !== "PUT") return undefined;
+      attempt += 1;
+      return attempt === 1 ? Response.json({ error: "Unavailable" }, { status: 503 }) : undefined;
+    };
+    const onClose = mount();
+    const token = await screen.findByLabelText(/relayToken/);
+    await userEvent.type(token, "typed-secret");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    await waitFor(() => expect(token).toHaveValue(""));
+    await userEvent.type(token, "typed-secret");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    const key = (index: number) => new Headers(puts()[index]?.init.headers).get("idempotency-key");
+    expect(key(1)).toBe(key(0));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
   it("sends a new request key after an edit that follows a refused key", async () => {
     let attempt = 0;
     respond = (_url, init) => {

@@ -495,9 +495,10 @@ every service and volume as it was. What an operator needs to know:
   succeeded.
 - **The replaced database is kept** as `openmapx__previous`, and the CLI says
   so at the end of the restore. Drop it once you no longer need it
-  (`DROP DATABASE openmapx__previous;` as the database superuser). Until then,
-  removing the data of a community extension whose database role owns objects
-  in it is refused, with a message that says to drop the kept database first:
+  (`DROP DATABASE openmapx__previous;` as the database superuser). This release
+  has no action that removes a community extension's data; a later release
+  offers one, and it refuses to remove the data of an extension whose database
+  role owns objects in the kept database until that database is dropped:
   PostgreSQL can remove a role only once nothing in any database belongs to it.
 - **A failure leaves the live database as it was**, and the stopped services
   are started again. Clients still connected when the restored database

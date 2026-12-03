@@ -40,8 +40,11 @@ vi.mock("@openmapx/core/server", async (original) => {
   };
 });
 vi.mock("../../auth", () => ({ auth: { api: { getSession: () => ports.session() } } }));
-vi.mock("../../services/extension-installer", () => ({
-  previewExtensionInstall: (...a: unknown[]) => ports.preview(...a),
+vi.mock("../../services/extension-preview", () => ({
+  reviewExtensionInstallRequest: async (...a: unknown[]) => ({
+    preview: await ports.preview(...a),
+    targets: { services: new Map(), integrations: new Map() },
+  }),
 }));
 vi.mock("../../services/job-runner", () => ({
   jobRunner: { enqueue: (...a: unknown[]) => ports.enqueue(...a) },

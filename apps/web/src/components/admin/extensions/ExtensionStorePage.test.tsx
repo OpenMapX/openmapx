@@ -89,9 +89,7 @@ const REVIEW = "Review Demo extension v2";
 /** The default preview is a community extension: its review needs the acknowledgement. */
 async function acknowledge() {
   fireEvent.click(
-    await screen.findByRole("checkbox", {
-      name: "I trust the author of this extension and want to install it.",
-    }),
+    await screen.findByRole("checkbox", { name: /^I trust the author of this extension/ }),
   );
 }
 describe("actual extension forms and SDK ownership", () => {
@@ -310,6 +308,85 @@ describe("actual extension forms and SDK ownership", () => {
       await screen.findByText("Demo extension was installed.", {}, { timeout: 3000 }),
     ).toBeInTheDocument();
   });
+  it("keeps the dialog open with the outcome when the catalogue then shows the extension installed", async () => {
+    let status = "running";
+    intercept = (u) => {
+      if (u.pathname.endsWith("/catalog"))
+        return Response.json({
+          entries: [
+            status === "succeeded"
+              ? catalogEntry({ installed: true, installedVersion: "2" })
+              : catalogEntry(),
+          ],
+          total: 1,
+          revocationDataStale: false,
+        });
+      if (u.pathname.endsWith("/install"))
+        return Response.json({ jobId: "job-install" }, { status: 202 });
+      if (u.pathname.includes("/jobs/"))
+        return Response.json(
+          job({ id: "job-install", type: "extension.install", status } as never),
+        );
+      return undefined;
+    };
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await acknowledge();
+    fireEvent.click(screen.getByRole("button", { name: "Install extension" }));
+    expect(await screen.findByText(/Installing Demo extension/)).toBeInTheDocument();
+    status = "succeeded";
+    // The settled job refreshes the catalogue, whose entry now reads installed.
+    await waitFor(
+      () =>
+        expect(calls.filter((c) => c.url.pathname.endsWith("/catalog")).length).toBeGreaterThan(1),
+      { timeout: 3000 },
+    );
+    expect(
+      await screen.findByText("Demo extension was installed.", {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Installed", hidden: true })).toBeInTheDocument(),
+    );
+    // Longer than the dialog's closing transition.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(screen.getByText("Demo extension was installed.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByText(REVIEW)).toBeNull());
+  });
+  it("keeps the dialog open with the outcome when the installed list then shows the new version", async () => {
+    let status = "running";
+    intercept = (u) => {
+      if (u.pathname.endsWith("/installed"))
+        return Response.json({
+          extensions: [
+            status === "succeeded"
+              ? installed({ installedVersion: "2", hasUpdate: false, latestVersion: "2" })
+              : installed(),
+          ],
+        });
+      if (u.pathname.endsWith("/update"))
+        return Response.json({ jobId: "job-update" }, { status: 202 });
+      if (u.pathname.includes("/jobs/"))
+        return Response.json(job({ id: "job-update", type: "extension.install", status } as never));
+      return undefined;
+    };
+    mount();
+    fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+    await acknowledge();
+    fireEvent.click(screen.getByRole("button", { name: "Update extension" }));
+    expect(await screen.findByText(/Updating Demo extension/)).toBeInTheDocument();
+    status = "succeeded";
+    await waitFor(
+      () => expect(screen.queryByRole("button", { name: "Update", hidden: true })).toBeNull(),
+      { timeout: 3000 },
+    );
+    // Longer than the dialog's closing transition.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(screen.getByText("Demo extension was updated.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByText(REVIEW)).toBeNull());
+  });
   it("explains a failed install job in the dialog", async () => {
     intercept = (u) => {
       if (u.pathname.endsWith("/install"))
@@ -385,6 +462,115 @@ describe("actual extension forms and SDK ownership", () => {
     });
     expect(screen.queryByText("may hold at most 8192 characters")).toBeNull();
     expect(screen.getByLabelText(/instanceId/)).toHaveAttribute("aria-invalid", "false");
+  });
+  it("says why the platform refused a preview, in the reader's words with the platform's reason", async () => {
+    const reason =
+      'Extension id "catalog" is reserved: /api/admin/extensions/catalog is a fixed path of the admin API';
+    intercept = (u) =>
+      u.pathname.endsWith("/install-preview")
+        ? Response.json({ code: "EXTENSION_ID_RESERVED", error: reason }, { status: 400 })
+        : undefined;
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("This extension cannot be installed here")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("OpenMapX reserves this extension's id, so it cannot be installed."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText("Extension preview failed")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+  it("lists each problem of a rejected repository", async () => {
+    intercept = (u) =>
+      u.pathname.endsWith("/install-preview")
+        ? Response.json(
+            {
+              code: "EXTENSION_REPOSITORY_REJECTED",
+              error:
+                "Service repository https://git.test/demo was rejected: service.json: requests host path /var/run/docker.sock; service.json: more than 8 schemas",
+            },
+            { status: 400 },
+          )
+        : undefined;
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        "A service repository of this extension breaks the rules for community services.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("service.json: requests host path /var/run/docker.sock"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("service.json: more than 8 schemas")).toBeInTheDocument();
+  });
+  it("words a stale confirmation for the dialog, not for the command line", async () => {
+    intercept = (u) =>
+      u.pathname.endsWith("/install")
+        ? Response.json(
+            {
+              code: "EXTENSION_REVIEW_STALE",
+              error: "This extension needs a fresh review and explicit confirmation",
+            },
+            { status: 400 },
+          )
+        : undefined;
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await acknowledge();
+    fireEvent.click(screen.getByRole("button", { name: "Install extension" }));
+    expect(
+      await screen.findByText(
+        "This review is out of date. Close it and review the extension again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/explicit confirmation/)).toBeNull();
+  });
+  it("puts a value its target field refuses on that field", async () => {
+    intercept = (u) => {
+      if (u.pathname.endsWith("/install-preview"))
+        return Response.json(
+          preview({
+            settings: [
+              {
+                key: "logLevel",
+                secret: false,
+                generated: false,
+                required: false,
+                hasValue: false,
+                targets: [{ component: "service:service-demo", key: "LOG_LEVEL" }],
+              },
+            ],
+          }),
+        );
+      if (u.pathname.endsWith("/install"))
+        return Response.json(
+          {
+            code: "INVALID_EXTENSION_SETTING",
+            error:
+              'Setting "logLevel": service "service-demo" refuses it: "LOG_LEVEL" must be one of: info, debug',
+          },
+          { status: 400 },
+        );
+      return undefined;
+    };
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await acknowledge();
+    fireEvent.change(screen.getByLabelText(/logLevel/), { target: { value: "trace" } });
+    fireEvent.click(screen.getByRole("button", { name: "Install extension" }));
+    expect(
+      await screen.findByText(
+        'service "service-demo" refuses it: "LOG_LEVEL" must be one of: info, debug',
+      ),
+    ).toHaveAttribute("role", "alert");
+    expect(screen.getByLabelText(/logLevel/)).toHaveAttribute("aria-invalid", "true");
+    expect(
+      screen.getByText("A setting was refused. The marked field says why."),
+    ).toBeInTheDocument();
   });
   it("follows a job pending recovery as that, not as running", async () => {
     intercept = (u) => {
@@ -558,7 +744,7 @@ describe("actual extension forms and SDK ownership", () => {
     await acknowledge();
     expect(
       screen.getByRole("checkbox", {
-        name: "Back up the database and this extension's volumes first",
+        name: "Take a full backup first (the database and every volume marked for backup)",
       }),
     ).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Update extension" }));

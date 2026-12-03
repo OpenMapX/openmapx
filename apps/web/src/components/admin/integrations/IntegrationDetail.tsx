@@ -54,6 +54,7 @@ import { AdminJobLink } from "../activity/AdminJobLink";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { useAdminToast } from "../shared/AdminToast";
 import { useConfigSourceLabel } from "../shared/configSourceLabel";
+import { ExtensionManagedNote, isExtensionManaged } from "../shared/ExtensionManaged";
 import { MetaRow } from "../shared/MetaRow";
 import { useClientPagination } from "../shared/tableHooks";
 import { ConfigSchemaForm } from "./ConfigSchemaForm";
@@ -722,13 +723,17 @@ function CredentialsTab({
                       </TableCell>
                       <TableCell>
                         <CredentialSourceBadge source={cred.source} />
-                        {(cred.ownership?.writable === false ||
-                          ["env", "config.json"].includes(cred.source)) && (
-                          <Typography variant="caption" sx={{ display: "block" }}>
-                            {cred.ownership?.envVar
-                              ? t("hostControlledByVariable", { envVar: cred.ownership.envVar })
-                              : t("hostControlledRemoveOverride")}
-                          </Typography>
+                        {isExtensionManaged(cred.source, cred.ownership) ? (
+                          <ExtensionManagedNote />
+                        ) : (
+                          (cred.ownership?.writable === false ||
+                            ["env", "config.json"].includes(cred.source)) && (
+                            <Typography variant="caption" sx={{ display: "block" }}>
+                              {cred.ownership?.envVar
+                                ? t("hostControlledByVariable", { envVar: cred.ownership.envVar })
+                                : t("hostControlledRemoveOverride")}
+                            </Typography>
+                          )
                         )}
                       </TableCell>
                       <TableCell>
@@ -774,6 +779,7 @@ function CredentialsTab({
                               !data.secretsConfigured ||
                               !data.configurationRevision ||
                               cred.ownership?.writable === false ||
+                              isExtensionManaged(cred.source, cred.ownership) ||
                               ["env", "config.json"].includes(cred.source)
                             }
                           >

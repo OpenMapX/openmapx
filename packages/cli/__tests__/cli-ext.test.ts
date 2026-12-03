@@ -417,6 +417,23 @@ describe("extension CLI through the final generated SDK", () => {
       expect(JSON.parse(String(request(1).init.body))).toMatchObject({
         settings: { relayToken: "SECRET_SENTINEL-stdin" },
       });
+      expect(stderr()).not.toContain("Reading relayToken");
+    });
+
+    it("says it waits for standard input when that is a terminal", async () => {
+      const stdin = Object.getOwnPropertyDescriptor(process, "stdin");
+      const terminal = Object.assign(Readable.from([Buffer.from("SECRET_SENTINEL-tty\n")]), {
+        isTTY: true,
+      });
+      Object.defineProperty(process, "stdin", { configurable: true, value: terminal });
+      try {
+        acceptedAfter(withSecret);
+        await run("install", "synthetic", "--set-file", "relayToken=-");
+      } finally {
+        if (stdin) Object.defineProperty(process, "stdin", stdin);
+      }
+      expect(stderr()).toContain("Reading relayToken from standard input; end it with Ctrl-D.");
+      expect(`${stdout()}${stderr()}`).not.toContain("SECRET_SENTINEL");
     });
 
     it("refuses a settings file larger than a value can be, or one that is not a file, before any request", async () => {
@@ -452,6 +469,42 @@ describe("extension CLI through the final generated SDK", () => {
       .mockResolvedValueOnce(respond({ error: answer }, 400));
     await expectFailure(["install", "synthetic"], 2);
     expect(stderr()).toContain(`HTTP 400: ${shown}`);
+  });
+
+  it.each([
+    [
+      "preview",
+      "EXTENSION_ID_RESERVED",
+      'Extension id "catalog" is reserved: /api/admin/extensions/catalog is a fixed path of the admin API',
+    ],
+    [
+      "install",
+      "EXTENSION_REPOSITORY_REJECTED",
+      "Service repository https://git.test/demo was rejected: service.json: requests host path /var/run/docker.sock",
+    ],
+  ])("prints why %s was refused for a refusal the platform names", async (action, code, reason) => {
+    fetchMock.mockResolvedValueOnce(respond({ code, error: reason }, 400));
+    await expectFailure([action, "synthetic"]);
+    expect(stderr()).toContain(`HTTP 400 ${code}: ${JSON.stringify(reason)}`);
+  });
+
+  it("prints the reason a target field refuses a setting with, and escapes it for the terminal", async () => {
+    const reason =
+      'Setting "instanceId": service "synthetic-service" refuses it: "INSTANCE_ID" must match \u001b[31m^[a-z]+$';
+    fetchMock
+      .mockResolvedValueOnce(respond(preview))
+      .mockResolvedValueOnce(respond({ code: "INVALID_EXTENSION_SETTING", error: reason }, 400));
+    await expectFailure(["install", "synthetic", "--set", "instanceId=X"], 2);
+    expect(stderr()).toContain(`HTTP 400 INVALID_EXTENSION_SETTING: ${JSON.stringify(reason)}`);
+    expect(stderr()).not.toContain("\u001b");
+  });
+
+  it("keeps the text of a refusal with a code it does not know to itself", async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond({ code: "SOMETHING_ELSE", error: "SECRET_SENTINEL" }, 400),
+    );
+    await expectFailure(["preview", "synthetic"]);
+    expect(stderr()).toContain("HTTP 400: Extension request rejected");
   });
 
   it("refuses an install without --confirmation before any request", async () => {
@@ -544,7 +597,9 @@ describe("extension CLI through the final generated SDK", () => {
     expect(request().init.body).toBeUndefined();
     expect(new Headers(request().init.headers).has("content-type")).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(stdout()).toContain("Update queued (job job-synthetic-1).");
+    expect(stdout()).toContain(
+      "Update queued (job job-synthetic-1). Track it under Admin → Activity.",
+    );
   });
   it("removes with an absent optional body, single encoded ID, and validated queued ID", async () => {
     fetchMock.mockResolvedValueOnce(respond({ jobId: "job-synthetic-1" }, 202));

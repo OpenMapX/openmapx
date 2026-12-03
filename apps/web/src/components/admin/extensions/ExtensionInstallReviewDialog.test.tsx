@@ -124,38 +124,116 @@ function previewWithChanges(changes: Partial<NonNullable<Preview["changes"]>>): 
   });
 }
 
+const FULL_ACCESS =
+  "Code in this extension runs with full access to this instance and its users' data. Install it only if you trust its publisher.";
+const ISOLATED =
+  "Its services run in their own containers, isolated from the platform except for the access listed below.";
+
 describe("the install review", () => {
-  it("always states full access and what code is included", () => {
+  it("states full access once for code that runs in the API", () => {
     render(
       <ExtensionInstallReviewDialog
         preview={previewWith({ code: { backend: true, web: false } })}
         {...props}
       />,
     );
-    expect(
-      screen.getByText(/full access to this instance and its users' data/),
-    ).toBeInTheDocument();
-    expect(screen.getByText("It includes server code.")).toBeInTheDocument();
-    expect(
-      screen.getAllByRole("alert").filter((alert) => /full access/i.test(alert.textContent ?? "")),
-    ).toHaveLength(1);
+    expect(screen.getAllByText(FULL_ACCESS)).toHaveLength(1);
+    expect(screen.queryByText(/The OpenMapX API loads it into its own process/)).toBeNull();
+    expect(screen.queryByText("Install it only if you trust its publisher.")).toBeNull();
   });
 
   it("asks a community install for an explicit acknowledgement", async () => {
     render(
       <ExtensionInstallReviewDialog
-        preview={previewWith({ sourceTrust: "community" })}
+        preview={previewWith({ sourceTrust: "community", code: { backend: true, web: false } })}
         {...props}
       />,
     );
     expect(screen.getByRole("button", { name: "Install extension" })).toBeDisabled();
     expect(screen.getByText(/^Nobody at OpenMapX has reviewed /)).toBeInTheDocument();
+    expect(screen.queryByText("Not reviewed by OpenMapX.")).toBeNull();
     await userEvent.click(
       screen.getByRole("checkbox", {
         name: "I trust the author of this extension and want to install it.",
       }),
     );
     expect(screen.getByRole("button", { name: "Install extension" })).toBeEnabled();
+  });
+
+  it("claims no full access for services without grants, and still asks a community install to acknowledge them", async () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({ sourceTrust: "community" })}
+        {...props}
+      />,
+    );
+    expect(screen.queryByText(/full access/)).toBeNull();
+    expect(screen.getByText(ISOLATED)).toBeInTheDocument();
+    expect(screen.getByText("Install it only if you trust its publisher.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Runs in a default container with no additional access."),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Install extension" })).toBeDisabled();
+    await userEvent.click(
+      screen.getByRole("checkbox", {
+        name: "I trust the author of this extension and want to install it with the access listed below.",
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Install extension" })).toBeEnabled();
+  });
+
+  it("says what host-level grants reach and asks for the full acknowledgement", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({
+          sourceTrust: "community",
+          services: [service({ grants: [grant("host-path:/srv/tiles:rw")] })],
+        })}
+        {...props}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Its containers get host-level access, marked below. They reach what that access opens on the host, outside the isolation OpenMapX gives a container.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(FULL_ACCESS)).toBeNull();
+    expect(screen.queryByText(ISOLATED)).toBeNull();
+    expect(
+      screen.getByRole("checkbox", {
+        name: "I trust the author of this extension and want to install it.",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("says browser code runs for every visitor without claiming access to the instance", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({ services: [], code: { backend: false, web: true } })}
+        {...props}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Its browser code runs in the web app and in the mobile app's web view for every visitor, with the page's access to the visitor's session, account and data on this instance.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(FULL_ACCESS)).toBeNull();
+  });
+
+  it("asks for an update's acknowledgement in an update's words", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({ sourceTrust: "community", code: { backend: true, web: false } })}
+        {...props}
+        action="update"
+      />,
+    );
+    expect(
+      screen.getByRole("checkbox", {
+        name: "I trust the author of this extension and want to update it.",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("shows no acknowledgement for a verified extension", () => {
@@ -230,7 +308,10 @@ describe("the install review", () => {
         {...props}
       />,
     );
-    expect(screen.getByText(/Get a database login named demo_writer/)).toBeInTheDocument();
+    // The grant line claims no schemas; the note under it names the ones the role creates.
+    expect(
+      screen.getByText("Get a database login named demo_writer in the platform database"),
+    ).toBeInTheDocument();
     expect(screen.getByText("Connect to the platform service postgis")).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -282,26 +363,16 @@ describe("the install review", () => {
     expect(screen.getByText("127.0.0.1:8080 → container 80/tcp")).toBeInTheDocument();
   });
 
-  it("warns when the extension ships server code or interface code", () => {
+  it("says each fact about server and browser code once", () => {
     render(
       <ExtensionInstallReviewDialog
         preview={previewWith({ code: { backend: true, web: true } })}
         {...props}
       />,
     );
-    expect(screen.getByText("It includes server code and interface code.")).toBeInTheDocument();
-    expect(screen.getByText(/The OpenMapX API loads it into its own process/)).toBeInTheDocument();
-    expect(screen.getByText(/load it into the page for every visitor/)).toBeInTheDocument();
-  });
-
-  it("says when the extension runs no code inside OpenMapX", () => {
-    render(<ExtensionInstallReviewDialog preview={previewWith()} {...props} />);
-    expect(
-      screen.getByText(
-        "It includes no code that runs inside OpenMapX; its services run in their own containers.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/The OpenMapX API loads it into its own process/)).toBeNull();
+    expect(screen.getAllByText(FULL_ACCESS)).toHaveLength(1);
+    expect(screen.getAllByText(/Its browser code runs in the web app/)).toHaveLength(1);
+    expect(screen.queryByText(/interface code/)).toBeNull();
   });
 
   it("shows the problems and offers no confirmation when the extension cannot be installed", () => {
@@ -315,9 +386,9 @@ describe("the install review", () => {
       />,
     );
     expect(screen.getByText("This extension cannot be installed here")).toBeInTheDocument();
-    expect(
-      screen.getByText('Service "demo": a role may create at most 8 schemas'),
-    ).toBeInTheDocument();
+    const problem = screen.getByText('Service "demo": a role may create at most 8 schemas');
+    // Each problem is marked, so wrapped problems do not run together.
+    expect(problem.closest("ul")).toHaveStyle({ listStyleType: "disc" });
     expect(screen.queryByRole("button", { name: "Install extension" })).toBeNull();
     expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
   });
@@ -339,7 +410,12 @@ describe("the install review", () => {
       />,
     );
     expect(screen.getByText("Read and write the host directory /srv/media")).toBeInTheDocument();
-    expect(screen.getByText(/which must exist on the host before the install/)).toBeInTheDocument();
+    // The platform's notes in English, under a title in the reader's words.
+    const notes = screen.getByText("Before you install").closest("[role=alert]");
+    if (!(notes instanceof HTMLElement)) throw new Error("no notes");
+    expect(
+      within(notes).getByText(/which must exist on the host before the install/),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         "Host path /srv/media does not exist on the host; create it before installing",
@@ -533,9 +609,9 @@ describe("the install review", () => {
     expect(
       changes.getByText("This update adds code that runs in the browser."),
     ).toBeInTheDocument();
-    // Each code warning once in the dialog, where the code is described.
-    expect(screen.getAllByText(/The OpenMapX API loads it into its own process/)).toHaveLength(1);
-    expect(screen.getAllByText(/load it into the page for every visitor/)).toHaveLength(1);
+    // Each fact about the code once in the dialog, where the consent is asked.
+    expect(screen.getAllByText(FULL_ACCESS)).toHaveLength(1);
+    expect(screen.getAllByText(/Its browser code runs in the web app/)).toHaveLength(1);
     expect(
       changes.getByText("The source's trust changes from verified to community."),
     ).toBeInTheDocument();
@@ -553,7 +629,7 @@ describe("the install review", () => {
       />,
     );
     const backup = screen.getByRole("checkbox", {
-      name: "Back up the database and this extension's volumes first",
+      name: "Take a full backup first (the database and every volume marked for backup)",
     });
     expect(backup).toBeChecked();
     await userEvent.click(backup);
@@ -704,6 +780,40 @@ describe("following the job", () => {
 });
 
 describe("what the review shows beside the grants", () => {
+  it("warns when another installed extension already provides a capability this one provides", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={
+          {
+            ...previewWith(),
+            capabilityProviders: [
+              {
+                capability: "road-conditions-feed",
+                extensions: [
+                  { id: "oc", name: "OpenConditions" },
+                  { id: "feed", name: "Feed relay" },
+                ],
+              },
+              { capability: "other-capability", extensions: [] },
+            ],
+          } as Preview
+        }
+        {...props}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Another installed extension already provides road-conditions-feed: OpenConditions, Feed relay",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/already provides other-capability/)).toBeNull();
+  });
+
+  it("says nothing about other providers when the review names none", () => {
+    render(<ExtensionInstallReviewDialog preview={previewWith()} {...props} />);
+    expect(screen.queryByText(/already provides/)).toBeNull();
+  });
+
   it("lists each integration with its id, its archive digest and its code", () => {
     render(
       <ExtensionInstallReviewDialog

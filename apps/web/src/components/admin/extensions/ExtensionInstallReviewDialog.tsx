@@ -29,6 +29,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { JobRecoveryRetry, type PendingRecovery } from "../activity/JobRecoveryRetry";
 import { ExtensionSettingsForm, missingRequiredSettings } from "./ExtensionSettingsForm";
+import type { ExtensionRefusal } from "./extensionRefusal";
 
 type Preview = AdminExtensionInstallPreview;
 type Grant = Preview["services"][number]["grants"][number];
@@ -237,7 +238,8 @@ function GrantLine({ grant, note }: { grant: Grant; note: GrantNote | null }) {
 
 function plainList(items: readonly string[]) {
   return (
-    <Box component="ul" sx={{ my: 0.5, pl: 2.5 }}>
+    // A marker per item: wrapped problems would otherwise read as one paragraph.
+    <Box component="ul" sx={{ my: 0.5, pl: 2.5, listStyleType: "disc" }}>
       {items.map((item) => (
         <Typography component="li" variant="body2" key={item} sx={{ overflowWrap: "anywhere" }}>
           {item}
@@ -506,6 +508,55 @@ function JobOutcome({
   );
 }
 
+/** A refusal: the platform's server text, or a coded refusal in the reader's words with its detail. */
+function RefusalAlert({ refusal }: { refusal: string | ExtensionRefusal }) {
+  const t = useTranslations("adminExtensions");
+  if (typeof refusal === "string") return <Alert severity="error">{refusal}</Alert>;
+  const [first, ...more] = refusal.detail;
+  return (
+    <Alert severity="error">
+      {first === undefined ? (
+        t(refusal.message)
+      ) : (
+        <>
+          <AlertTitle>{t(refusal.message)}</AlertTitle>
+          <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
+            {first}
+          </Typography>
+          {more.length > 0 && plainList(more)}
+        </>
+      )}
+    </Alert>
+  );
+}
+
+/** Why the platform refused to review an extension at all, before there is a review to show. */
+export function ExtensionRefusalDialog({
+  refusal,
+  onClose,
+}: {
+  refusal: ExtensionRefusal | null;
+  onClose: () => void;
+}) {
+  const t = useTranslations("adminExtensions");
+  const tCommon = useTranslations("common");
+  // The last refusal stays rendered while the dialog fades out.
+  const last = useRef(refusal);
+  if (refusal) last.current = refusal;
+  const shown = refusal ?? last.current;
+  return (
+    <Dialog open={refusal !== null} onClose={onClose} fullWidth maxWidth="sm" scroll="paper">
+      <DialogTitle>{t("cannotInstallTitle")}</DialogTitle>
+      <DialogContent>{shown && <RefusalAlert refusal={shown} />}</DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} autoFocus>
+          {tCommon("close")}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 /** Says it was undone only when the rollback says so. */
 function RollbackOutcome({ rollback }: { rollback: ExtensionInstallJobView["rollback"] }) {
   const t = useTranslations("adminExtensions");
@@ -530,6 +581,77 @@ function RollbackOutcome({ rollback }: { rollback: ExtensionInstallJobView["roll
   );
 }
 
+/**
+ * Per capability the extension provides, the other installed extensions that
+ * already provide it. A review without the field names none.
+ */
+function otherCapabilityProviders(preview: Preview): { capability: string; names: string[] }[] {
+  const field = (preview as { capabilityProviders?: unknown }).capabilityProviders;
+  if (!Array.isArray(field)) return [];
+  return field.flatMap((entry) => {
+    const { capability, extensions } = (entry ?? {}) as {
+      capability?: unknown;
+      extensions?: unknown;
+    };
+    if (typeof capability !== "string" || !Array.isArray(extensions)) return [];
+    const names = extensions.flatMap((extension) => {
+      const { id, name } = (extension ?? {}) as { id?: unknown; name?: unknown };
+      return typeof name === "string" ? [name] : typeof id === "string" ? [id] : [];
+    });
+    return names.length > 0 ? [{ capability, names }] : [];
+  });
+}
+
+/** Whether a container gets access that reaches the host. */
+function hasHostGrants(preview: Preview): boolean {
+  return preview.services.some((service) => service.grants.some((grant) => grant.risk === "host"));
+}
+
+/**
+ * Full access to the instance: code the API loads into its own process, or a
+ * container whose grants reach the host the instance runs on.
+ */
+function hasFullAccess(preview: Preview): boolean {
+  return preview.code.backend || hasHostGrants(preview);
+}
+
+/**
+ * What the extension's code and containers can reach, from the review's
+ * facts and no more: code in the API process has full access; browser code
+ * runs in every visitor's page; host-level grants reach what they open on the
+ * host; other containers stay isolated but for the access listed.
+ */
+function ConsentNotice({ preview, action }: { preview: Preview; action: "install" | "update" }) {
+  const t = useTranslations("adminExtensions");
+  const community = preview.sourceTrust === "community";
+  const full = hasFullAccess(preview);
+  const host = hasHostGrants(preview);
+  const lines = [
+    ...(preview.code.backend ? [community ? t("fullAccessBody") : t("fullAccessNotice")] : []),
+    ...(preview.code.web ? [t("consentBrowserCode")] : []),
+    ...(host ? [t("consentHostGrants")] : []),
+    ...(!host && preview.services.length > 0 ? [t("consentIsolatedContainers")] : []),
+    // The full-access sentence already ends with it.
+    ...(preview.code.backend ? [] : [t("consentTrustPublisher", { action })]),
+  ];
+  return (
+    <Alert severity={full ? "warning" : "info"}>
+      {community && (
+        <AlertTitle>
+          {full
+            ? t("fullAccessTitle", { name: preview.extension.name })
+            : t("limitedAccessTitle", { name: preview.extension.name })}
+        </AlertTitle>
+      )}
+      {lines.map((line) => (
+        <Typography key={line} variant="body2" sx={{ "& + &": { mt: 0.5 } }}>
+          {line}
+        </Typography>
+      ))}
+    </Alert>
+  );
+}
+
 function ReviewContent({
   preview,
   busy,
@@ -551,7 +673,7 @@ function ReviewContent({
     backup?: boolean;
   }) => void;
   job?: ExtensionInstallJobView | null;
-  error?: string | null;
+  error?: string | ExtensionRefusal | null;
   fieldErrors?: Readonly<Record<string, string>>;
   onEdit?: () => void;
 }) {
@@ -588,13 +710,6 @@ function ReviewContent({
   );
   const missingHostPaths = new Set(preview.missingHostPaths);
   const roles = new Map(preview.databaseRoles.map((role) => [role.name, role]));
-  const code = preview.code.backend
-    ? preview.code.web
-      ? t("codeBackendAndWeb")
-      : t("codeBackendOnly")
-    : preview.code.web
-      ? t("codeWebOnly")
-      : t("codeNone");
   const missing = missingRequiredSettings(preview.settings, values);
   const confirmation = preview.problems.length === 0 ? preview.confirmation : null;
   const ready = Boolean(confirmation) && missing.length === 0 && (!community || trusted);
@@ -635,16 +750,7 @@ function ReviewContent({
             </Alert>
           )}
 
-          <Alert severity="warning">
-            {community ? (
-              <>
-                <AlertTitle>{t("fullAccessTitle", { name: preview.extension.name })}</AlertTitle>
-                {t("fullAccessBody")}
-              </>
-            ) : (
-              t("fullAccessNotice")
-            )}
-          </Alert>
+          <ConsentNotice preview={preview} action={action} />
           {community && (
             <FormControlLabel
               control={
@@ -655,21 +761,22 @@ function ReviewContent({
                   onChange={(event) => setTrusted(event.target.checked)}
                 />
               }
-              label={t("fullAccessConfirm")}
+              label={
+                hasFullAccess(preview)
+                  ? action === "update"
+                    ? t("fullAccessConfirmUpdate")
+                    : t("fullAccessConfirm")
+                  : t("limitedAccessConfirm", { action })
+              }
             />
-          )}
-          <Typography variant="body2">{code}</Typography>
-          {preview.code.backend && (
-            <Alert severity="warning">{t("communityIntegrationCodeRunsInApi")}</Alert>
-          )}
-          {preview.code.web && (
-            <Alert severity="warning">{t("communityIntegrationCodeRunsInBrowser")}</Alert>
           )}
 
           <Box>
-            <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              {community ? t("trustCommunity") : t("trustVerified")}
-            </Typography>
+            {!community && (
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                {t("trustVerified")}
+              </Typography>
+            )}
             {changelog && (
               <Link
                 href={safeHref(changelog)}
@@ -704,11 +811,13 @@ function ReviewContent({
               {t("thisExtensionPublishesHostPorts")}
               <Box component="ul" sx={{ mb: 0, pl: 2.5 }}>
                 {hostPorts.map(({ service, port }) => (
-                  <li
+                  <Box
+                    component="li"
                     key={`${service}:${port.bindAddress}:${port.host}:${port.container}:${port.protocol}`}
+                    sx={{ overflowWrap: "anywhere" }}
                   >
                     {service}: <code>{effectivePortLabel(port)}</code>
-                  </li>
+                  </Box>
                 ))}
               </Box>
             </Alert>
@@ -718,12 +827,20 @@ function ReviewContent({
             )
           )}
 
-          {preview.warnings.map((warning) => (
-            <Alert key={warning} severity="info">
-              {warning}
+          {preview.warnings.length > 0 && (
+            // The review's notes are the platform's English text: a title in
+            // the reader's words, the notes as its detail.
+            <Alert severity="info">
+              <AlertTitle>{t("reviewWarningsTitle", { action })}</AlertTitle>
+              {plainList(preview.warnings)}
+            </Alert>
+          )}
+          {shared && <Alert severity="info">{t("sharedNetworkNotice")}</Alert>}
+          {otherCapabilityProviders(preview).map(({ capability, names }) => (
+            <Alert key={capability} severity="warning" sx={{ overflowWrap: "anywhere" }}>
+              {t("capabilityAlreadyProvided", { capability, names: names.join(", ") })}
             </Alert>
           ))}
-          {shared && <Alert severity="info">{t("sharedNetworkNotice")}</Alert>}
 
           {preview.settings.length > 0 && (
             <Box>
@@ -753,7 +870,7 @@ function ReviewContent({
             />
           )}
 
-          {error && <Alert severity="error">{error}</Alert>}
+          {error && <RefusalAlert refusal={error} />}
         </Stack>
       </DialogContent>
       <DialogActions>
@@ -800,7 +917,7 @@ export function ExtensionInstallReviewDialog({
   /** The job the confirmation started, once it was accepted. */
   job?: ExtensionInstallJobView | null;
   /** Why the last confirmation was refused. */
-  error?: string | null;
+  error?: string | ExtensionRefusal | null;
   /** Refusals of entered settings, by key. */
   fieldErrors?: Readonly<Record<string, string>>;
   /** Called when a setting is edited: the last refusal no longer describes what is entered. */
