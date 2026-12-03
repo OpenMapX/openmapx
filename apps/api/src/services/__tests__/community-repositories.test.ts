@@ -123,6 +123,22 @@ describe("inspectServiceRepository", () => {
     expect(result.services.map((service) => service.manifest.id)).toEqual(["svc-one"]);
   });
 
+  it("keeps host paths an agent of an earlier release did not check apart from present ones", async () => {
+    executeMock.mockResolvedValueOnce({
+      url: URL,
+      repository: repositories.hashUrl(URL),
+      commit: COMMIT,
+      valid: true,
+      problems: [],
+      services: [{ path: "svc-one", manifest: manifest("svc-one") }],
+    } as never);
+    const result = await repositories.inspectServiceRepository(
+      { url: URL, serviceIds: ["svc-one"] },
+      { operationKey: "opk1_key" },
+    );
+    expect(result).toMatchObject({ valid: true, missingHostPaths: null });
+  });
+
   it("revalidates reported manifests with the community rules", async () => {
     executeMock.mockResolvedValueOnce({
       url: URL,

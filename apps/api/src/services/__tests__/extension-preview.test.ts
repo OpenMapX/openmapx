@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   claimRefusal: null as string | null,
   /** Service names other extensions claim: their data may outlive their installation. */
   foreignServiceClaims: [] as Array<{ name: string; extensionId: string }>,
-  missingHostPaths: [] as string[],
+  missingHostPaths: [] as string[] | null,
   inspectedRepositories: [] as Array<{ url: string; serviceIds?: readonly string[] }>,
 }));
 
@@ -501,6 +501,28 @@ describe("previewExtensionInstall", () => {
     expect(preview.warnings).toContain(
       'Service "demo" mounts the host directory /srv/demo (read-only), which must exist on the host before the install',
     );
+  });
+
+  it("gives no confirmation for host paths an agent of an earlier release did not check", async () => {
+    state.missingHostPaths = null;
+    const withoutHostPaths = await previewExtensionInstall(options());
+    expect(withoutHostPaths.confirmation).not.toBeNull();
+    state.services.set(
+      "demo",
+      demoService({
+        requests: { hostPaths: [{ source: "/srv/demo", target: "/data", readOnly: true }] },
+        configSchema: undefined,
+      }),
+    );
+    const preview = await previewExtensionInstall({
+      manifest: manifest({ config: [] }),
+      sourceTrust: "community",
+    });
+    expect(preview.missingHostPaths).toEqual([]);
+    expect(preview.problems).toContain(
+      "Host path /srv/demo was not checked, because the operations agent is from an earlier release; review the install again once it is updated",
+    );
+    expect(preview.confirmation).toBeNull();
   });
 
   it("refuses an install that would pass the instance's limit of community services, naming it", async () => {

@@ -19,11 +19,11 @@ import {
   type OpsJobStatusFor,
   type OpsOperation,
   type OpsOperationKind,
-  type OpsResultFor,
   type OpsSettlement,
   type OpsSubmitResult,
   opsKindRequiresControlAuthority,
-  parseOpsResult,
+  parseReceivedOpsResult,
+  type ReceivedOpsResultFor,
   type TrustedConfigurationApplyOperation,
   type TrustedConfigurationPayload,
 } from "@openmapx/core/ops";
@@ -271,7 +271,7 @@ export async function waitForOpsResult<K extends OpsOperationKind>(
   kind: K,
   admission: Extract<OpsSubmitResult<K>, { execution: "async" }>,
   options: WaitForOpsResultOptions = {},
-): Promise<OpsResultFor<K>> {
+): Promise<ReceivedOpsResultFor<K>> {
   if (admission.kind !== kind) throw new ApiOpsError("runtime");
   const timeoutMs = options.timeoutMs ?? OPS_KIND_POLICIES[kind].timeoutMs + 5_000;
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
@@ -343,7 +343,7 @@ export async function waitForOpsResult<K extends OpsOperationKind>(
       )
         pending("invalid_identity");
       await options.onStatus?.(status);
-      if (status.state === "succeeded") return parseOpsResult(kind, status.result);
+      if (status.state === "succeeded") return parseReceivedOpsResult(kind, status.result);
       if (status.state === "failed" || status.state === "timed_out") {
         if (status.errorClass === "recovery_required") pending("recovery_required");
         throw new ApiOpsError(status.errorClass, status.failureResult);
@@ -489,7 +489,7 @@ export async function executeAndWait<K extends OpsOperationKind>(
   operation: Extract<OpsOperation, { kind: K }>,
   operationKey: string,
   options: WaitForOpsResultOptions = {},
-): Promise<OpsResultFor<K>> {
+): Promise<ReceivedOpsResultFor<K>> {
   throwIfAborted(options.signal);
   if (opsKindRequiresControlAuthority(operation.kind) && !options.parentAssertion) {
     throw new ApiOpsError("validation");

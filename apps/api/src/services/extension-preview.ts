@@ -668,10 +668,24 @@ async function reviewProblems(
   problems.push(...extensionsNetworkProblems(opts.manifest.id, manifests, state));
   problems.push(...(await volumeProblems(opts.manifest.id, manifests, state)));
   const missing = new Set(
-    [...inspections.values()].flatMap((inspection) => inspection.missingHostPaths),
+    [...inspections.values()].flatMap((inspection) => inspection.missingHostPaths ?? []),
   );
   for (const path of [...missing].sort())
     problems.push(`Host path ${path} does not exist on the host; create it before installing`);
+  // A path nobody looked for is not a path that exists.
+  const unchecked = new Set(
+    [...inspections.values()]
+      .filter((inspection) => inspection.missingHostPaths === null)
+      .flatMap((inspection) =>
+        inspection.services.flatMap(
+          ({ manifest }) => manifest.requests?.hostPaths?.map((path) => path.source) ?? [],
+        ),
+      ),
+  );
+  for (const path of [...unchecked].sort())
+    problems.push(
+      `Host path ${path} was not checked, because the operations agent is from an earlier release; review the install again once it is updated`,
+    );
   for (const check of [
     () => assertNamesClaimable(opts.manifest.id, extensionNameClaims(opts, manifests)),
     () =>
@@ -769,7 +783,9 @@ export async function reviewExtensionInstall(
     searchPath: [...role.searchPath],
   }));
   const missingHostPaths = [
-    ...new Set([...inspections.values()].flatMap((inspection) => inspection.missingHostPaths)),
+    ...new Set(
+      [...inspections.values()].flatMap((inspection) => inspection.missingHostPaths ?? []),
+    ),
   ].sort();
   // Which other extension the install would compete with for a capability is
   // part of what is approved, though it depends on the instance.

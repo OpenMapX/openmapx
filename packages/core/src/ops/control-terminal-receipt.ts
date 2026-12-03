@@ -1,13 +1,13 @@
 /** Server-capable terminal receipt digests. */
 import { createHash } from "node:crypto";
 import { canonicalJson } from "./canonical-json";
-import { type OpsJobStatus, parseBoundedOpsResult, parseOpsJobStatus } from "./contract";
+import { type OpsJobStatus, parseBoundedReceivedOpsResult, parseOpsJobStatus } from "./contract";
 
 export function controlTerminalReceiptDigest(input: OpsJobStatus): string {
   const s = parseOpsJobStatus(input);
   if (!["succeeded", "failed", "timed_out"].includes(s.state))
     throw Error("A terminal receipt is required");
-  const result = s.result === undefined ? null : parseBoundedOpsResult(s.kind, s.result);
+  const result = s.result === undefined ? null : parseBoundedReceivedOpsResult(s.kind, s.result);
   const fields = {
     version: 1,
     operationId: s.operationId,

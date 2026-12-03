@@ -17,8 +17,12 @@ import {
   type OpsRole,
   opsResourceId,
   parseBoundedOpsResult,
+  parseBoundedReceivedOpsResult,
+  parseOpsJobStatus,
+  parseOpsJobStatusForKind,
   parseOpsRequest,
   parseOpsResult,
+  parseReceivedOpsResult,
   redactedOpsError,
 } from "./contract";
 import { configurationProjectionFingerprint } from "./fingerprint";
@@ -1366,6 +1370,126 @@ describe("ops contract", () => {
         () => parseOpsResult("communityServices.inspect", { ...result, incompatible: [entry] }),
         JSON.stringify(entry),
       ).toThrow();
+  });
+
+  describe("reading a result from an agent of the previous release", () => {
+    // Exactly what that agent sends: none of the fields this release added.
+    const previousCommunityServices = {
+      revisionId: `authority1_${"a".repeat(43)}`,
+      repositories: [],
+      services: [
+        {
+          repository: "0123456789abcdef",
+          directory: "/srv/openmapx/infra/docker/state/ops-agent/community/0123456789abcdef/tiles",
+          manifest: { id: "maps-tiles" },
+        },
+      ],
+    };
+    const previousRepositoryInspection = {
+      url: "https://github.com/example/maps-services",
+      repository: "0123456789abcdef",
+      commit: "a".repeat(40),
+      valid: true,
+      problems: [],
+      services: [{ path: "tiles", manifest: { id: "maps-tiles" } }],
+    };
+    const direct = { available: true, execution: "direct", reason: null, workflow: null };
+    const previousServices = {
+      services: [
+        {
+          serviceId: "motis",
+          state: "running",
+          actions: Object.fromEntries(
+            ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((a) => [
+              a,
+              direct,
+            ]),
+          ),
+        },
+      ],
+    };
+
+    it("reads missing community service fields as nothing approved and nothing incompatible", () => {
+      expect(
+        parseReceivedOpsResult("communityServices.inspect", previousCommunityServices),
+      ).toEqual({
+        ...previousCommunityServices,
+        services: [
+          { ...previousCommunityServices.services[0], extensionId: null, approvedGrants: [] },
+        ],
+        incompatible: [],
+      });
+    });
+
+    it("leaves unchecked host paths absent instead of reading them as present", () => {
+      const read = parseReceivedOpsResult(
+        "serviceRepository.inspect",
+        previousRepositoryInspection,
+      );
+      expect(read).toEqual(previousRepositoryInspection);
+      expect("missingHostPaths" in read).toBe(false);
+    });
+
+    it("reads service state without the container details added later", () => {
+      expect(parseReceivedOpsResult("services.inspect", previousServices)).toEqual(
+        previousServices,
+      );
+    });
+
+    it("reads them through a terminal job status and a sync answer alike", () => {
+      const status = {
+        version: 1,
+        admittedAt: 1,
+        deadlineAt: 2,
+        fingerprint: "f".repeat(64),
+        operationId: `job1_${"a".repeat(16)}`,
+        operationKey: `opk1_${"b".repeat(16)}`,
+        kind: "serviceRepository.inspect",
+        resourceId: "0123456789abcdef",
+        state: "succeeded",
+        submittedAt: "2026-08-23T18:00:00.000Z",
+        updatedAt: "2026-08-23T18:00:01.000Z",
+        result: previousRepositoryInspection,
+      };
+      expect(parseOpsJobStatus(status).result).toEqual(previousRepositoryInspection);
+      expect(parseOpsJobStatusForKind("serviceRepository.inspect", status).result).toEqual(
+        previousRepositoryInspection,
+      );
+      expect(
+        parseBoundedReceivedOpsResult("communityServices.inspect", previousCommunityServices)
+          .incompatible,
+      ).toEqual([]);
+    });
+
+    it("still requires the producing agent to send every field", () => {
+      expect(() =>
+        parseOpsResult("communityServices.inspect", previousCommunityServices),
+      ).toThrow();
+      expect(() =>
+        parseOpsResult("serviceRepository.inspect", previousRepositoryInspection),
+      ).toThrow();
+    });
+
+    it("still refuses what no release sends", () => {
+      expect(() =>
+        parseReceivedOpsResult("communityServices.inspect", {
+          ...previousCommunityServices,
+          services: [{ ...previousCommunityServices.services[0], approvedGrants: ["root"] }],
+        }),
+      ).toThrow();
+      expect(() =>
+        parseReceivedOpsResult("serviceRepository.inspect", {
+          ...previousRepositoryInspection,
+          checkout: "/srv",
+        }),
+      ).toThrow();
+      expect(() =>
+        parseReceivedOpsResult("communityServices.inspect", {
+          ...previousCommunityServices,
+          incompatible: null,
+        }),
+      ).toThrow();
+    });
   });
 
   it("reports the largest set of installed integrations the agent admits in one inspection", () => {

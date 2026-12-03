@@ -1171,6 +1171,59 @@ const refusedDatabaseRoleRemovalsSchema = z
     }),
   )
   .max(64);
+const serviceRepositoryInspectResultSchema = z.strictObject({
+  url: gitRepositoryUrlSchema,
+  repository: repositoryIdSchema,
+  commit: gitCommitSchema,
+  valid: z.boolean(),
+  problems: z.array(z.string().max(1_024)).max(64),
+  // The requested host directories Docker could not find. Compose does not
+  // create the source of a bind mount in its long syntax, so the start
+  // would fail; the install refuses such a service before it changes anything.
+  missingHostPaths: z.array(z.string().regex(HOST_PATH_PATTERN).max(HOST_PATH_MAX_LENGTH)).max(64),
+  services: z
+    .array(z.strictObject({ path: z.string().max(512), manifest: serviceManifestObjectSchema }))
+    .max(64),
+});
+const communityServiceEntrySchema = z.strictObject({
+  repository: repositoryIdSchema,
+  directory: z.string().min(1).max(4_096),
+  manifest: serviceManifestObjectSchema,
+  // Reported per service, so a transaction in progress never pairs one
+  // side's services with the other side's approvals.
+  extensionId: serviceIdSchema.nullable(),
+  approvedGrants: z.array(grantIdSchema).max(MAX_GRANTS_PER_SERVICE),
+});
+const communityServicesInspectResultSchema = z.strictObject({
+  revisionId: stableIdSchema,
+  repositories: z
+    .array(
+      z.strictObject({
+        repository: repositoryIdSchema,
+        url: gitRepositoryUrlSchema.nullable(),
+        commit: gitCommitSchema.nullable(),
+        extensionId: serviceIdSchema.nullable(),
+        pending: repositoryPending.nullable(),
+      }),
+    )
+    .max(256),
+  services: z.array(communityServiceEntrySchema).max(256),
+  // Services of recorded repositories this release cannot run. Only their
+  // removal is accepted; `hasContainer` is also true when the agent cannot
+  // tell, so the caller keeps removing.
+  incompatible: z
+    .array(
+      z.strictObject({
+        repository: repositoryIdSchema,
+        serviceId: serviceIdSchema,
+        extensionId: serviceIdSchema.nullable(),
+        requiredPlatform: z.string().max(32),
+        reason: z.enum(["platform", "rules"]),
+        hasContainer: z.boolean(),
+      }),
+    )
+    .max(256),
+});
 
 export const OPS_RESULT_SCHEMAS = {
   ...standaloneIntegrationResultSchemas,
@@ -1392,22 +1445,7 @@ export const OPS_RESULT_SCHEMAS = {
           new Set(services.map((service) => service.serviceId)).size === services.length,
       ),
   }),
-  "serviceRepository.inspect": z.strictObject({
-    url: gitRepositoryUrlSchema,
-    repository: repositoryIdSchema,
-    commit: gitCommitSchema,
-    valid: z.boolean(),
-    problems: z.array(z.string().max(1_024)).max(64),
-    // The requested host directories Docker could not find. Compose does not
-    // create the source of a bind mount in its long syntax, so the start
-    // would fail; the install refuses such a service before it changes anything.
-    missingHostPaths: z
-      .array(z.string().regex(HOST_PATH_PATTERN).max(HOST_PATH_MAX_LENGTH))
-      .max(64),
-    services: z
-      .array(z.strictObject({ path: z.string().max(512), manifest: serviceManifestObjectSchema }))
-      .max(64),
-  }),
+  "serviceRepository.inspect": serviceRepositoryInspectResultSchema,
   "serviceRepository.publish": z.strictObject({
     repository: repositoryIdSchema,
     commit: gitCommitSchema,
@@ -1423,48 +1461,7 @@ export const OPS_RESULT_SCHEMAS = {
     repository: repositoryIdSchema,
     removed: z.boolean(),
   }),
-  "communityServices.inspect": z.strictObject({
-    revisionId: stableIdSchema,
-    repositories: z
-      .array(
-        z.strictObject({
-          repository: repositoryIdSchema,
-          url: gitRepositoryUrlSchema.nullable(),
-          commit: gitCommitSchema.nullable(),
-          extensionId: serviceIdSchema.nullable(),
-          pending: repositoryPending.nullable(),
-        }),
-      )
-      .max(256),
-    services: z
-      .array(
-        z.strictObject({
-          repository: repositoryIdSchema,
-          directory: z.string().min(1).max(4_096),
-          manifest: serviceManifestObjectSchema,
-          // Reported per service, so a transaction in progress never pairs one
-          // side's services with the other side's approvals.
-          extensionId: serviceIdSchema.nullable(),
-          approvedGrants: z.array(grantIdSchema).max(MAX_GRANTS_PER_SERVICE),
-        }),
-      )
-      .max(256),
-    // Services of recorded repositories this release cannot run. Only their
-    // removal is accepted; `hasContainer` is also true when the agent cannot
-    // tell, so the caller keeps removing.
-    incompatible: z
-      .array(
-        z.strictObject({
-          repository: repositoryIdSchema,
-          serviceId: serviceIdSchema,
-          extensionId: serviceIdSchema.nullable(),
-          requiredPlatform: z.string().max(32),
-          reason: z.enum(["platform", "rules"]),
-          hasContainer: z.boolean(),
-        }),
-      )
-      .max(256),
-  }),
+  "communityServices.inspect": communityServicesInspectResultSchema,
   // A refusal an operator must read is a successful result with a non-empty
   // list: a failed operation reaches the API only as its error class.
   "extensionDatabase.provision": z.strictObject({
@@ -1669,6 +1666,54 @@ export function parseOpsResult<K extends OpsOperationKind>(
 ): OpsResultFor<K> {
   return OPS_RESULT_SCHEMAS[kind].parse(value) as OpsResultFor<K>;
 }
+
+/**
+ * Results as a caller of the agent reads them. A field a release adds to a
+ * result must not make the other release's reader fail: during an update the
+ * new API talks to the old agent, which is replaced last. The agent still
+ * validates what it sends with `OPS_RESULT_SCHEMAS`, so it always sends these
+ * fields; only a reader accepts their absence, and then reads a value that
+ * grants nothing. A missing `missingHostPaths` stays absent: the agent did not
+ * look, which is not the same as every path existing.
+ */
+export const OPS_RECEIVED_RESULT_SCHEMAS = {
+  ...OPS_RESULT_SCHEMAS,
+  "serviceRepository.inspect": serviceRepositoryInspectResultSchema.extend({
+    missingHostPaths: serviceRepositoryInspectResultSchema.shape.missingHostPaths.optional(),
+  }),
+  "communityServices.inspect": communityServicesInspectResultSchema.extend({
+    services: z
+      .array(
+        communityServiceEntrySchema.extend({
+          extensionId: communityServiceEntrySchema.shape.extensionId.default(null),
+          approvedGrants: communityServiceEntrySchema.shape.approvedGrants.default([]),
+        }),
+      )
+      .max(256),
+    incompatible: communityServicesInspectResultSchema.shape.incompatible.default([]),
+  }),
+} as const satisfies Record<OpsOperationKind, z.ZodType>;
+export type ReceivedOpsResultFor<K extends OpsOperationKind> = z.output<
+  (typeof OPS_RECEIVED_RESULT_SCHEMAS)[K]
+>;
+/** Reads a result the agent sent; see `OPS_RECEIVED_RESULT_SCHEMAS`. */
+export function parseReceivedOpsResult<K extends OpsOperationKind>(
+  kind: K,
+  value: unknown,
+): ReceivedOpsResultFor<K> {
+  return OPS_RECEIVED_RESULT_SCHEMAS[kind].parse(value) as ReceivedOpsResultFor<K>;
+}
+export function parseBoundedReceivedOpsResult<K extends OpsOperationKind>(
+  kind: K,
+  value: unknown,
+  maxBytes = OPS_KIND_POLICIES[kind].maxResultBytes,
+): ReceivedOpsResultFor<K> {
+  const parsed = parseReceivedOpsResult(kind, value);
+  if (new TextEncoder().encode(JSON.stringify(parsed)).byteLength > maxBytes) {
+    throw new Error("Operation result exceeds its byte budget");
+  }
+  return parsed;
+}
 export function parseBoundedOpsResult<K extends OpsOperationKind>(
   kind: K,
   value: unknown,
@@ -1736,7 +1781,7 @@ export function parseOpsJobStatus(input: unknown): OpsJobStatus {
   if (status.state === "succeeded") {
     if (status.result === undefined || status.errorClass !== undefined)
       throw new Error("Invalid operation status");
-    parseBoundedOpsResult(status.kind, status.result);
+    parseBoundedReceivedOpsResult(status.kind, status.result);
   } else if (status.state === "failed" || status.state === "timed_out") {
     if (status.result !== undefined || status.errorClass === undefined)
       throw new Error("Invalid operation status");
@@ -1757,7 +1802,7 @@ export type OpsJobStatusFor<K extends OpsOperationKind> =
     })
   | (OpsJobStatusBase<K> & {
       state: "succeeded";
-      result: OpsResultFor<K>;
+      result: ReceivedOpsResultFor<K>;
       errorClass?: never;
     })
   | (OpsJobStatusBase<K> & {
@@ -1777,7 +1822,9 @@ export function parseOpsJobStatusForKind<K extends OpsOperationKind>(
   }
   return {
     ...status,
-    ...(status.result === undefined ? {} : { result: parseBoundedOpsResult(kind, status.result) }),
+    ...(status.result === undefined
+      ? {}
+      : { result: parseBoundedReceivedOpsResult(kind, status.result) }),
   } as OpsJobStatusFor<K>;
 }
 const stateEvent = z.strictObject({
@@ -1853,7 +1900,7 @@ export function parseOpsAdmission(input: unknown): OpsAdmission {
 export interface OpsSyncResult<K extends OpsOperationKind = OpsOperationKind> {
   execution: "sync";
   kind: K;
-  value: OpsResultFor<K>;
+  value: ReceivedOpsResultFor<K>;
 }
 export type OpsSubmitResult<K extends OpsOperationKind = OpsOperationKind> =
   | OpsAdmission

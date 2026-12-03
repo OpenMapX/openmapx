@@ -23,7 +23,7 @@ import {
   parseOpsEventBatch,
   parseOpsJobStatus,
   parseOpsJobStatusForKind,
-  parseOpsResult,
+  parseReceivedOpsResult,
 } from "./contract";
 import { opsOperationFingerprint } from "./fingerprint";
 import { type OpsSettlement, opsSettlementSchema } from "./journal-settlement";
@@ -624,7 +624,7 @@ export class OpsClient {
         return {
           execution: "sync",
           kind: operation.kind,
-          value: parseOpsResult(operation.kind, submit.value),
+          value: parseReceivedOpsResult(operation.kind, submit.value),
         } as OpsSubmitResult<K>;
       }
       const admission = parseOpsAdmission(submit);
