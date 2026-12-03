@@ -26,6 +26,10 @@ export type ExtensionRefusalCode =
 export const REVOCATION_UNVERIFIED_MESSAGE =
   "The revocation list could not be checked: neither its stored copy nor the feed could be read. Try again in a few minutes.";
 
+/** The reason given with `EXTENSION_REVOCATION_UNVERIFIED` when an enable cannot read the stored snapshot. */
+export const REVOCATION_STORE_UNREADABLE_MESSAGE =
+  "The stored revocation list could not be read. Try again in a few minutes.";
+
 /** A refusal of an extension change the admin reads as it is: its message is the reason. */
 export class ExtensionPreflightError extends Error {
   override readonly name: string = "ExtensionPreflightError";

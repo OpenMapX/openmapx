@@ -5513,6 +5513,7 @@
     "refusalRecoveryPending": "An earlier change to this extension failed and waits to be recovered. Retry its recovery under Activity first.",
     "refusalStillInstalled": "This extension is installed. Its data is removed by uninstalling it with “Remove data”.",
     "refusalRevocationUnverified": "Whether this extension was revoked cannot be checked right now. Try again in a few minutes.",
+    "refusalEnableRevocationUnverified": "The stored revocation list could not be read. Try again in a few minutes.",
     "refusalJobActive": "Another change to this extension is queued or running. Follow it under Activity and wait for it to finish before trying again.",
     "refusalNotRetained": "No data of this extension is kept. The list shows the current state.",
     "installedScrollHint": "On a narrow screen, scroll the table sideways to reach all actions.",

@@ -8,6 +8,7 @@ import { log } from "./output";
 export const EXTENSION_READ_TIMEOUT_MS = 30_000;
 export const EXTENSION_RESOLUTION_TIMEOUT_MS = 180_000;
 const MAX_RATE_LIMIT_WAIT_SECONDS = 60;
+const retriedAfterRateLimit = new WeakSet<object>();
 
 /**
  * Honours a 429 `Retry-After` once for extension lifecycle mutations, capped
@@ -30,7 +31,13 @@ export async function retryLifecycleOnRateLimit<T>(call: () => Promise<T>): Prom
     await new Promise<void>((resolve) => {
       setTimeout(resolve, waitSeconds * 1_000);
     });
-    return call();
+    try {
+      return await call();
+    } catch (retryError) {
+      if (typeof retryError === "object" && retryError !== null)
+        retriedAfterRateLimit.add(retryError);
+      throw retryError;
+    }
   }
 }
 
@@ -55,6 +62,10 @@ export async function runExtensionAction(action: () => Promise<void>): Promise<v
   try {
     await action();
   } catch (error) {
+    const retryNote =
+      typeof error === "object" && error !== null && retriedAfterRateLimit.has(error)
+        ? "One automatic retry was made."
+        : "No automatic retry was made.";
     if (error instanceof AdminSessionError) {
       log.err(error.message);
     } else if (error instanceof ReviewRequired) {
@@ -67,14 +78,14 @@ export async function runExtensionAction(action: () => Promise<void>): Promise<v
       log.err(error.message);
     } else if (isApiRequestAbortedError(error)) {
       log.err(
-        "Extension request ended without a confirmed result. Work may still be running; this does not cancel a host job. Check Admin → Activity before deliberately retrying. No automatic retry was made.",
+        `Extension request ended without a confirmed result. Work may still be running; this does not cancel a host job. Check Admin → Activity before deliberately retrying. ${retryNote}`,
       );
     } else if (error instanceof ApiClientError) {
       const coded = [400, 404, 409].includes(error.status) ? codedRefusal(error.payload) : null;
       const refusal = error.status === 400 ? settingRefusal(error.payload) : null;
       log.err(
         error.status === 429
-          ? `HTTP 429: Extension request rate limited. Respect Retry-After${error.retryAfterSeconds === null ? "" : ` (${error.retryAfterSeconds}s)`}; review before a deliberate retry. No automatic retry was made.`
+          ? `HTTP 429: Extension request rate limited. Respect Retry-After${error.retryAfterSeconds === null ? "" : ` (${error.retryAfterSeconds}s)`}; review before a deliberate retry. ${retryNote}`
           : coded
             ? `HTTP ${error.status} ${coded}`
             : refusal
@@ -83,7 +94,7 @@ export async function runExtensionAction(action: () => Promise<void>): Promise<v
       );
     } else {
       log.err(
-        "Extension request failed without a validated result. Check API availability and Admin → Activity before deliberately retrying. No automatic retry was made.",
+        `Extension request failed without a validated result. Check API availability and Admin → Activity before deliberately retrying. ${retryNote}`,
       );
     }
     process.exitCode = 1;

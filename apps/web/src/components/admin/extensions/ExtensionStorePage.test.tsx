@@ -1782,11 +1782,7 @@ describe("extension state, data choices and notices", () => {
     ["EXTENSION_ALREADY_DISABLED", 409, /This extension is already disabled\./],
     ["EXTENSION_NOT_INSTALLED", 404, /This extension is no longer installed/],
     ["EXTENSION_JOB_ACTIVE", 409, /Another change to this extension is queued or running/],
-    [
-      "EXTENSION_REVOCATION_UNVERIFIED",
-      400,
-      /Whether this extension was revoked cannot be checked/,
-    ],
+    ["EXTENSION_REVOCATION_UNVERIFIED", 409, /The stored revocation list could not be read\./],
   ])("words the refusal %s for the reader", async (code, status, message) => {
     intercept = (u) =>
       u.pathname.endsWith("/maps/disable")

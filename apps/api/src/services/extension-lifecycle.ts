@@ -28,7 +28,7 @@ import {
 import { readCommunityServices } from "./community-repositories";
 import { extensionRequirements } from "./extension-compatibility";
 import { removeExtensionData } from "./extension-data-removal";
-import { ExtensionPreflightError, REVOCATION_UNVERIFIED_MESSAGE } from "./extension-errors";
+import { ExtensionPreflightError, REVOCATION_STORE_UNREADABLE_MESSAGE } from "./extension-errors";
 import { waitForExtensionServicesHealthy } from "./extension-health-wait";
 import {
   applySelectionRoots,
@@ -369,7 +369,7 @@ async function enableExtensionNow(
     const { document, unverified } = await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
     if (unverified)
       throw new ExtensionPreflightError(
-        REVOCATION_UNVERIFIED_MESSAGE,
+        REVOCATION_STORE_UNREADABLE_MESSAGE,
         "EXTENSION_REVOCATION_UNVERIFIED",
       );
     const advisory = feedAdvisoryFor(document, id, record?.installedVersion);

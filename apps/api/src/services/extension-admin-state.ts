@@ -8,7 +8,7 @@ import {
   type ComponentRequirement,
   incompatibleRequirements,
 } from "@openmapx/extension-contracts/platform";
-import { REVOCATION_UNVERIFIED_MESSAGE } from "./extension-errors";
+import { REVOCATION_STORE_UNREADABLE_MESSAGE } from "./extension-errors";
 import { type FeedAdvisory, feedAdvisoryFor, readRevocations } from "./extension-revocations";
 import { findExtensionJobPendingRecovery } from "./extension-rollback-retry";
 import {
@@ -137,7 +137,7 @@ export async function admitEnable(
   const { document, unverified } = await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
   if (unverified)
     return {
-      refusal: refusal(409, "EXTENSION_REVOCATION_UNVERIFIED", REVOCATION_UNVERIFIED_MESSAGE),
+      refusal: refusal(409, "EXTENSION_REVOCATION_UNVERIFIED", REVOCATION_STORE_UNREADABLE_MESSAGE),
     };
   const advisory = feedAdvisoryFor(document, id, extension.installedVersion);
   if (!advisory || (await acknowledgedAdvisoryKeys(id)).has(advisory.key)) return {};

@@ -328,6 +328,21 @@ describe("enforcing the revocation feed on installed copies", () => {
     );
   });
 
+  it("skips raising items and queuing a disable while an uninstall of the extension is active", async () => {
+    activeExtensionJobIds.mockImplementation(async (options?: { types?: string[] }) =>
+      options?.types?.includes("extension.remove") ? new Set(["maps"]) : new Set(),
+    );
+    feed({ critical: [["maps", advisory]] });
+    await expect(enforceRevocations()).resolves.toEqual({
+      disabled: [],
+      flagged: [],
+      cleared: [],
+    });
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(raiseAttention).not.toHaveBeenCalled();
+    expect(resolveAttention).not.toHaveBeenCalled();
+  });
+
   it("changes nothing and clears no attention items when the revocation snapshot is unverified", async () => {
     feed({}, { unverified: true, stale: true, fetchedAtMs: null });
     await expect(enforceRevocations()).resolves.toEqual({

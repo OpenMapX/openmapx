@@ -58,7 +58,7 @@ const LIFECYCLE_REFUSAL_KEYS = {
   EXTENSION_PLATFORM_UNSUPPORTED: "refusalEnableIncompatible",
   EXTENSION_RECOVERY_PENDING: "refusalRecoveryPending",
   EXTENSION_INSTALLED: "refusalStillInstalled",
-  EXTENSION_REVOCATION_UNVERIFIED: "refusalRevocationUnverified",
+  EXTENSION_REVOCATION_UNVERIFIED: "refusalEnableRevocationUnverified",
   EXTENSION_JOB_ACTIVE: "refusalJobActive",
   EXTENSION_NOT_RETAINED: "refusalNotRetained",
 } as const;

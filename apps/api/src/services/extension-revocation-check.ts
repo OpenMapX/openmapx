@@ -65,11 +65,14 @@ function boundText(maxVersion: string | undefined): string {
  * a critical advisory covers gets an item and, with remote disable on, a
  * disable job, unless an administrator acknowledged that very advisory and
  * enabled it again. The denials are the feed's stored copy, fresh or stale,
- * so an earlier denial stays in force while the feed cannot be read. An
- * extension a job is changing still gets its attention items, while that job
- * finishes before any disable is queued; one whose only job is a disable
- * likewise gets its items without a second disable. `exceptJobId` is the job
- * that asks, which holds the extension itself.
+ * so an earlier denial stays in force while the feed cannot be read. When the
+ * stored copy cannot be read and no fresh answer replaced it, nothing is
+ * changed: no item is raised or cleared and no disable is queued. An extension
+ * an uninstall is removing is skipped so no notice is left behind after its
+ * row is gone; one another job is changing still gets its attention items,
+ * while that job finishes before any disable is queued; one whose only job is
+ * a disable likewise gets its items without a second disable. `exceptJobId` is
+ * the job that asks, which holds the extension itself.
  */
 export async function enforceRevocations(
   options: { only?: string; maxAgeMs?: number; exceptJobId?: string } = {},
@@ -82,8 +85,12 @@ export async function enforceRevocations(
     const removed = new Map(document.removed);
     const kill = { critical: mergeCriticalAdvisories(document.critical) };
     const { remoteDisable } = await readExtensionPolicy();
+    const removing = await activeExtensionJobIds({
+      types: ["extension.remove"],
+      ...(exceptJobId === undefined ? {} : { exceptJobId }),
+    });
     const held = await activeExtensionJobIds({
-      types: ["extension.install", "extension.remove", "extension.enable", "extension.purge"],
+      types: ["extension.install", "extension.enable", "extension.purge"],
       ...(exceptJobId === undefined ? {} : { exceptJobId }),
     });
     const disabling = await activeExtensionJobIds({
@@ -93,6 +100,7 @@ export async function enforceRevocations(
     for (const extension of await listInstalledExtensions()) {
       const { id, name } = extension;
       if (only !== undefined && id !== only) continue;
+      if (removing.has(id)) continue;
       const withdrawnKey = `extension-withdrawn:${id}`;
       const advisoryAttentionKey = `extension-advisory:${id}`;
       let flagged = false;

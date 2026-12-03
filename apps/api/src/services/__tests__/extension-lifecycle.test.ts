@@ -661,6 +661,7 @@ describe("enableExtension", () => {
     feedDocument.unverified = true;
     await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toMatchObject({
       code: "EXTENSION_REVOCATION_UNVERIFIED",
+      message: "The stored revocation list could not be read. Try again in a few minutes.",
     });
     expect(state.enabled.get("maps")).toBe(false);
     expect(state.order).not.toContain("setExtensionEnabled");

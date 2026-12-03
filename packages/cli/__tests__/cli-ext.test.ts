@@ -806,6 +806,7 @@ describe("safe finite CLI failures without retry", () => {
     expect(stderr()).toContain("429");
     expect(stderr()).toContain("30");
     expect(stderr()).toMatch(/Retry-After/);
+    expect(stderr()).toContain("No automatic retry was made.");
   });
   it.each(["install", "update", "remove"])(
     "%s honours 429 Retry-After once (capped at 60s) and stops safely if the retry is also 429",
@@ -847,6 +848,8 @@ describe("safe finite CLI failures without retry", () => {
         expect(stderr()).toContain("429");
         expect(stderr()).toContain("30");
         expect(stderr()).toMatch(/Retry-After/);
+        expect(stderr()).toContain("One automatic retry was made.");
+        expect(stderr()).not.toContain("No automatic retry was made.");
       } finally {
         vi.useRealTimers();
       }

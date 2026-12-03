@@ -1091,8 +1091,7 @@ describe("enabling, disabling, removing and purging", () => {
     expect(response.statusCode).toBe(409);
     expect(response.json()).toEqual({
       code: "EXTENSION_REVOCATION_UNVERIFIED",
-      error:
-        "The revocation list could not be checked: neither its stored copy nor the feed could be read. Try again in a few minutes.",
+      error: "The stored revocation list could not be read. Try again in a few minutes.",
     });
     expect(mockEnqueue).not.toHaveBeenCalled();
   });
