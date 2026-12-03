@@ -110,7 +110,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       );
       await addExtensionSource(extra, "Extra");
       expect(await getExtensionCatalog()).toEqual([
-        { id: "extra", name: "Extra", trust: "community" },
+        { id: "extra", name: "Extra", trust: "community", prereleaseAvailable: false },
       ]);
       await removeExtensionSource(extra);
       expect(await getExtensionCatalog()).toEqual([]);
