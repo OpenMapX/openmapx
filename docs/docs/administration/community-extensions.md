@@ -781,8 +781,9 @@ can add a denial but never narrow one.
 
 Only the revocation feed acts on a copy that is already installed. A catalog's
 own `removed` or `critical` block, the default catalog's included, only stops
-installs and updates. The feed never uninstalls anything and never deletes
-data:
+installs and updates; the **Installed** tab shows the block on an installed copy
+and asks for a confirmation before a disabled copy is enabled. The feed never
+uninstalls anything and never deletes data:
 
 | Feed entry for an installed extension            | What happens                                                                                                                                                                                                   |
 | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

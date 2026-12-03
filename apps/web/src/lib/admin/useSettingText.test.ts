@@ -27,7 +27,7 @@ describe("useSettingText", () => {
       settingText({ key: "extensions.catalogSource", label: "Extension catalogue source" }),
     ).toMatchObject({
       label: "Quelle des Erweiterungskatalogs",
-      description: expect.stringMatching(/^„Aktuell“ liest den geprüften Katalog/),
+      description: expect.stringMatching(/^„Aktuell“ liest den Katalog in seinem heutigen Stand/),
     });
   });
 

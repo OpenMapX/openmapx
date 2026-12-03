@@ -39,7 +39,9 @@ deleted. An administrator can read the advisory and enable the extension again;
 that acknowledgement covers exactly that advisory, and a changed reason or
 bound disables the extension once more. An extension listed as `removed` only
 gets a warning item. A catalog's own `removed` or `critical` block still only
-stops installs and updates. Two new settings under **Admin → Settings**:
+stops installs and updates; the **Installed** tab shows it on an installed copy
+and asks for a confirmation before a disabled copy is enabled. Two new settings
+under **Admin → Settings**:
 `extensions.remoteDisable` (default on; off means the advisory is only
 reported) and `extensions.revocationCheck` (default on; off means no daily
 request).
