@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { BACKEND_ENTRY_PATH } from "@openmapx/extension-contracts/archive";
 import { type BundleReport, buildBackend } from "../build/backend.js";
@@ -44,6 +44,8 @@ function checkBackendPlan(
 
 export async function runBuild(options: BuildOptions): Promise<BuildResult> {
   const absSource = resolve(options.source);
+  rmSync(resolve(absSource, BACKEND_ENTRY_PATH), { force: true });
+  rmSync(resolve(absSource, `${BACKEND_ENTRY_PATH}.map`), { force: true });
   const manifest = readBuildManifest(absSource);
   const backendEntry = options.backendEntry ?? DEFAULT_BACKEND_ENTRY;
   const shouldBuildBackend = checkBackendPlan(absSource, manifest, backendEntry);

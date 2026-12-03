@@ -131,14 +131,19 @@ export async function buildBackend(options: {
   const outPath = join(absSource, BACKEND_ENTRY_PATH);
   const mapPath = `${outPath}.map`;
 
+  rmSync(outPath, { force: true });
+  rmSync(mapPath, { force: true });
+
   const result = await build({
     absWorkingDir: absSource,
     entryPoints: [options.entry],
     outfile: BACKEND_ENTRY_PATH,
     bundle: true,
+    preserveSymlinks: true,
     format: "esm",
     platform: "node",
     target: "node24",
+    define: { __dirname: "import.meta.dirname", __filename: "import.meta.filename" },
     splitting: false,
     minify: false,
     legalComments: "none",
@@ -155,6 +160,26 @@ export async function buildBackend(options: {
       js: BACKEND_BANNER,
     },
     plugins: [
+      {
+        name: "host-shared-requires",
+        setup(build) {
+          build.onResolve({ filter: /^(zod|@openmapx\/integration-sdk)(\/|$)/ }, (args) => {
+            if (args.kind !== "require-call") return { path: args.path, external: true };
+            return { path: args.path, namespace: "openmapx-backend-shared" };
+          });
+          build.onLoad({ filter: /.*/, namespace: "openmapx-backend-shared" }, (args) => ({
+            contents: `import * as shared from ${JSON.stringify(args.path)}; module.exports = shared;`,
+            loader: "js",
+          }));
+          build.onResolve({ filter: /\.css$/ }, () => ({
+            errors: [
+              {
+                text: "CSS cannot be shipped in a backend bundle. Import it from the web entry instead.",
+              },
+            ],
+          }));
+        },
+      },
       {
         name: "refuse-native-addons",
         setup(build) {
@@ -186,6 +211,16 @@ export async function buildBackend(options: {
 
     for (const imp of output.imports) {
       if (!isAllowedBackendExternal(imp.path)) {
+        if (imp.path.startsWith("@openmapx/integration-sdk/")) {
+          throw new Error(
+            `"${imp.path}" is not an entry point of @openmapx/integration-sdk. Import from one of the SDK's public entry points.`,
+          );
+        }
+        if (imp.kind === "require-call") {
+          throw new Error(
+            `The bundle still imports "${imp.path}" through an unresolved optional require. Remove or replace the dependency that uses it, or install the module in dependencies so it is bundled.`,
+          );
+        }
         throw new Error(
           `The bundle still imports "${imp.path}". Installed integrations cannot load packages at run time; add it to dependencies so it is bundled.`,
         );

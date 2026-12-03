@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -5,7 +6,9 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { EOL, tmpdir } from "node:os";
@@ -55,6 +58,21 @@ function patchManifest(source: string, fn: (manifest: Record<string, unknown>) =
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
+function load(source: string): unknown {
+  const url = pathToFileURL(join(source, "dist/backend/index.mjs")).href;
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `const m = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await m.setup()));`,
+    ],
+    { encoding: "utf8" },
+  );
+  expect(child.status, child.stderr).toBe(0);
+  return JSON.parse(child.stdout);
+}
+
 afterEach(() => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
@@ -97,10 +115,7 @@ describe("build backend", () => {
       "node_modules/cjs-dep/index.js": 'exports.eol = require("node:os").EOL;',
     });
     await runBuild({ source });
-    const module = (await import(pathToFileURL(join(source, "dist/backend/index.mjs")).href)) as {
-      setup: () => string;
-    };
-    expect(module.setup()).toBe(EOL);
+    expect(load(source)).toBe(EOL);
   });
 
   it.each([
@@ -117,10 +132,7 @@ describe("build backend", () => {
       "node_modules/cjs-dep/index.js": 'exports.eol = require("node:os").EOL;',
     });
     await runBuild({ source });
-    const module = (await import(pathToFileURL(join(source, "dist/backend/index.mjs")).href)) as {
-      setup: () => string;
-    };
-    expect(module.setup()).toBe(sep);
+    expect(load(source)).toBe(sep);
   });
 
   it("produces identical bytes on a second build", async () => {
@@ -194,7 +206,9 @@ describe("build backend", () => {
     patchManifest(source, (m) => {
       m.backend = { entry: "dist/backend/custom.mjs" };
     });
-    await expect(runBuild({ source })).rejects.toThrow(/dist\/backend\/index\.mjs/);
+    await expect(runBuild({ source })).rejects.toThrow(
+      /the only accepted value is "dist\/backend\/index\.mjs"/,
+    );
   });
 
   it("accepts bundled packages declared in dependencies and optionalDependencies, including transitive deps", async () => {
@@ -307,7 +321,7 @@ describe("build backend", () => {
         'import { x } from "@openmapx/integration-sdk/unknown"; export function setup() { return x; }',
     });
     await expect(runBuild({ source })).rejects.toThrow(
-      /The bundle still imports "@openmapx\/integration-sdk\/unknown"/,
+      /"@openmapx\/integration-sdk\/unknown" is not an entry point of @openmapx\/integration-sdk/,
     );
   });
 
@@ -342,8 +356,7 @@ describe("build backend", () => {
   it("builds an explicitly selected JavaScript backend entry", async () => {
     const source = project({ "backend.js": "export function setup() { return 42; }" });
     await runBuild({ source, backendEntry: "backend.js" });
-    const module = await import(pathToFileURL(join(source, "dist/backend/index.mjs")).href);
-    expect(module.setup()).toBe(42);
+    expect(load(source)).toBe(42);
   });
 
   it("surfaces unsupported require call warnings", async () => {
@@ -357,5 +370,139 @@ describe("build backend", () => {
         (line) => line.startsWith("warning: ") && line.includes("unsupported-require-call"),
       ),
     ).toBe(true);
+  });
+
+  it.each(["zod", "zod/v4", "@openmapx/integration-sdk", "@openmapx/integration-sdk/http"])(
+    "shares the ES instance of %s with a CommonJS dependency",
+    async (specifier) => {
+      const name = specifier.startsWith("zod") ? "zod" : "@openmapx/integration-sdk";
+      const source = project({
+        "src/backend/index.ts": `import { z } from ${JSON.stringify(specifier)}; import cjs from "cjs-dep"; export function setup() { return cjs.z === z; }`,
+        "node_modules/cjs-dep/package.json": '{"name":"cjs-dep","main":"index.cjs"}',
+        "node_modules/cjs-dep/index.cjs": `module.exports = require(${JSON.stringify(specifier)});`,
+        [`node_modules/${name}/package.json`]: JSON.stringify({
+          name,
+          type: "module",
+          exports: {
+            ".": { import: "./index.js", require: "./index.cjs" },
+            "./v4": { import: "./index.js", require: "./index.cjs" },
+            "./http": { import: "./index.js", require: "./index.cjs" },
+          },
+        }),
+        [`node_modules/${name}/index.js`]: "export const z = {};",
+        [`node_modules/${name}/index.cjs`]: "exports.z = {};",
+      });
+      await runBuild({ source });
+      expect(load(source)).toBe(true);
+    },
+  );
+
+  it("defines CommonJS paths relative to the installed bundle", async () => {
+    const source = project({
+      "src/backend/index.ts":
+        'import paths from "cjs-dep"; export function setup() { return paths; }',
+      "node_modules/cjs-dep/package.json": '{"name":"cjs-dep","main":"index.cjs"}',
+      "node_modules/cjs-dep/index.cjs": "module.exports = [__dirname, __filename];",
+    });
+    await runBuild({ source });
+    expect(load(source)).toEqual([
+      realpathSync(join(source, "dist/backend")),
+      realpathSync(join(source, "dist/backend/index.mjs")),
+    ]);
+  });
+
+  it.each(["syntax", "missing source", "manifest"])(
+    "removes previous code and map after a %s failure",
+    async (failure) => {
+      const source = project({ "src/backend/index.ts": "export function setup() {}" });
+      await runBuild({ source, sourcemap: true });
+      if (failure === "syntax")
+        writeFileSync(join(source, "src/backend/index.ts"), "export function {");
+      if (failure === "missing source") rmSync(join(source, "src/backend/index.ts"));
+      if (failure === "manifest")
+        patchManifest(source, (m) => {
+          m.backend = { entry: "wrong" };
+        });
+      await expect(runBuild({ source })).rejects.toThrow();
+      expect(existsSync(join(source, "dist/backend/index.mjs"))).toBe(false);
+      expect(existsSync(join(source, "dist/backend/index.mjs.map"))).toBe(false);
+    },
+  );
+
+  it("refuses backend CSS instead of emitting an unshipped stylesheet", async () => {
+    const source = project({
+      "src/backend/index.ts": 'import "./style.css"; export function setup() {}',
+      "src/backend/style.css": ".demo {color:red}",
+    });
+    await expect(runBuild({ source })).rejects.toThrow(/CSS cannot be shipped in a backend bundle/);
+    expect(existsSync(join(source, "dist/backend/index.css"))).toBe(false);
+  });
+
+  it("explains how to remove an unresolved optional require", async () => {
+    const source = project({
+      "src/backend/index.ts":
+        'export function setup() { try { return require("optional-native"); } catch { return null; } }',
+    });
+    await expect(runBuild({ source })).rejects.toThrow(
+      /optional require.*Remove.*or install.*dependencies/,
+    );
+  });
+
+  it("prefers module over main without forcing the import condition on require", async () => {
+    const source = project({
+      "src/backend/index.ts":
+        'import { value } from "module-dep"; import cjs from "cjs-dep"; export function setup() { return [value, cjs]; }',
+      "node_modules/module-dep/package.json":
+        '{"name":"module-dep","module":"esm.js","main":"main.cjs"}',
+      "node_modules/module-dep/esm.js": 'export const value = "module";',
+      "node_modules/module-dep/main.cjs": 'exports.value = "main";',
+      "node_modules/cjs-dep/package.json": '{"name":"cjs-dep","main":"index.cjs"}',
+      "node_modules/cjs-dep/index.cjs": 'module.exports = require("dual-dep");',
+      "node_modules/dual-dep/package.json":
+        '{"name":"dual-dep","exports":{"import":"./esm.js","require":"./main.cjs"}}',
+      "node_modules/dual-dep/esm.js": 'export default "import";',
+      "node_modules/dual-dep/main.cjs": 'module.exports = "require";',
+    });
+    await runBuild({ source });
+    expect(load(source)).toEqual(["module", "require"]);
+  });
+
+  it("strips dependency licence comments and builds identical bytes across directories", async () => {
+    const files = {
+      "src/backend/index.ts":
+        'import { value } from "dep"; export function setup() { return value; }',
+      "node_modules/dep/package.json": '{"name":"dep","main":"index.js"}',
+      "node_modules/dep/index.js": "/*! LICENCE_MARKER */ export const value = 42;",
+    };
+    const first = project(files);
+    const second = project(files);
+    await runBuild({ source: first });
+    await runBuild({ source: second });
+    const code = readFileSync(join(first, "dist/backend/index.mjs"), "utf8");
+    expect(code).not.toContain("LICENCE_MARKER");
+    expect(code).toBe(readFileSync(join(second, "dist/backend/index.mjs"), "utf8"));
+  });
+
+  it("includes linked packages in dependency and licence checks", async () => {
+    const dependency = project({
+      "index.js": "exports.value = 42;",
+      "package.json": '{"name":"linked-dep","main":"index.js"}',
+    });
+    const source = project({
+      "src/backend/index.ts":
+        'import { value } from "linked-dep"; export function setup() { return value; }',
+      "package.json": '{"name":"p","devDependencies":{"linked-dep":"link:../linked-dep"}}',
+    });
+    mkdirSync(join(source, "node_modules"));
+    symlinkSync(dependency, join(source, "node_modules/linked-dep"), "dir");
+    await expect(runBuild({ source })).rejects.toThrow(
+      /linked-dep is bundled but listed in devDependencies/,
+    );
+    writeFileSync(
+      join(source, "package.json"),
+      '{"name":"p","dependencies":{"linked-dep":"link:../linked-dep"}}',
+    );
+    expect((await runBuild({ source })).backend?.bundledPackages).toEqual(["linked-dep"]);
+    expect(load(source)).toBe(42);
   });
 });
