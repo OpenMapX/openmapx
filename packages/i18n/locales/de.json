@@ -7086,6 +7086,8 @@
       "checkedReleaseNone": "Geprüftes Release: nicht geprüft",
       "checkedReleaseUnknown": "Geprüftes Release: unbekannt",
       "manifest": "Manifest: {digest}",
+      "incompatibleExtensions": "Nach diesem Update deaktiviert OpenMapX {count, plural, one {# Erweiterung} other {# Erweiterungen}}, die diese Version nicht ausführen kann: {names}. Aktualisieren oder entfernen Sie sie vorher, oder fahren Sie fort und aktivieren Sie sie wieder, sobald kompatible Versionen verfügbar sind.",
+      "extensionCompatibilityUnknown": "Dieser Build gibt nicht an, welche Erweiterungsversionen er unterstützt. OpenMapX kann Ihre installierten Erweiterungen daher nicht vorab prüfen. Erweiterungen, die er nicht ausführen kann, werden nach dem Update deaktiviert; es wird nichts gelöscht.",
       "releaseSelectionHelp": "Die Prüfung liest das Manifest des eingestellten Releases, ohne Images herunterzuladen oder Dienste neu zu starten. Die Aktualisierung lädt genau dieses geprüfte Release herunter, bevor ein Container ersetzt wird. Ändern Sie den eingestellten Kanal in der Release-Auswahl oben. Das Aufheben der Festlegung behält diesen Kanal und alle laufenden Container bei; die nächste Konfigurationsaktion kann den eingestellten Kanal erneut auflösen.",
       "clearPin": "Release-Festlegung aufheben",
       "hostUpdateRequiredTitle": "Hostaktualisierung erforderlich",

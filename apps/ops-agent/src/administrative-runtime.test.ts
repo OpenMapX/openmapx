@@ -15,6 +15,7 @@ import type { OpsOperation, ServiceBatchResult } from "@openmapx/core/ops";
 import { services as coreServices, services } from "@openmapx/core/server";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { releaseProvenance } from "../../../packages/core/src/services/__fixtures__/release-provenance";
+import { writeRecordedRepository } from "../../../packages/core/src/services/__tests__/__fixtures__/recorded-repository";
 import { testExecution } from "./__fixtures__/execution";
 import {
   createAdministrativeRuntime,
@@ -938,6 +939,76 @@ describe("administrative release runtime", () => {
     expect(classify(refused)).toEqual({ errorClass: "release_state_epoch", statusCode: 409 });
     expect(services.cachedReleases(infraDir, "ghcr.io/openmapx")).toHaveLength(2);
     expect(inspectReleaseAuthority(rootDir, "next-epoch")).toBe(false);
+  });
+
+  it("names the installed extensions a checked named release cannot run, and nothing for a channel build", async () => {
+    const rootDir = temporaryRoot();
+    const infraDir = join(rootDir, "infra", "docker");
+    const effects = createDefaultReleaseEffects(rootDir);
+    writeRecordedRepository(rootDir, {
+      extensionId: "maps",
+      services: [
+        {
+          id: "tiles",
+          manifest: {
+            id: "tiles",
+            name: "Tiles",
+            version: "1.0.0",
+            platform: "1.0",
+            quality: "community",
+            container: {
+              image: "registry.example.test/tiles",
+              tag: "1",
+              digest: `sha256:${"a".repeat(64)}`,
+              memory: "256m",
+            },
+          },
+        },
+      ],
+    });
+    const manifest = (digit: string, product?: Record<string, unknown>) =>
+      services.parseReleaseManifest(
+        JSON.stringify({
+          schemaVersion: 1,
+          release: product ? `v${product.version}` : "channel-build",
+          images: Object.fromEntries(
+            services.RELEASE_IMAGE_NAMES.map((name) => [
+              name,
+              `ghcr.io/openmapx/${name}@sha256:${digit.repeat(64)}`,
+            ]),
+          ),
+          ...releaseProvenance(),
+          ...(product ? { product } : {}),
+        }),
+      );
+    const none = await effects.inspect();
+    expect(none).not.toHaveProperty("availableExtensionProtocols");
+    expect(none).not.toHaveProperty("availableIncompatibleExtensions");
+
+    services.cacheReleaseManifest(infraDir, manifest("3"));
+    const channel = await effects.inspect();
+    expect(channel.availableReleaseId).toBe("channel-build");
+    expect(channel).not.toHaveProperty("availableExtensionProtocols");
+    expect(channel).not.toHaveProperty("availableIncompatibleExtensions");
+
+    services.cacheReleaseManifest(
+      infraDir,
+      manifest("4", {
+        version: "2.0.0",
+        compatibility: {
+          extensionProtocol: "2.0",
+          webExtensionProtocol: "1.0",
+          platforms: ["linux/amd64"],
+        },
+      }),
+    );
+    await expect(effects.inspect()).resolves.toMatchObject({
+      availableReleaseId: "v2.0.0",
+      availableExtensionProtocols: { platform: "2.0", webPlatform: "1.0" },
+      availableIncompatibleExtensions: [
+        { extensionId: "maps", kind: "service", id: "tiles", reason: "platform", required: "1.0" },
+      ],
+    });
   });
 
   it("refuses a release cache its group or others could reach", async () => {

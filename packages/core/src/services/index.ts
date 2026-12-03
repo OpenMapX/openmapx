@@ -1,4 +1,10 @@
-export { PLATFORM_VERSION } from "@openmapx/extension-contracts/platform";
+export {
+  type ComponentRequirement,
+  type HostPlatformVersions,
+  type Incompatibility,
+  incompatibleRequirements,
+  PLATFORM_VERSION,
+} from "@openmapx/extension-contracts/platform";
 export { openAdminDataWorkflow } from "./admin-data-workflow";
 export {
   type AgentStatePaths,

@@ -33,6 +33,26 @@ export const adminSystemStatusSchema = z.strictObject({
     currentVersion: z.string().optional(),
     availableVersion: z.string().optional(),
     availableDigest: digestSchema.optional(),
+    /**
+     * The checked release's extension protocols. Absent when it publishes
+     * none, as a channel build does: whether it can run the installed
+     * extensions is then unknown.
+     */
+    availableExtensionProtocols: z
+      .strictObject({ platform: z.string(), webPlatform: z.string() })
+      .optional(),
+    /** Installed components the checked release cannot run; disabled after the update. */
+    availableIncompatibleExtensions: z
+      .array(
+        z.strictObject({
+          extensionId: z.string().nullable(),
+          kind: z.enum(["service", "integration"]),
+          id: z.string(),
+          reason: z.enum(["platform", "webPlatform"]),
+          required: z.string(),
+        }),
+      )
+      .optional(),
   }),
 });
 export const adminSystemUpdateInputSchema = z.strictObject({

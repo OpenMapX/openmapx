@@ -40,6 +40,7 @@ import {
   type OpsResultFor,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
+import { inspectReleaseExtensionCompatibility } from "./configuration-release-preflight";
 import { inspectDataInventory } from "./data-inventory";
 import {
   hashDescriptorAnchoredFile,
@@ -621,6 +622,9 @@ export function createDefaultReleaseEffects(
     // The applied generation's pin is the current release.
     const applied = coreServices.readAppliedRelease(infraDir)?.manifest;
     const checked = available();
+    const compatibility = checked
+      ? inspectReleaseExtensionCompatibility({ rootDir, manifest: checked.manifest })
+      : null;
     return {
       configuredSelector: configured.kind === "local" ? "local" : configured.selector,
       ...(applied
@@ -636,6 +640,12 @@ export function createDefaultReleaseEffects(
               ? { availableVersion: checked.manifest.product.version }
               : {}),
             availableDigest: checked.manifestDigest,
+            ...(compatibility
+              ? {
+                  availableExtensionProtocols: compatibility.protocols,
+                  availableIncompatibleExtensions: compatibility.incompatible,
+                }
+              : {}),
           }
         : {}),
     };

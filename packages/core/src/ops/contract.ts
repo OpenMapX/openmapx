@@ -1171,6 +1171,26 @@ const refusedDatabaseRoleRemovalsSchema = z
     }),
   )
   .max(64);
+// The checked release's extension protocols and the installed components it
+// could not run. Both are absent when no release is checked or it publishes no
+// protocol numbers (a channel build): unknown, never "compatible".
+const availableExtensionCompatibilityShape = {
+  availableExtensionProtocols: z
+    .strictObject({ platform: z.string().max(16), webPlatform: z.string().max(16) })
+    .optional(),
+  availableIncompatibleExtensions: z
+    .array(
+      z.strictObject({
+        extensionId: serviceIdSchema.nullable(),
+        kind: z.enum(["service", "integration"]),
+        id: serviceIdSchema,
+        reason: z.enum(["platform", "webPlatform"]),
+        required: z.string().max(32),
+      }),
+    )
+    .max(512)
+    .optional(),
+};
 const serviceRepositoryInspectResultSchema = z.strictObject({
   url: gitRepositoryUrlSchema,
   repository: repositoryIdSchema,
@@ -1395,6 +1415,7 @@ export const OPS_RESULT_SCHEMAS = {
       .string()
       .regex(/^[a-f0-9]{64}$/)
       .optional(),
+    ...availableExtensionCompatibilityShape,
   }),
   "release.clear": z.strictObject({ releaseId: stableIdSchema, cleared: z.literal(true) }),
   "backup.list": z.strictObject({
@@ -1426,6 +1447,7 @@ export const OPS_RESULT_SCHEMAS = {
         .string()
         .regex(/^[a-f0-9]{64}$/)
         .optional(),
+      ...availableExtensionCompatibilityShape,
     }),
     services: z
       .array(

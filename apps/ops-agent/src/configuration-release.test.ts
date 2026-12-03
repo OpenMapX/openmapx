@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONFIGURATION_RELEASE_IMAGE_NAMES } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
-import { afterEach, assert, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { releaseProvenance } from "../../../packages/core/src/services/__fixtures__/release-provenance";
+import { writeRecordedRepository } from "../../../packages/core/src/services/__tests__/__fixtures__/recorded-repository";
 import { inspectConfigurationReleaseDownloads } from "./configuration-release-downloads";
+import { inspectReleaseExtensionCompatibility } from "./configuration-release-preflight";
 
 const readCheckedConfigurationRelease = (
   infraDir: string,
@@ -517,3 +519,169 @@ it.each(["a missing image", "another configured repository"])(
     ).rejects.toThrow();
   },
 );
+
+describe("installed extensions a checked release cannot run", () => {
+  let rootDir: string;
+  let candidate: services.ReleaseManifest;
+  const named = (compatibility: Record<string, unknown>): services.ReleaseManifest => ({
+    ...candidate,
+    release: "v1.2.0",
+    product: {
+      ...candidate.product,
+      version: "1.2.0",
+      compatibility: { platforms: ["linux/amd64"], ...compatibility },
+    } as services.ReleaseManifest["product"],
+  });
+  const stateDir = () => join(rootDir, "infra", "docker", "state", "ops-agent");
+  /** An integration as the agent installs it: its manifest and the record of its bytes. */
+  const installIntegration = (
+    id: string,
+    extensionId: string,
+    manifest: Record<string, unknown>,
+  ) => {
+    const directory = join(stateDir(), "custom-integrations", id);
+    mkdirSync(directory, { recursive: true, mode: 0o755 });
+    const bytes = Buffer.from(JSON.stringify({ id, ...manifest }));
+    writeFileSync(join(directory, "manifest.json"), bytes, { mode: 0o644 });
+    const records = services.integrationRecordsDirectory(join(rootDir, "infra", "docker"));
+    mkdirSync(records, { recursive: true, mode: 0o700 });
+    writeFileSync(
+      join(records, `${id}.json`),
+      JSON.stringify({
+        version: 1,
+        integrationId: id,
+        extensionId,
+        status: "ok",
+        reason: null,
+        source: {
+          kind: "artifact",
+          url: `https://example.test/${id}.tar.gz`,
+          sha256: "a".repeat(64),
+        },
+        files: [{ path: "manifest.json", sha256: services.sha256Hex(bytes) }],
+        pending: null,
+      }),
+      { mode: 0o600 },
+    );
+  };
+  const serviceManifest = (id: string, platform: string) => ({
+    id,
+    name: id,
+    version: "1.0.0",
+    platform,
+    quality: "community",
+    container: {
+      image: `registry.example.test/${id}`,
+      tag: "1",
+      digest: `sha256:${"a".repeat(64)}`,
+      memory: "256m",
+    },
+  });
+
+  beforeEach(() => {
+    rootDir = mkdtempSync(join(tmpdir(), "openmapx-extension-compatibility-"));
+    candidate = services.parseReleaseManifest(raw);
+    writeRecordedRepository(rootDir, {
+      extensionId: "maps",
+      services: [{ id: "tiles", manifest: serviceManifest("tiles", "1.0") }],
+    });
+    installIntegration("overlay", "maps", {
+      platform: "1.0",
+      webPlatform: "1.0",
+      frontend: { entry: "dist/web/index.mjs" },
+    });
+    installIntegration("weather", "wx", { platform: "1.0" });
+  });
+  afterEach(() => rmSync(rootDir, { recursive: true, force: true }));
+
+  it("lists what the candidate cannot run and leaves compatible components out", () => {
+    const result = inspectReleaseExtensionCompatibility({
+      rootDir,
+      manifest: named({ extensionProtocol: "1.0", webExtensionProtocol: "2.0" }),
+    });
+    expect(result).toEqual({
+      protocols: { platform: "1.0", webPlatform: "2.0" },
+      incompatible: [
+        {
+          extensionId: "maps",
+          kind: "integration",
+          id: "overlay",
+          reason: "webPlatform",
+          required: "1.0",
+        },
+      ],
+    });
+  });
+
+  it("lists recorded services, also those this release already sets aside", () => {
+    writeRecordedRepository(rootDir, {
+      extensionId: "later",
+      services: [{ id: "later-svc", manifest: serviceManifest("later-svc", "2.0") }],
+    });
+    expect(
+      inspectReleaseExtensionCompatibility({
+        rootDir,
+        manifest: named({ extensionProtocol: "2.0", webExtensionProtocol: "1.0" }),
+      })?.incompatible,
+    ).toEqual([
+      { extensionId: "maps", kind: "service", id: "tiles", reason: "platform", required: "1.0" },
+      {
+        extensionId: "maps",
+        kind: "integration",
+        id: "overlay",
+        reason: "platform",
+        required: "1.0",
+      },
+      {
+        extensionId: "wx",
+        kind: "integration",
+        id: "weather",
+        reason: "platform",
+        required: "1.0",
+      },
+    ]);
+  });
+
+  it("answers null for a candidate that publishes no extension protocol", () => {
+    expect(inspectReleaseExtensionCompatibility({ rootDir, manifest: candidate })).toBeNull();
+  });
+
+  it("skips an integration whose record cannot be read", () => {
+    const records = services.integrationRecordsDirectory(join(rootDir, "infra", "docker"));
+    writeFileSync(join(records, "overlay.json"), "{", { mode: 0o600 });
+    const manifest = named({ extensionProtocol: "1.0", webExtensionProtocol: "2.0" });
+    expect(() => inspectReleaseExtensionCompatibility({ rootDir, manifest })).not.toThrow();
+    expect(inspectReleaseExtensionCompatibility({ rootDir, manifest })?.incompatible).toEqual([]);
+  });
+
+  it("skips an integration whose manifest no longer matches its record", () => {
+    writeFileSync(
+      join(stateDir(), "custom-integrations", "overlay", "manifest.json"),
+      JSON.stringify({ id: "overlay", platform: "1.0", frontend: { entry: "x.mjs" } }),
+    );
+    expect(
+      inspectReleaseExtensionCompatibility({
+        rootDir,
+        manifest: named({ extensionProtocol: "1.0", webExtensionProtocol: "2.0" }),
+      })?.incompatible,
+    ).toEqual([]);
+  });
+
+  it("requires a web protocol of an integration that ships web code without declaring one", () => {
+    installIntegration("legacy", "old", { platform: "1.0", frontend: { entry: "web.mjs" } });
+    expect(
+      inspectReleaseExtensionCompatibility({
+        rootDir,
+        manifest: named({ extensionProtocol: "1.0", webExtensionProtocol: "1.0" }),
+      })?.incompatible,
+    ).toEqual([
+      {
+        extensionId: "old",
+        kind: "integration",
+        id: "legacy",
+        reason: "webPlatform",
+        required: "",
+      },
+    ]);
+  });
+});

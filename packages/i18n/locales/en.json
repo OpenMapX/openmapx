@@ -7086,6 +7086,8 @@
       "checkedReleaseNone": "Checked release: not checked",
       "checkedReleaseUnknown": "Checked release: unknown",
       "manifest": "Manifest: {digest}",
+      "incompatibleExtensions": "After this update, OpenMapX will disable {count, plural, one {# extension} other {# extensions}} that this release cannot run: {names}. Update or remove them first, or continue and re-enable them once compatible versions exist.",
+      "extensionCompatibilityUnknown": "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.",
       "releaseSelectionHelp": "Check reads the configured release manifest without downloading images or restarting services. Update downloads that exact checked release before replacing any container. Change the configured channel in the release selection above. Clearing the pin preserves that channel and all running containers; the next configuration action may resolve the configured channel again.",
       "clearPin": "Clear the release pin",
       "hostUpdateRequiredTitle": "Host update required",

@@ -1430,6 +1430,50 @@ describe("ops contract", () => {
       expect("missingHostPaths" in read).toBe(false);
     });
 
+    it("reads a release inspection without extension compatibility as unknown, not compatible", () => {
+      const previous = { configuredSelector: "main", availableReleaseId: "v1.2.0" };
+      const read = parseReceivedOpsResult("release.inspect", previous);
+      expect(read).toEqual(previous);
+      expect(read.availableExtensionProtocols).toBeUndefined();
+      const named = {
+        ...previous,
+        availableExtensionProtocols: { platform: "1.0", webPlatform: "2.0" },
+        availableIncompatibleExtensions: [
+          {
+            extensionId: "maps",
+            kind: "integration",
+            id: "overlay",
+            reason: "webPlatform",
+            required: "1.0",
+          },
+        ],
+      };
+      expect(parseOpsResult("release.inspect", named)).toEqual(named);
+      expect(
+        parseOpsResult("system.inspect", {
+          dockerReachable: true,
+          composeReady: true,
+          maintenanceReady: true,
+          release: named,
+          services: [],
+        }).release,
+      ).toEqual(named);
+      for (const entry of [
+        { extensionId: "maps", kind: "extension", id: "x", reason: "platform", required: "1.0" },
+        { extensionId: "maps", kind: "service", id: "x", reason: "rules", required: "1.0" },
+        {
+          extensionId: "maps",
+          kind: "service",
+          id: "x",
+          reason: "platform",
+          required: "1".repeat(33),
+        },
+      ])
+        expect(() =>
+          parseOpsResult("release.inspect", { ...named, availableIncompatibleExtensions: [entry] }),
+        ).toThrow();
+    });
+
     it("reads service state without the container details added later", () => {
       expect(parseReceivedOpsResult("services.inspect", previousServices)).toEqual(
         previousServices,

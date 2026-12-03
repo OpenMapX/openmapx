@@ -160658,6 +160658,64 @@
                         "availableDigest": {
                           "type": "string",
                           "pattern": "^[a-f0-9]{64}$"
+                        },
+                        "availableExtensionProtocols": {
+                          "type": "object",
+                          "properties": {
+                            "platform": {
+                              "type": "string"
+                            },
+                            "webPlatform": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "platform",
+                            "webPlatform"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "availableIncompatibleExtensions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "extensionId": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "service",
+                                  "integration"
+                                ]
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "platform",
+                                  "webPlatform"
+                                ]
+                              },
+                              "required": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "extensionId",
+                              "kind",
+                              "id",
+                              "reason",
+                              "required"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "additionalProperties": false
