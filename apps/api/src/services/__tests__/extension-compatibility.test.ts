@@ -1,5 +1,9 @@
 import type { ComponentRequirement } from "@openmapx/extension-contracts/platform";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  INSTALLED_COMPONENT_FIXTURE,
+  sortedRequirements,
+} from "../../../../../packages/core/src/services/__tests__/__fixtures__/installed-component-requirements";
 
 const manifests = vi.hoisted(() => [] as Array<{ id: string; manifest: unknown }>);
 const records = vi.hoisted(
@@ -238,6 +242,44 @@ describe("extensionRequirements", () => {
       "newer:webPlatform",
       "web:webPlatform",
     ]);
+  });
+
+  it("derives each service's and integration's requirements as the update check does", async () => {
+    resetState();
+    for (const extension of INSTALLED_COMPONENT_FIXTURE.extensions) {
+      records.set(extension.id, {
+        manifest: { id: extension.id, platform: "1.0" },
+        components: [
+          ...extension.services.map(({ id }) => ({ kind: "service" as const, componentId: id })),
+          ...extension.integrations.map(({ id }) => ({
+            kind: "integration" as const,
+            componentId: id,
+          })),
+        ],
+      });
+      // The agent's inventory: a repository whose manifest needs more than
+      // this release provides is set aside with the platform it requires.
+      for (const { id, platform } of extension.services) {
+        if (incompatibleRequirements([{ kind: "service", id, platform }]).length > 0)
+          community.incompatible.push({
+            serviceId: id,
+            extensionId: extension.id,
+            reason: "platform",
+            requiredPlatform: platform,
+          });
+        else community.services.push({ manifest: { id, platform } });
+      }
+      for (const { id, manifest } of extension.integrations)
+        loadedIntegrations.set(id, { id, ...manifest });
+    }
+    const reconciled = [];
+    for (const { id } of INSTALLED_COMPONENT_FIXTURE.extensions)
+      reconciled.push(
+        ...(await extensionRequirements(id)).filter((entry) => entry.kind !== "extension"),
+      );
+    expect(sortedRequirements(reconciled)).toEqual(
+      sortedRequirements(INSTALLED_COMPONENT_FIXTURE.expected),
+    );
   });
 });
 
@@ -569,9 +611,39 @@ describe("reconcileExtensionState", () => {
       source: "extensions",
       title: "OPENMAPX_ENABLED_SERVICES names services this release cannot run",
       detail:
-        "Remove maps-tiles, wx-radar from OPENMAPX_ENABLED_SERVICES and restart OpenMapX. Until then every configuration change is refused, an extension's disable included.",
+        'Remove maps-tiles, wx-radar from OPENMAPX_ENABLED_SERVICES in infra/docker/.env (or remove the variable, so the selection saved on the Services page applies), then run "pnpm openmapx compose up" on the host. It recreates the operations agent with the edited value; a restart keeps the old one. Until then every configuration change is refused, an extension\'s disable included.',
       action: { label: "Open Services", href: "/admin/system/services" },
     });
+  });
+
+  it("checks the environment selection again while it names a retired service, without queuing disables that cannot finish", async () => {
+    installed([
+      { id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] },
+      { id: "wx", name: "Weather", enabled: false, services: ["wx-radar"] },
+    ]);
+    selectionRoots(["api", "maps-tiles", "wx-radar"], "env");
+    incompatibleServices([
+      { serviceId: "maps-tiles", extensionId: "maps", hasContainer: false },
+      { serviceId: "wx-radar", extensionId: "wx", hasContainer: false },
+    ]);
+    await expect(reconcileExtensionState()).resolves.toEqual({
+      disabled: [],
+      resumed: [],
+      retry: true,
+    });
+    expect(enqueue).not.toHaveBeenCalled();
+
+    selectionRoots(["api"], "env");
+    raiseAttention.mockClear();
+    await expect(reconcileExtensionState()).resolves.toEqual({
+      disabled: [],
+      resumed: [],
+      retry: false,
+    });
+    expect(resolveAttention).toHaveBeenCalledWith("extension-selection-retired");
+    expect(raiseAttention).not.toHaveBeenCalledWith(
+      expect.objectContaining({ key: "extension-selection-retired" }),
+    );
   });
 
   it("clears the environment selection item once it names no retired service", async () => {

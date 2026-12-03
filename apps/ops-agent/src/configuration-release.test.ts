@@ -6,9 +6,16 @@ import { CONFIGURATION_RELEASE_IMAGE_NAMES } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { releaseProvenance } from "../../../packages/core/src/services/__fixtures__/release-provenance";
+import {
+  INSTALLED_COMPONENT_FIXTURE,
+  sortedRequirements,
+} from "../../../packages/core/src/services/__tests__/__fixtures__/installed-component-requirements";
 import { writeRecordedRepository } from "../../../packages/core/src/services/__tests__/__fixtures__/recorded-repository";
 import { inspectConfigurationReleaseDownloads } from "./configuration-release-downloads";
-import { inspectReleaseExtensionCompatibility } from "./configuration-release-preflight";
+import {
+  inspectReleaseExtensionCompatibility,
+  installedComponentRequirements,
+} from "./configuration-release-preflight";
 
 const readCheckedConfigurationRelease = (
   infraDir: string,
@@ -640,6 +647,30 @@ describe("installed extensions a checked release cannot run", () => {
         required: "1.0",
       },
     ]);
+  });
+
+  it("derives each service's and integration's requirements as the API's reconciliation does", () => {
+    rmSync(rootDir, { recursive: true, force: true });
+    rootDir = mkdtempSync(join(tmpdir(), "openmapx-extension-compatibility-"));
+    for (const extension of INSTALLED_COMPONENT_FIXTURE.extensions) {
+      if (extension.services.length > 0)
+        writeRecordedRepository(rootDir, {
+          extensionId: extension.id,
+          services: extension.services.map(({ id, platform }) => ({
+            id,
+            manifest: serviceManifest(id, platform),
+          })),
+        });
+      for (const integration of extension.integrations)
+        installIntegration(integration.id, extension.id, integration.manifest);
+    }
+    expect(
+      sortedRequirements(
+        installedComponentRequirements(rootDir).map(
+          ({ extensionId: _, ...requirement }) => requirement,
+        ),
+      ),
+    ).toEqual(sortedRequirements(INSTALLED_COMPONENT_FIXTURE.expected));
   });
 
   it("answers null for a candidate that publishes no extension protocol", () => {

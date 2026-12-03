@@ -716,8 +716,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // process is running the exact image pulled by the update job.
     await jobRunner.initialize();
     startAdminJobReconciliation();
-    // After a self-update completed above: extensions this release cannot run
-    // are disabled. It waits while a system update is still active.
+    // Extensions this release cannot run are disabled once no system update is
+    // active. An update completes through the job observation pass started
+    // above, so right after an upgrade that is the run five minutes later.
     startExtensionReconciliation();
   }
 

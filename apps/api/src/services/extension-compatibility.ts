@@ -209,18 +209,25 @@ function incompatibilityDetail(problem: Incompatibility): string {
 
 const RETIRED_SELECTION_ATTENTION_KEY = "extension-selection-retired";
 
+/** The retired services the operator's environment selection names. */
+function retiredEnvironmentRoots(
+  selection: ServiceSelectionSummary,
+  community: CommunityInventory,
+): string[] {
+  if (selection.source !== "env") return [];
+  const retired = new Set(community.incompatible.map((entry) => entry.serviceId));
+  return selection.selectedRoots.filter((id) => retired.has(id));
+}
+
 /**
  * The agent drops services this release cannot run from a selection file at
  * start, but cannot rewrite the operator's environment; until the variable is
- * edited, the agent refuses every configuration render.
+ * edited, the agent refuses every configuration render. The agent reads the
+ * variable when its container is created, so a restart keeps the old value;
+ * the host CLI passes `.env` to Compose, which recreates the agent with the
+ * edited one, and its own render leaves retired services out.
  */
-async function reportRetiredEnvironmentSelection(
-  selection: ServiceSelectionSummary,
-  community: CommunityInventory,
-): Promise<void> {
-  const retired = new Set(community.incompatible.map((entry) => entry.serviceId));
-  const named =
-    selection.source === "env" ? selection.selectedRoots.filter((id) => retired.has(id)) : [];
+async function reportRetiredEnvironmentSelection(named: readonly string[]): Promise<void> {
   if (named.length === 0) {
     await resolveAttention(RETIRED_SELECTION_ATTENTION_KEY);
     return;
@@ -231,7 +238,7 @@ async function reportRetiredEnvironmentSelection(
     severity: "critical",
     source: "extensions",
     title: `${variable} names services this release cannot run`,
-    detail: `Remove ${named.join(", ")} from ${variable} and restart OpenMapX. Until then every configuration change is refused, an extension's disable included.`,
+    detail: `Remove ${named.join(", ")} from ${variable} in infra/docker/.env (or remove the variable, so the selection saved on the Services page applies), then run "pnpm openmapx compose up" on the host. It recreates the operations agent with the edited value; a restart keeps the old one. Until then every configuration change is refused, an extension's disable included.`,
     action: { label: "Open Services", href: "/admin/system/services" },
   });
 }
@@ -279,10 +286,16 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
         return false;
       }
     };
+    const namedRetired = retiredEnvironmentRoots(selection, community);
     await attempt("The service selection's attention item could not be updated", () =>
-      reportRetiredEnvironmentSelection(selection, community),
+      reportRetiredEnvironmentSelection(namedRetired),
     );
-    const roots = new Set(selection.selectedRoots);
+    // Checked again until the operator has edited the variable, so the item
+    // clears soon after. Meanwhile every render is refused: a disable queued
+    // because the variable still selects a service would fail on each run, so
+    // the first run after the edit queues it.
+    if (namedRetired.length > 0) result.retry = true;
+    const roots = new Set(selection.selectedRoots.filter((id) => !namedRetired.includes(id)));
     const leftContainers = new Set(
       community.incompatible.filter((entry) => entry.hasContainer).map((entry) => entry.serviceId),
     );

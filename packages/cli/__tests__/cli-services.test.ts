@@ -172,4 +172,38 @@ describe("service selection persistence", () => {
       applyServiceSelection(registry, { rootDir: tmp, explicitIds: ["motis", "unknown"] }),
     ).toThrow("Selected service(s) are not installed: unknown");
   });
+
+  it("renders from an environment selection before and after the operator removes a retired service", async () => {
+    writeManifest("motis", { ...baseManifest, id: "motis" });
+    writeRecordedRepository(tmp, {
+      extensionId: "old-extension",
+      services: [
+        {
+          id: "old-svc",
+          manifest: {
+            id: "old-svc",
+            name: "Old",
+            version: "1.0.0",
+            platform: "9.0",
+            quality: "community",
+            container: { image: "example/old-svc", tag: "1", digest: `sha256:${"a".repeat(64)}` },
+          },
+        },
+      ],
+    });
+    const registry = new coreServices.ServiceRegistry({ rootDir: tmp });
+    await registry.load();
+    const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    process.env.OPENMAPX_ENABLED_SERVICES = "motis,old-svc";
+    expect(applyServiceSelection(registry, { rootDir: tmp })).toMatchObject({
+      source: "env",
+      requestedIds: ["motis"],
+    });
+    process.env.OPENMAPX_ENABLED_SERVICES = "motis";
+    expect(applyServiceSelection(registry, { rootDir: tmp })).toMatchObject({
+      source: "env",
+      requestedIds: ["motis"],
+    });
+    warn.mockRestore();
+  });
 });
