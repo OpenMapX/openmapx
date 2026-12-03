@@ -26,12 +26,14 @@ it("binds exact safe terminal evidence while excluding observation-only timestam
   expect(() =>
     controlTerminalReceiptDigest({ ...status, state: "running", result: undefined }),
   ).toThrow();
-  expect(() =>
+  // A key a later agent added is not part of the result as read.
+  expect(
     controlTerminalReceiptDigest({
       ...status,
       result: { backupId: "daily", unexpected: "secret" },
     }),
-  ).toThrow();
+  ).toBe(controlTerminalReceiptDigest(status));
+  expect(() => controlTerminalReceiptDigest({ ...status, result: { backupId: 7 } })).toThrow();
   expect(() =>
     controlTerminalReceiptDigest({ ...status, version: 2 } as unknown as OpsJobStatus),
   ).toThrow();

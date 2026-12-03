@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type z from "zod/v4";
 import { createCatalogPinSet } from "../catalog-pins/generation";
 import {
   MAX_RECORDED_INVENTORY_BYTES,
@@ -12,6 +13,8 @@ import {
   OPS_KIND_POLICIES,
   OPS_MAX_BACKUP_ID_LENGTH,
   OPS_OPERATION_KINDS,
+  OPS_RECEIVED_RESULT_SCHEMAS,
+  OPS_RESULT_SCHEMAS,
   OpsContractError,
   type OpsOperation,
   type OpsRole,
@@ -1514,7 +1517,7 @@ describe("ops contract", () => {
       ).toThrow();
     });
 
-    it("still refuses what no release sends", () => {
+    it("still refuses a value no release sends", () => {
       expect(() =>
         parseReceivedOpsResult("communityServices.inspect", {
           ...previousCommunityServices,
@@ -1522,15 +1525,242 @@ describe("ops contract", () => {
         }),
       ).toThrow();
       expect(() =>
-        parseReceivedOpsResult("serviceRepository.inspect", {
-          ...previousRepositoryInspection,
-          checkout: "/srv",
-        }),
-      ).toThrow();
-      expect(() =>
         parseReceivedOpsResult("communityServices.inspect", {
           ...previousCommunityServices,
           incompatible: null,
+        }),
+      ).toThrow();
+    });
+  });
+
+  describe("reading a result from an agent of a later release", () => {
+    const LATER = "addedByALaterRelease";
+    type Schema = { _zod: { def: Record<string, unknown> } };
+    const def = (schema: unknown) => (schema as Schema)._zod.def;
+    const WRAPPERS = new Set([
+      "optional",
+      "nullable",
+      "default",
+      "prefault",
+      "readonly",
+      "catch",
+      "nonoptional",
+    ]);
+    function unwrap(schema: unknown): unknown {
+      const d = def(schema);
+      if (WRAPPERS.has(d.type as string)) return unwrap(d.innerType);
+      if (d.type === "lazy") return unwrap((d.getter as () => unknown)());
+      if (d.type === "pipe") return unwrap(d.in);
+      return schema;
+    }
+    // The object a value of this schema starts from: for a union its first
+    // object branch, with that branch's discriminator so the branch is chosen.
+    function objectOf(schema: unknown): { shape: Record<string, unknown>; base: object } | null {
+      const d = def(unwrap(schema));
+      if (d.type === "object") return { shape: d.shape as Record<string, unknown>, base: {} };
+      if (d.type !== "union") return null;
+      for (const option of d.options as unknown[]) {
+        const branch = objectOf(option);
+        if (!branch) continue;
+        const discriminator = d.discriminator as string | undefined;
+        if (!discriminator) return branch;
+        const tag = def(unwrap(branch.shape[discriminator]));
+        const value = (tag.values as unknown[] | undefined)?.[0];
+        return { shape: branch.shape, base: { ...branch.base, [discriminator]: value } };
+      }
+      return null;
+    }
+    // A key under which a record holds its values.
+    function recordKey(schema: unknown): string | null {
+      const d = def(unwrap(schema));
+      if (d.type === "string") return "k";
+      if (d.type === "enum") return Object.values(d.entries as Record<string, string>)[0] ?? null;
+      if (d.type === "literal") return String((d.values as unknown[])[0]);
+      return null;
+    }
+    // The first object below this field, at any depth: directly, as the element
+    // of an array or as the value of a record. Returns the value that carries
+    // the unknown key there, and its path below the field.
+    function nestedBelow(
+      field: unknown,
+      depth = 0,
+    ): { value: unknown; path: (string | number)[] } | null {
+      if (depth > 4) return null;
+      const inner = unwrap(field);
+      const d = def(inner);
+      if (d.type === "array") {
+        const below = nestedBelow(d.element, depth + 1);
+        return below && { value: [below.value], path: [0, ...below.path] };
+      }
+      if (d.type === "record") {
+        const key = recordKey(d.keyType);
+        if (key === null) return null;
+        const below = nestedBelow(d.valueType, depth + 1);
+        return below && { value: { [key]: below.value }, path: [key, ...below.path] };
+      }
+      const object = objectOf(inner);
+      return object && { value: { ...object.base, [LATER]: 1 }, path: [] };
+    }
+    function firstNested(
+      shape: Record<string, unknown>,
+      base: object,
+    ): { value: object; path: (string | number)[] } | null {
+      for (const [key, field] of Object.entries(shape)) {
+        const below = nestedBelow(field);
+        if (below) return { value: { ...base, [key]: below.value }, path: [key, ...below.path] };
+      }
+      return null;
+    }
+    // A result skeleton with an unknown key at the top and in the first nested
+    // object, and the nested path.
+    function withLaterKeys(schema: unknown): { value: object; nested: (string | number)[] | null } {
+      const top = objectOf(schema);
+      if (!top) throw new Error("every result is an object");
+      const nested = firstNested(top.shape, top.base);
+      if (!nested) return { value: { ...top.base, [LATER]: 1 }, nested: null };
+      return { value: { ...nested.value, [LATER]: 1 }, nested: nested.path };
+    }
+    type Issue = { code: string; path: PropertyKey[]; keys?: string[]; errors?: Issue[][] };
+    function flatten(issues: readonly Issue[], prefix: PropertyKey[] = []): Issue[] {
+      return issues.flatMap((issue) => [
+        { ...issue, path: [...prefix, ...issue.path] },
+        ...(issue.errors ?? []).flatMap((branch) => flatten(branch, [...prefix, ...issue.path])),
+      ]);
+    }
+    function unknownKeyPaths(schema: unknown, value: unknown): string[] {
+      const parsed = (schema as z.ZodType).safeParse(value);
+      if (parsed.success) return [];
+      return flatten(parsed.error.issues as unknown as Issue[])
+        .filter((issue) => issue.code === "unrecognized_keys" && issue.keys?.includes(LATER))
+        .map((issue) => issue.path.join("."));
+    }
+
+    it("ignores a key a later release added, at the top and inside a nested object, for every operation", () => {
+      let withNested = 0;
+      for (const kind of OPS_OPERATION_KINDS) {
+        const { value, nested } = withLaterKeys(OPS_RESULT_SCHEMAS[kind]);
+        const expected = nested ? ["", nested.join(".")] : [""];
+        if (nested) withNested += 1;
+        expect(new Set(unknownKeyPaths(OPS_RESULT_SCHEMAS[kind], value)), kind).toEqual(
+          new Set(expected),
+        );
+        expect(unknownKeyPaths(OPS_RECEIVED_RESULT_SCHEMAS[kind], value), kind).toEqual([]);
+      }
+      // Many results are flat (`{ changed }`); the search must still reach the
+      // nested objects of the others.
+      expect(withNested).toBeGreaterThan(30);
+    });
+
+    it("reads a complete result with later keys as the same result without them", () => {
+      const services = {
+        services: [
+          {
+            serviceId: "motis",
+            state: "running",
+            actions: Object.fromEntries(
+              ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((a) => [
+                a,
+                { available: true, execution: "direct", reason: null, workflow: null, [LATER]: 1 },
+              ]),
+            ),
+            health: "healthy",
+            [LATER]: { anything: true },
+          },
+        ],
+        [LATER]: [1, 2],
+      };
+      expect(() => parseOpsResult("services.inspect", services)).toThrow();
+      const read = parseReceivedOpsResult("services.inspect", services);
+      expect(read).toEqual({
+        services: [
+          {
+            serviceId: "motis",
+            state: "running",
+            actions: Object.fromEntries(
+              ["start", "stop", "restart", "update", "build", "logs", "pull", "apply"].map((a) => [
+                a,
+                { available: true, execution: "direct", reason: null, workflow: null },
+              ]),
+            ),
+            health: "healthy",
+          },
+        ],
+      });
+      const community = {
+        revisionId: `authority1_${"a".repeat(43)}`,
+        repositories: [
+          {
+            repository: "0123456789abcdef",
+            url: null,
+            commit: null,
+            extensionId: "maps",
+            pending: null,
+            [LATER]: "x",
+          },
+        ],
+        services: [],
+        incompatible: [
+          {
+            repository: "0123456789abcdef",
+            serviceId: "maps-tiles",
+            extensionId: "maps",
+            requiredPlatform: "9.0",
+            reason: "platform",
+            hasContainer: true,
+            [LATER]: true,
+          },
+        ],
+        [LATER]: 1,
+      };
+      const status = {
+        version: 1,
+        admittedAt: 1,
+        deadlineAt: 2,
+        fingerprint: "f".repeat(64),
+        operationId: `job1_${"a".repeat(16)}`,
+        operationKey: `opk1_${"b".repeat(16)}`,
+        kind: "communityServices.inspect",
+        resourceId: "0123456789abcdef",
+        state: "succeeded",
+        submittedAt: "2026-08-23T18:00:00.000Z",
+        updatedAt: "2026-08-23T18:00:01.000Z",
+        result: community,
+      };
+      const received = parseOpsJobStatusForKind("communityServices.inspect", status).result;
+      expect(parseOpsJobStatus(status).result).toEqual(received);
+      expect(received).toEqual({
+        revisionId: community.revisionId,
+        repositories: [
+          {
+            repository: "0123456789abcdef",
+            url: null,
+            commit: null,
+            extensionId: "maps",
+            pending: null,
+          },
+        ],
+        services: [],
+        incompatible: [
+          {
+            repository: "0123456789abcdef",
+            serviceId: "maps-tiles",
+            extensionId: "maps",
+            requiredPlatform: "9.0",
+            reason: "platform",
+            hasContainer: true,
+          },
+        ],
+      });
+      expect(
+        parseBoundedReceivedOpsResult("communityServices.inspect", community).incompatible,
+      ).toHaveLength(1);
+    });
+
+    it("still refuses a known key with a value no release sends", () => {
+      expect(() =>
+        parseReceivedOpsResult("services.inspect", {
+          services: [{ serviceId: "motis", state: "exploded", actions: {} }],
+          [LATER]: 1,
         }),
       ).toThrow();
     });

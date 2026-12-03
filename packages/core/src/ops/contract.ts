@@ -59,6 +59,7 @@ import {
   missingServiceSettingsSchema,
 } from "./configuration-result-records";
 import { dataInspectionResultSchema } from "./data-inventory-records";
+import { ignoringUnknownKeys } from "./ignore-unknown-keys";
 import { dataWorkflowReceiptSchema } from "./job-evidence";
 import { type OpsSettlement, opsSettlementSchema } from "./journal-settlement";
 import { leaseOperationSchemas, leaseResultSchemas } from "./lease-records";
@@ -1692,13 +1693,22 @@ export function parseOpsResult<K extends OpsOperationKind>(
 /**
  * Results as a caller of the agent reads them. A field a release adds to a
  * result must not make the other release's reader fail: during an update the
- * new API talks to the old agent, which is replaced last. The agent still
- * validates what it sends with `OPS_RESULT_SCHEMAS`, so it always sends these
- * fields; only a reader accepts their absence, and then reads a value that
- * grants nothing. A missing `missingHostPaths` stays absent: the agent did not
- * look, which is not the same as every path existing.
+ * new API talks to the old agent, which is replaced last; after a rollback the
+ * old API talks to the newer agent until that agent is replaced too.
+ *
+ * - A field this release added and an older agent does not send: the agent
+ *   still validates what it sends with `OPS_RESULT_SCHEMAS`, so it always sends
+ *   it; only a reader accepts its absence, and then reads a value that grants
+ *   nothing. A missing `missingHostPaths` stays absent: the agent did not look,
+ *   which is not the same as every path existing.
+ * - A key a later release added: every object of every result drops keys it
+ *   does not declare, so the key is never read and cannot widen anything. A new
+ *   value of a closed set (an enum) is still refused, so a later release that
+ *   needs one adds a new field instead, or makes the field optional.
+ *
+ * The agent's own output check and its journal keep the strict schemas.
  */
-export const OPS_RECEIVED_RESULT_SCHEMAS = {
+const receivedResultSchemas = {
   ...OPS_RESULT_SCHEMAS,
   "serviceRepository.inspect": serviceRepositoryInspectResultSchema.extend({
     missingHostPaths: serviceRepositoryInspectResultSchema.shape.missingHostPaths.optional(),
@@ -1715,6 +1725,12 @@ export const OPS_RECEIVED_RESULT_SCHEMAS = {
     incompatible: communityServicesInspectResultSchema.shape.incompatible.default([]),
   }),
 } as const satisfies Record<OpsOperationKind, z.ZodType>;
+export const OPS_RECEIVED_RESULT_SCHEMAS = Object.fromEntries(
+  Object.entries(receivedResultSchemas).map(([kind, schema]) => [
+    kind,
+    ignoringUnknownKeys(schema),
+  ]),
+) as typeof receivedResultSchemas;
 export type ReceivedOpsResultFor<K extends OpsOperationKind> = z.output<
   (typeof OPS_RECEIVED_RESULT_SCHEMAS)[K]
 >;
@@ -1803,8 +1819,11 @@ export function parseOpsJobStatus(input: unknown): OpsJobStatus {
   if (status.state === "succeeded") {
     if (status.result === undefined || status.errorClass !== undefined)
       throw new Error("Invalid operation status");
-    parseBoundedReceivedOpsResult(status.kind, status.result);
-  } else if (status.state === "failed" || status.state === "timed_out") {
+    // The result as read, so a copy kept of this status and the result read
+    // from it never differ by a key a later release added.
+    return { ...status, result: parseBoundedReceivedOpsResult(status.kind, status.result) };
+  }
+  if (status.state === "failed" || status.state === "timed_out") {
     if (status.result !== undefined || status.errorClass === undefined)
       throw new Error("Invalid operation status");
   } else if (status.result !== undefined || status.errorClass !== undefined) {

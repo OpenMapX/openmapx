@@ -70,7 +70,12 @@ dbDescribe("removing an extension's data on migrated PostgreSQL", () => {
       },
     }));
     vi.doMock("./community-service-inventory", () => ({
-      readCommunityServices: async () => ({ services: [], problems: [] }),
+      readCommunityServices: async () => ({
+        repositories: [],
+        services: [],
+        incompatible: [],
+        problems: [],
+      }),
     }));
     vi.doMock("../utils/docker-compose", () => ({
       dockerComposePs: async () => [{ service: "postgis", state: "running" }],

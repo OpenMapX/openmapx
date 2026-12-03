@@ -205,9 +205,11 @@ async function removeExtensionDataLocked(
     throw new ExtensionPreflightError(
       `Extension "${extensionId}" is installed; its data is removed by uninstalling it`,
     );
-  const published = (await readCommunityServices({ signal: ctx.signal })).services
-    .filter((service) => service.extensionId === extensionId)
-    .map((service) => service.repository);
+  // The repository record names its extension in every release, also for a
+  // repository this release sets aside; a service entry does not always.
+  const published = (await readCommunityServices({ signal: ctx.signal })).repositories
+    .filter((repository) => repository.extensionId === extensionId)
+    .map((repository) => repository.repository);
   if (published.length > 0)
     throw new ExtensionPreflightError(
       `Extension "${extensionId}" still has a published service repository (${[...new Set(published)].join(", ")}); remove the extension first`,

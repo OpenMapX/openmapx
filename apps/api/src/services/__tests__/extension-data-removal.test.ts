@@ -77,7 +77,24 @@ vi.mock("../extension-settings", () => ({
 }));
 vi.mock("../community-service-inventory", () => ({
   readCommunityServices: vi.fn(async () => ({
-    services: fake.repositories.map((entry) => ({ ...entry, manifest: {}, directory: "" })),
+    revisionId: "authority1_x",
+    repositories: fake.repositories.map((entry) => ({
+      repository: entry.repository,
+      url: null,
+      commit: null,
+      extensionId: entry.extensionId ?? null,
+      pending: null,
+    })),
+    // What an agent that does not report a service's extension sends; the
+    // repository's record still names it.
+    services: fake.repositories.map((entry) => ({
+      repository: entry.repository,
+      extensionId: null,
+      manifest: {},
+      directory: "",
+      approvedGrants: [],
+    })),
+    incompatible: [],
     problems: [],
   })),
 }));
@@ -327,7 +344,10 @@ describe("removing an extension's data", () => {
 
   it("refuses while a service repository of the extension is still published", async () => {
     removalResults();
-    fake.repositories = [{ repository: "demo-repo", extensionId: "demo-ext" }];
+    fake.repositories = [
+      { repository: "other-repo", extensionId: "other-ext" },
+      { repository: "demo-repo", extensionId: "demo-ext" },
+    ];
     await expect(removeExtensionData(options.ctx, "demo-ext")).rejects.toThrow(
       'Extension "demo-ext" still has a published service repository (demo-repo); remove the extension first',
     );
