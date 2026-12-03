@@ -9,6 +9,7 @@ import {
   resetCatalogSources,
   sourceStorage,
 } from "../../services/__tests__/support/in-memory-catalog-sources";
+import { revocationStore } from "../../services/__tests__/support/in-memory-revocation-store";
 import {
   LATEST_CATALOG_URL,
   PINNED_CATALOG_URL,
@@ -75,6 +76,11 @@ vi.mock("../../services/extension-policy", async () =>
     await import("../../services/__tests__/support/in-memory-catalog-sources")
   ).inMemoryExtensionPolicy(),
 );
+vi.mock("../../services/extension-revocations", async (original) =>
+  (
+    await import("../../services/__tests__/support/in-memory-revocation-store")
+  ).withMemoryRevocationStore(await original()),
+);
 
 const manifest = {
   id: "safe-extension",
@@ -126,6 +132,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   ports.logs.length = 0;
   ports.cache.clear();
+  revocationStore.reset();
   resetCatalogSources();
   advisory = {};
   vi.mocked(lookup).mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
@@ -264,14 +271,13 @@ describe("real resolver through extension routes and final SDK", () => {
       expect((await sdk.updateAdminExtension(manifest.id, undefined, opts)).status).toBe(202);
     },
   );
-  it("retains cached denials with stale feed data and permits a known clear stale snapshot", async () => {
-    ports.cache.set(
-      "extstore:revocations",
-      JSON.stringify({
+  it("retains stored denials with stale feed data and permits a known clear stale snapshot", async () => {
+    await revocationStore.write(
+      {
         removed: [],
-        critical: [[manifest.id, { reason: "Synthetic cached advisory", maxVersion: "2.0.0" }]],
-        fetchedAtMs: 1,
-      }),
+        critical: [[manifest.id, { reason: "Synthetic stored advisory", maxVersion: "2.0.0" }]],
+      },
+      1,
     );
     ports.provider.mockImplementation(async (input: string) => {
       if (input !== url) throw new Error("Synthetic feed unavailable");
@@ -285,10 +291,7 @@ describe("real resolver through extension routes and final SDK", () => {
       data: { error: "Extension flagged critical" },
     });
     expect(ports.enqueue).not.toHaveBeenCalled();
-    ports.cache.set(
-      "extstore:revocations",
-      JSON.stringify({ removed: [], critical: [], fetchedAtMs: 1 }),
-    );
+    await revocationStore.write({ removed: [], critical: [] }, 1);
     await resetLimits();
     expect((await sdk.updateAdminExtension(manifest.id, undefined, opts)).status).toBe(202);
   });

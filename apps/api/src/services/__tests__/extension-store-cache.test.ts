@@ -31,6 +31,11 @@ vi.mock("../extension-catalog-sources", async (original) =>
 vi.mock("../extension-policy", async () =>
   (await import("./support/in-memory-catalog-sources")).inMemoryExtensionPolicy(),
 );
+vi.mock("../extension-revocations", async (original) =>
+  (await import("./support/in-memory-revocation-store")).withMemoryRevocationStore(
+    await original(),
+  ),
+);
 
 import {
   defaultCatalogSource,
@@ -53,6 +58,7 @@ import {
   operatorSources,
   resetCatalogSources,
 } from "./support/in-memory-catalog-sources";
+import { revocationStore } from "./support/in-memory-revocation-store";
 
 const catalogKey = "extstore:catalog";
 const extraUrl = "https://extra.example.test/catalog.json";
@@ -121,6 +127,7 @@ async function atomic(script: string, count: number, ...args: string[]) {
 beforeEach(() => {
   vi.resetAllMocks();
   resetCatalogSources("latest");
+  revocationStore.reset();
   ports.available = true;
   ports.values.clear();
   ports.get.mockImplementation(async (key: string) => ports.values.get(key) ?? null);
@@ -684,12 +691,9 @@ describe("extension source and catalog coherence", () => {
     it("does not change the independent moving-feed failure/stale behavior", async () => {
       const warm = await denied();
       ports.values.set(catalogKey, warm);
-      ports.values.set(
-        "extstore:revocations",
-        JSON.stringify({ removed: [["feed", "retained"]], critical: [], fetchedAtMs: 1 }),
-      );
+      await revocationStore.write({ removed: [["feed", "retained"]], critical: [] }, 1);
       ports.fetch.mockRejectedValue(new Error("synthetic feed failure"));
-      const result = await getKillSwitch();
+      const result = await getKillSwitch({ maxAgeMs: 0 });
       expect(result.stale).toBe(true);
       expect(result.removed.get("feed")).toBe("retained");
       expect(result.removed.get("old")).toBe("delisted");

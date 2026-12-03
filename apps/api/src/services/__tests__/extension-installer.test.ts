@@ -564,6 +564,7 @@ beforeEach(() => {
     removed: new Map(),
     critical: new Map(),
     stale: false,
+    checkedAtMs: null,
   });
   // Re-prime implementations cleared history relies on but that must persist.
   reloadMock.mockResolvedValue({ message: "ok", reloaded: 1, enabled: 1 });
@@ -643,6 +644,7 @@ describe("installExtension", () => {
         removed: new Map(),
         critical: new Map([[MANIFEST.id, { reason: "Synthetic advisory", maxVersion }]]),
         stale: false,
+        checkedAtMs: null,
       });
       for (const version of versions) {
         const opts = { manifest: { ...MANIFEST, version }, sourceTrust: "community" as const };
@@ -669,6 +671,7 @@ describe("installExtension", () => {
       removed: new Map(),
       critical: new Map([[MANIFEST.id, { reason: "Fixed in 1.2.4", maxVersion: "1.2.3" }]]),
       stale: false,
+      checkedAtMs: null,
     });
     const opts = { manifest: { ...MANIFEST, version: "1.2.4" }, sourceTrust: "community" as const };
     await expect(previewExtensionInstall(opts)).resolves.toBeDefined();
@@ -682,6 +685,7 @@ describe("installExtension", () => {
       removed: new Map(),
       critical: new Map([[MANIFEST.id, { reason: "Arrived while queued", maxVersion: "2.0.0" }]]),
       stale: true,
+      checkedAtMs: null,
     });
     await expect(installExtension(makeCtx(), opts)).rejects.toThrow(/critical/);
     expect(inspectMock).not.toHaveBeenCalled();
@@ -690,6 +694,7 @@ describe("installExtension", () => {
       removed: new Map(),
       critical: new Map(),
       stale: true,
+      checkedAtMs: null,
     });
     await expect(installExtension(makeCtx(), opts)).resolves.toBeDefined();
   });
@@ -3383,6 +3388,7 @@ it("finishes original committed bookkeeping despite a later revocation without r
     removed: new Map(),
     critical: new Map([["bundle-x", { reason: "later advisory" }]]),
     stale: false,
+    checkedAtMs: null,
   });
   await expect(
     installExtension(ctx, { manifest: INTEGRATION_ONLY, sourceTrust: "community" }),

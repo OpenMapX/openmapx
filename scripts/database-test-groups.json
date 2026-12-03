@@ -69,6 +69,7 @@
     "apps/api/src/services/extension-state-postgres.test.ts",
     "apps/api/src/services/extension-catalog-sources-postgres.test.ts",
     "apps/api/src/services/extension-prerelease-postgres.test.ts",
+    "apps/api/src/services/extension-revocations-postgres.test.ts",
     "apps/api/src/services/configuration-migration/credential-transfer-postgres.test.ts",
     "apps/api/src/services/configuration-migration/migration-postgres.test.ts",
     "apps/api/src/test/postgres-fixture-pool.integration.test.ts"

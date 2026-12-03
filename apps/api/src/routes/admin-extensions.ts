@@ -138,6 +138,13 @@ function installFailure(
   };
 }
 
+/**
+ * Admission asks the revocation feed on every request; the store's lists
+ * accept a copy up to an hour old. Either way the stored copy denies when the
+ * feed cannot be read.
+ */
+const ADMISSION_READ = { maxAgeMs: 0 };
+
 function assertAdmission(entry: ExtensionCatalogEntry, kill: KillSwitch): void {
   if (kill.removed.has(entry.id))
     throw new ExtensionInstallRequestError("Extension delisted", 400, "EXTENSION_REVOKED");
@@ -250,7 +257,7 @@ async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promis
   catalogChangelog?: string;
 }> {
   if (body.id) {
-    const kill = await getKillSwitch();
+    const kill = await getKillSwitch(ADMISSION_READ);
     const entry = await getExtensionCatalogEntry(body.id);
     if (!entry) throw new ExtensionInstallRequestError("Extension not found", 404);
     assertAdmission(entry, kill);
@@ -273,7 +280,7 @@ async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promis
         minPlatform: manifest.platform,
         minWebPlatform: manifest.webPlatform,
       },
-      await getKillSwitch(),
+      await getKillSwitch(ADMISSION_READ),
     );
     return { manifest, sourceUrl, sourceTrust: "community" };
   }
@@ -580,7 +587,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         if (!entry) {
           return reply.status(400).send({ error: "Extension is not in any catalog source" });
         }
-        assertAdmission(entry, await getKillSwitch());
+        assertAdmission(entry, await getKillSwitch(ADMISSION_READ));
         resolved = {
           manifest: await resolveExtensionManifest(entry),
           sourceUrl: entry.manifest ? normalizeExtensionLocator(entry.manifest) : undefined,

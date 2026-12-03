@@ -180,7 +180,8 @@ export async function assertNotRevoked(
   extensionId: string,
   version: string | undefined,
 ): Promise<void> {
-  const kill = await getKillSwitch();
+  // Asks the feed now; when it cannot be read, the stored copy still denies.
+  const kill = await getKillSwitch({ maxAgeMs: 0 });
   const removed = kill.removed.get(extensionId);
   if (removed !== undefined) {
     throw new ExtensionPreflightError(

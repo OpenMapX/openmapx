@@ -1,12 +1,11 @@
 import { createHash } from "node:crypto";
-import { USER_AGENT_ADMIN, validatePublicUrl } from "@openmapx/core";
+import { validatePublicUrl } from "@openmapx/core";
 import {
   assertAllowedGitUrl,
   services as coreServices,
   safeFetchJson,
   safeFetchText,
 } from "@openmapx/core/server";
-import { envString } from "@openmapx/core/server-env";
 import { satisfiesWebPlatformVersion } from "@openmapx/extension-contracts/platform";
 import { PLATFORM_VERSION, satisfiesPlatformVersion } from "@openmapx/integration-framework";
 import { db } from "../db";
@@ -33,7 +32,9 @@ import {
   sourcesKey,
 } from "./extension-catalog-sources";
 import { mergeCriticalAdvisories } from "./extension-critical-advisory";
+import { EXTENSION_FETCH_OPTIONS } from "./extension-fetch-options";
 import { RESERVED_EXTENSION_IDS } from "./extension-name-claims";
+import { readRevocations } from "./extension-revocations";
 import { publishExtensionCatalog, readExtensionSnapshot } from "./extension-store-cache";
 import { ExtensionStoreError } from "./extension-store-error";
 
@@ -45,22 +46,6 @@ type ExtensionTrust = "built-in" | "verified" | "community";
 // that manifest each service to a commit (see `resolveEntryTrust`,
 // `assertCommitPinnedServices`).
 const DEFAULT_SOURCE_LABEL = "OpenMapX Community";
-
-// A moving deny-only feed. It may disable extensions but can never add one,
-// change a manifest, raise trust, or select an upgrade.
-const EXTENSION_REVOCATION_FEED_URL = envString(
-  "EXTENSION_REVOCATION_URL",
-  "https://raw.githubusercontent.com/openmapx/community-extensions/main/revocations.json",
-);
-
-// Shared by every catalog, manifest and revocation request. Their URLs come
-// from catalog content, so private hosts stay refused even when the operator
-// allows private feed mirrors; that setting covers feed downloads only.
-const EXTENSION_FETCH_OPTIONS = {
-  headers: { "User-Agent": USER_AGENT_ADMIN },
-  timeoutMs: 15_000,
-  allowPrivateHosts: [] as string[],
-};
 
 const CATALOG_CACHE_KEY = "extstore:catalog";
 const CATALOG_CACHE_TTL = 60 * 60 * 24; // 24h
@@ -134,89 +119,12 @@ export interface KillSwitch {
    * tell "nothing is revoked" from "we could not check".
    */
   stale: boolean;
+  /** When the stored feed copy was fetched; null when none was ever stored. */
+  checkedAtMs: number | null;
 }
 
-const REVOCATION_CACHE_KEY = "extstore:revocations";
-const REVOCATION_CACHE_TTL = 60 * 60 * 24 * 30; // keep the last good snapshot for 30 days
-
-interface RevocationSnapshot {
-  removed: [string, string][];
-  critical: [string, { reason: string; maxVersion?: string }][];
-  fetchedAtMs: number;
-}
-
-/**
- * Fetch the moving deny-only feed. It is parsed with a deny-only shape: there is
- * deliberately no path by which it can introduce an entry, alter a manifest,
- * raise trust, or select a version. On failure the last valid snapshot is
- * reused and reported as stale rather than silently becoming "nothing revoked".
- */
-async function fetchRevocations(): Promise<{ snapshot: RevocationSnapshot; stale: boolean }> {
-  const cached = await readCachedRevocations();
-  try {
-    const data = await safeFetchJson<unknown>(
-      EXTENSION_REVOCATION_FEED_URL,
-      EXTENSION_FETCH_OPTIONS,
-    );
-    // Validate the whole document before using any of it. A document of the
-    // wrong shape is a failed refresh, not evidence that nothing is revoked, and
-    // it must not replace the last good snapshot.
-    if (
-      !isCatalogRecord(data) ||
-      !hasSupportedSchemaVersion(data) ||
-      (Object.hasOwn(data, "removed") && !isCatalogControlList(data.removed, false)) ||
-      (Object.hasOwn(data, "critical") && !isCatalogControlList(data.critical, true))
-    ) {
-      throw new ExtensionStoreError("revocation_feed_invalid");
-    }
-    const control = data as CatalogControl;
-    const snapshot: RevocationSnapshot = {
-      removed: (control.removed ?? []).map((r) => [
-        r.id,
-        typeof r.reason === "string" ? r.reason : "delisted",
-      ]),
-      critical: (control.critical ?? []).map((c) => [
-        c.id,
-        {
-          reason: typeof c.reason === "string" ? c.reason : "security advisory",
-          ...(typeof c.maxVersion === "string" ? { maxVersion: c.maxVersion } : {}),
-        },
-      ]),
-      fetchedAtMs: Date.now(),
-    };
-    if (redis) {
-      redis
-        .setex(REVOCATION_CACHE_KEY, REVOCATION_CACHE_TTL, JSON.stringify(snapshot))
-        .catch(() => {});
-    }
-    return { snapshot, stale: false };
-  } catch (err) {
-    appLogger.add({
-      level: "warn",
-      source: "extension-store",
-      message: "Extension revocation feed refresh failed; serving last known snapshot",
-      time: Date.now(),
-      metadata: {
-        revocationSource: summarizeExternalUrl(EXTENSION_REVOCATION_FEED_URL),
-        errorClass: safeErrorClass(err),
-      },
-    });
-    return {
-      snapshot: cached ?? { removed: [], critical: [], fetchedAtMs: 0 },
-      stale: true,
-    };
-  }
-}
-
-async function readCachedRevocations(): Promise<RevocationSnapshot | null> {
-  if (!redis) return null;
-  try {
-    const raw = await redis.get(REVOCATION_CACHE_KEY);
-    return raw ? (JSON.parse(raw) as RevocationSnapshot) : null;
-  } catch {
-    return null;
-  }
-}
+/** How old the stored feed copy may be for the store's lists; admission asks with 0. */
+const KILL_SWITCH_MAX_AGE_MS = 60 * 60 * 1000;
 
 /** The default catalogue as the store lists it, at the address it reads first. */
 function normalizedDefaultSource(source: DefaultCatalogSource): ExtensionCatalogSource {
@@ -676,19 +584,28 @@ export async function getExtensionCatalogWithWarnings(
   };
 }
 
-export async function getKillSwitch(): Promise<KillSwitch> {
+/**
+ * The denials admission and the store's lists apply. The feed's part comes
+ * from its durable copy, fresh or stale, so a revoked extension stays refused
+ * while the feed cannot be read and without Redis. With no copy ever stored
+ * and the feed unreadable, only the catalogues' own blocks deny, and `stale`
+ * says the feed was not checked.
+ */
+export async function getKillSwitch(options: { maxAgeMs?: number } = {}): Promise<KillSwitch> {
   const cached = await getCatalogCached(false);
-  const revocations = await fetchRevocations();
+  const revocations = await readRevocations({
+    maxAgeMs: options.maxAgeMs ?? KILL_SWITCH_MAX_AGE_MS,
+  });
   // Union of the catalog's own control block and the moving deny-only feed.
   // Both can only add denials: for one id the widest critical advisory wins,
   // whichever document or entry carries it.
   const removed = new Map(cached.killSwitch.removed);
-  for (const [id, reason] of revocations.snapshot.removed) removed.set(id, reason);
+  for (const [id, reason] of revocations.document.removed) removed.set(id, reason);
   const critical = mergeCriticalAdvisories([
     ...cached.killSwitch.critical,
-    ...revocations.snapshot.critical,
+    ...revocations.document.critical,
   ]);
-  return { removed, critical, stale: revocations.stale };
+  return { removed, critical, stale: revocations.stale, checkedAtMs: revocations.fetchedAtMs };
 }
 
 /**

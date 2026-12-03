@@ -1,21 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const store = vi.hoisted(() => {
+vi.hoisted(() => {
   process.env.EXTENSION_CATALOG_URL = "https://catalog.example.test/catalog.json";
   process.env.EXTENSION_REVOCATION_URL = "https://catalog.example.test/revocations.json";
-  return { values: new Map<string, string>() };
 });
 
 vi.mock("../../db", () => ({ db: {} }));
-vi.mock("../../redis", () => ({
-  redis: {
-    get: async (key: string) => store.values.get(key) ?? null,
-    setex: async (key: string, _ttl: number, value: string) => {
-      store.values.set(key, value);
-      return "OK";
-    },
-  },
-}));
+// Neither the snapshot nor the store needs Redis.
+vi.mock("../../redis", () => ({ redis: null }));
 vi.mock("../extension-store-cache", () => ({
   readExtensionSnapshot: async () => null,
   publishExtensionCatalog: async () => undefined,
@@ -25,6 +17,11 @@ vi.mock("../extension-catalog-sources", async (original) =>
 );
 vi.mock("../extension-policy", async () =>
   (await import("./support/in-memory-catalog-sources")).inMemoryExtensionPolicy(),
+);
+vi.mock("../extension-revocations", async (original) =>
+  (await import("./support/in-memory-revocation-store")).withMemoryRevocationStore(
+    await original(),
+  ),
 );
 vi.mock("node:dns/promises", () => ({
   lookup: vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]),
@@ -40,39 +37,52 @@ vi.mock("@openmapx/core/server", async (importOriginal) => {
   };
 });
 
+import { advisoryKey, parseRevocationFeed, readRevocations } from "../extension-revocations.js";
 import { getKillSwitch } from "../extension-store.js";
+import { revocationStore as store } from "./support/in-memory-revocation-store";
 
 /** A revocation document in the format this host reads. */
 function feedJson(body: Record<string, unknown>): string {
   return JSON.stringify({ schemaVersion: 1, ...body });
 }
 
-function jsonResponse(status: number, body: string): Response {
+function jsonResponse(status: number, body: string, contentType = "application/json"): Response {
   return {
     status,
     ok: status >= 200 && status < 300,
     url: "",
-    headers: new Headers({ "content-type": "application/json" }),
+    headers: new Headers({ "content-type": contentType }),
     body: new Response(body).body,
   } as unknown as Response;
 }
 
+let fetchSpy: ReturnType<typeof vi.fn>;
+
 function serveFeed(feed: () => Response, catalog: Record<string, unknown> = {}): void {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input instanceof Request ? input.url : input);
-      if (url.endsWith("/revocations.json")) return feed();
-      if (url.endsWith("/catalog.json")) {
-        return jsonResponse(200, feedJson({ extensions: [], ...catalog }));
-      }
-      throw new Error(`unexpected request to ${url}`);
-    }),
-  );
+  fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.endsWith("/revocations.json")) return feed();
+    if (url.endsWith("/catalog.json")) {
+      return jsonResponse(200, feedJson({ extensions: [], ...catalog }));
+    }
+    throw new Error(`unexpected request to ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchSpy);
 }
 
+/** How often the revocation feed was asked since the last `serveFeed`. */
+function feedRequests(): number {
+  return fetchSpy.mock.calls.filter(([input]) =>
+    String(input instanceof Request ? input.url : input).endsWith("/revocations.json"),
+  ).length;
+}
+
+/** The kill switch as admission reads it: always asking the feed. */
+const freshKillSwitch = () => getKillSwitch({ maxAgeMs: 0 });
+
 beforeEach(() => {
-  store.values.clear();
+  store.reset();
+  serveFeed(() => jsonResponse(404, "404: Not Found"));
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -93,7 +103,7 @@ describe("revocation feed", () => {
       ),
     );
 
-    const kill = await getKillSwitch();
+    const kill = await freshKillSwitch();
 
     expect(kill.stale).toBe(false);
     expect(kill.removed.get("gone-ext")).toBe("abandoned");
@@ -106,7 +116,7 @@ describe("revocation feed", () => {
   it("treats an empty list as current rather than stale", async () => {
     serveFeed(() => jsonResponse(200, feedJson({ removed: [], critical: [] })));
 
-    const kill = await getKillSwitch();
+    const kill = await freshKillSwitch();
 
     expect(kill.stale).toBe(false);
     expect(kill.removed.size).toBe(0);
@@ -116,9 +126,10 @@ describe("revocation feed", () => {
   it("reports a missing feed as stale with nothing revoked when no snapshot exists", async () => {
     serveFeed(() => jsonResponse(404, "404: Not Found"));
 
-    const kill = await getKillSwitch();
+    const kill = await freshKillSwitch();
 
     expect(kill.stale).toBe(true);
+    expect(kill.checkedAtMs).toBeNull();
     expect(kill.removed.size).toBe(0);
     expect(kill.critical.size).toBe(0);
   });
@@ -127,10 +138,10 @@ describe("revocation feed", () => {
     serveFeed(() =>
       jsonResponse(200, feedJson({ critical: [{ id: "bad-ext", reason: "advisory" }] })),
     );
-    await getKillSwitch();
+    await freshKillSwitch();
 
     serveFeed(() => jsonResponse(404, "404: Not Found"));
-    const kill = await getKillSwitch();
+    const kill = await freshKillSwitch();
 
     expect(kill.stale).toBe(true);
     expect(kill.critical.get("bad-ext")?.reason).toBe("advisory");
@@ -154,19 +165,20 @@ describe("revocation feed", () => {
   ])("never reads %s as an empty feed", async (_name, body) => {
     serveFeed(() => jsonResponse(200, body));
 
-    const kill = await getKillSwitch();
+    const kill = await freshKillSwitch();
 
     expect(kill.stale).toBe(true);
+    expect(store.writes).toHaveLength(0);
   });
 
   it("keeps the last good snapshot when a later feed is malformed", async () => {
     serveFeed(() =>
       jsonResponse(200, feedJson({ removed: [{ id: "gone-ext", reason: "abandoned" }] })),
     );
-    await getKillSwitch();
+    await freshKillSwitch();
 
     serveFeed(() => jsonResponse(200, feedJson({ removed: [{ id: 7 }] })));
-    const kill = await getKillSwitch();
+    const kill = await freshKillSwitch();
 
     expect(kill.stale).toBe(true);
     expect(kill.removed.get("gone-ext")).toBe("abandoned");
@@ -188,7 +200,7 @@ describe("revocation feed", () => {
         critical: catalogCritical,
       });
 
-      const kill = await getKillSwitch();
+      const kill = await freshKillSwitch();
 
       expect(kill.critical.get("bad-ext")).toEqual({ reason: "every version" });
     });
@@ -201,7 +213,7 @@ describe("revocation feed", () => {
         critical: catalogCritical,
       });
 
-      const kill = await getKillSwitch();
+      const kill = await freshKillSwitch();
 
       expect(kill.critical.get("bad-ext")?.maxVersion).toBe("2.0.0");
     });
@@ -212,17 +224,160 @@ describe("revocation feed", () => {
     ])("keeps the widest entry within one document (%s)", async (_name, critical) => {
       serveFeed(() => jsonResponse(200, feedJson({ critical })));
 
-      const kill = await getKillSwitch();
+      const kill = await freshKillSwitch();
 
       expect(kill.critical.get("bad-ext")).toEqual({ reason: "every version" });
     });
   });
 
+  it("denies from the stored copy without Redis while the feed cannot be read", async () => {
+    await store.write({ removed: [["gone-ext", "abandoned"]], critical: [] }, 1_000);
+    serveFeed(() => {
+      throw new Error("offline");
+    });
+
+    const kill = await freshKillSwitch();
+
+    expect(kill).toMatchObject({ stale: true, checkedAtMs: 1_000 });
+    expect(kill.removed.get("gone-ext")).toBe("abandoned");
+  });
+
   it("recovers to current data once the feed is published", async () => {
     serveFeed(() => jsonResponse(404, "404: Not Found"));
-    expect((await getKillSwitch()).stale).toBe(true);
+    expect((await freshKillSwitch()).stale).toBe(true);
 
     serveFeed(() => jsonResponse(200, feedJson({ removed: [], critical: [] })));
-    expect((await getKillSwitch()).stale).toBe(false);
+    expect((await freshKillSwitch()).stale).toBe(false);
+  });
+
+  it("ignores keys it does not know, at the top and on an entry", () => {
+    expect(
+      parseRevocationFeed({
+        schemaVersion: 1,
+        generatedAt: "2027-01-01T00:00:00Z",
+        removed: [{ id: "gone-ext", reason: "abandoned", advisoryUrl: "https://example.test/a" }],
+        critical: [{ id: "bad-ext", reason: "advisory", maxVersion: "1.2.0", severity: "high" }],
+      }),
+    ).toEqual({
+      ok: true,
+      document: {
+        removed: [["gone-ext", "abandoned"]],
+        critical: [["bad-ext", { reason: "advisory", maxVersion: "1.2.0" }]],
+      },
+    });
+  });
+
+  it("names why a document cannot be read", () => {
+    expect(parseRevocationFeed("<html>moved</html>")).toEqual({
+      ok: false,
+      reason: "not_an_object",
+    });
+    expect(parseRevocationFeed({ schemaVersion: 2, removed: [] })).toEqual({
+      ok: false,
+      reason: "schema_version",
+    });
+    expect(parseRevocationFeed({ schemaVersion: 1, critical: {} })).toEqual({
+      ok: false,
+      reason: "invalid_list",
+    });
+  });
+
+  it("keeps the last good snapshot when the feed announces another schemaVersion", async () => {
+    serveFeed(() =>
+      jsonResponse(200, feedJson({ critical: [{ id: "bad-ext", reason: "advisory" }] })),
+    );
+    await readRevocations({ maxAgeMs: 0, store });
+    serveFeed(() => jsonResponse(200, JSON.stringify({ schemaVersion: 2, denied: [] })));
+    const read = await readRevocations({ maxAgeMs: 0, store });
+    expect(read.stale).toBe(true);
+    expect(read.document.critical).toEqual([["bad-ext", { reason: "advisory" }]]);
+    expect(store.writes).toHaveLength(1);
+  });
+
+  it("keeps the last good snapshot when the feed answers with an HTML page", async () => {
+    await store.write({ removed: [["gone-ext", "abandoned"]], critical: [] }, 1_000);
+    serveFeed(() => jsonResponse(200, "<html><body>moved</body></html>", "text/html"));
+    const read = await readRevocations({ maxAgeMs: 0, store });
+    expect(read.stale).toBe(true);
+    expect(read.document.removed).toEqual([["gone-ext", "abandoned"]]);
+    expect(read.fetchedAtMs).toBe(1_000);
+    expect(store.writes).toHaveLength(1);
+  });
+
+  it("still denies from a snapshot that is a year old", async () => {
+    await store.write(
+      { removed: [], critical: [["bad-ext", { reason: "advisory" }]] },
+      Date.UTC(2026, 0, 1),
+    );
+    serveFeed(() => jsonResponse(503, "unavailable"));
+    const read = await readRevocations({ maxAgeMs: 0, store, nowMs: Date.UTC(2027, 0, 1) });
+    expect(read.document.critical).toHaveLength(1);
+    expect(read.stale).toBe(true);
+  });
+
+  it("replaces the snapshot with a readable answer, lifting a revocation withdrawn upstream", async () => {
+    await store.write(
+      { removed: [["gone-ext", "abandoned"]], critical: [["bad-ext", { reason: "advisory" }]] },
+      1_000,
+    );
+    serveFeed(() => jsonResponse(200, feedJson({ removed: [], critical: [] })));
+    const read = await readRevocations({ maxAgeMs: 0, store, nowMs: 5_000 });
+    expect(read).toMatchObject({ stale: false, changed: true, fetchedAtMs: 5_000 });
+    expect(read.document).toEqual({ removed: [], critical: [] });
+    expect(store.writes.at(-1)).toEqual({
+      document: { removed: [], critical: [] },
+      fetchedAtMs: 5_000,
+    });
+  });
+
+  it("says nothing changed when the feed answers with the stored document again", async () => {
+    const body = feedJson({ removed: [{ id: "gone-ext", reason: "abandoned" }] });
+    serveFeed(() => jsonResponse(200, body));
+    expect((await readRevocations({ maxAgeMs: 0, store })).changed).toBe(true);
+    expect((await readRevocations({ maxAgeMs: 0, store })).changed).toBe(false);
+  });
+
+  it("does not fetch while the stored copy is young enough", async () => {
+    const now = Date.now();
+    await store.write({ removed: [], critical: [] }, now - 1_000);
+    const read = await readRevocations({ maxAgeMs: 3_600_000, store, nowMs: now });
+    expect(feedRequests()).toBe(0);
+    expect(read.fetchedAtMs).toBe(now - 1_000);
+  });
+
+  it("does not ask a failing feed again within the same period", async () => {
+    serveFeed(() => jsonResponse(503, "unavailable"));
+    await readRevocations({ maxAgeMs: 3_600_000, store, nowMs: 0 });
+    await readRevocations({ maxAgeMs: 3_600_000, store, nowMs: 60_000 });
+    expect(feedRequests()).toBe(1);
+    const later = await readRevocations({ maxAgeMs: 3_600_000, store, nowMs: 3_600_001 });
+    expect(feedRequests()).toBe(2);
+    expect(later.lastAttemptAtMs).toBe(3_600_001);
+  });
+
+  it("never fetches when asked for the stored copy only", async () => {
+    await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY, store });
+    expect(feedRequests()).toBe(0);
+  });
+
+  it("answers the stored copy as stale, without throwing, when the database cannot be read", async () => {
+    store.failure = new Error("database gone");
+    serveFeed(() => jsonResponse(503, "unavailable"));
+    const read = await readRevocations({ maxAgeMs: 0, store });
+    expect(read).toMatchObject({ stale: true, fetchedAtMs: null });
+    expect(read.document).toEqual({ removed: [], critical: [] });
+  });
+
+  it("gives a changed reason or bound a different advisory key", () => {
+    const a = advisoryKey("critical", "bad-ext", { reason: "advisory", maxVersion: "1.2.0" });
+    expect(advisoryKey("critical", "bad-ext", { reason: "advisory", maxVersion: "1.2.0" })).toBe(a);
+    expect(
+      advisoryKey("critical", "bad-ext", { reason: "advisory", maxVersion: "1.3.0" }),
+    ).not.toBe(a);
+    expect(advisoryKey("critical", "bad-ext", { reason: "advisory" })).not.toBe(a);
+    expect(advisoryKey("removed", "bad-ext", { reason: "advisory", maxVersion: "1.2.0" })).not.toBe(
+      a,
+    );
+    expect(a).toMatch(/^[a-f0-9]{64}$/);
   });
 });

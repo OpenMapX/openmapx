@@ -8,6 +8,7 @@ import {
   resetCatalogSources,
   sourceStorage,
 } from "../../services/__tests__/support/in-memory-catalog-sources";
+import { revocationStore } from "../../services/__tests__/support/in-memory-revocation-store";
 import {
   LATEST_CATALOG_URL,
   PINNED_CATALOG_URL,
@@ -75,6 +76,11 @@ vi.mock("../../services/extension-policy", async () =>
     await import("../../services/__tests__/support/in-memory-catalog-sources")
   ).inMemoryExtensionPolicy(),
 );
+vi.mock("../../services/extension-revocations", async (original) =>
+  (
+    await import("../../services/__tests__/support/in-memory-revocation-store")
+  ).withMemoryRevocationStore(await original()),
+);
 const catalogKey = "extstore:catalog";
 /** The key of the default sources, the only ones these tests read unless one adds a source. */
 const defaultSourcesKey = sourcesKey(
@@ -95,6 +101,7 @@ let options: { client: ReturnType<typeof createApiClient> };
 beforeEach(async () => {
   vi.resetAllMocks();
   ports.values.clear();
+  revocationStore.reset();
   resetCatalogSources();
   ports.available = true;
   ports.from.mockImplementation(async (table) =>
