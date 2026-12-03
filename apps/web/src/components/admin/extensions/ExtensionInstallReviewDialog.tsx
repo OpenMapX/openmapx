@@ -19,6 +19,7 @@ import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import { safeHref } from "@openmapx/core";
 import type {
   AdminExtensionInstallPreview,
   AdminExtensionSecurityRating,
@@ -670,7 +671,12 @@ function ReviewContent({
               {community ? t("trustCommunity") : t("trustVerified")}
             </Typography>
             {changelog && (
-              <Link href={changelog} target="_blank" rel="noopener noreferrer" variant="body2">
+              <Link
+                href={safeHref(changelog)}
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="body2"
+              >
                 {t("viewChangelog")}
               </Link>
             )}
