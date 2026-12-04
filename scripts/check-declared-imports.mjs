@@ -46,6 +46,11 @@ export const toolingFiles = [
       "the SDK declaration bundler runs from its package script; no CLI entry imports this configuration",
   },
   {
+    path: "packages/integration-sdk/bundled-notices.mjs",
+    reason:
+      "the SDK runtime and declaration build configurations generate licence notices with this helper; no published runtime entry imports it",
+  },
+  {
     path: "packages/web-sdk/tsup.config.ts",
     reason:
       "the web SDK build runs from its package script; the CLI bundles only its shared module contract",
