@@ -49,6 +49,7 @@ it("refuses a published package without a bundled-library policy entry", () => {
     }),
   ).toThrow(/@openmapx\/new-package: missing bundled-library policy/);
 });
+
 function fixture() {
   return new Map([
     [
