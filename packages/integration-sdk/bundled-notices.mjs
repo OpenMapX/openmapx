@@ -1,21 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import licenses from "spdx-license-list/full.js";
+import { SDK_BUNDLED_LIBRARIES } from "../../scripts/bundled-library-policy.mjs";
 
-export const BUNDLED_LIBRARIES = new Set([
-  "@fragaria/address-formatter",
-  "@photostructure/tz-lookup",
-  "@types/geojson",
-  "entities",
-  "escape-html",
-  "parse5",
-  "spdx-exceptions",
-  "spdx-expression-parse",
-  "spdx-license-ids",
-  "undici",
-]);
-
-export function noticesForInputs(inputs, allowlist = BUNDLED_LIBRARIES) {
+export function noticesForInputs(inputs, allowlist = SDK_BUNDLED_LIBRARIES) {
   const notices = new Map();
   for (const input of inputs) {
     let directory = dirname(resolve(input));

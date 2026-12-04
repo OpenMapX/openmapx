@@ -42,7 +42,7 @@ function fixture() {
             name: "example",
             version: "1.0.0",
             license: "MIT",
-            licenseText: "Copyright Example. Permission granted.",
+            licenseText: "Copyright Example. Permission granted. ".repeat(30),
           },
         ],
       }),
@@ -51,7 +51,10 @@ function fixture() {
     ["package/LICENSE", "Apache-2.0"],
     ["package/api-report.json", "{}\n"],
     ["package/dist/index.js", 'import "zod"; import "node:fs"; import "./chunk.js";'],
-    ["package/dist/chunk.js", "export const value = 1;"],
+    [
+      "package/dist/chunk.js",
+      "// ../../node_modules/.pnpm/example@1.0.0/node_modules/example/index.js\nexport const value = 1;",
+    ],
     ["package/dist/index.d.ts", 'export type T = import("@openmapx/extension-contracts").T;'],
     [
       "package/package.json",
@@ -75,6 +78,7 @@ const check = (files: Map<string, string>) =>
     name: "@openmapx/integration-sdk",
     ledgerNames: names,
     apiReport: "{}\n",
+    bundledAllowlist: new Set(["example"]),
   });
 it("accepts public imports, relative chunks, builtins and exported reports", () => {
   expect(() => check(fixture())).not.toThrow();
@@ -147,3 +151,70 @@ it("requires every candidate exactly once", () => {
     ),
   ).toThrow(/Duplicate/);
 });
+
+it.each(["removed", "empty", "short"])(
+  "refuses independently missing or incomplete notices: %s",
+  (mutation) => {
+    const files = fixture();
+    const path = "package/dist/THIRD-PARTY-NOTICES.json";
+    const report = JSON.parse(files.get(path) ?? "{}");
+    if (mutation === "short") report.notices[0].licenseText = "MIT";
+    else {
+      report.notices = [];
+      report.bundledLibraries = [];
+      if (mutation === "removed") {
+        report.notices.push({
+          name: "other",
+          version: "1.0.0",
+          license: "MIT",
+          licenseText: "x".repeat(1100),
+        });
+        report.bundledLibraries.push({ name: "other", version: "1.0.0" });
+      }
+    }
+    files.set(path, JSON.stringify(report));
+    expect(() => check(files)).toThrow(/example/);
+  },
+);
+
+it("refuses an inlined declaration without a notice even when absent from the allowlist", () => {
+  const files = fixture();
+  files.set(
+    "package/dist/geometry.d.ts",
+    "// node_modules/.pnpm/@types+geojson@7946.0.16/node_modules/@types/geojson/index.d.ts\ntype Position = number[];",
+  );
+  expect(() => check(files)).toThrow(/@types\/geojson@7946.0.16/);
+});
+
+it("recognizes unmarked GeoJSON declarations independently of declaration notice generation", () => {
+  const files = fixture();
+  files.set(
+    "package/dist/geometry.d.ts",
+    'type GeoJsonTypes = GeoJSON["type"];\ninterface GeoJsonObject { type: GeoJsonTypes; }',
+  );
+  expect(() => check(files)).toThrow(/@types\/geojson@7946.0.16/);
+});
+
+it.each(["version", "unlisted", "unused", "duplicate", "attribution", "author", "projectUrl"])(
+  "refuses notice inconsistency: %s",
+  (mutation) => {
+    const files = fixture();
+    const path = "package/dist/THIRD-PARTY-NOTICES.json";
+    const report = JSON.parse(files.get(path) ?? "{}");
+    if (mutation === "version") report.notices[0].version = "2.0.0";
+    if (mutation === "unlisted") report.notices.push({ ...report.notices[0], name: "unlisted" });
+    if (mutation === "unused") files.set("package/dist/chunk.js", "export const value = 1;");
+    if (mutation === "duplicate") report.notices.push(report.notices[0]);
+    if (["attribution", "author", "projectUrl"].includes(mutation)) {
+      Object.assign(report.notices[0], {
+        license: "CC-BY-3.0",
+        attribution: "Copyright Example",
+        author: "Example",
+        projectUrl: "https://example.org",
+      });
+      delete report.notices[0][mutation];
+    }
+    files.set(path, JSON.stringify(report));
+    expect(() => check(files)).toThrow(/example|unlisted/);
+  },
+);

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { isBuiltin } from "node:module";
 import { resolve } from "node:path";
+import { SDK_BUNDLED_LIBRARIES } from "./bundled-library-policy.mjs";
 import { moduleReferences } from "./check-declared-imports.mjs";
+import { checkBundledNotices } from "./packed-library-notices.mjs";
 import { isPrivatePackagePath } from "./packed-package-paths.mjs";
 
 export function suppliedTarballs(values, ledgerNames) {
@@ -18,7 +20,19 @@ export function suppliedTarballs(values, ledgerNames) {
   return paths;
 }
 
-export function checkPackedPackage({ paths, read, name, ledgerNames, apiReport }) {
+export function checkPackedPackage({
+  paths,
+  read: readFile,
+  name,
+  ledgerNames,
+  apiReport,
+  bundledAllowlist = SDK_BUNDLED_LIBRARIES,
+}) {
+  const contents = new Map();
+  const read = (path) => {
+    if (!contents.has(path)) contents.set(path, readFile(path));
+    return contents.get(path);
+  };
   assert(paths.includes("package/README.md"), `${name}: missing consumer README`);
   assert(paths.includes("package/LICENSE"), `${name}: missing licence`);
   assert(!paths.some(isPrivatePackagePath), `${name}: source/private files leaked`);
@@ -46,23 +60,7 @@ export function checkPackedPackage({ paths, read, name, ledgerNames, apiReport }
       `${name}: API report differs from committed report`,
     );
     if (name === "@openmapx/integration-sdk") {
-      const path = "package/dist/THIRD-PARTY-NOTICES.json";
-      assert(paths.includes(path), `${name}: missing bundled library notices`);
-      const report = JSON.parse(read(path));
-      assert(
-        Array.isArray(report.bundledLibraries) && Array.isArray(report.notices),
-        `${name}: invalid bundled library notices`,
-      );
-      for (const library of report.bundledLibraries) {
-        const notice = report.notices.find(
-          (notice) => notice.name === library.name && notice.version === library.version,
-        );
-        assert(notice, `${name}: missing notice for ${library.name}@${library.version}`);
-        assert(
-          typeof notice.licenseText === "string" && notice.licenseText.trim(),
-          `${name}: ${library.name} has no licence text`,
-        );
-      }
+      checkBundledNotices({ paths, read, name, allowlist: bundledAllowlist });
     }
   }
   const manifest = JSON.parse(read("package/package.json"));

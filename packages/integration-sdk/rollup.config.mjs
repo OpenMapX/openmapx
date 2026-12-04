@@ -188,6 +188,15 @@ export default {
     }),
     checkDiagnosedModules(diagnosed),
     {
+      name: "declaration-module-paths",
+      renderChunk(code, chunk) {
+        const markers = Object.entries(chunk.modules)
+          .filter(([id, module]) => id.includes("/node_modules/") && module.renderedLength > 0)
+          .map(([id]) => `// ${relative(sdkDirectory, id)}`);
+        return { code: [...markers, code].join("\n"), map: null };
+      },
+    },
+    {
       name: "declaration-library-notices",
       generateBundle(_options, bundle) {
         const inputs = Object.values(bundle)
