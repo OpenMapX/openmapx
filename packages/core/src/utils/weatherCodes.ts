@@ -1,7 +1,7 @@
 export interface WeatherCodeInfo {
   description: string;
   /** Meteocons icon name (without `meteocons:` prefix). Use with @iconify/react. */
-  icon: string;
+  icon?: string;
   severity: "none" | "light" | "moderate" | "heavy" | "extreme";
 }
 
@@ -237,11 +237,12 @@ const FALLBACK: CodeEntry = {
   severity: "none",
 };
 
-export function weatherCodeToInfo(code: number, isDay: boolean): WeatherCodeInfo {
+export function weatherCodeToInfo(code: number, isDay?: boolean): WeatherCodeInfo {
   const entry = WMO_CODES[code] ?? FALLBACK;
+  const icon = weatherCodeToIcon(code, isDay);
   return {
     description: entry.description,
-    icon: isDay ? entry.dayIcon : entry.nightIcon,
+    ...(icon === undefined ? {} : { icon }),
     severity: entry.severity,
   };
 }
@@ -250,7 +251,10 @@ export function weatherCodeToDescription(code: number): string {
   return (WMO_CODES[code] ?? FALLBACK).description;
 }
 
-export function weatherCodeToIcon(code: number, isDay: boolean): string {
+export function weatherCodeToIcon(code: number, isDay: boolean): string;
+export function weatherCodeToIcon(code: number, isDay?: boolean): string | undefined;
+export function weatherCodeToIcon(code: number, isDay?: boolean): string | undefined {
+  if (isDay === undefined) return undefined;
   const entry = WMO_CODES[code] ?? FALLBACK;
   return isDay ? entry.dayIcon : entry.nightIcon;
 }

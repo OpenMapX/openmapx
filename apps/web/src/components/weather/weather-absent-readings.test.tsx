@@ -24,7 +24,6 @@ const FULL: CurrentWeather = {
 const SPARSE: CurrentWeather = {
   temperature: 20,
   weatherCode: 0,
-  isDay: true,
   time: "2026-03-10T10:00:00Z",
 };
 let current: CurrentWeather = FULL;
@@ -40,7 +39,6 @@ vi.mock("@openmapx/core", async (original) => ({
 vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({ mapRef: MAP_REF, mapReady: true }),
 }));
-vi.mock("@/integration-api/components/WeatherIcon", () => ({ WeatherIcon: () => null }));
 
 import { PlaceWeather } from "@/components/panels/place/PlaceWeather";
 import { WeatherWidget } from "./WeatherWidget";
@@ -65,6 +63,7 @@ it("place weather omits readings the provider did not report", () => {
     expect(sparse).not.toHaveTextContent(label);
   }
   expect(sparse).toHaveTextContent("20°C");
+  expect(sparse.querySelector("svg")).toBeNull();
 });
 
 it("widget shows only the humidity and wind it has", () => {

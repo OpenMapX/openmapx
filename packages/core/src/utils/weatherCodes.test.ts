@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { weatherCodeToDescription, weatherCodeToInfo } from "./weatherCodes";
+import { weatherCodeToDescription, weatherCodeToIcon, weatherCodeToInfo } from "./weatherCodes";
+
+it("keeps the condition text but omits an icon when day/night is unknown", () => {
+  expect(weatherCodeToIcon(0, undefined)).toBeUndefined();
+  expect(weatherCodeToInfo(61, undefined)).toEqual({
+    description: "Slight rain",
+    severity: "light",
+  });
+});
 
 describe("WMO 4677 mixed, hail-shower and heavy-thunderstorm codes", () => {
   it.each([

@@ -6,7 +6,8 @@ Status: NEEDS_CONTEXT (implementation in progress)
 
 1. `15f13b4e5 docs(weather): inventory measurement contracts and consumers`
 2. `2f15e5ac7 feat(weather)!: allow unpublished forecast readings to be absent`
-3. Producer commit: pending readback.
+3. `814b34fbc fix(weather): preserve missing provider measurements`
+4. Consumer commit: pending readback.
 
 ## Inventory recorded before implementation
 
@@ -111,7 +112,9 @@ Evidence: [three-hour forecast documentation](https://openweathermap.org/api/for
 
 ## Consumer decisions
 
-Pending implementation. No forecast chart or mobile-native measurement consumer exists to update.
+`WeatherWidget`, `PlaceWeather`, `PlaceHeaderWeather` and `WeatherLegend` retain their existing guarded numeric rows: missing readings are omitted; measured zeros still render. The shared `WeatherIcon` accepts absent day/night and omits the icon instead of selecting the moon or sun. `weatherCodeToInfo` retains the source-derived condition description and severity without an icon. No icon-neutral artwork is invented. Tests exercise the actual icon from PlaceWeather, not a component stub.
+
+`overcastFromWeather` is unchanged: when cloud fraction is absent it uses a known WMO condition to choose a scene-light preset, not a numeric cloud observation. Its default 0 is the absence of an aesthetic overcast effect, never a displayed 0% cloud reading. Existing tests explicitly cover absent cloud fraction and absent weather. No forecast chart, textual rain prediction, alert, notification, navigation consumer or mobile-native measurement consumer exists to update. The mobile app uses the same responsive web components; no device run was performed.
 
 ## Generated diffs
 
@@ -131,6 +134,8 @@ Pending production build and fixture capture. No mobile device run expected or p
 - Extra required-value regressions failed first (3 expected failures); missing OWM day/night failed first (1 expected failure). Final producer/orchestrator/cache/API injection run: `pnpm exec vitest run integrations/weather-bright-sky integrations/weather-met-norway integrations/weather-open-meteo integrations/weather-openweathermap integrations/weather/ apps/api/src/routes/__tests__/weather-forecast-policy-inject.test.ts`: 10 files, 195 tests passed. The API test retains full fields and sparse fields through first serialization and cache readback. Existing merger/cache logic needed no change.
 - Biome check on all weather-provider index source/tests and the API injection test: 11 files passed, no fixes. Formatting was read from Biome stdout and applied using the file-editing tool; no formatter write mode used.
 - A commit attempt accidentally staged producer tests too early and was refused by the formatting hook; unstaged those tests and committed only the verified type contract. No hook bypass.
+- Consumer regressions first: 3 expected failures (unknown day/night chose a moon icon in utility, component and rendered place panel). After the change, focused core weather-code, web weather components/hooks, place header, overlay legend, scene-light and current-query tests: 9 files, 54 tests passed.
+- First whole-repository `pnpm check-types` failed as expected on six web day/night call sites (37 successful tasks, 39 total); shared helpers/components now accept absence. Final rerun pending.
 
 ## Deviations
 
