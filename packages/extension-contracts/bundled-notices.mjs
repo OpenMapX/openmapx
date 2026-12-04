@@ -1,9 +1,12 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import licenses from "spdx-license-list/full.js";
-import { SDK_BUNDLED_LIBRARIES } from "../../scripts/bundled-library-policy.mjs";
 
-export function noticesForInputs(inputs, allowlist = SDK_BUNDLED_LIBRARIES) {
+// tsup bundles configuration helpers into the calling package. Resolve the
+// legal-code data from its owning workspace in either execution context.
+const require = createRequire(new URL("../extension-contracts/package.json", import.meta.url));
+
+export function noticesForInputs(inputs, allowlist) {
   const notices = new Map();
   for (const input of inputs) {
     let directory = dirname(resolve(input));
@@ -13,7 +16,7 @@ export function noticesForInputs(inputs, allowlist = SDK_BUNDLED_LIBRARIES) {
       if (pkg.name) {
         if (pkg.name.startsWith("@openmapx/")) break;
         if (!allowlist.has(pkg.name)) {
-          throw new Error(`${pkg.name} is not in the SDK bundle allowlist`);
+          throw new Error(`${pkg.name} is not in the bundle allowlist`);
         }
         const files = readdirSync(directory).sort();
         let licenseText = files
@@ -29,7 +32,8 @@ export function noticesForInputs(inputs, allowlist = SDK_BUNDLED_LIBRARIES) {
         // README rather than the legal code. Retain that attribution verbatim.
         const creativeCommons =
           /^CC(?:0|-BY)-/.test(pkg.license ?? "") && /Creative Commons/i.test(readme);
-        if (!licenseText && creativeCommons) licenseText = licenses[pkg.license]?.licenseText;
+        if (!licenseText && creativeCommons)
+          licenseText = require("spdx-license-list/full.js")[pkg.license]?.licenseText;
         if (!licenseText) throw new Error(`${pkg.name} has no licence text`);
         const attribution = files
           .filter((name) => /^(?:notice|authors)(?:\.(?:md|txt))?$/i.test(name))
@@ -59,4 +63,28 @@ export function noticesForInputs(inputs, allowlist = SDK_BUNDLED_LIBRARIES) {
   return [...notices.values()].sort(
     (a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version),
   );
+}
+
+export function bundledNoticesPlugin(
+  allowlist,
+  { outputPath = "dist/THIRD-PARTY-NOTICES.json", declarationInputs = [] } = {},
+) {
+  return {
+    name: "bundled-library-notices",
+    setup(build) {
+      build.onEnd((result) => {
+        if (!result.metafile) return;
+        const inputs = Object.values(result.metafile.outputs).flatMap((output) =>
+          Object.entries(output.inputs)
+            .filter(([, value]) => value.bytesInOutput > 0)
+            .map(([path]) => path),
+        );
+        const notices = noticesForInputs([...inputs, ...declarationInputs], allowlist);
+        writeFileSync(
+          outputPath,
+          `${JSON.stringify({ bundledLibraries: notices.map(({ name, version }) => ({ name, version })), notices }, null, 2)}\n`,
+        );
+      });
+    },
+  };
 }

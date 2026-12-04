@@ -1,8 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { build } from "esbuild";
 import { afterEach, expect, it } from "vitest";
-import { noticesForInputs } from "../packages/integration-sdk/bundled-notices.mjs";
+import {
+  bundledNoticesPlugin,
+  noticesForInputs,
+} from "../packages/extension-contracts/bundled-notices.mjs";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -58,4 +62,23 @@ it("carries an upstream Creative Commons dedication and attribution with its ful
   const [notice] = noticesForInputs([input], new Set(["example"]));
   expect(notice.licenseText).toContain("THE WORK (AS DEFINED BELOW) IS PROVIDED UNDER THE TERMS");
   expect(notice.attribution).toContain("Copyright Example");
+});
+
+it("writes notices from the libraries with bytes in the actual bundle", async () => {
+  const input = library();
+  const output = join(input, "../../dist/THIRD-PARTY-NOTICES.json");
+  await build({
+    entryPoints: [input],
+    outdir: join(input, "../../dist"),
+    bundle: true,
+    metafile: true,
+    plugins: [bundledNoticesPlugin(new Set(["example"]), { outputPath: output })],
+  });
+  expect(JSON.parse(readFileSync(output, "utf8")).notices).toEqual([
+    expect.objectContaining({
+      name: "example",
+      version: "2.0.0",
+      licenseText: "Copyright Example\nPermission to copy.",
+    }),
+  ]);
 });

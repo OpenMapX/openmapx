@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { isBuiltin } from "node:module";
 import { resolve } from "node:path";
-import { SDK_BUNDLED_LIBRARIES } from "./bundled-library-policy.mjs";
+import { PACKAGE_BUNDLED_LIBRARIES } from "./bundled-library-policy.mjs";
 import { moduleReferences } from "./check-declared-imports.mjs";
 import { checkBundledNotices } from "./packed-library-notices.mjs";
 import { isPrivatePackagePath } from "./packed-package-paths.mjs";
@@ -26,7 +26,7 @@ export function checkPackedPackage({
   name,
   ledgerNames,
   apiReport,
-  bundledAllowlist = SDK_BUNDLED_LIBRARIES,
+  bundledAllowlist = PACKAGE_BUNDLED_LIBRARIES[name],
 }) {
   const contents = new Map();
   const read = (path) => {
@@ -46,9 +46,7 @@ export function checkPackedPackage({
             "package/README.md",
             "package/package.json",
             "package/api-report.json",
-            ...(name === "@openmapx/integration-sdk"
-              ? ["package/dist/THIRD-PARTY-NOTICES.json"]
-              : []),
+            "package/dist/THIRD-PARTY-NOTICES.json",
           ].includes(path) ||
           (/^package\/dist\/(?:[^/]+\/)*[^/]+\.(?:js|mjs|d\.ts)$/.test(path) &&
             !/\.(?:test|spec)\./.test(path)),
@@ -59,10 +57,8 @@ export function checkPackedPackage({
       paths.includes("package/api-report.json") && read("package/api-report.json") === apiReport,
       `${name}: API report differs from committed report`,
     );
-    if (name === "@openmapx/integration-sdk") {
-      checkBundledNotices({ paths, read, name, allowlist: bundledAllowlist });
-    }
   }
+  if (bundledAllowlist) checkBundledNotices({ paths, read, name, allowlist: bundledAllowlist });
   const manifest = JSON.parse(read("package/package.json"));
   assert.equal(manifest.name, name, "Packed package identity mismatch");
   for (const field of ["dependencies", "optionalDependencies", "peerDependencies"]) {

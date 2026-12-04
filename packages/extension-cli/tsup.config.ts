@@ -1,4 +1,6 @@
 import { defineConfig } from "tsup";
+import { CLI_BUNDLED_LIBRARIES } from "../../scripts/bundled-library-policy.mjs";
+import { bundledNoticesPlugin } from "../extension-contracts/bundled-notices.mjs";
 
 export default defineConfig({
   entry: { cli: "src/cli.ts" },
@@ -21,4 +23,8 @@ export default defineConfig({
   },
   // Bundle the Apache-2.0 engine and its workspace dependencies.
   noExternal: [/^@openmapx\//],
+  esbuildOptions(options) {
+    options.metafile = true;
+  },
+  esbuildPlugins: [bundledNoticesPlugin(CLI_BUNDLED_LIBRARIES)],
 });

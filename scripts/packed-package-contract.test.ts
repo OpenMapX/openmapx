@@ -218,3 +218,37 @@ it.each(["version", "unlisted", "unused", "duplicate", "attribution", "author", 
     expect(() => check(files)).toThrow(/example|unlisted/);
   },
 );
+
+it.each(["@openmapx/extension-cli", "@openmapx/web-sdk"])(
+  "requires independently verified notices for %s",
+  (name) => {
+    const files = fixture();
+    files.set("package/package.json", JSON.stringify({ name }));
+    files.set("package/dist/chunk.js", "export const value = 1;");
+    files.set("package/dist/index.js", "export {};");
+    files.set("package/dist/index.d.ts", "export {};");
+    const checkOther = () =>
+      checkPackedPackage({
+        paths: [...files.keys()],
+        read: (path: string) => files.get(path),
+        name,
+        ledgerNames: names,
+        apiReport: "{}\n",
+        bundledAllowlist: name === "@openmapx/web-sdk" ? new Set() : undefined,
+      });
+    files.delete("package/dist/THIRD-PARTY-NOTICES.json");
+    expect(checkOther).toThrow(/notices/);
+    if (name === "@openmapx/web-sdk") {
+      files.set(
+        "package/dist/THIRD-PARTY-NOTICES.json",
+        JSON.stringify({ bundledLibraries: [], notices: [] }),
+      );
+      expect(checkOther).not.toThrow();
+      files.set(
+        "package/dist/chunk.js",
+        "// node_modules/.pnpm/surprise@1.2.3/node_modules/surprise/index.js\nexport {};",
+      );
+      expect(checkOther).toThrow(/surprise@1.2.3/);
+    }
+  },
+);

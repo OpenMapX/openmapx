@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { dts } from "rollup-plugin-dts";
 import ts from "typescript";
-import { noticesForInputs } from "./bundled-notices.mjs";
+import { SDK_BUNDLED_LIBRARIES } from "../../scripts/bundled-library-policy.mjs";
+import { noticesForInputs } from "../extension-contracts/bundled-notices.mjs";
 import { INLINED_WORKSPACE_PACKAGES } from "./inlined-packages.mjs";
 
 // Bundles the SDK's declarations so the published `.d.ts` files name only its
@@ -212,10 +213,9 @@ export default {
         );
         const notices = [
           ...new Map(
-            [...runtime.notices, ...noticesForInputs(inputs)].map((notice) => [
-              `${notice.name}@${notice.version}`,
-              notice,
-            ]),
+            [...runtime.notices, ...noticesForInputs(inputs, SDK_BUNDLED_LIBRARIES)].map(
+              (notice) => [`${notice.name}@${notice.version}`, notice],
+            ),
           ).values(),
         ].sort((a, b) => a.name.localeCompare(b.name));
         this.emitFile({

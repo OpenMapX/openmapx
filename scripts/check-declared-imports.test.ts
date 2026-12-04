@@ -289,10 +289,10 @@ describe("declared imports in public package sources", () => {
 
 describe("files reachable from checked sources", () => {
   it("keeps SDK notice generation build-only and refuses importing it into a runtime bundle", () => {
-    const path = "packages/integration-sdk/bundled-notices.mjs";
+    const path = "packages/extension-contracts/bundled-notices.mjs";
     const files = {
       [path]: 'import licenses from "spdx-license-list/full.js"; export const notices = licenses;',
-      "packages/integration-sdk/package.json": JSON.stringify({
+      "packages/extension-contracts/package.json": JSON.stringify({
         name: "@fixture/sdk",
         private: true,
         devDependencies: { "spdx-license-list": "^6.12.0" },
@@ -302,9 +302,9 @@ describe("files reachable from checked sources", () => {
       }),
       "pnpm-lock.yaml": lockfile((model) => {
         model.importers["packages/tool"] = {
-          devDependencies: { "@fixture/sdk": link("../integration-sdk") },
+          devDependencies: { "@fixture/sdk": link("../extension-contracts") },
         };
-        model.importers["packages/integration-sdk"] = {};
+        model.importers["packages/extension-contracts"] = {};
       }),
     };
     const options = {
@@ -316,11 +316,14 @@ describe("files reachable from checked sources", () => {
     expect(check(files, options)).toEqual([]);
     expect(
       check(
-        { ...files, "packages/integration-sdk/src/index.ts": 'import "../bundled-notices.mjs";' },
+        {
+          ...files,
+          "packages/extension-contracts/src/index.ts": 'import "../bundled-notices.mjs";',
+        },
         options,
       ),
     ).toEqual([
-      `packages/integration-sdk/src/index.ts:1: "../bundled-notices.mjs" resolves to ${path}, which this check skips`,
+      `packages/extension-contracts/src/index.ts:1: "../bundled-notices.mjs" resolves to ${path}, which this check skips`,
     ]);
   });
   it.each([
