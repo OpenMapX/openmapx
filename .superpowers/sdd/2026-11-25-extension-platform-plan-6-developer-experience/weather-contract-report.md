@@ -1,0 +1,74 @@
+# Weather contract report
+
+Status: NEEDS_CONTEXT (implementation in progress)
+
+## Commits
+
+Pending.
+
+## Inventory recorded before implementation
+
+Searches: `rg -l 'precipitationProbability|precipitationSum|windSpeedMax|HourlyForecastPoint|DailyForecastPoint|CurrentWeather' packages apps integrations docs scripts`; `rg -n 'weather|Weather|precipitation|pressure|cloudCover|windSpeed|windDirection|isDay' apps/mobile/src`; broader field and endpoint searches across `apps`, `packages`, `integrations`.
+
+### Definitions and wire surfaces
+
+- `packages/core/src/types/weather.ts:10,26,38,53,59`: sole current/hourly/daily/forecast-envelope/response definitions. Current ancillary numeric readings are already optional. `isDay` is required despite unknown icon variants.
+- `packages/core/src/types/index.ts:331`, `packages/integration-framework/src/contracts/weather-provider.ts:10`, `packages/integration-framework/src/index.ts:92`, `packages/provider-kit/src/weather.ts:1`, `packages/integration-sdk/src/weather.ts:2`: re-exports, no independent mirrored definitions.
+- `packages/integration-sdk/scripts/surface-types.json`: API-report selection; `packages/integration-sdk/api-report.json:10108,10154,10205,10353`: current/daily/hourly/response reports. Other package reports contain no weather measurement definitions.
+- `integrations/weather/index.ts:12,47`: current and forecast routes with generic JSON replies, no Fastify response schema or Zod weather schema. `apps/api/openapi.json:207498,207515`: inventory-only operations (empty response schemas); weather is not an adopted generated SDK family (`scripts/api-sdk/config.mjs`). Regenerate all requested artifacts and inspect, even when unchanged.
+- `apps/api/src/integration-routes.ts`: wildcard dispatch preserves generic JSON; route serialization verified by injection tests. No separate mobile weather types (`apps/mobile/src` has no weather contract consumers; the native shell hosts the web app).
+- `packages/extension-cli/templates/provider/src/backend/provider.ts.template:10,36`: scaffold current-response example, optional wind omitted by spread; no forecast implementation.
+
+### Producers, transformations and persistence
+
+- Bright Sky `integrations/weather-bright-sky/index.ts:88,102,129,167,199`: nullable upstream fields; hourly zero-fills even required temperature; daily sum/max zero-fill and null temperature substitution. Current creates own properties with undefined; null icon defaults to daytime and missing cloud/condition becomes cloudy.
+- MET Norway `integrations/weather-met-norway/index.ts:75,85,113,132,152,177,208,241`: instant/period upstream models; symbol/cloud classification; precipitation overlap exclusion; absent probability becomes zero; daily accumulators can manufacture totals; current missing periods/gust assign undefined; suffixless symbols default daytime.
+- Open-Meteo `integrations/weather-open-meteo/index.ts:14,81,106,115,131`: scalar/column mapping; forecast optional columns currently fail when short; null values unchecked. Unit conversion is requested upstream.
+- OpenWeatherMap `integrations/weather-openweathermap/index.ts:50,68,114,155,186`: current/3-hourly and daily aggregation; absent rain/snow totals become zero; missing wind can become NaN; gust truthiness discards measured zero. Unit conversion within adapter.
+- `integrations/weather/orchestrator.ts:56,84,105,125`: first-success fallback and contributor projection, no measurement merger or conversion. `integrations/weather/index.ts:33,68`: current/forecast cache, no normalization. `apps/web/src/lib/swCaches.ts:145,184`: service-worker API cache classification; no measurement transformation. `packages/core/src/hooks/useCurrentWeather.ts:5`: typed React Query cache/pass-through.
+
+### Consumers
+
+- `apps/web/src/components/weather/WeatherWidget.tsx:36`: required temperature/code/day, guarded humidity/wind/direction; desktop only. `useMapCenterWeather.ts:16`: shared map-centre acquisition, no field arithmetic.
+- `apps/web/src/components/panels/place/PlaceWeather.tsx:32`: guarded feels-like, wind, humidity, pressure rows. `PlaceHeaderWeather.tsx:43`: temperature/code/day and local clock.
+- `integrations/overlay-weather/map-layer.tsx`: current hook to overlay store; `store.ts:15`: nullable CurrentWeather; `legend.tsx:44`: guarded wind/cloud/pressure/temperature readout. Raster legends consume independent tiles, no forecast numbers.
+- `apps/web/src/integration-api/map/sceneLight.ts:292`: overcast from measured cloud or condition classification; no cloud reading invented or displayed. `WeatherIcon.tsx:11` and `packages/core/src/utils/weatherCodes.ts:240,253`: day/night icon selection.
+- `apps/web/src/components/map/DeepLinkManager.tsx:131`: weather raster layer names only. `apps/web/src/extension-runtime/webSdkHooks.ts:202`: unit preferences only. No forecast charts, summaries, rain predictions, alerts, notifications, navigation/routing decisions or weather exports use these point types/fields. Road-weather, marine and air-quality have independent contracts, outside this change.
+
+### Existing tests and fixtures
+
+- Provider fixture builders and mapping assertions: `integrations/weather-bright-sky/index.test.ts:29,180,208,303`; `weather-met-norway/index.test.ts`; `weather-open-meteo/index.test.ts:27,115,184`; `weather-openweathermap/index.test.ts`.
+- Orchestration/cache/attribution: `integrations/weather/index.test.ts`, `orchestrator.test.ts`, `contributors.test.ts`; API `apps/api/src/routes/__tests__/weather-forecast-policy-inject.test.ts:17`; registration fixtures `apps/api/src/__tests__/integration-registrars.test.ts`, `integration-scope.test.ts`, `integration-host.test.ts`, `routes/__tests__/admin-provider-order.test.ts`; framework `contracts/__tests__/provider-shapes.test.ts`, `testing/index.test.ts`.
+- Web: `weather-absent-readings.test.tsx`, `weather-view-contributors.test.tsx`, `useMapCenterWeather.test.tsx`, `PlaceHeaderWeather.test.tsx`, `WeatherIcon.test.ts`, `integrations/overlay-weather/legend.test.tsx`, scene-light tests; shared `packages/core/src/hooks/__tests__/useCurrentWeather.test.tsx`, `utils/weatherCodes.test.ts`.
+- `apps/web/e2e/fixture-server.mts:300`: sparse current fixture. `apps/web/e2e/playwright.config.mts:3`: fixture port 3001, production standalone port 4311 (same-origin setup also uses 4312/4313).
+
+## Source evidence and current-condition decisions
+
+Sources read: [Bright Sky](https://brightsky.dev/docs/), [MET Norway](https://api.met.no/weatherapi/locationforecast/2.0/documentation), [Open-Meteo](https://open-meteo.com/en/docs), [OpenWeatherMap](https://openweathermap.org/api/forecast5), plus repository fixture builders and upstream interfaces above. Detailed per-field table to follow.
+
+Current fields already optional: feelsLike (absent in Bright Sky/MET), humidity/pressure/windSpeed/windDirection/windGusts/precipitation/cloudCover (nullable Bright Sky records, optional MET gust and hourly period). `isDay` will become optional: Bright Sky null icon and MET suffixless symbol contain no day/night evidence. Required temperature, weatherCode and time remain required; a provider must decline when it cannot supply them rather than make up a reading.
+
+## Consumer decisions
+
+Pending implementation. No forecast chart or mobile-native measurement consumer exists to update.
+
+## Generated diffs
+
+Pending.
+
+## Screenshots
+
+Pending production build and fixture capture. No mobile device run expected or planned.
+
+## Verification
+
+- Initial `git status --short`: clean; branch `feat/extension-developer-tools`; HEAD `e21e23dd4`.
+- `node --version`: v24.22.2, matches `.nvmrc`; dependencies present.
+
+## Deviations
+
+None yet.
+
+## Concerns and observations
+
+The requested schemas and generated API SDK do not currently model weather payloads. Do not introduce a new adopted API family merely to change optionality; verify existing generic JSON serialization instead.
