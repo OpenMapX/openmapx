@@ -1,3 +1,16 @@
+import type { LngLat } from "../types/geometry";
+import { solarAltitudeDeg } from "./solar";
+
+/** Selects artwork only; solar position is not a provider measurement. */
+export function weatherIconIsDay(
+  isDay: boolean | undefined,
+  time: string,
+  location?: LngLat,
+): boolean {
+  if (isDay !== undefined) return isDay;
+  return location ? solarAltitudeDeg(new Date(time), location[1], location[0]) > 0 : true;
+}
+
 export interface WeatherCodeInfo {
   description: string;
   /** Meteocons icon name (without `meteocons:` prefix). Use with @iconify/react. */

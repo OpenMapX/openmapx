@@ -305,6 +305,7 @@ export function WeatherLayer() {
           .setCurrentWeather(
             data.current,
             resolve({ contributors: data.contributors, sourceIds: [data.source] }),
+            [Number(lng), Number(lat)],
           );
       }
       if (geoRes.ok) {

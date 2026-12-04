@@ -20,7 +20,8 @@ handle absent properties. The in-tree providers and web UI preserve absence.
 
 Update clients to omit missing rows and chart series, retain chart gaps, and avoid
 interpreting absence as dry weather or calm wind. Providers must omit unpublished
-readings and decline when required temperature or condition data is unavailable.
-No data migration or compatibility mode is provided. No package version change
-is needed before the SDKs' first publication; both SDKs use the repository's
-unpublished-package exception to Changesets.
+readings. Omit forecast steps without required values and decline when no steps
+remain; decline current conditions without required temperature or condition data.
+Icons use solar position at the requested location and weather time when the
+source does not identify day/night. This is display logic, not a provider reading.
+No data migration or compatibility mode is provided.

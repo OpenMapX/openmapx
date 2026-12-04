@@ -7,7 +7,11 @@ import {
   type WeatherOptions,
   type WeatherResponse,
 } from "@openmapx/core";
-import type { HttpClient, IntegrationContext } from "@openmapx/integration-framework";
+import {
+  type HttpClient,
+  type IntegrationContext,
+  ProviderDeclinedError,
+} from "@openmapx/integration-framework";
 import {
   DEFAULT_FETCH_TIMEOUT_MS,
   forecastTimeZone,
@@ -19,7 +23,7 @@ import {
 const BASE = "https://api.openweathermap.org/data/2.5";
 
 /** Map OWM weather condition IDs to WMO codes (approximation). */
-export function owmIdToWmo(id: number | undefined): number {
+export function owmIdToWmo(id: number | null | undefined): number {
   if (id == null) throw new Error("No OpenWeatherMap condition");
   if (id >= 200 && id < 300) return id >= 230 ? 95 : 96;
   if (id >= 300 && id < 400) return id <= 311 ? 51 : 55;
@@ -51,17 +55,17 @@ export function owmIdToWmo(id: number | undefined): number {
 interface OWM25Current {
   dt: number;
   main: {
-    temp: number;
-    feels_like: number;
-    humidity: number;
-    pressure: number;
+    temp?: number | null;
+    feels_like?: number | null;
+    humidity?: number | null;
+    pressure?: number | null;
   };
-  wind: { speed: number; deg: number; gust?: number };
-  clouds: { all: number };
-  weather: { id: number; icon: string }[];
-  rain?: { "1h"?: number };
-  snow?: { "1h"?: number };
-  sys: { sunrise: number; sunset: number };
+  wind?: { speed?: number | null; deg?: number | null; gust?: number | null } | null;
+  clouds?: { all?: number | null } | null;
+  weather: { id?: number | null; icon?: string | null }[];
+  rain?: { "1h"?: number | null } | null;
+  snow?: { "1h"?: number | null } | null;
+  sys?: { sunrise?: number | null; sunset?: number | null } | null;
 }
 
 // 2.5 Forecast response
@@ -69,17 +73,17 @@ interface OWM25Current {
 interface OWM25ForecastEntry {
   dt: number;
   main: {
-    temp: number;
-    feels_like: number;
-    humidity: number;
-    pressure: number;
+    temp?: number | null;
+    feels_like?: number | null;
+    humidity?: number | null;
+    pressure?: number | null;
   };
-  wind: { speed: number; deg: number; gust?: number };
-  clouds: { all: number };
-  weather: { id: number }[];
-  pop: number;
-  rain?: { "3h"?: number };
-  snow?: { "3h"?: number };
+  wind?: { speed?: number | null; deg?: number | null; gust?: number | null } | null;
+  clouds?: { all?: number | null } | null;
+  weather: { id?: number | null }[];
+  pop?: number | null;
+  rain?: { "3h"?: number | null } | null;
+  snow?: { "3h"?: number | null } | null;
   dt_txt: string;
 }
 
@@ -91,13 +95,27 @@ function toIso(unix: number): string {
   return new Date(unix * 1000).toISOString();
 }
 
-/** Absence of both reported precipitation amounts is not a measured zero. */
+/** Current precipitation is documented "where available"; retain its absence. */
 function precipitationAmount(
-  rain: number | undefined,
-  snow: number | undefined,
+  rain: number | null | undefined,
+  snow: number | null | undefined,
 ): number | undefined {
-  if (rain == null) return snow;
+  if (rain == null) return snow ?? undefined;
   return snow == null ? rain : rain + snow;
+}
+
+/** forecast5 documents absent rain/snow as no such phenomenon in the period. */
+function forecastPrecipitation(entry: OWM25ForecastEntry): number {
+  // https://openweathermap.org/forecast5 ("only really measured or calculated data").
+  return precipitationAmount(entry.rain?.["3h"], entry.snow?.["3h"]) ?? 0;
+}
+
+function forecastCondition(entry: OWM25ForecastEntry): number | undefined {
+  try {
+    return owmIdToWmo(entry.weather[0]?.id);
+  } catch {
+    return undefined;
+  }
 }
 
 /** The key travels as the `appid` query parameter, as OpenWeatherMap requires. */
@@ -132,11 +150,15 @@ export function setup(ctx: IntegrationContext): void {
         lang,
       });
       const precip = precipitationAmount(data.rain?.["1h"], data.snow?.["1h"]);
-      if (!Number.isFinite(data.main.temp)) throw new Error("No OpenWeatherMap temperature");
+      if (data.main.temp == null || !Number.isFinite(data.main.temp))
+        throw new Error("No OpenWeatherMap temperature");
       const wmoCode = owmIdToWmo(data.weather[0]?.id);
       const icon = data.weather[0]?.icon;
       const isDay =
-        data.sys?.sunrise > 0 && data.sys?.sunset > 0
+        data.sys?.sunrise != null &&
+        data.sys.sunrise > 0 &&
+        data.sys.sunset != null &&
+        data.sys.sunset > 0
           ? data.dt >= data.sys.sunrise && data.dt < data.sys.sunset
           : icon?.endsWith("d")
             ? true
@@ -184,21 +206,30 @@ export function setup(ctx: IntegrationContext): void {
       });
       const windMul = units === "metric" ? 3.6 : 1;
 
-      const points = data.list.map((e) => {
-        if (!Number.isFinite(e.main.temp)) throw new Error("No OpenWeatherMap temperature");
-        const precipitation = precipitationAmount(e.rain?.["3h"], e.snow?.["3h"]);
-        return {
-          time: toIso(e.dt),
-          temperature: e.main.temp,
-          weatherCode: owmIdToWmo(e.weather[0]?.id),
-          ...(e.pop == null ? {} : { precipitationProbability: Math.round(e.pop * 100) }),
-          ...(precipitation == null ? {} : { precipitation }),
-          ...(e.wind?.speed == null ? {} : { windSpeed: e.wind.speed * windMul }),
-          ...(e.wind?.deg == null ? {} : { windDirection: e.wind.deg }),
-          ...(e.clouds?.all == null ? {} : { cloudCover: e.clouds.all }),
-          ...(e.main.pressure == null ? {} : { pressure: e.main.pressure }),
-        };
+      const points = data.list.flatMap((e) => {
+        const weatherCode = forecastCondition(e);
+        if (
+          e.main.temp == null ||
+          !Number.isFinite(e.main.temp) ||
+          weatherCode === undefined ||
+          !Number.isFinite(e.dt)
+        )
+          return [];
+        return [
+          {
+            time: toIso(e.dt),
+            temperature: e.main.temp,
+            weatherCode,
+            ...(e.pop == null ? {} : { precipitationProbability: Math.round(e.pop * 100) }),
+            precipitation: forecastPrecipitation(e),
+            ...(e.wind?.speed == null ? {} : { windSpeed: e.wind.speed * windMul }),
+            ...(e.wind?.deg == null ? {} : { windDirection: e.wind.deg }),
+            ...(e.clouds?.all == null ? {} : { cloudCover: e.clouds.all }),
+            ...(e.main.pressure == null ? {} : { pressure: e.main.pressure }),
+          },
+        ];
       });
+      if (!points.length) throw new ProviderDeclinedError("no-data");
       return { source: "openweathermap", points };
     },
 
@@ -227,22 +258,28 @@ export function setup(ctx: IntegrationContext): void {
         timeZone,
       )) {
         if (result.length >= days) break;
+        if (
+          entries.some(
+            (e) =>
+              e.main.temp == null ||
+              !Number.isFinite(e.main.temp) ||
+              forecastCondition(e) === undefined,
+          )
+        )
+          continue;
         let tMin = Infinity;
         let tMax = -Infinity;
         let precipSum = 0;
         let windMax = Number.NEGATIVE_INFINITY;
-        let hasPrecipitation = true;
         let hasWind = true;
         let dominantCode = entries[0]?.weather[0]?.id;
         let maxPop = Number.NEGATIVE_INFINITY;
 
         for (const e of entries) {
-          if (!Number.isFinite(e.main.temp)) throw new Error("No OpenWeatherMap temperature");
+          if (e.main.temp == null) continue;
           if (e.main.temp < tMin) tMin = e.main.temp;
           if (e.main.temp > tMax) tMax = e.main.temp;
-          const amount = precipitationAmount(e.rain?.["3h"], e.snow?.["3h"]);
-          if (amount == null) hasPrecipitation = false;
-          else precipSum += amount;
+          precipSum += forecastPrecipitation(e);
           if (e.wind?.speed == null) hasWind = false;
           else if (e.wind.speed * windMul > windMax) windMax = e.wind.speed * windMul;
           if (e.pop != null && e.pop > maxPop) {
@@ -257,11 +294,12 @@ export function setup(ctx: IntegrationContext): void {
           weatherCode: owmIdToWmo(dominantCode),
           temperatureMax: tMax,
           temperatureMin: tMin,
-          ...(hasPrecipitation ? { precipitationSum: precipSum } : {}),
+          precipitationSum: precipSum,
           ...(hasWind ? { windSpeedMax: windMax } : {}),
         });
       }
 
+      if (!result.length) throw new ProviderDeclinedError("no-data");
       return { source: "openweathermap", points: result };
     },
   };

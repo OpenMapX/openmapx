@@ -391,6 +391,14 @@ points. Hourly and daily fallback can select different suppliers. A successful
 empty forecast keeps its selected source with empty points and receipts; when
 no provider succeeds, the source is `null` and both arrays are empty.
 
+Hourly points require `time`, `temperature` and `weatherCode`; precipitation
+probability/amount, wind speed/direction, cloud cover and pressure are optional.
+Daily points require `date`, `weatherCode`, `temperatureMax` and `temperatureMin`;
+precipitation sum and maximum wind speed are optional. Absent readings are omitted,
+not null or zero. In-tree providers omit steps missing required values and decline
+with `no-data` when none remain. An absent OpenWeatherMap rain/snow object means
+no such precipitation in that forecast period, so its dry amounts are zero.
+
 A daily point's `date` is a calendar date at the forecast location, not a UTC
 date, and `timeZone` names its IANA zone when the provider states it. Providers
 that report UTC instants group them by the zone resolved from the coordinates;

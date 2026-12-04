@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { weatherCodeToDescription, weatherCodeToIcon, weatherCodeToInfo } from "./weatherCodes";
+import {
+  weatherCodeToDescription,
+  weatherCodeToIcon,
+  weatherCodeToInfo,
+  weatherIconIsDay,
+} from "./weatherCodes";
+
+it("chooses icon variants from solar altitude only when provider day/night is absent", () => {
+  expect(weatherIconIsDay(undefined, "2026-03-10T12:00:00Z", [13.4, 52.5])).toBe(true);
+  expect(weatherIconIsDay(undefined, "2026-03-10T00:00:00Z", [13.4, 52.5])).toBe(false);
+  expect(weatherIconIsDay(false, "2026-03-10T12:00:00Z", [13.4, 52.5])).toBe(false);
+  expect(weatherIconIsDay(true, "2026-03-10T00:00:00Z", [13.4, 52.5])).toBe(true);
+  expect(weatherIconIsDay(undefined, "2026-03-10T00:00:00Z")).toBe(true);
+  expect(weatherIconIsDay(undefined, "2026-06-21T00:00:00Z", [18.96, 69.65])).toBe(true);
+  expect(weatherIconIsDay(undefined, "2026-12-21T12:00:00Z", [18.96, 69.65])).toBe(false);
+});
 
 it("keeps the condition text but omits an icon when day/night is unknown", () => {
   expect(weatherCodeToIcon(0, undefined)).toBeUndefined();

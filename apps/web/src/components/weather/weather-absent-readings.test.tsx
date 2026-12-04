@@ -63,7 +63,7 @@ it("place weather omits readings the provider did not report", () => {
     expect(sparse).not.toHaveTextContent(label);
   }
   expect(sparse).toHaveTextContent("20°C");
-  expect(sparse.querySelector("svg")).toBeNull();
+  expect(sparse.querySelector("svg")).not.toBeNull();
 });
 
 it("widget shows only the humidity and wind it has", () => {

@@ -1,6 +1,6 @@
 import { isoWithOffsetInZone, type LngLat } from "@openmapx/core";
 import type { WeatherProvider } from "@openmapx/integration-framework";
-import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
+import { createMockIntegrationContext, nth } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { brightSkyWeatherCode, setup } from "./index.js";
 
@@ -98,6 +98,32 @@ afterEach(() => {
 });
 
 describe("Bright Sky weather provider", () => {
+  it("keeps valid hours and days when other steps lack required values", async () => {
+    const data = hourlyResponse();
+    Reflect.set(nth(data.weather, 0), "temperature", null);
+    mockFetch.mockImplementation(() => mockOk(data));
+    const provider = getProvider();
+    expect((await provider.getHourlyForecast(COORDS, 3)).points.map((p) => p.temperature)).toEqual([
+      12, 2,
+    ]);
+    expect((await provider.getDailyForecast(COORDS, 3)).points.map((p) => p.date)).toEqual([
+      "2026-03-11",
+    ]);
+  });
+
+  it("omits hours and days without condition evidence", async () => {
+    const data = hourlyResponse();
+    Reflect.set(nth(data.weather, 1), "icon", null);
+    Reflect.set(nth(data.weather, 1), "cloud_cover", null);
+    mockFetch.mockImplementation(() => mockOk(data));
+    const provider = getProvider();
+    expect((await provider.getHourlyForecast(COORDS, 3)).points.map((p) => p.temperature)).toEqual([
+      10, 2,
+    ]);
+    expect((await provider.getDailyForecast(COORDS, 3)).points.map((p) => p.date)).toEqual([
+      "2026-03-11",
+    ]);
+  });
   it("omits missing measurements in current, hourly and daily answers, also in imperial units", async () => {
     const data = hourlyResponse();
     for (const point of data.weather) {
@@ -159,8 +185,12 @@ describe("Bright Sky weather provider", () => {
     const data = hourlyResponse();
     for (const point of data.weather) Reflect.set(point, "temperature", null);
     mockFetch.mockImplementation(() => mockOk(data));
-    await expect(getProvider().getHourlyForecast(COORDS, 2)).rejects.toThrow();
-    await expect(getProvider().getDailyForecast(COORDS, 2)).rejects.toThrow();
+    await expect(getProvider().getHourlyForecast(COORDS, 2)).rejects.toMatchObject({
+      reason: "no-data",
+    });
+    await expect(getProvider().getDailyForecast(COORDS, 2)).rejects.toMatchObject({
+      reason: "no-data",
+    });
   });
 
   it("omits daily aggregates when any contributing measurement is missing", async () => {
@@ -175,6 +205,7 @@ describe("Bright Sky weather provider", () => {
     expect(points[0]).not.toHaveProperty("windSpeedMax");
     expect(points[1]?.precipitationSum).toBe(0.5);
   });
+
   it("maps current weather and keeps km/h wind for metric", async () => {
     mockFetch.mockResolvedValueOnce(mockOk(currentResponse()));
 
@@ -273,9 +304,9 @@ describe("Bright Sky weather provider", () => {
 
   it("throws when no hourly forecast rows are returned", async () => {
     mockFetch.mockResolvedValueOnce(mockOk({ weather: [] }));
-    await expect(getProvider().getHourlyForecast(COORDS, 12)).rejects.toThrow(
-      "No forecast data from Bright Sky",
-    );
+    await expect(getProvider().getHourlyForecast(COORDS, 12)).rejects.toMatchObject({
+      reason: "no-data",
+    });
   });
 
   it("aggregates daily summaries from hourly rows with a midday symbol", async () => {

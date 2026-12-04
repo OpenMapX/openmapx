@@ -166,4 +166,5 @@ export {
   weatherCodeToDescription,
   weatherCodeToIcon,
   weatherCodeToInfo,
+  weatherIconIsDay,
 } from "./weatherCodes";

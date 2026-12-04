@@ -54,3 +54,9 @@ it("omits readings the provider did not report instead of showing zero", () => {
   expect(container).toHaveTextContent("cloudCover: 40%");
   expect(container).not.toHaveTextContent("· cloudCover");
 });
+
+it("omits absent cloud cover while preserving reported pressure", () => {
+  const { container } = renderWith({ ...BASE, pressure: 1012 });
+  expect(container).toHaveTextContent("pressure: 1012 hPa");
+  expect(container).not.toHaveTextContent("cloudCover");
+});

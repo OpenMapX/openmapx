@@ -6,7 +6,7 @@ import type {
   WeatherOptions,
   WeatherResponse,
 } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import { type IntegrationContext, ProviderDeclinedError } from "@openmapx/integration-framework";
 import { fetchJsonWithTimeout, round4, type WeatherProvider } from "@openmapx/provider-kit/weather";
 
 const BASE = "https://api.open-meteo.com/v1/forecast";
@@ -16,42 +16,42 @@ interface OpenMeteoResponse {
   timezone?: string;
   current: {
     time: string;
-    temperature_2m: number;
-    relative_humidity_2m: number;
-    apparent_temperature: number;
-    is_day: number;
-    precipitation: number;
-    rain: number;
-    showers: number;
-    snowfall: number;
-    weather_code: number;
-    cloud_cover: number;
-    pressure_msl: number;
-    surface_pressure: number;
-    wind_speed_10m: number;
-    wind_direction_10m: number;
-    wind_gusts_10m: number;
+    temperature_2m?: number | null;
+    relative_humidity_2m?: number | null;
+    apparent_temperature?: number | null;
+    is_day?: number | null;
+    precipitation?: number | null;
+    rain?: number | null;
+    showers?: number | null;
+    snowfall?: number | null;
+    weather_code?: number | null;
+    cloud_cover?: number | null;
+    pressure_msl?: number | null;
+    surface_pressure?: number | null;
+    wind_speed_10m?: number | null;
+    wind_direction_10m?: number | null;
+    wind_gusts_10m?: number | null;
   };
   hourly?: {
     time: string[];
-    temperature_2m: number[];
-    precipitation_probability: number[];
-    precipitation: number[];
-    weather_code: number[];
-    cloud_cover: number[];
-    wind_speed_10m: number[];
-    wind_direction_10m: number[];
-    pressure_msl: number[];
+    temperature_2m?: (number | null)[] | null;
+    precipitation_probability?: (number | null)[] | null;
+    precipitation?: (number | null)[] | null;
+    weather_code?: (number | null)[] | null;
+    cloud_cover?: (number | null)[] | null;
+    wind_speed_10m?: (number | null)[] | null;
+    wind_direction_10m?: (number | null)[] | null;
+    pressure_msl?: (number | null)[] | null;
   };
   daily?: {
     time: string[];
-    weather_code: number[];
-    temperature_2m_max: number[];
-    temperature_2m_min: number[];
-    precipitation_sum: number[];
-    wind_speed_10m_max: number[];
-    sunrise: string[];
-    sunset: string[];
+    weather_code?: (number | null)[] | null;
+    temperature_2m_max?: (number | null)[] | null;
+    temperature_2m_min?: (number | null)[] | null;
+    precipitation_sum?: (number | null)[] | null;
+    wind_speed_10m_max?: (number | null)[] | null;
+    sunrise?: (string | null)[] | null;
+    sunset?: (string | null)[] | null;
   };
 }
 
@@ -80,7 +80,12 @@ function fetchOpenMeteo(url: string): Promise<OpenMeteoResponse> {
 
 function parseCurrentWeather(data: OpenMeteoResponse, coords: LngLat): WeatherResponse {
   const c = data.current;
-  if (!Number.isFinite(c.temperature_2m) || !Number.isFinite(c.weather_code)) {
+  if (
+    c.temperature_2m == null ||
+    c.weather_code == null ||
+    !Number.isFinite(c.temperature_2m) ||
+    !Number.isFinite(c.weather_code)
+  ) {
     throw new Error("No Open-Meteo current temperature or condition");
   }
   return {
@@ -103,51 +108,69 @@ function parseCurrentWeather(data: OpenMeteoResponse, coords: LngLat): WeatherRe
   };
 }
 
-/**
- * Open-Meteo sends one value per entry of `time` in every column. This checks
- * the upstream answer, not an invariant of ours: one short column deliberately
- * fails the whole forecast for a required field,
- * and the weather orchestrator then asks the next provider.
- */
-function columnAt<T>(column: readonly T[], index: number, name: string): T {
-  const value = column[index];
-  if (value == null) throw new Error(`Open-Meteo ${name} is shorter than its time axis`);
-  return value;
-}
-
+/** Null, absent or short required columns omit only the affected forecast step. */
 function parseHourly(data: OpenMeteoResponse): HourlyForecastPoint[] {
   const h = data.hourly;
   if (!h) return [];
-  return h.time.map((time, i) => ({
-    time,
-    temperature: columnAt(h.temperature_2m, i, "temperature_2m"),
-    weatherCode: columnAt(h.weather_code, i, "weather_code"),
-    ...(h.precipitation_probability?.[i] == null
-      ? {}
-      : { precipitationProbability: h.precipitation_probability[i] }),
-    ...(h.precipitation?.[i] == null ? {} : { precipitation: h.precipitation[i] }),
-    ...(h.wind_speed_10m?.[i] == null ? {} : { windSpeed: h.wind_speed_10m[i] }),
-    ...(h.wind_direction_10m?.[i] == null ? {} : { windDirection: h.wind_direction_10m[i] }),
-    ...(h.cloud_cover?.[i] == null ? {} : { cloudCover: h.cloud_cover[i] }),
-    ...(h.pressure_msl?.[i] == null ? {} : { pressure: h.pressure_msl[i] }),
-  }));
+  return h.time.flatMap((time, i) => {
+    const temperature = h.temperature_2m?.[i];
+    const weatherCode = h.weather_code?.[i];
+    if (
+      !time ||
+      temperature == null ||
+      weatherCode == null ||
+      !Number.isFinite(temperature) ||
+      !Number.isFinite(weatherCode)
+    )
+      return [];
+    return [
+      {
+        time,
+        temperature,
+        weatherCode,
+        ...(h.precipitation_probability?.[i] == null
+          ? {}
+          : { precipitationProbability: h.precipitation_probability[i] }),
+        ...(h.precipitation?.[i] == null ? {} : { precipitation: h.precipitation[i] }),
+        ...(h.wind_speed_10m?.[i] == null ? {} : { windSpeed: h.wind_speed_10m[i] }),
+        ...(h.wind_direction_10m?.[i] == null ? {} : { windDirection: h.wind_direction_10m[i] }),
+        ...(h.cloud_cover?.[i] == null ? {} : { cloudCover: h.cloud_cover[i] }),
+        ...(h.pressure_msl?.[i] == null ? {} : { pressure: h.pressure_msl[i] }),
+      },
+    ];
+  });
 }
 
 function parseDaily(data: OpenMeteoResponse): DailyForecastPoint[] {
   const d = data.daily;
   if (!d) return [];
   // `timezone=auto` makes these the location's calendar days, in `timezone`.
-  return d.time.map((date, i) => ({
-    date,
-    ...(data.timezone ? { timeZone: data.timezone } : {}),
-    weatherCode: columnAt(d.weather_code, i, "weather_code"),
-    temperatureMax: columnAt(d.temperature_2m_max, i, "temperature_2m_max"),
-    temperatureMin: columnAt(d.temperature_2m_min, i, "temperature_2m_min"),
-    ...(d.precipitation_sum?.[i] == null ? {} : { precipitationSum: d.precipitation_sum[i] }),
-    ...(d.wind_speed_10m_max?.[i] == null ? {} : { windSpeedMax: d.wind_speed_10m_max[i] }),
-    ...(d.sunrise?.[i] == null ? {} : { sunrise: d.sunrise[i] }),
-    ...(d.sunset?.[i] == null ? {} : { sunset: d.sunset[i] }),
-  }));
+  return d.time.flatMap((date, i) => {
+    const weatherCode = d.weather_code?.[i];
+    const temperatureMax = d.temperature_2m_max?.[i];
+    const temperatureMin = d.temperature_2m_min?.[i];
+    if (
+      !date ||
+      weatherCode == null ||
+      temperatureMax == null ||
+      temperatureMin == null ||
+      ![weatherCode, temperatureMax, temperatureMin].every(Number.isFinite)
+    )
+      return [];
+    return [
+      {
+        date,
+        ...(data.timezone ? { timeZone: data.timezone } : {}),
+        weatherCode,
+        temperatureMax,
+        temperatureMin,
+        ...(d.precipitation_sum?.[i] == null ? {} : { precipitationSum: d.precipitation_sum[i] }),
+        ...(d.wind_speed_10m_max?.[i] == null ? {} : { windSpeedMax: d.wind_speed_10m_max[i] }),
+        ...(d.sunrise?.[i] == null ? {} : { sunrise: d.sunrise[i] }),
+        ...(d.sunset?.[i] == null ? {} : { sunset: d.sunset[i] }),
+      },
+    ];
+  });
 }
 
 const openMeteoProvider: WeatherProvider = {
@@ -175,7 +198,9 @@ const openMeteoProvider: WeatherProvider = {
         `&forecast_days=${forecastDays}`,
     );
     const data = await fetchOpenMeteo(url);
-    return { source: "open-meteo", points: parseHourly(data).slice(0, hours) };
+    const points = parseHourly(data).slice(0, hours);
+    if (!points.length) throw new ProviderDeclinedError("no-data");
+    return { source: "open-meteo", points };
   },
 
   async getDailyForecast(
@@ -193,7 +218,9 @@ const openMeteoProvider: WeatherProvider = {
         `&forecast_days=${forecastDays}`,
     );
     const data = await fetchOpenMeteo(url);
-    return { source: "open-meteo", points: parseDaily(data).slice(0, days) };
+    const points = parseDaily(data).slice(0, days);
+    if (!points.length) throw new ProviderDeclinedError("no-data");
+    return { source: "open-meteo", points };
   },
 };
 

@@ -7,7 +7,7 @@ import type {
   WeatherResponse,
 } from "@openmapx/core";
 import { localDateInZone } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import { type IntegrationContext, ProviderDeclinedError } from "@openmapx/integration-framework";
 import {
   fetchJsonWithTimeout,
   forecastTimeZone,
@@ -48,13 +48,11 @@ function intensity(rateMmPerHour: number | null): Intensity {
   return rateMmPerHour < 7.6 ? "moderate" : "heavy";
 }
 
-function cloudCoverToWmo(cloudCover: number | null): number {
-  if (cloudCover != null) {
-    if (cloudCover < 25) return 0;
-    if (cloudCover < 75) return 2;
-  }
-  if (cloudCover != null) return 3;
-  throw new Error("No Bright Sky condition or cloud cover");
+function cloudCoverToWmo(cloudCover: number | null): number | undefined {
+  if (cloudCover == null) return undefined;
+  if (cloudCover < 25) return 0;
+  if (cloudCover < 75) return 2;
+  return 3;
 }
 
 interface BrightSkyConditions {
@@ -71,7 +69,7 @@ interface BrightSkyConditions {
 export function brightSkyWeatherCode(
   record: BrightSkyConditions,
   precipitationRateMmPerHour: number | null,
-): number {
+): number | undefined {
   const stated =
     record.condition && record.condition !== "dry" ? record.condition : (record.icon ?? "");
   if (stated === "fog") return 45;
@@ -137,6 +135,12 @@ const brightSkyProvider: WeatherProvider = {
 
     const w = data.weather;
     if (!w || w.temperature == null) throw new Error("No Bright Sky data (outside Germany?)");
+    const weatherCode = brightSkyWeatherCode(
+      w,
+      w.precipitation_10 == null ? null : w.precipitation_10 * 6,
+    );
+    if (weatherCode === undefined) throw new Error("No Bright Sky condition or cloud cover");
+    const isDay = iconIsDay(w.icon);
 
     const isImperial = options?.units === "imperial";
     const temperature = w.temperature;
@@ -155,11 +159,8 @@ const brightSkyProvider: WeatherProvider = {
         ...(w.wind_gust_speed_10 == null ? {} : { windGusts: speed(w.wind_gust_speed_10) }),
         ...(w.precipitation_10 == null ? {} : { precipitation: w.precipitation_10 }),
         ...(w.cloud_cover == null ? {} : { cloudCover: w.cloud_cover }),
-        weatherCode: brightSkyWeatherCode(
-          w,
-          w.precipitation_10 == null ? null : w.precipitation_10 * 6,
-        ),
-        ...(iconIsDay(w.icon) === undefined ? {} : { isDay: iconIsDay(w.icon) }),
+        weatherCode,
+        ...(isDay === undefined ? {} : { isDay }),
         time: w.timestamp,
       },
       source: "bright-sky",
@@ -180,28 +181,38 @@ const brightSkyProvider: WeatherProvider = {
       `${BASE_URL}/weather?lat=${lat}&lon=${lon}&date=${now.toISOString().slice(0, 10)}&last_date=${end.toISOString().slice(0, 10)}`,
     );
 
-    if (!data.weather?.length) throw new Error("No forecast data from Bright Sky");
+    if (!data.weather?.length) throw new ProviderDeclinedError("no-data");
 
     const isImperial = options?.units === "imperial";
 
-    const points = data.weather.slice(0, hours).map((h) => {
-      if (h.temperature == null) throw new Error("No Bright Sky forecast temperature");
-      return {
-        time: h.timestamp,
-        temperature: isImperial ? (h.temperature * 9) / 5 + 32 : h.temperature,
-        weatherCode: brightSkyWeatherCode(h, h.precipitation),
-        ...(h.precipitation_probability == null
-          ? {}
-          : { precipitationProbability: h.precipitation_probability }),
-        ...(h.precipitation == null ? {} : { precipitation: h.precipitation }),
-        ...(h.wind_speed == null
-          ? {}
-          : { windSpeed: isImperial ? h.wind_speed / 1.609 : h.wind_speed }),
-        ...(h.wind_direction == null ? {} : { windDirection: h.wind_direction }),
-        ...(h.cloud_cover == null ? {} : { cloudCover: h.cloud_cover }),
-        ...(h.pressure_msl == null ? {} : { pressure: h.pressure_msl }),
-      };
+    const points = data.weather.slice(0, hours).flatMap((h) => {
+      const weatherCode = brightSkyWeatherCode(h, h.precipitation);
+      if (
+        h.temperature == null ||
+        !Number.isFinite(h.temperature) ||
+        weatherCode === undefined ||
+        !Number.isFinite(Date.parse(h.timestamp))
+      )
+        return [];
+      return [
+        {
+          time: h.timestamp,
+          temperature: isImperial ? (h.temperature * 9) / 5 + 32 : h.temperature,
+          weatherCode,
+          ...(h.precipitation_probability == null
+            ? {}
+            : { precipitationProbability: h.precipitation_probability }),
+          ...(h.precipitation == null ? {} : { precipitation: h.precipitation }),
+          ...(h.wind_speed == null
+            ? {}
+            : { windSpeed: isImperial ? h.wind_speed / 1.609 : h.wind_speed }),
+          ...(h.wind_direction == null ? {} : { windDirection: h.wind_direction }),
+          ...(h.cloud_cover == null ? {} : { cloudCover: h.cloud_cover }),
+          ...(h.pressure_msl == null ? {} : { pressure: h.pressure_msl }),
+        },
+      ];
     });
+    if (!points.length) throw new ProviderDeclinedError("no-data");
     return { source: "bright-sky", points };
   },
 
@@ -223,7 +234,7 @@ const brightSkyProvider: WeatherProvider = {
         `&last_date=${localDateInZone(end, timeZone)}&tz=${encodeURIComponent(timeZone)}`,
     );
 
-    if (!data.weather?.length) throw new Error("No forecast data from Bright Sky");
+    if (!data.weather?.length) throw new ProviderDeclinedError("no-data");
 
     const isImperial = options?.units === "imperial";
     const convertTemp = (c: number) => (isImperial ? (c * 9) / 5 + 32 : c);
@@ -235,6 +246,9 @@ const brightSkyProvider: WeatherProvider = {
       timeZone,
     )) {
       if (results.length >= days) break;
+      if (records.some((h) => h.temperature == null || !Number.isFinite(h.temperature))) continue;
+      const weatherCode = brightSkyWeatherCode(noon, noon.precipitation);
+      if (weatherCode === undefined) continue;
 
       let minTemp = Number.POSITIVE_INFINITY;
       let maxTemp = Number.NEGATIVE_INFINITY;
@@ -244,7 +258,7 @@ const brightSkyProvider: WeatherProvider = {
       let hasWind = true;
 
       for (const h of records) {
-        if (h.temperature == null) throw new Error("No Bright Sky forecast temperature");
+        if (h.temperature == null) continue;
         const temp = h.temperature;
         if (temp < minTemp) minTemp = temp;
         if (temp > maxTemp) maxTemp = temp;
@@ -257,7 +271,7 @@ const brightSkyProvider: WeatherProvider = {
       results.push({
         date,
         timeZone,
-        weatherCode: brightSkyWeatherCode(noon, noon.precipitation),
+        weatherCode,
         temperatureMax: convertTemp(maxTemp),
         temperatureMin: convertTemp(minTemp),
         ...(hasPrecipitation ? { precipitationSum: precipSum } : {}),
@@ -265,6 +279,7 @@ const brightSkyProvider: WeatherProvider = {
       });
     }
 
+    if (!results.length) throw new ProviderDeclinedError("no-data");
     return { source: "bright-sky", points: results };
   },
 };

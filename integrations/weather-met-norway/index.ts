@@ -6,7 +6,7 @@ import type {
   WeatherOptions,
   WeatherResponse,
 } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import { type IntegrationContext, ProviderDeclinedError } from "@openmapx/integration-framework";
 import {
   fetchJsonWithTimeout,
   forecastTimeZone,
@@ -73,22 +73,22 @@ export const SYMBOL_TO_WMO: Readonly<Record<string, number>> = {
 };
 
 interface MetInstantDetails {
-  air_temperature: number;
-  air_pressure_at_sea_level: number;
-  cloud_area_fraction: number;
-  relative_humidity: number;
-  wind_from_direction: number;
-  wind_speed: number;
-  wind_speed_of_gust?: number;
+  air_temperature?: number | null;
+  air_pressure_at_sea_level?: number | null;
+  cloud_area_fraction?: number | null;
+  relative_humidity?: number | null;
+  wind_from_direction?: number | null;
+  wind_speed?: number | null;
+  wind_speed_of_gust?: number | null;
 }
 
 interface MetPeriodDetails {
-  precipitation_amount: number;
-  precipitation_amount_max?: number;
-  precipitation_amount_min?: number;
-  probability_of_precipitation?: number;
-  air_temperature_max?: number;
-  air_temperature_min?: number;
+  precipitation_amount?: number | null;
+  precipitation_amount_max?: number | null;
+  precipitation_amount_min?: number | null;
+  probability_of_precipitation?: number | null;
+  air_temperature_max?: number | null;
+  air_temperature_min?: number | null;
 }
 
 interface MetTimeseriesEntry {
@@ -119,8 +119,8 @@ export function parseMetSymbol(symbolCode: string): { wmo: number | undefined; i
   };
 }
 
-function cloudCoverToWmo(cloudCover: number): number {
-  if (cloudCover == null) throw new Error("No MET Norway condition or cloud cover");
+function cloudCoverToWmo(cloudCover: number | null | undefined): number | undefined {
+  if (cloudCover == null) return undefined;
   if (cloudCover < 25) return 0;
   if (cloudCover < 75) return 2;
   return 3;
@@ -130,7 +130,7 @@ function cloudCoverToWmo(cloudCover: number): number {
  * An entry's symbol for its own next period. Without a known symbol, the
  * forecast cloud cover is classified rather than guessing a condition.
  */
-function entryConditions(entry: MetTimeseriesEntry): { wmo: number; isDay?: boolean } {
+function entryConditions(entry: MetTimeseriesEntry): { wmo: number | undefined; isDay?: boolean } {
   const symbol =
     entry.data.next_1_hours?.summary.symbol_code ?? entry.data.next_6_hours?.summary.symbol_code;
   const parsed = symbol ? parseMetSymbol(symbol) : { wmo: undefined };
@@ -151,8 +151,8 @@ const HOUR_MS = 60 * 60 * 1000;
  */
 function countedPrecipitation(
   timeseries: MetTimeseriesEntry[],
-): Map<MetTimeseriesEntry, number | undefined> {
-  const counted = new Map<MetTimeseriesEntry, number | undefined>();
+): Map<MetTimeseriesEntry, number | null | undefined> {
+  const counted = new Map<MetTimeseriesEntry, number | null | undefined>();
   let coveredUntil = Number.NEGATIVE_INFINITY;
   for (const entry of timeseries) {
     const start = Date.parse(entry.time);
@@ -163,8 +163,6 @@ function countedPrecipitation(
     } else if (entry.data.next_6_hours) {
       counted.set(entry, entry.data.next_6_hours.details.precipitation_amount);
       coveredUntil = start + 6 * HOUR_MS;
-    } else {
-      counted.set(entry, undefined);
     }
   }
   return counted;
@@ -185,8 +183,10 @@ const metNorwayProvider: WeatherProvider = {
     if (!entry) throw new Error("No timeseries data from MET Norway");
 
     const d = entry.data.instant.details;
-    if (!Number.isFinite(d.air_temperature)) throw new Error("No MET Norway temperature");
+    if (d.air_temperature == null || !Number.isFinite(d.air_temperature))
+      throw new Error("No MET Norway temperature");
     const { wmo, isDay } = entryConditions(entry);
+    if (wmo === undefined) throw new Error("No MET Norway condition or cloud cover");
 
     const isImperial = options?.units === "imperial";
     const windMultiplier = isImperial ? 2.237 : 3.6; // m/s → mph or km/h
@@ -230,8 +230,14 @@ const metNorwayProvider: WeatherProvider = {
       if (results.length >= hours) break;
 
       const d = entry.data.instant.details;
-      if (!Number.isFinite(d.air_temperature)) throw new Error("No MET Norway temperature");
+      if (
+        d.air_temperature == null ||
+        !Number.isFinite(d.air_temperature) ||
+        !Number.isFinite(Date.parse(entry.time))
+      )
+        continue;
       const { wmo } = entryConditions(entry);
+      if (wmo === undefined) continue;
 
       results.push({
         time: entry.time,
@@ -253,6 +259,7 @@ const metNorwayProvider: WeatherProvider = {
       });
     }
 
+    if (!results.length) throw new ProviderDeclinedError("no-data");
     return { source: "met-norway", points: results };
   },
 
@@ -277,6 +284,16 @@ const metNorwayProvider: WeatherProvider = {
       timeZone,
     )) {
       if (results.length >= days) break;
+      if (
+        entries.some(
+          (entry) =>
+            entry.data.instant.details.air_temperature == null ||
+            !Number.isFinite(entry.data.instant.details.air_temperature),
+        )
+      )
+        continue;
+      const { wmo } = entryConditions(noon);
+      if (wmo === undefined) continue;
 
       let minTemp = Number.POSITIVE_INFINITY;
       let maxTemp = Number.NEGATIVE_INFINITY;
@@ -296,7 +313,7 @@ const metNorwayProvider: WeatherProvider = {
           }
         }
         const temp = entry.data.instant.details.air_temperature;
-        if (!Number.isFinite(temp)) throw new Error("No MET Norway temperature");
+        if (temp == null) continue;
         if (temp < minTemp) minTemp = temp;
         if (temp > maxTemp) maxTemp = temp;
         if (entry.data.instant.details.wind_speed == null) hasWind = false;
@@ -312,8 +329,6 @@ const metNorwayProvider: WeatherProvider = {
         }
       }
 
-      const { wmo } = entryConditions(noon);
-
       const convertTemp = (c: number) => (isImperial ? (c * 9) / 5 + 32 : c);
 
       results.push({
@@ -327,6 +342,7 @@ const metNorwayProvider: WeatherProvider = {
       });
     }
 
+    if (!results.length) throw new ProviderDeclinedError("no-data");
     return { source: "met-norway", points: results };
   },
 };

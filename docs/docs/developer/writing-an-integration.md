@@ -486,10 +486,14 @@ maximum as complete. Unit conversion must preserve absence and measured zeros.
 Current conditions require `time`, `temperature` and `weatherCode`. All other
 readings, including `isDay`, are optional: publish day/night only when the source
 identifies it. If required temperature or condition evidence is unavailable,
-decline the acquisition so the orchestrator can try another provider. Consumers
-omit missing rows and icons; a future forecast chart must retain gaps and omit an
-entirely absent series. Do not derive dry weather, calm wind or clear skies from
-missing measurements. These rules also apply through `@openmapx/integration-sdk/weather`.
+decline the current acquisition so the orchestrator can try another provider.
+Omit a forecast hour or day missing required values and deliver the remaining
+steps; decline with `ProviderDeclinedError("no-data")` when none remain. Consumers
+omit missing readings. Icon artwork uses provider day/night when available and
+otherwise the sun's position at the requested place and weather time; this does
+not add a provider reading. Do not derive dry weather, calm wind or clear skies
+from missing measurements unless the source explicitly defines absence that way.
+These rules also apply through `@openmapx/integration-sdk/weather`.
 
 The same shape holds for `registerGeocodingProvider`, `registerRoutingProvider`,
 `registerKnowledgeProvider`, `registerPhotoProvider`, and the rest. The typed

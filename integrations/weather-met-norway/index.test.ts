@@ -7,70 +7,6 @@ import { parseMetSymbol, SYMBOL_TO_WMO, setup } from "./index.js";
 
 const COORDS: LngLat = [10.7522, 59.9139];
 
-it("declines missing required temperatures in all answers", async () => {
-  const data = sampleResponse();
-  for (const entry of data.properties.timeseries)
-    Reflect.set(entry.data.instant.details, "air_temperature", null);
-  mockFetch.mockImplementation(() => mockOk(data));
-  const provider = getProvider();
-  await expect(provider.getCurrentWeather(COORDS)).rejects.toThrow();
-  await expect(provider.getHourlyForecast(COORDS, 2)).rejects.toThrow();
-  await expect(provider.getDailyForecast(COORDS, 2)).rejects.toThrow();
-});
-
-it("does not manufacture a zero daily total from periods already counted on the previous day", async () => {
-  const data = sampleResponse();
-  const first = data.properties.timeseries[0];
-  const second = data.properties.timeseries[1];
-  if (!first || !second) throw new Error("Missing fixture points");
-  first.time = "2026-03-10T23:00:00Z";
-  Reflect.deleteProperty(first.data, "next_1_hours");
-  second.time = "2026-03-11T00:00:00Z";
-  data.properties.timeseries = [first, second];
-  mockFetch.mockResolvedValueOnce(mockOk(data));
-  const { points } = await getProvider().getDailyForecast([0, 0], 2);
-  expect(points[0]?.precipitationSum).toBe(1);
-  expect(points[1]).not.toHaveProperty("precipitationSum");
-});
-
-it("keeps missing compact readings absent instead of zero or NaN", async () => {
-  const data = sampleResponse();
-  for (const entry of data.properties.timeseries) {
-    for (const key of [
-      "air_pressure_at_sea_level",
-      "cloud_area_fraction",
-      "relative_humidity",
-      "wind_from_direction",
-      "wind_speed",
-      "wind_speed_of_gust",
-    ]) {
-      Reflect.deleteProperty(entry.data.instant.details, key);
-    }
-    for (const period of [entry.data.next_1_hours, entry.data.next_6_hours]) {
-      if (!period) continue;
-      Reflect.deleteProperty(period.details, "probability_of_precipitation");
-      Reflect.deleteProperty(period.details, "precipitation_amount");
-      period.summary.symbol_code = "cloudy";
-    }
-  }
-  mockFetch.mockImplementation(() => mockOk(data));
-  const provider = getProvider();
-  expect((await provider.getCurrentWeather(COORDS, { units: "imperial" })).current).toEqual({
-    time: data.properties.timeseries[0]?.time,
-    temperature: 50,
-    weatherCode: 3,
-  });
-  const hourly = await provider.getHourlyForecast(COORDS, 2, { units: "imperial" });
-  expect(hourly.points).toHaveLength(2);
-  for (const point of hourly.points) {
-    expect(Object.keys(point).sort()).toEqual(["temperature", "time", "weatherCode"]);
-  }
-  const daily = await provider.getDailyForecast(COORDS, 2);
-  for (const point of daily.points) {
-    expect(Object.hasOwn(point, "precipitationSum")).toBe(false);
-    expect(Object.hasOwn(point, "windSpeedMax")).toBe(false);
-  }
-});
 const AUCKLAND: LngLat = [174.7633, -36.8485];
 const NEW_YORK: LngLat = [-74.006, 40.7128];
 
@@ -180,6 +116,104 @@ afterEach(() => {
 });
 
 describe("MET Norway weather provider", () => {
+  it("declines missing required temperatures in all answers", async () => {
+    const data = sampleResponse();
+    for (const entry of data.properties.timeseries)
+      Reflect.set(entry.data.instant.details, "air_temperature", null);
+    mockFetch.mockImplementation(() => mockOk(data));
+    const provider = getProvider();
+    await expect(provider.getCurrentWeather(COORDS)).rejects.toThrow();
+    await expect(provider.getHourlyForecast(COORDS, 2)).rejects.toMatchObject({
+      reason: "no-data",
+    });
+    await expect(provider.getDailyForecast(COORDS, 2)).rejects.toMatchObject({ reason: "no-data" });
+  });
+
+  it("does not manufacture a zero daily total from periods already counted on the previous day", async () => {
+    const data = sampleResponse();
+    const first = data.properties.timeseries[0];
+    const second = data.properties.timeseries[1];
+    if (!first || !second) throw new Error("Missing fixture points");
+    first.time = "2026-03-10T23:00:00Z";
+    Reflect.deleteProperty(first.data, "next_1_hours");
+    second.time = "2026-03-11T00:00:00Z";
+    data.properties.timeseries = [first, second];
+    mockFetch.mockResolvedValueOnce(mockOk(data));
+    const { points } = await getProvider().getDailyForecast([0, 0], 2);
+    expect(points[0]?.precipitationSum).toBe(1);
+    expect(points[1]).not.toHaveProperty("precipitationSum");
+  });
+
+  it("keeps missing compact readings absent instead of zero or NaN", async () => {
+    const data = sampleResponse();
+    for (const entry of data.properties.timeseries) {
+      for (const key of [
+        "air_pressure_at_sea_level",
+        "cloud_area_fraction",
+        "relative_humidity",
+        "wind_from_direction",
+        "wind_speed",
+        "wind_speed_of_gust",
+      ]) {
+        Reflect.deleteProperty(entry.data.instant.details, key);
+      }
+      for (const period of [entry.data.next_1_hours, entry.data.next_6_hours]) {
+        if (!period) continue;
+        Reflect.deleteProperty(period.details, "probability_of_precipitation");
+        Reflect.deleteProperty(period.details, "precipitation_amount");
+        period.summary.symbol_code = "cloudy";
+      }
+    }
+    mockFetch.mockImplementation(() => mockOk(data));
+    const provider = getProvider();
+    expect((await provider.getCurrentWeather(COORDS, { units: "imperial" })).current).toEqual({
+      time: data.properties.timeseries[0]?.time,
+      temperature: 50,
+      weatherCode: 3,
+    });
+    const hourly = await provider.getHourlyForecast(COORDS, 2, { units: "imperial" });
+    expect(hourly.points).toHaveLength(2);
+    for (const point of hourly.points) {
+      expect(Object.keys(point).sort()).toEqual(["temperature", "time", "weatherCode"]);
+    }
+    const daily = await provider.getDailyForecast(COORDS, 2);
+    for (const point of daily.points) {
+      expect(Object.hasOwn(point, "precipitationSum")).toBe(false);
+      expect(Object.hasOwn(point, "windSpeedMax")).toBe(false);
+    }
+  });
+
+  it("keeps the final day's precipitation when the last instant has no period", async () => {
+    const data = sampleResponse();
+    const last = structuredClone(nth(data.properties.timeseries, 2));
+    last.time = "2026-03-11T18:00:00Z";
+    Reflect.deleteProperty(last.data, "next_6_hours");
+    data.properties.timeseries.push(last);
+    mockFetch.mockResolvedValueOnce(mockOk(data));
+    expect((await getProvider().getDailyForecast(COORDS, 7)).points[1]?.precipitationSum).toBe(2);
+  });
+
+  it.each(["temperature", "condition"])(
+    "keeps other forecast steps without a required %s",
+    async (missing) => {
+      const data = sampleResponse();
+      const entry = nth(data.properties.timeseries, 1);
+      if (missing === "temperature")
+        Reflect.set(entry.data.instant.details, "air_temperature", null);
+      else {
+        Reflect.set(entry.data.instant.details, "cloud_area_fraction", null);
+        if (entry.data.next_1_hours) entry.data.next_1_hours.summary.symbol_code = "unknown";
+      }
+      mockFetch.mockImplementation(() => mockOk(data));
+      const provider = getProvider();
+      expect(
+        (await provider.getHourlyForecast(COORDS, 24)).points.map((p) => p.temperature),
+      ).toEqual([10]);
+      expect((await provider.getDailyForecast(COORDS, 7)).points.map((p) => p.date)).toEqual([
+        "2026-03-11",
+      ]);
+    },
+  );
   it("maps current weather, preferring the next_1_hours symbol and precipitation", async () => {
     mockFetch.mockResolvedValueOnce(mockOk(sampleResponse()));
 

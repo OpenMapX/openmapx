@@ -41,5 +41,5 @@ export function useMapCenterWeather({ enabled }: { enabled: boolean }) {
   // Nulls disable the underlying query, so nothing is fetched.
   const active = enabled && center !== null && zoom >= MIN_WEATHER_ZOOM;
   const { data } = useCurrentWeather(active ? center.lat : null, active ? center.lng : null);
-  return { data, zoom };
+  return { data, zoom, center };
 }
