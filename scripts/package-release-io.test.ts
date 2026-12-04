@@ -40,13 +40,15 @@ const context = {
 function fixture() {
   const cwd = mkdtempSync(join(tmpdir(), "openmapx-package-io-"));
   dirs.push(cwd);
-  const packages = ["extension-contracts", "extension-cli"].map((slug) => ({
-    name: `@openmapx/${slug}`,
-    directory: `packages/${slug}`,
-    version: "0.1.0",
-    private: false,
-    dependencies: {},
-  }));
+  const packages = ["extension-contracts", "integration-sdk", "web-sdk", "extension-cli"].map(
+    (slug) => ({
+      name: `@openmapx/${slug}`,
+      directory: `packages/${slug}`,
+      version: "0.1.0",
+      private: false,
+      dependencies: {},
+    }),
+  );
   const batch = planPackageRelease({
     operation: "qualify",
     context,
@@ -98,7 +100,7 @@ function statement(item: { name: string; version: string; sha512: string }) {
     predicateType: "https://slsa.dev/provenance/v1",
     subject: [
       {
-        name: `${item.name === "@openmapx/extension-contracts" ? "pkg:npm/%40openmapx/extension-contracts" : "pkg:npm/%40openmapx/extension-cli"}@${item.version}`,
+        name: `pkg:npm/%40openmapx/${item.name.split("/")[1]}@${item.version}`,
         digest: { sha512: item.sha512 },
       },
     ],

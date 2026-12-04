@@ -1,0 +1,123 @@
+import { expect, it } from "vitest";
+import { checkPackedPackage, suppliedTarballs } from "./packed-package-contract.mjs";
+import { sdkConsumerPrograms } from "./sdk-consumer-programs.mjs";
+
+it("qualifies the backend SDK in NodeNext and Bundler and the browser SDK in Bundler", () => {
+  expect(
+    Object.fromEntries(
+      Object.entries(sdkConsumerPrograms).map(([name, programs]) => [
+        name,
+        programs.map((program) => [program.module, program.moduleResolution]),
+      ]),
+    ),
+  ).toEqual({
+    "@openmapx/integration-sdk": [
+      ["NodeNext", "NodeNext"],
+      ["ESNext", "Bundler"],
+    ],
+    "@openmapx/web-sdk": [["ESNext", "Bundler"]],
+  });
+  for (const programs of Object.values(sdkConsumerPrograms)) {
+    for (const program of programs) {
+      expect(program.strict).toBe(true);
+      expect(program.skipLibCheck).toBe(false);
+      expect(program.noEmit).toBe(true);
+    }
+  }
+  for (const program of sdkConsumerPrograms["@openmapx/integration-sdk"]) {
+    expect(program.lib).toEqual(["ES2024"]);
+    expect(program.types).toEqual(["node"]);
+  }
+});
+
+const names = new Set(["@openmapx/integration-sdk", "@openmapx/extension-contracts"]);
+function fixture() {
+  return new Map([
+    ["package/README.md", "SDK"],
+    ["package/LICENSE", "Apache-2.0"],
+    ["package/api-report.json", "{}\n"],
+    ["package/dist/index.js", 'import "zod"; import "node:fs"; import "./chunk.js";'],
+    ["package/dist/chunk.js", "export const value = 1;"],
+    ["package/dist/index.d.ts", 'export type T = import("@openmapx/extension-contracts").T;'],
+    [
+      "package/package.json",
+      JSON.stringify({
+        name: "@openmapx/integration-sdk",
+        version: "1.0.0",
+        dependencies: { "@openmapx/extension-contracts": "^0.1.0", zod: "^4.6.7" },
+        exports: {
+          ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
+          "./api-report.json": "./api-report.json",
+          "./package.json": "./package.json",
+        },
+      }),
+    ],
+  ]);
+}
+const check = (files: Map<string, string>) =>
+  checkPackedPackage({
+    paths: [...files.keys()],
+    read: (path: string) => files.get(path),
+    name: "@openmapx/integration-sdk",
+    ledgerNames: names,
+    apiReport: "{}\n",
+  });
+it("accepts public imports, relative chunks, builtins and exported reports", () => {
+  expect(() => check(fixture())).not.toThrow();
+});
+it.each([
+  "package/src/index.ts",
+  "package/dist/host.ts",
+  "package/dist/metafile-esm.json",
+  "package/dist/index.js.map",
+  "package/dist/index.test.js",
+])("refuses leaked %s", (path) => {
+  const files = fixture();
+  files.set(path, "{}");
+  expect(() => check(files)).toThrow(/source|metadata|private/i);
+});
+it.each(["@openmapx/provider-kit", "undeclared", "https://example.com/code.js"])(
+  "refuses undeclared import %s",
+  (specifier) => {
+    const files = fixture();
+    files.set("package/dist/index.d.ts", `export type T = import("${specifier}").T;`);
+    expect(() => check(files)).toThrow(/undeclared import/);
+  },
+);
+it.each(["workspace:^", "file:../contracts", "latest"])(
+  "refuses non-semver public dependencies %s",
+  (range) => {
+    const files = fixture();
+    const manifest = JSON.parse(files.get("package/package.json") ?? "{}");
+    manifest.peerDependencies = { "@openmapx/extension-contracts": range };
+    files.set("package/package.json", JSON.stringify(manifest));
+    expect(() => check(files)).toThrow(/workspace|semver/);
+  },
+);
+it("requires the exact committed API report", () => {
+  const files = fixture();
+  files.set("package/api-report.json", "{} ");
+  expect(() => check(files)).toThrow(/API report/);
+});
+it("rejects private and unexpected SDK dependencies", () => {
+  for (const dependency of ["@openmapx/core", "other-library"]) {
+    const files = fixture();
+    const manifest = JSON.parse(files.get("package/package.json") ?? "{}");
+    manifest.dependencies[dependency] = "^1.0.0";
+    files.set("package/package.json", JSON.stringify(manifest));
+    expect(() => check(files)).toThrow(/dependency/);
+  }
+});
+it("requires every candidate exactly once", () => {
+  expect(suppliedTarballs([], names)).toEqual(new Map());
+  expect(() => suppliedTarballs(["@openmapx/integration-sdk=/tmp/sdk.tgz"], names)).toThrow(
+    /all ledger/,
+  );
+  expect(() => suppliedTarballs(["other=/tmp/sdk.tgz"], names)).toThrow(/Unknown/);
+  expect(() =>
+    suppliedTarballs(
+      ["@openmapx/integration-sdk=/tmp/sdk.tgz", "@openmapx/integration-sdk=/tmp/again.tgz"],
+      names,
+    ),
+  ).toThrow(/Duplicate/);
+});

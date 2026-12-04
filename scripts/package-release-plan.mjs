@@ -1,4 +1,9 @@
-export const packageNames = ["@openmapx/extension-contracts", "@openmapx/extension-cli"];
+import { readFileSync } from "node:fs";
+import { transformPackedManifest } from "./pack-manifest.mjs";
+
+export const packageNames = JSON.parse(
+  readFileSync(new URL("./public-packages.json", import.meta.url), "utf8"),
+).packages.map((item) => item.name);
 export const repository = "OpenMapX/openmapx";
 export const workflow = ".github/workflows/package-release.yml";
 export function assert(condition, message) {
@@ -23,14 +28,16 @@ export function validateContext(context) {
 }
 export function validateNativePlan(nativePlan, packages, selected, packed = false) {
   assert(
-    nativePlan?.version === 1 && Array.isArray(nativePlan.plan) && nativePlan.plan.length <= 2,
+    nativePlan?.version === 1 &&
+      Array.isArray(nativePlan.plan) &&
+      nativePlan.plan.length <= packageNames.length,
     "Invalid native Changesets plan version/groups",
   );
   assert(Object.keys(nativePlan).sort().join() === "plan,version", "Unexpected native plan fields");
   const seen = new Set();
   for (const group of nativePlan.plan) {
     assert(
-      Array.isArray(group) && group.length > 0 && group.length <= 2,
+      Array.isArray(group) && group.length > 0 && group.length <= packageNames.length,
       "Malformed native plan group",
     );
     for (const entry of group) {
@@ -81,8 +88,8 @@ export function planPackageRelease(input) {
   );
   assert(
     Array.isArray(packages) &&
-      packages.length === 2 &&
-      new Set(packages.map((p) => p.name)).size === 2,
+      packages.length === packageNames.length &&
+      new Set(packages.map((p) => p.name)).size === packageNames.length,
     "Changed qualified public allowlist",
   );
   for (const item of packages) {
@@ -93,12 +100,16 @@ export function planPackageRelease(input) {
         versionPattern.test(item.version),
       "Changed qualified public allowlist/manifest",
     );
-    // Today both artifacts are self-contained. A future public dependency graph
-    // needs explicit closure/ordering support instead of silently dropping nodes.
+    const sdk = ["@openmapx/integration-sdk", "@openmapx/web-sdk"].includes(item.name);
+    const runtime = sdk ? transformPackedManifest(item, new Set(packageNames)) : item;
+    // The SDKs depend on the contracts package, which is qualified first. Other
+    // public dependency graphs still need explicit closure support.
     for (const field of ["dependencies", "optionalDependencies", "peerDependencies"]) {
-      for (const [name, range] of Object.entries(item[field] ?? {}))
+      for (const [name, range] of Object.entries(runtime[field] ?? {}))
         assert(
-          !name.startsWith("@openmapx/") && !String(range).startsWith("workspace:"),
+          sdk && name === "@openmapx/extension-contracts"
+            ? /^(?:workspace:)?(?:\^|~)?(?:\d+\.\d+\.\d+)?$/.test(String(range))
+            : !name.startsWith("@openmapx/") && !String(range).startsWith("workspace:"),
           "Unsupported public runtime dependency topology; qualify closure and dependency order first",
         );
     }
@@ -107,7 +118,8 @@ export function planPackageRelease(input) {
     Array.isArray(input.pending) && input.pending.length === 0,
     "Pending qualified Changesets require a deliberate version batch first",
   );
-  let selected = packages;
+  const orderedPackages = packageNames.map((name) => packages.find((item) => item.name === name));
+  let selected = orderedPackages;
   let versionPr = null;
   let sourceCI = null;
   if (operation === "publish") {
@@ -171,6 +183,7 @@ export function planPackageRelease(input) {
       );
       return item;
     });
+    selected.sort((a, b) => packageNames.indexOf(a.name) - packageNames.indexOf(b.name));
     versionPr = { number: pr.number, mergeSha: pr.merge_commit_sha, headSha: pr.head.sha };
     sourceCI = { runId: ci.id, attempt: ci.run_attempt };
   }
@@ -182,6 +195,6 @@ export function planPackageRelease(input) {
     versionPr,
     toolVersion: input.toolVersion,
     selected,
-    consumers: packages,
+    consumers: orderedPackages,
   };
 }

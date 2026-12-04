@@ -12,10 +12,12 @@ import {
 } from "./package-release.mjs";
 
 const sha = "a".repeat(40);
-const names: readonly [string, string] = [
+const names = [
   "@openmapx/extension-contracts",
+  "@openmapx/integration-sdk",
+  "@openmapx/web-sdk",
   "@openmapx/extension-cli",
-];
+] as const;
 function input(operation = "publish") {
   return {
     operation,
@@ -58,7 +60,7 @@ function input(operation = "publish") {
     pending: [],
     packages: names.map((name, i) => ({
       name,
-      directory: `packages/extension-${i ? "cli" : "contracts"}`,
+      directory: `packages/${name.split("/")[1]}`,
       version: i ? "0.1.0" : "0.1.1",
       private: false,
       dependencies: {},
@@ -244,7 +246,7 @@ describe("qualified package batch planning", () => {
   });
   it("fails unsupported future public runtime dependency topology", () => {
     const data = input();
-    nth(data.packages, 1).dependencies = { [names[0]]: "^0.1.0" };
+    nth(data.packages, 3).dependencies = { [names[0]]: "^0.1.0" };
     expect(() => planPackageRelease(data)).toThrow(/topology/);
   });
 });
@@ -421,7 +423,7 @@ it("shows the selected and consumer-only artifacts plus binding identities befor
     hash: "f".repeat(64),
     all: [
       { ...data.packages[0], selected: true, integrity: "sha512-selected" },
-      { ...data.packages[1], selected: false, integrity: "sha512-companion" },
+      { ...data.packages[3], selected: false, integrity: "sha512-companion" },
     ],
     receipt: { nativePlanSha256: "e".repeat(64), tools: { changesets: "3.0.3" } },
   });

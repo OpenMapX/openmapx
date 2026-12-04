@@ -1008,6 +1008,40 @@ describe("additional export kinds and machine independence", () => {
 describe("checkReports", () => {
   const packages = [{ directory: "pkg", governedBy: "platform" }] as const;
   const versions = { platform: "1.0", webPlatform: "1.0" };
+  it("allows a frozen SDK minor to follow a pending protocol minor", () => {
+    const tempRoot = createTempPackage({ "src/index.ts": "export const value = 1;" });
+    try {
+      writeReports({ root: tempRoot, packages, versions });
+      const path = join(tempRoot, "pkg/api-report.json");
+      const report = JSON.parse(readFileSync(path, "utf8"));
+      writeFileSync(path, serializeReport({ ...report, frozen: true }));
+      const result = checkReports({
+        root: tempRoot,
+        packages,
+        versions: { ...versions, platform: "1.1" },
+        today: "2027-07-01",
+      });
+      expect(result.failures).not.toContain("@fixture/temp is 1.0.0 but PLATFORM_VERSION is 1.1.");
+      expect(result.failures.some((failure: string) => failure.includes("out of date"))).toBe(true);
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+  it("rejects a package version that no longer matches its protocol", () => {
+    const tempRoot = createTempPackage({ "src/index.ts": "export const value = 1;" });
+    const args = { root: tempRoot, packages, versions, today: "2027-07-01" };
+    try {
+      writeReports(args);
+      const path = join(tempRoot, "pkg/package.json");
+      const manifest = JSON.parse(readFileSync(path, "utf8"));
+      writeFileSync(path, JSON.stringify({ ...manifest, version: "0.1.0" }));
+      expect(checkReports(args).failures).toContain(
+        "@fixture/temp is 0.1.0 but PLATFORM_VERSION is 1.0.",
+      );
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
   it("checks drift, malformed deprecations, base compatibility and addition notices", () => {
     const tempRoot = createTempPackage({ "src/index.ts": "export const value = 1;" });
     const args = { root: tempRoot, packages, versions, today: "2027-07-01" };

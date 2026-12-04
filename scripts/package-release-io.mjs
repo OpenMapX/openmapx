@@ -170,16 +170,19 @@ function metadata(manifest, item) {
   for (const field of ["dependencies", "optionalDependencies", "peerDependencies"])
     for (const [name, range] of Object.entries(manifest[field] ?? {}))
       assert(
-        !name.startsWith("@openmapx/") && !String(range).startsWith("workspace:"),
+        (name === "@openmapx/extension-contracts" &&
+        ["@openmapx/integration-sdk", "@openmapx/web-sdk"].includes(item.name)
+          ? /^(?:\^|~)?\d+\.\d+\.\d+$/.test(String(range))
+          : !name.startsWith("@openmapx/")) && !String(range).startsWith("workspace:"),
         "Unsupported packed runtime dependency topology",
       );
 }
 export function writePackageCandidate({ directory, batch, items, tools, run = command }) {
   validateContext(batch.context);
   assert(
-    items.length === 2 &&
-      new Set(items.map((p) => p.name)).size === 2 &&
-      new Set(items.map((p) => p.path)).size === 2,
+    items.length === packageNames.length &&
+      new Set(items.map((p) => p.name)).size === packageNames.length &&
+      new Set(items.map((p) => p.path)).size === packageNames.length,
     "Duplicate/missing candidate entries",
   );
   const recorded = items.map((item) => {
@@ -254,9 +257,9 @@ export function readPackageCandidate({ directory, expectedHash, context, run = c
     "Candidate source/workflow/run/attempt mismatch",
   );
   assert(
-    receipt.items.length === 2 &&
-      new Set(receipt.items.map((p) => p.name)).size === 2 &&
-      new Set(receipt.items.map((p) => p.path)).size === 2,
+    receipt.items.length === packageNames.length &&
+      new Set(receipt.items.map((p) => p.name)).size === packageNames.length &&
+      new Set(receipt.items.map((p) => p.path)).size === packageNames.length,
     "Duplicate candidate entries",
   );
   assert(
@@ -658,16 +661,14 @@ export function createPackageReleasePorts(options = {}) {
         const paths = batch.consumers.map((p) =>
           join(directory, items.find((item) => item.name === p.name).path),
         );
-        const contracts = paths[batch.consumers.findIndex((p) => p.name === packageNames[0])];
-        const extensionCli = paths[batch.consumers.findIndex((p) => p.name === packageNames[1])];
         run(
           process.execPath,
           [
             join(cwd, "scripts/check-packed-packages.mjs"),
-            "--contracts",
-            contracts,
-            "--cli",
-            extensionCli,
+            ...batch.consumers.flatMap((item, index) => [
+              "--tarball",
+              `${item.name}=${paths[index]}`,
+            ]),
           ],
           { cwd, timeout: 300000 },
         );

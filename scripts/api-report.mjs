@@ -1477,6 +1477,18 @@ export function checkReports({ root, packages, versions, base, today }) {
     const committedText = committedTextByDir.get(spec.directory);
     const committedJson = committedByDir.get(spec.directory);
     const expectedText = serializeReport(built);
+    const manifest = JSON.parse(
+      readFileSync(resolve(root, spec.directory, "package.json"), "utf8"),
+    );
+    const versionTie = checkVersionTie({
+      packageVersion: manifest.version,
+      constant: versions[spec.governedBy],
+      frozen: built.frozen,
+      pendingMinor: committedJson?.version !== versions[spec.governedBy],
+      packageName: manifest.name,
+      constantName: spec.governedBy === "webPlatform" ? "WEB_PLATFORM_VERSION" : "PLATFORM_VERSION",
+    });
+    if (versionTie) failures.push(versionTie);
 
     if (committedText !== expectedText) {
       const driftNames = describeDrift(committedJson, built);
