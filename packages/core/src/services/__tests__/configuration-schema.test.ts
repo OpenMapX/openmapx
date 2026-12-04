@@ -34,6 +34,15 @@ function manifests(
 }
 
 describe("ops-agent trusted configuration schema", () => {
+  it("names a rejected pattern and explains how to express a literal dot", () => {
+    const schema = {
+      type: "object",
+      properties: { feedUrl: { type: "string", pattern: "^https://www\\.ndbc\\.noaa\\.gov/" } },
+    };
+    expect(() => assertTrustedConfigurationSchema(schema)).toThrow(
+      /configSchema\.properties\.feedUrl\.pattern.*\[\.\].*escaped dot/,
+    );
+  });
   it("supports every checked-in service and integration config schema", () => {
     const checkedIn = [...manifests("services"), ...manifests("integrations")];
     expect(checkedIn.length).toBeGreaterThan(100);

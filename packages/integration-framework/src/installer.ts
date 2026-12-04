@@ -168,8 +168,10 @@ function assertAgentLoads(directory: string, id: string): void {
   const manifest = readManifest(directory);
   try {
     assertTrustedConfigurationSchema(manifest?.configSchema as Record<string, unknown> | undefined);
-  } catch {
-    throw new Error("configSchema uses a construct the operations agent does not accept");
+  } catch (error) {
+    throw new Error(
+      `configSchema uses a construct the operations agent does not accept: ${(error as Error).message}`,
+    );
   }
   try {
     assertTrustedIntegrationDirectory(directory, id);
@@ -388,6 +390,9 @@ export function validateIntegrationDirectory(directory: string): ValidateResult 
   const errors = [...result.errors];
   if (result.valid) {
     try {
+      assertTrustedConfigurationSchema(
+        manifest.configSchema as Record<string, unknown> | undefined,
+      );
       resolveLayerSelectorPreview(directory, manifest);
     } catch (error) {
       errors.push((error as Error).message);
@@ -2918,6 +2923,7 @@ export async function packageIntegration(opts: PackageOptions): Promise<PackageR
     throw new Error(`Manifest validation failed:\n  - ${validation.errors.join("\n  - ")}`);
   }
   assertCompatibleManifestProtocol(manifest);
+  assertTrustedConfigurationSchema(manifest.configSchema as Record<string, unknown> | undefined);
   resolveLayerSelectorPreview(directory, manifest);
   assertFrontendLayout(directory, manifest, "source");
   assertBackendLayout(directory, manifest, "source");

@@ -114,14 +114,16 @@ function boundedJson(value: unknown, depth = 0, budget: Budget = { nodes: 0 }): 
   );
 }
 
-function safePattern(pattern: string): RegExp {
+function safePattern(pattern: string, path = "configSchema.pattern"): RegExp {
   if (pattern.length < 1 || pattern.length > MAX_PATTERN_LENGTH || /[(){}|\\]/.test(pattern)) {
-    rejected();
+    throw new Error(
+      `${FAILED}: ${path} must have 1–128 characters and no backslashes, parentheses, braces or alternation; use [.] instead of an escaped dot.`,
+    );
   }
   try {
     return new RegExp(pattern, "u");
   } catch {
-    rejected();
+    throw new Error(`${FAILED}: ${path} must be a valid Unicode regular expression.`);
   }
 }
 
@@ -137,6 +139,7 @@ function assertSchemaNode(
   schema: unknown,
   depth: number,
   budget: Budget,
+  path = "configSchema",
 ): asserts schema is Record<string, unknown> {
   budget.nodes += 1;
   if (!isRecord(schema) || depth > MAX_SCHEMA_DEPTH || budget.nodes > MAX_SCHEMA_NODES) rejected();
@@ -197,7 +200,7 @@ function assertSchemaNode(
   )
     rejected();
   if (schema.pattern !== undefined && typeof schema.pattern !== "string") rejected();
-  if (typeof schema.pattern === "string") safePattern(schema.pattern);
+  if (typeof schema.pattern === "string") safePattern(schema.pattern, `${path}.pattern`);
   if (
     schema.format !== undefined &&
     !["url", "password", ...OPERATOR_STRING_FORMATS].includes(schema.format as string)
@@ -210,7 +213,12 @@ function assertSchemaNode(
   )
     rejected();
   if (isRecord(schema.additionalProperties)) {
-    assertSchemaNode(schema.additionalProperties, depth + 1, budget);
+    assertSchemaNode(
+      schema.additionalProperties,
+      depth + 1,
+      budget,
+      `${path}.additionalProperties`,
+    );
   }
 
   if (schema.properties !== undefined) {
@@ -221,7 +229,7 @@ function assertSchemaNode(
       rejected();
     for (const [key, child] of Object.entries(schema.properties)) {
       if (!safeKey(key)) rejected();
-      assertSchemaNode(child, depth + 1, budget);
+      assertSchemaNode(child, depth + 1, budget, `${path}.properties.${key}`);
     }
   }
   if (schema.required !== undefined) {
@@ -233,22 +241,24 @@ function assertSchemaNode(
     )
       rejected();
   }
-  if (schema.items !== undefined) assertSchemaNode(schema.items, depth + 1, budget);
+  if (schema.items !== undefined)
+    assertSchemaNode(schema.items, depth + 1, budget, `${path}.items`);
   for (const key of ["oneOf", "allOf"] as const) {
     if (schema[key] === undefined) continue;
     const branches = schema[key];
     if (!Array.isArray(branches) || branches.length < 1 || branches.length > MAX_SCHEMA_BRANCHES)
       rejected();
-    for (const branch of branches) assertSchemaNode(branch, depth + 1, budget);
+    for (const [index, branch] of branches.entries())
+      assertSchemaNode(branch, depth + 1, budget, `${path}.${key}[${index}]`);
   }
-  if (schema.if !== undefined) assertSchemaNode(schema.if, depth + 1, budget);
+  if (schema.if !== undefined) assertSchemaNode(schema.if, depth + 1, budget, `${path}.if`);
   if (schema.then !== undefined) {
     if (schema.if === undefined) rejected();
-    assertSchemaNode(schema.then, depth + 1, budget);
+    assertSchemaNode(schema.then, depth + 1, budget, `${path}.then`);
   }
   if (schema.else !== undefined) {
     if (schema.if === undefined) rejected();
-    assertSchemaNode(schema.else, depth + 1, budget);
+    assertSchemaNode(schema.else, depth + 1, budget, `${path}.else`);
   }
 }
 
@@ -267,11 +277,7 @@ function rootSchema(schema: Record<string, unknown> | undefined): Record<string,
 export function assertTrustedConfigurationSchema(
   schema: Record<string, unknown> | undefined,
 ): void {
-  try {
-    assertSchemaNode(rootSchema(schema), 0, { nodes: 0 });
-  } catch {
-    rejected();
-  }
+  assertSchemaNode(rootSchema(schema), 0, { nodes: 0 });
 }
 
 function equalJson(left: unknown, right: unknown): boolean {

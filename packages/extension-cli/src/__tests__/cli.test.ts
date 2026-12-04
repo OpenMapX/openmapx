@@ -333,6 +333,38 @@ describe("CLI binary (integration + validate + package)", () => {
     expect(output).toContain("valid");
   });
 
+  it("refuses escaped config patterns with the installer's rule and explains literal dots", () => {
+    const directory = scaffoldIntegration({ id: "pattern-demo", domain: "knowledge", outDir: tmp });
+    const manifestPath = join(directory, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    const out = join(tmp, "pattern.tar.gz");
+    for (const [pattern, accepted] of [
+      ["^https://www\\.ndbc\\.noaa\\.gov/", false],
+      ["^https://www[.]ndbc[.]noaa[.]gov/", true],
+    ] as const) {
+      writeFileSync(
+        manifestPath,
+        JSON.stringify({
+          ...manifest,
+          configSchema: { type: "object", properties: { feedUrl: { type: "string", pattern } } },
+        }),
+      );
+      for (const args of [
+        ["validate", directory],
+        ["package", directory, "--out", out],
+      ]) {
+        const result = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+        expect(result.status).toBe(accepted ? 0 : 1);
+        if (!accepted) {
+          expect(result.stderr).toContain("configSchema.properties.feedUrl.pattern");
+          expect(result.stderr).toContain("[.]");
+          expect(result.stderr).toMatch(/escaped dot/);
+          expect(existsSync(out)).toBe(false);
+        }
+      }
+    }
+  });
+
   it.each(["LICENSE", "LICENCE", "COPYING"])(
     "warns about a missing code licence until %s is provided",
     (filename) => {

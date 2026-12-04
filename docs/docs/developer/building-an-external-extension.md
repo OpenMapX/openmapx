@@ -145,6 +145,8 @@ boundary exists.
 
 ### Validate the manifest
 
+Integration settings are described by `configSchema` using the host's [restricted configuration schema](./integration-system.md#config-schema). Validation, packaging and installation share that rule. In particular, `pattern` accepts 1–128 characters of valid Unicode regular expression syntax but no backslash, parentheses, braces or alternation (`|`). Write a literal dot as `[.]`: use `^https://www[.]ndbc[.]noaa[.]gov/` instead of escaping the dots. Diagnostics name the rejected field.
+
 At any point:
 
 ```sh

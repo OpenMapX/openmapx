@@ -227,6 +227,8 @@ An integration that declares any secret field will refuse to load at startup
 unless the vault key (`OPENMAPX_SECRETS_KEY_FILE`) is usable, so a missing key is a
 hard boot error rather than a silent degrade.
 
+Author validation, packaging and installation apply the same bounded schema rule. A `pattern` must be a valid Unicode regular expression of 1–128 characters, without backslashes, parentheses, braces or alternation (`|`). Use `[.]` for a literal dot, for example `^https://www[.]ndbc[.]noaa[.]gov/`. Other supported keywords are `type`, `properties`, `required`, `additionalProperties`, `const`, `enum`, `oneOf`, `allOf`, `if`, `then`, `else`, `minLength`, `maxLength`, `format`, `minimum`, `maximum`, `minItems`, `maxItems`, `items`, `default`, `title`, `description`, `readOnly`, `x-openmapx-secret`, `x-openmapx-setup` and `x-openmapx-sharedSecretName`. Unsupported keywords are refused; this is a restricted schema vocabulary rather than arbitrary JSON Schema.
+
 ### Personal-data storage declarations
 
 An integration declares `subjectData` only when it stores personal data. Leaving
