@@ -1423,6 +1423,8 @@ with `releaseProbe(providerId, heldProbe(providerId))`, read when the call
 started, so the next request can probe at once; the release deletes the lease
 only while it still holds that owner token.
 
+For a deliberate provider decline, throw `ProviderDeclinedError` with `no-coverage` when the request lies outside coverage, `no-data` when the place is covered but the source publishes no data of that kind, or `unsupported` for an unsupported mode or option. The chain moves on and classifies these as the observable, non-counted `input` outcome. Reserve `unavailable` for a missing required service; it is a counted connection failure. Backend extension authors import the error from `@openmapx/integration-sdk/errors`.
+
 Orchestrators derive the outcome with `classifyProviderFailure(error, signal)`
 from `@openmapx/integration-framework`, passing the caller's signal. The error
 that settled the call decides: a caller abort is `caller_cancelled`, a deadline

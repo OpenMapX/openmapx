@@ -2009,7 +2009,7 @@
       },
       "ProviderDeclineReason": {
         "kind": "type",
-        "signature": "\"no-coverage\" | \"unavailable\" | \"unsupported\""
+        "signature": "\"no-coverage\" | \"no-data\" | \"unavailable\" | \"unsupported\""
       },
       "ProviderDeclinedError": {
         "kind": "class",

@@ -12,4 +12,6 @@ The SDK's major version matches the `platform` protocol major. Once its API repo
 
 Use the root entry point for context and registration contracts, domain subpaths for provider types and helpers, and `@openmapx/integration-sdk/testing` for `createMockIntegrationContext`. The exported `api-report.json` records the public surface used by `openmapx-ext lint`.
 
+Throw `ProviderDeclinedError` from `@openmapx/integration-sdk/errors` when a provider cannot answer a request. Reasons are `no-coverage` (outside its coverage), `no-data` (inside coverage, but the source publishes none of the requested data), `unsupported` (unsupported mode or option), and `unavailable` (required service missing). The chain tries the next provider. The first three use the observable, non-counted `input` health outcome; `unavailable` counts as a connection failure. Missing measurements are never replaced with fabricated values.
+
 Apache-2.0.

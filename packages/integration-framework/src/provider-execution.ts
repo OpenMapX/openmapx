@@ -66,14 +66,15 @@ export class ProviderPayloadError extends Error {
   }
 }
 
-export type ProviderDeclineReason = "no-coverage" | "unsupported" | "unavailable";
+export type ProviderDeclineReason = "no-coverage" | "no-data" | "unsupported" | "unavailable";
 
 /**
  * The provider cannot answer this request: it lies outside the provider's
- * coverage (`no-coverage`), asks for a mode or option it does not support
- * (`unsupported`), or needs a service that is not there (`unavailable`). A chain
+ * coverage (`no-coverage`), has no data of the requested kind within coverage
+ * (`no-data`), asks for a mode or option it does not support (`unsupported`),
+ * or needs a service that is not there (`unavailable`). A chain
  * moves on to its next provider as for any thrown error. Provider health records
- * the first two as the non-counted `input` outcome, so they cannot open the
+ * the first three as the non-counted `input` outcome, so they cannot open the
  * provider's circuit; a missing service is an ordinary failure.
  */
 export class ProviderDeclinedError extends Error {
