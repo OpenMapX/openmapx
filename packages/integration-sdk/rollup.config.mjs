@@ -1,4 +1,5 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { dts } from "rollup-plugin-dts";
@@ -11,6 +12,7 @@ import { INLINED_WORKSPACE_PACKAGES } from "./inlined-packages.mjs";
 // the JavaScript build inlines too, and leaves everything else as imports.
 const sdkDirectory = import.meta.dirname;
 const packagesDirectory = resolve(sdkDirectory, "..");
+const geojson = createRequire(import.meta.url).resolve("@types/geojson/index.d.ts");
 
 const entries = readdirSync(join(sdkDirectory, "src"))
   .filter((file) => file.endsWith(".ts"))
@@ -55,7 +57,10 @@ function emitDeclarations(sources, outDir) {
     emitDeclarationOnly: true,
     declarationMap: false,
     outDir,
-    paths: Object.fromEntries(Object.entries(sources).map(([key, file]) => [key, [file]])),
+    paths: {
+      ...Object.fromEntries(Object.entries(sources).map(([key, file]) => [key, [file]])),
+      geojson: [geojson],
+    },
   };
   const program = ts.createProgram(entries, options);
   const diagnosed = new Map();
@@ -158,23 +163,26 @@ export default {
     // An import that a kept module names but no kept declaration uses.
     if (warning.code !== "UNUSED_EXTERNAL_IMPORT") warn(warning);
   },
-  // Everything but the private workspace modules stays an import. The emitted
+  // Private workspace modules and GeoJSON types are inlined. The emitted
   // declarations sit outside the repository's `node_modules` tree, so this is
   // decided here and not by resolution. JSON modules are only reached through
-  // code that is tree-shaken away. `check-external-consumer.mjs` refuses any
+  // code that is tree-shaken away. `check-packed-packages.mjs` refuses any
   // import in the output other than zod, the contracts package and declared
   // type packages.
   external: (id) =>
-    id.endsWith(".json") || (!id.startsWith(".") && !id.startsWith("/") && !(id in sources)),
+    id.endsWith(".json") ||
+    (id !== "geojson" && !id.startsWith(".") && !id.startsWith("/") && !(id in sources)),
   plugins: [
     dts({
+      respectExternal: true,
       compilerOptions: {
-        paths: Object.fromEntries(
-          Object.entries(sources).map(([key, file]) => [
+        paths: Object.fromEntries([
+          ...Object.entries(sources).map(([key, file]) => [
             key,
             [declarationPath(rootDir, outDir, file)],
           ]),
-        ),
+          ["geojson", [geojson]],
+        ]),
       },
     }),
     checkDiagnosedModules(diagnosed),

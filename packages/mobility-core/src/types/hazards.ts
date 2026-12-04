@@ -1,3 +1,4 @@
+import type * as GeoJSON from "geojson";
 import type { ContributingRecord } from "../contributors.js";
 
 /** CAP's severity scale. */

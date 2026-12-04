@@ -8,5 +8,5 @@ export default defineConfig({
   },
   format: ["esm"],
   clean: true,
-  dts: true,
+  dts: { resolve: ["geojson"] },
 });

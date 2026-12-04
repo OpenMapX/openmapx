@@ -18,6 +18,7 @@ const entryFiles = readdirSync(sourceDirectory)
 const ENTRY_POINTS = [
   ".",
   "./air-quality",
+  "./api-report.json",
   "./attribution",
   "./data-source",
   "./errors",
@@ -67,7 +68,7 @@ describe("integration SDK surface", () => {
   });
 
   it("has one source file for every entry point", () => {
-    const fromExports = ENTRY_POINTS.filter((key) => key !== "./package.json").map((key) =>
+    const fromExports = ENTRY_POINTS.filter((key) => !key.endsWith(".json")).map((key) =>
       key === "." ? "index.ts" : `${key.slice(2)}.ts`,
     );
     expect(entryFiles.map(({ file }) => file).sort()).toEqual(fromExports.sort());
