@@ -5,7 +5,8 @@ Status: NEEDS_CONTEXT (implementation in progress)
 ## Commits
 
 1. `15f13b4e5 docs(weather): inventory measurement contracts and consumers`
-2. Types/schema commit: pending readback.
+2. `2f15e5ac7 feat(weather)!: allow unpublished forecast readings to be absent`
+3. Producer commit: pending readback.
 
 ## Inventory recorded before implementation
 
@@ -49,6 +50,65 @@ Sources read: [Bright Sky](https://brightsky.dev/docs/), [MET Norway](https://ap
 
 Current fields already optional: feelsLike (absent in Bright Sky/MET), humidity/pressure/windSpeed/windDirection/windGusts/precipitation/cloudCover (nullable Bright Sky records, optional MET gust and hourly period). `isDay` will become optional: Bright Sky null icon and MET suffixless symbol contain no day/night evidence. Required temperature, weatherCode and time remain required; a provider must decline when it cannot supply them rather than make up a reading.
 
+### Bright Sky
+
+Evidence: [upstream OpenAPI](https://api.brightsky.dev/openapi.json), nullable upstream interfaces in `integrations/weather-bright-sky/index.ts:88,102` and the `currentResponse`/`hourlyResponse` repository fixture builders (fixtures are synthetic mapping examples, not proof of universal availability).
+
+| Field | Supplied by source? | Evidence / handling |
+| --- | --- | --- |
+| temperature, time | Yes, nullable temperature | `temperature`, `timestamp`; decline null temperature |
+| weatherCode | Derived from stated condition/icon/cloud | Existing WMO mapping; decline if all condition evidence absent |
+| precipitationProbability | Sometimes | `precipitation_probability`, nullable |
+| precipitation | Sometimes | `precipitation` hourly / `precipitation_10` current, nullable |
+| windSpeed, windDirection, windGusts | Sometimes | `wind_speed`, `wind_direction`, current `_10` fields, nullable |
+| cloudCover, pressure, humidity | Sometimes | `cloud_cover`, `pressure_msl`, `relative_humidity`, nullable |
+| feelsLike | No | No mapped source field; remains absent |
+| isDay | Only explicit icon variant | `clear-day`, `clear-night`, partly-cloudy variants; rain/null icons give no day/night evidence |
+| precipitationSum, windSpeedMax | Derived | Only when every contributing record has the measurement |
+
+### MET Norway
+
+Evidence: [data model](https://docs.api.met.no/doc/locationforecast/datamodel.html), which explicitly warns that variables and periods vary by model, area and horizon; `sampleResponse` in `integrations/weather-met-norway/index.test.ts` and upstream instant/period interfaces.
+
+| Field | Supplied by source? | Evidence / handling |
+| --- | --- | --- |
+| temperature, time | Yes | `air_temperature`, timeseries `time`; decline null temperature |
+| weatherCode | Derived | Recognized symbol or measured cloud fraction; no condition means decline |
+| precipitationProbability | Not guaranteed by compact | `probability_of_precipitation` only when actually returned; omitted otherwise |
+| precipitation | Period dependent | `next_1_hours.details.precipitation_amount`; no six-hour total masquerades as current amount |
+| windSpeed, windDirection, windGusts | Model dependent | `wind_speed`, `wind_from_direction`, `wind_speed_of_gust` |
+| cloudCover, pressure, humidity | Model dependent | `cloud_area_fraction`, `air_pressure_at_sea_level`, `relative_humidity` |
+| feelsLike | No mapped field | Left absent; no estimate introduced |
+| isDay | Explicit symbol variants only | Suffixless `cloudy`/`lightrain` do not identify day/night |
+| precipitationSum, windSpeedMax | Derived | Retain overlap exclusion; omit aggregate if an input is missing |
+
+### Open-Meteo
+
+Evidence: [forecast documentation](https://open-meteo.com/en/docs) and `currentResponse` / hourly/daily array fixtures in `integrations/weather-open-meteo/index.test.ts`.
+
+| Field | Supplied by source? | Evidence / handling |
+| --- | --- | --- |
+| temperature, weatherCode, time | Yes | `temperature_2m`, `weather_code`, `time`; required columns still reject missing readings |
+| precipitationProbability, precipitation | Requested | `precipitation_probability`, `precipitation`; null, absent, short optional columns omit only that reading |
+| windSpeed, windDirection, windGusts | Requested | `wind_speed_10m`, `wind_direction_10m`, `wind_gusts_10m`; units requested upstream |
+| cloudCover, pressure, humidity, feelsLike | Requested | `cloud_cover`, `pressure_msl`, `relative_humidity_2m`, `apparent_temperature` |
+| isDay | Requested | `is_day`: only 0/1 become a boolean; null/absence omitted |
+| precipitationSum, windSpeedMax | Requested daily values | `precipitation_sum`, `wind_speed_10m_max`; omit missing values |
+
+### OpenWeatherMap
+
+Evidence: [three-hour forecast documentation](https://openweathermap.org/api/forecast5) and current/forecast fixture builders in `integrations/weather-openweathermap/index.test.ts`.
+
+| Field | Supplied by source? | Evidence / handling |
+| --- | --- | --- |
+| temperature, time, weatherCode | Yes | `main.temp`, `dt`, `weather[].id`; missing/unknown required values decline instead of clear-weather defaults |
+| precipitationProbability | When returned | `pop` fraction scaled to percent; no absent probability default |
+| precipitation | Conditional rain/snow objects | Sum reported rain/snow amounts; absence of both omitted, not assumed dry |
+| windSpeed, windDirection, windGusts | When returned | `wind.speed`, `.deg`, `.gust`; retain measured zero gust |
+| cloudCover, pressure, humidity, feelsLike | When returned | `clouds.all`, `main.pressure`, `.humidity`, `.feels_like` |
+| isDay | Sunrise/sunset or icon variant | No sunrise and no d/n icon suffix leaves it absent |
+| precipitationSum, windSpeedMax | Derived | Missing contributing amount/speed omits the aggregate; dominant condition uses available probability, otherwise first supplied condition |
+
 ## Consumer decisions
 
 Pending implementation. No forecast chart or mobile-native measurement consumer exists to update.
@@ -68,6 +128,9 @@ Pending production build and fixture capture. No mobile device run expected or p
 - Type contract test first: `pnpm -C packages/core check-types` failed with the expected three TS2345 errors (missing hourly measurements, daily measurements and current isDay). After the type change the same command passed; `pnpm exec vitest run packages/core/src/types/weather.test.ts` passed 1 test.
 - `pnpm exec biome check packages/core/src/types/weather.ts packages/core/src/types/weather.test.ts`: passed, no fixes.
 - Producer tests written before implementation: focused four-provider Vitest run failed 6 new tests, 139 passed. Failures demonstrate own absent properties/NaN/default daytime, invented Bright Sky temperature and aggregates, Open-Meteo nulls, and OWM missing-wind exception.
+- Extra required-value regressions failed first (3 expected failures); missing OWM day/night failed first (1 expected failure). Final producer/orchestrator/cache/API injection run: `pnpm exec vitest run integrations/weather-bright-sky integrations/weather-met-norway integrations/weather-open-meteo integrations/weather-openweathermap integrations/weather/ apps/api/src/routes/__tests__/weather-forecast-policy-inject.test.ts`: 10 files, 195 tests passed. The API test retains full fields and sparse fields through first serialization and cache readback. Existing merger/cache logic needed no change.
+- Biome check on all weather-provider index source/tests and the API injection test: 11 files passed, no fixes. Formatting was read from Biome stdout and applied using the file-editing tool; no formatter write mode used.
+- A commit attempt accidentally staged producer tests too early and was refused by the formatting hook; unstaged those tests and committed only the verified type contract. No hook bypass.
 
 ## Deviations
 

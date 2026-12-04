@@ -80,20 +80,23 @@ function fetchOpenMeteo(url: string): Promise<OpenMeteoResponse> {
 
 function parseCurrentWeather(data: OpenMeteoResponse, coords: LngLat): WeatherResponse {
   const c = data.current;
+  if (!Number.isFinite(c.temperature_2m) || !Number.isFinite(c.weather_code)) {
+    throw new Error("No Open-Meteo current temperature or condition");
+  }
   return {
     location: coords,
     current: {
       temperature: c.temperature_2m,
-      feelsLike: c.apparent_temperature,
-      humidity: c.relative_humidity_2m,
-      pressure: c.pressure_msl,
-      windSpeed: c.wind_speed_10m,
-      windDirection: c.wind_direction_10m,
-      windGusts: c.wind_gusts_10m,
-      precipitation: c.precipitation,
-      cloudCover: c.cloud_cover,
+      ...(c.apparent_temperature == null ? {} : { feelsLike: c.apparent_temperature }),
+      ...(c.relative_humidity_2m == null ? {} : { humidity: c.relative_humidity_2m }),
+      ...(c.pressure_msl == null ? {} : { pressure: c.pressure_msl }),
+      ...(c.wind_speed_10m == null ? {} : { windSpeed: c.wind_speed_10m }),
+      ...(c.wind_direction_10m == null ? {} : { windDirection: c.wind_direction_10m }),
+      ...(c.wind_gusts_10m == null ? {} : { windGusts: c.wind_gusts_10m }),
+      ...(c.precipitation == null ? {} : { precipitation: c.precipitation }),
+      ...(c.cloud_cover == null ? {} : { cloudCover: c.cloud_cover }),
       weatherCode: c.weather_code,
-      isDay: c.is_day === 1,
+      ...(c.is_day === 0 || c.is_day === 1 ? { isDay: c.is_day === 1 } : {}),
       time: c.time,
     },
     source: "open-meteo",
@@ -103,12 +106,12 @@ function parseCurrentWeather(data: OpenMeteoResponse, coords: LngLat): WeatherRe
 /**
  * Open-Meteo sends one value per entry of `time` in every column. This checks
  * the upstream answer, not an invariant of ours: one short column deliberately
- * fails the whole forecast rather than yielding points with missing fields,
+ * fails the whole forecast for a required field,
  * and the weather orchestrator then asks the next provider.
  */
 function columnAt<T>(column: readonly T[], index: number, name: string): T {
   const value = column[index];
-  if (value === undefined) throw new Error(`Open-Meteo ${name} is shorter than its time axis`);
+  if (value == null) throw new Error(`Open-Meteo ${name} is shorter than its time axis`);
   return value;
 }
 
@@ -119,12 +122,14 @@ function parseHourly(data: OpenMeteoResponse): HourlyForecastPoint[] {
     time,
     temperature: columnAt(h.temperature_2m, i, "temperature_2m"),
     weatherCode: columnAt(h.weather_code, i, "weather_code"),
-    precipitationProbability: columnAt(h.precipitation_probability, i, "precipitation_probability"),
-    precipitation: columnAt(h.precipitation, i, "precipitation"),
-    windSpeed: columnAt(h.wind_speed_10m, i, "wind_speed_10m"),
-    windDirection: columnAt(h.wind_direction_10m, i, "wind_direction_10m"),
-    cloudCover: columnAt(h.cloud_cover, i, "cloud_cover"),
-    pressure: columnAt(h.pressure_msl, i, "pressure_msl"),
+    ...(h.precipitation_probability?.[i] == null
+      ? {}
+      : { precipitationProbability: h.precipitation_probability[i] }),
+    ...(h.precipitation?.[i] == null ? {} : { precipitation: h.precipitation[i] }),
+    ...(h.wind_speed_10m?.[i] == null ? {} : { windSpeed: h.wind_speed_10m[i] }),
+    ...(h.wind_direction_10m?.[i] == null ? {} : { windDirection: h.wind_direction_10m[i] }),
+    ...(h.cloud_cover?.[i] == null ? {} : { cloudCover: h.cloud_cover[i] }),
+    ...(h.pressure_msl?.[i] == null ? {} : { pressure: h.pressure_msl[i] }),
   }));
 }
 
@@ -138,10 +143,10 @@ function parseDaily(data: OpenMeteoResponse): DailyForecastPoint[] {
     weatherCode: columnAt(d.weather_code, i, "weather_code"),
     temperatureMax: columnAt(d.temperature_2m_max, i, "temperature_2m_max"),
     temperatureMin: columnAt(d.temperature_2m_min, i, "temperature_2m_min"),
-    precipitationSum: columnAt(d.precipitation_sum, i, "precipitation_sum"),
-    windSpeedMax: columnAt(d.wind_speed_10m_max, i, "wind_speed_10m_max"),
-    sunrise: columnAt(d.sunrise, i, "sunrise"),
-    sunset: columnAt(d.sunset, i, "sunset"),
+    ...(d.precipitation_sum?.[i] == null ? {} : { precipitationSum: d.precipitation_sum[i] }),
+    ...(d.wind_speed_10m_max?.[i] == null ? {} : { windSpeedMax: d.wind_speed_10m_max[i] }),
+    ...(d.sunrise?.[i] == null ? {} : { sunrise: d.sunrise[i] }),
+    ...(d.sunset?.[i] == null ? {} : { sunset: d.sunset[i] }),
   }));
 }
 

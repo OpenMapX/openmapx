@@ -6,6 +6,56 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseMetSymbol, SYMBOL_TO_WMO, setup } from "./index.js";
 
 const COORDS: LngLat = [10.7522, 59.9139];
+
+it("declines missing required temperatures in all answers", async () => {
+  const data = sampleResponse();
+  for (const entry of data.properties.timeseries)
+    Reflect.set(entry.data.instant.details, "air_temperature", null);
+  mockFetch.mockImplementation(() => mockOk(data));
+  const provider = getProvider();
+  await expect(provider.getCurrentWeather(COORDS)).rejects.toThrow();
+  await expect(provider.getHourlyForecast(COORDS, 2)).rejects.toThrow();
+  await expect(provider.getDailyForecast(COORDS, 2)).rejects.toThrow();
+});
+
+it("keeps missing compact readings absent instead of zero or NaN", async () => {
+  const data = sampleResponse();
+  for (const entry of data.properties.timeseries) {
+    for (const key of [
+      "air_pressure_at_sea_level",
+      "cloud_area_fraction",
+      "relative_humidity",
+      "wind_from_direction",
+      "wind_speed",
+      "wind_speed_of_gust",
+    ]) {
+      Reflect.deleteProperty(entry.data.instant.details, key);
+    }
+    for (const period of [entry.data.next_1_hours, entry.data.next_6_hours]) {
+      if (!period) continue;
+      Reflect.deleteProperty(period.details, "probability_of_precipitation");
+      Reflect.deleteProperty(period.details, "precipitation_amount");
+      period.summary.symbol_code = "cloudy";
+    }
+  }
+  mockFetch.mockImplementation(() => mockOk(data));
+  const provider = getProvider();
+  expect((await provider.getCurrentWeather(COORDS, { units: "imperial" })).current).toEqual({
+    time: data.properties.timeseries[0]?.time,
+    temperature: 50,
+    weatherCode: 3,
+  });
+  const hourly = await provider.getHourlyForecast(COORDS, 2, { units: "imperial" });
+  expect(hourly.points).toHaveLength(2);
+  for (const point of hourly.points) {
+    expect(Object.keys(point).sort()).toEqual(["temperature", "time", "weatherCode"]);
+  }
+  const daily = await provider.getDailyForecast(COORDS, 2);
+  for (const point of daily.points) {
+    expect(Object.hasOwn(point, "precipitationSum")).toBe(false);
+    expect(Object.hasOwn(point, "windSpeedMax")).toBe(false);
+  }
+});
 const AUCKLAND: LngLat = [174.7633, -36.8485];
 const NEW_YORK: LngLat = [-74.006, 40.7128];
 
@@ -511,7 +561,10 @@ describe("MET Norway symbol legend", () => {
         ]
       : [[symbol, true]];
     for (const [code, isDay] of variants) {
-      expect(parseMetSymbol(code), code).toEqual({ wmo, isDay });
+      expect(parseMetSymbol(code), code).toEqual({
+        wmo,
+        ...(code.includes("_") ? { isDay } : {}),
+      });
     }
   });
 

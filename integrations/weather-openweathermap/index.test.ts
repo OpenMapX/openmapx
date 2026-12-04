@@ -10,6 +10,62 @@ import { owmIdToWmo, setup } from "./index.js";
 
 const COORDS: LngLat = [13.405, 52.52];
 
+it("omits unpublished OWM measurements in current and forecasts", async () => {
+  const data = forecastResponse();
+  for (const entry of data.list) {
+    Reflect.deleteProperty(entry, "rain");
+    Reflect.deleteProperty(entry, "snow");
+    Reflect.deleteProperty(entry, "pop");
+    Reflect.deleteProperty(entry, "wind");
+    Reflect.deleteProperty(entry, "clouds");
+    Reflect.deleteProperty(entry.main, "pressure");
+  }
+  mockFetch.mockImplementation(() => mockOk(data));
+  const provider = getProvider();
+  for (const point of (await provider.getHourlyForecast(COORDS, 6, { units: "imperial" })).points) {
+    expect(Object.keys(point).sort()).toEqual(["temperature", "time", "weatherCode"]);
+  }
+  for (const point of (await provider.getDailyForecast(COORDS, 2)).points) {
+    expect(Object.hasOwn(point, "precipitationSum")).toBe(false);
+    expect(Object.hasOwn(point, "windSpeedMax")).toBe(false);
+  }
+  const current = currentResponse();
+  for (const key of ["rain", "wind", "clouds", "sys"]) Reflect.deleteProperty(current, key);
+  for (const key of ["feels_like", "humidity", "pressure"])
+    Reflect.deleteProperty(current.main, key);
+  mockFetch.mockResolvedValueOnce(mockOk(current));
+  expect((await provider.getCurrentWeather(COORDS)).current).toEqual({
+    temperature: 8.4,
+    weatherCode: 61,
+    isDay: true,
+    time: new Date(current.dt * 1000).toISOString(),
+  });
+});
+
+it("keeps zero gusts and omits day/night without sunrise or an icon variant", async () => {
+  const data = currentResponse();
+  data.wind.gust = 0;
+  Reflect.deleteProperty(data, "sys");
+  for (const weather of data.weather) Reflect.deleteProperty(weather, "icon");
+  mockFetch.mockResolvedValueOnce(mockOk(data));
+  const { current } = await getProvider().getCurrentWeather(COORDS);
+  expect(current.windGusts).toBe(0);
+  expect(current).not.toHaveProperty("isDay");
+});
+
+it("declines missing required temperatures and conditions instead of inventing clear weather", async () => {
+  expect(() => owmIdToWmo(999)).toThrow();
+  const current = currentResponse();
+  current.weather = [];
+  mockFetch.mockResolvedValueOnce(mockOk(current));
+  await expect(getProvider().getCurrentWeather(COORDS)).rejects.toThrow();
+  const forecast = forecastResponse();
+  for (const entry of forecast.list) Reflect.set(entry.main, "temp", null);
+  mockFetch.mockImplementation(() => mockOk(forecast));
+  await expect(getProvider().getHourlyForecast(COORDS, 6)).rejects.toThrow();
+  await expect(getProvider().getDailyForecast(COORDS, 2)).rejects.toThrow();
+});
+
 function mockOk(data: unknown) {
   return Response.json(data);
 }
@@ -118,7 +174,6 @@ describe("owmIdToWmo condition mapping", () => {
     [802, 2], // scattered clouds
     [803, 3], // broken clouds
     [804, 3], // overcast
-    [999, 0], // unknown -> clear default
   ])("maps OWM id %i to WMO code %i", (id, expected) => {
     expect(owmIdToWmo(id)).toBe(expected);
   });
@@ -217,7 +272,7 @@ describe("OpenWeatherMap weather provider", () => {
     expect(day1?.date).toBe("2025-03-10");
     expect(day1?.temperatureMin).toBe(8);
     expect(day1?.temperatureMax).toBe(12);
-    expect(day1?.precipitationSum).toBeCloseTo(0.6, 5);
+    expect(day1).not.toHaveProperty("precipitationSum");
     expect(day1?.windSpeedMax).toBeCloseTo(18, 5); // max(5,3) m/s -> km/h
     // pop 0.4 (id 803) beats pop 0.1 (id 800) -> dominant code 803 -> WMO 3
     expect(day1?.weatherCode).toBe(3);

@@ -59,6 +59,64 @@ afterEach(() => {
 });
 
 describe("Open-Meteo weather provider", () => {
+  it("declines missing required current measurements", async () => {
+    const data = currentResponse();
+    Reflect.set(data.current, "temperature_2m", null);
+    mockFetch.mockResolvedValueOnce(mockOk(data));
+    await expect(getProvider().getCurrentWeather(COORDS)).rejects.toThrow();
+  });
+  it("omits null or absent optional readings and preserves measured zeros", async () => {
+    const data = {
+      ...currentResponse(),
+      hourly: {
+        time: ["2026-03-10T10:00", "2026-03-10T11:00"],
+        temperature_2m: [10, 11],
+        weather_code: [1, 2],
+        precipitation: [null, 0],
+      },
+      daily: {
+        time: ["2026-03-10"],
+        weather_code: [1],
+        temperature_2m_max: [12],
+        temperature_2m_min: [4],
+        precipitation_sum: [null],
+      },
+    };
+    for (const key of [
+      "apparent_temperature",
+      "relative_humidity_2m",
+      "pressure_msl",
+      "wind_speed_10m",
+      "wind_direction_10m",
+      "wind_gusts_10m",
+      "precipitation",
+      "cloud_cover",
+      "is_day",
+    ]) {
+      Reflect.set(data.current, key, null);
+    }
+    mockFetch.mockImplementation(() => mockOk(data));
+    const provider = getProvider();
+    expect((await provider.getCurrentWeather(COORDS)).current).toEqual({
+      time: data.current.time,
+      temperature: 9.5,
+      weatherCode: 61,
+    });
+    const { points } = await provider.getHourlyForecast(COORDS, 2);
+    expect(points[0]).toEqual({ time: "2026-03-10T10:00", temperature: 10, weatherCode: 1 });
+    expect(points[1]).toEqual({
+      time: "2026-03-10T11:00",
+      temperature: 11,
+      weatherCode: 2,
+      precipitation: 0,
+    });
+    expect((await provider.getDailyForecast(COORDS, 1)).points[0]).toEqual({
+      date: "2026-03-10",
+      weatherCode: 1,
+      temperatureMax: 12,
+      temperatureMin: 4,
+    });
+  });
   it("passes the upstream WMO weather_code through unchanged and maps current fields", async () => {
     mockFetch.mockResolvedValueOnce(mockOk(currentResponse()));
 
@@ -149,7 +207,7 @@ describe("Open-Meteo weather provider", () => {
     expect(String(mockFetch.mock.calls[0]?.[0])).toContain("&hourly=temperature_2m");
   });
 
-  it("fails the forecast when a column is shorter than the time axis", async () => {
+  it("keeps a short optional column absent at that point", async () => {
     mockFetch.mockResolvedValueOnce(
       mockOk({
         ...currentResponse(),
@@ -167,9 +225,9 @@ describe("Open-Meteo weather provider", () => {
       }),
     );
 
-    await expect(getProvider().getHourlyForecast(COORDS, 2)).rejects.toThrow(
-      "Open-Meteo wind_direction_10m is shorter than its time axis",
-    );
+    const { points } = await getProvider().getHourlyForecast(COORDS, 2);
+    expect(points[0]?.windDirection).toBe(180);
+    expect(points[1]).not.toHaveProperty("windDirection");
   });
 
   it("returns an empty hourly array when the response omits hourly data", async () => {
