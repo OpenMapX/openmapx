@@ -10117,8 +10117,8 @@
           "humidity?": {
             "signature": "number | undefined"
           },
-          "isDay": {
-            "signature": "boolean"
+          "isDay?": {
+            "signature": "boolean | undefined"
           },
           "precipitation?": {
             "signature": "number | undefined"
@@ -10160,8 +10160,8 @@
           "date": {
             "signature": "string"
           },
-          "precipitationSum": {
-            "signature": "number"
+          "precipitationSum?": {
+            "signature": "number | undefined"
           },
           "sunrise?": {
             "signature": "string | undefined"
@@ -10181,8 +10181,8 @@
           "weatherCode": {
             "signature": "number"
           },
-          "windSpeedMax": {
-            "signature": "number"
+          "windSpeedMax?": {
+            "signature": "number | undefined"
           }
         },
         "signature": "extends ContributingRecord"
@@ -10205,20 +10205,20 @@
       "HourlyForecastPoint": {
         "kind": "interface",
         "members": {
-          "cloudCover": {
-            "signature": "number"
+          "cloudCover?": {
+            "signature": "number | undefined"
           },
           "contributors?": {
             "signature": "readonly Attribution[] | undefined"
           },
-          "precipitation": {
-            "signature": "number"
+          "precipitation?": {
+            "signature": "number | undefined"
           },
-          "precipitationProbability": {
-            "signature": "number"
+          "precipitationProbability?": {
+            "signature": "number | undefined"
           },
-          "pressure": {
-            "signature": "number"
+          "pressure?": {
+            "signature": "number | undefined"
           },
           "temperature": {
             "signature": "number"
@@ -10229,11 +10229,11 @@
           "weatherCode": {
             "signature": "number"
           },
-          "windDirection": {
-            "signature": "number"
+          "windDirection?": {
+            "signature": "number | undefined"
           },
-          "windSpeed": {
-            "signature": "number"
+          "windSpeed?": {
+            "signature": "number | undefined"
           }
         },
         "signature": "extends ContributingRecord"

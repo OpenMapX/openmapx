@@ -19,7 +19,8 @@ export interface CurrentWeather {
   precipitation?: number;
   cloudCover?: number;
   weatherCode: number;
-  isDay: boolean;
+  /** Present only when the source identifies day or night. */
+  isDay?: boolean;
   time: string;
 }
 
@@ -27,12 +28,12 @@ export interface HourlyForecastPoint extends ContributingRecord {
   time: string;
   temperature: number;
   weatherCode: number;
-  precipitationProbability: number;
-  precipitation: number;
-  windSpeed: number;
-  windDirection: number;
-  cloudCover: number;
-  pressure: number;
+  precipitationProbability?: number;
+  precipitation?: number;
+  windSpeed?: number;
+  windDirection?: number;
+  cloudCover?: number;
+  pressure?: number;
 }
 
 export interface DailyForecastPoint extends ContributingRecord {
@@ -43,8 +44,8 @@ export interface DailyForecastPoint extends ContributingRecord {
   weatherCode: number;
   temperatureMax: number;
   temperatureMin: number;
-  precipitationSum: number;
-  windSpeedMax: number;
+  precipitationSum?: number;
+  windSpeedMax?: number;
   sunrise?: string;
   sunset?: string;
 }

@@ -4,7 +4,8 @@ Status: NEEDS_CONTEXT (implementation in progress)
 
 ## Commits
 
-Pending.
+1. `15f13b4e5 docs(weather): inventory measurement contracts and consumers`
+2. Types/schema commit: pending readback.
 
 ## Inventory recorded before implementation
 
@@ -54,7 +55,7 @@ Pending implementation. No forecast chart or mobile-native measurement consumer 
 
 ## Generated diffs
 
-Pending.
+`pnpm openapi:generate` succeeded (440 operations) and `pnpm sdk:generate` succeeded: both are byte-identical to their inputs before this change because weather operations are inventory-only, without response models. `pnpm api-report:generate` succeeded (two package reports); inspected the complete diff: only the integration SDK report changes, exactly six optional hourly numeric members, two optional daily numeric members and optional current `isDay`. No other generated change.
 
 ## Screenshots
 
@@ -64,6 +65,9 @@ Pending production build and fixture capture. No mobile device run expected or p
 
 - Initial `git status --short`: clean; branch `feat/extension-developer-tools`; HEAD `e21e23dd4`.
 - `node --version`: v24.22.2, matches `.nvmrc`; dependencies present.
+- Type contract test first: `pnpm -C packages/core check-types` failed with the expected three TS2345 errors (missing hourly measurements, daily measurements and current isDay). After the type change the same command passed; `pnpm exec vitest run packages/core/src/types/weather.test.ts` passed 1 test.
+- `pnpm exec biome check packages/core/src/types/weather.ts packages/core/src/types/weather.test.ts`: passed, no fixes.
+- Producer tests written before implementation: focused four-provider Vitest run failed 6 new tests, 139 passed. Failures demonstrate own absent properties/NaN/default daytime, invented Bright Sky temperature and aggregates, Open-Meteo nulls, and OWM missing-wind exception.
 
 ## Deviations
 
