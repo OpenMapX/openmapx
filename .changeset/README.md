@@ -1,6 +1,6 @@
 # Package Changesets
 
-Changesets manages independent versions and changelogs for the qualified public packages: `@openmapx/extension-contracts` and `@openmapx/extension-cli`. Both start this baseline at their existing `0.1.0`; clearing the old queue does not publish them or increment their versions. Private workspaces are not versioned or tagged by Changesets.
+Changesets manages versions and changelogs for the qualified public packages: `@openmapx/extension-contracts`, `@openmapx/integration-sdk`, `@openmapx/web-sdk` and `@openmapx/extension-cli`. Contracts and the CLI keep independent `0.x` versions. The SDKs carry their protocol's major and, once frozen, minor (or one minor behind while a protocol minor is pending); both first publish as `1.0.0` and take no Changeset before that publication. Source versions do not establish registry availability. Private workspaces are not versioned or tagged by Changesets.
 
 Add a note when a contribution changes a qualified package's delivered artifact or consumer contract:
 
