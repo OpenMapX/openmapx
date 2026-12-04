@@ -53,6 +53,12 @@ the first answer. A provider error can advance to the next source. Current weath
 and forecasts are cached briefly, so a new view need not trigger a new upstream
 observation. Source policy can exclude a provider.
 
+Providers return only the readings available from their source. Missing pressure,
+cloud cover, precipitation or wind values are omitted, so a missing reading never
+appears as zero. The condition text stays visible when the source cannot identify
+day or night; its day/night icon is omitted. Forecast API clients must handle
+optional measurements in the same way.
+
 ### Forecast providers
 
 OpenMapX ships four weather forecast providers. Air quality is a separate

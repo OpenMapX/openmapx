@@ -1,13 +1,15 @@
 # Weather contract report
 
-Status: NEEDS_CONTEXT (implementation in progress)
+Status: DONE_WITH_CONCERNS (final policy/check readback and cleanup pending)
 
 ## Commits
 
 1. `15f13b4e5 docs(weather): inventory measurement contracts and consumers`
 2. `2f15e5ac7 feat(weather)!: allow unpublished forecast readings to be absent`
 3. `814b34fbc fix(weather): preserve missing provider measurements`
-4. Consumer commit: pending readback.
+4. `00affd930 fix(weather): omit icons when day or night is unknown`
+5. `4e6587ca8 fix(weather): omit daily totals without counted measurements`
+6. Documentation/release commit: pending readback.
 
 ## Inventory recorded before implementation
 
@@ -49,7 +51,7 @@ Searches: `rg -l 'precipitationProbability|precipitationSum|windSpeedMax|HourlyF
 
 Sources read: [Bright Sky](https://brightsky.dev/docs/), [MET Norway](https://api.met.no/weatherapi/locationforecast/2.0/documentation), [Open-Meteo](https://open-meteo.com/en/docs), [OpenWeatherMap](https://openweathermap.org/api/forecast5), plus repository fixture builders and upstream interfaces above. Detailed per-field table to follow.
 
-Current fields already optional: feelsLike (absent in Bright Sky/MET), humidity/pressure/windSpeed/windDirection/windGusts/precipitation/cloudCover (nullable Bright Sky records, optional MET gust and hourly period). `isDay` will become optional: Bright Sky null icon and MET suffixless symbol contain no day/night evidence. Required temperature, weatherCode and time remain required; a provider must decline when it cannot supply them rather than make up a reading.
+Current fields already optional: feelsLike (absent in Bright Sky/MET), humidity/pressure/windSpeed/windDirection/windGusts/precipitation/cloudCover (nullable Bright Sky records, optional MET gust and hourly period). `isDay` is now optional: Bright Sky null icon and MET suffixless symbol contain no day/night evidence. Required temperature, weatherCode and time remain required; a provider must decline when it cannot supply them rather than make up a reading. No other required current member was made optional: uncertainty about malformed required values is handled by refusing the acquisition, not by weakening the contract.
 
 ### Bright Sky
 
@@ -122,7 +124,20 @@ Evidence: [three-hour forecast documentation](https://openweathermap.org/api/for
 
 ## Screenshots
 
-Pending production build and fixture capture. No mobile device run expected or planned.
+Production build passed. Captures use the repository fixture server on 3001 and standalone production server on 4311, via temporary ignored `.superpowers/weather-fixture.mjs` and `.superpowers/weather-capture.mjs`. The wrapper changes only the synthetic current-weather response; every map/API asset otherwise uses the repository fixture server. Full data includes pressure/cloud/precipitation/daytime; sparse omits these properties. No upstream weather data or private data used. Both ports were free before launch. The shared preview timed out twice, so Playwright Chrome with the repository's software-WebGL arguments was used. All eight captures reported zero page/console errors. Initial phone captures were rejected after inspection because the weather row was clipped; recaptured with the sheet expanded. Final visual inspection pending.
+
+Directory: `/Users/florian/Developer/Git/openmapx/docs/plans/reports/plan-6-screenshots/`.
+
+- `weather-full-light-desktop.png`: full light place panel, condition icon and 1012 hPa beside humidity/wind.
+- `weather-full-dark-desktop.png`: same complete readings in dark theme.
+- `weather-sparse-light-desktop.png`: condition text and temperature retained; pressure row and day/night icon absent.
+- `weather-sparse-dark-desktop.png`: same omission in dark theme, no zero placeholder.
+- `weather-full-light-phone.png`: full light weather rows at 390 × 844; final expanded-sheet inspection pending.
+- `weather-full-dark-phone.png`: full dark weather rows at phone width; final expanded-sheet inspection pending.
+- `weather-sparse-light-phone.png`: sparse light weather rows at phone width; final expanded-sheet inspection pending.
+- `weather-sparse-dark-phone.png`: sparse dark weather rows at phone width; final expanded-sheet inspection pending.
+
+There is no hourly/daily forecast UI to photograph. These images establish current-weather rendering only, not a forecast chart or cloud/precipitation rows (the place panel does not display those fields). Forecast absence is established by type, provider, cache and HTTP tests. No mobile device run expected or performed.
 
 ## Verification
 
@@ -136,11 +151,27 @@ Pending production build and fixture capture. No mobile device run expected or p
 - A commit attempt accidentally staged producer tests too early and was refused by the formatting hook; unstaged those tests and committed only the verified type contract. No hook bypass.
 - Consumer regressions first: 3 expected failures (unknown day/night chose a moon icon in utility, component and rendered place panel). After the change, focused core weather-code, web weather components/hooks, place header, overlay legend, scene-light and current-query tests: 9 files, 54 tests passed.
 - First whole-repository `pnpm check-types` failed as expected on six web day/night call sites (37 successful tasks, 39 total); shared helpers/components now accept absence. Final rerun pending.
+- Whole-repository `pnpm check-types` after consumer changes: passed, 39/39 tasks (16 cached), 4m23s. A repeat after the final MET regression is in progress.
+- Final expanded focused run: `pnpm exec vitest run integrations/weather integrations/overlay-weather packages/core/src/types/weather.test.ts packages/core/src/utils/weatherCodes.test.ts packages/core/src/hooks/__tests__/useCurrentWeather.test.tsx apps/api/src/routes/__tests__/weather-forecast-policy-inject.test.ts apps/web/src/components/weather/ apps/web/src/components/panels/place/PlaceHeaderWeather.test.tsx apps/web/src/integration-api/components/WeatherIcon.test.ts apps/web/src/integration-api/map/sceneLight.test.ts`: 27 files, 327 tests passed.
+- `pnpm check-openapi`: passed, 440 operations; `pnpm check-api-sdk`: passed; `pnpm check-api-reports`: passed, both reports match.
+- `pnpm lint`: passed, including translations (0 errors, 303 existing warnings, 356 informational notices); repository-wide Biome also reports existing informational style suggestions. No translation strings changed.
+- `pnpm check-dead-code`: passed, including unused-export check.
+- `pnpm --filter @openmapx/web build`: passed (production Next compilation, TypeScript, 46 static pages, service worker, standalone asset copy).
+- Final MET overlap test first failed with invented `precipitationSum: 0`; after counting whether a day actually has any retained precipitation measurements, MET's 58 tests and Biome on both changed files passed. Existing cross-midnight aggregation semantics are retained; an unrepresented day's total is omitted.
+- Documentation/release fragment Prettier check passed. Biome on the five changed consumer files passed after manually applying its requested line wrap. Exploratory stdin check mode reported `contents aren't fixed`; file-based check mode provided the authoritative result.
+- `OPENMAPX_POLICY_BASE=$(git rev-parse origin/main) pnpm check:policy`: in progress.
 
 ## Deviations
 
-None yet.
+- OpenAPI and generated API SDK have no weather payload models; regeneration produces no diff. No new response schema/adopted family was introduced. Present fields and absence are verified through Fastify injection.
+- No forecast components/charts or native weather types exist. UI evidence therefore captures the existing current-weather panel, with cloud/precipitation supplied or omitted in input but not rendered by that panel.
+- The shared browser snapshot tool timed out twice; switched to the requested throwaway Playwright capture script after those two failures.
+- Final audit found the MET overlap-only day after the producer commit; added a separate small tested follow-up before the documentation commit rather than leaving a manufactured zero.
 
 ## Concerns and observations
 
 The requested schemas and generated API SDK do not currently model weather payloads. Do not introduce a new adopted API family merely to change optionality; verify existing generic JSON serialization instead.
+
+No package Changeset: the changed public weather surface is the integration SDK, which takes none before first publication under `.changeset/README.md`. The web SDK has no changed public report. Contracts and CLI delivered surfaces are unchanged. Product impact is breaking and is covered by `release-notes/optional-weather-readings.md`. No compatibility adapters, database migration, reference-repository edits, push, PR, rebase or merge.
+
+Not run: full portable suite/verify:full, database runtime tests, native-device tests, the complete browser-journey suite, live provider qualification, hosted CI, or publication. Focused weather tests and production fixture captures are local evidence only. No product Docker stack or smoke scripts were run.

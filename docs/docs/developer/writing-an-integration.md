@@ -474,6 +474,23 @@ envelopes. Daily points name calendar days at the location, with their IANA
 `@openmapx/provider-kit/weather`. Use `ctx.http`, captured contributors and
 shutdown handling inside the factory.
 
+Weather readings that the source does not publish must be omitted as properties,
+never replaced with `0`, `null`, `NaN` or an own property containing `undefined`.
+Hourly points require only `time`, `temperature` and `weatherCode`; precipitation
+probability/amount, wind speed/direction, cloud cover and pressure are optional.
+Daily points require `date`, `weatherCode`, `temperatureMax` and `temperatureMin`;
+precipitation sum and maximum wind speed are optional. Omit an aggregate when a
+contributing measurement is missing rather than presenting a partial sum or
+maximum as complete. Unit conversion must preserve absence and measured zeros.
+
+Current conditions require `time`, `temperature` and `weatherCode`. All other
+readings, including `isDay`, are optional: publish day/night only when the source
+identifies it. If required temperature or condition evidence is unavailable,
+decline the acquisition so the orchestrator can try another provider. Consumers
+omit missing rows and icons; a future forecast chart must retain gaps and omit an
+entirely absent series. Do not derive dry weather, calm wind or clear skies from
+missing measurements. These rules also apply through `@openmapx/integration-sdk/weather`.
+
 The same shape holds for `registerGeocodingProvider`, `registerRoutingProvider`,
 `registerKnowledgeProvider`, `registerPhotoProvider`, and the rest. The typed
 registrars enforce the contract at compile time, so the orchestrator dispatches
