@@ -18,6 +18,21 @@ it("declines missing required temperatures in all answers", async () => {
   await expect(provider.getDailyForecast(COORDS, 2)).rejects.toThrow();
 });
 
+it("does not manufacture a zero daily total from periods already counted on the previous day", async () => {
+  const data = sampleResponse();
+  const first = data.properties.timeseries[0];
+  const second = data.properties.timeseries[1];
+  if (!first || !second) throw new Error("Missing fixture points");
+  first.time = "2026-03-10T23:00:00Z";
+  Reflect.deleteProperty(first.data, "next_1_hours");
+  second.time = "2026-03-11T00:00:00Z";
+  data.properties.timeseries = [first, second];
+  mockFetch.mockResolvedValueOnce(mockOk(data));
+  const { points } = await getProvider().getDailyForecast([0, 0], 2);
+  expect(points[0]?.precipitationSum).toBe(1);
+  expect(points[1]).not.toHaveProperty("precipitationSum");
+});
+
 it("keeps missing compact readings absent instead of zero or NaN", async () => {
   const data = sampleResponse();
   for (const entry of data.properties.timeseries) {

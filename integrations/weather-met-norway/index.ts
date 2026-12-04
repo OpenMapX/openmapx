@@ -281,6 +281,7 @@ const metNorwayProvider: WeatherProvider = {
       let minTemp = Number.POSITIVE_INFINITY;
       let maxTemp = Number.NEGATIVE_INFINITY;
       let precipSum = 0;
+      let precipitationPeriods = 0;
       let maxWind = Number.NEGATIVE_INFINITY;
       let hasPrecipitation = true;
       let hasWind = true;
@@ -289,7 +290,10 @@ const metNorwayProvider: WeatherProvider = {
         if (counted.has(entry)) {
           const amount = counted.get(entry);
           if (amount == null) hasPrecipitation = false;
-          else precipSum += amount;
+          else {
+            precipSum += amount;
+            precipitationPeriods++;
+          }
         }
         const temp = entry.data.instant.details.air_temperature;
         if (!Number.isFinite(temp)) throw new Error("No MET Norway temperature");
@@ -318,7 +322,7 @@ const metNorwayProvider: WeatherProvider = {
         weatherCode: wmo,
         temperatureMax: convertTemp(maxTemp),
         temperatureMin: convertTemp(minTemp),
-        ...(hasPrecipitation ? { precipitationSum: precipSum } : {}),
+        ...(hasPrecipitation && precipitationPeriods > 0 ? { precipitationSum: precipSum } : {}),
         ...(hasWind ? { windSpeedMax: maxWind * windMultiplier } : {}),
       });
     }
