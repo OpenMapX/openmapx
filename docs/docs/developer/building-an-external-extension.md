@@ -276,17 +276,17 @@ archives your source directory. Anything not on this list simply is not
 collected, so a stray `.env`, key, or scratch file next to a declared file
 cannot reach a release:
 
-| Included                                                                    | Limit                           |
-| --------------------------------------------------------------------------- | ------------------------------- |
-| `manifest.json` (after schema validation)                                   | 128 KiB                         |
-| `openmapx-artifact.json` (generated)                                        | :                               |
-| `dist/licenses.json` (generated when dependency notices are found)          | :                               |
-| `strings/<locale>.json` matching `[a-z0-9-]{2,35}`                          | 100 files, 256 KiB each         |
-| The exact manifest-referenced SVG preview                                   | 64 KiB                          |
-| `LICENSE`, `LICENSE.txt`, `LICENSE.md`, `NOTICE`, `NOTICE.txt`              | 1 MiB each                      |
-| `dist/web/index.mjs`, when the manifest declares `frontend.entry`           | 16 MiB                          |
-| `messages/<locale>.json` matching `[a-z0-9-]{2,35}`                         | 100 files, 256 KiB each         |
-| Files below `assets/`, each name matching `[A-Za-z0-9][A-Za-z0-9._-]{0,99}` | 512 files, 8 MiB each, 8 levels |
+| Included                                                                          | Limit                           |
+| --------------------------------------------------------------------------------- | ------------------------------- |
+| `manifest.json` (after schema validation)                                         | 128 KiB                         |
+| `openmapx-artifact.json` (generated)                                              | :                               |
+| `dist/licenses.json` (generated when dependency notices are found)                | :                               |
+| `strings/<locale>.json` matching `[a-z0-9-]{2,35}`                                | 100 files, 256 KiB each         |
+| The exact manifest-referenced SVG preview                                         | 64 KiB                          |
+| `LICENSE`, `LICENCE`, `COPYING` or `NOTICE`, optionally `.md` or `.txt`, any case | 1 MiB each                      |
+| `dist/web/index.mjs`, when the manifest declares `frontend.entry`                 | 16 MiB                          |
+| `messages/<locale>.json` matching `[a-z0-9-]{2,35}`                               | 100 files, 256 KiB each         |
+| Files below `assets/`, each name matching `[A-Za-z0-9][A-Za-z0-9._-]{0,99}`       | 512 files, 8 MiB each, 8 levels |
 
 Everything else is excluded: source and tests, source maps, `package.json`,
 lockfiles, dotfiles and `.env*`, VCS data, `node_modules/`, caches, files below

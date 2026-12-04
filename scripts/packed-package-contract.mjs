@@ -48,7 +48,7 @@ export function checkPackedPackage({
             "package/api-report.json",
             "package/dist/THIRD-PARTY-NOTICES.json",
           ].includes(path) ||
-          (/^package\/dist\/(?:[^/]+\/)*[^/]+\.(?:js|mjs|d\.ts)$/.test(path) &&
+          (/^package\/dist\/(?:[^/]+\/)*[^/]+\.(?:[mc]?js|d\.[mc]?ts)$/.test(path) &&
             !/\.(?:test|spec)\./.test(path)),
       ),
       `${name}: source/build metadata/private files leaked`,
@@ -96,7 +96,7 @@ export function checkPackedPackage({
     ...Object.keys(manifest.dependencies ?? {}),
     ...Object.keys(manifest.peerDependencies ?? {}),
   ]);
-  for (const path of paths.filter((path) => /\.(?:js|mjs|d\.ts)$/.test(path))) {
+  for (const path of paths.filter((path) => /\.(?:[mc]?js|d\.[mc]?ts)$/.test(path))) {
     for (const { specifier } of moduleReferences(path, read(path))) {
       const packageName = specifier?.startsWith("@")
         ? specifier.split("/").slice(0, 2).join("/")

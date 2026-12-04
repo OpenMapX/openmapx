@@ -71,14 +71,14 @@ function fixture() {
     ],
   ]);
 }
-const check = (files: Map<string, string>) =>
+const check = (files: Map<string, string>, license = "MIT") =>
   checkPackedPackage({
     paths: [...files.keys()],
     read: (path: string) => files.get(path),
     name: "@openmapx/integration-sdk",
     ledgerNames: names,
     apiReport: "{}\n",
-    bundledAllowlist: new Set(["example"]),
+    bundledAllowlist: new Map([["example", license]]),
   });
 it("accepts public imports, relative chunks, builtins and exported reports", () => {
   expect(() => check(fixture())).not.toThrow();
@@ -186,38 +186,48 @@ it("refuses an inlined declaration without a notice even when absent from the al
   expect(() => check(files)).toThrow(/@types\/geojson@7946.0.16/);
 });
 
-it("recognizes unmarked GeoJSON declarations independently of declaration notice generation", () => {
-  const files = fixture();
-  files.set(
-    "package/dist/geometry.d.ts",
-    'type GeoJsonTypes = GeoJSON["type"];\ninterface GeoJsonObject { type: GeoJsonTypes; }',
-  );
-  expect(() => check(files)).toThrow(/@types\/geojson@7946.0.16/);
-});
-
-it.each(["version", "unlisted", "unused", "duplicate", "attribution", "author", "projectUrl"])(
-  "refuses notice inconsistency: %s",
-  (mutation) => {
+it.each(["d.ts", "d.mts", "d.cts"])(
+  "recognizes unmarked GeoJSON %s independently of declaration notice generation",
+  (extension) => {
     const files = fixture();
-    const path = "package/dist/THIRD-PARTY-NOTICES.json";
-    const report = JSON.parse(files.get(path) ?? "{}");
-    if (mutation === "version") report.notices[0].version = "2.0.0";
-    if (mutation === "unlisted") report.notices.push({ ...report.notices[0], name: "unlisted" });
-    if (mutation === "unused") files.set("package/dist/chunk.js", "export const value = 1;");
-    if (mutation === "duplicate") report.notices.push(report.notices[0]);
-    if (["attribution", "author", "projectUrl"].includes(mutation)) {
-      Object.assign(report.notices[0], {
-        license: "CC-BY-3.0",
-        attribution: "Copyright Example",
-        author: "Example",
-        projectUrl: "https://example.org",
-      });
-      delete report.notices[0][mutation];
-    }
-    files.set(path, JSON.stringify(report));
-    expect(() => check(files)).toThrow(/example|unlisted/);
+    files.set(
+      `package/dist/geometry.${extension}`,
+      'type GeoJsonTypes = GeoJSON["type"];\ninterface GeoJsonObject { type: GeoJsonTypes; }',
+    );
+    expect(() => check(files)).toThrow(/@types\/geojson@7946.0.16/);
   },
 );
+
+it.each([
+  ["version", /missing notice for example@1.0.0/],
+  ["unlisted", /unlisted is not in the bundle allowlist/],
+  ["unused", /example@1.0.0 notice has no bundled library evidence/],
+  ["duplicate", /duplicate notice for example@1.0.0/],
+  ["attribution", /missing CC-BY attribution/],
+  ["author", /missing CC-BY author/],
+  ["projectUrl", /missing CC-BY projectUrl/],
+] as const)("refuses notice inconsistency: %s", (mutation, message) => {
+  const files = fixture();
+  const path = "package/dist/THIRD-PARTY-NOTICES.json";
+  const report = JSON.parse(files.get(path) ?? "{}");
+  if (mutation === "version") report.notices[0].version = "2.0.0";
+  if (mutation === "unlisted") report.notices.push({ ...report.notices[0], name: "unlisted" });
+  if (mutation === "unused") files.set("package/dist/chunk.js", "export const value = 1;");
+  if (mutation === "duplicate") report.notices.push(report.notices[0]);
+  if (["attribution", "author", "projectUrl"].includes(mutation)) {
+    Object.assign(report.notices[0], {
+      license: "CC-BY-3.0",
+      attribution: "Copyright Example",
+      author: "Example",
+      projectUrl: "https://example.org",
+    });
+    delete report.notices[0][mutation];
+  }
+  files.set(path, JSON.stringify(report));
+  expect(() =>
+    check(files, ["attribution", "author", "projectUrl"].includes(mutation) ? "CC-BY-3.0" : "MIT"),
+  ).toThrow(message);
+});
 
 it.each(["@openmapx/extension-cli", "@openmapx/web-sdk"])(
   "requires independently verified notices for %s",
@@ -234,10 +244,10 @@ it.each(["@openmapx/extension-cli", "@openmapx/web-sdk"])(
         name,
         ledgerNames: names,
         apiReport: "{}\n",
-        bundledAllowlist: name === "@openmapx/web-sdk" ? new Set() : undefined,
+        bundledAllowlist: name === "@openmapx/web-sdk" ? new Map() : undefined,
       });
     files.delete("package/dist/THIRD-PARTY-NOTICES.json");
-    expect(checkOther).toThrow(/notices/);
+    if (name === "@openmapx/extension-cli") expect(checkOther).toThrow(/notices/);
     if (name === "@openmapx/web-sdk") {
       files.set(
         "package/dist/THIRD-PARTY-NOTICES.json",
@@ -252,3 +262,79 @@ it.each(["@openmapx/extension-cli", "@openmapx/web-sdk"])(
     }
   },
 );
+
+it("requires allowlisted notices even when module markers disappear", () => {
+  const files = fixture();
+  files.set("package/dist/chunk.js", "export const value = 1;");
+  files.set(
+    "package/dist/THIRD-PARTY-NOTICES.json",
+    JSON.stringify({ bundledLibraries: [], notices: [] }),
+  );
+  expect(() => check(files)).toThrow(/missing notice for allowlisted example/);
+});
+
+it("refuses an unlisted library even when its marker and notice agree", () => {
+  const files = fixture();
+  const path = "package/dist/THIRD-PARTY-NOTICES.json";
+  const report = JSON.parse(files.get(path) ?? "{}");
+  report.notices.push({ ...report.notices[0], name: "unlisted" });
+  report.bundledLibraries.push({ name: "unlisted", version: "1.0.0" });
+  files.set(path, JSON.stringify(report));
+  files.set(
+    "package/dist/chunk.js",
+    `${files.get("package/dist/chunk.js")}\n// ../../node_modules/.pnpm/unlisted@1.0.0/node_modules/unlisted/index.js\nexport {};`,
+  );
+  expect(() => check(files)).toThrow(/unlisted is not in the bundle allowlist/);
+});
+
+it("refuses a relabelled licence identifier", () => {
+  const files = fixture();
+  const path = "package/dist/THIRD-PARTY-NOTICES.json";
+  const report = JSON.parse(files.get(path) ?? "{}");
+  report.notices[0].license = "Apache-2.0";
+  files.set(path, JSON.stringify(report));
+  expect(() => check(files)).toThrow(/example@1.0.0 licence must be MIT/);
+});
+
+it("requires the library index to agree with the notices", () => {
+  const files = fixture();
+  const path = "package/dist/THIRD-PARTY-NOTICES.json";
+  const report = JSON.parse(files.get(path) ?? "{}");
+  report.bundledLibraries = [];
+  files.set(path, JSON.stringify(report));
+  expect(() => check(files)).toThrow(/bundled library index differs from notices/);
+});
+
+it.each(["js", "mjs", "cjs", "d.ts", "d.mts", "d.cts"])(
+  "finds bundled markers in %s modules",
+  (extension) => {
+    const files = fixture();
+    files.set(
+      `package/dist/extra.${extension}`,
+      "// ../../node_modules/.pnpm/surprise@1.0.0/node_modules/surprise/index.js\nexport {};",
+    );
+    expect(() => check(files)).toThrow(/missing notice for surprise@1.0.0/);
+  },
+);
+
+it("proves contracts contain no bundled libraries even without a notices file", () => {
+  const files = new Map([
+    ["package/README.md", "Contracts"],
+    ["package/LICENSE", "Apache-2.0"],
+    ["package/package.json", JSON.stringify({ name: "@openmapx/extension-contracts" })],
+    ["package/dist/index.js", "export {};"],
+  ]);
+  const checkContracts = () =>
+    checkPackedPackage({
+      paths: [...files.keys()],
+      read: (path: string) => files.get(path),
+      name: "@openmapx/extension-contracts",
+      ledgerNames: names,
+    });
+  expect(checkContracts).not.toThrow();
+  files.set(
+    "package/dist/index.js",
+    "// ../../node_modules/.pnpm/surprise@1.0.0/node_modules/surprise/index.js\nexport {};",
+  );
+  expect(checkContracts).toThrow(/unexpected bundled libraries.*surprise@1.0.0/);
+});

@@ -1,7 +1,18 @@
+import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { defineConfig } from "tsup";
-import { WEB_BUNDLED_LIBRARIES } from "../../scripts/bundled-library-policy.mjs";
+import {
+  WEB_BUNDLED_DECLARATIONS,
+  WEB_BUNDLED_LIBRARIES,
+} from "../../scripts/bundled-library-policy.mjs";
 import { bundledNoticesPlugin } from "../extension-contracts/bundled-notices.mjs";
+
+assert.deepEqual(
+  new Set(WEB_BUNDLED_DECLARATIONS.map(({ name }) => name)),
+  new Set(WEB_BUNDLED_LIBRARIES.keys()),
+  "Web declaration inputs must match the bundle allowlist",
+);
+const require = createRequire(import.meta.url);
 
 export default defineConfig({
   entry: {
@@ -11,13 +22,13 @@ export default defineConfig({
   },
   format: ["esm"],
   clean: true,
-  dts: { resolve: ["geojson"] },
+  dts: { resolve: WEB_BUNDLED_DECLARATIONS.map(({ module }) => module) },
   esbuildOptions(options) {
     options.metafile = true;
   },
   esbuildPlugins: [
     bundledNoticesPlugin(WEB_BUNDLED_LIBRARIES, {
-      declarationInputs: [createRequire(import.meta.url).resolve("@types/geojson/index.d.ts")],
+      declarationInputs: WEB_BUNDLED_DECLARATIONS.map(({ entry }) => require.resolve(entry)),
     }),
   ],
 });

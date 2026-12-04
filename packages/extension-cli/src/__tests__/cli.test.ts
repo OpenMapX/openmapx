@@ -169,14 +169,26 @@ describe("validate", () => {
     writeFileSync(manifestPath, JSON.stringify(manifest));
     mkdirSync(join(destDir, "assets"), { recursive: true });
     writeFileSync(join(destDir, "assets", "layer-preview.svg"), "<svg/>");
-    await expect(validateAuthoringInput(destDir)).resolves.toMatchObject({
+    await expect(validateAuthoringInput(destDir)).resolves.toEqual({
       valid: true,
       errors: [],
+      warnings: [expect.stringContaining("[year] [copyright holder]")],
     });
   });
 });
 
 describe("CLI binary (integration + validate + package)", () => {
+  it.each(["missing", "broken"])("package reports its own diagnostic for a %s manifest", (kind) => {
+    if (kind === "broken") writeFileSync(join(tmp, "manifest.json"), "{ broken");
+    const result = spawnSync(
+      process.execPath,
+      [CLI, "package", tmp, "--out", join(tmp, "broken.tar.gz")],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("No manifest.json with a string id in");
+    expect(result.stderr).not.toContain("ENOENT");
+  });
   it.each([
     ["provider", ["scaffold", "provider", "cli-provider", "--domain", "weather"]],
     ["engine", ["scaffold", "engine", "cli-engine"]],
