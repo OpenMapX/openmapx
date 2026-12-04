@@ -2260,7 +2260,7 @@ const MAX_LOCALE_BYTES = 256 * 1024;
 const MAX_PREVIEW_BYTES = 64 * 1024;
 const MAX_LEGAL_BYTES = 1024 * 1024;
 const LOCALE_NAME = /^[a-z0-9-]{2,35}\.json$/;
-const LEGAL_FILES = ["LICENSE", "LICENSE.txt", "LICENSE.md", "NOTICE", "NOTICE.txt"] as const;
+const LEGAL_FILE = /^(?:licen[cs]e|copying|notice)(?:\.(?:md|txt))?$/i;
 
 interface StagedFile {
   /** Path relative to the artifact root. */
@@ -2384,7 +2384,9 @@ function collectArtifactFiles(
     if (staged) files.push(staged);
   }
 
-  for (const legal of LEGAL_FILES) {
+  for (const legal of readdirSync(directory)
+    .filter((name) => LEGAL_FILE.test(name))
+    .sort()) {
     const staged = collectStagedFile(directory, legal, MAX_LEGAL_BYTES, false);
     if (staged) files.push(staged);
   }
@@ -3016,6 +3018,7 @@ function buildArtifactLicenses(
     notices = scanLicenses({
       rootPackageJsonPaths: [pkgJsonPath],
       skipNamePrefixes: ["@openmapx/"],
+      includeLocalPackages: true,
     });
   } catch (err) {
     onLog?.(`license scan skipped: ${(err as Error).message}`, "stderr");

@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { packageIntegration } from "@openmapx/integration-framework/installer";
+import { codeLicenseWarnings } from "../code-license.js";
 
 export interface PackageCommandOptions {
   source: string;
@@ -10,6 +12,11 @@ export interface PackageCommandOptions {
 
 export async function runPackage(opts: PackageCommandOptions): Promise<void> {
   const { source, out, dryRun = false } = opts;
+  const manifest = JSON.parse(readFileSync(resolve(source, "manifest.json"), "utf8")) as {
+    license?: string;
+  };
+  for (const warning of codeLicenseWarnings(source, manifest.license))
+    console.warn(`WARNING: ${warning}`);
 
   const result = await packageIntegration({
     rootDir: process.cwd(),

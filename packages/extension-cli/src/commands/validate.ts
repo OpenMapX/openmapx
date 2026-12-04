@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseContributors } from "@openmapx/extension-contracts/contributors";
 import type { GrantId } from "@openmapx/extension-contracts/grants";
@@ -6,6 +6,7 @@ import {
   packageIntegration,
   validateIntegrationDirectory,
 } from "@openmapx/integration-framework/installer";
+import { codeLicenseWarnings } from "../code-license.js";
 
 import {
   validateExtensionAuthoringInput,
@@ -38,15 +39,7 @@ export async function validateAuthoringInput(
       const manifest = JSON.parse(readFileSync(resolve(source, "manifest.json"), "utf8")) as {
         license?: string;
       };
-      const hasLicense = readdirSync(source, { withFileTypes: true }).some(
-        (entry) => entry.isFile() && /^(?:licen[cs]e|copying)(?:\.(?:md|txt))?$/i.test(entry.name),
-      );
-      const warnings =
-        manifest.license && !hasLicense
-          ? [
-              `Manifest declares code licence ${manifest.license}, but no LICENSE, LICENCE or COPYING file exists. Add the full licence text and copyright holder before distributing.`,
-            ]
-          : [];
+      const warnings = codeLicenseWarnings(source, manifest.license);
       return { valid: true, errors: [], ...(warnings.length ? { warnings } : {}) };
     }
     const raw: unknown = JSON.parse(readFileSync(source, "utf8"));

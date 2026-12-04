@@ -34,6 +34,58 @@ function manifests(
 }
 
 describe("ops-agent trusted configuration schema", () => {
+  it.each([
+    ["unknown", { unknown: true }],
+    ["type", { type: "null" }],
+    ["readOnly", { readOnly: "yes" }],
+    ["x-openmapx-secret", { "x-openmapx-secret": "yes" }],
+    ["title", { title: 1 }],
+    ["description", { description: 1 }],
+    ["x-openmapx-sharedSecretName", { "x-openmapx-sharedSecretName": 1 }],
+    ["x-openmapx-setup", { "x-openmapx-setup": { constructor: true } }],
+    ["default", { default: Number.NaN }],
+    ["const", { const: Number.NaN }],
+    ["enum", { enum: [] }],
+    ["enum", { enum: [Number.NaN] }],
+    ["minLength", { minLength: -1 }],
+    ["maxLength", { minLength: 2, maxLength: 1 }],
+    ["minItems", { minItems: -1 }],
+    ["maxItems", { minItems: 2, maxItems: 1 }],
+    ["minimum", { minimum: "1" }],
+    ["maximum", { minimum: 2, maximum: 1 }],
+    ["pattern", { pattern: 1 }],
+    ["format", { format: "uri" }],
+    ["additionalProperties", { additionalProperties: [] }],
+    ["properties", { properties: [] }],
+    ["required", { required: ["same", "same"] }],
+    ["oneOf", { oneOf: [] }],
+    ["allOf", { allOf: [] }],
+    // biome-ignore lint/suspicious/noThenProperty: JSON Schema uses this keyword.
+    ["then", { then: {} }],
+    ["else", { else: {} }],
+  ])("names the field path and rejected %s keyword", (keyword, node) => {
+    expect(() => assertTrustedConfigurationSchema({ properties: { setting: node } })).toThrow(
+      `configSchema.properties.setting.${keyword}`,
+    );
+  });
+  it.each(["oneOf", "allOf", "items", "if", "then", "else", "additionalProperties"])(
+    "names the path inside %s",
+    (keyword) => {
+      const branch = { format: "email" };
+      const schema = ["oneOf", "allOf"].includes(keyword)
+        ? { [keyword]: [branch] }
+        : { ...(keyword === "then" || keyword === "else" ? { if: {} } : {}), [keyword]: branch };
+      expect(() => assertTrustedConfigurationSchema(schema)).toThrow(
+        `configSchema.${keyword}${["oneOf", "allOf"].includes(keyword) ? "[0]" : ""}.format`,
+      );
+    },
+  );
+  it.each(["abc", 1, null, false, []].map((schema) => ({ schema })))(
+    "rejects a non-object root with a schema path: $schema",
+    ({ schema }) => {
+      expect(() => assertTrustedConfigurationSchema(schema as never)).toThrow(/configSchema.*type/);
+    },
+  );
   it("names a rejected pattern and explains how to express a literal dot", () => {
     const schema = {
       type: "object",

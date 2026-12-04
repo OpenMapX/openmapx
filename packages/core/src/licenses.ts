@@ -50,6 +50,8 @@ export interface ScanLicensesOptions {
    * dependencies and have no separate license obligation).
    */
   skipNamePrefixes?: string[];
+  /** Include local and private dependencies when their code is redistributed in an artifact. */
+  includeLocalPackages?: boolean;
   /**
    * Cap the LICENSE file size we'll embed in the JSON. License files in the
    * wild are tens of KB at most; anything bigger is almost certainly not a
@@ -158,13 +160,13 @@ export function scanLicenses(opts: ScanLicensesOptions): LicenseNotice[] {
     const pkgDir = dirname(realPath);
 
     const isSkipped =
-      pkg.private === true ||
       skipPrefixes.some((prefix) => pkgName.startsWith(prefix)) ||
       // Defensive: workspace packages with `main`/`exports` pointing at TS
       // source rarely live inside a `node_modules/` tree. If the resolved
       // dir doesn't contain a `node_modules` segment, treat it as a local
       // workspace package even if no prefix matched.
-      !pkgDir.includes(`${sep}node_modules${sep}`);
+      (!opts.includeLocalPackages &&
+        (pkg.private === true || !pkgDir.includes(`${sep}node_modules${sep}`)));
 
     if (!isSkipped) {
       const key = `${pkgName}@${pkgVersion}`;

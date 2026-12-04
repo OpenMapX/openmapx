@@ -1,5 +1,13 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { validateServiceManifest } from "@openmapx/extension-contracts/service";
@@ -161,7 +169,10 @@ describe("validate", () => {
     writeFileSync(manifestPath, JSON.stringify(manifest));
     mkdirSync(join(destDir, "assets"), { recursive: true });
     writeFileSync(join(destDir, "assets", "layer-preview.svg"), "<svg/>");
-    await expect(validateAuthoringInput(destDir)).resolves.toEqual({ valid: true, errors: [] });
+    await expect(validateAuthoringInput(destDir)).resolves.toMatchObject({
+      valid: true,
+      errors: [],
+    });
   });
 });
 
@@ -365,72 +376,142 @@ describe("CLI binary (integration + validate + package)", () => {
     }
   });
 
-  it.each(["LICENSE", "LICENCE", "COPYING"])(
-    "warns about a missing code licence until %s is provided",
-    (filename) => {
+  it.each([
+    "LICENSE",
+    "LICENCE",
+    "COPYING",
+    "LICENCE.md",
+    "LICENCE.txt",
+    "COPYING.md",
+    "COPYING.txt",
+    "license.txt",
+    "Copying.MD",
+  ])("warns about a missing code licence until %s is provided", (filename) => {
+    const directory = scaffoldIntegration({
+      id: "licence-demo",
+      domain: "knowledge",
+      outDir: tmp,
+    });
+    rmSync(join(directory, "LICENSE"), { force: true });
+    const missing = spawnSync(process.execPath, [CLI, "validate", directory], {
+      encoding: "utf8",
+    });
+    expect(missing.status).toBe(0);
+    expect(missing.stderr).toMatch(/WARNING:.*MIT.*LICENSE/);
+    writeFileSync(join(directory, filename), "Author's licence text");
+    const provided = spawnSync(process.execPath, [CLI, "validate", directory], {
+      encoding: "utf8",
+    });
+    expect(provided.status).toBe(0);
+    expect(provided.stderr).not.toContain("WARNING:");
+    const archive = join(tmp, "legal.tar.gz");
+    execFileSync(process.execPath, [CLI, "package", directory, "--out", archive], {
+      stdio: "pipe",
+    });
+    expect(execFileSync("tar", ["-xOf", archive, filename], { encoding: "utf8" })).toBe(
+      "Author's licence text",
+    );
+  });
+
+  it.each(["validate", "package"])(
+    "%s warns until the scaffold's copyright placeholder is filled",
+    (command) => {
       const directory = scaffoldIntegration({
-        id: "licence-demo",
+        id: "copyright-demo",
         domain: "knowledge",
         outDir: tmp,
       });
-      rmSync(join(directory, "LICENSE"), { force: true });
-      const missing = spawnSync(process.execPath, [CLI, "validate", directory], {
-        encoding: "utf8",
-      });
-      expect(missing.status).toBe(0);
-      expect(missing.stderr).toMatch(/WARNING:.*MIT.*LICENSE/);
-      writeFileSync(join(directory, filename), "Author's licence text");
-      const provided = spawnSync(process.execPath, [CLI, "validate", directory], {
-        encoding: "utf8",
-      });
-      expect(provided.status).toBe(0);
-      expect(provided.stderr).not.toContain("WARNING:");
+      const args =
+        command === "validate"
+          ? [command, directory]
+          : [command, directory, "--out", join(tmp, "copyright.tar.gz")];
+      const unfilled = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+      expect(unfilled.status).toBe(0);
+      expect(unfilled.stderr).toMatch(/WARNING:.*LICENSE.*\[year\] \[copyright holder\]/);
+      writeFileSync(
+        join(directory, "LICENSE"),
+        readFileSync(join(directory, "LICENSE"), "utf8").replace(
+          "[year] [copyright holder]",
+          "2026 Example Author",
+        ),
+      );
+      const filled = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+      expect(filled.status).toBe(0);
+      expect(filled.stderr).not.toContain("WARNING:");
     },
   );
 
-  it("packages successfully but warns for every dependency without licence text", () => {
-    const directory = scaffoldIntegration({ id: "notice-demo", domain: "knowledge", outDir: tmp });
-    const manifestPath = join(directory, "manifest.json");
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-    writeFileSync(
-      manifestPath,
-      JSON.stringify({ ...manifest, backend: { entry: "dist/backend/index.mjs" } }),
-    );
-    writeFileSync(
-      join(directory, "package.json"),
-      JSON.stringify({
-        type: "module",
-        dependencies: { "missing-one": "1.0.0", "missing-two": "1.0.0", covered: "1.0.0" },
-      }),
-    );
-    for (const name of ["missing-one", "missing-two", "covered"]) {
-      const dep = join(directory, "node_modules", name);
-      mkdirSync(dep, { recursive: true });
+  it.each([false, true])(
+    "packages with notices and missing-text warnings for linked=%s dependencies",
+    (linked) => {
+      const directory = scaffoldIntegration({
+        id: "notice-demo",
+        domain: "knowledge",
+        outDir: tmp,
+      });
+      const manifestPath = join(directory, "manifest.json");
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
       writeFileSync(
-        join(dep, "package.json"),
-        JSON.stringify({ name, version: "1.0.0", license: "MIT", main: "index.js" }),
+        manifestPath,
+        JSON.stringify({ ...manifest, backend: { entry: "dist/backend/index.mjs" } }),
       );
-      writeFileSync(join(dep, "index.js"), "export const value = 1;");
-      if (name === "covered")
-        writeFileSync(join(dep, "LICENSE"), "Copyright Example. Permission granted.");
-    }
-    mkdirSync(join(directory, "src/backend"), { recursive: true });
-    writeFileSync(
-      join(directory, "src/backend/index.ts"),
-      'import { value as a } from "missing-one"; import { value as b } from "missing-two"; import { value as c } from "covered"; export function setup() { return a + b + c; }',
-    );
-    execFileSync(process.execPath, [CLI, "build", directory], { stdio: "pipe" });
-    const result = spawnSync(
-      process.execPath,
-      [CLI, "package", directory, "--out", join(tmp, "notices.tar.gz")],
-      { encoding: "utf8" },
-    );
-    expect(result.status).toBe(0);
-    expect(result.stderr).toMatch(/WARNING:.*missing-one@1.0.0.*licence text/);
-    expect(result.stderr).toMatch(/WARNING:.*missing-two@1.0.0.*licence text/);
-    expect(result.stderr).not.toMatch(/WARNING:.*covered/);
-    expect(result.stderr).toMatch(/upstream.*LICENSE|dependency.*ships/i);
-  });
+      writeFileSync(
+        join(directory, "package.json"),
+        JSON.stringify({
+          type: "module",
+          dependencies: { "missing-one": "1.0.0", "missing-two": "1.0.0", covered: "1.0.0" },
+        }),
+      );
+      for (const name of ["missing-one", "missing-two", "covered"]) {
+        const dep = linked
+          ? join(tmp, `dependency-${name}`)
+          : join(directory, "node_modules", name);
+        mkdirSync(dep, { recursive: true });
+        if (linked) {
+          mkdirSync(join(directory, "node_modules"), { recursive: true });
+          symlinkSync(dep, join(directory, "node_modules", name), "dir");
+        }
+        writeFileSync(
+          join(dep, "package.json"),
+          JSON.stringify({ name, version: "1.0.0", license: "MIT", main: "index.js" }),
+        );
+        writeFileSync(join(dep, "index.js"), "export const value = 1;");
+        if (name === "covered")
+          writeFileSync(join(dep, "LICENSE"), "Copyright Example. Permission granted.");
+      }
+      mkdirSync(join(directory, "src/backend"), { recursive: true });
+      writeFileSync(
+        join(directory, "src/backend/index.ts"),
+        'import { value as a } from "missing-one"; import { value as b } from "missing-two"; import { value as c } from "covered"; export function setup() { return a + b + c; }',
+      );
+      execFileSync(process.execPath, [CLI, "build", directory], { stdio: "pipe" });
+      const result = spawnSync(
+        process.execPath,
+        [CLI, "package", directory, "--out", join(tmp, "notices.tar.gz")],
+        { encoding: "utf8" },
+      );
+      expect(result.status).toBe(0);
+      expect(result.stderr).toMatch(/WARNING:.*missing-one@1.0.0.*licence text/);
+      expect(result.stderr).toMatch(/WARNING:.*missing-two@1.0.0.*licence text/);
+      expect(result.stderr).not.toMatch(/WARNING:.*covered/);
+      expect(result.stderr).toMatch(/upstream.*LICENSE|dependency.*ships/i);
+      const notices = JSON.parse(
+        execFileSync("tar", ["-xOf", join(tmp, "notices.tar.gz"), "dist/licenses.json"], {
+          encoding: "utf8",
+        }),
+      ).notices;
+      expect(notices).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            name: "covered",
+            licenseText: "Copyright Example. Permission granted.",
+          }),
+          expect.objectContaining({ name: "missing-one" }),
+          expect.objectContaining({ name: "missing-two" }),
+        ]),
+      );
+    },
+  );
 
   it("package produces an archive of a declarative integration", () => {
     execFileSync(

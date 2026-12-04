@@ -229,6 +229,8 @@ hard boot error rather than a silent degrade.
 
 Author validation, packaging and installation apply the same bounded schema rule. A `pattern` must be a valid Unicode regular expression of 1–128 characters, without backslashes, parentheses, braces or alternation (`|`). Use `[.]` for a literal dot, for example `^https://www[.]ndbc[.]noaa[.]gov/`. Other supported keywords are `type`, `properties`, `required`, `additionalProperties`, `const`, `enum`, `oneOf`, `allOf`, `if`, `then`, `else`, `minLength`, `maxLength`, `format`, `minimum`, `maximum`, `minItems`, `maxItems`, `items`, `default`, `title`, `description`, `readOnly`, `x-openmapx-secret`, `x-openmapx-setup` and `x-openmapx-sharedSecretName`. Unsupported keywords are refused; this is a restricted schema vocabulary rather than arbitrary JSON Schema.
 
+Diagnostics name the rejected field path and keyword. Supported string formats are `url`, `password`, `map-url`, `map-tile-url`, `ollama-duration`, `photon-duration` and `resource-region`; JSON Schema formats such as `uri` and `email` are refused. Schemas allow at most 16 nested levels, 4,096 nodes, 512 properties per object and 64 entries in each `enum`, `oneOf` or `allOf`. JSON values in defaults, constants and setup metadata use the same depth and node limits, with at most 512 members per array or object and strings of at most 8,192 characters.
+
 ### Personal-data storage declarations
 
 An integration declares `subjectData` only when it stores personal data. Leaving

@@ -294,7 +294,7 @@ describe.each([
     }
 
     const validated = await validateAuthoringInput(dir, "integration");
-    expect(validated).toEqual({ valid: true, errors: [] });
+    expect(validated).toMatchObject({ valid: true, errors: [] });
 
     const outFile = join(tmp, `${shape}-my-demo.tar.gz`);
     const packaged = await packageIntegration({ rootDir: dir, source: dir, outFile });
