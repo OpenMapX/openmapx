@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { dts } from "rollup-plugin-dts";
 import ts from "typescript";
+import { noticesForInputs } from "./bundled-notices.mjs";
 import { INLINED_WORKSPACE_PACKAGES } from "./inlined-packages.mjs";
 
 // Bundles the SDK's declarations so the published `.d.ts` files name only its
@@ -186,6 +187,35 @@ export default {
       },
     }),
     checkDiagnosedModules(diagnosed),
+    {
+      name: "declaration-library-notices",
+      generateBundle(_options, bundle) {
+        const inputs = Object.values(bundle)
+          .filter((chunk) => chunk.type === "chunk")
+          .flatMap((chunk) =>
+            Object.entries(chunk.modules)
+              .filter(([, module]) => module.renderedLength > 0)
+              .map(([id]) => id),
+          )
+          .filter((id) => !id.startsWith(outDir));
+        const runtime = JSON.parse(
+          readFileSync(join(sdkDirectory, "dist/THIRD-PARTY-NOTICES.json"), "utf8"),
+        );
+        const notices = [
+          ...new Map(
+            [...runtime.notices, ...noticesForInputs(inputs)].map((notice) => [
+              `${notice.name}@${notice.version}`,
+              notice,
+            ]),
+          ).values(),
+        ].sort((a, b) => a.name.localeCompare(b.name));
+        this.emitFile({
+          type: "asset",
+          fileName: "THIRD-PARTY-NOTICES.json",
+          source: `${JSON.stringify({ bundledLibraries: notices.map(({ name, version }) => ({ name, version })), notices }, null, 2)}\n`,
+        });
+      },
+    },
     removeDirectory(outDir),
   ],
 };

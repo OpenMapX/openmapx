@@ -30,6 +30,8 @@
     "./package.json": "./package.json"
   },
   "publishConfig": {
+    "directory": ".publish",
+    "linkDirectory": false,
     "access": "public",
     "exports": {
       ".": {
@@ -51,7 +53,7 @@
   "scripts": {
     "build": "tsup",
     "check-types": "tsc --noEmit",
-    "prepack": "pnpm build && node ../../scripts/pack-manifest.mjs apply",
+    "prepack": "pnpm build && node ../../scripts/pack-manifest.mjs stage",
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "dependencies": {

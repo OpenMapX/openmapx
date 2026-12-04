@@ -1,4 +1,13 @@
-import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { resolve } from "node:path";
 
 export function transformPackedManifest(manifest, ledgerNames) {
@@ -23,7 +32,8 @@ function main(mode) {
     if (existsSync(backup)) renameSync(backup, manifest);
     return;
   }
-  if (mode !== "apply") throw new Error("Usage: pack-manifest.mjs <apply|restore>");
+  if (!["apply", "stage"].includes(mode))
+    throw new Error("Usage: pack-manifest.mjs <apply|restore|stage>");
   if (existsSync(backup)) {
     throw new Error(
       "A previous pack was interrupted. Run node ../../scripts/pack-manifest.mjs restore first.",
@@ -39,7 +49,23 @@ function main(mode) {
     JSON.parse(readFileSync(manifest, "utf8")),
     new Set(ledger.packages.map((entry) => entry.name)),
   );
-  copyFileSync(manifest, backup);
+  if (mode === "stage") {
+    const directory = resolve(".publish");
+    rmSync(directory, { recursive: true, force: true });
+    mkdirSync(directory);
+    for (const file of new Set([...(packed.files ?? []), "README.md"])) {
+      cpSync(resolve(file), resolve(directory, file), { recursive: true });
+    }
+    const { directory: _directory, ...publishConfig } = packed.publishConfig ?? {};
+    const { scripts: _scripts, ...staged } = packed;
+    writeFileSync(
+      resolve(directory, "package.json"),
+      `${JSON.stringify({ ...staged, publishConfig }, null, 2)}\n`,
+    );
+    return;
+  }
+  copyFileSync(manifest, `${backup}.tmp`);
+  renameSync(`${backup}.tmp`, backup);
   writeFileSync(manifest, `${JSON.stringify(packed, null, 2)}\n`);
 }
 

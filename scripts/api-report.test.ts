@@ -1008,7 +1008,7 @@ describe("additional export kinds and machine independence", () => {
 describe("checkReports", () => {
   const packages = [{ directory: "pkg", governedBy: "platform" }] as const;
   const versions = { platform: "1.0", webPlatform: "1.0" };
-  it("allows a frozen SDK minor to follow a pending protocol minor", () => {
+  it("rejects a frozen SDK minor behind its protocol even while the report is stale", () => {
     const tempRoot = createTempPackage({ "src/index.ts": "export const value = 1;" });
     try {
       writeReports({ root: tempRoot, packages, versions });
@@ -1021,7 +1021,7 @@ describe("checkReports", () => {
         versions: { ...versions, platform: "1.1" },
         today: "2027-07-01",
       });
-      expect(result.failures).not.toContain("@fixture/temp is 1.0.0 but PLATFORM_VERSION is 1.1.");
+      expect(result.failures).toContain("@fixture/temp is 1.0.0 but PLATFORM_VERSION is 1.1.");
       expect(result.failures.some((failure: string) => failure.includes("out of date"))).toBe(true);
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });

@@ -185,6 +185,16 @@ it("names an accepted shared module missing from the host registry", async () =>
 
 it.each([
   [
+    "SDK report metadata",
+    'import report from "@openmapx/web-sdk/api-report.json"; export default { legend: () => report };',
+    /@openmapx\/web-sdk has one entry point/,
+  ],
+  [
+    "backend SDK report metadata",
+    'import report from "@openmapx/integration-sdk/api-report.json"; export default { legend: () => report };',
+    /backend SDK cannot be used/,
+  ],
+  [
     "a deep MUI path",
     'import Box from "@mui/material/Box/Box"; export default { legend: () => Box };',
     /Import from "@mui\/material\/Box"/,

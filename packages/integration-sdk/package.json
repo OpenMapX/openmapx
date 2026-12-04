@@ -138,6 +138,8 @@
     "LICENSE"
   ],
   "publishConfig": {
+    "directory": ".publish",
+    "linkDirectory": false,
     "access": "public",
     "exports": {
       ".": {
@@ -243,7 +245,7 @@
   "scripts": {
     "build": "tsup && rollup --config rollup.config.mjs",
     "check-types": "tsc --noEmit",
-    "prepack": "pnpm build && node ../../scripts/pack-manifest.mjs apply",
+    "prepack": "pnpm build && node ../../scripts/pack-manifest.mjs stage",
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "dependencies": {
@@ -269,6 +271,7 @@
     "rollup": "4.66.0",
     "rollup-plugin-dts": "6.5.1",
     "spdx-expression-parse": "5.0.0",
+    "spdx-license-list": "^6.12.0",
     "tsup": "9.0.0",
     "typescript": "^6.0.3",
     "undici": "8.12.4",

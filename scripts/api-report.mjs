@@ -1484,7 +1484,7 @@ export function checkReports({ root, packages, versions, base, today }) {
       packageVersion: manifest.version,
       constant: versions[spec.governedBy],
       frozen: built.frozen,
-      pendingMinor: committedJson?.version !== versions[spec.governedBy],
+      pendingMinor: false,
       packageName: manifest.name,
       constantName: spec.governedBy === "webPlatform" ? "WEB_PLATFORM_VERSION" : "PLATFORM_VERSION",
     });

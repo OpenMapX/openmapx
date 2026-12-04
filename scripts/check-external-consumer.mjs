@@ -1,48 +1,54 @@
-// Run against the exact SDK installed by the packed-package qualification. No
-// workspace links, repaired manifests or additional installs enter this check.
+// Qualify the exact installed tarball against the committed public surface.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { sdkConsumerPrograms } from "./sdk-consumer-programs.mjs";
 
-const reviewedTypes = JSON.parse(
-  readFileSync(
-    new URL("../packages/integration-sdk/scripts/surface-types.json", import.meta.url),
-    "utf8",
-  ),
-);
-
 export function checkExternalConsumer({
   consumer,
   compiler = createRequire(import.meta.url).resolve("typescript/bin/tsc"),
-  surfaceTypes = reviewedTypes,
-  types = ["node"],
+  packageName = "@openmapx/integration-sdk",
+  report = JSON.parse(
+    readFileSync(
+      new URL(`../packages/${packageName.split("/")[1]}/api-report.json`, import.meta.url),
+      "utf8",
+    ),
+  ),
+  types,
 }) {
-  const manifest = JSON.parse(
-    readFileSync(join(consumer, "node_modules/@openmapx/integration-sdk/package.json"), "utf8"),
-  );
-  const entryPoints = Object.keys(manifest.exports).filter((entry) => !entry.endsWith(".json"));
-  const imports = Object.entries(surfaceTypes).map(([entry, names], index) => {
-    if (!entryPoints.includes(entry)) throw new Error(`Unknown SDK type entry: ${entry}`);
-    const bindings = names.map((name) => `${name} as T${index}_${name}`).join(", ");
-    return `import type { ${bindings} } from "@openmapx/integration-sdk${entry.slice(1)}";`;
-  });
-  for (const [index, entry] of entryPoints.entries()) {
-    imports.push(
-      `import * as E${index} from "@openmapx/integration-sdk${entry.slice(1)}"; void E${index};`,
-    );
+  const imports = [];
+  const runtime = [];
+  for (const [index, [entry, exports]] of Object.entries(report.entries).entries()) {
+    const specifier = `${packageName}${entry.slice(1)}`;
+    const values = [];
+    const typeNames = [];
+    for (const [name, details] of Object.entries(exports)) {
+      const binding = `${name} as E${index}_${name}`;
+      if (["interface", "type"].includes(details.kind)) typeNames.push(binding);
+      else values.push(binding);
+    }
+    if (typeNames.length)
+      imports.push(`import type { ${typeNames.join(", ")} } from ${JSON.stringify(specifier)};`);
+    if (values.length) {
+      const statement = `import { ${values.join(", ")} } from ${JSON.stringify(specifier)};`;
+      imports.push(statement);
+      runtime.push(statement);
+    }
+    // Even an entry containing only types must resolve from the installed package.
+    runtime.push(`await import(${JSON.stringify(specifier)});`);
   }
+  runtime.push(
+    `await import(${JSON.stringify(`${packageName}/api-report.json`)}, { with: { type: "json" } });`,
+  );
   writeFileSync(join(consumer, "sdk-consumer.ts"), `${imports.join("\n")}\n`);
-  for (const compilerOptions of sdkConsumerPrograms["@openmapx/integration-sdk"]) {
+  writeFileSync(join(consumer, "sdk-consumer.mjs"), `${runtime.join("\n")}\n`);
+  for (const compilerOptions of sdkConsumerPrograms[packageName]) {
     const config = join(consumer, "tsconfig.sdk.json");
     writeFileSync(
       config,
       JSON.stringify({
-        compilerOptions: {
-          ...compilerOptions,
-          types,
-        },
+        compilerOptions: { ...compilerOptions, ...(types ? { types } : {}) },
         files: ["sdk-consumer.ts"],
       }),
     );
@@ -54,9 +60,17 @@ export function checkExternalConsumer({
       });
     }
   }
-  console.log(
-    "external consumer: every backend SDK type and entry point passed without DOM globals",
-  );
+  try {
+    execFileSync(process.execPath, [join(consumer, "sdk-consumer.mjs")], {
+      cwd: consumer,
+      stdio: "pipe",
+    });
+  } catch (error) {
+    throw new Error(`External SDK runtime failed:\n${error.stdout ?? ""}${error.stderr ?? ""}`, {
+      cause: error,
+    });
+  }
+  console.log(`external consumer: every recorded type, value and subpath of ${packageName} passed`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {

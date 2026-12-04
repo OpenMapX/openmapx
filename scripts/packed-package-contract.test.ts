@@ -33,6 +33,20 @@ it("qualifies the backend SDK in NodeNext and Bundler and the browser SDK in Bun
 const names = new Set(["@openmapx/integration-sdk", "@openmapx/extension-contracts"]);
 function fixture() {
   return new Map([
+    [
+      "package/dist/THIRD-PARTY-NOTICES.json",
+      JSON.stringify({
+        bundledLibraries: [{ name: "example", version: "1.0.0" }],
+        notices: [
+          {
+            name: "example",
+            version: "1.0.0",
+            license: "MIT",
+            licenseText: "Copyright Example. Permission granted.",
+          },
+        ],
+      }),
+    ],
     ["package/README.md", "SDK"],
     ["package/LICENSE", "Apache-2.0"],
     ["package/api-report.json", "{}\n"],
@@ -98,6 +112,18 @@ it("requires the exact committed API report", () => {
   const files = fixture();
   files.set("package/api-report.json", "{} ");
   expect(() => check(files)).toThrow(/API report/);
+});
+it.each(["file", "notice", "text"])("requires bundled library notice %s", (missing) => {
+  const files = fixture();
+  const path = "package/dist/THIRD-PARTY-NOTICES.json";
+  if (missing === "file") files.delete(path);
+  else {
+    const report = JSON.parse(files.get(path) ?? "{}");
+    if (missing === "notice") report.notices = [];
+    else report.notices[0].licenseText = " ";
+    files.set(path, JSON.stringify(report));
+  }
+  expect(() => check(files)).toThrow(/notice|licence text/);
 });
 it("rejects private and unexpected SDK dependencies", () => {
   for (const dependency of ["@openmapx/core", "other-library"]) {

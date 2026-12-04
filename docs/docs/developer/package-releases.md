@@ -10,8 +10,7 @@ versions, Docker images and preview. `scripts/public-packages.json` qualifies
 `@openmapx/extension-contracts`, `@openmapx/integration-sdk`, `@openmapx/web-sdk`
 and `@openmapx/extension-cli`. Contracts and the CLI keep independent `0.x`
 versions. The SDKs carry the `platform` and `webPlatform` protocol versions in
-their major and, once frozen, minor (or one minor behind while a protocol minor
-is pending). Both first publish as `1.0.0` and take no Changeset before that
+their major and, once frozen, minor. Both first publish as `1.0.0` and take no Changeset before that
 publication. Source versions do not establish public registry availability.
 Private workspaces are never published or tagged.
 

@@ -15,7 +15,7 @@ function integrationSdkSpecifiers(): ReadonlySet<string> {
   ) as { exports?: Record<string, unknown> };
   sdkSpecifiers = new Set(
     Object.keys(manifest.exports ?? {})
-      .filter((entry) => entry === "." || (entry.startsWith("./") && entry !== "./package.json"))
+      .filter((entry) => entry === "." || (entry.startsWith("./") && !entry.endsWith(".json")))
       .map((entry) => (entry === "." ? SDK_PACKAGE : `${SDK_PACKAGE}/${entry.slice(2)}`)),
   );
   return sdkSpecifiers;

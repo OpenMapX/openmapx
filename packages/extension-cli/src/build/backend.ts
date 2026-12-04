@@ -25,7 +25,7 @@ const SURFACED_WARNING_IDS = new Set(["unsupported-dynamic-import", "unsupported
 // Match the host's exported SDK entries; arbitrary subpaths cannot load there.
 const SDK_SPECIFIERS = new Set(
   Object.keys(sdkPackage.exports)
-    .filter((entry) => entry === "." || (entry.startsWith("./") && entry !== "./package.json"))
+    .filter((entry) => entry === "." || (entry.startsWith("./") && !entry.endsWith(".json")))
     .map((entry) =>
       entry === "." ? "@openmapx/integration-sdk" : `@openmapx/integration-sdk/${entry.slice(2)}`,
     ),

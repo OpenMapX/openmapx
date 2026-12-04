@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -49,6 +49,16 @@ const env = {
 function run(command, args, cwd = root) {
   return execFileSync(command, args, { cwd, env, stdio: "inherit" });
 }
+function runAsync(command, args, cwd = root) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env, stdio: "inherit" });
+    child.once("error", reject);
+    child.once("exit", (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error(`${command} ${args.join(" ")} failed (${signal ?? code})`));
+    });
+  });
+}
 function capture(command, args, cwd = root) {
   return execFileSync(command, args, { cwd, env, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
 }
@@ -74,12 +84,18 @@ try {
   mkdirSync(consumer);
   mkdirSync(backendConsumer);
   const tarballs = new Map();
-  for (const item of ledger) {
-    const path = join(artifacts, `${item.name.split("/")[1]}.tgz`);
-    if (candidates.size) copyFileSync(candidates.get(item.name), path);
-    else run("pnpm", ["--filter", item.name, "pack", "--out", path]);
-    checkTarball(path, item.name);
-    tarballs.set(item.name, path);
+  const packed = await Promise.allSettled(
+    ledger.map(async (item) => {
+      const path = join(artifacts, `${item.name.split("/")[1]}.tgz`);
+      if (candidates.size) copyFileSync(candidates.get(item.name), path);
+      else await runAsync("pnpm", ["--filter", item.name, "pack", "--out", path]);
+      checkTarball(path, item.name);
+      return [item.name, path];
+    }),
+  );
+  for (const result of packed) {
+    if (result.status === "rejected") throw result.reason;
+    tarballs.set(...result.value);
   }
   const cliTarball = tarballs.get("@openmapx/extension-cli");
   writeFileSync(
@@ -97,29 +113,45 @@ try {
     join(backendConsumer, "package.json"),
     JSON.stringify({ name: "openmapx-backend-sdk-smoke", private: true, type: "module" }),
   );
-  run(
-    "npm",
-    [
-      ...install,
-      tarballs.get("@openmapx/extension-contracts"),
-      tarballs.get("@openmapx/integration-sdk"),
-    ],
-    backendConsumer,
-  );
-  const webManifest = JSON.parse(readFileSync(join(root, "packages/web-sdk/package.json"), "utf8"));
-  for (const peer of Object.keys(webManifest.peerDependencies)) {
-    assert(
-      !existsSync(join(backendConsumer, "node_modules", peer)),
-      `Backend SDK consumer must not install browser peer ${peer}`,
-    );
-  }
+  const installs = await Promise.allSettled([
+    runAsync(
+      "npm",
+      [
+        ...install,
+        tarballs.get("@openmapx/extension-contracts"),
+        tarballs.get("@openmapx/integration-sdk"),
+      ],
+      backendConsumer,
+    ).then(() => {
+      const webManifest = JSON.parse(
+        readFileSync(join(root, "packages/web-sdk/package.json"), "utf8"),
+      );
+      for (const peer of Object.keys(webManifest.peerDependencies)) {
+        assert(
+          !existsSync(join(backendConsumer, "node_modules", peer)),
+          `Backend SDK consumer must not install browser peer ${peer}`,
+        );
+      }
+      const compiler = createRequire(import.meta.url).resolve("typescript/bin/tsc");
+      checkExternalConsumer({ consumer: backendConsumer, compiler });
+    }),
+    runAsync(
+      "npm",
+      [
+        ...install,
+        ...tarballs.values(),
+        "@types/react@^19.3.0",
+        "@types/react-dom@^19.3.0",
+        "@types/geojson@^7946.0.16",
+        "vitest@^5.0.5",
+        "typescript@^6.0.3",
+      ],
+      consumer,
+    ),
+  ]);
+  for (const result of installs) if (result.status === "rejected") throw result.reason;
   const compiler = createRequire(import.meta.url).resolve("typescript/bin/tsc");
-  checkExternalConsumer({ consumer: backendConsumer, compiler });
-  run(
-    "npm",
-    [...install, ...tarballs.values(), "@types/react@^19.3.0", "@types/react-dom@^19.3.0"],
-    consumer,
-  );
+  checkExternalConsumer({ consumer, compiler, packageName: "@openmapx/web-sdk" });
   writeFileSync(
     join(consumer, "smoke.mjs"),
     `
@@ -197,7 +229,6 @@ void artifact; void receipts; void serviceCheck;
   const cli = join(consumer, "node_modules/@openmapx/extension-cli/dist/cli.js");
   const shapes = join(consumer, "shapes");
   mkdirSync(shapes);
-  const devDependencies = {};
   for (const shape of ["provider", "engine", "overlay"]) {
     const id = `packed-${shape}`;
     run(
@@ -213,47 +244,43 @@ void artifact; void receipts; void serviceCheck;
       ],
       consumer,
     );
-    const manifest = JSON.parse(readFileSync(join(shapes, id, "package.json"), "utf8"));
-    Object.assign(devDependencies, manifest.devDependencies);
     assert(existsSync(join(shapes, id, ".gitignore")), `${shape}: missing .gitignore`);
   }
-  writeFileSync(
-    join(shapes, "package.json"),
-    JSON.stringify({ name: "packed-shapes", private: true, type: "module", devDependencies }),
-  );
-  run("npm", [...install, "--save-dev", ...tarballs.values()], shapes);
-  for (const shape of ["provider", "engine", "overlay"]) {
-    const directory = join(shapes, `packed-${shape}`);
-    for (const script of ["lint", "check-types", "test", "build", "validate", "package"]) {
-      run("npm", script === "test" ? ["test"] : ["run", script], directory);
-    }
-    const archive = join(shapes, `packed-${shape}.tar.gz`);
-    const members = capture("tar", ["-tzf", archive]).trim().split("\n").sort();
-    if (shape === "overlay") {
-      const expected = [
-        "dist/backend/index.mjs",
-        "dist/web/index.mjs",
-        "manifest.json",
-        "messages/en.json",
-        "migrations/0001_init.sql",
-        "openmapx-artifact.json",
-        "strings/en.json",
-      ];
-      if (members.includes("dist/licenses.json")) expected.push("dist/licenses.json");
-      assert.deepEqual(
-        members,
-        expected.sort(),
-        "Overlay archive members must match the delivery contract",
+  const pipelines = await Promise.allSettled(
+    ["provider", "engine", "overlay"].map(async (shape) => {
+      const directory = join(shapes, `packed-${shape}`);
+      for (const script of ["lint", "check-types", "test", "build", "validate", "package"]) {
+        await runAsync("npm", script === "test" ? ["test"] : ["run", script], directory);
+      }
+      const archive = join(shapes, `packed-${shape}.tar.gz`);
+      const members = capture("tar", ["-tzf", archive]).trim().split("\n").sort();
+      if (shape === "overlay") {
+        const expected = [
+          "dist/backend/index.mjs",
+          "dist/web/index.mjs",
+          "manifest.json",
+          "messages/en.json",
+          "migrations/0001_init.sql",
+          "openmapx-artifact.json",
+          "strings/en.json",
+        ];
+        if (members.includes("dist/licenses.json")) expected.push("dist/licenses.json");
+        assert.deepEqual(
+          members,
+          expected.sort(),
+          "Overlay archive members must match the delivery contract",
+        );
+      }
+      const first = createHash("sha256").update(readFileSync(archive)).digest("hex");
+      run("npm", ["run", "package"], directory);
+      assert.equal(
+        createHash("sha256").update(readFileSync(archive)).digest("hex"),
+        first,
+        `${shape}: non-deterministic archive`,
       );
-    }
-    const first = createHash("sha256").update(readFileSync(archive)).digest("hex");
-    run("npm", ["run", "package"], directory);
-    assert.equal(
-      createHash("sha256").update(readFileSync(archive)).digest("hex"),
-      first,
-      `${shape}: non-deterministic archive`,
-    );
-  }
+    }),
+  );
+  for (const result of pipelines) if (result.status === "rejected") throw result.reason;
   const scaffoldRoot = join(consumer, "scaffolded");
   run(process.execPath, [cli, "--help"], consumer);
   run(

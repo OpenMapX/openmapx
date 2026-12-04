@@ -140,4 +140,6 @@ dist/mobile/
 
 # Role-private control signing and recovery material
 infra/docker/control-private/
-packages/*/package.json.prepack
+
+# Generated SDK pack staging directories
+packages/*/.publish/

@@ -32,6 +32,9 @@ export function checkPackedPackage({ paths, read, name, ledgerNames, apiReport }
             "package/README.md",
             "package/package.json",
             "package/api-report.json",
+            ...(name === "@openmapx/integration-sdk"
+              ? ["package/dist/THIRD-PARTY-NOTICES.json"]
+              : []),
           ].includes(path) ||
           (/^package\/dist\/(?:[^/]+\/)*[^/]+\.(?:js|mjs|d\.ts)$/.test(path) &&
             !/\.(?:test|spec)\./.test(path)),
@@ -42,6 +45,25 @@ export function checkPackedPackage({ paths, read, name, ledgerNames, apiReport }
       paths.includes("package/api-report.json") && read("package/api-report.json") === apiReport,
       `${name}: API report differs from committed report`,
     );
+    if (name === "@openmapx/integration-sdk") {
+      const path = "package/dist/THIRD-PARTY-NOTICES.json";
+      assert(paths.includes(path), `${name}: missing bundled library notices`);
+      const report = JSON.parse(read(path));
+      assert(
+        Array.isArray(report.bundledLibraries) && Array.isArray(report.notices),
+        `${name}: invalid bundled library notices`,
+      );
+      for (const library of report.bundledLibraries) {
+        const notice = report.notices.find(
+          (notice) => notice.name === library.name && notice.version === library.version,
+        );
+        assert(notice, `${name}: missing notice for ${library.name}@${library.version}`);
+        assert(
+          typeof notice.licenseText === "string" && notice.licenseText.trim(),
+          `${name}: ${library.name} has no licence text`,
+        );
+      }
+    }
   }
   const manifest = JSON.parse(read("package/package.json"));
   assert.equal(manifest.name, name, "Packed package identity mismatch");

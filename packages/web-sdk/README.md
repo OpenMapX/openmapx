@@ -10,25 +10,21 @@ OpenMapX contains none of this package's code: each import of
 shared-module registry, so a bundle uses the same React, MUI theme, query
 client, map and settings as the page around it.
 
-The package is not published yet, and its list of exports is still growing.
-
 ```sh
 npm install @openmapx/web-sdk
 ```
 
 `openmapx-ext build` leaves this package external through the shared-module registry. Never bundle it into an extension. Its seven peer dependencies use the host's versions and instances.
 
-Use TypeScript's `moduleResolution: "Bundler"` for this browser SDK; `NodeNext` with library checking enabled fails inside a MapLibre dependency's declarations.
+Use TypeScript's `moduleResolution: "Bundler"` and include `"geojson"` in an explicit `types` list for this browser SDK; `NodeNext` with library checking enabled fails inside a MapLibre dependency's declarations.
 
-The SDK's major version matches the `webPlatform` protocol major. Once its API report is frozen, its minor matches the protocol minor, or is one behind while a minor release is pending. The first publication uses `1.0.0`. See [extension compatibility](https://docs.openmapx.org/developer/extension-compatibility/) for the protocol and deprecation policy. The exported `api-report.json` records the public surface used by `openmapx-ext lint`.
+The SDK's major version matches the `webPlatform` protocol major. Once its API report is frozen, its minor matches the protocol minor. See [extension compatibility](https://docs.openmapx.org/developer/extension-compatibility/) for the protocol and deprecation policy. The exported `api-report.json` records the public surface used by `openmapx-ext lint`.
 
 The installer accepts an artifact with browser code. An author ships it as one
 prebuilt, bundled file, `dist/web/index.mjs`, which the manifest declares as
 `frontend.entry`, together with the `manifest.webPlatform` it was built for. The
 declaration and the file must match: a declared entry without the file, the file
-without the declaration, or any other file below `dist/web/` is refused. The
-command that builds such a bundle comes with the extension developer tooling
-later.
+without the declaration, or any other file below `dist/web/` is refused.
 
 ## Entry points
 

@@ -331,6 +331,16 @@ describe("build backend", () => {
     expect(existsSync(join(source, "dist/backend/index.mjs"))).toBe(false);
   });
 
+  it.each(["@openmapx/integration-sdk/api-report.json", "@openmapx/web-sdk/api-report.json"])(
+    "refuses report import %s",
+    async (specifier) => {
+      const source = project({
+        "src/backend/index.ts": `import report from "${specifier}"; export function setup() { return report; }`,
+      });
+      await expect(runBuild({ source })).rejects.toThrow();
+    },
+  );
+
   it("rejects SDK subpaths that the installed backend loader cannot resolve", async () => {
     const source = project({
       "src/backend/index.ts":
