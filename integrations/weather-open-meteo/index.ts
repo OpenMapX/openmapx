@@ -14,6 +14,7 @@ const BASE = "https://api.open-meteo.com/v1/forecast";
 interface OpenMeteoResponse {
   /** IANA zone the times are local to, resolved from `timezone=auto`. */
   timezone?: string;
+  utc_offset_seconds?: number;
   current: {
     time: string;
     temperature_2m?: number | null;
@@ -88,6 +89,15 @@ function parseCurrentWeather(data: OpenMeteoResponse, coords: LngLat): WeatherRe
   ) {
     throw new Error("No Open-Meteo current temperature or condition");
   }
+  // Open-Meteo's local wall clock must not be interpreted in the viewer's zone.
+  const localTime = Date.parse(`${c.time}Z`);
+  const time =
+    !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(c.time) &&
+    typeof data.utc_offset_seconds === "number" &&
+    Number.isFinite(data.utc_offset_seconds) &&
+    Number.isFinite(localTime)
+      ? new Date(localTime - data.utc_offset_seconds * 1000).toISOString()
+      : c.time;
   return {
     location: coords,
     current: {
@@ -102,7 +112,7 @@ function parseCurrentWeather(data: OpenMeteoResponse, coords: LngLat): WeatherRe
       ...(c.cloud_cover == null ? {} : { cloudCover: c.cloud_cover }),
       weatherCode: c.weather_code,
       ...(c.is_day === 0 || c.is_day === 1 ? { isDay: c.is_day === 1 } : {}),
-      time: c.time,
+      time,
     },
     source: "open-meteo",
   };

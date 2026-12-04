@@ -35,6 +35,10 @@ vi.mock("@/integration-api/runtime/EnvProvider", () => ({
 }));
 
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("../../apps/web/node_modules/@iconify/react/dist/offline.js", () => ({
+  addCollection: vi.fn(),
+  Icon: ({ icon }: { icon: string }) => <svg data-icon={icon} />,
+}));
 
 import { HikingTrailsLayer } from "../overlay-hiking/map-layer";
 import { MountainShelterLayer } from "../overlay-hiking/shelter-layer";
@@ -267,8 +271,12 @@ it("shelter credit follows actual rendered viewport markers and minimum zoom", (
   flush();
   expect(html()).toBe("");
 });
-it("weather legend displays captured current and reverse-name receipts independently of the raster supplier", async () => {
+it.each([
+  ["2026-03-10T04:00:00Z", "night"],
+  ["2026-03-10T12:00:00Z", "day"],
+])("legend uses request coordinates for its icon at %s", async (time, variant) => {
   const { WeatherLegend } = await import("./legend");
+  fake.state.center = { lng: 6, lat: 51 };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => ({
@@ -278,7 +286,7 @@ it("weather legend displays captured current and reverse-name receipts independe
           ? {
               current: {
                 weatherCode: 0,
-                isDay: true,
+                time,
                 temperature: 20,
                 feelsLike: 20,
                 windSpeed: 10,
@@ -305,7 +313,7 @@ it("weather legend displays captured current and reverse-name receipts independe
     currentWeatherContributors: [],
     locationNameContributors: [],
   });
-  const { getByRole } = render(
+  const { container, getByRole } = render(
     <>
       <WeatherLayer />
       <WeatherLegend />
@@ -319,6 +327,10 @@ it("weather legend displays captured current and reverse-name receipts independe
   });
   expect(getByRole("link", { name: "Current supplier" })).toBeVisible();
   expect(getByRole("link", { name: "Reverse supplier" })).toBeVisible();
+  expect(container.querySelector("[data-icon]")).toHaveAttribute(
+    "data-icon",
+    `meteocons:clear-${variant}-fill`,
+  );
   expect(html()).toBe("");
 });
 

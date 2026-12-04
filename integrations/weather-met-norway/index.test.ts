@@ -214,6 +214,7 @@ describe("MET Norway weather provider", () => {
       ]);
     },
   );
+
   it("maps current weather, preferring the next_1_hours symbol and precipitation", async () => {
     mockFetch.mockResolvedValueOnce(mockOk(sampleResponse()));
 

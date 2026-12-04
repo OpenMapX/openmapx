@@ -8,7 +8,9 @@ export function weatherIconIsDay(
   location?: LngLat,
 ): boolean {
   if (isDay !== undefined) return isDay;
-  return location ? solarAltitudeDeg(new Date(time), location[1], location[0]) > 0 : true;
+  const date = new Date(time);
+  if (!Number.isFinite(date.getTime())) return true;
+  return location ? solarAltitudeDeg(date, location[1], location[0]) > 0 : true;
 }
 
 export interface WeatherCodeInfo {

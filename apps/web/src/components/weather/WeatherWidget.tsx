@@ -18,7 +18,7 @@ export function WeatherWidget() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
   // Disabled on mobile, so nothing is fetched there.
-  const { data, zoom, center } = useMapCenterWeather({ enabled: !isMobile });
+  const { data, zoom } = useMapCenterWeather({ enabled: !isMobile });
 
   const resolve = useContributorResolver();
   const widgetVisible = !isMobile && !!data && zoom >= 8;
@@ -78,7 +78,7 @@ export function WeatherWidget() {
             code={current.weatherCode}
             isDay={current.isDay}
             time={current.time}
-            location={center ? [center.lng, center.lat] : undefined}
+            location={data.location}
             size={20}
           />
           <Typography sx={{ fontWeight: 600, fontSize: 14, lineHeight: 1 }}>

@@ -33,6 +33,7 @@ export function checkPackedPackage({
     if (!contents.has(path)) contents.set(path, readFile(path));
     return contents.get(path);
   };
+  assert(bundledAllowlist, `${name}: missing bundled-library policy`);
   assert(paths.includes("package/README.md"), `${name}: missing consumer README`);
   assert(paths.includes("package/LICENSE"), `${name}: missing licence`);
   assert(!paths.some(isPrivatePackagePath), `${name}: source/private files leaked`);
@@ -58,7 +59,7 @@ export function checkPackedPackage({
       `${name}: API report differs from committed report`,
     );
   }
-  if (bundledAllowlist) checkBundledNotices({ paths, read, name, allowlist: bundledAllowlist });
+  checkBundledNotices({ paths, read, name, allowlist: bundledAllowlist });
   const manifest = JSON.parse(read("package/package.json"));
   assert.equal(manifest.name, name, "Packed package identity mismatch");
   for (const field of ["dependencies", "optionalDependencies", "peerDependencies"]) {

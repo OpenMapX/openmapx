@@ -209,6 +209,7 @@ describe("OpenWeatherMap weather provider", () => {
       ]);
     },
   );
+
   it("does not register when no apiKey is configured", () => {
     const ctx = createMockIntegrationContext({ config: {} });
     setup(ctx);

@@ -24,6 +24,10 @@ it("keeps the condition text but omits an icon when day/night is unknown", () =>
   });
 });
 
+it("uses a day icon when the weather time cannot be parsed", () => {
+  expect(weatherIconIsDay(undefined, "garbage", [174.76, -36.85])).toBe(true);
+});
+
 describe("WMO 4677 mixed, hail-shower and heavy-thunderstorm codes", () => {
   it.each([
     [

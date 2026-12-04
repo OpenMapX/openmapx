@@ -1,4 +1,4 @@
-import type { LngLat } from "@openmapx/core";
+import { type LngLat, weatherIconIsDay } from "@openmapx/core";
 import type { WeatherProvider } from "@openmapx/integration-framework";
 import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,6 +59,24 @@ afterEach(() => {
 });
 
 describe("Open-Meteo weather provider", () => {
+  it.each([
+    [46800, "2026-03-09T23:00:00.000Z"],
+    [-12600, "2026-03-10T15:30:00.000Z"],
+    [0, "2026-03-10T12:00:00.000Z"],
+  ])("reads local current time with the response offset of %i seconds", async (offset, time) => {
+    const data = currentResponse();
+    data.current.time = "2026-03-10T12:00";
+    Reflect.deleteProperty(data.current, "is_day");
+    mockFetch.mockResolvedValueOnce(mockOk({ ...data, utc_offset_seconds: offset }));
+    const result = await getProvider().getCurrentWeather([174.76, -36.85]);
+    expect(result.current.time).toBe(time);
+    if (offset === 46800) {
+      expect(weatherIconIsDay(result.current.isDay, result.current.time, result.location)).toBe(
+        true,
+      );
+    }
+  });
+
   it("keeps valid hours and days when required columns have gaps", async () => {
     const data = {
       ...currentResponse(),
@@ -104,12 +122,14 @@ describe("Open-Meteo weather provider", () => {
       reason: "no-data",
     });
   });
+
   it("declines missing required current measurements", async () => {
     const data = currentResponse();
     Reflect.set(data.current, "temperature_2m", null);
     mockFetch.mockResolvedValueOnce(mockOk(data));
     await expect(getProvider().getCurrentWeather(COORDS)).rejects.toThrow();
   });
+
   it("omits null or absent optional readings and preserves measured zeros", async () => {
     const data = {
       ...currentResponse(),
@@ -162,6 +182,7 @@ describe("Open-Meteo weather provider", () => {
       temperatureMin: 4,
     });
   });
+
   it("passes the upstream WMO weather_code through unchanged and maps current fields", async () => {
     mockFetch.mockResolvedValueOnce(mockOk(currentResponse()));
 

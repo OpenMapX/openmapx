@@ -31,6 +31,24 @@ it("qualifies the backend SDK in NodeNext and Bundler and the browser SDK in Bun
 });
 
 const names = new Set(["@openmapx/integration-sdk", "@openmapx/extension-contracts"]);
+
+it("refuses a published package without a bundled-library policy entry", () => {
+  const name = "@openmapx/new-package";
+  const files = new Map([
+    ["package/README.md", "New package"],
+    ["package/LICENSE", "Apache-2.0"],
+    ["package/package.json", JSON.stringify({ name })],
+  ]);
+  expect(() =>
+    checkPackedPackage({
+      paths: [...files.keys()],
+      read: (path: string) => files.get(path),
+      name,
+      ledgerNames: new Set([...names, name]),
+      apiReport: undefined,
+    }),
+  ).toThrow(/@openmapx\/new-package: missing bundled-library policy/);
+});
 function fixture() {
   return new Map([
     [
@@ -234,7 +252,6 @@ it.each(["@openmapx/extension-cli", "@openmapx/web-sdk"])(
   (name) => {
     const files = fixture();
     files.set("package/package.json", JSON.stringify({ name }));
-    files.set("package/dist/chunk.js", "export const value = 1;");
     files.set("package/dist/index.js", "export {};");
     files.set("package/dist/index.d.ts", "export {};");
     const checkOther = () =>
@@ -247,8 +264,11 @@ it.each(["@openmapx/extension-cli", "@openmapx/web-sdk"])(
         bundledAllowlist: name === "@openmapx/web-sdk" ? new Map() : undefined,
       });
     files.delete("package/dist/THIRD-PARTY-NOTICES.json");
-    if (name === "@openmapx/extension-cli") expect(checkOther).toThrow(/notices/);
+    expect(checkOther).toThrow(
+      name === "@openmapx/web-sdk" ? /unexpected bundled libraries example@1.0.0/ : /notices/,
+    );
     if (name === "@openmapx/web-sdk") {
+      files.set("package/dist/chunk.js", "export const value = 1;");
       files.set(
         "package/dist/THIRD-PARTY-NOTICES.json",
         JSON.stringify({ bundledLibraries: [], notices: [] }),
@@ -330,6 +350,7 @@ it("proves contracts contain no bundled libraries even without a notices file", 
       read: (path: string) => files.get(path),
       name: "@openmapx/extension-contracts",
       ledgerNames: names,
+      apiReport: undefined,
     });
   expect(checkContracts).not.toThrow();
   files.set(

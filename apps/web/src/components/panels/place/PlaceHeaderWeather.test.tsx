@@ -1,9 +1,15 @@
+import type { CurrentWeather } from "@openmapx/core";
 import { afterEach, expect, it, vi } from "vitest";
 import { render, screen } from "@/test";
 
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 let response = {
-  current: { weatherCode: 0, isDay: true, temperature: 20 },
+  current: {
+    weatherCode: 0,
+    isDay: true,
+    temperature: 20,
+    time: "2026-03-10T12:00:00Z",
+  } as CurrentWeather,
   source: "unknown",
   contributors: [{ sourceId: "actual", name: "Actual supplier", url: "https://actual.test" }],
 };
@@ -20,11 +26,26 @@ vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
     },
   }),
 }));
-vi.mock("@/integration-api/components/WeatherIcon", () => ({ WeatherIcon: () => null }));
+vi.mock("@iconify/react/offline", () => ({
+  addCollection: vi.fn(),
+  Icon: ({ icon }: { icon: string }) => <svg data-icon={icon} />,
+}));
 
 import { PlaceHeaderWeather } from "./PlaceHeaderWeather";
 
 afterEach(() => vi.restoreAllMocks());
+
+it.each([
+  ["2026-03-10T04:00:00Z", "night"],
+  ["2026-03-10T12:00:00Z", "day"],
+])("header weather uses its place coordinates for the icon at %s", (time, variant) => {
+  response = { ...response, current: { weatherCode: 0, temperature: 20, time } };
+  const { container } = render(<PlaceHeaderWeather lat={51} lng={6} />);
+  expect(container.querySelector("[data-icon]")).toHaveAttribute(
+    "data-icon",
+    `meteocons:clear-${variant}-fill`,
+  );
+});
 
 it("keeps weather and its credit when the browser cannot format the looked-up zone", () => {
   const RealDateTimeFormat = Intl.DateTimeFormat;

@@ -32,9 +32,13 @@ vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("@openmapx/core", async (original) => ({
   ...(await original<typeof import("@openmapx/core")>()),
   useCurrentWeather: () => ({
-    data: { current, source: "bright-sky", contributors: [] },
+    data: { current, location: [6, 51], source: "bright-sky", contributors: [] },
     isLoading: false,
   }),
+}));
+vi.mock("@iconify/react/offline", () => ({
+  addCollection: vi.fn(),
+  Icon: ({ icon }: { icon: string }) => <svg data-icon={icon} />,
 }));
 vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({ mapRef: MAP_REF, mapReady: true }),
@@ -54,6 +58,41 @@ it("place weather shows each reported reading", () => {
   expect(container).toHaveTextContent("windSpeed: 14 km/h E");
   expect(container).toHaveTextContent("humidity: 60%");
   expect(container).toHaveTextContent("pressure: 1012 hPa");
+});
+
+it.each([
+  ["2026-03-10T04:00:00Z", "night"],
+  ["2026-03-10T12:00:00Z", "day"],
+])("place weather uses its coordinates for the icon at %s", (time, variant) => {
+  current = { ...SPARSE, time };
+  const { container } = render(<PlaceWeather lat={51} lng={6} />);
+  expect(container.querySelector("[data-icon]")).toHaveAttribute(
+    "data-icon",
+    `meteocons:clear-${variant}-fill`,
+  );
+});
+
+it.each([
+  ["2026-03-10T04:00:00Z", "night"],
+  ["2026-03-10T12:00:00Z", "day"],
+])("widget uses the requested coordinates for the icon at %s", (time, variant) => {
+  fake = createFakeMap({ center: { lng: 6, lat: 51 }, zoom: 10 });
+  current = { ...SPARSE, time };
+  const { container } = render(<WeatherWidget />);
+  expect(container.querySelector("[data-icon]")).toHaveAttribute(
+    "data-icon",
+    `meteocons:clear-${variant}-fill`,
+  );
+});
+
+it("widget keeps the weather request location when the map has moved elsewhere", () => {
+  fake = createFakeMap({ center: { lng: 51, lat: 6 }, zoom: 10 });
+  current = { ...SPARSE, time: "2026-03-10T04:00:00Z" };
+  const { container } = render(<WeatherWidget />);
+  expect(container.querySelector("[data-icon]")).toHaveAttribute(
+    "data-icon",
+    "meteocons:clear-night-fill",
+  );
 });
 
 it("place weather omits readings the provider did not report", () => {

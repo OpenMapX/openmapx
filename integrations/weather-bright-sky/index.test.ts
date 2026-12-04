@@ -124,6 +124,7 @@ describe("Bright Sky weather provider", () => {
       "2026-03-11",
     ]);
   });
+
   it("omits missing measurements in current, hourly and daily answers, also in imperial units", async () => {
     const data = hourlyResponse();
     for (const point of data.weather) {

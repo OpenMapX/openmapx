@@ -34,6 +34,7 @@ describe("scaffold integration", () => {
     ).toThrow(/domain/i);
     expect(existsSync(join(tmp, "quoted"))).toBe(false);
   });
+
   it("creates an integration directory with __ID__ substituted", () => {
     const destDir = scaffoldIntegration({ id: "demo", domain: "map-overlay", outDir: tmp });
 
@@ -189,6 +190,7 @@ describe("CLI binary (integration + validate + package)", () => {
     expect(result.stderr).toContain("No manifest.json with a string id in");
     expect(result.stderr).not.toContain("ENOENT");
   });
+
   it.each([
     ["provider", ["scaffold", "provider", "cli-provider", "--domain", "weather"]],
     ["engine", ["scaffold", "engine", "cli-engine"]],
