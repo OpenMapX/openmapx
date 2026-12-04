@@ -642,7 +642,11 @@ it("allows validate and package after build --sourcemap without shipping source 
   expect(existsSync(join(source, "dist/web/index.mjs.map"))).toBe(true);
 
   const validation = await validateAuthoringInput(source, "integration");
-  expect(validation).toEqual({ valid: true, errors: [] });
+  expect(validation).toEqual({
+    valid: true,
+    errors: [],
+    warnings: [expect.stringContaining("no LICENSE, LICENCE or COPYING file")],
+  });
 
   const outFile = join(source, "artifact.tar.gz");
   const packaged = await packageIntegration({ rootDir: source, source, outFile });

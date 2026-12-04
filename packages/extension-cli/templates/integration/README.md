@@ -4,6 +4,10 @@ Declarative OpenMapX integration for the `__DOMAIN__` domain. Fill in `manifest.
 
 ## Install the authoring tools
 
+`scaffold integration __ID__ --out ./extensions` creates `./extensions/__ID__/`. Use `--directory ./my-extension` for an exact target directory; it cannot be combined with `--out`. Existing directories are refused.
+
+The generated `LICENSE` contains the MIT text declared by the manifest. Replace `[year] [copyright holder]` with your copyright year and holder. If you choose another code licence, replace the text and update the manifest. Validation warns when a declared code licence has no LICENSE, LICENCE or COPYING file.
+
 Use Node.js 24.22.2 or newer. Once the matching CLI version is published:
 
 ```sh

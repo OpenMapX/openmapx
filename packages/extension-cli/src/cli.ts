@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import packageInfo from "../package.json";
 import { runBuild } from "./commands/build.js";
 import { type BundleCommandOptions, runBundle } from "./commands/bundle.js";
@@ -55,14 +55,23 @@ scaffold
   .command("provider <id>")
   .description("Scaffold a provider extension repository (backend bundle)")
   .requiredOption("--domain <domain>", "Provider domain (supported: weather)")
-  .option("--out <dir>", "Output directory (defaults to current working directory)", process.cwd())
-  .action((id: string, options: { domain: string; out: string }) => {
+  .option(
+    "--out <dir>",
+    "Parent directory; appends the integration id (default: current directory)",
+  )
+  .addOption(
+    new Option("--directory <dir>", "Exact target directory; does not append the id").conflicts(
+      "out",
+    ),
+  )
+  .action((id: string, options: { domain: string; out?: string; directory?: string }) => {
     try {
       const destDir = scaffoldExtension({
         shape: "provider",
         id,
         domain: options.domain,
         outDir: options.out,
+        directory: options.directory,
       });
       printExtensionNextSteps("provider", id, destDir);
     } catch (err) {
@@ -74,10 +83,23 @@ scaffold
 scaffold
   .command("engine <id>")
   .description("Scaffold an engine adapter extension with a companion service")
-  .option("--out <dir>", "Output directory (defaults to current working directory)", process.cwd())
-  .action((id: string, options: { out: string }) => {
+  .option(
+    "--out <dir>",
+    "Parent directory; appends the integration id (default: current directory)",
+  )
+  .addOption(
+    new Option("--directory <dir>", "Exact target directory; does not append the id").conflicts(
+      "out",
+    ),
+  )
+  .action((id: string, options: { out?: string; directory?: string }) => {
     try {
-      const destDir = scaffoldExtension({ shape: "engine", id, outDir: options.out });
+      const destDir = scaffoldExtension({
+        shape: "engine",
+        id,
+        outDir: options.out,
+        directory: options.directory,
+      });
       printExtensionNextSteps("engine", id, destDir);
     } catch (err) {
       console.error(`scaffold engine failed: ${(err as Error).message}`);
@@ -88,10 +110,23 @@ scaffold
 scaffold
   .command("overlay <id>")
   .description("Scaffold a map overlay extension (backend, web UI, migrations and messages)")
-  .option("--out <dir>", "Output directory (defaults to current working directory)", process.cwd())
-  .action((id: string, options: { out: string }) => {
+  .option(
+    "--out <dir>",
+    "Parent directory; appends the integration id (default: current directory)",
+  )
+  .addOption(
+    new Option("--directory <dir>", "Exact target directory; does not append the id").conflicts(
+      "out",
+    ),
+  )
+  .action((id: string, options: { out?: string; directory?: string }) => {
     try {
-      const destDir = scaffoldExtension({ shape: "overlay", id, outDir: options.out });
+      const destDir = scaffoldExtension({
+        shape: "overlay",
+        id,
+        outDir: options.out,
+        directory: options.directory,
+      });
       printExtensionNextSteps("overlay", id, destDir);
     } catch (err) {
       console.error(`scaffold overlay failed: ${(err as Error).message}`);
@@ -103,10 +138,23 @@ scaffold
   .command("integration <id>")
   .description("Scaffold a declarative integration directory from the built-in template")
   .option("--domain <domain>", "Primary domain (e.g. knowledge, weather)")
-  .option("--out <dir>", "Output directory (defaults to current working directory)", process.cwd())
-  .action((id: string, options: { domain?: string; out: string }) => {
+  .option(
+    "--out <dir>",
+    "Parent directory; appends the integration id (default: current directory)",
+  )
+  .addOption(
+    new Option("--directory <dir>", "Exact target directory; does not append the id").conflicts(
+      "out",
+    ),
+  )
+  .action((id: string, options: { domain?: string; out?: string; directory?: string }) => {
     try {
-      const destDir = scaffoldIntegration({ id, domain: options.domain, outDir: options.out });
+      const destDir = scaffoldIntegration({
+        id,
+        domain: options.domain,
+        outDir: options.out,
+        directory: options.directory,
+      });
       printExtensionNextSteps("integration", id, destDir);
     } catch (err) {
       console.error(`scaffold integration failed: ${(err as Error).message}`);

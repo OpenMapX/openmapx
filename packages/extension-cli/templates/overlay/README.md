@@ -6,6 +6,10 @@ Use a default import for CSS modules (`import styles from "./styles.module.css"`
 
 ## Trust boundary
 
+`scaffold overlay __ID__ --out ./extensions` creates `./extensions/__ID__/`. Use `--directory ./my-extension` for an exact target directory; it cannot be combined with `--out`. Existing directories are refused.
+
+The generated `LICENSE` contains the MIT text declared by the manifest. Replace `[year] [copyright holder]` with your copyright year and holder. If you choose another code licence, replace the text and update `manifest.json` and `extension.source.json` together. Validation warns when a declared code licence has no LICENSE, LICENCE or COPYING file. Packaging warns for dependency notices without full licence text; obtain the upstream text and include it in the dependency or choose a dependency that ships it before distributing.
+
 Backend code runs in the OpenMapX API process with that process's full access. Browser code runs in every visitor's browser and in the mobile app's web view with the page's full access. Declare every upstream source in `manifest.json` and keep UI copy in `messages/<locale>.json`.
 
 ## Install dependencies

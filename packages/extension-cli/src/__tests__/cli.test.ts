@@ -206,6 +206,29 @@ describe("CLI binary (integration + validate + package)", () => {
   });
 
   it.each(["integration", "provider", "engine", "overlay"])(
+    "scaffolds %s at the exact directory and refuses conflicts",
+    (shape) => {
+      const target = join(tmp, "chosen-location");
+      const args = [CLI, "scaffold", shape, "directory-demo", "--directory", target];
+      if (shape === "provider") args.push("--domain", "weather");
+      execFileSync(process.execPath, args, { stdio: "pipe" });
+      expect(existsSync(join(target, "manifest.json"))).toBe(true);
+      expect(existsSync(join(target, "directory-demo"))).toBe(false);
+      const before = readFileSync(join(target, "manifest.json"), "utf8");
+      const again = spawnSync(process.execPath, args, { encoding: "utf8" });
+      expect(again.status).toBe(1);
+      expect(again.stderr).toMatch(/already exists/);
+      expect(readFileSync(join(target, "manifest.json"), "utf8")).toBe(before);
+      const conflict = spawnSync(process.execPath, [...args, "--out", tmp], { encoding: "utf8" });
+      expect(conflict.status).toBe(1);
+      expect(conflict.stderr).toMatch(/--directory.*cannot.*--out/i);
+      expect(
+        execFileSync(process.execPath, [CLI, "scaffold", shape, "--help"], { encoding: "utf8" }),
+      ).toContain("--directory");
+    },
+  );
+
+  it.each(["integration", "provider", "engine", "overlay"])(
     "prints only available next-step scripts for %s",
     (shape) => {
       const args = [CLI, "scaffold", shape, "steps-demo", "--out", tmp];
@@ -308,6 +331,73 @@ describe("CLI binary (integration + validate + package)", () => {
       encoding: "utf-8",
     });
     expect(output).toContain("valid");
+  });
+
+  it.each(["LICENSE", "LICENCE", "COPYING"])(
+    "warns about a missing code licence until %s is provided",
+    (filename) => {
+      const directory = scaffoldIntegration({
+        id: "licence-demo",
+        domain: "knowledge",
+        outDir: tmp,
+      });
+      rmSync(join(directory, "LICENSE"), { force: true });
+      const missing = spawnSync(process.execPath, [CLI, "validate", directory], {
+        encoding: "utf8",
+      });
+      expect(missing.status).toBe(0);
+      expect(missing.stderr).toMatch(/WARNING:.*MIT.*LICENSE/);
+      writeFileSync(join(directory, filename), "Author's licence text");
+      const provided = spawnSync(process.execPath, [CLI, "validate", directory], {
+        encoding: "utf8",
+      });
+      expect(provided.status).toBe(0);
+      expect(provided.stderr).not.toContain("WARNING:");
+    },
+  );
+
+  it("packages successfully but warns for every dependency without licence text", () => {
+    const directory = scaffoldIntegration({ id: "notice-demo", domain: "knowledge", outDir: tmp });
+    const manifestPath = join(directory, "manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({ ...manifest, backend: { entry: "dist/backend/index.mjs" } }),
+    );
+    writeFileSync(
+      join(directory, "package.json"),
+      JSON.stringify({
+        type: "module",
+        dependencies: { "missing-one": "1.0.0", "missing-two": "1.0.0", covered: "1.0.0" },
+      }),
+    );
+    for (const name of ["missing-one", "missing-two", "covered"]) {
+      const dep = join(directory, "node_modules", name);
+      mkdirSync(dep, { recursive: true });
+      writeFileSync(
+        join(dep, "package.json"),
+        JSON.stringify({ name, version: "1.0.0", license: "MIT", main: "index.js" }),
+      );
+      writeFileSync(join(dep, "index.js"), "export const value = 1;");
+      if (name === "covered")
+        writeFileSync(join(dep, "LICENSE"), "Copyright Example. Permission granted.");
+    }
+    mkdirSync(join(directory, "src/backend"), { recursive: true });
+    writeFileSync(
+      join(directory, "src/backend/index.ts"),
+      'import { value as a } from "missing-one"; import { value as b } from "missing-two"; import { value as c } from "covered"; export function setup() { return a + b + c; }',
+    );
+    execFileSync(process.execPath, [CLI, "build", directory], { stdio: "pipe" });
+    const result = spawnSync(
+      process.execPath,
+      [CLI, "package", directory, "--out", join(tmp, "notices.tar.gz")],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(0);
+    expect(result.stderr).toMatch(/WARNING:.*missing-one@1.0.0.*licence text/);
+    expect(result.stderr).toMatch(/WARNING:.*missing-two@1.0.0.*licence text/);
+    expect(result.stderr).not.toMatch(/WARNING:.*covered/);
+    expect(result.stderr).toMatch(/upstream.*LICENSE|dependency.*ships/i);
   });
 
   it("package produces an archive of a declarative integration", () => {

@@ -6,6 +6,10 @@ The adapter sends waypoint coordinates to the companion service's `/route` endpo
 
 ## Trust boundary
 
+`scaffold engine __ID__ --out ./extensions` creates `./extensions/__ID__/`. Use `--directory ./my-extension` for an exact target directory; it cannot be combined with `--out`. Existing directories are refused.
+
+The generated `LICENSE` contains the MIT text declared by the manifest. Replace `[year] [copyright holder]` with your copyright year and holder. If you choose another code licence, replace the text and update `manifest.json` and `extension.source.json` together. Validation warns when a declared code licence has no LICENSE, LICENCE or COPYING file. Packaging warns for dependency notices without full licence text; obtain the upstream text and include it in the dependency or choose a dependency that ships it before distributing.
+
 Backend code runs in the OpenMapX API process with that process's full access. The companion service runs in its own container and requests `reachableByPlatform: true` so the OpenMapX API can reach it over the internal network. Pin `container.digest` in `service/service.json` to an immutable `sha256:...` digest before publishing a release.
 
 ## Install dependencies

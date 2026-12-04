@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseContributors } from "@openmapx/extension-contracts/contributors";
 import type { GrantId } from "@openmapx/extension-contracts/grants";
@@ -16,6 +16,7 @@ export type AuthoringKind = "integration" | "service" | "extension" | "contribut
 export interface AuthoringValidationResult {
   valid: boolean;
   errors: string[];
+  warnings?: string[];
   /** For a service: what an administrator approves when installing it. */
   grants?: GrantId[];
 }
@@ -34,7 +35,19 @@ export async function validateAuthoringInput(
         outFile: "",
         dryRun: true,
       });
-      return { valid: true, errors: [] };
+      const manifest = JSON.parse(readFileSync(resolve(source, "manifest.json"), "utf8")) as {
+        license?: string;
+      };
+      const hasLicense = readdirSync(source, { withFileTypes: true }).some(
+        (entry) => entry.isFile() && /^(?:licen[cs]e|copying)(?:\.(?:md|txt))?$/i.test(entry.name),
+      );
+      const warnings =
+        manifest.license && !hasLicense
+          ? [
+              `Manifest declares code licence ${manifest.license}, but no LICENSE, LICENCE or COPYING file exists. Add the full licence text and copyright holder before distributing.`,
+            ]
+          : [];
+      return { valid: true, errors: [], ...(warnings.length ? { warnings } : {}) };
     }
     const raw: unknown = JSON.parse(readFileSync(source, "utf8"));
     if (kind === "service") return validateServiceAuthoringInput(raw);
@@ -58,6 +71,7 @@ export async function runValidate(
   kind: AuthoringKind = "integration",
 ): Promise<void> {
   const result = await validateAuthoringInput(source, kind);
+  for (const warning of result.warnings ?? []) console.warn(`WARNING: ${warning}`);
   if (result.valid) {
     console.log(
       `✓ ${source}: valid ${kind} authoring input (host installation applies additional runtime checks)`,

@@ -3016,6 +3016,14 @@ function buildArtifactLicenses(
     return null;
   }
   if (notices.length === 0) return null;
+  for (const notice of notices) {
+    if (!notice.licenseText?.trim()) {
+      onLog?.(
+        `WARNING: ${notice.name}@${notice.version} has no licence text in the dependency notice. Obtain the upstream LICENSE and include it in the dependency, or choose a dependency that ships its full licence text before distributing.`,
+        "stderr",
+      );
+    }
+  }
   onLog?.(`license manifest → dist/licenses.json (${notices.length} entries)`, "stdout");
   return `${JSON.stringify({ integrationId: manifest.id, notices }, null, 2)}\n`;
 }

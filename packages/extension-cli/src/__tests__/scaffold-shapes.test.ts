@@ -1,11 +1,20 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   packageIntegration,
   validateIntegrationDirectory,
 } from "@openmapx/integration-framework/installer";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runBuild } from "../commands/build.js";
 import { runLint } from "../commands/lint.js";
 import { scaffoldExtension } from "../commands/scaffold.js";
@@ -17,6 +26,14 @@ import {
 
 let tmp: string;
 let tmpRoot: string;
+
+beforeAll(() => {
+  execFileSync(
+    "pnpm",
+    ["--filter", "@openmapx/integration-sdk", "--filter", "@openmapx/web-sdk", "build"],
+    { stdio: "pipe" },
+  );
+}, 60_000);
 
 beforeEach(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "openmapx-scaffold-shapes-"));
@@ -58,6 +75,86 @@ describe.each([
     ],
   ],
 ] as const)("scaffold %s", (shape, extra, files) => {
+  it("enables Node globals and checks generated source with library checking", () => {
+    const dir = scaffoldExtension({ shape, id: "typed-demo", outDir: tmp, ...extra });
+    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    const config = JSON.parse(readFileSync(join(dir, "tsconfig.json"), "utf8"));
+    expect(pkg.devDependencies["@types/node"]).toBeTruthy();
+    expect(config.compilerOptions.types).toContain("node");
+    if (shape === "overlay") {
+      expect(pkg.devDependencies["@types/geojson"]).toBeTruthy();
+      expect(config.compilerOptions.types).toContain("geojson");
+    }
+    const modules = join(tmpRoot, "node_modules");
+    mkdirSync(join(modules, "@openmapx"), { recursive: true });
+    mkdirSync(join(modules, "@types"));
+    symlinkSync(resolve(import.meta.dirname, "../../node_modules/vitest"), join(modules, "vitest"));
+    symlinkSync(
+      resolve(import.meta.dirname, "../../../integration-sdk/node_modules/zod"),
+      join(modules, "zod"),
+    );
+    symlinkSync(
+      resolve(import.meta.dirname, "../../../extension-contracts"),
+      join(modules, "@openmapx/extension-contracts"),
+    );
+    mkdirSync(join(modules, "@mui"));
+    symlinkSync(
+      resolve(import.meta.dirname, "../../../web-sdk/node_modules/@mui/material"),
+      join(modules, "@mui/material"),
+    );
+    for (const sdk of ["integration-sdk", "web-sdk"]) {
+      const installed = join(modules, "@openmapx", sdk);
+      mkdirSync(installed);
+      const sdkRoot = resolve(import.meta.dirname, `../../../${sdk}`);
+      const manifest = JSON.parse(readFileSync(join(sdkRoot, "package.json"), "utf8"));
+      writeFileSync(
+        join(installed, "package.json"),
+        JSON.stringify({ ...manifest, exports: manifest.publishConfig.exports }),
+      );
+      symlinkSync(join(sdkRoot, "dist"), join(installed, "dist"));
+    }
+    symlinkSync(
+      resolve(import.meta.dirname, "../../node_modules/@types/node"),
+      join(modules, "@types/node"),
+    );
+    for (const type of ["react", "geojson"]) {
+      symlinkSync(
+        resolve(import.meta.dirname, `../../../web-sdk/node_modules/@types/${type}`),
+        join(modules, "@types", type),
+      );
+    }
+    const backend = join(dir, "src/backend/index.ts");
+    writeFileSync(
+      backend,
+      `${readFileSync(backend, "utf8")}\nimport { readFileSync } from "node:fs";\nvoid structuredClone(new URL("https://example.com"));\nvoid readFileSync;\n`,
+    );
+    try {
+      execFileSync(
+        process.execPath,
+        [
+          resolve("node_modules/typescript/bin/tsc"),
+          "--noEmit",
+          "--project",
+          dir,
+          "--skipLibCheck",
+          "false",
+        ],
+        { stdio: "pipe" },
+      );
+    } catch (error) {
+      throw new Error(String((error as { stdout?: Buffer }).stdout ?? error));
+    }
+  });
+
+  it("generates the declared MIT licence with replaceable holder information", () => {
+    const dir = scaffoldExtension({ shape, id: "licensed", outDir: tmp, ...extra });
+    expect(JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")).license).toBe("MIT");
+    const license = readFileSync(join(dir, "LICENSE"), "utf8");
+    expect(license).toContain("MIT License");
+    expect(license).toContain("Copyright (c) [year] [copyright holder]");
+    expect(license).toContain("Permission is hereby granted, free of charge");
+    expect(readFileSync(join(dir, "README.md"), "utf8")).toContain("[copyright holder]");
+  });
   it.each(["../escape", "A", "9x", "x".repeat(49)])(
     "refuses invalid id %s before writing",
     (id) => {

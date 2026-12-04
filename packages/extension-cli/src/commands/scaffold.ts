@@ -43,6 +43,24 @@ const TEMPLATES_DIR = findTemplatesDir();
 const INTEGRATION_TEMPLATE_DIR = join(TEMPLATES_DIR, "integration");
 const SERVICE_TEMPLATE_DIR = join(TEMPLATES_DIR, "service");
 
+interface ScaffoldLocation {
+  outDir?: string;
+  directory?: string;
+}
+
+function scaffoldDirectory(id: string, location: ScaffoldLocation): string {
+  if (location.outDir !== undefined && location.directory !== undefined) {
+    throw new Error("Cannot combine --out and --directory.");
+  }
+  return location.directory === undefined
+    ? join(location.outDir ?? process.cwd(), id)
+    : resolve(location.directory);
+}
+
+function writeCodeLicense(directory: string): void {
+  cpSync(join(TEMPLATES_DIR, "LICENSE.template"), join(directory, "LICENSE"));
+}
+
 function renderTemplateTree(dir: string, replacements: Readonly<Record<string, string>>): void {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const fullPath = join(dir, entry.name);
@@ -74,9 +92,10 @@ export function scaffoldExtension(options: {
   shape: ExtensionShape;
   id: string;
   domain?: string;
-  outDir: string;
+  outDir?: string;
+  directory?: string;
 }): string {
-  const { shape, id, outDir } = options;
+  const { shape, id } = options;
 
   if (!isScaffoldId(id)) throw new Error(`Invalid integration id "${id}". ${ID_RULE}`);
 
@@ -108,7 +127,7 @@ export function scaffoldExtension(options: {
     throw new Error(`Template directory not found at ${templateDir}.`);
   }
 
-  const destDir = join(outDir, id);
+  const destDir = scaffoldDirectory(id, options);
   if (existsSync(destDir)) {
     throw new Error(
       `Directory "${destDir}" already exists. Choose a different id or remove the existing directory.`,
@@ -117,6 +136,7 @@ export function scaffoldExtension(options: {
 
   mkdirSync(destDir, { recursive: true });
   cpSync(templateDir, destDir, { recursive: true });
+  writeCodeLicense(destDir);
 
   renderTemplateTree(destDir, {
     __ID__: id,
@@ -130,12 +150,14 @@ export function scaffoldExtension(options: {
   return destDir;
 }
 
-export function scaffoldIntegration(opts: { id: string; domain?: string; outDir: string }): string {
-  const { id, domain, outDir } = opts;
+export function scaffoldIntegration(
+  opts: ScaffoldLocation & { id: string; domain?: string },
+): string {
+  const { id, domain } = opts;
 
   if (!isScaffoldId(id)) throw new Error(`Invalid integration id "${id}". ${ID_RULE}`);
 
-  const destDir = join(outDir, id);
+  const destDir = scaffoldDirectory(id, opts);
   if (existsSync(destDir)) {
     throw new Error(
       `Directory "${destDir}" already exists. Choose a different id or remove the existing directory.`,
@@ -153,6 +175,7 @@ export function scaffoldIntegration(opts: { id: string; domain?: string; outDir:
 
   mkdirSync(destDir, { recursive: true });
   cpSync(INTEGRATION_TEMPLATE_DIR, destDir, { recursive: true });
+  writeCodeLicense(destDir);
 
   renderTemplateTree(destDir, {
     __ID__: id,
