@@ -256,6 +256,7 @@ void artifact; void receipts; void serviceCheck;
       const members = capture("tar", ["-tzf", archive]).trim().split("\n").sort();
       if (shape === "overlay") {
         const expected = [
+          "LICENSE",
           "dist/backend/index.mjs",
           "dist/web/index.mjs",
           "manifest.json",
