@@ -41,6 +41,8 @@ openmapx-ext scaffold overlay my-overlay --out ./extensions
 - **engine** (`routing` domain): backend adapter under `src/backend/` paired with a companion service manifest at `service/service.json` (`requests.reachableByPlatform: true`).
 - **overlay** (`map-overlay` domain): backend route and scheduled task under `src/backend/`, SQL migration under `migrations/0001_init.sql` for schema `ext_<id>`, browser slots (`mapLayer`, `legend`, `panel`) under `src/web/`, and UI strings in `messages/en.json`.
 
+`--out <dir>` names the parent directory and appends the id; `--directory <dir>` names the exact target directory instead. The two options cannot be combined, and `scaffold integration` accepts both as well.
+
 Every shape generates `manifest.json`, `strings/en.json`, `extension.source.json`, `package.json`, `tsconfig.json`, `.gitignore`, `.github/workflows/validate.yml` and `README.md`. Ids are lowercase slugs of at most 48 characters that start with a letter. Third-party runtime libraries imported by extension code belong in `dependencies` so their licences are collected into `dist/licenses.json`; the OpenMapX SDKs and CLI belong in `devDependencies`.
 
 ### scaffold integration
@@ -134,6 +136,18 @@ openmapx-ext package ./extensions/my-weather --out my-weather.tar.gz --dry-run
 - legal files (`LICENSE`, `NOTICE`, etc.)
 
 The packager rejects undeclared or missing bundles, unexpected files below `dist/web/` (other than the ignored local `dist/web/index.mjs.map` in a source tree), malformed message files, missing or linked `dataSources[].logoAsset` files, asset paths longer than 512 characters, and the retired `dist/frontend/index.js`.
+
+### check-install
+
+Run the host's static installation checks against a packaged archive:
+
+```sh
+openmapx-ext check-install ../my-weather.tar.gz
+```
+
+The CLI bundles the host's archive installer, installed-directory validator and backend import scanner. It installs into a fresh temporary store, prints a result for each step, removes the store afterwards and exits non-zero at the refused step. The archive is unchanged and no extension code is imported or executed.
+
+These are the host contracts bundled with this CLI version. The command does not activate services, run migrations or setup, check the target host's existing ids, grants or bindings, or replace administrator review. Use a CLI matching the intended host and still test in a disposable host.
 
 ### bundle
 

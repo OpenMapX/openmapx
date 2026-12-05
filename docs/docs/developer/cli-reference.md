@@ -291,6 +291,15 @@ After installing or removing an integration, restart `api` so the
 integration host picks up the change:
 `pnpm openmapx services restart api`.
 
+## `openmapx-ext scaffold`
+
+The standalone authoring CLI scaffolds external extension projects with
+`openmapx-ext scaffold provider|engine|overlay|integration <id>`. `--out <dir>`
+names the parent directory and appends the id; `--directory <dir>` names the
+exact target directory instead, and the two cannot be combined. See the
+[external extension guide](./building-an-external-extension.md) and the CLI
+package README for the generated files.
+
 ## `openmapx-ext check-install`
 
 External authors can check a local integration archive before uploading it:
