@@ -13,7 +13,9 @@ versions. The SDKs carry the `platform` and `webPlatform` protocol versions in
 their major and, once frozen, minor. Both first publish as `1.0.0` and take no Changeset before that
 publication. Until then, `ignore` in `.changeset/config.json` lists both SDKs, so a contracts
 release does not bump them through their dependency on it. The first publication removes them
-from that list. Source versions do not establish public registry availability.
+from that list. Changesets refuses a versioned package that depends on an unversioned private
+one, so the backend SDK can leave the list only once its bundled private workspace packages are
+no longer in its `dependencies`. Source versions do not establish public registry availability.
 Private workspaces are never published or tagged.
 
 ## Prepare and review a batch

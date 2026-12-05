@@ -12,7 +12,7 @@ import { resolve } from "node:path";
 
 export function transformPackedManifest(manifest, ledgerNames) {
   const packed = { ...manifest };
-  for (const field of ["dependencies", "optionalDependencies", "devDependencies"]) {
+  for (const field of ["dependencies", "optionalDependencies"]) {
     if (!manifest[field]) continue;
     const dependencies = Object.fromEntries(
       Object.entries(manifest[field]).filter(
