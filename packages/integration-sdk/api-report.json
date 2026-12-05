@@ -3037,95 +3037,6 @@
         },
         "signature": "extends ContributingRecord"
       },
-      "TideCurvePoint": {
-        "kind": "interface",
-        "members": {
-          "time": {
-            "signature": "string"
-          },
-          "valueFt": {
-            "signature": "number"
-          }
-        },
-        "signature": ""
-      },
-      "TideEvent": {
-        "kind": "interface",
-        "members": {
-          "time": {
-            "signature": "string"
-          },
-          "type": {
-            "signature": "\"H\" | \"L\""
-          },
-          "valueFt": {
-            "signature": "number"
-          }
-        },
-        "signature": ""
-      },
-      "TideStationResponse": {
-        "kind": "type",
-        "signature": "Omit<TidesPayload, \"station\"> & { station: Omit<TideResponseStation, \"distanceKm\">; }"
-      },
-      "TidesResponse": {
-        "kind": "interface",
-        "members": {
-          "contributors?": {
-            "signature": "readonly Attribution[] | undefined"
-          },
-          "currentLevel?": {
-            "signature": "WaterLevelObservation | undefined"
-          },
-          "curve": {
-            "signature": "TideCurvePoint[]"
-          },
-          "datum": {
-            "signature": "TideDatum"
-          },
-          "events": {
-            "signature": "TideEvent[]"
-          },
-          "fieldContributors?": {
-            "signature": "Readonly<Record<string, readonly Attribution[]>> | undefined"
-          },
-          "heightSource": {
-            "signature": "TideHeightSource"
-          },
-          "met?": {
-            "signature": "MetObservation | undefined"
-          },
-          "station": {
-            "signature": "TideResponseStation"
-          },
-          "timeZone": {
-            "signature": "TideTimeZone"
-          },
-          "units": {
-            "signature": "\"english\""
-          }
-        },
-        "signature": "extends ContributingRecord"
-      },
-      "WaterLevelObservation": {
-        "kind": "interface",
-        "members": {
-          "quality?": {
-            "signature": "string | undefined"
-          },
-          "time": {
-            "signature": "string"
-          },
-          "valueFt": {
-            "signature": "number"
-          }
-        },
-        "signature": ""
-      },
-      "createTidesIntegration": {
-        "kind": "function",
-        "signature": "<S extends TideStationBase>(ctx: IntegrationContext, config: TidesIntegrationConfig<S>): void"
-      },
       "despikeSeries": {
         "kind": "function",
         "signature": "(samples: TideSample[], maxDeviation: number, window?: number): TideSample[]"
@@ -3883,10 +3794,6 @@
       "createPlace": {
         "kind": "function",
         "signature": "(place: Omit<Place, \"id\">): Place"
-      },
-      "getPlaceResolver": {
-        "kind": "function",
-        "signature": "<TPlace = unknown>(scheme: string): PlaceResolver<TPlace> | undefined"
       },
       "parseId": {
         "kind": "function",
@@ -11218,36 +11125,6 @@
       },
       "signature": ""
     },
-    "MetObservation": {
-      "kind": "interface",
-      "members": {
-        "airTempF?": {
-          "signature": "number | undefined"
-        },
-        "humidityPct?": {
-          "signature": "number | undefined"
-        },
-        "pressureMb?": {
-          "signature": "number | undefined"
-        },
-        "time?": {
-          "signature": "string | undefined"
-        },
-        "waterTempF?": {
-          "signature": "number | undefined"
-        },
-        "windDirDeg?": {
-          "signature": "number | undefined"
-        },
-        "windGustKnots?": {
-          "signature": "number | undefined"
-        },
-        "windKnots?": {
-          "signature": "number | undefined"
-        }
-      },
-      "signature": ""
-    },
     "MoneyValue": {
       "kind": "interface",
       "members": {
@@ -12498,10 +12375,6 @@
       "kind": "type",
       "signature": "\"approximate\" | \"emulated\" | \"native\" | \"unsupported\""
     },
-    "TideDatum": {
-      "kind": "type",
-      "signature": "\"MLLW\" | \"chart_datum\" | \"gauge_zero\" | \"sensor_reference\""
-    },
     "TideExtremaOptions": {
       "kind": "interface",
       "members": {
@@ -12529,34 +12402,6 @@
       },
       "signature": ""
     },
-    "TideHeightSource": {
-      "kind": "type",
-      "signature": "\"observation\" | \"prediction\""
-    },
-    "TideResponseStation": {
-      "kind": "interface",
-      "members": {
-        "distanceKm": {
-          "signature": "number"
-        },
-        "id": {
-          "signature": "string"
-        },
-        "lat": {
-          "signature": "number"
-        },
-        "lng": {
-          "signature": "number"
-        },
-        "name": {
-          "signature": "string"
-        },
-        "timezoneCorrHours?": {
-          "signature": "number | undefined"
-        }
-      },
-      "signature": ""
-    },
     "TideSample": {
       "kind": "interface",
       "members": {
@@ -12568,88 +12413,6 @@
         }
       },
       "signature": ""
-    },
-    "TideStationBase": {
-      "kind": "interface",
-      "members": {
-        "lat": {
-          "signature": "number"
-        },
-        "lng": {
-          "signature": "number"
-        }
-      },
-      "signature": ""
-    },
-    "TideTimeZone": {
-      "kind": "type",
-      "signature": "\"iso_offset\" | \"lst_ldt\""
-    },
-    "TidesIntegrationConfig": {
-      "kind": "interface",
-      "members": {
-        "buildTidesResponse": {
-          "signature": "(ctx: IntegrationContext, station: S) => Promise<TideStationResponse | null>"
-        },
-        "cacheControlMaxAge": {
-          "modifiers": [
-            "readonly"
-          ],
-          "signature": "number"
-        },
-        "createPlace": {
-          "signature": "(station: S, resolveCtx: PlaceResolverContext) => unknown"
-        },
-        "findStationById": {
-          "signature": "(stations: S[], id: string) => S | undefined"
-        },
-        "findStationByParam?": {
-          "signature": "((stations: S[], param: string) => S | undefined) | undefined"
-        },
-        "loadStations": {
-          "signature": "(ctx: IntegrationContext) => Promise<S[]>"
-        },
-        "maxStationDistanceKm": {
-          "modifiers": [
-            "readonly"
-          ],
-          "signature": "number"
-        },
-        "nearestCacheGeneration?": {
-          "modifiers": [
-            "readonly"
-          ],
-          "signature": "string | undefined"
-        },
-        "nearestCacheTtl": {
-          "modifiers": [
-            "readonly"
-          ],
-          "signature": "number"
-        },
-        "onWarmNearestHit?": {
-          "signature": "((ctx: IntegrationContext, cached: TidesPayload) => Promise<void> | void) | undefined"
-        },
-        "scheme": {
-          "modifiers": [
-            "readonly"
-          ],
-          "signature": "string"
-        },
-        "sourceId": {
-          "modifiers": [
-            "readonly"
-          ],
-          "signature": "string"
-        },
-        "unavailableMessage": {
-          "modifiers": [
-            "readonly"
-          ],
-          "signature": "string"
-        }
-      },
-      "signature": "<S extends TideStationBase>"
     },
     "TileProxyOptions": {
       "kind": "interface",

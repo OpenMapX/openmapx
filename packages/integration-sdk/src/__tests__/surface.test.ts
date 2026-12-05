@@ -97,6 +97,8 @@ describe("integration SDK surface", () => {
         "createSharedMobilityProvider",
       ],
       "@openmapx/integration-sdk/errors": ["OpaqueCursorError", "classifyProviderFailure"],
+      "@openmapx/integration-sdk/knowledge": ["createTidesIntegration"],
+      "@openmapx/integration-sdk/places": ["getPlaceResolver"],
       "@openmapx/integration-sdk/testing": ["fakeAttributionIndex", "installHostCapabilities"],
     };
     for (const [specifier, names] of Object.entries(removed)) {

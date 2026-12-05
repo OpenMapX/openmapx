@@ -105,17 +105,7 @@
     "NaturalHazardType"
   ],
   "./http": ["SafeFetchJsonOptions"],
-  "./knowledge": [
-    "KnowledgeContext",
-    "KnowledgeProvider",
-    "KnowledgeResult",
-    "PlaceFact",
-    "TideCurvePoint",
-    "TideEvent",
-    "TideStationResponse",
-    "TidesResponse",
-    "WaterLevelObservation"
-  ],
+  "./knowledge": ["KnowledgeContext", "KnowledgeProvider", "KnowledgeResult", "PlaceFact"],
   "./media": [
     "BboxPhotoProviderConfig",
     "LandmarkAsset",
