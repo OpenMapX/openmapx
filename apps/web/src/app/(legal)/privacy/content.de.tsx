@@ -21,7 +21,7 @@ export default function PrivacyContentDe({
   disclosures = [],
   legal,
 }: {
-  integrations?: IntegrationMetadata[];
+  integrations?: IntegrationMetadata[] | null;
   disclosures?: Disclosure[];
   legal: PublicLegalConfig;
 }) {
@@ -43,7 +43,9 @@ export default function PrivacyContentDe({
     auditLogRetentionDays,
   } = legal;
   const T = privacyTitles("de");
-  const hasExtensionNotices = resolvePrivacyNotices(integrations, "de").length > 0;
+  // Unknown extensions may add processing, so the overview keeps the bullet.
+  const hasExtensionNotices =
+    integrations === null || resolvePrivacyNotices(integrations, "de").length > 0;
 
   return (
     <Box>
@@ -702,6 +704,7 @@ export default function PrivacyContentDe({
           integrations={integrations}
           locale="de"
           empty="Auf dieser Instanz fügt keine installierte Erweiterung eine eigene Verarbeitung hinzu."
+          unavailable="Die Funktionen installierter Erweiterungen konnten gerade nicht aufgelistet werden; laden Sie die Seite neu, um sie zu sehen."
         />
       </Section>
       <Section title={T.thirdParty}>
@@ -721,7 +724,7 @@ export default function PrivacyContentDe({
           wie in Abschnitt&nbsp;5 beschrieben weiter.
         </Typography>
 
-        {generatePrivacySectionsFromManifests(integrations, "de").map((section) => (
+        {generatePrivacySectionsFromManifests(integrations ?? [], "de").map((section) => (
           <div key={section.key}>
             <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
               {section.labelDe}

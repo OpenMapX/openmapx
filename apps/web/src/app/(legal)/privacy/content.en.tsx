@@ -21,7 +21,7 @@ export default function PrivacyContent({
   disclosures = [],
   legal,
 }: {
-  integrations?: IntegrationMetadata[];
+  integrations?: IntegrationMetadata[] | null;
   disclosures?: Disclosure[];
   legal: PublicLegalConfig;
 }) {
@@ -43,7 +43,9 @@ export default function PrivacyContent({
     auditLogRetentionDays,
   } = legal;
   const T = privacyTitles("en");
-  const hasExtensionNotices = resolvePrivacyNotices(integrations, "en").length > 0;
+  // Unknown extensions may add processing, so the overview keeps the bullet.
+  const hasExtensionNotices =
+    integrations === null || resolvePrivacyNotices(integrations, "en").length > 0;
 
   return (
     <Box>
@@ -658,6 +660,7 @@ export default function PrivacyContent({
           integrations={integrations}
           locale="en"
           empty="No installed extension on this instance adds processing of its own."
+          unavailable="The features of installed extensions could not be listed just now; reload this page to see them."
         />
       </Section>
       <Section title={T.thirdParty}>
@@ -676,7 +679,7 @@ export default function PrivacyContent({
           modes, Personal Timeline requests are proxied by OpenMapX as described in Section&nbsp;5.
         </Typography>
 
-        {generatePrivacySectionsFromManifests(integrations, "en").map((section) => (
+        {generatePrivacySectionsFromManifests(integrations ?? [], "en").map((section) => (
           <div key={section.key}>
             <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
               {section.labelEn}

@@ -33,7 +33,7 @@ export default async function PrivacyPage() {
     <LegalPageShell sections={legal ? sections : []}>
       {legal ? (
         <Content
-          integrations={metadata?.integrations ?? []}
+          integrations={metadata ? metadata.integrations : null}
           disclosures={metadata?.disclosures ?? []}
           legal={legal}
         />

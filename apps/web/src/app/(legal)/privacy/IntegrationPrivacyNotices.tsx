@@ -41,16 +41,23 @@ function NoticeParagraph({ paragraph }: { paragraph: PrivacyNoticeParagraph }) {
   );
 }
 
-/** The body of the privacy page's section on what installed extensions process. */
+/**
+ * The body of the privacy page's section on what installed extensions process.
+ * `null` means the integration metadata could not be fetched; the page then
+ * must not claim that no extension adds processing.
+ */
 export function IntegrationPrivacyNotices({
   integrations,
   locale,
   empty,
+  unavailable,
 }: {
-  integrations: IntegrationMetadata[];
+  integrations: IntegrationMetadata[] | null;
   locale: Locale;
   empty: string;
+  unavailable: string;
 }) {
+  if (integrations === null) return <Typography>{unavailable}</Typography>;
   const notices = resolvePrivacyNotices(integrations, locale);
   if (notices.length === 0) return <Typography>{empty}</Typography>;
   const notes = HOST_NOTES[locale];
@@ -84,9 +91,10 @@ export function IntegrationRetentionItems({
   integrations,
   locale,
 }: {
-  integrations: IntegrationMetadata[];
+  integrations: IntegrationMetadata[] | null;
   locale: Locale;
 }) {
+  if (integrations === null) return null;
   return resolvePrivacyNotices(integrations, locale).flatMap(({ integrationId, notice, lang }) =>
     notice.retention
       ? [

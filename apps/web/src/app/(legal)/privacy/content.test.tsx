@@ -215,6 +215,32 @@ describe("privacy page backup statement", () => {
     expect(container.textContent).not.toContain("features of installed extensions");
   });
 
+  it("says the extensions could not be listed when their metadata is unavailable", () => {
+    const { container } = render(<PrivacyContentEn legal={legal} integrations={null} />);
+    expect(container.textContent).toContain(
+      "The features of installed extensions could not be listed just now; reload this page to see them.",
+    );
+    expect(container.textContent).not.toContain(
+      "No installed extension on this instance adds processing of its own.",
+    );
+    expect(container.textContent).toContain(
+      "Passing on what you submit through features of installed extensions",
+    );
+  });
+
+  it("says the extensions could not be listed on a German page when their metadata is unavailable", () => {
+    const { container } = render(<PrivacyContentDe legal={legal} integrations={null} />);
+    expect(container.textContent).toContain(
+      "Die Funktionen installierter Erweiterungen konnten gerade nicht aufgelistet werden; laden Sie die Seite neu, um sie zu sehen.",
+    );
+    expect(container.textContent).not.toContain(
+      "Auf dieser Instanz fügt keine installierte Erweiterung eine eigene Verarbeitung hinzu.",
+    );
+    expect(container.textContent).toContain(
+      "Weitergabe dessen, was Sie über Funktionen installierter Erweiterungen übermitteln",
+    );
+  });
+
   it("names no extension in the static text", () => {
     for (const Content of [PrivacyContentEn, PrivacyContentDe])
       expect(render(<Content legal={legal} />).container.textContent).not.toMatch(
