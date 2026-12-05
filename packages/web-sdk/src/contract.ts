@@ -926,13 +926,21 @@ export interface WebSdk {
   /** Closes the overlays that exclude this one while its layer is visible. */
   useOverlayExclusion: (overlayId: string, layerVisible: boolean) => void;
   useOverlayVisibilitySetter: (overlayId: string) => (visible: boolean) => void;
-  /** Shows or hides the overlay's layer and leaves its panel as it is. */
+  /**
+   * Shows or hides the overlay's layer and leaves its panel as it is. An installed
+   * integration passes only the id of the overlay it declares; a host may ignore
+   * other ids.
+   */
   setOverlayLayerVisible: (
     overlayId: string,
     visible: boolean,
     origin: OverlayChangeOrigin,
   ) => void;
-  /** Opens the overlay's panel, closing the overlays it excludes, or closes it. */
+  /**
+   * Opens the overlay's panel, closing the overlays it excludes, or closes it. An
+   * installed integration passes only the id of the overlay it declares; a host may
+   * ignore other ids.
+   */
   runOverlayTransaction: (
     overlayId: string,
     desired: { panelOpen: boolean; layerVisible?: boolean },

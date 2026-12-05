@@ -344,9 +344,11 @@ images or other binary responses, untagged payloads or the upstream calls you
 make. Check the policy yourself before each acquisition and in every route that
 serves a source's data. `ctx.getDisallowedSourceIds?.()` resolves to the IDs of
 your own declared sources (and your integration id, where a source carries it)
-that the policy currently disallows; it never lists another integration's
-sources. Read it per request, because the operator can change the policy at
-any time:
+that the policy currently disallows, including sources you add at runtime with
+`ctx.setDataSources`. The set covers the source IDs you declare: IDs are not
+namespaced, so a source ID you share with another integration carries that ID's
+policy. Read it per request, because the operator can change the policy at any
+time:
 
 ```ts
 async function assertAllowed(ctx: IntegrationContext, sourceId: string) {
@@ -384,6 +386,11 @@ matching `mapLayer`, `legend`, `panel: { detents?: "list" | "place" }` or
 A map control renders exactly one `MapControlButton` or `null`; portal dialogs.
 The host also supports `sharedMapLayer`, `searchCategory`, `layerSelector` and
 `overlay` metadata; these do not add arbitrary new slot names.
+
+The overlay helpers (`setOverlayLayerVisible`, `runOverlayTransaction` and the
+overlay hooks) take an overlay id. An installed integration may pass only the id
+of the overlay it declares itself. The host does not enforce this yet; a later
+host release may ignore other ids, and that is not a contract change.
 
 ### Shared libraries and styling
 
