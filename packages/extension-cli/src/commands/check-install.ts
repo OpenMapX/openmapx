@@ -8,7 +8,7 @@ import {
   integrationSdkSpecifiers,
 } from "@openmapx/integration-framework/bundle-imports";
 import {
-  installIntegration,
+  installLocalIntegrationArtifact,
   validateIntegrationDirectory,
 } from "@openmapx/integration-framework/installer";
 import sdkPackage from "@openmapx/integration-sdk/package.json";
@@ -24,11 +24,9 @@ export async function checkInstallArchive(
   const rootDir = mkdtempSync(join(temporaryParent, "openmapx-ext-check-install-"));
   let step = "Archive installation";
   try {
-    const installed = await installIntegration({
+    const installed = await installLocalIntegrationArtifact({
       rootDir,
       source: resolve(archive),
-      sourceKind: "artifact",
-      allowLocalSources: true,
     });
     onLog(`✓ ${step}`);
     step = "Installed directory validation";

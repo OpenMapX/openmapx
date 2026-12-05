@@ -77,4 +77,41 @@ describe("archive install check", () => {
     writeFileSync(path, "not an archive");
     await expect(checkInstallArchive(path, () => {})).rejects.toThrow(/Archive installation:/);
   });
+
+  it("refuses an installed schema that changes after archive admission and cleans up", async () => {
+    const path = await archive("export function setup() {}");
+    const original = readFileSync(path);
+    const lines: string[] = [];
+    const before = readdirSync(root);
+    await expect(
+      checkInstallArchive(
+        path,
+        (line) => {
+          lines.push(line);
+          if (line !== "✓ Archive installation") return;
+          const store = readdirSync(root).find((name) =>
+            name.startsWith("openmapx-ext-check-install-"),
+          );
+          if (!store) throw new Error("temporary installation missing");
+          const manifestPath = join(
+            root,
+            store,
+            "custom_integrations/install-check-demo/manifest.json",
+          );
+          const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+          manifest.configSchema = {
+            type: "object",
+            properties: {
+              feedUrl: { type: "string", pattern: "^https://www\\.ndbc\\.noaa\\.gov/" },
+            },
+          };
+          writeFileSync(manifestPath, JSON.stringify(manifest));
+        },
+        root,
+      ),
+    ).rejects.toThrow(/Installed directory validation:.*feedUrl\.pattern/);
+    expect(lines).toEqual(["✓ Archive installation"]);
+    expect(readdirSync(root)).toEqual(before);
+    expect(readFileSync(path)).toEqual(original);
+  });
 });

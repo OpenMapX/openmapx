@@ -517,10 +517,39 @@ export async function installIntegration(opts: InstallOptions): Promise<InstallR
     stage = stageLocalSource(opts.rootDir, opts.source);
   }
 
+  return installStagedIntegration(opts, stage, archiveSha256);
+}
+
+type LocalArtifactInstallOptions = Omit<InstallOptions, "sourceKind" | "allowLocalSources" | "ref">;
+
+/** Local-artifact admission without remote acquisition code in consumers' bundles. */
+export async function installLocalIntegrationArtifact(
+  opts: LocalArtifactInstallOptions,
+): Promise<InstallResult> {
+  if (
+    URL_SCHEME_REGEX.test(opts.source) ||
+    !existsSync(opts.source) ||
+    !statSync(opts.source).isFile()
+  ) {
+    throw new Error("Artifact must be an existing local .tar.gz file");
+  }
+  const artifact = await stageLocalArtifactSource(opts);
+  return installStagedIntegration(
+    { ...opts, sourceKind: "artifact" },
+    artifact.directory,
+    artifact.archiveSha256,
+  );
+}
+
+async function installStagedIntegration(
+  opts: InstallOptions,
+  stage: string,
+  archiveSha256: string | null,
+): Promise<InstallResult> {
   try {
     const { id, manifest } = validateStagedIntegration(stage, {
       builtInIds: builtInIntegrationIds(opts.rootDir),
-      artifact: sourceKind === "artifact",
+      artifact: opts.sourceKind === "artifact",
       allowLinks: true,
     });
 
@@ -529,7 +558,7 @@ export async function installIntegration(opts: InstallOptions): Promise<InstallR
     // loosens AND verifies the resolved path stays under custom_integrations/.
     const target = resolveInstallTarget(opts.rootDir, id);
     assertNoShippedNodeModules(stage);
-    if (sourceKind === "artifact") {
+    if (opts.sourceKind === "artifact") {
       validateArtifactMetadata(stage, manifest);
     }
     if (opts.expectedId !== undefined && opts.expectedId !== id)
@@ -667,6 +696,7 @@ function stageLocalSource(rootDir: string, source: string): string {
 async function stageArtifactSource(
   opts: InstallOptions,
 ): Promise<{ directory: string; archiveSha256: string }> {
+  if (!URL_SCHEME_REGEX.test(opts.source)) return stageLocalArtifactSource(opts);
   const token = randomBytes(4).toString("hex");
   const parent = stagingDir(opts.rootDir);
   const maxArtifactBytes = opts.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES;
@@ -675,31 +705,36 @@ async function stageArtifactSource(
   const archivePath = join(parent, `artifact-${token}.tar.gz`);
 
   try {
-    let sourcePath = opts.source;
-    if (URL_SCHEME_REGEX.test(opts.source)) {
-      await safeDownload({
-        url: new URL(opts.source),
-        destination: archivePath,
-        maxBytes: maxArtifactBytes,
-        timeoutMs: 5 * 60_000,
-        allowedContentTypes: [],
-        credentialPolicy: "none",
-        headers: { "User-Agent": "Open-MapX-integration-installer" },
-      });
-      sourcePath = archivePath;
-    }
-
-    return await extractIntegrationArchive({
-      archivePath: sourcePath,
-      extractRoot: join(parent, `artifact-${token}`),
-      promoted: join(parent, `source-${token}`),
+    await safeDownload({
+      url: new URL(opts.source),
+      destination: archivePath,
       maxBytes: maxArtifactBytes,
-      expectedSha256: opts.artifactSha256,
-      signal: opts.signal ?? new AbortController().signal,
+      timeoutMs: 5 * 60_000,
+      allowedContentTypes: [],
+      credentialPolicy: "none",
+      headers: { "User-Agent": "Open-MapX-integration-installer" },
     });
+    return await stageLocalArtifactSource({ ...opts, source: archivePath });
   } finally {
     rmSync(archivePath, { force: true });
   }
+}
+
+async function stageLocalArtifactSource(
+  opts: LocalArtifactInstallOptions,
+): Promise<{ directory: string; archiveSha256: string }> {
+  const token = randomBytes(4).toString("hex");
+  const parent = stagingDir(opts.rootDir);
+  prepareCustomDir(opts.rootDir);
+  mkdirSync(parent, { recursive: true, mode: 0o700 });
+  return extractIntegrationArchive({
+    archivePath: opts.source,
+    extractRoot: join(parent, `artifact-${token}`),
+    promoted: join(parent, `source-${token}`),
+    maxBytes: opts.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES,
+    expectedSha256: opts.artifactSha256,
+    signal: opts.signal ?? new AbortController().signal,
+  });
 }
 
 function assertArtifactFileSize(path: string, maxBytes: number): void {

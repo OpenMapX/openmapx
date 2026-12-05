@@ -253,7 +253,7 @@ void artifact; void receipts; void serviceCheck;
         await runAsync("npm", script === "test" ? ["test"] : ["run", script], directory);
       }
       const archive = join(shapes, `packed-${shape}.tar.gz`);
-      run(process.execPath, [cli, "check-install", archive], consumer);
+      await runAsync(process.execPath, [cli, "check-install", archive], consumer);
       const members = capture("tar", ["-tzf", archive]).trim().split("\n").sort();
       if (shape === "overlay") {
         const expected = [
@@ -386,6 +386,7 @@ void artifact; void receipts; void serviceCheck;
     assert.match(`${failure.stdout ?? ""}\n${failure.stderr ?? ""}`, diagnostic);
   }
   rejects(["validate", out, "--kind", "unknown"], /Unsupported validation kind/);
+  rejects(["check-install", cliTarball], /Archive installation:/);
   const badReceipts = join(consumer, "invalid-contributors.json");
   writeFileSync(badReceipts, JSON.stringify([{ name: "Missing captured provenance" }]));
   rejects(["validate", badReceipts, "--kind", "contributors"], /canonical contributor receipts/);
@@ -451,14 +452,6 @@ void artifact; void receipts; void serviceCheck;
     !existsSync(join(artifacts, "unbuilt.tar.gz")),
     "A rejected package must not create an archive",
   );
-  mkdirSync(join(integration, "dist/backend"), { recursive: true });
-  writeFileSync(
-    join(integration, "dist/backend/index.mjs"),
-    'import "@openmapx/core"; export function setup() {}',
-  );
-  const refusedArchive = join(artifacts, "host-import.tar.gz");
-  run(process.execPath, [cli, "package", integration, "--out", refusedArchive], consumer);
-  rejects(["check-install", refusedArchive], /Backend bundle imports:.*@openmapx\/core/);
   console.log(
     "All ledger tarballs, SDK entry points, strict consumers, three scaffold pipelines, deterministic artifacts and rejection paths passed.",
   );

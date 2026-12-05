@@ -13,7 +13,6 @@ export const SDK_BUNDLED_LIBRARIES = new Map([
 
 export const CLI_BUNDLED_LIBRARIES = new Map([
   ["acorn", "MIT"],
-  ["undici", "MIT"],
   ["spdx-exceptions", "CC-BY-3.0"],
   ["spdx-expression-parse", "MIT"],
   ["spdx-license-ids", "CC0-1.0"],
