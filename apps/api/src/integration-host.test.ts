@@ -932,6 +932,37 @@ describe("initIntegrations — loader", () => {
       }
     });
 
+    it("shows installed code the policy of source ids it declares at runtime", async () => {
+      const source = (sourceId: string) => ({
+        sourceId,
+        name: sourceId,
+        url: "https://example.test/data",
+        licensing: licensingFromDeclaration("Test", undefined, sourceId),
+        providerCountry: "US",
+        providerPrivacyUrl: "https://example.test/privacy",
+      });
+      writeInstalled(
+        "demo",
+        [
+          "// shows installed code the policy of source ids it declares at runtime",
+          "export function setup(ctx) { globalThis.__omxInstalledContext = ctx; }",
+        ].join("\n"),
+        { manifest: { runtimeDataSources: true } },
+      );
+      setDisallowedSourceResolver(async () => new Set(["demo-feed", "built-in-feed", "other"]));
+      try {
+        await initIntegrations(makeApp(), [installed()]);
+
+        const installedContext = g.__omxInstalledContext as IntegrationContext;
+        expect((await installedContext.getDisallowedSourceIds?.())?.size).toBe(0);
+        installedContext.setDataSources([source("demo-feed"), source("built-in-feed")]);
+        const declared = await installedContext.getDisallowedSourceIds?.();
+        expect([...(declared ?? [])].sort()).toEqual(["built-in-feed", "demo-feed"]);
+      } finally {
+        setDisallowedSourceResolver(async () => new Set());
+      }
+    });
+
     it("serves no installed frontend bundle", async () => {
       const directory = writeInstalled(
         "demo",
