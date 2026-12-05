@@ -79,8 +79,11 @@ bold, and adds the `retention` text to its retention list under the same title.
 It does so for every installed integration, also a disabled one, because data
 collected while it was on stays; the page then says the feature is switched off.
 The page takes the notice in its own language, else English, else any language
-the integration ships, and then notes that the extension provides it only in
-that language. `pnpm check-legal-tables` requires a valid notice in every locale
+the integration ships, and then notes that the extension does not provide it in
+the page's language and names the language it is shown in. A notice that does
+not match this shape is not shown at all, so the page may say that no extension
+adds processing; validate an external extension's notice before release.
+`pnpm check-legal-tables` requires a valid notice in every locale
 the page renders once an in-tree integration ships one in any locale, and
 `pnpm check-legal-updated` treats a changed notice as a change to the Privacy
 Policy. The notice is legal text: an external extension versions it with its

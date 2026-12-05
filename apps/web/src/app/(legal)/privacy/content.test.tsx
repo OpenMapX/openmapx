@@ -159,8 +159,14 @@ describe("privacy page backup statement", () => {
     const heading = screen.getByRole("heading", { level: 3, name: "Demo reports" });
     expect(heading.closest("[lang]")?.getAttribute("lang")).toBe("en");
     expect(container.textContent).toContain(
-      "Diese Erweiterung stellt diesen Hinweis nur auf Englisch bereit.",
+      "Diese Erweiterung stellt diesen Hinweis nicht auf Deutsch bereit; er wird auf Englisch angezeigt.",
     );
+    expect(
+      screen
+        .getByText(/nicht auf Deutsch bereit/)
+        .closest("[lang]")
+        ?.getAttribute("lang"),
+    ).toBe("de");
     expect(backupStatement(container, "Demo reports")).toContain("kept for 12 months");
     expect(container.textContent).not.toContain(
       "Auf dieser Instanz fügt keine installierte Erweiterung eine eigene Verarbeitung hinzu.",
@@ -176,6 +182,28 @@ describe("privacy page backup statement", () => {
       "This feature is currently switched off on this instance; data collected while it was on is kept as described below.",
     );
     expect(backupStatement(container, "Demo reports")).toContain("kept for 12 months");
+  });
+
+  it("places the switched-off note under the heading of the integration it concerns", () => {
+    const off = withNotice("off");
+    const offNotice = { ...(off.strings?.en?.privacyNotice as object), title: "Old reports" };
+    render(
+      <PrivacyContentEn
+        legal={legal}
+        integrations={[
+          withNotice("demo"),
+          { ...off, enabled: false, strings: { en: { privacyNotice: offNotice } } },
+        ]}
+      />,
+    );
+    const note = screen.getByText(/currently switched off on this instance/);
+    const following = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(following(screen.getByRole("heading", { level: 3, name: "Old reports" }), note)).toBe(
+      true,
+    );
+    const offParagraphs = screen.getAllByText("What is sent.");
+    expect(following(note, offParagraphs[1] as Node)).toBe(true);
   });
 
   it("says so when no installed extension adds processing", () => {
