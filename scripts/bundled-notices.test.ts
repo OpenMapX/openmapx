@@ -82,3 +82,19 @@ it("writes notices from the libraries with bytes in the actual bundle", async ()
     }),
   ]);
 });
+
+it("creates the notices directory when a clean build has not written it yet", async () => {
+  const input = library();
+  const output = join(input, "../../dist/THIRD-PARTY-NOTICES.json");
+  await build({
+    entryPoints: [input],
+    outdir: join(input, "../../dist"),
+    bundle: true,
+    metafile: true,
+    write: false,
+    plugins: [bundledNoticesPlugin(new Set(["example"]), { outputPath: output })],
+  });
+  expect(JSON.parse(readFileSync(output, "utf8")).bundledLibraries).toEqual([
+    { name: "example", version: "2.0.0" },
+  ]);
+});

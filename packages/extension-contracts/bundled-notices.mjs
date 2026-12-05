@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 
@@ -80,6 +80,7 @@ export function bundledNoticesPlugin(
             .map(([path]) => path),
         );
         const notices = noticesForInputs([...inputs, ...declarationInputs], allowlist);
+        mkdirSync(dirname(outputPath), { recursive: true });
         writeFileSync(
           outputPath,
           `${JSON.stringify({ bundledLibraries: notices.map(({ name, version }) => ({ name, version })), notices }, null, 2)}\n`,
