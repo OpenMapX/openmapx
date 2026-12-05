@@ -124,6 +124,9 @@ providers (provider order, provider health, metrics, other integrations' data-us
 policy, peer discovery, the attribution index, disclosures and the
 cross-integration event bus) are not part of it. This is the contract, not an
 isolation boundary; see the [trust model](#trust-model).
+`createMockIntegrationContext` from `@openmapx/integration-sdk/testing` has the
+same members, so a test cannot pass on a member the host does not provide; unlike
+the host's context, a test may replace them.
 
 `resolveIntegrationContributors` and the media capture helpers credit only your
 own declared data sources. An integration that serves data it did not acquire

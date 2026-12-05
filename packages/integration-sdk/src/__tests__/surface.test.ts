@@ -105,12 +105,30 @@ describe("integration SDK surface", () => {
     }
     const { createMockIntegrationContext } = await import("@openmapx/integration-sdk/testing");
     const ctx = createMockIntegrationContext();
-    // @ts-expect-error provider order belongs to the host's orchestrators
-    expect(ctx.getProviderOrder).toBeTypeOf("function");
-    // @ts-expect-error peer discovery belongs to the host's orchestrators
-    expect(ctx.getIntegrationsByDomain).toBeTypeOf("function");
-    // @ts-expect-error disclosures are registered by built-ins only
-    expect(ctx.registered.disclosures).toEqual([]);
+    for (const name of [
+      "attributionIndex",
+      "providerHealth",
+      "metricsRecorder",
+      "cursorCodec",
+      "registerDisclosure",
+      "emit",
+      "on",
+      "getIntegrationsByDomain",
+      "getProviderOrder",
+      "getProviderOrderFingerprint",
+      "getDisallowedIntegrationIds",
+      "getRoadConditionsPolicySnapshot",
+    ])
+      expect(name in ctx, name).toBe(false);
+    expect("disclosures" in ctx.registered).toBe(false);
+  });
+
+  it("keeps the test context's members replaceable", async () => {
+    const { createMockIntegrationContext } = await import("@openmapx/integration-sdk/testing");
+    const ctx = createMockIntegrationContext({ requiredServices: { engine: "http://engine" } });
+    ctx.getRequiredService = () => null;
+    expect(ctx.getRequiredService("engine")).toBeNull();
+    expect(Object.isFrozen(ctx)).toBe(false);
   });
 
   it("credits only the integration's own manifest sources", async () => {
@@ -162,7 +180,7 @@ describe("integration SDK surface", () => {
 
   it("uses named re-exports only", () => {
     const starred = entryFiles
-      .filter(({ file, text }) => file !== "testing.ts" && /^export \* from/m.test(text))
+      .filter(({ text }) => /^export \* from/m.test(text))
       .map(({ file }) => file);
     expect(starred).toEqual([]);
   });
