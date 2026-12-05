@@ -65,8 +65,9 @@ use, compare the `relayToken` setting with the value in the
 contributions-api Credentials.
 
 The reporting identity is a non-extractable P-256 key pair in the browser's
-IndexedDB (database `openmapx:crowd`); its reporting grant is cached in
-`localStorage` under `openmapx:crowd:grant`, together with the key id it was
+IndexedDB (database `openmapx:ext:crowd-reports`); its reporting grant is
+cached in `localStorage` under `openmapx:ext:crowd-reports:grant`, together
+with the key id it was
 issued for. Every signed report and vote carries `"v": 1`, the signed claim
 protocol version.
 
