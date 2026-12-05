@@ -189,7 +189,9 @@ database, and temporary-disk cost.
 
 ## `extensions`
 
-Browse and manage bundles of integrations and isolated services. `ext` is an
+Browse and manage extensions whose integrations can carry backend and UI code,
+alongside container services. Integration code has full access to the instance
+and its users' data. `ext` is an
 alias of `extensions`: `ext list` and `extensions list` are the same command.
 These commands use the admin API as the administrator session in
 `--session-file`, with `--api-origin` and `--allow-loopback-http` as described
@@ -270,9 +272,10 @@ and install only extensions you trust.
 
 ## `integrations`
 
-The developer-side build/package tooling for integrations (distinct from the
+The host-side scaffold, install and package tooling for integrations (distinct from the
 `ext` store above) — the CLI is the only place integrations are built and
-packaged; the API container never builds at runtime. The integration model is
+packaged; external authors use `openmapx-ext` for SDK builds, and the API container
+never builds at runtime. The integration model is
 documented in [Integration system](./integration-system.md).
 
 | Command                         | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |

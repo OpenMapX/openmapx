@@ -39,8 +39,8 @@ An installed community integration can carry backend code. The API loads it
 into its own process, where it has the same access as a built-in integration to
 the instance and its users' data, so install only extensions you trust. It can
 also carry browser code, one bundled file that runs in every visitor's browser
-and in the mobile app's web view with the page's full access. Container services
-run in their own sandboxed containers. See [Community extensions](../administration/community-extensions.md)
+and in the mobile app's web view with the page's full access. An extension can
+also ship container services, whose access follows approved grants. See [Community extensions](../administration/community-extensions.md)
 before adding a third-party source.
 
 ## Capabilities tie the two together
