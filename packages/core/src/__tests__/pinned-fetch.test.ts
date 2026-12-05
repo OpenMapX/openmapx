@@ -1,9 +1,69 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, it, vi } from "vitest";
 import { createPinnedFetchTransport } from "../http/pinned-fetch.js";
+import { HttpDestinationError } from "../http/safe-fetch-error.js";
 
 const publicAddress = [{ address: "93.184.216.34", family: 4 as const }];
 
 describe("createPinnedFetchTransport", () => {
+  it("reuses checked sockets until the policy transport is disposed", async () => {
+    let connections = 0;
+    const server = createServer((_req, res) => res.end("ok"));
+    server.on("connection", () => {
+      connections++;
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const resolveConnectionAddresses = vi.fn(async () => [
+      { address: "127.0.0.1", family: 4 as const },
+    ]);
+    const transport = createPinnedFetchTransport({ resolveConnectionAddresses });
+    try {
+      const url = `http://pool.invalid:${(server.address() as AddressInfo).port}/`;
+      for (let i = 0; i < 6; i++) {
+        const response = await transport.fetch(url, [{ address: "127.0.0.1", family: 4 }], {});
+        expect(await response.text()).toBe("ok");
+        await transport.releaseResponse(response);
+      }
+      expect(connections).toBeLessThanOrEqual(2);
+      expect(resolveConnectionAddresses.mock.calls.length).toBe(connections);
+      await transport.dispose({ force: true });
+      await expect(transport.fetch(url, [{ address: "127.0.0.1", family: 4 }], {})).rejects.toThrow(
+        /disposed/,
+      );
+    } finally {
+      await transport.dispose({ force: true });
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("resolves and checks again for every replacement socket", async () => {
+    const server = createServer((_req, res) =>
+      res.writeHead(200, { Connection: "close" }).end("ok"),
+    );
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const resolveConnectionAddresses = vi
+      .fn()
+      .mockResolvedValueOnce([{ address: "127.0.0.1", family: 4 }])
+      .mockRejectedValue(new HttpDestinationError());
+    const transport = createPinnedFetchTransport({ resolveConnectionAddresses });
+    const url = `http://rebind.invalid:${(server.address() as AddressInfo).port}/`;
+    try {
+      const response = await transport.fetch(url, [{ address: "127.0.0.1", family: 4 }], {});
+      await response.text();
+      await transport.releaseResponse(response);
+      await expect(
+        transport.fetch(url, [{ address: "127.0.0.1", family: 4 }], {}),
+      ).rejects.toMatchObject({
+        cause: { name: "HttpDestinationError", reason: "policy" },
+      });
+    } finally {
+      await transport.dispose({ force: true });
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
   it("closes a pinned dispatcher after its successful response is released", async () => {
     const close = vi.fn().mockResolvedValue(undefined);
     const createDispatcher = vi.fn(() => ({ close, destroy: vi.fn() }));

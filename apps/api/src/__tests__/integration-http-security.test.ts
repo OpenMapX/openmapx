@@ -13,6 +13,44 @@ afterEach(() => {
 });
 
 describe("integration HTTP destinations", () => {
+  it("reuses service connections and revokes the client on disposal", async () => {
+    let connections = 0;
+    const server = createServer((_req, res) =>
+      res.writeHead(200, { "content-type": "application/json" }).end("{}"),
+    );
+    server.on("connection", () => {
+      connections++;
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    lookup.mockResolvedValue([{ address: "127.0.0.1", family: 4 }]);
+    const client = createHttpClient(createNoopLogger(), { allowPrivateHosts: ["engine.invalid"] });
+    const url = `http://engine.invalid:${(server.address() as AddressInfo).port}/`;
+    try {
+      for (let i = 0; i < 6; i++) await client.get(url);
+      expect(connections).toBeLessThanOrEqual(2);
+      await client.dispose();
+      await expect(client.get(url)).rejects.toThrow(/disposed/);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("refuses rebinding between the request preflight and the socket connect", async () => {
+    lookup
+      .mockResolvedValueOnce([{ address: "1.1.1.1", family: 4 }])
+      .mockResolvedValue([{ address: "127.0.0.1", family: 4 }]);
+    const client = createHttpClient(createNoopLogger());
+    try {
+      await expect(client.get("http://rebind.invalid:65530/")).rejects.toMatchObject({
+        name: "HttpDestinationError",
+        reason: "policy",
+      });
+      expect(lookup).toHaveBeenCalledTimes(2);
+    } finally {
+      if ("dispose" in client && typeof client.dispose === "function") await client.dispose();
+    }
+  });
   it("distinguishes resolver failure from policy refusal without exposing addresses", async () => {
     lookup.mockRejectedValue(
       Object.assign(new Error("temporary DNS failure for secret-host"), { code: "EAI_AGAIN" }),
@@ -78,7 +116,7 @@ describe("integration HTTP destinations", () => {
       });
       await expect(client.get(`http://own-engine.invalid:${port}/`)).resolves.toEqual({});
       expect(seen).toEqual([`own-engine.invalid:${port}`]);
-      expect(lookup).toHaveBeenCalledOnce();
+      expect(lookup).toHaveBeenCalledTimes(2);
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));

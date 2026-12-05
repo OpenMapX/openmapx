@@ -1135,7 +1135,9 @@ paths:
 
 `ctx.http` validates HTTP(S), rejects URL credentials, refuses every non-public
 literal or resolved address using the same classification as `safeFetch*`, pins
-checked DNS answers to sockets and rechecks every redirect. This includes
+checked DNS answers to sockets and rechecks every redirect. Connections are pooled
+per integration generation; each new socket resolves and checks DNS again, and
+unloading or reloading the integration closes its pool. This includes
 loopback, link-local, private, unique-local, CGNAT, multicast and unspecified
 addresses. Refusal is a typed `HttpDestinationError` with stable
 `code: "HTTP_DESTINATION_REFUSED"` (also exported from the SDK's `errors`

@@ -1,3 +1,4 @@
+import "../test/integration-http";
 import { runWithProviderDeadline } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
@@ -80,20 +81,6 @@ it("refuses a seeded cached response for a private URL", async () => {
   await expect(
     createHttpClient(createNoopLogger()).get(url, { cache: { ttl: 30 } }),
   ).rejects.toMatchObject({ name: "HttpDestinationError", code: "HTTP_DESTINATION_REFUSED" });
-});
-
-vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "1.1.1.1", family: 4 }] }));
-vi.mock("@openmapx/core/http/safe-download", async (original) => {
-  const actual = await original<typeof import("@openmapx/core/http/safe-download")>();
-  return {
-    ...actual,
-    createPinnedFetchTransport: () =>
-      actual.createPinnedFetchTransport({
-        createDispatcher: () => ({ close: async () => {}, destroy: async () => {} }),
-        fetchImplementation: (input, { dispatcher: _dispatcher, ...init }) =>
-          globalThis.fetch(input, init),
-      }),
-  };
 });
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {

@@ -28,6 +28,7 @@ import {
 } from "./utils/integration-http-response";
 import {
   assertIntegrationHttpDestination,
+  createIntegrationHttpTransport,
   fetchIntegrationResponse,
   type IntegrationHttpPolicy,
 } from "./utils/integration-http-transport";
@@ -54,7 +55,11 @@ function redirectPolicyFor(headers: Record<string, string> | undefined): "error"
   return hasPotentiallyCredentialBearingHeaders(callerHeaders) ? "error" : undefined;
 }
 
-export function createHttpClient(_log: Logger, policy: IntegrationHttpPolicy = {}): HttpClient {
+export function createHttpClient(
+  _log: Logger,
+  policy: IntegrationHttpPolicy = {},
+): HttpClient & { dispose(): Promise<void> } {
+  const transport = createIntegrationHttpTransport(policy);
   const signalFor = (options?: HttpClientOptions, operationSignal = options?.signal) => {
     const timeout = AbortSignal.timeout(options?.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS);
     return operationSignal ? AbortSignal.any([operationSignal, timeout]) : timeout;
@@ -97,6 +102,7 @@ export function createHttpClient(_log: Logger, policy: IntegrationHttpPolicy = {
       signal,
       redirectPolicyFor(options?.headers),
       policy,
+      transport,
     );
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
@@ -123,6 +129,7 @@ export function createHttpClient(_log: Logger, policy: IntegrationHttpPolicy = {
       signal,
       redirect,
       policy,
+      transport,
     );
     return { response, signal };
   };
@@ -161,6 +168,7 @@ export function createHttpClient(_log: Logger, policy: IntegrationHttpPolicy = {
     };
   };
   return {
+    dispose: () => transport.dispose({ force: true }),
     async get<T>(url: string, options?: HttpClientOptions): Promise<T> {
       const u = urlFor(url, options);
 

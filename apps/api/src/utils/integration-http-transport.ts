@@ -11,6 +11,13 @@ export interface IntegrationHttpPolicy {
   allowPrivateHosts?: readonly string[];
 }
 
+export function createIntegrationHttpTransport(policy: IntegrationHttpPolicy) {
+  return createPinnedFetchTransport({
+    resolveConnectionAddresses: (url, signal) =>
+      assertIntegrationHttpDestination(url.toString(), policy, signal),
+  });
+}
+
 export async function assertIntegrationHttpDestination(
   url: string,
   policy: IntegrationHttpPolicy,
@@ -57,15 +64,15 @@ function awaitResponse(
   });
 }
 
-/** Every hop uses the shared safe-fetch resolver and its socket-owning pinned transport. */
+/** Every hop uses the shared resolver; every newly opened pooled socket is checked again. */
 export async function fetchIntegrationResponse(
   url: string,
   init: RequestInit,
   signal: AbortSignal,
   redirect: ResponseOptions["redirect"],
   policy: IntegrationHttpPolicy,
+  transport: ReturnType<typeof createIntegrationHttpTransport>,
 ): Promise<Response> {
-  const transport = createPinnedFetchTransport();
   const explicitRedirect = typeof redirect === "object" ? redirect : undefined;
   if (explicitRedirect && !explicitRedirect.allowedHosts.length) {
     throw new Error("integration HTTP redirect allowlist must not be empty");
@@ -118,11 +125,11 @@ export async function fetchIntegrationResponse(
       (late) => transport.releaseResponse(late, { force: true }),
     );
   } catch (error) {
-    void transport.dispose({ force: true }).catch(() => {});
+    if (error instanceof Error && error.cause instanceof HttpDestinationError) throw error.cause;
     throw error;
   }
 
-  // The returned body owns the transport until EOF, cancellation, failure or deadline.
+  // The response owns only its body; pooled sockets belong to the integration's generation.
   const reader = response.body?.getReader();
   let finished = false;
   const finish = async (force = false) => {
@@ -132,7 +139,6 @@ export async function fetchIntegrationResponse(
     if (force) void reader?.cancel(signal.reason).catch(() => {});
     reader?.releaseLock();
     await transport.releaseResponse(response, { force });
-    await transport.dispose({ force });
   };
   const abort = () => {
     void finish(true).catch(() => {});

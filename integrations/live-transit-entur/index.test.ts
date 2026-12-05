@@ -1,3 +1,4 @@
+import "../../apps/api/src/test/integration-http";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -6,20 +7,6 @@ import {
 } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCacheClient, createHttpClient } from "../../apps/api/src/integration-clients";
-
-vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "1.1.1.1", family: 4 }] }));
-vi.mock("@openmapx/core/http/safe-download", async (original) => {
-  const actual = await original<typeof import("@openmapx/core/http/safe-download")>();
-  return {
-    ...actual,
-    createPinnedFetchTransport: () =>
-      actual.createPinnedFetchTransport({
-        createDispatcher: () => ({ close: async () => {}, destroy: async () => {} }),
-        fetchImplementation: (input, { dispatcher: _dispatcher, ...init }) =>
-          globalThis.fetch(input, init),
-      }),
-  };
-});
 
 const { values } = vi.hoisted(() => ({
   values: new Map<string, { value: string; expires: number }>(),

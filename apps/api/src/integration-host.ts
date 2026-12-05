@@ -949,6 +949,7 @@ function buildIntegrationContext(args: {
       serviceExtensionId: (serviceId) => args.serviceExtensionIds.get(serviceId),
     }),
   );
+  shutdownHandlers.push(() => http.dispose());
   integration.resolvedServices = Object.freeze(
     Object.fromEntries(
       [...requiresMap].map(([key, service]) => [key, Object.freeze({ ...service })]),
