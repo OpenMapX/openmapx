@@ -165,6 +165,14 @@ individual points. Missing readings stay absent and must be rendered as absence,
 never as zero; preserve a measured zero. Do not invent a weather code or required
 temperature to manufacture a usable point.
 
+`weatherCode` remains a required number in the host's WMO weather-code
+vocabulary. Hosts render codes `0–6`, `45`, `48`, `51`, `53`, `55–57`, `61`,
+`63`, `65–69`, `71`, `73`, `75`, `77`, `80–86`, `89`, `90`, `95–97`, `99` with
+condition descriptions and Meteocons icons. This includes WMO 4677 present-weather
+codes `4` (smoke), `5` (haze) and `6` (dust). Other numeric codes keep the generic
+Unknown description and overcast icon; when day/night is unknown, the icon is
+omitted. Preserve the source's code rather than substituting a made-up known code.
+
 ### Choosing the HTTP path
 
 Use `ctx.http` (or its injected `HttpClient`) for fixed-host credentialed,

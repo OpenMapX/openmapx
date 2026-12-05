@@ -76,3 +76,26 @@ describe("WMO 4677 mixed, hail-shower and heavy-thunderstorm codes", () => {
     expect(weatherCodeToDescription(70)).toBe("Unknown");
   });
 });
+
+describe("WMO 4677 obscuration codes", () => {
+  it.each([
+    [4, "Smoke", "smoke-fill", "smoke-fill"],
+    [5, "Haze", "haze-day-fill", "haze-night-fill"],
+    [6, "Dust", "dust-fill", "dust-fill"],
+  ])("describes code %i as %s", (code, description, dayIcon, nightIcon) => {
+    expect(weatherCodeToDescription(code)).toBe(description);
+    expect(weatherCodeToInfo(code, true)).toEqual({ description, severity: "none", icon: dayIcon });
+    expect(weatherCodeToIcon(code, false)).toBe(nightIcon);
+    expect(weatherCodeToInfo(code)).toEqual({ description, severity: "none" });
+  });
+
+  it("preserves the generic fallback for an unknown code", () => {
+    expect(weatherCodeToInfo(999, true)).toEqual({
+      description: "Unknown",
+      severity: "none",
+      icon: "overcast-day-fill",
+    });
+    expect(weatherCodeToInfo(999, false).icon).toBe("overcast-night-fill");
+    expect(weatherCodeToInfo(999).icon).toBeUndefined();
+  });
+});

@@ -57,6 +57,24 @@ const WMO_CODES: Record<number, CodeEntry> = {
     nightIcon: "overcast-fill",
     severity: "none",
   },
+  4: {
+    description: "Smoke",
+    dayIcon: "smoke-fill",
+    nightIcon: "smoke-fill",
+    severity: "none",
+  },
+  5: {
+    description: "Haze",
+    dayIcon: "haze-day-fill",
+    nightIcon: "haze-night-fill",
+    severity: "none",
+  },
+  6: {
+    description: "Dust",
+    dayIcon: "dust-fill",
+    nightIcon: "dust-fill",
+    severity: "none",
+  },
   45: {
     description: "Fog",
     dayIcon: "fog-day-fill",
