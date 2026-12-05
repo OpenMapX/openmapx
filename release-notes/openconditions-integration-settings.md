@@ -23,9 +23,10 @@ does nothing after upgrading:
 - Reads from OpenConditions run in public scope, so the restricted sources
   disappear: fuel stations, car parks and charge points whose licence keeps
   them from public redistribution are no longer shown.
-- Crowd-report enrollments and reports from every user share one rate-limit
-  bucket at the contributions service, the API's own address. That bucket
-  allows ten enrollments a minute for the whole instance.
+- Crowd-report enrollments from every user share the enrollment limit of one
+  client address at the contributions service, the API's own: ten enrollments
+  a minute for the whole instance. Report and vote limits count per reporter
+  and are unaffected.
 - A URL that pointed at an OpenConditions instance outside the installed
   services is no longer used. Without the installed `openconditions-ingest`
   service, `openconditions` registers nothing. Without the installed
