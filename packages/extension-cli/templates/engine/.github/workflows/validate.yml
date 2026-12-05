@@ -34,6 +34,8 @@ jobs:
         run: npm run validate
       - name: Package extension
         run: npm run package
+      - name: Check host installation
+        run: npm run check-install
       - name: Print artifact SHA-256
         run: sha256sum ../__ID__.tar.gz
       - name: Retain candidate for inspection

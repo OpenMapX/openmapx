@@ -39,6 +39,7 @@ npm test
 npm run build
 npm run validate
 npm run package
+npm run check-install
 ```
 
 Validate the companion service manifest as well:

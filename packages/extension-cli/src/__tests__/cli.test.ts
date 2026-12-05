@@ -204,6 +204,7 @@ describe("CLI binary (integration + validate + package)", () => {
     expect(out).toContain("npm run lint");
     expect(out).toContain("npm run build");
     expect(out).toContain("npm run package");
+    expect(out).toContain("npm run check-install");
 
     const dir = join(tmp, id);
     execFileSync(process.execPath, [CLI, "lint", dir], { encoding: "utf8" });

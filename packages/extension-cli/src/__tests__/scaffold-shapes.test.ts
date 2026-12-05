@@ -221,6 +221,7 @@ describe.each([
       build: "openmapx-ext build .",
       validate: "openmapx-ext validate .",
       package: "openmapx-ext package . --out ../my-demo.tar.gz",
+      "check-install": "openmapx-ext check-install ../my-demo.tar.gz",
     });
     expect(readFileSync(join(dir, ".gitignore"), "utf8").split("\n")).toContain("dist");
     expect(pkg.dependencies).toBeUndefined();
@@ -270,14 +271,22 @@ describe.each([
     expect(validateExtensionAuthoringInput(extensionSource)).toEqual({ valid: true, errors: [] });
   });
 
-  it("runs its checks in the order lint, check-types, test, build, validate, package", () => {
+  it("runs its checks in the order lint, check-types, test, build, validate, package, check-install", () => {
     const dir = scaffoldExtension({ shape, id: "my-demo", outDir: tmp, ...extra });
     const runs = [
       ...readFileSync(join(dir, ".github/workflows/validate.yml"), "utf8").matchAll(
         /run: npm run ([\w-]+)|run: npm (test)/g,
       ),
     ].map((m) => m[1] ?? m[2]);
-    expect(runs).toEqual(["lint", "check-types", "test", "build", "validate", "package"]);
+    expect(runs).toEqual([
+      "lint",
+      "check-types",
+      "test",
+      "build",
+      "validate",
+      "package",
+      "check-install",
+    ]);
   });
 
   it("passes lint, build, validate and package as scaffolded, without an install", async () => {

@@ -39,6 +39,7 @@ npm test
 npm run build
 npm run validate
 npm run package
+npm run check-install
 ```
 
 The packaged archive is written to `../__ID__.tar.gz`. Update `extension.source.json` with the release URL and SHA-256 checksum, then run `openmapx-ext bundle --input extension.source.json --out extension.json` to emit a store bundle manifest.

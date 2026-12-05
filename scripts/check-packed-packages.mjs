@@ -249,11 +249,18 @@ void artifact; void receipts; void serviceCheck;
   const pipelines = await Promise.allSettled(
     ["provider", "engine", "overlay"].map(async (shape) => {
       const directory = join(shapes, `packed-${shape}`);
-      for (const script of ["lint", "check-types", "test", "build", "validate", "package"]) {
+      for (const script of [
+        "lint",
+        "check-types",
+        "test",
+        "build",
+        "validate",
+        "package",
+        "check-install",
+      ]) {
         await runAsync("npm", script === "test" ? ["test"] : ["run", script], directory);
       }
       const archive = join(shapes, `packed-${shape}.tar.gz`);
-      await runAsync(process.execPath, [cli, "check-install", archive], consumer);
       const members = capture("tar", ["-tzf", archive]).trim().split("\n").sort();
       if (shape === "overlay") {
         const expected = [

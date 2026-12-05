@@ -10,7 +10,8 @@
     "test": "vitest run",
     "build": "openmapx-ext build .",
     "validate": "openmapx-ext validate .",
-    "package": "openmapx-ext package . --out ../__ID__.tar.gz"
+    "package": "openmapx-ext package . --out ../__ID__.tar.gz",
+    "check-install": "openmapx-ext check-install ../__ID__.tar.gz"
   },
   "devDependencies": {
     "@openmapx/extension-cli": "__CLI_VERSION__",

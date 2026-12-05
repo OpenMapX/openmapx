@@ -22,6 +22,7 @@ Authoring projects and their generated `.github/workflows/validate.yml` run chec
 4. `npm run build` (`openmapx-ext build .`)
 5. `npm run validate` (`openmapx-ext validate .`)
 6. `npm run package` (`openmapx-ext package . --out ../<id>.tar.gz`)
+7. `npm run check-install` (`openmapx-ext check-install ../<id>.tar.gz`)
 
 `validate` follows `build` because it applies the packager's checks, which require every bundle declared in `manifest.json` to exist.
 
