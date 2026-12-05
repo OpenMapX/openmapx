@@ -188,8 +188,10 @@ vocabulary. Hosts render codes `0–6`, `45`, `48`, `51`, `53`, `55–57`, `61`,
 `63`, `65–69`, `71`, `73`, `75`, `77`, `80–86`, `89`, `90`, `95–97`, `99` with
 condition descriptions and Meteocons icons. This includes WMO 4677 present-weather
 codes `4` (smoke), `5` (haze) and `6` (dust). Other numeric codes keep the generic
-Unknown description and overcast icon; when day/night is unknown, the icon is
-omitted. Preserve the source's code rather than substituting a made-up known code.
+Unknown description and overcast icon. When the source does not identify day or
+night, hosts choose the icon variant from the sun's position at the place and
+time, so omit `isDay` rather than guessing it. Preserve the source's code rather
+than substituting a made-up known code.
 
 ### Choosing the HTTP path
 

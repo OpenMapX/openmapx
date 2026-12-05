@@ -55,9 +55,11 @@ observation. Source policy can exclude a provider.
 
 Providers return only the readings available from their source. Missing pressure,
 cloud cover, precipitation or wind values are omitted, so a missing reading never
-appears as zero. The condition text stays visible when the source cannot identify
-day or night; its day/night icon is omitted. Forecast API clients must handle
-optional measurements in the same way.
+appears as zero. When the source cannot identify day or night, the condition text
+stays visible and the app picks the day or night icon from the sun's position at
+the place and time. This is display
+logic, not a provider reading. Forecast API clients must handle optional
+measurements in the same way.
 
 ### Forecast providers
 
