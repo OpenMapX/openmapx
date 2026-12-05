@@ -1,5 +1,5 @@
 import { createPublicKey } from "node:crypto";
-import type { IntegrationContext, RouteHandler } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, RouteHandler } from "@openmapx/integration-framework";
 
 const SIGNER_URL = "https://signer.mangrove.reviews";
 const ACCOUNT_URL = "https://mangrove.reviews/account";
@@ -177,7 +177,7 @@ function reviewSnapshot(value: unknown): Record<string, unknown> {
   }
 }
 
-export function registerSignerRoutes(ctx: IntegrationContext): void {
+export function registerSignerRoutes(ctx: HostIntegrationContext): void {
   const configured = registration(ctx.config);
   const generation = new AbortController();
   ctx.onShutdown(async () => {

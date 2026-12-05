@@ -1,7 +1,7 @@
 import type { BBox } from "@openmapx/core";
 import {
   collectOrderedProviders,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type RealtimeProvider,
   type TripUpdate,
 } from "@openmapx/integration-framework";
@@ -53,7 +53,7 @@ function providerMatches(provider: RealtimeProvider, bbox: BBox | undefined): bo
 }
 
 /** Live-transit sources in the operator's order; unlisted ones follow by priority. */
-function collectRealtimeProviders(ctx: IntegrationContext): RealtimeProvider[] {
+function collectRealtimeProviders(ctx: HostIntegrationContext): RealtimeProvider[] {
   return collectOrderedProviders<RealtimeProvider>(ctx, "live-transit").map(
     ({ provider }) => provider,
   );
@@ -120,7 +120,7 @@ type TimedCaller = <T>(
 ) => Promise<{ ok: true; value: T } | { ok: false; error: unknown }>;
 
 export interface EnrichDeps {
-  ctx: IntegrationContext;
+  ctx: HostIntegrationContext;
   /**
    * The same {@link TimedCaller} the orchestrator uses for its own provider
    * calls. Wiring it in means realtime-enrichment latency, health, and OTEL

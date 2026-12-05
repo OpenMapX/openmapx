@@ -2,7 +2,7 @@ import type { BBox } from "@openmapx/core";
 import { createEnturClient } from "@openmapx/entur-client";
 import {
   captureTransitContributors,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type RealtimeProvider,
   resolveIntegrationContributors,
   snapshotContributors,
@@ -191,7 +191,7 @@ function situationTouchesBbox(situation: SituationFieldsFragment, bbox: BBox): b
   );
 }
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const { id, http, cache, upstreamRuntime } = ctx;
   const generation = new AbortController();
   const sourceIds = {

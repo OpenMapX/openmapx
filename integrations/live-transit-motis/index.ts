@@ -10,7 +10,7 @@ import { type BBox, USER_AGENT_TRANSIT } from "@openmapx/core";
 import {
   captureTransitContributors,
   createManifestAttribution,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type RealtimeProvider,
   type TripUpdate,
 } from "@openmapx/integration-framework";
@@ -36,7 +36,7 @@ interface LiveTransitMotisInstances {
   transitous: MotisInstance;
 }
 
-function createLiveTransitMotisInstances(ctx: IntegrationContext): LiveTransitMotisInstances {
+function createLiveTransitMotisInstances(ctx: HostIntegrationContext): LiveTransitMotisInstances {
   // The self-hosted MOTIS, if any: the service, the `endpoint` setting or
   // MOTIS_URL. Without one, live data comes from Transitous directly.
   const localUrl = ctx.resolvePlatformEndpoint("motis")?.url;
@@ -182,7 +182,7 @@ async function getInterpolatedVehicles(
   }));
 }
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const instances = createLiveTransitMotisInstances(ctx);
   ctx.onActivate(() => attribution.set(ctx.manifest.dataSources ?? []));
 

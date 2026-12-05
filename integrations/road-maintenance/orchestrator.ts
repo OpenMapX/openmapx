@@ -1,6 +1,6 @@
 import {
   createSiteOrchestrator,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type ServiceVehicle,
   type ServiceVehicleProvider,
   type ServiceVehicleQuery,
@@ -12,7 +12,7 @@ import {
  * one search and one read by id; see `createSiteOrchestrator`.
  */
 export function createServiceVehicleOrchestrator(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
 ): SiteOrchestrator<ServiceVehicleProvider, ServiceVehicle, ServiceVehicleQuery> {
   return createSiteOrchestrator<ServiceVehicleProvider, ServiceVehicle, ServiceVehicleQuery>(ctx, {
     domain: "service-vehicles",

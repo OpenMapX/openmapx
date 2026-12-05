@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   effectiveProviderOrder,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type LoadedIntegration,
 } from "@openmapx/integration-framework";
 import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
@@ -27,7 +27,7 @@ function provider(search: SearchResult[]): GeocodingProvider {
 function ctxWith(
   integrations: Array<[string, GeocodingProvider]>,
   order: readonly string[] = ["geocoding-maptiler"],
-): IntegrationContext {
+): HostIntegrationContext {
   const list = integrations.map(([id, p]) => ({
     id,
     providers: new Map<string, GeocodingProvider[]>([["geocoding", [p]]]),
@@ -37,7 +37,7 @@ function ctxWith(
     getProviderOrder: (domain: string) => (domain === "geocoding" ? order : []),
     getIntegrationsByDomain: () => list,
     log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
 describe("geocoding orchestrator served-provider tagging", () => {
@@ -252,7 +252,7 @@ it("captures only selected backend credits before cache and does not mutate prov
         ]),
       },
     ],
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
   const [captured] = await getGeocodingProvider(ctx).geocode("q");
   selected.name = "Changed catalogue";
   expect(captured?.contributors?.map((receipt) => receipt.name)).toEqual(["Captured selected"]);
@@ -285,7 +285,7 @@ it("captures geocoder metadata before the selected backend request resolves", as
         providers: new Map([["geocoding", [selected]]]),
       },
     ],
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
   const pending = getGeocodingProvider(ctx).geocode("q");
   source.name = "Changed catalogue";
   finish([{ ...result("row"), sourceIds: ["selected"] }]);

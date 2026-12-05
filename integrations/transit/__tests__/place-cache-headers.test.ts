@@ -1,4 +1,4 @@
-import type { IntegrationContext, TransitProvider } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, TransitProvider } from "@openmapx/integration-framework";
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
 import { withAttribution } from "@openmapx/mobility-core/result";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
@@ -61,7 +61,7 @@ function provider(id: string, search: TransitProvider["searchStopsByName"]): Tra
 
 function routes(
   providers: TransitProvider[],
-  cache: Partial<IntegrationContext["cache"]> = {},
+  cache: Partial<HostIntegrationContext["cache"]> = {},
 ): Map<string, Handler> {
   const handlers = new Map<string, Handler>();
   const ctx = {
@@ -86,7 +86,7 @@ function routes(
     registerRoute: (method: string, path: string, handler: Handler) => {
       handlers.set(`${method} ${path}`, handler);
     },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
   setup(ctx);
   return handlers;
 }

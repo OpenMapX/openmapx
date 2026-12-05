@@ -3,7 +3,7 @@ import {
   type AirQualityProvider,
   classifyProviderFailure,
   type ForecastAirQualityQuery,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type PointAirQualityQuery,
   ProviderCancelledError,
   ProviderTimeoutError,
@@ -93,7 +93,7 @@ function providerTimeout(
   return Math.min(provider.timeoutMs ?? methodDefault, methodDefault);
 }
 
-export function createAirQualityOrchestrator(ctx: IntegrationContext) {
+export function createAirQualityOrchestrator(ctx: HostIntegrationContext) {
   async function eligible(
     capability: "current" | "forecast" | "stations",
     point?: PointAirQualityQuery,

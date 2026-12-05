@@ -1,4 +1,4 @@
-import type { AutocompleteResult, IntegrationContext } from "@openmapx/integration-framework";
+import type { AutocompleteResult, HostIntegrationContext } from "@openmapx/integration-framework";
 import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
 import type { GeocodingProvider } from "@openmapx/provider-kit/geocoding";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -68,7 +68,7 @@ function harness(label: string, shared = new Map<string, unknown>()) {
     providers: new Map([["geocoding", [provider]]]),
   };
   ctx.getIntegrationsByDomain = () =>
-    [integration] as unknown as ReturnType<IntegrationContext["getIntegrationsByDomain"]>;
+    [integration] as unknown as ReturnType<HostIntegrationContext["getIntegrationsByDomain"]>;
   setup(ctx);
   const call = async () => {
     const route = ctx.registered.routes.find((entry) => entry.path === "/autocomplete");
@@ -350,7 +350,7 @@ describe("country cache lifecycle", () => {
     });
     const integrations = [
       { id: "geocoding-maptiler", providers: new Map([["geocoding", [provider]]]) },
-    ] as unknown as ReturnType<IntegrationContext["getIntegrationsByDomain"]>;
+    ] as unknown as ReturnType<HostIntegrationContext["getIntegrationsByDomain"]>;
     ctx.getIntegrationsByDomain = () => integrations;
     setup(ctx);
     const route = ctx.registered.routes.find((r) => r.path === "/geocode/country");

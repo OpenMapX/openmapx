@@ -1,7 +1,7 @@
 import {
   collectOrderedProviders,
   type HealthCheckResult,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type RoutingProvider,
 } from "@openmapx/integration-framework";
 
@@ -12,7 +12,7 @@ import {
  * report whether its upstream answers. Without such an engine the operator has
  * chosen not to load one, which is a configuration state rather than an outage.
  */
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   ctx.registerHealthCheck(async (): Promise<HealthCheckResult> => {
     const servesIsochrones = collectOrderedProviders<RoutingProvider>(ctx, "routing").some(
       ({ provider }) => typeof provider.getIsochrone === "function",

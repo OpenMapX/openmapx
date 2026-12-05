@@ -1,4 +1,4 @@
-import type { IntegrationContext, SearchResult } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, SearchResult } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
   createNoopLogger,
@@ -60,7 +60,7 @@ function harness(cache = new Map<string, unknown>()) {
         id: "geocoding-maptiler",
         providers: new Map([["geocoding", [maptilerGeocodingService]]]),
       },
-    ] as unknown as ReturnType<IntegrationContext["getIntegrationsByDomain"]>;
+    ] as unknown as ReturnType<HostIntegrationContext["getIntegrationsByDomain"]>;
   setup(ctx);
   const route = ctx.registered.routes.find((r) => r.path === "/geocode");
   if (!route) throw new Error("geocode route missing");

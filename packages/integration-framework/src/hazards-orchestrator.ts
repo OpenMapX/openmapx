@@ -5,7 +5,7 @@ import {
   coversBbox,
   createCollectionOrchestrator,
 } from "./collection-orchestrator";
-import type { IntegrationContext } from "./context";
+import type { HostIntegrationContext } from "./context";
 import type {
   FireDensityCell,
   FirePixel,
@@ -96,7 +96,7 @@ async function readHalves<T extends { id: string }>(
  * `west <= east`. Stateless: the providers are read from the context at each
  * call.
  */
-export function createHazardsOrchestrator(ctx: IntegrationContext): HazardsOrchestrator {
+export function createHazardsOrchestrator(ctx: HostIntegrationContext): HazardsOrchestrator {
   const capture = <
     T extends {
       sources: readonly string[];

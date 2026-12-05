@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { IntegrationContext, TransitProvider } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, TransitProvider } from "@openmapx/integration-framework";
 import {
   assertTransitProviderContract,
   resolveIntegrationPlatformEndpoint,
@@ -12,7 +12,7 @@ const ORIGINAL_MOTIS_URL = process.env.MOTIS_URL;
 
 const MANIFEST = JSON.parse(
   readFileSync(new URL("../manifest.json", import.meta.url), "utf8"),
-) as IntegrationContext["manifest"];
+) as HostIntegrationContext["manifest"];
 
 function registeredProviders(
   options: { config?: Record<string, unknown>; serviceUrl?: string } = {},
@@ -24,7 +24,9 @@ function registeredProviders(
     log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
     getRequiredService: () => (options.serviceUrl ? { url: options.serviceUrl } : null),
     // Resolved as the host does, through the manifest's endpoint settings.
-    resolvePlatformEndpoint: (id: Parameters<IntegrationContext["resolvePlatformEndpoint"]>[0]) =>
+    resolvePlatformEndpoint: (
+      id: Parameters<HostIntegrationContext["resolvePlatformEndpoint"]>[0],
+    ) =>
       resolveIntegrationPlatformEndpoint(
         { manifest: MANIFEST, config: options.config ?? {} },
         () => (options.serviceUrl ? { url: options.serviceUrl, enabled: true } : null),
@@ -32,7 +34,7 @@ function registeredProviders(
       ),
     onActivate: (activate: () => void) => activate(),
     registerTransitProvider: (provider: TransitProvider) => providers.push(provider),
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
   setup(ctx);
   return providers;
 }

@@ -1,7 +1,7 @@
 import type { DataSourceDetail, DataSourceResult } from "@openmapx/core";
 import type {
   CacheClient,
-  IntegrationContext,
+  HostIntegrationContext,
   MobilityDataSourceProvider,
 } from "@openmapx/integration-framework";
 import {
@@ -64,9 +64,11 @@ function ctxWith(p: MobilityDataSourceProvider) {
     providers: new Map([["data-source", [p]]]),
   };
   (
-    ctx as { getIntegrationsByDomain: IntegrationContext["getIntegrationsByDomain"] }
+    ctx as { getIntegrationsByDomain: HostIntegrationContext["getIntegrationsByDomain"] }
   ).getIntegrationsByDomain = ((domain: string) =>
-    domain === "data-source" ? [integration] : []) as IntegrationContext["getIntegrationsByDomain"];
+    domain === "data-source"
+      ? [integration]
+      : []) as HostIntegrationContext["getIntegrationsByDomain"];
   setup(ctx);
   return ctx;
 }

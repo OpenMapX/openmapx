@@ -1,4 +1,4 @@
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { createModelProxy } from "./model-proxy";
 import { createLandmarkIndexSource, createRoutes, landmarkProviders } from "./routes";
 
@@ -7,7 +7,7 @@ import { createLandmarkIndexSource, createRoutes, landmarkProviders } from "./ro
  * catalogue, serves it by z12 cell and proxies the model files. Providers are
  * looked up per request, so enabling or disabling one needs no change here.
  */
-export async function setup(ctx: IntegrationContext): Promise<void> {
+export async function setup(ctx: HostIntegrationContext): Promise<void> {
   const source = createLandmarkIndexSource(ctx);
   const routes = createRoutes(source);
   const models = createModelProxy(ctx, source);

@@ -1,5 +1,5 @@
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   RealtimeProvider,
   TransitProvider,
 } from "@openmapx/integration-framework";
@@ -23,7 +23,7 @@ function createCtx(dependency: Partial<TransitProvider>) {
     registerRealtimeProvider: (value: RealtimeProvider) => {
       provider = value;
     },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
   return {
     ctx,
     getProvider: () => provider,

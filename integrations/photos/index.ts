@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { isDisplayablePhoto } from "@openmapx/core";
-import { type IntegrationContext, scalarQueries } from "@openmapx/integration-framework";
+import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
 import {
   createOsmImagePhotoProvider,
   disallowedPhotoIntegrationIds,
@@ -10,7 +10,7 @@ import {
   searchPhotos,
 } from "./orchestrator.js";
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   ctx.registerPhotoProvider(createOsmImagePhotoProvider(ctx));
   // Read through at call time, so a context member replaced later is seen.
   const source: PhotoProviderSource = {

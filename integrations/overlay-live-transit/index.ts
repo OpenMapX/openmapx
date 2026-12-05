@@ -1,5 +1,5 @@
 import type { BBox } from "@openmapx/core";
-import { type IntegrationContext, scalarQueries } from "@openmapx/integration-framework";
+import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
 import { createLiveTransitOrchestrator } from "./orchestrator.js";
 
 function parseBbox(query: Record<string, string>): BBox | null {
@@ -30,7 +30,7 @@ function bboxKey(bbox: BBox): string {
   return bbox.map(roundCoord).join(",");
 }
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const orchestrator = createLiveTransitOrchestrator(ctx);
 
   ctx.registerRoute("GET", "/snapshot", async (req, reply) => {

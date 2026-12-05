@@ -8,6 +8,7 @@ import {
   type CustomHealthCheckFn,
   createActivationTransactionScope,
   describeThrown,
+  type HostIntegrationContext,
   type IntegrationContext,
   type IntegrationDataSource,
   IntegrationEventBus,
@@ -547,7 +548,7 @@ function buildIntegrationDb(
 /**
  * Resolver for the data-use policy's disallowed source set, injected by the host
  * app (app.ts) to avoid a static import cycle with the policy service. The
- * IntegrationContext exposes it to orchestrators via `getDisallowedSourceIds`.
+ * HostIntegrationContext exposes it to orchestrators via `getDisallowedSourceIds`.
  */
 let disallowedSourceResolver: (() => Promise<Set<string>>) | null = null;
 
@@ -557,11 +558,11 @@ export function setDisallowedSourceResolver(fn: () => Promise<Set<string>>): voi
 
 /** Policy authority is injected alongside source filtering to avoid a host/service cycle. */
 let roadConditionsPolicyResolver: NonNullable<
-  IntegrationContext["getRoadConditionsPolicySnapshot"]
+  HostIntegrationContext["getRoadConditionsPolicySnapshot"]
 > | null = null;
 
 export function setRoadConditionsPolicyResolver(
-  fn: NonNullable<IntegrationContext["getRoadConditionsPolicySnapshot"]>,
+  fn: NonNullable<HostIntegrationContext["getRoadConditionsPolicySnapshot"]>,
 ): void {
   roadConditionsPolicyResolver = fn;
 }
@@ -569,7 +570,7 @@ export function setRoadConditionsPolicyResolver(
 /**
  * Resolver for the data-use policy's disallowed *integration* set (every data
  * source fully gated), injected by app.ts alongside the source resolver. The
- * IntegrationContext exposes it via `getDisallowedIntegrationIds` for transit /
+ * HostIntegrationContext exposes it via `getDisallowedIntegrationIds` for transit /
  * knowledge orchestrators that key on the integration rather than a `source` field.
  */
 let disallowedIntegrationResolver: (() => Promise<Set<string>>) | null = null;
@@ -926,7 +927,7 @@ function buildIntegrationContext(args: {
   /** The generation's provider order of each orchestrator integration, by its id. */
   providerOrders: ReadonlyMap<string, readonly string[]>;
   activationScope: ActivationTransactionScope;
-}): IntegrationContext {
+}): HostIntegrationContext {
   const {
     id,
     manifest,
@@ -988,7 +989,7 @@ function buildIntegrationContext(args: {
     providers,
     bind: (domain, provider) => bindProviderToScope(provider, scope, { domain, log: hostLog }),
   });
-  const ctx: IntegrationContext = {
+  const ctx: HostIntegrationContext = {
     id,
     manifest,
     config,
@@ -1195,7 +1196,69 @@ interface IntegrationContextControl {
   closeTasks(): void;
 }
 
-const contextControls = new WeakMap<IntegrationContext, IntegrationContextControl>();
+const contextControls = new WeakMap<HostIntegrationContext, IntegrationContextControl>();
+
+/** Every member of the public `IntegrationContext`; the compiler keeps the list complete. */
+const PUBLIC_CONTEXT_MEMBERS: Readonly<Record<keyof IntegrationContext, true>> = {
+  id: true,
+  manifest: true,
+  config: true,
+  http: true,
+  cache: true,
+  db: true,
+  log: true,
+  secrets: true,
+  upstreamRuntime: true,
+  registerTransitProvider: true,
+  registerRealtimeProvider: true,
+  registerMobilityDataSource: true,
+  registerWeatherProvider: true,
+  registerAirQualityProvider: true,
+  registerGeocodingProvider: true,
+  registerRoutingProvider: true,
+  registerRideProvider: true,
+  registerRoadConditionsProvider: true,
+  registerFuelStationProvider: true,
+  registerParkingSiteProvider: true,
+  registerChargingSiteProvider: true,
+  registerCameraProvider: true,
+  registerMessageSignProvider: true,
+  registerLandmarkModelProvider: true,
+  registerRoadWeatherProvider: true,
+  registerServiceVehicleProvider: true,
+  registerBorderCrossingProvider: true,
+  registerHazardsProvider: true,
+  registerPhotoProvider: true,
+  registerStreetLevelProvider: true,
+  registerReviewProvider: true,
+  registerPoiSearchProvider: true,
+  registerSearchSuggestionProvider: true,
+  registerKnowledgeProvider: true,
+  registerGtfsCatalogProvider: true,
+  registerRoute: true,
+  registerHealthCheck: true,
+  setDataSources: true,
+  onActivate: true,
+  onShutdown: true,
+  schedule: true,
+  registerSubjectDataHandler: true,
+  getRequiredService: true,
+  resolvePlatformEndpoint: true,
+};
+
+/**
+ * What an installed integration's `setup` receives: the public members of
+ * `ctx` and nothing else, so code outside the repository cannot reach the
+ * orchestrators' health, metrics, policy and peer-discovery members. Each
+ * member reads through to `ctx`, so runtime data sources stay visible.
+ */
+function publicIntegrationContext(ctx: HostIntegrationContext): IntegrationContext {
+  const view = {};
+  for (const member of Object.keys(PUBLIC_CONTEXT_MEMBERS) as (keyof IntegrationContext)[]) {
+    Object.defineProperty(view, member, { enumerable: true, get: () => ctx[member] });
+  }
+  return Object.freeze(view) as IntegrationContext;
+}
 
 let scheduler: IntegrationScheduler | null = null;
 
@@ -1460,7 +1523,7 @@ async function refreshSubjectDataHandlers(): Promise<void> {
  */
 async function loadIntegrationBackend(args: {
   integration: LoadedIntegration;
-  ctx: IntegrationContext;
+  ctx: HostIntegrationContext;
   shutdownHandlers: Array<() => Promise<void>>;
 }): Promise<"loaded" | "left-out"> {
   const { integration, ctx, shutdownHandlers } = args;
@@ -1516,7 +1579,9 @@ async function loadIntegrationBackend(args: {
         markIntegrationLoading(integration.id, "setup");
         const { setup } = mod;
         if (typeof setup === "function")
-          await deadline.within(() => runSetup(integration, scope, () => setup(ctx)));
+          await deadline.within(() =>
+            runSetup(integration, scope, () => setup(publicIntegrationContext(ctx))),
+          );
       } finally {
         deadline.clear();
         markIntegrationLoaded();

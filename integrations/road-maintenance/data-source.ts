@@ -6,7 +6,7 @@ import type {
 } from "@openmapx/core";
 import {
   type DataSourceSearchResult,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type MobilityDataSourceProvider,
   selectedOptions,
   siteAttributions,
@@ -61,7 +61,7 @@ const DETAIL_CACHE_TTL_S = 15;
  * cache it.
  */
 export function createRoadMaintenanceDataSource(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
 ): MobilityDataSourceProvider {
   const vehicles = createServiceVehicleOrchestrator(ctx);
   return {

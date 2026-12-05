@@ -9,7 +9,7 @@ import {
   resolveStandard,
   selectAirQuality,
 } from "@openmapx/air-quality";
-import type { IntegrationContext, PointAirQualityQuery } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, PointAirQualityQuery } from "@openmapx/integration-framework";
 
 import {
   canonicalPointCacheKey,
@@ -274,7 +274,7 @@ function reselectCachedCurrent(
   });
 }
 
-export function createCurrentService(ctx: IntegrationContext) {
+export function createCurrentService(ctx: HostIntegrationContext) {
   const orchestrator = createAirQualityOrchestrator(ctx);
 
   return async function current(

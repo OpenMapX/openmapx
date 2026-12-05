@@ -11,7 +11,7 @@ import { stops } from "@motis-project/motis-client";
 import { applyDeutschlandticketFilter } from "@openmapx/core";
 import type {
   AttributionIndexHandle,
-  IntegrationContext,
+  HostIntegrationContext,
   TripPlanRequest,
 } from "@openmapx/integration-framework";
 import { captureTransitContributors } from "@openmapx/integration-framework";
@@ -160,7 +160,7 @@ async function planWithInstance(
   );
 }
 
-export function setupLocal(ctx: IntegrationContext, instances: TransitMotisInstances): void {
+export function setupLocal(ctx: HostIntegrationContext, instances: TransitMotisInstances): void {
   const { motisLocalInstance, motisLocalReachabilityInstance, transitousInstance } = instances;
   let cachedLocalReachable = false;
   let cachedLocalReachableAt = 0;

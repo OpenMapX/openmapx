@@ -3,7 +3,7 @@ import {
   type FuelStation,
   type FuelStationProvider,
   type FuelStationQuery,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type SiteOrchestrator,
 } from "@openmapx/integration-framework";
 
@@ -12,7 +12,7 @@ import {
  * search and one read by id; see `createSiteOrchestrator`.
  */
 export function createFuelStationOrchestrator(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
 ): SiteOrchestrator<FuelStationProvider, FuelStation, FuelStationQuery> {
   return createSiteOrchestrator<FuelStationProvider, FuelStation, FuelStationQuery>(ctx, {
     domain: "fuel-stations",

@@ -45,7 +45,6 @@ export type {
   ProviderEvidence,
   PublishedIndexInput,
 } from "@openmapx/air-quality/types";
-export type { AirQualityMetrics } from "@openmapx/integration-framework/context";
 export type {
   AirQualityProvider,
   ForecastAirQualityQuery,

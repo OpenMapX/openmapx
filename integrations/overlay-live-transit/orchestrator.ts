@@ -1,5 +1,5 @@
 import type { BBox } from "@openmapx/core";
-import type { IntegrationContext, RealtimeProvider } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, RealtimeProvider } from "@openmapx/integration-framework";
 import {
   captureTransitContributors,
   collectOrderedProviders,
@@ -42,7 +42,7 @@ export function preferObservedByTrip(vehicles: LiveTransitVehicle[]): LiveTransi
   );
 }
 
-export function createLiveTransitOrchestrator(ctx: IntegrationContext) {
+export function createLiveTransitOrchestrator(ctx: HostIntegrationContext) {
   /** Live-transit sources in the operator's order; unlisted ones follow by priority. */
   function getProviders(): RealtimeProvider[] {
     return collectOrderedProviders<RealtimeProvider>(ctx, "live-transit").map(

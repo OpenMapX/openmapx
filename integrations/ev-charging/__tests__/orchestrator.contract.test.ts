@@ -5,7 +5,7 @@ import type {
   ChargingSiteProvider,
   ChargingSiteQuery,
   Evse,
-  IntegrationContext,
+  HostIntegrationContext,
 } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
 import { describe, expect, test, vi } from "vitest";
@@ -70,7 +70,7 @@ type LogLine = { level: string; message: string };
 function ctxWith(
   providers: ChargingSiteProvider[],
   opts: { disallowed?: string[]; lines?: LogLine[] } = {},
-): IntegrationContext {
+): HostIntegrationContext {
   const at =
     (level: string) =>
     (message: string): void => {
@@ -87,7 +87,7 @@ function ctxWith(
         : [],
     getDisallowedSourceIds: opts.disallowed ? async () => new Set(opts.disallowed) : undefined,
     log: { warn: at("warn"), error: at("error"), info: at("info"), debug: at("debug") },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
 describe("ev-charging orchestrator", () => {

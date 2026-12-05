@@ -1,28 +1,6 @@
 {
   "entries": {
     ".": {
-      "AttributionIndexHandle": {
-        "hostImplemented": true,
-        "kind": "interface",
-        "members": {
-          "dedupAndOrder": {
-            "signature": "(attrs: Attribution[]) => Attribution[]"
-          },
-          "getById": {
-            "signature": "(sourceId: string) => Attribution | undefined"
-          },
-          "getForMotisFile": {
-            "signature": "(filename: string) => Attribution | undefined"
-          },
-          "list?": {
-            "signature": "(() => Attribution[]) | undefined"
-          },
-          "listMotisFeedTags": {
-            "signature": "() => string[]"
-          }
-        },
-        "signature": ""
-      },
       "CacheClient": {
         "kind": "interface",
         "members": {
@@ -86,10 +64,6 @@
           }
         },
         "signature": ""
-      },
-      "Disclosure": {
-        "kind": "type",
-        "signature": "{ type: \"ai-search\"; integrationId: string; aiActive: boolean; localActive: boolean; cloudActive: boolean; cloudProcessors: { id: string; name: string; countryCode: string; privacyUrl: string; }[]; cloudAvailable: boolean; cloudConsentRequired: boolean; cloudProviderLabels: string[]; cloudRequiresSignIn?: boolean | undefined; } | { type: \"email\"; provider: \"emaillabs\" | \"lettermint\" | \"smtp\"; vendorName: string; countryCode: string; transfer: \"adequacy\" | \"dpf\" | \"eea\" | \"none\" | \"scc\"; privacyUrl?: string | undefined; }"
       },
       "HealthCheckResult": {
         "kind": "interface",
@@ -179,12 +153,6 @@
         "hostImplemented": true,
         "kind": "interface",
         "members": {
-          "attributionIndex?": {
-            "modifiers": [
-              "readonly"
-            ],
-            "signature": "AttributionIndexHandle | undefined"
-          },
           "cache": {
             "modifiers": [
               "readonly"
@@ -197,41 +165,14 @@
             ],
             "signature": "Record<string, unknown>"
           },
-          "cursorCodec?": {
-            "modifiers": [
-              "readonly"
-            ],
-            "signature": "OpaqueCursorCodec | undefined"
-          },
           "db?": {
             "modifiers": [
               "readonly"
             ],
             "signature": "DatabaseClient | undefined"
           },
-          "emit": {
-            "signature": "(event: string, data: unknown) => void"
-          },
-          "getDisallowedIntegrationIds?": {
-            "signature": "(() => Promise<Set<string>>) | undefined"
-          },
-          "getDisallowedSourceIds?": {
-            "signature": "(() => Promise<Set<string>>) | undefined"
-          },
-          "getIntegrationsByDomain": {
-            "signature": "(domain: string) => LoadedIntegration[]"
-          },
-          "getProviderOrder": {
-            "signature": "(domain: string) => readonly string[]"
-          },
-          "getProviderOrderFingerprint": {
-            "signature": "(domain: string) => string"
-          },
           "getRequiredService": {
             "signature": "(key: string) => null | { serviceId: string; url: string; enabled: boolean; }"
-          },
-          "getRoadConditionsPolicySnapshot?": {
-            "signature": "(() => Promise<{ authoritative: boolean; revision: string; validUntil: null | string; disallowedSourceIds: string[]; allowGreyArea?: boolean | undefined; allowNonCommercial?: boolean | undefined; }>) | undefined"
           },
           "http": {
             "modifiers": [
@@ -257,26 +198,11 @@
             ],
             "signature": "{ id: string; domains: string[]; name?: string | undefined; version?: string | undefined; description?: string | undefined; author?: string | undefined; license?: string | undefined; documentation?: string | undefined; platform?: string | undefined; webPlatform?: string | undefined; dependencies?: string[] | undefined; requires?: undefined | { service?: string | undefined; capability?: string | undefined; optional?: boolean | undefined; }[]; frontend?: undefined | { entry?: \"dist/web/index.mjs\" | undefined; mapLayer?: boolean | undefined; sharedMapLayer?: string | undefined; legend?: boolean | undefined; legendKind?: \"card\" | \"toolbar\" | undefined; panel?: undefined | { detents?: \"list\" | \"place\" | undefined; }; mapControl?: boolean | undefined; searchCategory?: undefined | { id: string; label?: string | undefined; showInChipBar?: boolean | undefined; iconPath?: string | undefined; }; layerSelector?: undefined | { group: \"map-details\" | \"map-tools\" | \"map-types\"; labelKey: string; icon?: string | undefined; preview?: null | string | undefined; quickSelector?: boolean | undefined; section?: \"outdoors\" | \"transport\" | \"weatherEnvironment\" | undefined; }; overlay?: undefined | { id?: string | undefined; excludes?: string[] | undefined; minZoom?: number | undefined; legend?: undefined | { kind: \"categorical\" | \"ramp\"; title?: string | undefined; titleKey?: string | undefined; items?: undefined | { color: string; label?: string | undefined; labelKey?: string | undefined; }[]; stops?: undefined | { value: number; color: string; }[]; }; }; }; backend?: undefined | { routes?: boolean | undefined; entry?: \"dist/backend/index.mjs\" | undefined; }; database?: undefined | { migrations: true; }; configSchema?: Record<string, unknown> | undefined; endpointConfigKeys?: Record<string, string> | undefined; healthCheck?: undefined | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; } | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; }[]; healthCheckIntervalMs?: number | undefined; quality?: \"built-in\" | \"community\" | undefined; dataSources?: undefined | { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]; runtimeDataSources?: true | undefined; infrastructure?: undefined | { dataRequirements?: string[] | undefined; planetScale?: boolean | undefined; }; subjectData?: undefined | { storesPersonalData: boolean; strategy: \"collector\" | \"not_personal\" | \"operator_task\"; registrationIds: string[]; operatorInstructions: null | string; registrations?: Record<string, unknown>[] | undefined; }; }"
           },
-          "metricsRecorder?": {
-            "modifiers": [
-              "readonly"
-            ],
-            "signature": "MetricsRecorder | undefined"
-          },
-          "on": {
-            "signature": "(event: string, handler: (data: unknown) => void) => () => void"
-          },
           "onActivate": {
             "signature": "(activate: () => void, rollback?: (() => void) | undefined) => void"
           },
           "onShutdown": {
             "signature": "(cleanup: () => Promise<void>) => void"
-          },
-          "providerHealth?": {
-            "modifiers": [
-              "readonly"
-            ],
-            "signature": "ProviderHealthHandle | undefined"
           },
           "registerAirQualityProvider": {
             "signature": "(provider: AirQualityProvider) => void"
@@ -289,9 +215,6 @@
           },
           "registerChargingSiteProvider": {
             "signature": "(provider: ChargingSiteProvider) => void"
-          },
-          "registerDisclosure": {
-            "signature": "(disclosure: { type: \"ai-search\"; integrationId: string; aiActive: boolean; localActive: boolean; cloudActive: boolean; cloudProcessors: { id: string; name: string; countryCode: string; privacyUrl: string; }[]; cloudAvailable: boolean; cloudConsentRequired: boolean; cloudProviderLabels: string[]; cloudRequiresSignIn?: boolean | undefined; } | { type: \"email\"; provider: \"emaillabs\" | \"lettermint\" | \"smtp\"; vendorName: string; countryCode: string; transfer: \"adequacy\" | \"dpf\" | \"eea\" | \"none\" | \"scc\"; privacyUrl?: string | undefined; }) => void"
           },
           "registerFuelStationProvider": {
             "signature": "(provider: FuelStationProvider) => void"
@@ -781,36 +704,6 @@
           },
           "value": {
             "signature": "null | number"
-          }
-        },
-        "signature": ""
-      },
-      "AirQualityMetrics": {
-        "kind": "interface",
-        "members": {
-          "cacheResult": {
-            "signature": "\"bypass\" | \"fresh\" | \"miss\" | \"stale\" | \"stale-if-error\""
-          },
-          "evidenceCount": {
-            "signature": "number"
-          },
-          "headlineClass": {
-            "signature": "\"computed-ground\" | \"hybrid\" | \"model\" | \"none\" | \"official\" | \"raw-ground\""
-          },
-          "latencyMs": {
-            "signature": "number"
-          },
-          "method": {
-            "signature": "\"current\" | \"forecast\" | \"pollutants\" | \"raster-tile\" | \"raster-times\" | \"stations\""
-          },
-          "outcome": {
-            "signature": "\"empty\" | \"error\" | \"ok\" | \"partial\" | \"rejected\" | \"unavailable\""
-          },
-          "quotaTruncated": {
-            "signature": "boolean"
-          },
-          "rejectionCode": {
-            "signature": "\"incoherent-evidence\" | \"incomplete-window\" | \"invalid-schema\" | \"invalid-time\" | \"none\" | \"policy\" | \"quota\" | \"unverified-method\" | \"wrong-standard\""
           }
         },
         "signature": ""
@@ -1419,10 +1312,6 @@
         "kind": "function",
         "signature": "(raw: string): string | undefined"
       },
-      "captureIntegrationContributorCatalogue": {
-        "kind": "function",
-        "signature": "(ctx: Pick<IntegrationContext, \"attributionIndex\" | \"getIntegrationsByDomain\">, domain: string): CapturedContributorCatalogue"
-      },
       "captureResultContributors": {
         "kind": "function",
         "signature": "(record: ContributingRecord & { sourceIds?: Iterable<string> | undefined; }, envelope: readonly Attribution[]): Attribution[]"
@@ -1487,13 +1376,9 @@
         "kind": "function",
         "signature": "(value: unknown): Readonly<Record<string, readonly Attribution[]>> | undefined"
       },
-      "resolveCapturedContributors": {
-        "kind": "function",
-        "signature": "(catalogue: CapturedContributorCatalogue, integrationId: string, evidence: ContributorEvidence, uniformDeclaredSupplier?: boolean): Attribution[]"
-      },
       "resolveIntegrationContributors": {
         "kind": "function",
-        "signature": "(ctx: Pick<IntegrationContext, \"attributionIndex\" | \"manifest\">, sourceIds: Iterable<string>): Attribution[]"
+        "signature": "(ctx: Pick<IntegrationContext, \"manifest\">, sourceIds: Iterable<string>): Attribution[]"
       },
       "serializeContributors": {
         "kind": "function",
@@ -1956,14 +1841,6 @@
           }
         },
         "signature": ""
-      },
-      "createSharedMobilityContributorResolver": {
-        "kind": "function",
-        "signature": "(dataSources: { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]): (sourceIds: readonly string[]) => Attribution[]"
-      },
-      "createSharedMobilityProvider": {
-        "kind": "function",
-        "signature": "(config: SharedMobilityProviderConfig): MobilityDataSourceProvider"
       }
     },
     "./errors": {
@@ -2007,18 +1884,6 @@
           }
         },
         "signature": "(reason?: \"policy\" | \"resolution\"): HttpDestinationError"
-      },
-      "OpaqueCursorError": {
-        "kind": "class",
-        "members": {
-          "code": {
-            "modifiers": [
-              "readonly"
-            ],
-            "signature": "OpaqueCursorErrorCode"
-          }
-        },
-        "signature": "(code: OpaqueCursorErrorCode, message: string): OpaqueCursorError"
       },
       "ProviderCancelledError": {
         "kind": "class",
@@ -3704,11 +3569,11 @@
       },
       "capturePhotoProviderContributors": {
         "kind": "function",
-        "signature": "(ctx: CaptureContext, provider: PhotoProvider): PhotoProvider"
+        "signature": "(ctx: Pick<IntegrationContext, \"manifest\">, provider: PhotoProvider): PhotoProvider"
       },
       "captureStreetLevelProviderContributors": {
         "kind": "function",
-        "signature": "(ctx: CaptureContext, provider: StreetLevelProvider, sourceId: string): StreetLevelProvider"
+        "signature": "(ctx: Pick<IntegrationContext, \"manifest\">, provider: StreetLevelProvider, sourceId: string): StreetLevelProvider"
       },
       "createBboxPhotoProvider": {
         "kind": "function",
@@ -7443,9 +7308,6 @@
           "dataSourceLists": {
             "signature": "{ sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[][]"
           },
-          "disclosures": {
-            "signature": "({ type: \"ai-search\"; integrationId: string; aiActive: boolean; localActive: boolean; cloudActive: boolean; cloudProcessors: { id: string; name: string; countryCode: string; privacyUrl: string; }[]; cloudAvailable: boolean; cloudConsentRequired: boolean; cloudProviderLabels: string[]; cloudRequiresSignIn?: boolean | undefined; } | { type: \"email\"; provider: \"emaillabs\" | \"lettermint\" | \"smtp\"; vendorName: string; countryCode: string; transfer: \"adequacy\" | \"dpf\" | \"eea\" | \"none\" | \"scc\"; privacyUrl?: string | undefined; })[]"
-          },
           "fuelStations": {
             "signature": "FuelStationProvider[]"
           },
@@ -7669,10 +7531,6 @@
         },
         "signature": "extends CacheClient"
       },
-      "HostCapabilities": {
-        "kind": "type",
-        "signature": "{ readonly attributionIndex?: AttributionIndexHandle | undefined; readonly manifest?: undefined | { id: string; domains: string[]; name?: string | undefined; version?: string | undefined; description?: string | undefined; author?: string | undefined; license?: string | undefined; documentation?: string | undefined; platform?: string | undefined; webPlatform?: string | undefined; dependencies?: string[] | undefined; requires?: undefined | { service?: string | undefined; capability?: string | undefined; optional?: boolean | undefined; }[]; frontend?: undefined | { entry?: \"dist/web/index.mjs\" | undefined; mapLayer?: boolean | undefined; sharedMapLayer?: string | undefined; legend?: boolean | undefined; legendKind?: \"card\" | \"toolbar\" | undefined; panel?: undefined | { detents?: \"list\" | \"place\" | undefined; }; mapControl?: boolean | undefined; searchCategory?: undefined | { id: string; label?: string | undefined; showInChipBar?: boolean | undefined; iconPath?: string | undefined; }; layerSelector?: undefined | { group: \"map-details\" | \"map-tools\" | \"map-types\"; labelKey: string; icon?: string | undefined; preview?: null | string | undefined; quickSelector?: boolean | undefined; section?: \"outdoors\" | \"transport\" | \"weatherEnvironment\" | undefined; }; overlay?: undefined | { id?: string | undefined; excludes?: string[] | undefined; minZoom?: number | undefined; legend?: undefined | { kind: \"categorical\" | \"ramp\"; title?: string | undefined; titleKey?: string | undefined; items?: undefined | { color: string; label?: string | undefined; labelKey?: string | undefined; }[]; stops?: undefined | { value: number; color: string; }[]; }; }; }; backend?: undefined | { routes?: boolean | undefined; entry?: \"dist/backend/index.mjs\" | undefined; }; database?: undefined | { migrations: true; }; configSchema?: Record<string, unknown> | undefined; endpointConfigKeys?: Record<string, string> | undefined; healthCheck?: undefined | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; } | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; }[]; healthCheckIntervalMs?: number | undefined; quality?: \"built-in\" | \"community\" | undefined; dataSources?: undefined | { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]; runtimeDataSources?: true | undefined; infrastructure?: undefined | { dataRequirements?: string[] | undefined; planetScale?: boolean | undefined; }; subjectData?: undefined | { storesPersonalData: boolean; strategy: \"collector\" | \"not_personal\" | \"operator_task\"; registrationIds: string[]; operatorInstructions: null | string; registrations?: Record<string, unknown>[] | undefined; }; }; readonly providerHealth?: ProviderHealthHandle | undefined; readonly metricsRecorder?: MetricsRecorder | undefined; readonly upstreamRuntime?: UpstreamRuntime | undefined; }"
-      },
       "MockContextOverrides": {
         "kind": "interface",
         "members": {
@@ -7697,9 +7555,6 @@
           "manifest?": {
             "signature": "undefined | { id: string; domains: string[]; name?: string | undefined; version?: string | undefined; description?: string | undefined; author?: string | undefined; license?: string | undefined; documentation?: string | undefined; platform?: string | undefined; webPlatform?: string | undefined; dependencies?: string[] | undefined; requires?: undefined | { service?: string | undefined; capability?: string | undefined; optional?: boolean | undefined; }[]; frontend?: undefined | { entry?: \"dist/web/index.mjs\" | undefined; mapLayer?: boolean | undefined; sharedMapLayer?: string | undefined; legend?: boolean | undefined; legendKind?: \"card\" | \"toolbar\" | undefined; panel?: undefined | { detents?: \"list\" | \"place\" | undefined; }; mapControl?: boolean | undefined; searchCategory?: undefined | { id: string; label?: string | undefined; showInChipBar?: boolean | undefined; iconPath?: string | undefined; }; layerSelector?: undefined | { group: \"map-details\" | \"map-tools\" | \"map-types\"; labelKey: string; icon?: string | undefined; preview?: null | string | undefined; quickSelector?: boolean | undefined; section?: \"outdoors\" | \"transport\" | \"weatherEnvironment\" | undefined; }; overlay?: undefined | { id?: string | undefined; excludes?: string[] | undefined; minZoom?: number | undefined; legend?: undefined | { kind: \"categorical\" | \"ramp\"; title?: string | undefined; titleKey?: string | undefined; items?: undefined | { color: string; label?: string | undefined; labelKey?: string | undefined; }[]; stops?: undefined | { value: number; color: string; }[]; }; }; }; backend?: undefined | { routes?: boolean | undefined; entry?: \"dist/backend/index.mjs\" | undefined; }; database?: undefined | { migrations: true; }; configSchema?: Record<string, unknown> | undefined; endpointConfigKeys?: Record<string, string> | undefined; healthCheck?: undefined | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; } | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; }[]; healthCheckIntervalMs?: number | undefined; quality?: \"built-in\" | \"community\" | undefined; dataSources?: undefined | { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]; runtimeDataSources?: true | undefined; infrastructure?: undefined | { dataRequirements?: string[] | undefined; planetScale?: boolean | undefined; }; subjectData?: undefined | { storesPersonalData: boolean; strategy: \"collector\" | \"not_personal\" | \"operator_task\"; registrationIds: string[]; operatorInstructions: null | string; registrations?: Record<string, unknown>[] | undefined; }; }"
           },
-          "providerOrder?": {
-            "signature": "Record<string, readonly string[]> | undefined"
-          },
           "requiredServices?": {
             "signature": "Record<string, string> | undefined"
           },
@@ -7713,12 +7568,6 @@
         "hostImplemented": true,
         "kind": "interface",
         "members": {
-          "attributionIndex?": {
-            "modifiers": [
-              "readonly"
-            ],
-            "signature": "AttributionIndexHandle | undefined"
-          },
           "cache": {
             "modifiers": [
               "readonly"
@@ -7731,20 +7580,11 @@
             ],
             "signature": "Record<string, unknown>"
           },
-          "cursorCodec?": {
-            "modifiers": [
-              "readonly"
-            ],
-            "signature": "OpaqueCursorCodec | undefined"
-          },
           "db?": {
             "modifiers": [
               "readonly"
             ],
             "signature": "DatabaseClient | undefined"
-          },
-          "emit": {
-            "signature": "(event: string, data: unknown) => void"
           },
           "eraseSubject": {
             "signature": "(subjectId: string) => Promise<void>"
@@ -7752,26 +7592,8 @@
           "exportSubject": {
             "signature": "(subjectId: string) => Promise<unknown>"
           },
-          "getDisallowedIntegrationIds?": {
-            "signature": "(() => Promise<Set<string>>) | undefined"
-          },
-          "getDisallowedSourceIds?": {
-            "signature": "(() => Promise<Set<string>>) | undefined"
-          },
-          "getIntegrationsByDomain": {
-            "signature": "(domain: string) => LoadedIntegration[]"
-          },
-          "getProviderOrder": {
-            "signature": "(domain: string) => readonly string[]"
-          },
-          "getProviderOrderFingerprint": {
-            "signature": "(domain: string) => string"
-          },
           "getRequiredService": {
             "signature": "(key: string) => null | { serviceId: string; url: string; enabled: boolean; }"
-          },
-          "getRoadConditionsPolicySnapshot?": {
-            "signature": "(() => Promise<{ authoritative: boolean; revision: string; validUntil: null | string; disallowedSourceIds: string[]; allowGreyArea?: boolean | undefined; allowNonCommercial?: boolean | undefined; }>) | undefined"
           },
           "http": {
             "modifiers": [
@@ -7797,26 +7619,11 @@
             ],
             "signature": "{ id: string; domains: string[]; name?: string | undefined; version?: string | undefined; description?: string | undefined; author?: string | undefined; license?: string | undefined; documentation?: string | undefined; platform?: string | undefined; webPlatform?: string | undefined; dependencies?: string[] | undefined; requires?: undefined | { service?: string | undefined; capability?: string | undefined; optional?: boolean | undefined; }[]; frontend?: undefined | { entry?: \"dist/web/index.mjs\" | undefined; mapLayer?: boolean | undefined; sharedMapLayer?: string | undefined; legend?: boolean | undefined; legendKind?: \"card\" | \"toolbar\" | undefined; panel?: undefined | { detents?: \"list\" | \"place\" | undefined; }; mapControl?: boolean | undefined; searchCategory?: undefined | { id: string; label?: string | undefined; showInChipBar?: boolean | undefined; iconPath?: string | undefined; }; layerSelector?: undefined | { group: \"map-details\" | \"map-tools\" | \"map-types\"; labelKey: string; icon?: string | undefined; preview?: null | string | undefined; quickSelector?: boolean | undefined; section?: \"outdoors\" | \"transport\" | \"weatherEnvironment\" | undefined; }; overlay?: undefined | { id?: string | undefined; excludes?: string[] | undefined; minZoom?: number | undefined; legend?: undefined | { kind: \"categorical\" | \"ramp\"; title?: string | undefined; titleKey?: string | undefined; items?: undefined | { color: string; label?: string | undefined; labelKey?: string | undefined; }[]; stops?: undefined | { value: number; color: string; }[]; }; }; }; backend?: undefined | { routes?: boolean | undefined; entry?: \"dist/backend/index.mjs\" | undefined; }; database?: undefined | { migrations: true; }; configSchema?: Record<string, unknown> | undefined; endpointConfigKeys?: Record<string, string> | undefined; healthCheck?: undefined | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; } | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; }[]; healthCheckIntervalMs?: number | undefined; quality?: \"built-in\" | \"community\" | undefined; dataSources?: undefined | { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]; runtimeDataSources?: true | undefined; infrastructure?: undefined | { dataRequirements?: string[] | undefined; planetScale?: boolean | undefined; }; subjectData?: undefined | { storesPersonalData: boolean; strategy: \"collector\" | \"not_personal\" | \"operator_task\"; registrationIds: string[]; operatorInstructions: null | string; registrations?: Record<string, unknown>[] | undefined; }; }"
           },
-          "metricsRecorder?": {
-            "modifiers": [
-              "readonly"
-            ],
-            "signature": "MetricsRecorder | undefined"
-          },
-          "on": {
-            "signature": "(event: string, handler: (data: unknown) => void) => () => void"
-          },
           "onActivate": {
             "signature": "(activate: () => void, rollback?: (() => void) | undefined) => void"
           },
           "onShutdown": {
             "signature": "(cleanup: () => Promise<void>) => void"
-          },
-          "providerHealth?": {
-            "modifiers": [
-              "readonly"
-            ],
-            "signature": "ProviderHealthHandle | undefined"
           },
           "registerAirQualityProvider": {
             "signature": "(provider: AirQualityProvider) => void"
@@ -7829,9 +7636,6 @@
           },
           "registerChargingSiteProvider": {
             "signature": "(provider: ChargingSiteProvider) => void"
-          },
-          "registerDisclosure": {
-            "signature": "(disclosure: { type: \"ai-search\"; integrationId: string; aiActive: boolean; localActive: boolean; cloudActive: boolean; cloudProcessors: { id: string; name: string; countryCode: string; privacyUrl: string; }[]; cloudAvailable: boolean; cloudConsentRequired: boolean; cloudProviderLabels: string[]; cloudRequiresSignIn?: boolean | undefined; } | { type: \"email\"; provider: \"emaillabs\" | \"lettermint\" | \"smtp\"; vendorName: string; countryCode: string; transfer: \"adequacy\" | \"dpf\" | \"eea\" | \"none\" | \"scc\"; privacyUrl?: string | undefined; }) => void"
           },
           "registerFuelStationProvider": {
             "signature": "(provider: FuelStationProvider) => void"
@@ -7983,10 +7787,6 @@
         "kind": "function",
         "signature": "(): { reply: RouteReply; result: RecordedReply; }"
       },
-      "fakeAttributionIndex": {
-        "kind": "function",
-        "signature": "(current: () => readonly Attribution[]): AttributionIndexHandle"
-      },
       "fakeDatabaseClient": {
         "kind": "function",
         "signature": "(execute: (query: string, params?: undefined | unknown[], options?: undefined | { signal?: AbortSignal | undefined; }) => Promise<unknown>, options?: { schema?: string | undefined; }): DatabaseClient"
@@ -8002,10 +7802,6 @@
       "httpStatus": {
         "kind": "function",
         "signature": "(status: number, headers?: Record<string, string> | undefined): FakeHttpStatus"
-      },
-      "installHostCapabilities": {
-        "kind": "function",
-        "signature": "<T extends IntegrationContext>(ctx: T, capabilities: Partial<Pick<IntegrationContext, \"attributionIndex\" | \"manifest\" | \"metricsRecorder\" | \"providerHealth\" | \"upstreamRuntime\">>): T"
       },
       "loadFixture": {
         "kind": "function",
@@ -10472,45 +10268,9 @@
       "kind": "type",
       "signature": "\"openmapx\" | AirQualityAuthority"
     },
-    "AirQualityProviderCallMetrics": {
-      "kind": "interface",
-      "members": {
-        "cacheResult": {
-          "signature": "\"bypass\" | \"fresh\" | \"miss\" | \"provider-managed\" | \"stale\" | \"stale-if-error\" | \"unknown\""
-        },
-        "latencyMs": {
-          "signature": "number"
-        },
-        "method": {
-          "signature": "\"current\" | \"forecast\" | \"raster-tile\" | \"raster-times\" | \"stations\""
-        },
-        "outcome": {
-          "signature": "ProviderCallOutcome"
-        },
-        "providerId": {
-          "signature": "string"
-        },
-        "suppression": {
-          "signature": "\"health\" | \"none\" | \"policy\""
-        }
-      },
-      "signature": ""
-    },
     "AirQualityQualityStatus": {
       "kind": "type",
       "signature": "\"estimated\" | \"preliminary\" | \"quality-assured\" | \"regulatory-certified\" | \"unknown\""
-    },
-    "AirQualityRasterMetrics": {
-      "kind": "interface",
-      "members": {
-        "ageSeconds": {
-          "signature": "number"
-        },
-        "state": {
-          "signature": "\"current\" | \"stale\" | \"unavailable\""
-        }
-      },
-      "signature": ""
     },
     "AirQualitySelectionInput": {
       "kind": "interface",
@@ -10835,25 +10595,6 @@
       "kind": "type",
       "signature": "\"Extreme\" | \"Minor\" | \"Moderate\" | \"Severe\" | \"Unknown\""
     },
-    "CaptureContext": {
-      "kind": "type",
-      "signature": "{ readonly attributionIndex?: AttributionIndexHandle | undefined; readonly manifest: { id: string; domains: string[]; name?: string | undefined; version?: string | undefined; description?: string | undefined; author?: string | undefined; license?: string | undefined; documentation?: string | undefined; platform?: string | undefined; webPlatform?: string | undefined; dependencies?: string[] | undefined; requires?: undefined | { service?: string | undefined; capability?: string | undefined; optional?: boolean | undefined; }[]; frontend?: undefined | { entry?: \"dist/web/index.mjs\" | undefined; mapLayer?: boolean | undefined; sharedMapLayer?: string | undefined; legend?: boolean | undefined; legendKind?: \"card\" | \"toolbar\" | undefined; panel?: undefined | { detents?: \"list\" | \"place\" | undefined; }; mapControl?: boolean | undefined; searchCategory?: undefined | { id: string; label?: string | undefined; showInChipBar?: boolean | undefined; iconPath?: string | undefined; }; layerSelector?: undefined | { group: \"map-details\" | \"map-tools\" | \"map-types\"; labelKey: string; icon?: string | undefined; preview?: null | string | undefined; quickSelector?: boolean | undefined; section?: \"outdoors\" | \"transport\" | \"weatherEnvironment\" | undefined; }; overlay?: undefined | { id?: string | undefined; excludes?: string[] | undefined; minZoom?: number | undefined; legend?: undefined | { kind: \"categorical\" | \"ramp\"; title?: string | undefined; titleKey?: string | undefined; items?: undefined | { color: string; label?: string | undefined; labelKey?: string | undefined; }[]; stops?: undefined | { value: number; color: string; }[]; }; }; }; backend?: undefined | { routes?: boolean | undefined; entry?: \"dist/backend/index.mjs\" | undefined; }; database?: undefined | { migrations: true; }; configSchema?: Record<string, unknown> | undefined; endpointConfigKeys?: Record<string, string> | undefined; healthCheck?: undefined | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; } | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; }[]; healthCheckIntervalMs?: number | undefined; quality?: \"built-in\" | \"community\" | undefined; dataSources?: undefined | { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]; runtimeDataSources?: true | undefined; infrastructure?: undefined | { dataRequirements?: string[] | undefined; planetScale?: boolean | undefined; }; subjectData?: undefined | { storesPersonalData: boolean; strategy: \"collector\" | \"not_personal\" | \"operator_task\"; registrationIds: string[]; operatorInstructions: null | string; registrations?: Record<string, unknown>[] | undefined; }; }; }"
-    },
-    "CapturedContributorCatalogue": {
-      "kind": "interface",
-      "members": {
-        "declaredByIntegration": {
-          "signature": "ReadonlyMap<string, readonly Attribution[]>"
-        },
-        "hasRuntime": {
-          "signature": "boolean"
-        },
-        "runtimeById": {
-          "signature": "ReadonlyMap<string, readonly Attribution[]>"
-        }
-      },
-      "signature": ""
-    },
     "CategoryDefinition@packages/air-quality/src/standards/adapter.ts": {
       "kind": "type",
       "signature": "{ id: string; labelKey: string; minimum: number; maximum: null | number; color: string; rasterValue?: number | undefined; }"
@@ -10877,18 +10618,6 @@
         },
         "qualifyingPollutants": {
           "signature": "Pollutant[]"
-        }
-      },
-      "signature": ""
-    },
-    "ContributorEvidence": {
-      "kind": "interface",
-      "members": {
-        "contributors?": {
-          "signature": "unknown"
-        },
-        "sourceIds?": {
-          "signature": "Iterable<string> | undefined"
         }
       },
       "signature": ""
@@ -11200,255 +10929,6 @@
       },
       "signature": ""
     },
-    "GbfsCatalogEntry": {
-      "kind": "interface",
-      "members": {
-        "autoDiscoveryUrl": {
-          "signature": "string"
-        },
-        "countryCode": {
-          "signature": "string"
-        },
-        "location": {
-          "signature": "string"
-        },
-        "name": {
-          "signature": "string"
-        },
-        "systemId": {
-          "signature": "string"
-        },
-        "url": {
-          "signature": "string"
-        }
-      },
-      "signature": ""
-    },
-    "GbfsPricingPlan": {
-      "kind": "interface",
-      "members": {
-        "currency": {
-          "signature": "string"
-        },
-        "description?": {
-          "signature": "string | undefined"
-        },
-        "isTaxable": {
-          "signature": "boolean"
-        },
-        "name": {
-          "signature": "string"
-        },
-        "perKmPricing?": {
-          "signature": "undefined | { start: number; rate: number; interval: number; end?: number | undefined; }[]"
-        },
-        "perMinPricing?": {
-          "signature": "undefined | { start: number; rate: number; interval: number; end?: number | undefined; }[]"
-        },
-        "planId": {
-          "signature": "string"
-        },
-        "price": {
-          "signature": "number"
-        }
-      },
-      "signature": ""
-    },
-    "GbfsStationInfo": {
-      "kind": "interface",
-      "members": {
-        "capacity?": {
-          "signature": "number | undefined"
-        },
-        "lat": {
-          "signature": "number"
-        },
-        "lon": {
-          "signature": "number"
-        },
-        "name": {
-          "signature": "string"
-        },
-        "rentalUris?": {
-          "signature": "undefined | { web?: string | undefined; android?: string | undefined; ios?: string | undefined; }"
-        },
-        "stationId": {
-          "signature": "string"
-        },
-        "vehicleTypesAvailable?": {
-          "signature": "string[] | undefined"
-        }
-      },
-      "signature": ""
-    },
-    "GbfsStationStatus": {
-      "kind": "interface",
-      "members": {
-        "isInstalled": {
-          "signature": "boolean"
-        },
-        "isRenting": {
-          "signature": "boolean"
-        },
-        "isReturning": {
-          "signature": "boolean"
-        },
-        "numBikesAvailable": {
-          "signature": "number"
-        },
-        "numDocksAvailable?": {
-          "signature": "number | undefined"
-        },
-        "stationId": {
-          "signature": "string"
-        },
-        "vehicleTypesAvailable?": {
-          "signature": "undefined | { vehicleTypeId: string; count: number; }[]"
-        }
-      },
-      "signature": ""
-    },
-    "GbfsSystemData": {
-      "kind": "interface",
-      "members": {
-        "pricingPlans": {
-          "signature": "Map<string, GbfsPricingPlan>"
-        },
-        "stationStatuses": {
-          "signature": "Map<string, GbfsStationStatus>"
-        },
-        "stations": {
-          "signature": "GbfsStationInfo[]"
-        },
-        "systemInfo": {
-          "signature": "GbfsSystemInfo | null"
-        },
-        "vehicleTypes": {
-          "signature": "Map<string, GbfsVehicleType>"
-        },
-        "vehicles": {
-          "signature": "GbfsVehicleStatus[]"
-        }
-      },
-      "signature": ""
-    },
-    "GbfsSystemInfo": {
-      "kind": "interface",
-      "members": {
-        "name": {
-          "signature": "string"
-        },
-        "openingHours?": {
-          "signature": "string | undefined"
-        },
-        "operator?": {
-          "signature": "string | undefined"
-        },
-        "systemId": {
-          "signature": "string"
-        },
-        "timezone": {
-          "signature": "string"
-        },
-        "url?": {
-          "signature": "string | undefined"
-        }
-      },
-      "signature": ""
-    },
-    "GbfsSystemProbe": {
-      "kind": "interface",
-      "members": {
-        "bbox": {
-          "signature": "BoundingBox"
-        },
-        "systemData?": {
-          "signature": "GbfsSystemData | undefined"
-        },
-        "vehicleTypes": {
-          "signature": "Set<string>"
-        }
-      },
-      "signature": ""
-    },
-    "GbfsVehicleStatus": {
-      "kind": "interface",
-      "members": {
-        "bikeId": {
-          "signature": "string"
-        },
-        "currentFuelPercent?": {
-          "signature": "number | undefined"
-        },
-        "currentRangeMeters?": {
-          "signature": "number | undefined"
-        },
-        "isDisabled": {
-          "signature": "boolean"
-        },
-        "isReserved": {
-          "signature": "boolean"
-        },
-        "lat?": {
-          "signature": "number | undefined"
-        },
-        "lon?": {
-          "signature": "number | undefined"
-        },
-        "stationId?": {
-          "signature": "string | undefined"
-        },
-        "vehicleTypeId?": {
-          "signature": "string | undefined"
-        }
-      },
-      "signature": ""
-    },
-    "GbfsVehicleType": {
-      "kind": "interface",
-      "members": {
-        "co2PerKm?": {
-          "signature": "number | undefined"
-        },
-        "defaultPricingPlanId?": {
-          "signature": "string | undefined"
-        },
-        "formFactor": {
-          "signature": "string"
-        },
-        "make?": {
-          "signature": "string | undefined"
-        },
-        "maxRangeMeters?": {
-          "signature": "number | undefined"
-        },
-        "model?": {
-          "signature": "string | undefined"
-        },
-        "name?": {
-          "signature": "string | undefined"
-        },
-        "pricingPlanIds?": {
-          "signature": "string[] | undefined"
-        },
-        "propulsionType": {
-          "signature": "string"
-        },
-        "returnConstraint?": {
-          "signature": "string | undefined"
-        },
-        "riderCapacity?": {
-          "signature": "number | undefined"
-        },
-        "vehicleAccessories?": {
-          "signature": "string[] | undefined"
-        },
-        "vehicleTypeId": {
-          "signature": "string"
-        }
-      },
-      "signature": ""
-    },
     "GeocoderSuggestionOptions": {
       "kind": "interface",
       "members": {
@@ -11581,30 +11061,6 @@
       },
       "signature": ""
     },
-    "IntegrationFiles": {
-      "kind": "type",
-      "signature": "{ digest: string; messageLocales: string[]; webEntry?: \"dist/web/index.mjs\" | undefined; }"
-    },
-    "IntegrationLoadError": {
-      "kind": "interface",
-      "members": {
-        "message": {
-          "signature": "string"
-        },
-        "phase": {
-          "signature": "\"deadline\" | \"import\" | \"migrate\" | \"platform\" | \"setup\""
-        }
-      },
-      "signature": ""
-    },
-    "IntegrationLoadState": {
-      "kind": "type",
-      "signature": "\"disabled\" | \"failed\" | \"incompatible\" | \"loaded\" | \"safe-mode\""
-    },
-    "IntegrationStrings": {
-      "kind": "type",
-      "signature": "{ [x: string]: Record<string, JSONType>; }"
-    },
     "IsochroneLattice": {
       "kind": "interface",
       "members": {
@@ -11724,57 +11180,6 @@
       "kind": "type",
       "signature": "\"interpolated\" | \"observed\""
     },
-    "LoadedIntegration": {
-      "kind": "interface",
-      "members": {
-        "config": {
-          "signature": "Record<string, unknown>"
-        },
-        "customHealthCheck?": {
-          "signature": "CustomHealthCheckFn | undefined"
-        },
-        "directory": {
-          "signature": "string"
-        },
-        "disclosures?": {
-          "signature": "({ type: \"ai-search\"; integrationId: string; aiActive: boolean; localActive: boolean; cloudActive: boolean; cloudProcessors: { id: string; name: string; countryCode: string; privacyUrl: string; }[]; cloudAvailable: boolean; cloudConsentRequired: boolean; cloudProviderLabels: string[]; cloudRequiresSignIn?: boolean | undefined; } | { type: \"email\"; provider: \"emaillabs\" | \"lettermint\" | \"smtp\"; vendorName: string; countryCode: string; transfer: \"adequacy\" | \"dpf\" | \"eea\" | \"none\" | \"scc\"; privacyUrl?: string | undefined; })[] | undefined"
-        },
-        "enabled": {
-          "signature": "boolean"
-        },
-        "files?": {
-          "signature": "undefined | { digest: string; messageLocales: string[]; webEntry?: \"dist/web/index.mjs\" | undefined; }"
-        },
-        "id": {
-          "signature": "string"
-        },
-        "isBuiltIn": {
-          "signature": "boolean"
-        },
-        "loadError?": {
-          "signature": "IntegrationLoadError | undefined"
-        },
-        "loadState": {
-          "signature": "IntegrationLoadState"
-        },
-        "manifest": {
-          "signature": "{ id: string; domains: string[]; name?: string | undefined; version?: string | undefined; description?: string | undefined; author?: string | undefined; license?: string | undefined; documentation?: string | undefined; platform?: string | undefined; webPlatform?: string | undefined; dependencies?: string[] | undefined; requires?: undefined | { service?: string | undefined; capability?: string | undefined; optional?: boolean | undefined; }[]; frontend?: undefined | { entry?: \"dist/web/index.mjs\" | undefined; mapLayer?: boolean | undefined; sharedMapLayer?: string | undefined; legend?: boolean | undefined; legendKind?: \"card\" | \"toolbar\" | undefined; panel?: undefined | { detents?: \"list\" | \"place\" | undefined; }; mapControl?: boolean | undefined; searchCategory?: undefined | { id: string; label?: string | undefined; showInChipBar?: boolean | undefined; iconPath?: string | undefined; }; layerSelector?: undefined | { group: \"map-details\" | \"map-tools\" | \"map-types\"; labelKey: string; icon?: string | undefined; preview?: null | string | undefined; quickSelector?: boolean | undefined; section?: \"outdoors\" | \"transport\" | \"weatherEnvironment\" | undefined; }; overlay?: undefined | { id?: string | undefined; excludes?: string[] | undefined; minZoom?: number | undefined; legend?: undefined | { kind: \"categorical\" | \"ramp\"; title?: string | undefined; titleKey?: string | undefined; items?: undefined | { color: string; label?: string | undefined; labelKey?: string | undefined; }[]; stops?: undefined | { value: number; color: string; }[]; }; }; }; backend?: undefined | { routes?: boolean | undefined; entry?: \"dist/backend/index.mjs\" | undefined; }; database?: undefined | { migrations: true; }; configSchema?: Record<string, unknown> | undefined; endpointConfigKeys?: Record<string, string> | undefined; healthCheck?: undefined | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; } | { type: \"custom\" | \"http\" | \"ping\" | \"tcp\"; name?: string | undefined; url?: string | undefined; urlTemplate?: string | undefined; headers?: Record<string, string> | undefined; requiredConfigKeys?: string[] | undefined; category?: string | undefined; }[]; healthCheckIntervalMs?: number | undefined; quality?: \"built-in\" | \"community\" | undefined; dataSources?: undefined | { sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]; runtimeDataSources?: true | undefined; infrastructure?: undefined | { dataRequirements?: string[] | undefined; planetScale?: boolean | undefined; }; subjectData?: undefined | { storesPersonalData: boolean; strategy: \"collector\" | \"not_personal\" | \"operator_task\"; registrationIds: string[]; operatorInstructions: null | string; registrations?: Record<string, unknown>[] | undefined; }; }"
-        },
-        "providers": {
-          "signature": "Map<string, unknown[]>"
-        },
-        "resolvedServices?": {
-          "signature": "Readonly<Record<string, Readonly<{ serviceId: string; url: string; enabled: boolean; }>>> | undefined"
-        },
-        "shutdownHandlers": {
-          "signature": "(() => Promise<void>)[]"
-        },
-        "strings": {
-          "signature": "Record<string, Record<string, JSONType>>"
-        }
-      },
-      "signature": ""
-    },
     "LocalAccessEndpoint": {
       "kind": "interface",
       "members": {
@@ -11795,10 +11200,6 @@
         }
       },
       "signature": ""
-    },
-    "LocaleStrings": {
-      "kind": "type",
-      "signature": "{ [x: string]: Record<string, JSONType>; }"
     },
     "MediaHostEntry": {
       "kind": "interface",
@@ -11845,33 +11246,6 @@
       },
       "signature": ""
     },
-    "MetricsRecorder": {
-      "kind": "interface",
-      "members": {
-        "recordAirQuality?": {
-          "signature": "((metrics: AirQualityMetrics) => void) | undefined"
-        },
-        "recordAirQualityProviderCall?": {
-          "signature": "((metrics: AirQualityProviderCallMetrics) => void) | undefined"
-        },
-        "recordAirQualityRasterAge?": {
-          "signature": "((metrics: AirQualityRasterMetrics) => void) | undefined"
-        },
-        "recordProviderCall": {
-          "signature": "(labels: { providerId: string; method: string; outcome: ProviderCallOutcome; }, latencyMs: number) => void"
-        },
-        "recordRoutingRequest?": {
-          "signature": "((metrics: { providerId: string; mode: string; operation: \"directions\" | \"optimize\"; outcome: \"error\" | \"ok\"; liveTraffic: boolean; closureAvoidance: boolean; latencyMs: number; routeCount?: number | undefined; alternateCount?: number | undefined; trafficDelaySeconds?: number | undefined; baselineAvailable: boolean; }) => void) | undefined"
-        },
-        "recordTransitDecision?": {
-          "signature": "((labels: { operation: TransitDecisionOperation; providerId: string; role: \"baseline\" | \"enrichment\" | \"fallback\" | \"none\" | \"regional\"; reason: TransitDecisionReason; }, value?: number | undefined) => void) | undefined"
-        },
-        "recordTransitReachability?": {
-          "signature": "((metrics: TransitReachabilityMetrics) => void) | undefined"
-        }
-      },
-      "signature": ""
-    },
     "MoneyValue": {
       "kind": "interface",
       "members": {
@@ -11883,66 +11257,6 @@
         },
         "minDigits?": {
           "signature": "number | undefined"
-        }
-      },
-      "signature": ""
-    },
-    "MotisRentalSnapshot": {
-      "kind": "interface",
-      "members": {
-        "completeness": {
-          "signature": "MotisRentalSnapshotCompleteness"
-        },
-        "origin": {
-          "signature": "RentalServingOrigin"
-        },
-        "providerGroups": {
-          "signature": "SharedMobilityProviderGroup[]"
-        },
-        "providers": {
-          "signature": "SharedMobilityProvider[]"
-        },
-        "stations": {
-          "signature": "SharedMobilityStation[]"
-        },
-        "vehicles": {
-          "signature": "SharedMobilityVehicle[]"
-        },
-        "zones": {
-          "signature": "SharedMobilityZone[]"
-        }
-      },
-      "signature": ""
-    },
-    "MotisRentalSnapshotCompleteness": {
-      "kind": "interface",
-      "members": {
-        "providerGroups": {
-          "signature": "boolean"
-        },
-        "providers": {
-          "signature": "boolean"
-        },
-        "stations": {
-          "signature": "boolean"
-        },
-        "vehicles": {
-          "signature": "boolean"
-        },
-        "warnings": {
-          "signature": "string[]"
-        },
-        "zones": {
-          "signature": "boolean"
-        }
-      },
-      "signature": ""
-    },
-    "MotisRentalsClient": {
-      "kind": "interface",
-      "members": {
-        "fetchMotisRentals": {
-          "signature": "(bbox: [number, number, number, number], formFactors?: VehicleFormFactor[] | undefined, resolveContributors?: ((sourceIds: readonly string[]) => Attribution[]) | undefined) => Promise<MotisRentalSnapshot>"
         }
       },
       "signature": ""
@@ -11967,22 +11281,6 @@
         }
       },
       "signature": ""
-    },
-    "OpaqueCursorCodec": {
-      "kind": "interface",
-      "members": {
-        "decode": {
-          "signature": "<T>(token: string, purpose: string) => T"
-        },
-        "encode": {
-          "signature": "<T>(purpose: string, value: T, ttlMs: number) => string"
-        }
-      },
-      "signature": ""
-    },
-    "OpaqueCursorErrorCode": {
-      "kind": "type",
-      "signature": "\"CURSOR_EXPIRED\" | \"CURSOR_INVALID\" | \"CURSOR_PURPOSE_MISMATCH\" | \"CURSOR_TOO_LARGE\""
     },
     "OpeningHoursChange": {
       "kind": "interface",
@@ -12264,30 +11562,6 @@
       },
       "signature": ""
     },
-    "PricingDetail": {
-      "kind": "interface",
-      "members": {
-        "currency": {
-          "signature": "string"
-        },
-        "description?": {
-          "signature": "string | undefined"
-        },
-        "flatRate?": {
-          "signature": "number | undefined"
-        },
-        "name": {
-          "signature": "string"
-        },
-        "perHourRate?": {
-          "signature": "number | undefined"
-        },
-        "perKmRate?": {
-          "signature": "number | undefined"
-        }
-      },
-      "signature": ""
-    },
     "PricingPlanEntry": {
       "kind": "interface",
       "members": {
@@ -12319,10 +11593,6 @@
       "kind": "type",
       "signature": "Attribution"
     },
-    "ProviderCallOutcome": {
-      "kind": "type",
-      "signature": "\"cancelled\" | \"empty\" | \"error\" | \"ok\" | \"skipped\" | \"timeout\""
-    },
     "ProviderDeadlineOptions": {
       "kind": "interface",
       "members": {
@@ -12343,84 +11613,9 @@
       "kind": "type",
       "signature": "ProviderHealthCountedOutcome | ProviderHealthNonCountedOutcome"
     },
-    "ProviderHealthHandle": {
-      "kind": "interface",
-      "members": {
-        "getSnapshot": {
-          "signature": "(providerId: string) => Promise<ProviderHealthSnapshot>"
-        },
-        "heldProbe?": {
-          "signature": "((providerId: string) => string | undefined) | undefined"
-        },
-        "isHealthy": {
-          "signature": "(providerId: string) => Promise<boolean>"
-        },
-        "recordFailure": {
-          "signature": "(providerId: string, latencyMs: number, outcome: ProviderHealthFailureOutcome, operatorMessage?: string | undefined) => Promise<void>"
-        },
-        "recordSuccess": {
-          "signature": "(providerId: string, latencyMs: number) => Promise<void>"
-        },
-        "releaseProbe?": {
-          "signature": "((providerId: string, probeToken: string) => Promise<void>) | undefined"
-        }
-      },
-      "signature": ""
-    },
     "ProviderHealthNonCountedOutcome": {
       "kind": "type",
       "signature": "\"caller_cancelled\" | \"input\" | \"policy\" | \"quota\" | \"valid_empty\""
-    },
-    "ProviderHealthSnapshot": {
-      "kind": "interface",
-      "members": {
-        "consecutiveFailures": {
-          "signature": "number"
-        },
-        "consecutiveSuccesses": {
-          "signature": "number"
-        },
-        "countedFailureCount": {
-          "signature": "number"
-        },
-        "diagnostic?": {
-          "signature": "\"invalid_record\" | \"store_unavailable\" | undefined"
-        },
-        "emaLatencyMs": {
-          "signature": "number"
-        },
-        "failureCount": {
-          "signature": "number"
-        },
-        "lastFailureAt": {
-          "signature": "null | string"
-        },
-        "lastFailureOutcome": {
-          "signature": "ProviderHealthFailureOutcome | null"
-        },
-        "lastOperatorMessage": {
-          "signature": "null | string"
-        },
-        "lastSuccessAt": {
-          "signature": "null | string"
-        },
-        "ownsHalfOpenProbe": {
-          "signature": "boolean"
-        },
-        "retryAt": {
-          "signature": "null | string"
-        },
-        "state": {
-          "signature": "\"degraded\" | \"half-open\" | \"healthy\" | \"open\""
-        },
-        "successCount": {
-          "signature": "number"
-        },
-        "windowFailureRate": {
-          "signature": "null | number"
-        }
-      },
-      "signature": ""
     },
     "ProviderTrace": {
       "kind": "interface",
@@ -12553,14 +11748,6 @@
         }
       },
       "signature": ""
-    },
-    "RentalReturnConstraint": {
-      "kind": "type",
-      "signature": "\"any_station\" | \"none\" | \"roundtrip_station\""
-    },
-    "RentalServingOrigin": {
-      "kind": "type",
-      "signature": "\"motis-local\" | \"transitous\""
     },
     "RequestJsonOptions": {
       "kind": "type",
@@ -12896,10 +12083,6 @@
       "kind": "type",
       "signature": "\"unsupported-exclusions\""
     },
-    "RuntimeSharedMobilityOrchestratorConfig": {
-      "kind": "type",
-      "signature": "{ category: \"bike\" | \"car\" | \"scooter\"; motisFormFactors: VehicleFormFactor[]; adapters: SharedMobilityAdapter[]; resolveContributors?: ((sourceIds: readonly string[]) => Attribution[]) | undefined; }"
-    },
     "SafeJsonResponse": {
       "kind": "interface",
       "members": {
@@ -13025,627 +12208,6 @@
         }
       },
       "signature": ""
-    },
-    "SharedMobilityAdapter": {
-      "kind": "interface",
-      "members": {
-        "fetch": {
-          "signature": "(bbox: BoundingBox) => Promise<SharedMobilityInventory>"
-        },
-        "id": {
-          "signature": "string"
-        }
-      },
-      "signature": ""
-    },
-    "SharedMobilityAreaGeometry": {
-      "kind": "interface",
-      "members": {
-        "coordinates": {
-          "signature": "number[][][] | number[][][][]"
-        },
-        "type": {
-          "signature": "\"MultiPolygon\" | \"Polygon\""
-        }
-      },
-      "signature": ""
-    },
-    "SharedMobilityBranding": {
-      "kind": "interface",
-      "members": {
-        "color?": {
-          "signature": "string | undefined"
-        },
-        "legalName?": {
-          "signature": "string | undefined"
-        },
-        "logoUrl?": {
-          "signature": "string | undefined"
-        },
-        "logoUrlDark?": {
-          "signature": "string | undefined"
-        },
-        "name?": {
-          "signature": "string | undefined"
-        }
-      },
-      "signature": ""
-    },
-    "SharedMobilityInventory": {
-      "kind": "interface",
-      "members": {
-        "stations": {
-          "signature": "SharedMobilityStation[]"
-        },
-        "vehicles": {
-          "signature": "SharedMobilityVehicle[]"
-        }
-      },
-      "signature": ""
-    },
-    "SharedMobilityMapContext": {
-      "kind": "interface",
-      "members": {
-        "geojson": {
-          "signature": "{ type: \"FeatureCollection\"; features: { type: \"Feature\"; geometry: { type: \"MultiPolygon\"; coordinates: number[][][][]; } | { type: \"Polygon\"; coordinates: number[][][]; }; properties: Record<string, unknown> | null; }[]; }"
-        }
-      },
-      "signature": ""
-    },
-    "SharedMobilityMultiPolygonGeometry": {
-      "kind": "interface",
-      "members": {
-        "coordinates": {
-          "signature": "number[][][][]"
-        },
-        "type": {
-          "signature": "\"MultiPolygon\""
-        }
-      },
-      "signature": ""
-    },
-    "SharedMobilityOrchestratorConfig": {
-      "kind": "interface",
-      "members": {
-        "adapters": {
-          "signature": "SharedMobilityAdapter[]"
-        },
-        "category": {
-          "signature": "\"bike\" | \"car\" | \"scooter\""
-        },
-        "fetchMotis": {
-          "signature": "(bbox: [number, number, number, number], formFactors?: VehicleFormFactor[] | undefined, resolveContributors?: ((sourceIds: readonly string[]) => Attribution[]) | undefined) => Promise<MotisRentalSnapshot>"
-        },
-        "motisFormFactors": {
-          "signature": "VehicleFormFactor[]"
-        },
-        "onDecision?": {
-          "signature": "((decision: SharedMobilitySourceDecision) => void) | undefined"
-        },
-        "resolveContributors?": {
-          "signature": "((sourceIds: readonly string[]) => Attribution[]) | undefined"
-        }
-      },
-      "signature": ""
-    },
-    "SharedMobilityOrchestratorResult": {
-      "kind": "interface",
-      "members": {
-        "decision": {
-          "signature": "SharedMobilitySourceDecision"
-        },
-        "snapshot": {
-          "signature": "MotisRentalSnapshot | null"
-        },
-        "stations": {
-          "signature": "SharedMobilityStation[]"
-        },
-        "vehicles": {
-          "signature": "SharedMobilityVehicle[]"
-        }
-      },
-      "signature": "extends SharedMobilityInventory"
-    },
-    "SharedMobilityProvider": {
-      "kind": "interface",
-      "members": {
-        "bbox": {
-          "signature": "[number, number, number, number]"
-        },
-        "branding?": {
-          "signature": "SharedMobilityBranding | undefined"
-        },
-        "color?": {
-          "signature": "string | undefined"
-        },
-        "contributors?": {
-          "signature": "readonly Attribution[] | undefined"
-        },
-        "defaultRestrictions": {
-          "signature": "SharedMobilityRestriction"
-        },
-        "formFactors": {
-          "signature": "VehicleFormFactor[]"
-        },
-        "globalRestrictions": {
-          "signature": "SharedMobilityRestriction[]"
-        },
-        "groupId": {
-          "signature": "string"
-        },
-        "id": {
-          "signature": "string"
-        },
-        "name": {
-          "signature": "string"
-        },
-        "nativeId": {
-          "signature": "string"
-        },
-        "operator?": {
-          "signature": "string | undefined"
-        },
-        "purchaseUrl?": {
-          "signature": "string | undefined"
-        },
-        "servingOrigin": {
-          "signature": "RentalServingOrigin"
-        },
-        "sourceId": {
-          "signature": "string"
-        },
-        "url?": {
-          "signature": "string | undefined"
-        },
-        "vehicleTypes": {
-          "signature": "VehicleTypeDetail[]"
-        }
-      },
-      "signature": "extends ContributingRecord"
-    },
-    "SharedMobilityProviderConfig": {
-      "kind": "interface",
-      "members": {
-        "cache": {
-          "signature": "CacheClient"
-        },
-        "dataSources": {
-          "signature": "{ sourceId: string; name: string; url: string; licensing: { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }; providerCountry: string; providerPrivacyUrl: string; domain?: string | undefined; owner?: string | undefined; termsUrl?: string | undefined; methodologyUrl?: string | undefined; dataUseClass?: \"attribution\" | \"non-commercial\" | \"open\" | \"restricted\" | \"share-alike\" | \"unknown\" | undefined; credentialOwner?: \"end-user\" | \"instance-operator\" | \"none\" | \"openmapx-project\" | undefined; reviewedAt?: string | undefined; apiHosts?: string[] | undefined; mediaHosts?: string[] | undefined; attribution?: string | undefined; logoAsset?: string | undefined; notes?: string | undefined; commercialUse?: \"conditional\" | \"no\" | \"unknown\" | \"yes\" | undefined; redistribution?: undefined | { sourceData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; derivedData: \"conditional\" | \"no\" | \"unknown\" | \"yes\"; }; usageConditions?: string[] | undefined; endUserExposure?: \"build-time\" | \"direct\" | \"mixed\" | \"proxied\" | \"server-only\" | undefined; personalData?: boolean | undefined; cookies?: boolean | undefined; dpaAvailable?: boolean | undefined; dpaUrl?: string | undefined; }[]"
-        },
-        "detailCacheTtl": {
-          "signature": "number"
-        },
-        "detailStore": {
-          "signature": "{ ttlSeconds: number; maxL1Items: number; maxSnapshotItems?: number | undefined; }"
-        },
-        "formFactors": {
-          "signature": "ReadonlySet<VehicleFormFactor>"
-        },
-        "id": {
-          "signature": "string"
-        },
-        "loadInventory": {
-          "signature": "(bbox: BoundingBox) => Promise<SharedMobilityInventory>"
-        },
-        "mapContextCacheTtl": {
-          "signature": "number"
-        },
-        "meta": {
-          "signature": "DataSourceMeta"
-        },
-        "runtime": {
-          "signature": "SharedMobilityRuntime"
-        },
-        "searchCacheTtl": {
-          "signature": "number"
-        }
-      },
-      "signature": ""
-    },
-    "SharedMobilityProviderGroup": {
-      "kind": "interface",
-      "members": {
-        "color?": {
-          "signature": "string | undefined"
-        },
-        "formFactors": {
-          "signature": "VehicleFormFactor[]"
-        },
-        "id": {
-          "signature": "string"
-        },
-        "name": {
-          "signature": "string"
-        },
-        "nativeId": {
-          "signature": "string"
-        },
-        "providerIds": {
-          "signature": "string[]"
-        }
-      },
-      "signature": ""
-    },
-    "SharedMobilityRentalAppLink": {
-      "kind": "interface",
-      "members": {
-        "discoveryUri?": {
-          "signature": "string | undefined"
-        },
-        "storeUri?": {
-          "signature": "string | undefined"
-        }
-      },
-      "signature": ""
-    },
-    "SharedMobilityRentalApps": {
-      "kind": "interface",
-      "members": {
-        "android?": {
-          "signature": "SharedMobilityRentalAppLink | undefined"
-        },
-        "ios?": {
-          "signature": "SharedMobilityRentalAppLink | undefined"
-        }
-      },
-      "signature": ""
-    },
-    "SharedMobilityRestriction": {
-      "kind": "interface",
-      "members": {
-        "rideEndAllowed": {
-          "signature": "boolean"
-        },
-        "rideStartAllowed": {
-          "signature": "boolean"
-        },
-        "rideThroughAllowed": {
-          "signature": "boolean"
-        },
-        "stationParking?": {
-          "signature": "boolean | undefined"
-        },
-        "vehicleTypeIds": {
-          "signature": "string[]"
-        }
-      },
-      "signature": ""
-    },
-    "SharedMobilityRuntime": {
-      "kind": "interface",
-      "members": {
-        "buildEnturGeofencingMapContext": {
-          "signature": "(bbox: BoundingBox, options?: undefined | { systemIds?: string[] | undefined; vehicleTypeIds?: string[] | undefined; resolveContributors?: ((sourceIds: readonly string[]) => Attribution[]) | undefined; }) => Promise<SharedMobilityMapContext | null>"
-        },
-        "cache": {
-          "modifiers": [
-            "readonly"
-          ],
-          "signature": "CacheClient"
-        },
-        "dispose": {
-          "signature": "() => void"
-        },
-        "enrichEnturMobilityItems": {
-          "signature": "(stations: SharedMobilityStation[], vehicles: SharedMobilityVehicle[], scope?: \"detail\" | \"map\" | undefined, resolveContributors?: ((sourceIds: readonly string[]) => Attribution[]) | undefined) => Promise<void>"
-        },
-        "fetchGbfsData": {
-          "signature": "(bbox: BoundingBox, formFactors: Set<VehicleFormFactor>, unknownFormFactor?: VehicleFormFactor | undefined) => Promise<{ stations: SharedMobilityStation[]; vehicles: SharedMobilityVehicle[]; }>"
-        },
-        "fetchMotisRentals": {
-          "signature": "(bbox: [number, number, number, number], formFactors?: VehicleFormFactor[] | undefined, resolveContributors?: ((sourceIds: readonly string[]) => Attribution[]) | undefined) => Promise<MotisRentalSnapshot>"
-        },
-        "fetchSwissSharedMobilityDataForBbox": {
-          "signature": "(bbox: BoundingBox, formFactors: Set<VehicleFormFactor>, unknownFormFactor?: VehicleFormFactor | undefined) => Promise<{ stations: SharedMobilityStation[]; vehicles: SharedMobilityVehicle[]; }>"
-        },
-        "loadCatalog": {
-          "signature": "() => Promise<GbfsCatalogEntry[]>"
-        },
-        "orchestrate": {
-          "signature": "(bbox: BoundingBox, config: RuntimeSharedMobilityOrchestratorConfig) => Promise<SharedMobilityOrchestratorResult>"
-        },
-        "probeSystem": {
-          "signature": "(entry: GbfsCatalogEntry) => Promise<GbfsSystemProbe | null>"
-        },
-        "reverseGeocodeCity": {
-          "signature": "(lat: number, lng: number, lang?: string | undefined) => Promise<null | string>"
-        },
-        "transport": {
-          "modifiers": [
-            "readonly"
-          ],
-          "signature": "MobilityHttpTransport"
-        }
-      },
-      "signature": ""
-    },
-    "SharedMobilitySourceDecision": {
-      "kind": "interface",
-      "members": {
-        "calledAdapters": {
-          "signature": "string[]"
-        },
-        "local": {
-          "signature": "\"error\" | \"healthy\" | \"partial\""
-        },
-        "partial": {
-          "signature": "boolean"
-        }
-      },
-      "signature": ""
-    },
-    "SharedMobilityStation": {
-      "kind": "interface",
-      "members": {
-        "accessMethod?": {
-          "signature": "string | undefined"
-        },
-        "address?": {
-          "signature": "undefined | { street?: string | undefined; city?: string | undefined; postcode?: string | undefined; country?: string | undefined; }"
-        },
-        "availableVehicles?": {
-          "signature": "number | undefined"
-        },
-        "branding?": {
-          "signature": "SharedMobilityBranding | undefined"
-        },
-        "capacity?": {
-          "signature": "number | undefined"
-        },
-        "contributors?": {
-          "signature": "readonly Attribution[] | undefined"
-        },
-        "coordinates": {
-          "signature": "LngLat"
-        },
-        "crossStreet?": {
-          "signature": "string | undefined"
-        },
-        "emptySlots?": {
-          "signature": "number | undefined"
-        },
-        "id": {
-          "signature": "string"
-        },
-        "ids?": {
-          "signature": "Ids | undefined"
-        },
-        "isActive?": {
-          "signature": "boolean | undefined"
-        },
-        "isRenting?": {
-          "signature": "boolean | undefined"
-        },
-        "isReturning?": {
-          "signature": "boolean | undefined"
-        },
-        "locationHint?": {
-          "signature": "string | undefined"
-        },
-        "name": {
-          "signature": "string"
-        },
-        "nativeId?": {
-          "signature": "string | undefined"
-        },
-        "operator?": {
-          "signature": "string | undefined"
-        },
-        "operatorNotes?": {
-          "signature": "string | undefined"
-        },
-        "pricingDetails?": {
-          "signature": "PricingDetail[] | undefined"
-        },
-        "pricingSummary?": {
-          "signature": "string | undefined"
-        },
-        "primaryScheme?": {
-          "signature": "string | undefined"
-        },
-        "providerGroupId?": {
-          "signature": "string | undefined"
-        },
-        "providerGroupName?": {
-          "signature": "string | undefined"
-        },
-        "providerId?": {
-          "signature": "string | undefined"
-        },
-        "providerName?": {
-          "signature": "string | undefined"
-        },
-        "providerUrl?": {
-          "signature": "string | undefined"
-        },
-        "purchaseUrl?": {
-          "signature": "string | undefined"
-        },
-        "rentalApps?": {
-          "signature": "SharedMobilityRentalApps | undefined"
-        },
-        "rentalUris?": {
-          "signature": "undefined | { web?: string | undefined; android?: string | undefined; ios?: string | undefined; }"
-        },
-        "returnConstraint?": {
-          "signature": "RentalReturnConstraint | undefined"
-        },
-        "servingOrigin?": {
-          "signature": "RentalServingOrigin | undefined"
-        },
-        "sources": {
-          "signature": "string[]"
-        },
-        "stationArea?": {
-          "signature": "SharedMobilityAreaGeometry | undefined"
-        },
-        "stationType?": {
-          "signature": "\"fixed\" | \"free\" | undefined"
-        },
-        "systemId?": {
-          "signature": "string | undefined"
-        },
-        "transitInfo?": {
-          "signature": "undefined | { lines?: string | undefined; stops?: string | undefined; }"
-        },
-        "vehicleClassNames?": {
-          "signature": "string[] | undefined"
-        },
-        "vehicleTypeDetails?": {
-          "signature": "VehicleTypeDetail[] | undefined"
-        },
-        "vehicleTypeIds?": {
-          "signature": "string[] | undefined"
-        },
-        "vehicleTypes": {
-          "signature": "VehicleFormFactor[]"
-        },
-        "website?": {
-          "signature": "string | undefined"
-        }
-      },
-      "signature": "extends ContributingRecord"
-    },
-    "SharedMobilityVehicle": {
-      "kind": "interface",
-      "members": {
-        "batteryLevel?": {
-          "signature": "number | undefined"
-        },
-        "branding?": {
-          "signature": "SharedMobilityBranding | undefined"
-        },
-        "contributors?": {
-          "signature": "readonly Attribution[] | undefined"
-        },
-        "coordinates": {
-          "signature": "LngLat"
-        },
-        "formFactor": {
-          "signature": "VehicleFormFactor"
-        },
-        "homeStationId?": {
-          "signature": "string | undefined"
-        },
-        "id": {
-          "signature": "string"
-        },
-        "ids?": {
-          "signature": "Ids | undefined"
-        },
-        "isDisabled": {
-          "signature": "boolean"
-        },
-        "isReserved": {
-          "signature": "boolean"
-        },
-        "nativeId?": {
-          "signature": "string | undefined"
-        },
-        "operator?": {
-          "signature": "string | undefined"
-        },
-        "primaryScheme?": {
-          "signature": "string | undefined"
-        },
-        "propulsion?": {
-          "signature": "VehiclePropulsion | undefined"
-        },
-        "providerGroupId?": {
-          "signature": "string | undefined"
-        },
-        "providerGroupName?": {
-          "signature": "string | undefined"
-        },
-        "providerId?": {
-          "signature": "string | undefined"
-        },
-        "providerName?": {
-          "signature": "string | undefined"
-        },
-        "providerUrl?": {
-          "signature": "string | undefined"
-        },
-        "purchaseUrl?": {
-          "signature": "string | undefined"
-        },
-        "rangeMeters?": {
-          "signature": "number | undefined"
-        },
-        "rentalApps?": {
-          "signature": "SharedMobilityRentalApps | undefined"
-        },
-        "rentalUris?": {
-          "signature": "undefined | { web?: string | undefined; android?: string | undefined; ios?: string | undefined; }"
-        },
-        "returnConstraint?": {
-          "signature": "RentalReturnConstraint | undefined"
-        },
-        "servingOrigin?": {
-          "signature": "RentalServingOrigin | undefined"
-        },
-        "sources": {
-          "signature": "string[]"
-        },
-        "stationId?": {
-          "signature": "string | undefined"
-        },
-        "systemId?": {
-          "signature": "string | undefined"
-        },
-        "vehicleIconUrl?": {
-          "signature": "string | undefined"
-        },
-        "vehicleIconUrlDark?": {
-          "signature": "string | undefined"
-        },
-        "vehicleImageUrl?": {
-          "signature": "string | undefined"
-        },
-        "vehicleTypeId?": {
-          "signature": "string | undefined"
-        }
-      },
-      "signature": "extends ContributingRecord"
-    },
-    "SharedMobilityZone": {
-      "kind": "interface",
-      "members": {
-        "area": {
-          "signature": "SharedMobilityMultiPolygonGeometry"
-        },
-        "bbox": {
-          "signature": "[number, number, number, number]"
-        },
-        "contributors?": {
-          "signature": "readonly Attribution[] | undefined"
-        },
-        "id": {
-          "signature": "string"
-        },
-        "name?": {
-          "signature": "string | undefined"
-        },
-        "providerGroupId": {
-          "signature": "string"
-        },
-        "providerId": {
-          "signature": "string"
-        },
-        "rules": {
-          "signature": "SharedMobilityRestriction[]"
-        },
-        "servingOrigin": {
-          "signature": "RentalServingOrigin"
-        },
-        "sourceId": {
-          "signature": "string"
-        },
-        "z": {
-          "signature": "number"
-        }
-      },
-      "signature": "extends ContributingRecord"
     },
     "SharedRequestDecision": {
       "kind": "type",
@@ -14192,14 +12754,6 @@
       },
       "signature": ""
     },
-    "TransitDecisionOperation": {
-      "kind": "type",
-      "signature": "\"plan\" | \"realtime\" | \"refresh\" | \"routes\""
-    },
-    "TransitDecisionReason": {
-      "kind": "type",
-      "signature": "\"authoritative_empty\" | \"realtime_complete\" | \"refresh_fallback\" | \"refresh_success\" | \"selected\" | \"transport_failure\" | \"unsupported\""
-    },
     "TransitExactPointCheckReason": {
       "kind": "type",
       "signature": "\"available\" | \"endpoint-unverified\" | \"hosted-source\" | \"operator-disabled\" | \"runtime-unhealthy\" | \"street-routing-disabled\""
@@ -14633,48 +13187,6 @@
       },
       "signature": ""
     },
-    "TransitReachabilityMetrics": {
-      "kind": "interface",
-      "members": {
-        "batchCount?": {
-          "signature": "number | undefined"
-        },
-        "cacheOutcome": {
-          "signature": "\"hit\" | \"miss\" | \"none\""
-        },
-        "capabilityState": {
-          "signature": "\"available\" | \"endpoint-unverified\" | \"hosted-source\" | \"operator-disabled\" | \"polygons-disabled\" | \"runtime-unhealthy\" | \"street-routing-disabled\""
-        },
-        "destinationCount?": {
-          "signature": "number | undefined"
-        },
-        "errorKind": {
-          "signature": "\"busy\" | \"invalid-response\" | \"none\" | \"timeout\" | \"unavailable\" | \"unsupported\" | \"upstream\""
-        },
-        "gridMetres?": {
-          "signature": "number | undefined"
-        },
-        "latencyMs": {
-          "signature": "number"
-        },
-        "operation": {
-          "signature": "\"capabilities\" | \"exact\" | \"isochrone\" | \"surface\""
-        },
-        "outcome": {
-          "signature": "\"cancelled\" | \"error\" | \"ok\" | \"timeout\" | \"unavailable\""
-        },
-        "rawSeedCount?": {
-          "signature": "number | undefined"
-        },
-        "seedCount?": {
-          "signature": "number | undefined"
-        },
-        "source": {
-          "signature": "\"none\" | \"self-hosted-motis\" | \"transitous\""
-        }
-      },
-      "signature": ""
-    },
     "TransitReachabilityQuery": {
       "kind": "interface",
       "members": {
@@ -14940,68 +13452,6 @@
     "VehicleApplicability": {
       "kind": "type",
       "signature": "{ kind: \"all\" | \"classes\" | \"unknown\"; include?: undefined | { class?: \"abnormal_load\" | \"agricultural\" | \"bicycle\" | \"bus\" | \"car\" | \"caravan\" | \"coach\" | \"emergency\" | \"hgv\" | \"moped\" | \"motor_vehicle\" | \"motorcycle\" | \"oversize\" | \"pedestrian\" | \"taxi\" | \"trailer\" | \"truck\" | \"van\" | undefined; usage?: string | undefined; fuel?: string | undefined; emission?: undefined | { scheme: string; values: string[]; }; when?: undefined | { dimension: \"axle_count\" | \"axle_load\" | \"gross_weight\" | \"height\" | \"laden_weight\" | \"length\" | \"trailer_count\" | \"width\"; operator: \"eq\" | \"gt\" | \"gte\" | \"lt\" | \"lte\"; value: { value: number; unit: string; }; }[]; hazmat?: undefined | { adrTunnelCategory?: string | undefined; unClasses?: string[] | undefined; placarded?: boolean | undefined; }; hovMin?: number | undefined; raw?: string[] | undefined; }[]; except?: undefined | { class?: \"abnormal_load\" | \"agricultural\" | \"bicycle\" | \"bus\" | \"car\" | \"caravan\" | \"coach\" | \"emergency\" | \"hgv\" | \"moped\" | \"motor_vehicle\" | \"motorcycle\" | \"oversize\" | \"pedestrian\" | \"taxi\" | \"trailer\" | \"truck\" | \"van\" | undefined; usage?: string | undefined; fuel?: string | undefined; emission?: undefined | { scheme: string; values: string[]; }; when?: undefined | { dimension: \"axle_count\" | \"axle_load\" | \"gross_weight\" | \"height\" | \"laden_weight\" | \"length\" | \"trailer_count\" | \"width\"; operator: \"eq\" | \"gt\" | \"gte\" | \"lt\" | \"lte\"; value: { value: number; unit: string; }; }[]; hazmat?: undefined | { adrTunnelCategory?: string | undefined; unClasses?: string[] | undefined; placarded?: boolean | undefined; }; hovMin?: number | undefined; raw?: string[] | undefined; }[]; raw?: string[] | undefined; }"
-    },
-    "VehicleFormFactor": {
-      "kind": "type",
-      "signature": "\"bicycle\" | \"car\" | \"cargo_bicycle\" | \"moped\" | \"other\" | \"scooter_seated\" | \"scooter_standing\""
-    },
-    "VehiclePropulsion": {
-      "kind": "type",
-      "signature": "\"combustion\" | \"combustion_diesel\" | \"electric\" | \"electric_assist\" | \"human\" | \"hybrid\" | \"hydrogen_fuel_cell\" | \"plug_in_hybrid\""
-    },
-    "VehicleTypeDetail": {
-      "kind": "interface",
-      "members": {
-        "accessories?": {
-          "signature": "string[] | undefined"
-        },
-        "co2PerKm?": {
-          "signature": "number | undefined"
-        },
-        "color?": {
-          "signature": "string | undefined"
-        },
-        "formFactor?": {
-          "signature": "VehicleFormFactor | undefined"
-        },
-        "iconUrl?": {
-          "signature": "string | undefined"
-        },
-        "iconUrlDark?": {
-          "signature": "string | undefined"
-        },
-        "id?": {
-          "signature": "string | undefined"
-        },
-        "imageUrl?": {
-          "signature": "string | undefined"
-        },
-        "make?": {
-          "signature": "string | undefined"
-        },
-        "model?": {
-          "signature": "string | undefined"
-        },
-        "name": {
-          "signature": "string"
-        },
-        "nativeId?": {
-          "signature": "string | undefined"
-        },
-        "propulsion?": {
-          "signature": "string | undefined"
-        },
-        "returnConstraint?": {
-          "signature": "RentalReturnConstraint | undefined"
-        },
-        "returnConstraintGuessed?": {
-          "signature": "boolean | undefined"
-        },
-        "riderCapacity?": {
-          "signature": "number | undefined"
-        }
-      },
-      "signature": ""
     },
     "Wgs84Bounds": {
       "kind": "type",

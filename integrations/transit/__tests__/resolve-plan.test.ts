@@ -1,4 +1,4 @@
-import type { IntegrationContext, TransitProvider } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, TransitProvider } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
 import type { MobilityEnvelope } from "@openmapx/mobility-core/result";
@@ -165,7 +165,7 @@ function fixture(healthy = true, cacheResolution = false) {
     registerSearchSuggestionProvider: () => {},
     registerRoute: (method: string, path: string, handler: Handler) =>
       handlers.set(`${method} ${path}`, handler),
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
   setup(ctx);
   async function request(path: string, body: unknown) {
     const handler = handlers.get(`POST ${path}`);

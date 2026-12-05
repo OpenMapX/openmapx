@@ -1,12 +1,12 @@
 import type { LngLat, WeatherOptions } from "@openmapx/core";
-import { type IntegrationContext, scalarQueries } from "@openmapx/integration-framework";
+import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
 import { createWeatherOrchestrator } from "./orchestrator.js";
 
 function roundCoord2(n: number): string {
   return (Math.round(n * 100) / 100).toFixed(2);
 }
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const orchestrator = createWeatherOrchestrator(ctx);
 
   ctx.registerRoute("GET", "/current", async (req, reply) => {

@@ -1,5 +1,5 @@
 import type { RoadConditionEvent } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import type { DirectionsResult, RoutingProvider, TravelMode } from "@openmapx/provider-kit/routing";
 import { describe, expect, it, vi } from "vitest";
 import { setup } from "../../index.js";
@@ -57,13 +57,13 @@ export function createDirectionsResult(routes: DirectionsResult["routes"] = []):
 }
 
 interface RoutingHandlerEnvironmentOptions {
-  contextOverrides?: Partial<IntegrationContext>;
+  contextOverrides?: Partial<HostIntegrationContext>;
   routingProviders: RoutingProviderFixture[];
   /** Exclusion points every closure lookup returns, whatever the road-condition events say. */
   closurePoints?: [number, number][];
   closureEvents?: RoadConditionEvent[];
   additionalIntegrations?: Record<string, unknown[]>;
-  metricsRecorder?: IntegrationContext["metricsRecorder"];
+  metricsRecorder?: HostIntegrationContext["metricsRecorder"];
 }
 
 export function createRoutingHandlerEnvironment(options: RoutingHandlerEnvironmentOptions): {
@@ -142,7 +142,7 @@ export function createRoutingHandlerEnvironment(options: RoutingHandlerEnvironme
     },
     ...(options.metricsRecorder ? { metricsRecorder: options.metricsRecorder } : {}),
     ...options.contextOverrides,
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 
   setup(context);
 

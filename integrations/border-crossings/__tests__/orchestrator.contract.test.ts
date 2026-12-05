@@ -2,7 +2,7 @@ import type { BoundingBox } from "@openmapx/core";
 import type {
   BorderCrossing,
   BorderCrossingProvider,
-  IntegrationContext,
+  HostIntegrationContext,
 } from "@openmapx/integration-framework";
 import { describe, expect, test, vi } from "vitest";
 import { createBorderCrossingDataSource } from "../data-source.js";
@@ -46,7 +46,7 @@ function provider(
 function ctxWith(
   providers: BorderCrossingProvider[],
   opts: { disallowed?: string[] } = {},
-): IntegrationContext {
+): HostIntegrationContext {
   const quiet = (): void => {};
   return {
     getProviderOrder: () => [],
@@ -59,7 +59,7 @@ function ctxWith(
         : [],
     getDisallowedSourceIds: opts.disallowed ? async () => new Set(opts.disallowed) : undefined,
     log: { warn: quiet, error: quiet, info: quiet, debug: quiet },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
 describe("border-crossings data source", () => {

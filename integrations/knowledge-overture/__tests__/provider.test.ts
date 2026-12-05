@@ -1,5 +1,5 @@
 import { OVERTURE_PLACES_SCHEMA_VERSION } from "@openmapx/core/published-data";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { integrationManifestSchema } from "@openmapx/integration-framework";
 import { installHostCapabilities } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,7 +21,7 @@ function makeDb(overrideExecute?: MockDb["execute"]): MockDb {
   };
 }
 
-function makeCtx(db?: MockDb): IntegrationContext {
+function makeCtx(db?: MockDb): HostIntegrationContext {
   return {
     id: "knowledge-overture",
     manifest: {} as never,
@@ -49,7 +49,7 @@ function makeCtx(db?: MockDb): IntegrationContext {
     on: vi.fn(),
     onShutdown: vi.fn(),
     getIntegrationsByDomain: vi.fn().mockReturnValue([]),
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
 function makeOvertureSpatialRow(overrides?: Partial<{ gers_id: string; name: string }>) {

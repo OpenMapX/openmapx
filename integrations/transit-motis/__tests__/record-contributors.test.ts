@@ -1,6 +1,6 @@
 import type {
   AttributionIndexHandle,
-  IntegrationContext,
+  HostIntegrationContext,
   TransitProvider,
 } from "@openmapx/integration-framework";
 import { describe, expect, it, vi } from "vitest";
@@ -60,7 +60,7 @@ it("captures the exact requested service supplier on the production geometry ada
       registerTransitProvider: (p: TransitProvider) => {
         provider = p;
       },
-    } as unknown as IntegrationContext,
+    } as unknown as HostIntegrationContext,
     { motisLocalInstance: { client: {} }, transitousInstance: { client: {} } } as Parameters<
       typeof setupLocal
     >[1],

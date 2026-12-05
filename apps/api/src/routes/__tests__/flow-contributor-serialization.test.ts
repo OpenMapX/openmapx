@@ -1,6 +1,6 @@
 import { featureCollectionToRoadFlowSegments } from "@integrations/openconditions/road-conditions/flow";
 import { setup } from "@integrations/road-conditions/index";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import Fastify, { type HTTPMethods, type RouteHandlerMethod } from "fastify";
 import { expect, it } from "vitest";
 
@@ -55,7 +55,7 @@ it("preserves selected OC field receipts through real GeoJSON and projected-rout
     registerRoute: (
       method: string,
       path: string,
-      handler: Parameters<IntegrationContext["registerRoute"]>[2],
+      handler: Parameters<HostIntegrationContext["registerRoute"]>[2],
     ) =>
       app.route({
         method: method as HTTPMethods,
@@ -69,7 +69,7 @@ it("preserves selected OC field receipts through real GeoJSON and projected-rout
     getProviderOrder: () => [],
     getIntegrationsByDomain: () => [{ providers: new Map([["road-conditions", [provider]]]) }],
     log: { info() {}, warn() {}, error() {}, debug() {} },
-  } as unknown as IntegrationContext);
+  } as unknown as HostIntegrationContext);
   try {
     const response = await app.inject({ method: "GET", url: "/flow?bbox=5,50,7,52" });
     expect(response.statusCode).toBe(200);

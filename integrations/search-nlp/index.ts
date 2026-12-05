@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { fetchJson } from "@openmapx/core";
 import type {
   AiSearchDisclosure,
-  IntegrationContext,
+  HostIntegrationContext,
   NlpProvider,
 } from "@openmapx/integration-framework";
 import { resolveBrandPredicates } from "./brand-resolution";
@@ -30,22 +30,22 @@ export const MAX_QUERY_CHARACTERS = 500;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
-function readString(ctx: IntegrationContext, key: string): string | undefined {
+function readString(ctx: HostIntegrationContext, key: string): string | undefined {
   const v = ctx.config[key];
   return typeof v === "string" && v.length > 0 ? v : undefined;
 }
 
-function readNumber(ctx: IntegrationContext, key: string): number | undefined {
+function readNumber(ctx: HostIntegrationContext, key: string): number | undefined {
   const v = ctx.config[key];
   return typeof v === "number" && Number.isFinite(v) ? v : undefined;
 }
 
-function readPositiveInteger(ctx: IntegrationContext, key: string): number | undefined {
+function readPositiveInteger(ctx: HostIntegrationContext, key: string): number | undefined {
   const v = ctx.config[key];
   return typeof v === "number" && Number.isInteger(v) && v > 0 ? v : undefined;
 }
 
-function localAiEndpoint(ctx: IntegrationContext): string | undefined {
+function localAiEndpoint(ctx: HostIntegrationContext): string | undefined {
   return ctx.getRequiredService("local-ai")?.url;
 }
 
@@ -54,7 +54,7 @@ function localAiEndpoint(ctx: IntegrationContext): string | undefined {
  * deterministic keyword floor so `chain.parse` can never fail outright.
  */
 export function __buildProviders(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   definitions: ProviderDefinition[] = readProviderDefinitions(ctx),
 ): NlpProvider[] {
   const roundDecimals = readNumber(ctx, "roundCoordsDecimals") ?? DEFAULT_ROUND_DECIMALS;
@@ -96,7 +96,7 @@ function breakerKey(id: string): string {
  */
 export async function __filterOpenBreakers(
   providers: NlpProvider[],
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
 ): Promise<NlpProvider[]> {
   const out: NlpProvider[] = [];
   for (const p of providers) {
@@ -162,7 +162,7 @@ type QuotaOutcome = "allowed" | "denied" | "unavailable";
  * development checkout) a best-effort cache counter stands in.
  */
 async function consumeParseQuota(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   clientKey: string,
   limit: number,
 ): Promise<QuotaOutcome> {
@@ -203,7 +203,7 @@ function digest(value: string): string {
  * unreachable, every cloud call is refused: paid usage is never unmetered.
  */
 function budgetCloudProviders(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   providers: NlpProvider[],
   budgetKey: string,
   limits: { perDay: number; perClientPerHour: number },
@@ -237,7 +237,7 @@ function budgetCloudProviders(
  * Never throws, never blocks setup.
  */
 async function ensureOllamaModel(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   definition: Extract<ProviderDefinition, { type: "ollama" }>,
 ): Promise<void> {
   try {
@@ -299,7 +299,7 @@ export function computeAiSearchDisclosure(
   };
 }
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const definitions = readProviderDefinitions(ctx);
   const providers = __buildProviders(ctx, definitions);
   const configuredPrivacyMode = readString(ctx, "privacyMode");

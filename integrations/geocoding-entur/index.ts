@@ -8,13 +8,13 @@ import {
 } from "@openmapx/entur-client";
 import {
   createGeocoderSuggestionProvider,
-  type IntegrationContext,
+  type HostIntegrationContext,
   resolveIntegrationContributors,
 } from "@openmapx/integration-framework";
 import { registerPlaceResolver } from "@openmapx/place-ids";
 import { createEnturGeocodingProvider } from "./provider.js";
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const generation = new AbortController();
   const country = normalizeEnturGeocoderCountry(ctx.config.boundaryCountry);
   const multiModal = ctx.config.multiModal ?? "parent";

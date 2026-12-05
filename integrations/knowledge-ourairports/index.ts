@@ -7,7 +7,7 @@ import {
   type SearchSuggestionQuery,
 } from "@openmapx/core";
 import {
-  type IntegrationContext,
+  type HostIntegrationContext,
   resolveIntegrationContributors,
   type SearchSuggestionProvider,
   scalarQueries,
@@ -81,13 +81,13 @@ function recordToHit(r: AirportRecord): SearchHit {
 }
 
 type AirportMatchSearch = (
-  log: IntegrationContext["log"],
+  log: HostIntegrationContext["log"],
   query: string,
   limit?: number,
 ) => Promise<AirportSearchMatch[]>;
 
 export function createOurAirportsSuggestionProvider(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   search: AirportMatchSearch = searchAirportMatches,
 ): SearchSuggestionProvider {
   return {
@@ -151,7 +151,7 @@ export function createOurAirportsSuggestionProvider(
  * distance (bbox query returns importance-ordered, not distance-ordered).
  */
 async function findNearestAirports(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   lat: number,
   lng: number,
   limit: number,
@@ -184,7 +184,7 @@ async function findNearestAirports(
   return [];
 }
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const releaseBackgroundLoad = startBackgroundLoad(ctx.http, ctx.log);
   ctx.onShutdown(async () => releaseBackgroundLoad());
   ctx.registerKnowledgeProvider(

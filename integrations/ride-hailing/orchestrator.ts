@@ -1,6 +1,6 @@
 import {
   classifyProviderFailure,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type RideProvider,
   type RideQuoteRequest,
 } from "@openmapx/integration-framework";
@@ -49,7 +49,7 @@ function coversPickup(provider: RideProvider, pickup: [number, number]): boolean
   return withinBbox(bbox, pickup);
 }
 
-export function createRideOrchestrator(ctx: IntegrationContext) {
+export function createRideOrchestrator(ctx: HostIntegrationContext) {
   const comparisonUnlocked = ctx.config.allowQuoteComparison === true;
 
   function collectProviders(): ResolvedRideProvider[] {

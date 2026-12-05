@@ -1,6 +1,6 @@
 import {
   captureTransitContributors,
-  type IntegrationContext,
+  type HostIntegrationContext,
   ProviderRetiredError,
   resolveIntegrationContributors,
   snapshotContributors,
@@ -12,7 +12,7 @@ import { createMbtaClient } from "./client";
 import { MbtaError } from "./errors";
 import { createMbtaProvider } from "./provider";
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const generation = new AbortController();
   const receipts = snapshotContributors(resolveIntegrationContributors(ctx, ["mbta"]));
   const client = createMbtaClient({

@@ -9,7 +9,7 @@ import type {
 import { closesRoadForCars, isLocalAccessClosure } from "@openmapx/core";
 import {
   collectOrderedProviders,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type RoadConditionsProvider,
 } from "@openmapx/integration-framework";
 import { assessRoadConditionForRoute } from "./road-condition-routing.js";
@@ -98,7 +98,7 @@ function sampleCoords(coords: number[][]): LngLat[] {
  * contract — never on `@openconditions/*` packages directly.
  */
 export async function activeClosuresForBbox(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   bbox: BBox,
   at?: Date,
   mode: TravelMode = "driving",

@@ -3,7 +3,7 @@ import {
   type ChargingSiteProvider,
   type ChargingSiteQuery,
   createSiteOrchestrator,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type SiteOrchestrator,
 } from "@openmapx/integration-framework";
 
@@ -12,7 +12,7 @@ import {
  * search and one read by id; see `createSiteOrchestrator`.
  */
 export function createChargingSiteOrchestrator(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
 ): SiteOrchestrator<ChargingSiteProvider, ChargingSite, ChargingSiteQuery> {
   return createSiteOrchestrator<ChargingSiteProvider, ChargingSite, ChargingSiteQuery>(ctx, {
     domain: "charging-sites",

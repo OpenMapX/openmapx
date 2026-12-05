@@ -1,6 +1,6 @@
 import {
   effectiveProviderOrder,
-  type IntegrationContext,
+  type HostIntegrationContext,
   providerOrderFingerprintInput,
 } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
@@ -75,7 +75,7 @@ function makeProvider(
 function makeCtx(
   integrations: { id: string; provider: RoutingProvider }[],
   order: readonly string[] = [],
-): IntegrationContext {
+): HostIntegrationContext {
   return {
     getProviderOrder: (domain: string) => (domain === "routing" ? order : []),
     getIntegrationsByDomain: (_domain: string) =>
@@ -83,7 +83,7 @@ function makeCtx(
         id: i.id,
         providers: new Map<string, unknown[]>([["routing", [i.provider]]]),
       })),
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
 describe("routing orchestrator getRoutingProviders", () => {

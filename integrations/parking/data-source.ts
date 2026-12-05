@@ -8,7 +8,7 @@ import { CATEGORY_FILTERS } from "@openmapx/core";
 import { currentlyOpen } from "@openmapx/core/server";
 import {
   type DataSourceSearchResult,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type MobilityDataSourceProvider,
   type ParkingSite,
   selectedOptions as selected,
@@ -196,7 +196,7 @@ function matches(site: ParkingSite, filters: Record<string, unknown> | undefined
  * reason, so the host does not cache it and the map says a closer view loads
  * more only when it does.
  */
-export function createParkingDataSource(ctx: IntegrationContext): MobilityDataSourceProvider {
+export function createParkingDataSource(ctx: HostIntegrationContext): MobilityDataSourceProvider {
   const sites = createParkingSiteOrchestrator(ctx);
   return {
     id: "parking",

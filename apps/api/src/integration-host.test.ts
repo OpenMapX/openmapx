@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import {
   collectOrderedProviders,
   effectiveProviderOrder,
+  type HostIntegrationContext,
   type IntegrationContext,
 } from "@openmapx/integration-framework";
 import { getPlaceResolver, registerPlaceResolver } from "@openmapx/place-ids";
@@ -855,6 +856,48 @@ describe("initIntegrations — loader", () => {
       expect((await app.inject("/api/integrations/demo/owned")).statusCode).toBe(200);
     });
 
+    it("hands installed code the public context and a built-in the host context", async () => {
+      const hostMembers = [
+        "attributionIndex",
+        "providerHealth",
+        "metricsRecorder",
+        "cursorCodec",
+        "registerDisclosure",
+        "emit",
+        "on",
+        "getIntegrationsByDomain",
+        "getProviderOrder",
+        "getProviderOrderFingerprint",
+        "getDisallowedSourceIds",
+        "getDisallowedIntegrationIds",
+        "getRoadConditionsPolicySnapshot",
+      ];
+      writeInstalled(
+        "demo",
+        [
+          "// hands installed code the public context and a built-in the host context",
+          "export function setup(ctx) {",
+          "  globalThis.__omxInstalledContext = ctx;",
+          '  ctx.registerRoute("GET", "/id", (_request, reply) => reply.send({ id: ctx.manifest.id }));',
+          "}",
+        ].join("\n"),
+      );
+      writeBuiltIn("host", "export function setup(ctx) { globalThis.__omxInstalledHost = ctx; }\n");
+      const app = makeApp();
+
+      await initIntegrations(app, [installed(), builtIn()]);
+
+      const installedContext = g.__omxInstalledContext as Record<string, unknown>;
+      expect(Object.isFrozen(installedContext)).toBe(true);
+      expect(hostMembers.filter((name) => name in installedContext)).toEqual([]);
+      expect(Object.keys(installedContext)).toEqual(
+        expect.arrayContaining(["id", "manifest", "http", "registerRoute", "schedule"]),
+      );
+      expect((await app.inject("/api/integrations/demo/id")).json()).toEqual({ id: "demo" });
+      const hostContext = g.__omxInstalledHost as Record<string, unknown>;
+      expect(hostMembers.filter((name) => !(name in hostContext))).toEqual([]);
+    });
+
     it("serves no installed frontend bundle", async () => {
       const directory = writeInstalled(
         "demo",
@@ -939,8 +982,6 @@ describe("initIntegrations — loader", () => {
           "export function setup(ctx) {",
           '  ctx.registerRoute("GET", "/owned", (_request, reply) => reply.send({ owned: true }));',
           '  registerPlaceResolver("bad", async () => null);',
-          '  ctx.on("integration.loaded", (event) => globalThis.__omxInstalledSpy(event));',
-          '  ctx.registerDisclosure({ kind: "ai-search", mode: "off" });',
           "  ctx.onActivate(() => { globalThis.__omxInstalledActivated = true; });",
           "  ctx.onShutdown(async () => {",
           "    globalThis.__omxInstalledShutdowns = (globalThis.__omxInstalledShutdowns ?? 0) + 1;",
@@ -953,8 +994,6 @@ describe("initIntegrations — loader", () => {
         "good",
         'export function setup(ctx) { ctx.registerRoute("GET", "/ok", (_q, reply) => reply.send({ ok: true })); }\n',
       );
-      const spy = vi.fn();
-      g.__omxInstalledSpy = spy;
       const app = makeApp();
 
       const expectLeftOut = async (shutdowns: number) => {
@@ -963,12 +1002,10 @@ describe("initIntegrations — loader", () => {
           loadState: "failed",
           loadError: { phase: "setup", message: "bad setup" },
         });
-        expect(getIntegration("bad")?.disclosures).toBeUndefined();
         expect(getIntegration("good")?.loadState).toBe("loaded");
         expect((await app.inject("/api/integrations/good/ok")).statusCode).toBe(200);
         expect((await app.inject("/api/integrations/bad/owned")).statusCode).toBe(404);
         expect(getPlaceResolver("bad")).toBeUndefined();
-        expect(spy).not.toHaveBeenCalled();
         expect(g.__omxInstalledActivated).toBeUndefined();
         expect(g.__omxInstalledShutdowns).toBe(shutdowns);
         expect(failedIntegrationLoads(["bad", "good"])).toEqual([
@@ -1266,18 +1303,12 @@ describe("initIntegrations — loader", () => {
           "export function setup(ctx) {",
           "  generation += 1;",
           "  ctx.registerWeatherProvider(weather(`p${generation}`));",
-          "  if (generation === 2) {",
-          '    ctx.on("late.refreshed", () => { globalThis.__omxInstalledHeard = true; });',
-          "    return;",
-          "  }",
+          "  if (generation === 2) return;",
           "  setTimeout(async () => {",
           "    await globalThis.__omxInstalledGate;",
           '    ctx.registerWeatherProvider(weather("late-1"));',
           '    ctx.registerWeatherProvider(weather("late-2"));',
           '    ctx.registerRoute("GET", "/late", (_request, reply) => reply.send({ late: true }));',
-          '    ctx.emit("late.refreshed", {});',
-          '    const unsubscribe = ctx.on("late.refreshed", () => {});',
-          "    unsubscribe();",
           "    const accepted = ctx.setDataSources([]);",
           '    registerPlaceResolver("late", async () => null);',
           "    ctx.onShutdown(async () => {});",
@@ -1320,15 +1351,12 @@ describe("initIntegrations — loader", () => {
           ),
         ).toEqual(["p2"]);
         expect((await app.inject("/api/integrations/late/late")).statusCode).toBe(404);
-        expect(g.__omxInstalledHeard).toBeUndefined();
         expect(getPlaceResolver("late")).toBeUndefined();
         const ignored = warn.mock.calls
           .map(([, message]) => String(message))
           .filter((message) => message.includes("was unloaded"));
         expect(ignored.sort()).toEqual(
           [
-            "emit",
-            "on",
             "onShutdown",
             "registerPlaceResolver",
             "registerRoute",
@@ -3114,9 +3142,9 @@ describe("resolved service cache identity", () => {
 });
 
 describe("operator-set provider order", () => {
-  const contexts = new Map<string, IntegrationContext>();
+  const contexts = new Map<string, HostIntegrationContext>();
   const scope = globalThis as typeof globalThis & {
-    __omxOrderContexts?: Map<string, IntegrationContext>;
+    __omxOrderContexts?: Map<string, HostIntegrationContext>;
     __omxOrderDuringSetup?: readonly string[];
   };
   let root: string;
@@ -3170,7 +3198,7 @@ describe("operator-set provider order", () => {
     );
   }
 
-  const ctxOf = (id: string): IntegrationContext => {
+  const ctxOf = (id: string): HostIntegrationContext => {
     const ctx = contexts.get(id);
     if (!ctx) throw new Error(`no context captured for ${id}`);
     return ctx;

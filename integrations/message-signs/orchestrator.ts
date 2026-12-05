@@ -1,6 +1,6 @@
 import {
   createSiteOrchestrator,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type MessageSign,
   type MessageSignProvider,
   type MessageSignQuery,
@@ -12,7 +12,7 @@ import {
  * search and one read by id; see `createSiteOrchestrator`.
  */
 export function createMessageSignOrchestrator(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
 ): SiteOrchestrator<MessageSignProvider, MessageSign, MessageSignQuery> {
   return createSiteOrchestrator<MessageSignProvider, MessageSign, MessageSignQuery>(ctx, {
     domain: "message-signs",

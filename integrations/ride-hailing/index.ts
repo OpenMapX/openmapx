@@ -1,4 +1,4 @@
-import { type IntegrationContext, scalarQueries } from "@openmapx/integration-framework";
+import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
 import { createRideOrchestrator, RideComparisonError } from "./orchestrator.js";
 import { parseRideQuery } from "./query.js";
 
@@ -30,7 +30,7 @@ function readProviderIds(body: unknown): string[] {
  *   GET  /:provider/open     → 302 redirect to the provider handoff
  *   GET  /:provider/handoff  → { handoff } (same link as JSON, for previews/tests)
  */
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const orchestrator = createRideOrchestrator(ctx);
 
   ctx.registerRoute("GET", "/providers", async (req, reply) => {

@@ -1,4 +1,4 @@
-import { captureCacheWriter, type IntegrationContext } from "@openmapx/integration-framework";
+import { captureCacheWriter, type HostIntegrationContext } from "@openmapx/integration-framework";
 
 interface RefreshResponse {
   status: number;
@@ -12,7 +12,7 @@ const unavailable = (): RefreshResponse => ({
 });
 
 /** Only call with an authenticated handle ID. Successful bodies live for two minutes. */
-export function createRefreshReplay(ctx: IntegrationContext) {
+export function createRefreshReplay(ctx: HostIntegrationContext) {
   const local = new Map<string, Promise<RefreshResponse>>();
   async function permitted(result: RefreshResponse): Promise<RefreshResponse> {
     if (result.status !== 200) return result;

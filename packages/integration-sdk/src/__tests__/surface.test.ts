@@ -86,6 +86,64 @@ describe("integration SDK surface", () => {
       expect(name in root).toBe(false);
   });
 
+  it("keeps the orchestrators' host services out", async () => {
+    const removed = {
+      "@openmapx/integration-sdk/attribution": [
+        "captureIntegrationContributorCatalogue",
+        "resolveCapturedContributors",
+      ],
+      "@openmapx/integration-sdk/data-source": [
+        "createSharedMobilityContributorResolver",
+        "createSharedMobilityProvider",
+      ],
+      "@openmapx/integration-sdk/errors": ["OpaqueCursorError"],
+      "@openmapx/integration-sdk/testing": ["fakeAttributionIndex", "installHostCapabilities"],
+    };
+    for (const [specifier, names] of Object.entries(removed)) {
+      const entry = await import(specifier);
+      for (const name of names) expect(name in entry, `${specifier} ${name}`).toBe(false);
+    }
+    const { createMockIntegrationContext } = await import("@openmapx/integration-sdk/testing");
+    const ctx = createMockIntegrationContext();
+    // @ts-expect-error provider order belongs to the host's orchestrators
+    expect(ctx.getProviderOrder).toBeTypeOf("function");
+    // @ts-expect-error peer discovery belongs to the host's orchestrators
+    expect(ctx.getIntegrationsByDomain).toBeTypeOf("function");
+    // @ts-expect-error disclosures are registered by built-ins only
+    expect(ctx.registered.disclosures).toEqual([]);
+  });
+
+  it("credits only the integration's own manifest sources", async () => {
+    const { resolveIntegrationContributors } = await import(
+      "@openmapx/integration-sdk/attribution"
+    );
+    const manifest = {
+      id: "demo",
+      domains: ["weather"],
+      dataSources: [
+        {
+          sourceId: "demo-feed",
+          name: "Demo feed",
+          url: "https://example.org",
+          providerCountry: "DE",
+          providerPrivacyUrl: "https://example.org/privacy",
+          licensing: { version: 1 as const, bindings: [] },
+        },
+      ],
+    };
+    const host = {
+      manifest,
+      attributionIndex: {
+        getById: () => ({ sourceId: "motis-feed", name: "MOTIS feed" }),
+      },
+    };
+    expect(
+      resolveIntegrationContributors(host, ["demo-feed", "motis-feed"]).map(
+        (credit) => credit.sourceId,
+      ),
+    ).toEqual(["demo-feed"]);
+  });
+
   it("keeps the host's place-resolver controls out of the places entry", async () => {
     const places = await import("@openmapx/integration-sdk/places");
     const placeIds = await import("@openmapx/place-ids");

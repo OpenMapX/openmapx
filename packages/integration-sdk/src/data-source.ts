@@ -11,10 +11,6 @@ export type {
   DataSourceSearchResult,
   MobilityDataSourceProvider,
 } from "@openmapx/integration-framework/contracts/mobility-data-source-provider";
-export {
-  createSharedMobilityContributorResolver,
-  createSharedMobilityProvider,
-} from "@openmapx/integration-framework/shared-mobility-provider";
 export type {
   MobilityHttpRequestOptions,
   MobilityHttpTransport,

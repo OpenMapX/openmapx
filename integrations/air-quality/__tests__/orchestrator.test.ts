@@ -1,6 +1,6 @@
 import type {
   AirQualityProvider,
-  IntegrationContext,
+  HostIntegrationContext,
   LoadedIntegration,
   ProviderHealthSnapshot,
 } from "@openmapx/integration-framework";
@@ -54,7 +54,7 @@ function integration(
 function context(integrations: LoadedIntegration[]) {
   const ctx = createMockIntegrationContext({ id: "air-quality" });
   Object.assign(ctx, { getIntegrationsByDomain: () => integrations });
-  return ctx as IntegrationContext;
+  return ctx as HostIntegrationContext;
 }
 
 afterEach(() => vi.useRealTimers());

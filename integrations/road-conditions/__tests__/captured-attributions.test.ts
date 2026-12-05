@@ -1,5 +1,5 @@
 import { projectEventsToRoute, roadConditionFeatureToEvent } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import { assert, describe, expect, it } from "vitest";
@@ -64,7 +64,7 @@ function acquisition(native?: (typeof receipt)[], declared = false) {
     ],
     ...(declared ? {} : { attributionIndex: { list: () => [credit], getById: () => credit } }),
     log: { warn() {} },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
   return { ctx, credit, release, ready, event, manifestSource };
 }
 

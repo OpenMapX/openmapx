@@ -1,5 +1,5 @@
 import type { BBox, RoadConditionEvent } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activeClosuresForBbox } from "../closures";
 import { boundEvent, effect, roadConditionEvent } from "./support/road-condition";
@@ -14,7 +14,7 @@ function makeRoadConditionsCtx(
   providers: RoadConditionsProvider[],
   domain = "road-conditions",
   disallowedSourceIds?: Set<string>,
-): IntegrationContext {
+): HostIntegrationContext {
   return {
     getProviderOrder: () => [],
     getIntegrationsByDomain: (d: string) => {
@@ -36,7 +36,7 @@ function makeRoadConditionsCtx(
       debug: vi.fn(),
     },
     ...(disallowedSourceIds ? { getDisallowedSourceIds: async () => disallowedSourceIds } : {}),
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
 const TEST_BBOX: BBox = [-1, 51, 1, 52];

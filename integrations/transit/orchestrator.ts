@@ -4,7 +4,7 @@ import {
   captureTransitContributors,
   classifyProviderFailure,
   collectOrderedProviders,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type MetricsRecorder,
   type ProviderCallContext,
   type ProviderCallOutcome,
@@ -304,7 +304,7 @@ async function timed<T>(
   }
 }
 
-export function createTransitOrchestrator(ctx: IntegrationContext) {
+export function createTransitOrchestrator(ctx: HostIntegrationContext) {
   const providerHealth: ProviderHealthHandle = ctx.providerHealth ?? noopHealth;
   const metricsRecorder: MetricsRecorder = ctx.metricsRecorder ?? noopMetrics;
 

@@ -3,7 +3,7 @@ import {
   captureResultContributors,
   collectOrderedProviders,
   dataSourceToAttribution,
-  type IntegrationContext,
+  type HostIntegrationContext,
   readCapturedFieldContributors,
   snapshotContributors,
 } from "@openmapx/integration-framework";
@@ -19,7 +19,7 @@ export interface ResolvedProvider {
   contributors?: readonly Attribution[];
 }
 
-export function createRoutingOrchestrator(ctx: IntegrationContext) {
+export function createRoutingOrchestrator(ctx: HostIntegrationContext) {
   // Every provider handed out is wrapped, so each engine call on any path
   // (directions, optimize, schedule, EV, match) passes the shared admission.
   const admission = createRoutingProviderAdmission(ctx);

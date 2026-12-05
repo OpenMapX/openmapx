@@ -2,12 +2,12 @@ import {
   currentOvertureSnapshot,
   OVERTURE_PLACES_SCHEMA_VERSION,
 } from "@openmapx/core/published-data";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { bindDb, overtureKnowledgeSource } from "./provider.js";
 
 export { overtureKnowledgeSource } from "./provider.js";
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const db = ctx.db;
   if (!db) {
     ctx.log.warn("[knowledge-overture] ctx.db undefined — manifest must require postgis");

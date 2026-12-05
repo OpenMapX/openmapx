@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { type AutocompleteResult, setOverpassUrl } from "@openmapx/core";
-import { type IntegrationContext, scalarQueries } from "@openmapx/integration-framework";
+import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
 import { registerPlaceResolver } from "@openmapx/place-ids";
 import {
   expandSearchQuery,
@@ -40,7 +40,7 @@ const MAX_BIAS_ZOOM = 24;
 // Soft TTL 5 min (serve stale + background refresh), hard TTL 2 h (evict).
 const MEM_SOFT_MS = 5 * 60_000;
 const MEM_HARD_MS = 2 * 3600_000;
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const memCache = new MemCache<AutocompleteResult[]>(1000);
   let generation = 0;
   let cacheAvailable = !ctx.cache.onInvalidate;

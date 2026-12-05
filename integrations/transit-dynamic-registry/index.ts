@@ -1,7 +1,7 @@
 import type { BBox } from "@openmapx/core";
 import {
   captureTransitContributors,
-  type IntegrationContext,
+  type HostIntegrationContext,
   ProviderRetiredError,
 } from "@openmapx/integration-framework";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
@@ -55,7 +55,7 @@ function homeArea(entry: RegistryEntry): BBox {
   );
 }
 
-export async function setup(ctx: IntegrationContext): Promise<void> {
+export async function setup(ctx: HostIntegrationContext): Promise<void> {
   const generation = new AbortController();
   const githubToken = ctx.config.githubToken as string | undefined;
 

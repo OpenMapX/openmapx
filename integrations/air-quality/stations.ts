@@ -8,7 +8,7 @@ import {
   convertConcentration,
   type Pollutant,
 } from "@openmapx/air-quality";
-import type { IntegrationContext, StationViewportQuery } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, StationViewportQuery } from "@openmapx/integration-framework";
 import { snapshotContributors } from "@openmapx/integration-framework";
 
 import { resolvePointJurisdiction } from "./jurisdiction.js";
@@ -152,7 +152,7 @@ function toFeature(
 }
 
 function pageResponse(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   input: {
     snapshotId: string;
     snapshot: StationSnapshot;
@@ -200,7 +200,7 @@ function pageResponse(
   return airQualityStationsResponseSchema.parse(response);
 }
 
-export function createStationsService(ctx: IntegrationContext) {
+export function createStationsService(ctx: HostIntegrationContext) {
   const orchestrator = createAirQualityOrchestrator(ctx);
 
   return async function stations(

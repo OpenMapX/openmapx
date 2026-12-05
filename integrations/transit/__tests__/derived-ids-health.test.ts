@@ -1,5 +1,5 @@
 import {
-  type IntegrationContext,
+  type HostIntegrationContext,
   ProviderInputError,
   type TransitProvider,
 } from "@openmapx/integration-framework";
@@ -90,7 +90,7 @@ function fixture() {
             },
           ]
         : [],
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
   const orchestrator = createTransitOrchestrator(ctx);
   return { orchestrator, places: createPlaceTransit(ctx, orchestrator), recordFailure };
 }

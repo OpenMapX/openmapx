@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -20,7 +20,7 @@ function canonical(value: unknown): unknown {
  * restarts and changes whenever the chain does, an environment override
  * included.
  */
-export function geocodingCacheIdentity(ctx: IntegrationContext): string {
+export function geocodingCacheIdentity(ctx: HostIntegrationContext): string {
   const providers = ctx
     .getIntegrationsByDomain("geocoding")
     .map((integration) => ({

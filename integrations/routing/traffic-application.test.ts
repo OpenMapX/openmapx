@@ -7,7 +7,7 @@ import type {
   RoutingTrafficProof,
   TrafficApplicationSnapshot,
 } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -94,7 +94,7 @@ const fallback = {
   reasons: ["unverified_engine_application"],
 };
 /** A context whose data manager answers `applied` and whose one road-conditions provider is complete. */
-function trafficContext(applied: TrafficApplicationSnapshot): IntegrationContext {
+function trafficContext(applied: TrafficApplicationSnapshot): HostIntegrationContext {
   return {
     http: { get: vi.fn().mockResolvedValue(applied) },
     getRequiredService: () => ({ url: "http://localhost:4000" }),
@@ -121,7 +121,7 @@ function trafficContext(applied: TrafficApplicationSnapshot): IntegrationContext
       validUntil: proof.validUntil,
       disallowedSourceIds: [],
     }),
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 const routes = () => [{ trafficProof: proof, geometry: [[7, 50]], mode: "driving" }] as Route[];
 afterEach(() => {
@@ -251,7 +251,7 @@ describe("engine application reconciliation", () => {
         validUntil: proof.validUntil,
         disallowedSourceIds: [],
       }),
-    } as unknown as IntegrationContext;
+    } as unknown as HostIntegrationContext;
     const routes = [{ trafficProof: proof, geometry: [[7, 50]], mode: "driving" }] as Route[];
     expect(
       (await verifyRouteTraffic(ctx, routes, fallback, "routing-valhalla"))?.availability,
@@ -264,7 +264,7 @@ describe("engine application reconciliation", () => {
       getIntegrationsByDomain: () => [
         { providers: new Map([["road-conditions", [{ getEvents }]]]) },
       ],
-    } as unknown as IntegrationContext;
+    } as unknown as HostIntegrationContext;
     expect(
       (await verifyRouteTraffic(legacyCtx, routes, fallback, "routing-valhalla"))?.availability,
     ).not.toBe("current");
@@ -416,7 +416,7 @@ describe("route handler proof orchestration", () => {
             validUntil: proof.validUntil,
             disallowedSourceIds: [],
           }),
-        } as unknown as Partial<IntegrationContext>,
+        } as unknown as Partial<HostIntegrationContext>,
       });
       for (let i = 0; i < 2; i++) {
         const reply = createRoutingTestReply();

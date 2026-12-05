@@ -5,7 +5,7 @@ import { itemAt } from "@openmapx/core/item-at";
 import {
   classifyProviderFailure,
   createFallbackChain,
-  type IntegrationContext,
+  type HostIntegrationContext,
   ProviderDeclinedError,
 } from "@openmapx/integration-framework";
 import {
@@ -61,7 +61,7 @@ function transitWithTransitland(health: ProviderHealth) {
     getProviderOrder: () => [],
     getIntegrationsByDomain: (domain: string) =>
       domain === "transit" ? [{ manifest, providers: new Map([["transit", [provider]]]) }] : [],
-  } as unknown as IntegrationContext);
+  } as unknown as HostIntegrationContext);
 }
 
 describe("caller-supplied identifiers and the provider circuit", () => {

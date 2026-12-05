@@ -6,7 +6,7 @@ import {
   airQualityStationFeatureSchema,
 } from "@openmapx/air-quality";
 import {
-  type IntegrationContext,
+  type HostIntegrationContext,
   type OpaqueCursorCodec,
   OpaqueCursorError,
 } from "@openmapx/integration-framework";
@@ -71,7 +71,7 @@ export class StationCursorExpiredError extends Error {
   readonly statusCode = 409;
 }
 
-function requireRuntime(ctx: IntegrationContext) {
+function requireRuntime(ctx: HostIntegrationContext) {
   if (!ctx.upstreamRuntime)
     throw new StationCursorExpiredError("Station snapshot storage is unavailable");
   return ctx.upstreamRuntime;
@@ -97,7 +97,7 @@ export function policyFingerprint(input: {
 }
 
 export async function createStationSnapshot(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   value: StationSnapshot,
 ): Promise<{ snapshotId: string; snapshot: StationSnapshot }> {
   const runtime = requireRuntime(ctx);
@@ -134,7 +134,7 @@ export async function createStationSnapshot(
 }
 
 export function encodeStationCursor(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   input: { snapshotId: string; queryHash: string; offset: number },
 ): string {
   return requireCodec(ctx.cursorCodec).encode(
@@ -145,7 +145,7 @@ export function encodeStationCursor(
 }
 
 export async function readStationSnapshot(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   token: string,
   queryHash: string,
   disallowedSourceIds: ReadonlySet<string>,

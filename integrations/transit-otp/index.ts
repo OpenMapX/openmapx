@@ -1,6 +1,6 @@
 import {
   captureTransitContributors,
-  type IntegrationContext,
+  type HostIntegrationContext,
   ProviderRetiredError,
   resolveIntegrationContributors,
   snapshotContributors,
@@ -11,7 +11,7 @@ import { transitDataContributors } from "@openmapx/mobility-core/transit-contrib
 import { createOtpClient, OtpError } from "@openmapx/otp-client";
 import { createOtpProvider } from "./provider";
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const generation = new AbortController();
   const receipts = snapshotContributors(resolveIntegrationContributors(ctx, ["otp"]));
   const client = createOtpClient({

@@ -1,5 +1,5 @@
 import {
-  type IntegrationContext,
+  type HostIntegrationContext,
   ProviderRetiredError,
   type TransitProvider,
 } from "@openmapx/integration-framework";
@@ -94,7 +94,7 @@ function orchestrator(
             providers: new Map([["transit", [provider]]]),
           }))
         : [],
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
   return {
     transit: createTransitOrchestrator(ctx),
     recordFailure,

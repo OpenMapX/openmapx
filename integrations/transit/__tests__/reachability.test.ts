@@ -1,4 +1,4 @@
-import type { IntegrationContext, TransitProvider } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, TransitProvider } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
   routeRequest,
@@ -165,7 +165,9 @@ describe("transit reachability server helpers", () => {
     const ctx = createMockIntegrationContext({ id: "transit" });
     const transitProvider = provider(exactPointChecks);
     (
-      ctx as unknown as { getIntegrationsByDomain: IntegrationContext["getIntegrationsByDomain"] }
+      ctx as unknown as {
+        getIntegrationsByDomain: HostIntegrationContext["getIntegrationsByDomain"];
+      }
     ).getIntegrationsByDomain = (domain) =>
       domain === "transit"
         ? ([{ providers: new Map([["transit", [transitProvider]]]) }] as never)

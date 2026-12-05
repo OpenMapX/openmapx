@@ -1,6 +1,6 @@
 import type { BBox } from "@openmapx/core";
 import { describe, expect, test, vi } from "vitest";
-import type { IntegrationContext } from "../context";
+import type { HostIntegrationContext } from "../context";
 import {
   createSiteOrchestrator,
   selectedOptions,
@@ -59,10 +59,10 @@ function ctxWith(providers: Provider[], disallowed?: string[], lines: string[] =
       debug: (m: string) => lines.push(`debug ${m}`),
       error: (m: string) => lines.push(`error ${m}`),
     },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
-function orchestrator(ctx: IntegrationContext) {
+function orchestrator(ctx: HostIntegrationContext) {
   return createSiteOrchestrator<Provider, Site, Query>(ctx, {
     domain: "parking-sites",
     logPrefix: "test",

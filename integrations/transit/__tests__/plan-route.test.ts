@@ -1,5 +1,5 @@
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   TransitProvider,
   TripPlanRequest,
 } from "@openmapx/integration-framework";
@@ -137,7 +137,7 @@ function fixture() {
     registerSearchSuggestionProvider: () => {},
     registerRoute: (method: string, path: string, handler: Handler) =>
       handlers.set(`${method} ${path}`, handler),
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
   setup(ctx);
 
   async function plan(query: Record<string, string>) {

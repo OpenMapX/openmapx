@@ -2,7 +2,7 @@ import {
   type AirQualityProvider,
   assertAirQualityProviderContract,
   compareAirQualityProviders,
-  type IntegrationContext,
+  type HostIntegrationContext,
 } from "@openmapx/integration-framework";
 
 export interface DiscoveredAirQualityProvider {
@@ -21,7 +21,7 @@ function providerLike(value: unknown): value is AirQualityProvider {
 
 /** Discover and validate enabled registrations anew for every canonical request. */
 export function discoverAirQualityProviders(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
 ): DiscoveredAirQualityProvider[] {
   const found: DiscoveredAirQualityProvider[] = [];
   for (const integration of ctx.getIntegrationsByDomain("air-quality")) {

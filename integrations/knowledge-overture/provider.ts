@@ -19,7 +19,7 @@ import {
   currentOvertureSnapshot,
   OVERTURE_PLACES_SCHEMA_VERSION,
 } from "@openmapx/core/published-data";
-import type { DatabaseClient, IntegrationContext } from "@openmapx/integration-framework";
+import type { DatabaseClient, HostIntegrationContext } from "@openmapx/integration-framework";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import {
   contributorsForRecords,
@@ -31,7 +31,7 @@ let db: DatabaseClient | undefined;
 
 export function bindDb(
   database: DatabaseClient,
-  _ctx?: Pick<IntegrationContext, "manifest" | "attributionIndex">,
+  _ctx?: Pick<HostIntegrationContext, "manifest" | "attributionIndex">,
 ): void {
   db = database;
 }

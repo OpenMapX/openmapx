@@ -1,5 +1,5 @@
 import { createTransitOrchestrator } from "@integrations/transit/orchestrator";
-import type { IntegrationContext, TransitProvider } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, TransitProvider } from "@openmapx/integration-framework";
 import type Redis from "ioredis";
 import { describe, expect, it, vi } from "vitest";
 import { ProviderHealth, type ProviderHealthState } from "../index.js";
@@ -108,7 +108,7 @@ describe("caller cancellation and provider health", () => {
               },
             ]
           : [],
-    } as unknown as IntegrationContext);
+    } as unknown as HostIntegrationContext);
     const before = redis.store.get("provider:health:probe");
 
     const controller = new AbortController();
@@ -177,7 +177,7 @@ describe("caller cancellation and provider health", () => {
               },
             ]
           : [],
-    } as unknown as IntegrationContext);
+    } as unknown as HostIntegrationContext);
     // A call starts while the provider is healthy, then the circuit opens and
     // another request claims the probe before the first call is cancelled.
     const controller = new AbortController();

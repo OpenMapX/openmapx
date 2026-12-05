@@ -1,5 +1,5 @@
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   NlpProvider,
   QuotaDecision,
   QuotaWindow,
@@ -57,9 +57,9 @@ interface FakeCacheStore {
 
 function makeCtx(
   config: Record<string, unknown>,
-  extra: Partial<IntegrationContext> = {},
+  extra: Partial<HostIntegrationContext> = {},
 ): {
-  ctx: IntegrationContext;
+  ctx: HostIntegrationContext;
   routes: Map<string, RouteHandler>;
   store: FakeCacheStore;
 } {
@@ -103,7 +103,7 @@ function makeCtx(
     registerHealthCheck: vi.fn(),
     registerDisclosure: vi.fn(),
     ...extra,
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 
   return { ctx, routes, store };
 }

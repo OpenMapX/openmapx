@@ -1,5 +1,5 @@
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   LandmarkModelProvider,
   RouteHandler,
   RouteParams,
@@ -33,13 +33,13 @@ export interface LandmarkIndexSource {
 }
 
 /** Enabled `landmark-models` providers, looked up per request. */
-export function landmarkProviders(ctx: IntegrationContext): LandmarkModelProvider[] {
+export function landmarkProviders(ctx: HostIntegrationContext): LandmarkModelProvider[] {
   return ctx
     .getIntegrationsByDomain(DOMAIN)
     .flatMap((integration) => (integration.providers.get(DOMAIN) ?? []) as LandmarkModelProvider[]);
 }
 
-export function createLandmarkIndexSource(ctx: IntegrationContext): LandmarkIndexSource {
+export function createLandmarkIndexSource(ctx: HostIntegrationContext): LandmarkIndexSource {
   const hidden = parseHiddenAssets(ctx.config.hiddenAssets);
   let cached: { key: string; index: MergedIndex } | null = null;
   return {

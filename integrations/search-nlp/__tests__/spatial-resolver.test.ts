@@ -1,4 +1,4 @@
-import type { GeocodingProvider, IntegrationContext } from "@openmapx/integration-framework";
+import type { GeocodingProvider, HostIntegrationContext } from "@openmapx/integration-framework";
 import { describe, expect, it, vi } from "vitest";
 import { resolveSpatialConstraint } from "../spatial-resolver";
 
@@ -16,7 +16,7 @@ function geocoder(geocode: GeocodingProvider["geocode"]): GeocodingProvider {
 function ctxOf(
   geocoders: Array<[string, GeocodingProvider["geocode"]]>,
   order: readonly string[],
-): IntegrationContext {
+): HostIntegrationContext {
   const integrations = geocoders.map(([id, geocode]) => ({
     id,
     providers: new Map([["geocoding", [geocoder(geocode)]]]),
@@ -24,14 +24,14 @@ function ctxOf(
   return {
     getProviderOrder: (domain: string) => (domain === "geocoding" ? order : []),
     getIntegrationsByDomain: () => integrations,
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
-function makeCtx(geocode: GeocodingProvider["geocode"]): IntegrationContext {
+function makeCtx(geocode: GeocodingProvider["geocode"]): HostIntegrationContext {
   return ctxOf([["geocoding-maptiler", geocode]], ["geocoding-maptiler"]);
 }
 
-function emptyCtx(): IntegrationContext {
+function emptyCtx(): HostIntegrationContext {
   return ctxOf([], []);
 }
 

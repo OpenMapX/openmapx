@@ -11,7 +11,7 @@ import {
   createCollectionOrchestrator,
   createProviderOutages,
 } from "./collection-orchestrator";
-import type { IntegrationContext } from "./context";
+import type { HostIntegrationContext } from "./context";
 import type { ProviderDomain } from "./contracts/provider-shapes";
 
 type SiteProvider = CollectionProvider;
@@ -86,7 +86,7 @@ export function createSiteOrchestrator<
   TSite extends Site,
   TQuery extends SiteQuery,
 >(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   options: SiteOrchestratorOptions<TProvider, TSite, TQuery>,
 ): SiteOrchestrator<TProvider, TSite, TQuery> {
   const outages = createProviderOutages(ctx.log, options.logPrefix);

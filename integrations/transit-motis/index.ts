@@ -1,10 +1,10 @@
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { attribution } from "./attributions.js";
 import { setupCloud } from "./cloud.js";
 import { createTransitMotisInstances, createTransitousInstance } from "./instances.js";
 import { setupLocal } from "./local.js";
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   ctx.onActivate(() => attribution.set(ctx.manifest.dataSources ?? []));
   // The self-hosted MOTIS, if any: the service, the `endpoint` setting or MOTIS_URL.
   const localUrl = ctx.resolvePlatformEndpoint("motis")?.url;

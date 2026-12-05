@@ -1,7 +1,7 @@
 import {
   captureReviewProviderContributors,
   collectOrderedProviders,
-  type IntegrationContext,
+  type HostIntegrationContext,
 } from "@openmapx/integration-framework";
 import { normalizeOsmElementRef } from "@openmapx/mangrove-client";
 import type {
@@ -16,7 +16,7 @@ import type {
  * order), each wrapped to credit the sources its integration declares.
  */
 export function getReviewProviders(
-  source: Pick<IntegrationContext, "getProviderOrder" | "getIntegrationsByDomain">,
+  source: Pick<HostIntegrationContext, "getProviderOrder" | "getIntegrationsByDomain">,
 ): ReviewProvider[] {
   const integrations = new Map(
     source.getIntegrationsByDomain("reviews").map((integration) => [integration.id, integration]),

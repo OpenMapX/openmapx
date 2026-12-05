@@ -13,8 +13,8 @@ import {
 } from "@openmapx/core/published-data";
 import {
   collectOrderedProviders,
+  type HostIntegrationContext,
   httpError,
-  type IntegrationContext,
 } from "@openmapx/integration-framework";
 import { getPresetById } from "@openmapx/presets";
 import type {
@@ -62,7 +62,7 @@ interface ConflationLinkRow {
  * scored spatial matching only".
  */
 async function buildConflationLinkMap(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   osmResults: PoiSearchResult[],
 ): Promise<Map<string, string> | undefined> {
   if (!ctx.db) return undefined;
@@ -175,7 +175,7 @@ function finalize(run: ProviderRun, bbox: BoundingBox): PoiSearchResponse {
   };
 }
 
-export function createPoiSearchOrchestrator(ctx: IntegrationContext) {
+export function createPoiSearchOrchestrator(ctx: HostIntegrationContext) {
   /**
    * The provider whose results are authoritative in a fused category search:
    * the first in the operator's order that declares `"base"` (OSM via

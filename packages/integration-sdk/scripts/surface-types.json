@@ -1,12 +1,10 @@
 {
   ".": [
-    "AttributionIndexHandle",
     "CacheClient",
     "CacheWriter",
     "CustomHealthCheckFn",
     "DatabaseClient",
     "DatabaseTransaction",
-    "Disclosure",
     "HealthCheckResult",
     "HttpClient",
     "HttpClientOptions",
@@ -39,7 +37,6 @@
     "AirQualityEvidence",
     "AirQualityForecastResponse",
     "AirQualityIndex",
-    "AirQualityMetrics",
     "AirQualityProvider",
     "AirQualityProviderFailureCode",
     "AirQualityRejectionReason",

@@ -1,5 +1,5 @@
 import { OverpassTimeoutError, OverpassUnavailableError } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setup } from "../index";
@@ -36,7 +36,7 @@ function makeReply(): FakeReply {
   return reply;
 }
 
-function makeRouteCtx(): IntegrationContext & { routes: Map<string, RouteHandler> } {
+function makeRouteCtx(): HostIntegrationContext & { routes: Map<string, RouteHandler> } {
   const routes = new Map<string, RouteHandler>();
   const ctx = {
     registerRoute(method: string, path: string, handler: RouteHandler) {
@@ -53,7 +53,7 @@ function makeRouteCtx(): IntegrationContext & { routes: Map<string, RouteHandler
     },
     log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
     routes,
-  } as unknown as IntegrationContext & { routes: Map<string, RouteHandler> };
+  } as unknown as HostIntegrationContext & { routes: Map<string, RouteHandler> };
   return ctx;
 }
 
@@ -63,7 +63,9 @@ const VALID_FILTER = {
 
 const VALID_BBOX = { south: 48.85, west: 2.33, north: 48.87, east: 2.37 };
 
-function getHandler(ctx: IntegrationContext & { routes: Map<string, RouteHandler> }): RouteHandler {
+function getHandler(
+  ctx: HostIntegrationContext & { routes: Map<string, RouteHandler> },
+): RouteHandler {
   const handler = ctx.routes.get("POST /filter");
   if (!handler) throw new Error("POST /filter not registered");
   return handler;

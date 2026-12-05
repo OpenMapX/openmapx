@@ -8,7 +8,10 @@ import {
   type RequestJsonScope,
 } from "@openmapx/core";
 import { parseRetryAfterMs } from "@openmapx/core/retry-after";
-import { collectOrderedProviders, type IntegrationContext } from "@openmapx/integration-framework";
+import {
+  collectOrderedProviders,
+  type HostIntegrationContext,
+} from "@openmapx/integration-framework";
 import {
   lookupByNameAndCoords,
   lookupByOsmRef,
@@ -32,7 +35,7 @@ interface ImageTagOptions {
 
 /** Bound before registration: new Commons requests use only host HTTP/policy. */
 export function createOsmImagePhotoProvider(
-  ctx: Pick<IntegrationContext, "http" | "getDisallowedSourceIds">,
+  ctx: Pick<HostIntegrationContext, "http" | "getDisallowedSourceIds">,
 ): PhotoProvider {
   const resolve = async (
     tags: Record<string, string>,
@@ -68,10 +71,10 @@ export function createOsmImagePhotoProvider(
  * it, so a disallowed integration can only be left out before acquisition.
  */
 export type PhotoProviderSource = Pick<
-  IntegrationContext,
+  HostIntegrationContext,
   "getProviderOrder" | "getIntegrationsByDomain"
 > &
-  Pick<Required<IntegrationContext>, "getDisallowedIntegrationIds">;
+  Pick<Required<HostIntegrationContext>, "getDisallowedIntegrationIds">;
 
 /**
  * Photo providers in the operator's order. Unlisted ones follow in
