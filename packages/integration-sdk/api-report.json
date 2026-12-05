@@ -171,6 +171,9 @@
             ],
             "signature": "DatabaseClient | undefined"
           },
+          "getDisallowedSourceIds?": {
+            "signature": "(() => Promise<ReadonlySet<string>>) | undefined"
+          },
           "getRequiredService": {
             "signature": "(key: string) => null | { serviceId: string; url: string; enabled: boolean; }"
           },
@@ -7591,6 +7594,9 @@
           },
           "exportSubject": {
             "signature": "(subjectId: string) => Promise<unknown>"
+          },
+          "getDisallowedSourceIds?": {
+            "signature": "(() => Promise<ReadonlySet<string>>) | undefined"
           },
           "getRequiredService": {
             "signature": "(key: string) => null | { serviceId: string; url: string; enabled: boolean; }"

@@ -118,11 +118,18 @@ subpaths, `zod` and its subpaths, and Node built-ins external; other libraries a
 bundled. Do not import OpenMapX host internals.
 
 The `ctx` an installed integration receives has exactly the members of the SDK's
-`IntegrationContext`. The services built-in orchestrators use to order, monitor
-and police other providers (provider order, provider health, metrics, the
-data-use policy, peer discovery, the attribution index, disclosures and the
-cross-integration event bus) are not part of it. `resolveIntegrationContributors`
-and the media capture helpers credit only your own manifest data sources.
+`IntegrationContext`, as a frozen object: do not assign to it or store state on
+it. The services built-in orchestrators use to order, monitor and police other
+providers (provider order, provider health, metrics, other integrations' data-use
+policy, peer discovery, the attribution index, disclosures and the
+cross-integration event bus) are not part of it. This is the contract, not an
+isolation boundary; see the [trust model](#trust-model).
+
+`resolveIntegrationContributors` and the media capture helpers credit only your
+own declared data sources. An integration that serves data it did not acquire
+itself, such as feeds of the platform's MOTIS or Transitous instance reached
+through `ctx.resolvePlatformEndpoint`, declares each served feed as one of its
+own `dataSources` so it can credit it.
 
 `ctx.registerRoute("GET", "/items", handler)` serves
 `/api/integrations/<id>/items` through the dynamic dispatcher. Installed routes
@@ -325,6 +332,34 @@ Declare integration keys in `configSchema`; read resolved values from `ctx.confi
 and credentials from `ctx.secrets.get(key)`. Mark credentials
 `"x-openmapx-secret": true`; never log them. Extension-level forwarding is
 described under [Extension settings](#extension-settings-config).
+
+### Data-use policy
+
+An operator can disallow sources by licence class (non-commercial, unclear
+rights). The host removes tagged items from JSON responses, but not from tiles,
+images or other binary responses, untagged payloads or the upstream calls you
+make. Check the policy yourself before each acquisition and in every route that
+serves a source's data. `ctx.getDisallowedSourceIds?.()` resolves to the IDs of
+your own declared sources (and your integration id, where a source carries it)
+that the policy currently disallows; it never lists another integration's
+sources. Read it per request, because the operator can change the policy at
+any time:
+
+```ts
+async function assertAllowed(ctx: IntegrationContext, sourceId: string) {
+  const disallowed = await ctx.getDisallowedSourceIds?.();
+  if (disallowed?.has(sourceId)) throw httpError(451, "Disabled by the data-use policy");
+}
+
+ctx.registerRoute("GET", "/tiles/:z/:x/:y.png", async (req, reply) => {
+  await assertAllowed(ctx, "example-radar");
+  // … fetch and send the tile
+});
+```
+
+`httpError` comes from `@openmapx/integration-sdk`. Declare each source's
+`commercialUse` and other licence fields accurately, since the policy is
+computed from them.
 
 ## Web code
 

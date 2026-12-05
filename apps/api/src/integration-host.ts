@@ -1244,18 +1244,28 @@ const PUBLIC_CONTEXT_MEMBERS: Readonly<Record<keyof IntegrationContext, true>> =
   registerSubjectDataHandler: true,
   getRequiredService: true,
   resolvePlatformEndpoint: true,
+  getDisallowedSourceIds: true,
 };
 
 /**
  * What an installed integration's `setup` receives: the public members of
- * `ctx` and nothing else, so code outside the repository cannot reach the
- * orchestrators' health, metrics, policy and peer-discovery members. Each
- * member reads through to `ctx`, so runtime data sources stay visible.
+ * `ctx` and nothing else, so the contract it compiles against is all it is
+ * handed; the orchestrators' health, metrics, policy and peer-discovery
+ * members stay with the host. Each member reads through to `ctx`, so runtime
+ * data sources stay visible. The data-use policy is cut down to the
+ * integration's own sources, so it reveals nothing about other integrations.
  */
 function publicIntegrationContext(ctx: HostIntegrationContext): IntegrationContext {
+  const ownDisallowedSourceIds = async (): Promise<ReadonlySet<string>> => {
+    const disallowed = (await ctx.getDisallowedSourceIds?.()) ?? new Set<string>();
+    const own = new Set([ctx.id, ...(ctx.manifest.dataSources ?? []).map((s) => s.sourceId)]);
+    return new Set([...disallowed].filter((sourceId) => own.has(sourceId)));
+  };
   const view = {};
   for (const member of Object.keys(PUBLIC_CONTEXT_MEMBERS) as (keyof IntegrationContext)[]) {
-    Object.defineProperty(view, member, { enumerable: true, get: () => ctx[member] });
+    const get =
+      member === "getDisallowedSourceIds" ? () => ownDisallowedSourceIds : () => ctx[member];
+    Object.defineProperty(view, member, { enumerable: true, get });
   }
   return Object.freeze(view) as IntegrationContext;
 }

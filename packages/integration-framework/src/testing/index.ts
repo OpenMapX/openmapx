@@ -626,6 +626,7 @@ export interface MockIntegrationContext extends IntegrationContext {
  */
 export interface HostMockIntegrationContext extends HostIntegrationContext, MockIntegrationContext {
   readonly registered: HostCapturedRegistrations;
+  getDisallowedSourceIds?(): Promise<Set<string>>;
 }
 
 /**

@@ -742,8 +742,11 @@ the host backs with concrete implementations. The structural definition lives in
 exports. Built-in integrations receive a `HostIntegrationContext`, which extends
 it with the members only the built-in orchestrators use: the attribution index,
 provider health, metrics, the cursor codec, disclosures, the event bus, peer
-discovery, provider order and the data-use policy resolvers. An installed
-integration receives an object with exactly the public members.
+discovery, provider order and the data-use policy across all integrations. An
+installed integration receives a frozen object with exactly the public members,
+whose data-use policy lists only its own sources. This is the contract, not an
+isolation boundary: installed code runs with full access to the process (see
+[Built-in versus installed](#built-in-versus-installed)).
 
 ### Identity and configuration
 
@@ -1556,6 +1559,7 @@ interface IntegrationContext {
   onShutdown(cleanup: () => Promise<void>): void;
   getRequiredService(key: string): { serviceId: string; url: string; enabled: boolean } | null;
   resolvePlatformEndpoint(id: PlatformEndpointId): ResolvedPlatformEndpoint | null;
+  getDisallowedSourceIds?(): Promise<ReadonlySet<string>>; // installed code: its own sources only
 }
 
 interface HostIntegrationContext extends IntegrationContext {
@@ -1564,7 +1568,7 @@ interface HostIntegrationContext extends IntegrationContext {
   getIntegrationsByDomain(domain: string): LoadedIntegration[];
   getProviderOrder(domain: string): readonly string[];
   getProviderOrderFingerprint(domain: string): string;
-  getDisallowedSourceIds?(): Promise<Set<string>>;
+  getDisallowedSourceIds?(): Promise<Set<string>>; // every integration's sources
   getDisallowedIntegrationIds?(): Promise<Set<string>>;
 }
 ```
@@ -1616,7 +1620,10 @@ runtime (see below). `resolvePlatformEndpoint(id)` returns the instance of a
 platform backend the integration should query, as its health checks probe it
 (see [Platform endpoints](#platform-endpoints)). The two `getDisallowed*` resolvers expose the operator's
 data-use policy: orchestrators skip providers whose source or whole
-integration the policy disallows, and fall back to the next.
+integration the policy disallows, and fall back to the next. An installed
+integration's `getDisallowedSourceIds` lists only its own declared source IDs
+(and its id), so it can gate its own routes and acquisition without learning
+another integration's state.
 
 ## Domains and provider contracts
 

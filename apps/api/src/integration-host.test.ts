@@ -65,6 +65,7 @@ import {
   reloadIntegrations,
   setCompatibilityResolver,
   setDisabledExtensionResolver,
+  setDisallowedSourceResolver,
   shutdownIntegrations,
   startIntegrationHealthRefresh,
   stopIntegrationHealthRefresh,
@@ -868,7 +869,6 @@ describe("initIntegrations — loader", () => {
         "getIntegrationsByDomain",
         "getProviderOrder",
         "getProviderOrderFingerprint",
-        "getDisallowedSourceIds",
         "getDisallowedIntegrationIds",
         "getRoadConditionsPolicySnapshot",
       ];
@@ -896,6 +896,40 @@ describe("initIntegrations — loader", () => {
       expect((await app.inject("/api/integrations/demo/id")).json()).toEqual({ id: "demo" });
       const hostContext = g.__omxInstalledHost as Record<string, unknown>;
       expect(hostMembers.filter((name) => !(name in hostContext))).toEqual([]);
+    });
+
+    it("shows installed code only its own sources of the data-use policy", async () => {
+      const source = (sourceId: string) => ({
+        sourceId,
+        name: sourceId,
+        url: "https://example.test/data",
+        licensing: licensingFromDeclaration("Test", undefined, sourceId),
+        providerCountry: "US",
+        providerPrivacyUrl: "https://example.test/privacy",
+      });
+      writeInstalled(
+        "demo",
+        [
+          "// shows installed code only its own sources of the data-use policy",
+          "export function setup(ctx) { globalThis.__omxInstalledContext = ctx; }",
+        ].join("\n"),
+        { manifest: { dataSources: [source("demo-feed"), source("demo-open")] } },
+      );
+      writeBuiltIn("host", "export function setup(ctx) { globalThis.__omxInstalledHost = ctx; }\n");
+      setDisallowedSourceResolver(
+        async () => new Set(["demo-feed", "demo", "built-in-feed", "other-extension"]),
+      );
+      try {
+        await initIntegrations(makeApp(), [installed(), builtIn()]);
+
+        const installedContext = g.__omxInstalledContext as IntegrationContext;
+        const own = await installedContext.getDisallowedSourceIds?.();
+        expect([...(own ?? [])].sort()).toEqual(["demo", "demo-feed"]);
+        const hostContext = g.__omxInstalledHost as HostIntegrationContext;
+        expect((await hostContext.getDisallowedSourceIds?.())?.size).toBe(4);
+      } finally {
+        setDisallowedSourceResolver(async () => new Set());
+      }
     });
 
     it("serves no installed frontend bundle", async () => {
