@@ -6,6 +6,8 @@ import {
 import { HttpDestinationError } from "@openmapx/core/http/safe-fetch-error";
 import type { ResponseOptions } from "@openmapx/integration-framework";
 
+const DEFAULT_MAX_REDIRECTS = 8;
+
 /** Host-created policy; integration request options cannot expand this list. */
 export interface IntegrationHttpPolicy {
   allowPrivateHosts?: readonly string[];
@@ -77,6 +79,11 @@ export async function fetchIntegrationResponse(
   if (explicitRedirect && !explicitRedirect.allowedHosts.length) {
     throw new Error("integration HTTP redirect allowlist must not be empty");
   }
+  // The core helper's refusals name the target URL; provider keys often sit in its
+  // query, so both refusals are raised here first with fixed messages.
+  const maxRedirects =
+    redirect === "error" ? 0 : Math.max(0, explicitRedirect?.maxRedirects ?? DEFAULT_MAX_REDIRECTS);
+  let redirects = 0;
   let previousOrigin = new URL(url).origin;
   let credentialsRemoved = false;
   let response: Response;
@@ -85,10 +92,14 @@ export async function fetchIntegrationResponse(
       fetchWithRedirects(url, {
         ...init,
         signal,
-        maxRedirects: redirect === "error" ? 0 : explicitRedirect?.maxRedirects,
+        maxRedirects,
         allowedRedirectHosts: explicitRedirect ? [...explicitRedirect.allowedHosts] : undefined,
         follow203Redirect: explicitRedirect?.follow203,
         validateRedirectUrl(next, previous) {
+          if (redirect === "error") throw new Error("integration HTTP redirect refused");
+          if (++redirects > maxRedirects) {
+            throw new Error("integration HTTP redirect limit exceeded");
+          }
           if (
             policy.allowPrivateHosts?.includes(next.hostname) &&
             !policy.allowPrivateHosts.includes(previous.hostname)

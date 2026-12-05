@@ -500,6 +500,68 @@ it("does not expose rejected Location credentials in errors", async () => {
   expect(String(error)).not.toContain("private-password");
 });
 
+describe("redirect refusal messages", () => {
+  // Provider keys often sit in the query string, and these errors reach logs and
+  // an integration's load error, so they name neither the path nor the query.
+  function redirectingFetch() {
+    const fetch = vi.fn(
+      (url: string) =>
+        new Response(null, {
+          status: 302,
+          headers: { Location: `${new URL(url).pathname}?appid=secret-key&hop=next` },
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  }
+  function expectNoTarget(error: unknown) {
+    expect(error).toBeInstanceOf(Error);
+    for (const text of [String(error), String((error as Error).cause ?? "")]) {
+      expect(text).not.toContain("secret-key");
+      expect(text).not.toContain("private-path");
+      expect(text).not.toContain("api.test");
+    }
+  }
+
+  it("refuses a redirect for a credential-bearing request with a fixed message", async () => {
+    const fetch = redirectingFetch();
+    const error = await createHttpClient(createNoopLogger())
+      .get("https://api.test/private-path", {
+        params: { appid: "secret-key" },
+        headers: { "x-api-key": "secret-key" },
+      })
+      .catch((failure: unknown) => failure);
+    expectNoTarget(error);
+    expect(String(error)).toContain("integration HTTP redirect refused");
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a redirect under an explicit error policy with a fixed message", async () => {
+    redirectingFetch();
+    const error = await createHttpClient(createNoopLogger())
+      .getText("https://api.test/private-path?appid=secret-key", {
+        ...options,
+        redirect: "error",
+      })
+      .catch((failure: unknown) => failure);
+    expectNoTarget(error);
+    expect(String(error)).toContain("integration HTTP redirect refused");
+  });
+
+  it.each([
+    ["an explicit limit", { allowedHosts: ["api.test"], maxRedirects: 2 }, 3],
+    ["the default limit", undefined, 9],
+  ] as const)("stops at %s with a fixed message", async (_name, redirect, requests) => {
+    const fetch = redirectingFetch();
+    const error = await createHttpClient(createNoopLogger())
+      .getText("https://api.test/private-path?appid=secret-key", { ...options, redirect })
+      .catch((failure: unknown) => failure);
+    expectNoTarget(error);
+    expect(String(error)).toContain("integration HTTP redirect limit exceeded");
+    expect(fetch).toHaveBeenCalledTimes(requests);
+  });
+});
+
 describe("explicit text/stream success statuses", () => {
   it.each(["getText", "postText", "getStream"] as const)(
     "preserves status and bounded bodies for %s outside its success set",
