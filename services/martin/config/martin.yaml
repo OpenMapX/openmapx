@@ -15,12 +15,13 @@ postgres:
   # to call the functions in the `tiles` schema and nothing else.
   connection_string: $MARTIN_DATABASE_URL
   # Martin publishes every table and function it can see unless told
-  # otherwise, and the database holds OpenConditions' records, crowd claims
-  # and operator-only data. Only the sources declared below are served.
+  # otherwise, and the database holds installed extensions' records and
+  # operator-only data. Only the sources declared below are served.
   auto_publish: false
   functions:
     # The traffic-flow overlay's live tiles; the source id is the URL path
-    # the web client requests (`/martin/segment_flow/{z}/{x}/{y}`).
+    # the web client requests (`/martin/segment_flow/{z}/{x}/{y}`). The
+    # function calls whichever flow tile provider the tile owner was granted.
     segment_flow:
       schema: tiles
       function: segment_flow

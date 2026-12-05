@@ -301,38 +301,49 @@ curl -sf http://localhost:3002/health
 ```
 
 The functions in `tiles` run as `openmapx_tiles_owner`, a role that cannot log
-in, is no superuser and only reads. The traffic-flow function calls
-OpenConditions' `conditions.segment_flow`, which reads OpenConditions' tables
-through OpenConditions' own helper functions. OpenMapX grants
-`openmapx_tiles_owner` nothing in `conditions`. OpenConditions' ingest
-service grants it, at every start after migrating, exactly what the tile
-function reads: `SELECT` on `road_segment`, `segment_speed`, `source` and
-`public_license_policy`, and `EXECUTE` on `segment_flow`,
-`flow_public_licenses` and `flow_osm_credit`. Traffic tiles therefore render
-as soon as OpenConditions has migrated, with no PostGIS restart, the role
-never writes, and it cannot read OpenConditions' credentials or crowd
-reports. A backup restore keeps the grants while the role exists; after a
-restore into a cluster whose roles had to be created again, restarting the
-ingest service grants them again. If an OpenConditions release does not grant
-them, a traffic tile request fails with
-`permission denied for schema conditions` (or for one of its tables) in
-Martin's log, and no code runs with more rights; see
+in, is no superuser and only reads. The traffic-flow function names no
+schema: it calls the flow tile provider, a function
+`<schema>.segment_flow(integer, integer, integer, json)` returning `bytea` on
+which `openmapx_tiles_owner` holds an explicit `EXECUTE` grant. A function in
+the `tiles` or `public` schema, or one owned by a superuser or by one of
+OpenMapX's own `openmapx_` roles, never counts as a provider. Until a provider
+is installed, a traffic tile request fails with
+`no flow tile provider is installed` in Martin's log.
+
+OpenMapX grants `openmapx_tiles_owner` nothing in a provider's schema. The
+provider grants it exactly what its tile function reads; OpenConditions'
+ingest service, for example, grants it at every start after migrating
+`SELECT` on the four tables its function reads and `EXECUTE` on the function
+and its two helpers. Traffic tiles therefore render as soon as the provider
+has granted them, with no PostGIS restart, the role never writes, and it
+cannot read the provider's credentials or other data. A backup restore keeps
+the grants while the roles exist; after a restore into a cluster whose roles
+had to be created again, restarting the provider's service grants them again.
+If a provider grants the function but not what it reads, a traffic tile
+request fails with `permission denied` for the provider's schema or one of
+its tables in Martin's log, and no code runs with more rights; see
 [Community extensions](../administration/community-extensions.md#example-openconditions).
+
+Any other role that may create a function and grant it can therefore become
+the provider, such as an installed extension's role, and when two are
+granted, the alphabetically first schema answers. That is acceptable: an
+installed extension's code already has full access to its own data, and as
+the tile owner it reads only what the tile owner was granted.
 
 PostGIS grants every role read access to its own catalogue tables:
 `spatial_ref_sys`, `geometry_columns` and `geography_columns`. The tile roles
 can read them as well.
 
 Only the superuser can create or replace the functions in `tiles`, and only
-the superuser and the owner of `conditions` those in `conditions`. Until
-OpenConditions creates `conditions`, any role with `CREATE` on the database
-other than the API's and data-manager's could create it, so grant that right
-only to the services that need it. The tile roles may create no objects of
-their own.
+the superuser and a schema's owner those in a provider's schema. Any role
+with `CREATE` on the database other than the API's and data-manager's can
+create a schema of its own, and a provider in it, so grant that right only to
+the services that need it. The tile roles may create no objects of their own.
 
 The tile functions and Martin's login find PostGIS in the superuser's
-`extensions` schema and never search `public`, so no function the API creates
-can run as the tile owner; see
+`extensions` schema and never search `public`, and the traffic-flow function
+calls no provider in `public` or owned by the API, so no function the API
+creates can run as the tile owner; see
 [Database roles](../install/configuration.md#database-roles).
 
 Martin is independent of TileServer GL. Most deployments that only need a

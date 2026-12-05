@@ -322,7 +322,7 @@ SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', datname)
 -- the database for its own schemas, which would let it install any trusted
 -- extension, and creates only the schemas its tag names.
 -- The tile roles create nothing: the tile owner runs whatever a tile reaches,
--- OpenConditions' functions among them, and cannot log in to restore an
+-- a flow tile provider's functions among them, and cannot log in to restore an
 -- object of its own, which only this script gives it.
 CREATE SCHEMA IF NOT EXISTS openmapx_guard;
 REVOKE ALL ON SCHEMA openmapx_guard FROM PUBLIC;
@@ -398,17 +398,24 @@ echo "[openmapx-postgis] database roles ${API_ROLE} and ${DATA_MANAGER_ROLE} rea
 # The tile server's login, and the role its functions run as. Martin may only
 # call the functions in the `tiles` schema, so its role reads no table. Each
 # function runs as `openmapx_tiles_owner`, which cannot log in, is no
-# superuser and only reads, so the code a tile reaches, OpenConditions' among
-# it, never runs with more rights than that. The traffic-flow function calls
-# OpenConditions' `conditions.segment_flow`, which reads OpenConditions'
-# tables through its own helper functions and calls PostGIS unqualified,
-# hence `extensions` on the search path. Martin itself asks for the PostGIS
-# version unqualified when it connects, so its login searches `extensions`
-# too; neither searches public. PostGIS grants the owner role nothing in
-# `conditions`: OpenConditions' ingest service grants it, after every
-# migrate, exactly the tables and functions `conditions.segment_flow` reads,
-# so tiles render as soon as OpenConditions has migrated, and its credentials
-# and crowd data stay unreadable. A restore keeps the grants.
+# superuser and only reads, so the code a tile reaches, a provider's among
+# it, never runs with more rights than that.
+#
+# The traffic-flow function names no provider. A flow tile provider is any
+# function `<schema>.segment_flow(integer, integer, integer, json) RETURNS
+# bytea` on which the owner role holds an explicit EXECUTE grant, outside the
+# schemas `tiles` and `public` and owned by neither a superuser nor a role of
+# OpenMapX's own: the API owns `public` and can grant what it creates there
+# to anyone, and its code must never run as the tile owner. With several
+# providers the alphabetically first schema answers; with none the tile fails
+# with undefined_function. A provider reads its own tables through its own
+# helper functions and may call PostGIS unqualified, hence `extensions` on the
+# search path. Martin itself asks for the PostGIS version unqualified when it
+# connects, so its login searches `extensions` too; neither searches public.
+# PostGIS grants the owner role nothing in a provider's schema: the provider
+# grants it exactly the tables and functions its tile reads, so tiles render
+# as soon as the provider has done so, with no restart, and the rest of its
+# data stays unreadable. A restore keeps the grants.
 # Without MARTIN_DB_PASSWORD the tile server cannot log in.
 if [ -n "${MARTIN_DB_PASSWORD:-}" ]; then
   ESCAPED_TILES_PASSWORD=${MARTIN_DB_PASSWORD//\'/\'\'}
@@ -435,11 +442,34 @@ REVOKE ALL ON SCHEMA tiles FROM PUBLIC;
 GRANT USAGE ON SCHEMA tiles TO ${TILES_ROLE}, ${TILES_OWNER};
 CREATE OR REPLACE FUNCTION tiles.segment_flow(z integer, x integer, y integer, query_params json)
   RETURNS bytea
-  LANGUAGE plpgsql STABLE STRICT PARALLEL SAFE SECURITY DEFINER
+  LANGUAGE plpgsql STABLE STRICT SECURITY DEFINER
   SET search_path = pg_catalog, extensions, pg_temp
 AS \$\$
+DECLARE
+  provider regprocedure;
+  tile bytea;
 BEGIN
-  RETURN conditions.segment_flow(z, x, y, query_params);
+  SELECT p.oid::regprocedure INTO provider
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    JOIN pg_roles r ON r.oid = p.proowner
+   WHERE p.proname = 'segment_flow'
+     AND n.nspname NOT IN ('tiles', 'public')
+     AND NOT r.rolsuper
+     AND NOT starts_with(r.rolname, 'openmapx_')
+     AND p.prorettype = 'bytea'::regtype
+     AND pg_catalog.oidvectortypes(p.proargtypes) = 'integer, integer, integer, json'
+     AND EXISTS (
+       SELECT FROM aclexplode(p.proacl) acl
+        WHERE acl.grantee = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+          AND acl.privilege_type = 'EXECUTE')
+   ORDER BY n.nspname
+   LIMIT 1;
+  IF provider IS NULL THEN
+    RAISE EXCEPTION 'no flow tile provider is installed' USING ERRCODE = 'undefined_function';
+  END IF;
+  EXECUTE format('SELECT %s(\$1, \$2, \$3, \$4)', provider::regproc) INTO tile USING z, x, y, query_params;
+  RETURN tile;
 END;
 \$\$;
 ALTER FUNCTION tiles.segment_flow(integer, integer, integer, json) OWNER TO ${TILES_OWNER};

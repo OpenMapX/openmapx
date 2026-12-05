@@ -110,8 +110,9 @@ gives itself are reset:
 | `openmapx_data_manager` | `extensions`         | Names the schema of every table; a session idle inside a transaction is closed after 10 minutes |
 | `openmapx_tiles`        | `extensions`         | Martin's login; it asks for the PostGIS version when it connects                                |
 
-The tile functions search `pg_catalog, extensions, pg_temp`. OpenConditions'
-roles need `conditions, extensions`; see
+The tile functions search `pg_catalog, extensions, pg_temp`, and so does the
+flow tile provider they call. An extension's roles search the path its
+installation approves; see
 [Community extensions](../administration/community-extensions.md). No service's
 role but the API's searches `public`, so no function the API creates there can
 stand in for one another service calls without a schema.
@@ -151,8 +152,11 @@ The tile server's roles may create nothing at all. PostGIS creates the tile
 function itself and hands it to `openmapx_tiles_owner`, and a restore refuses
 a backup holding any other object of a role that cannot log in, so code that
 runs as the tile owner can leave nothing behind for a restoring superuser.
-The tile owner reads in `conditions` only the tables and functions
-OpenConditions' ingest service grants it; PostGIS grants it nothing there (see
+The traffic-flow tile function calls the `segment_flow` function on which the
+tile owner holds an explicit `EXECUTE` grant, outside the `tiles` and `public`
+schemas and owned by neither a superuser nor an `openmapx_` role. The tile
+owner reads in that provider's schema only the tables and functions the
+provider grants it; PostGIS grants it nothing there (see
 [Martin overlays](../guides/map-tiles.md#martin-overlays)). PostGIS also
 revokes from every role but the superuser the right to create large objects,
 which no event trigger sees and nothing in OpenMapX or OpenConditions uses.

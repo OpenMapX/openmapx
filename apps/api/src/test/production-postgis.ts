@@ -26,7 +26,7 @@ export interface ProductionPostgisPasswords {
   api: string;
   dataManager: string;
   tiles: string;
-  openConditions: string;
+  flowProvider: string;
 }
 
 export function productionPostgisPasswords(): ProductionPostgisPasswords {
@@ -35,7 +35,7 @@ export function productionPostgisPasswords(): ProductionPostgisPasswords {
     api: randomBytes(32).toString("base64url"),
     dataManager: randomBytes(32).toString("base64url"),
     tiles: randomBytes(32).toString("base64url"),
-    openConditions: randomBytes(32).toString("base64url"),
+    flowProvider: randomBytes(32).toString("base64url"),
   };
 }
 
