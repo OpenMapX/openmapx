@@ -20,7 +20,11 @@ export default defineConfig({
     capabilities: "src/capabilities.ts",
   },
   format: ["esm"],
-  dts: { compilerOptions: { ignoreDeprecations: "6.0" } },
+  // One program emits every entry's declarations in the order the bundler loads
+  // them, which varies between runs. Stable ordering makes union members and
+  // enum keys independent of that order, so packing the same source yields the
+  // same bytes.
+  dts: { compilerOptions: { ignoreDeprecations: "6.0", stableTypeOrdering: true } },
   clean: true,
   splitting: true,
 });
