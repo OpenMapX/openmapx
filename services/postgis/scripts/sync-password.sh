@@ -405,8 +405,9 @@ echo "[openmapx-postgis] database roles ${API_ROLE} and ${DATA_MANAGER_ROLE} rea
 # function `<schema>.segment_flow(integer, integer, integer, json) RETURNS
 # bytea`, a plain function, on which the owner role holds an explicit EXECUTE
 # grant and in whose schema it holds USAGE, outside the schemas `tiles` and
-# `public` and owned by neither a superuser nor a role of OpenMapX's own: the API owns `public` and can grant what it creates there
-# to anyone, and its code must never run as the tile owner. With several
+# `public` and owned by neither a superuser nor a role of OpenMapX's own: the
+# API owns `public` and can grant what it creates there to anyone, and its
+# code must never run as the tile owner. With several
 # providers the alphabetically first schema answers; with none the tile fails
 # with undefined_function. A provider reads its own tables through its own
 # helper functions and may call PostGIS unqualified, hence `extensions` on the
