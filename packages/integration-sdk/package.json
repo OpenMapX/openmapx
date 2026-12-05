@@ -268,12 +268,12 @@
     "@types/node": "^26.6.6",
     "escape-html": "1.0.3",
     "parse5": "8.1.1",
-    "rollup": "4.66.0",
+    "rollup": "4.68.9",
     "rollup-plugin-dts": "6.5.1",
     "spdx-expression-parse": "5.0.0",
     "tsup": "9.0.0",
     "typescript": "^6.0.3",
-    "undici": "8.12.4",
+    "undici": "8.14.0",
     "vitest": "^5.0.5"
   },
   "repository": {
