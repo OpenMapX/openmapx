@@ -575,12 +575,18 @@ engine data. Avoid `docker system prune --volumes` as an upgrade cleanup step.
 
 Community extensions have their own versions and update workflow. Use
 **Admin → Extensions** to preview and apply an update. The CLI also provides
-`ext list`, `ext preview`, and `ext update`, including explicit confirmation of
-reviewed host ports. They authenticate like `system update`: with
+`extensions list`, `extensions preview`, and `extensions update`, including explicit confirmation of
+reviewed grants, code, settings and host ports. They authenticate like `system update`: with
 `--session-file` and the same private administrator session file, sent only to
 `https://DOMAIN` or `--api-origin`. Follow
 [Community extensions](../administration/community-extensions.md) for the
 confirmation workflow.
+
+Update offers compare semantic versions and show a changelog link before the
+update. A new grant stops the update at review instead of extending approved
+access automatically. If the API repeatedly restarts after an extension update,
+three unclean exits in ten minutes after installed-code loading starts put the
+next boot in [safe mode](../administration/safe-mode.md).
 
 An accepted request queues work; check admin activity for completion before
 retrying an interrupted request.

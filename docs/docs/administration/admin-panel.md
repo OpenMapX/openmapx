@@ -71,7 +71,8 @@ capability bindings and run health checks. See
 
 Use **Browse**, **Installed** and **Sources** to inspect and manage community
 integrations, services and bundles. Review the exact service commit, effective
-host ports and security rating before confirming. A verified catalog entry is
+host ports, grants, backend/browser code and required settings before confirming.
+Integration code has full access to the instance and its users' data. A verified catalog entry is
 not a security audit. See [Community extensions](./community-extensions.md).
 
 ### System

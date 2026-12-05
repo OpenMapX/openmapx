@@ -143,7 +143,8 @@ The page also shows:
 | Environment variables | Declared variables and defaults                        |
 | Exposure              | Host-port bindings and declared proxy routes           |
 
-Community services receive a separate network and no platform proxy route.
+Community services receive a separate network and no platform proxy route;
+approved grants can join platform-access, platform-service or peer networks.
 Host-port publication still creates exposure: inspect its effective bind address
 and protocol in the extension preview.
 
@@ -204,6 +205,9 @@ redact them before sharing.
 Inspect the full `service.json` before changing configuration or trusting a
 community service. The manifest declares intended behavior, not a security audit
 of the container's executable code.
+
+The security rating is recomputed from approved grants. Container health is part
+of service status; optional extension services remain stopped until enabled here.
 
 ### Lifecycle actions
 

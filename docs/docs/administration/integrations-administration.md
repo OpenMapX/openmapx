@@ -14,7 +14,7 @@ through [Extensions](./community-extensions.md).
 
 ## The integration list
 
-`/admin/integrations` lists every loaded integration with its display name, the
+`/admin/integrations` lists built-in and installed integrations with their display name, the
 domains it serves, whether it's enabled, its health, and whether its credentials
 and required services are satisfied. Click into one to open its detail page,
 which is organized into tabs:
@@ -49,12 +49,20 @@ and reloads integrations. Use Credentials for secrets and the enable/disable
 control for `enabled`. An API save failure can leave an unknown host outcome;
 inspect the returned error and current state before trying again.
 
+### Provider order
+
 An orchestrator integration (routing, geocoding, weather, POI search and the
 others that combine providers) shows a **Provider order** control above the
 form. Move entries to change which provider is asked first; a geocoder must be
 added to be used at all. An entry that is not loaded keeps its place and is used
 again once it loads. An order set by `INTEGRATION_<ID>_PROVIDER_ORDER` or
 `config.json` is shown read-only.
+
+Newly installed providers are appended to each domain's fallback order and can
+be moved by the administrator. Geocoding uses explicit selection: a new geocoder
+is offered but participates only once selected. The view reads
+`GET /api/admin/provider-order` and saves the orchestrator's `providerOrder`
+through `PATCH /api/admin/integrations/:id/config`.
 
 ### The config cascade
 
@@ -177,6 +185,10 @@ providers to call.
 :::
 
 ## Integration health
+
+Slow-call warnings name the integration, including installed providers, so logs
+identify whose request needs investigation. Extensions can also raise attention
+items on the admin overview; inspect those alongside probe results.
 
 An integration whose manifest declares a `healthCheck` is probed periodically,
 and the result drives the status shown in the list, on the **Health** tab, and on
