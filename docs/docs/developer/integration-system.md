@@ -1704,7 +1704,8 @@ legends, and stand above the card.
 
 ### Map layers (shipped components)
 
-For trusted built-ins the layer itself is a shipped component: `map-layer.tsx`, with the
+For built-ins the layer is a shipped component (an installed integration ships the
+same slot in `dist/web/index.mjs`): `map-layer.tsx`, with the
 `frontend.mapLayer` flag set (and `frontend.legend` plus a `legend.tsx` when the
 declarative legend above isn't expressive enough). Built-in overlays use the
 web host's focused integration API instead of importing arbitrary application

@@ -89,7 +89,8 @@ Fill in the generated `LICENSE` year and copyright holder before distribution;
 
 ## Backend code
 
-Export `setup` from `src/backend/index.ts`. The scaffold wires a provider like this:
+Export `setup` from `src/backend/index.ts`. A minimal provider with a fixed
+endpoint looks like this:
 
 ```ts
 import type { IntegrationContext } from "@openmapx/integration-sdk";
@@ -106,6 +107,9 @@ export function setup(ctx: IntegrationContext): void {
 ```
 
 That endpoint is illustrative: replace it with a fixed, reviewed provider URL.
+The generated provider project instead reads a configurable `endpoint` setting
+and passes it to `ctx.http`; before release, replace it with a fixed URL or fetch
+the configured URL with `safeFetch*` (see [Choosing the HTTP path](#choosing-the-http-path) below).
 Registrars validate the provider's shape. The bundle leaves only the SDK and its
 subpaths, `zod` and its subpaths, and Node built-ins external; other libraries are
 bundled. Do not import OpenMapX host internals.
@@ -182,8 +186,8 @@ private feed mirror, not a default for arbitrary configuration. When credentials
 are sent, supply `allowedRedirectHosts` and, for same-origin credentials,
 `allowedRedirectOrigin`; the private-address guard alone does not stop credential
 forwarding. Avoid credentials in URLs. Raw `fetch` is refused by the provider
-HTTP gate. The other lint gate requires captured cache writes through
-`captureCacheWriter` / `withCache`, so results retain their source receipts.
+HTTP gate. The other lint gate requires captured cache writes through a writer
+from `captureCacheWriter` (in-tree code may also use `withCache`), so results retain their source receipts.
 
 ### Routing contributors from several sources
 
@@ -549,27 +553,31 @@ again if any input changes.
 ## Test in a local development host
 
 Use a disposable development instance and its administrator session. Install a
-packaged archive with the host's `openmapx` CLI, then reload the development API:
+packaged archive with the host's CLI from the OpenMapX repository root, then
+reload the development API:
 
 ```bash
-openmapx integrations install ../my-weather.tar.gz --artifact
+pnpm openmapx integrations install ../my-weather.tar.gz --artifact
 curl -X POST http://localhost:3001/api/integrations/reload
 ```
 
 Check the integration registry, exercise its provider/route and inspect the
 rendered slots and console. Rebuild and repackage a change, install the archive
 again and reload; remove a standalone integration with
-`openmapx integrations remove my-weather`. A hand-copied checkout in the store
+`pnpm openmapx integrations remove my-weather`. A hand-copied checkout in the store
 is not admitted. Production uses authenticated lifecycle operations; the reload
 endpoint is development-only.
 
-For the full extension, use the review fingerprint deliberately:
+For the full extension, use the review fingerprint deliberately. These commands
+default to `https://DOMAIN`; against a local development API, add the loopback
+origin to each:
 
 ```bash
-openmapx extensions preview <id> --session-file <session-file>
-openmapx extensions install <id> --confirmation <fingerprint> --session-file <session-file>
-openmapx extensions update <id> --confirmation <fingerprint> --session-file <session-file>
-openmapx extensions remove <id> --keep-data --session-file <session-file>
+DEV="--api-origin http://localhost:3001 --allow-loopback-http --session-file <session-file>"
+pnpm openmapx extensions preview <id> $DEV
+pnpm openmapx extensions install <id> --confirmation <fingerprint> $DEV
+pnpm openmapx extensions update <id> --confirmation <fingerprint> $DEV
+pnpm openmapx extensions remove <id> --keep-data $DEV
 ```
 
 Preview prints `Confirmation: <fingerprint>`. Supply nonsecret settings with
@@ -578,9 +586,16 @@ snapshot needs a new review. Removal requires exactly one of `--keep-data` and
 `--remove-data`. A queued job is acceptance; check Activity for its final result.
 See [operator admission and request lifetime](../administration/community-extensions.md#preview-admission-and-failures).
 
-If installed code breaks the API, use `openmapx control safe-mode on`, restart
-the API, and disable the culprit with `openmapx extensions disable <id> --offline`
-(requires PostGIS). Safe mode leaves built-ins running and omits installed
+If installed code breaks the API, turn on safe mode (this restarts the API) and
+disable the culprit offline (requires PostGIS):
+
+```bash
+pnpm openmapx control safe-mode on
+pnpm openmapx extensions disable <id> --offline
+```
+
+Then leave safe mode as [safe mode](../administration/safe-mode.md) describes.
+Safe mode leaves built-ins running and omits installed
 backend and UI code. Three unclean exits in ten minutes after installed-code
 loading starts also trigger it; see [safe mode](../administration/safe-mode.md).
 

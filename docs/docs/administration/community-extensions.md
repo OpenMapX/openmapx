@@ -226,20 +226,20 @@ The same operations are available on the CLI:
 
 ```bash
 SESSION="$HOME/.local/state/openmapx/admin-session"
-openmapx extensions browse --session-file "$SESSION"                 # list the catalog
-openmapx extensions preview <catalog-id> --session-file "$SESSION"   # inspect the review and its fingerprint
-openmapx extensions install <catalog-id> --confirmation <fingerprint> --session-file "$SESSION"
-openmapx extensions preview https://example.com/my-ext/extension.json --session-file "$SESSION"
-openmapx extensions install https://example.com/my-ext/extension.json --confirmation <fingerprint> --session-file "$SESSION"
-openmapx extensions list --session-file "$SESSION"                   # what's installed
-openmapx extensions update <id> --session-file "$SESSION"            # update when it asks for nothing new
-openmapx extensions disable <id> --session-file "$SESSION"           # stop it, keep it installed
-openmapx extensions enable <id> --session-file "$SESSION"            # start it again
-openmapx extensions remove <id> --keep-data --session-file "$SESSION"   # uninstall, keep its data
-openmapx extensions remove <id> --remove-data --session-file "$SESSION" # uninstall and delete its data
-openmapx extensions purge <id> --session-file "$SESSION"             # delete the data an uninstall kept
-openmapx extensions prereleases <id> on --session-file "$SESSION"    # offer its pre-release versions
-openmapx extensions recover <jobId> --session-file "$SESSION" # retry a job pending recovery
+pnpm openmapx extensions browse --session-file "$SESSION"                 # list the catalog
+pnpm openmapx extensions preview <catalog-id> --session-file "$SESSION"   # inspect the review and its fingerprint
+pnpm openmapx extensions install <catalog-id> --confirmation <fingerprint> --session-file "$SESSION"
+pnpm openmapx extensions preview https://example.com/my-ext/extension.json --session-file "$SESSION"
+pnpm openmapx extensions install https://example.com/my-ext/extension.json --confirmation <fingerprint> --session-file "$SESSION"
+pnpm openmapx extensions list --session-file "$SESSION"                   # what's installed
+pnpm openmapx extensions update <id> --session-file "$SESSION"            # update when it asks for nothing new
+pnpm openmapx extensions disable <id> --session-file "$SESSION"           # stop it, keep it installed
+pnpm openmapx extensions enable <id> --session-file "$SESSION"            # start it again
+pnpm openmapx extensions remove <id> --keep-data --session-file "$SESSION"   # uninstall, keep its data
+pnpm openmapx extensions remove <id> --remove-data --session-file "$SESSION" # uninstall and delete its data
+pnpm openmapx extensions purge <id> --session-file "$SESSION"             # delete the data an uninstall kept
+pnpm openmapx extensions prereleases <id> on --session-file "$SESSION"    # offer its pre-release versions
+pnpm openmapx extensions recover <jobId> --session-file "$SESSION" # retry a job pending recovery
 ```
 
 `extensions remove` needs exactly one of `--keep-data` and `--remove-data`.
@@ -266,11 +266,11 @@ with `--set-file <key>=-` to read it from standard input. A file may hold at
 most 65,536 bytes, and exactly one trailing newline is removed from it:
 
 ```bash
-openmapx extensions preview <idOrUrl> --session-file "$SESSION"
-openmapx extensions install <idOrUrl> --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
+pnpm openmapx extensions preview <idOrUrl> --session-file "$SESSION"
+pnpm openmapx extensions install <idOrUrl> --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
 # An update that asks for anything new needs a review of the same catalog ID:
-openmapx extensions preview <id> --session-file "$SESSION"
-openmapx extensions update <id> --confirmation <fingerprint> --session-file "$SESSION"
+pnpm openmapx extensions preview <id> --session-file "$SESSION"
+pnpm openmapx extensions update <id> --confirmation <fingerprint> --session-file "$SESSION"
 ```
 
 Without `--confirmation`, an update is queued directly, and its job refuses it,
@@ -1029,9 +1029,9 @@ versions left to the operator:
 
    ```bash
    SESSION="$HOME/.local/state/openmapx/admin-session"   # your administrator session cookie
-   openmapx extensions preview openconditions --session-file "$SESSION"
+   pnpm openmapx extensions preview openconditions --session-file "$SESSION"
    # After reviewing the preview, wait for its preview rate-limit window if needed:
-   openmapx extensions install openconditions --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
+   pnpm openmapx extensions install openconditions --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
    ```
 
    In the admin panel, the same review asks for the required settings and the
