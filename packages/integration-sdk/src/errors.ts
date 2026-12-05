@@ -4,7 +4,6 @@ export { ConfigurationError } from "@openmapx/core/utils/errors";
 export { RoutingProviderError } from "@openmapx/integration-framework/contracts/routing-provider";
 export { TransitTripResolutionUnsupportedError } from "@openmapx/integration-framework/contracts/transit-provider";
 export {
-  classifyProviderFailure,
   ProviderCancelledError,
   ProviderDeclinedError,
   type ProviderDeclineReason,

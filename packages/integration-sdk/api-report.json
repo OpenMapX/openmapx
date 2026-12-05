@@ -2001,10 +2001,6 @@
         "kind": "class",
         "members": {},
         "signature": "(message?: string | undefined): TransitTripResolutionUnsupportedError\n(message?: string | undefined, options?: ErrorOptions | undefined): TransitTripResolutionUnsupportedError"
-      },
-      "classifyProviderFailure": {
-        "kind": "function",
-        "signature": "(error: unknown, signal?: AbortSignal | undefined): ProviderHealthFailureOutcome"
       }
     },
     "./geo": {
@@ -11610,18 +11606,6 @@
         }
       },
       "signature": ""
-    },
-    "ProviderHealthCountedOutcome": {
-      "kind": "type",
-      "signature": "\"auth\" | \"connection\" | \"invalid_payload\" | \"timeout\" | \"upstream_5xx\""
-    },
-    "ProviderHealthFailureOutcome": {
-      "kind": "type",
-      "signature": "ProviderHealthCountedOutcome | ProviderHealthNonCountedOutcome"
-    },
-    "ProviderHealthNonCountedOutcome": {
-      "kind": "type",
-      "signature": "\"caller_cancelled\" | \"input\" | \"policy\" | \"quota\" | \"valid_empty\""
     },
     "ProviderTrace": {
       "kind": "interface",
