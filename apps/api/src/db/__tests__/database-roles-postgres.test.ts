@@ -1280,8 +1280,9 @@ integration("code planted for another role", () => {
   });
 
   it("ignores a segment_flow the tile owner holds no explicit grant on", async () => {
-    // Every role may execute a new function, but only an explicit grant to
-    // the tile owner makes it the provider.
+    // Every role may execute a new function, and a grant to PUBLIC says so
+    // explicitly, but only an explicit grant to the tile owner makes it the
+    // provider.
     await roles.superuser.unsafe(`
       CREATE ROLE ungranted_owner NOLOGIN;
       CREATE SCHEMA ungranted AUTHORIZATION ungranted_owner;
@@ -1289,11 +1290,31 @@ integration("code planted for another role", () => {
         LANGUAGE sql AS $$ SELECT 'ungranted'::bytea $$;
       ALTER FUNCTION ungranted.segment_flow(integer, integer, integer, json) OWNER TO ungranted_owner;
       GRANT USAGE ON SCHEMA ungranted TO openmapx_tiles_owner;
+      CREATE ROLE granted_to_public_owner NOLOGIN;
+      CREATE SCHEMA granted_to_public AUTHORIZATION granted_to_public_owner;
+      CREATE FUNCTION granted_to_public.segment_flow(integer, integer, integer, json)
+        RETURNS bytea LANGUAGE sql AS $$ SELECT 'public'::bytea $$;
+      ALTER FUNCTION granted_to_public.segment_flow(integer, integer, integer, json)
+        OWNER TO granted_to_public_owner;
+      REVOKE EXECUTE ON FUNCTION granted_to_public.segment_flow(integer, integer, integer, json)
+        FROM PUBLIC;
+      GRANT EXECUTE ON FUNCTION granted_to_public.segment_flow(integer, integer, integer, json)
+        TO PUBLIC;
+      GRANT USAGE ON SCHEMA granted_to_public TO openmapx_tiles_owner;
     `);
     try {
+      expect(
+        await roles.superuser`
+          SELECT array_agg(acl.grantee::int) AS grantees
+          FROM pg_proc p, aclexplode(p.proacl) acl
+          WHERE p.oid = 'granted_to_public.segment_flow(integer, integer, integer, json)'::regprocedure
+            AND acl.privilege_type = 'EXECUTE'
+            AND acl.grantee <> p.proowner`,
+      ).toEqual([{ grantees: [0] }]);
       await expect(tile()).rejects.toMatchObject({ code: "42883" });
     } finally {
       await dropProvider("ungranted");
+      await dropProvider("granted_to_public");
     }
   });
 

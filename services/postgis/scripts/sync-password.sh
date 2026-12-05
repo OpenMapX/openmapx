@@ -403,9 +403,9 @@ echo "[openmapx-postgis] database roles ${API_ROLE} and ${DATA_MANAGER_ROLE} rea
 #
 # The traffic-flow function names no provider. A flow tile provider is any
 # function `<schema>.segment_flow(integer, integer, integer, json) RETURNS
-# bytea` on which the owner role holds an explicit EXECUTE grant, outside the
-# schemas `tiles` and `public` and owned by neither a superuser nor a role of
-# OpenMapX's own: the API owns `public` and can grant what it creates there
+# bytea`, a plain function, on which the owner role holds an explicit EXECUTE
+# grant and in whose schema it holds USAGE, outside the schemas `tiles` and
+# `public` and owned by neither a superuser nor a role of OpenMapX's own: the API owns `public` and can grant what it creates there
 # to anyone, and its code must never run as the tile owner. With several
 # providers the alphabetically first schema answers; with none the tile fails
 # with undefined_function. A provider reads its own tables through its own
@@ -454,7 +454,10 @@ BEGIN
     JOIN pg_namespace n ON n.oid = p.pronamespace
     JOIN pg_roles r ON r.oid = p.proowner
    WHERE p.proname = 'segment_flow'
+     AND p.prokind = 'f'
+     AND NOT p.proretset
      AND n.nspname NOT IN ('tiles', 'public')
+     AND has_schema_privilege(n.oid, 'USAGE')
      AND NOT r.rolsuper
      AND NOT starts_with(r.rolname, 'openmapx_')
      AND p.prorettype = 'bytea'::regtype

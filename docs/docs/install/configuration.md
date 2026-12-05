@@ -111,7 +111,7 @@ gives itself are reset:
 | `openmapx_tiles`        | `extensions`         | Martin's login; it asks for the PostGIS version when it connects                                |
 
 The tile functions search `pg_catalog, extensions, pg_temp`, and so does the
-flow tile provider they call. An extension's roles search the path its
+flow tile provider they call, unless it sets its own. An extension's roles search the path its
 installation approves; see
 [Community extensions](../administration/community-extensions.md). No service's
 role but the API's searches `public`, so no function the API creates there can
@@ -153,8 +153,8 @@ function itself and hands it to `openmapx_tiles_owner`, and a restore refuses
 a backup holding any other object of a role that cannot log in, so code that
 runs as the tile owner can leave nothing behind for a restoring superuser.
 The traffic-flow tile function calls the `segment_flow` function on which the
-tile owner holds an explicit `EXECUTE` grant, outside the `tiles` and `public`
-schemas and owned by neither a superuser nor an `openmapx_` role. The tile
+tile owner holds an explicit `EXECUTE` grant, in a schema it may use outside
+the `tiles` and `public` schemas, owned by neither a superuser nor an `openmapx_` role. The tile
 owner reads in that provider's schema only the tables and functions the
 provider grants it; PostGIS grants it nothing there (see
 [Martin overlays](../guides/map-tiles.md#martin-overlays)). PostGIS also

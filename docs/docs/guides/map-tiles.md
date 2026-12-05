@@ -304,7 +304,8 @@ The functions in `tiles` run as `openmapx_tiles_owner`, a role that cannot log
 in, is no superuser and only reads. The traffic-flow function names no
 schema: it calls the flow tile provider, a function
 `<schema>.segment_flow(integer, integer, integer, json)` returning `bytea` on
-which `openmapx_tiles_owner` holds an explicit `EXECUTE` grant. A function in
+which `openmapx_tiles_owner` holds an explicit `EXECUTE` grant, in a schema it
+may use. A function in
 the `tiles` or `public` schema, or one owned by a superuser or by one of
 OpenMapX's own `openmapx_` roles, never counts as a provider. Until a provider
 is installed, a traffic tile request fails with
@@ -319,16 +320,21 @@ has granted them, with no PostGIS restart, the role never writes, and it
 cannot read the provider's credentials or other data. A backup restore keeps
 the grants while the roles exist; after a restore into a cluster whose roles
 had to be created again, restarting the provider's service grants them again.
-If a provider grants the function but not what it reads, a traffic tile
-request fails with `permission denied` for the provider's schema or one of
-its tables in Martin's log, and no code runs with more rights; see
+If a provider grants the function and its schema but not what the function
+reads, a traffic tile request fails with `permission denied` for one of its
+tables in Martin's log, and no code runs with more rights; see
 [Community extensions](../administration/community-extensions.md#example-openconditions).
 
 Any other role that may create a function and grant it can therefore become
-the provider, such as an installed extension's role, and when two are
-granted, the alphabetically first schema answers. That is acceptable: an
-installed extension's code already has full access to its own data, and as
-the tile owner it reads only what the tile owner was granted.
+the provider, such as an installed extension's role. When two are granted,
+only the one in the alphabetically first schema answers, every tile. The
+provider's code runs as the tile owner, so it can read everything every
+provider granted the tile owner, including another provider's tables that
+its public tiles leave out, and it can pass that on through functions of its
+own. Install only extensions you trust with the data of every flow tile
+provider you run. That is accepted because an installed extension's code
+already has full access to its own data, and the tile owner still cannot
+write or read anything nobody granted it.
 
 PostGIS grants every role read access to its own catalogue tables:
 `spatial_ref_sys`, `geometry_columns` and `geography_columns`. The tile roles
