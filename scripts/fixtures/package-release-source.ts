@@ -36,13 +36,15 @@ export function packageReleaseSourceFixture(tamper = false) {
   );
   write("scripts/public-packages.json", {
     schemaVersion: 1,
-    packages: ["extension-contracts", "extension-cli"].map((slug) => ({
-      name: `@openmapx/${slug}`,
-      directory: `packages/${slug}`,
-      bundleWorkspaceDependencies: false,
-    })),
+    packages: ["extension-contracts", "integration-sdk", "web-sdk", "extension-cli"].map(
+      (slug) => ({
+        name: `@openmapx/${slug}`,
+        directory: `packages/${slug}`,
+        bundleWorkspaceDependencies: false,
+      }),
+    ),
   });
-  for (const slug of ["extension-contracts", "extension-cli"])
+  for (const slug of ["extension-contracts", "integration-sdk", "web-sdk", "extension-cli"])
     write(`packages/${slug}/package.json`, { name: `@openmapx/${slug}`, version: "0.1.0" });
   write(
     ".changeset/release.md",

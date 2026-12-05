@@ -7,7 +7,7 @@ import type {
   WeatherResponse,
 } from "@openmapx/core";
 import { localDateInZone } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import { type IntegrationContext, ProviderDeclinedError } from "@openmapx/integration-framework";
 import {
   fetchJsonWithTimeout,
   forecastTimeZone,
@@ -48,11 +48,10 @@ function intensity(rateMmPerHour: number | null): Intensity {
   return rateMmPerHour < 7.6 ? "moderate" : "heavy";
 }
 
-function cloudCoverToWmo(cloudCover: number | null): number {
-  if (cloudCover != null) {
-    if (cloudCover < 25) return 0;
-    if (cloudCover < 75) return 2;
-  }
+function cloudCoverToWmo(cloudCover: number | null): number | undefined {
+  if (cloudCover == null) return undefined;
+  if (cloudCover < 25) return 0;
+  if (cloudCover < 75) return 2;
   return 3;
 }
 
@@ -70,7 +69,7 @@ interface BrightSkyConditions {
 export function brightSkyWeatherCode(
   record: BrightSkyConditions,
   precipitationRateMmPerHour: number | null,
-): number {
+): number | undefined {
   const stated =
     record.condition && record.condition !== "dry" ? record.condition : (record.icon ?? "");
   if (stated === "fog") return 45;
@@ -80,9 +79,10 @@ export function brightSkyWeatherCode(
   return SKY_ICON_TO_WMO[stated] ?? cloudCoverToWmo(record.cloud_cover);
 }
 
-function iconIsDay(icon: string | null): boolean {
-  if (!icon) return true;
-  return !icon.includes("night");
+function iconIsDay(icon: string | null): boolean | undefined {
+  if (icon?.endsWith("-day")) return true;
+  if (icon?.endsWith("-night")) return false;
+  return undefined;
 }
 
 interface BrightSkyCurrent {
@@ -135,6 +135,12 @@ const brightSkyProvider: WeatherProvider = {
 
     const w = data.weather;
     if (!w || w.temperature == null) throw new Error("No Bright Sky data (outside Germany?)");
+    const weatherCode = brightSkyWeatherCode(
+      w,
+      w.precipitation_10 == null ? null : w.precipitation_10 * 6,
+    );
+    if (weatherCode === undefined) throw new Error("No Bright Sky condition or cloud cover");
+    const isDay = iconIsDay(w.icon);
 
     const isImperial = options?.units === "imperial";
     const temperature = w.temperature;
@@ -146,18 +152,15 @@ const brightSkyProvider: WeatherProvider = {
       location: coords,
       current: {
         temperature: isImperial ? (temperature * 9) / 5 + 32 : temperature,
-        humidity: w.relative_humidity ?? undefined,
-        pressure: w.pressure_msl ?? undefined,
-        windSpeed: speed(w.wind_speed_10),
-        windDirection: w.wind_direction_10 ?? undefined,
-        windGusts: speed(w.wind_gust_speed_10),
-        precipitation: w.precipitation_10 ?? undefined,
-        cloudCover: w.cloud_cover ?? undefined,
-        weatherCode: brightSkyWeatherCode(
-          w,
-          w.precipitation_10 == null ? null : w.precipitation_10 * 6,
-        ),
-        isDay: iconIsDay(w.icon),
+        ...(w.relative_humidity == null ? {} : { humidity: w.relative_humidity }),
+        ...(w.pressure_msl == null ? {} : { pressure: w.pressure_msl }),
+        ...(w.wind_speed_10 == null ? {} : { windSpeed: speed(w.wind_speed_10) }),
+        ...(w.wind_direction_10 == null ? {} : { windDirection: w.wind_direction_10 }),
+        ...(w.wind_gust_speed_10 == null ? {} : { windGusts: speed(w.wind_gust_speed_10) }),
+        ...(w.precipitation_10 == null ? {} : { precipitation: w.precipitation_10 }),
+        ...(w.cloud_cover == null ? {} : { cloudCover: w.cloud_cover }),
+        weatherCode,
+        ...(isDay === undefined ? {} : { isDay }),
         time: w.timestamp,
       },
       source: "bright-sky",
@@ -178,21 +181,38 @@ const brightSkyProvider: WeatherProvider = {
       `${BASE_URL}/weather?lat=${lat}&lon=${lon}&date=${now.toISOString().slice(0, 10)}&last_date=${end.toISOString().slice(0, 10)}`,
     );
 
-    if (!data.weather?.length) throw new Error("No forecast data from Bright Sky");
+    if (!data.weather?.length) throw new ProviderDeclinedError("no-data");
 
     const isImperial = options?.units === "imperial";
 
-    const points = data.weather.slice(0, hours).map((h) => ({
-      time: h.timestamp,
-      temperature: isImperial ? ((h.temperature ?? 0) * 9) / 5 + 32 : (h.temperature ?? 0),
-      weatherCode: brightSkyWeatherCode(h, h.precipitation),
-      precipitationProbability: h.precipitation_probability ?? 0,
-      precipitation: h.precipitation ?? 0,
-      windSpeed: isImperial ? (h.wind_speed ?? 0) / 1.609 : (h.wind_speed ?? 0),
-      windDirection: h.wind_direction ?? 0,
-      cloudCover: h.cloud_cover ?? 0,
-      pressure: h.pressure_msl ?? 0,
-    }));
+    const points = data.weather.slice(0, hours).flatMap((h) => {
+      const weatherCode = brightSkyWeatherCode(h, h.precipitation);
+      if (
+        h.temperature == null ||
+        !Number.isFinite(h.temperature) ||
+        weatherCode === undefined ||
+        !Number.isFinite(Date.parse(h.timestamp))
+      )
+        return [];
+      return [
+        {
+          time: h.timestamp,
+          temperature: isImperial ? (h.temperature * 9) / 5 + 32 : h.temperature,
+          weatherCode,
+          ...(h.precipitation_probability == null
+            ? {}
+            : { precipitationProbability: h.precipitation_probability }),
+          ...(h.precipitation == null ? {} : { precipitation: h.precipitation }),
+          ...(h.wind_speed == null
+            ? {}
+            : { windSpeed: isImperial ? h.wind_speed / 1.609 : h.wind_speed }),
+          ...(h.wind_direction == null ? {} : { windDirection: h.wind_direction }),
+          ...(h.cloud_cover == null ? {} : { cloudCover: h.cloud_cover }),
+          ...(h.pressure_msl == null ? {} : { pressure: h.pressure_msl }),
+        },
+      ];
+    });
+    if (!points.length) throw new ProviderDeclinedError("no-data");
     return { source: "bright-sky", points };
   },
 
@@ -214,7 +234,7 @@ const brightSkyProvider: WeatherProvider = {
         `&last_date=${localDateInZone(end, timeZone)}&tz=${encodeURIComponent(timeZone)}`,
     );
 
-    if (!data.weather?.length) throw new Error("No forecast data from Bright Sky");
+    if (!data.weather?.length) throw new ProviderDeclinedError("no-data");
 
     const isImperial = options?.units === "imperial";
     const convertTemp = (c: number) => (isImperial ? (c * 9) / 5 + 32 : c);
@@ -226,31 +246,40 @@ const brightSkyProvider: WeatherProvider = {
       timeZone,
     )) {
       if (results.length >= days) break;
+      if (records.some((h) => h.temperature == null || !Number.isFinite(h.temperature))) continue;
+      const weatherCode = brightSkyWeatherCode(noon, noon.precipitation);
+      if (weatherCode === undefined) continue;
 
       let minTemp = Number.POSITIVE_INFINITY;
       let maxTemp = Number.NEGATIVE_INFINITY;
       let precipSum = 0;
-      let maxWind = 0;
+      let maxWind = Number.NEGATIVE_INFINITY;
+      let hasPrecipitation = true;
+      let hasWind = true;
 
       for (const h of records) {
-        const temp = h.temperature ?? 0;
+        if (h.temperature == null) continue;
+        const temp = h.temperature;
         if (temp < minTemp) minTemp = temp;
         if (temp > maxTemp) maxTemp = temp;
-        precipSum += h.precipitation ?? 0;
-        if ((h.wind_speed ?? 0) > maxWind) maxWind = h.wind_speed ?? 0;
+        if (h.precipitation == null) hasPrecipitation = false;
+        else precipSum += h.precipitation;
+        if (h.wind_speed == null) hasWind = false;
+        else if (h.wind_speed > maxWind) maxWind = h.wind_speed;
       }
 
       results.push({
         date,
         timeZone,
-        weatherCode: brightSkyWeatherCode(noon, noon.precipitation),
+        weatherCode,
         temperatureMax: convertTemp(maxTemp),
         temperatureMin: convertTemp(minTemp),
-        precipitationSum: precipSum,
-        windSpeedMax: isImperial ? maxWind / 1.609 : maxWind,
+        ...(hasPrecipitation ? { precipitationSum: precipSum } : {}),
+        ...(hasWind ? { windSpeedMax: isImperial ? maxWind / 1.609 : maxWind } : {}),
       });
     }
 
+    if (!results.length) throw new ProviderDeclinedError("no-data");
     return { source: "bright-sky", points: results };
   },
 };

@@ -12,7 +12,6 @@ import type {
   withFeatureContributors,
 } from "@openmapx/extension-contracts/contributors";
 import type { AttributionLogo, AttributionSurface } from "@openmapx/extension-contracts/licensing";
-import type { MutationMeta } from "@tanstack/react-query";
 import type { FeatureCollection, Geometry } from "geojson";
 import type * as maplibregl from "maplibre-gl";
 import type { ComponentType, DependencyList, ReactNode, RefObject } from "react";
@@ -144,11 +143,6 @@ export interface DateTimeFormatters {
   recent: (value: string | number | Date) => string;
 }
 
-/** Per-caller settings accepted by mutation hooks. */
-export interface MutationHookOptions {
-  meta?: MutationMeta;
-}
-
 /**
  * Query parameters for a GET. A list value is sent as one repeated parameter
  * per item (`k=a&k=b`).
@@ -223,8 +217,6 @@ export interface MapContextValue {
   mapReady: boolean;
   /** Increments on each style load; include it in effect dependencies to re-add layers after a style swap. */
   styleVersion: number;
-  notifyMapReady: () => void;
-  notifyStyleReload: () => void;
   flyTo: (center: LngLat, zoom?: number, motion?: { duration?: number }) => void;
   /**
    * Frames `bounds` in the visible viewport. `padding` is breathing room inside
@@ -502,21 +494,6 @@ export type OverlayChangeOrigin =
   | { kind: "automation"; owner: string }
   | { kind: "system"; reason: string };
 
-export interface OverlaySnapshotEntry {
-  id: string;
-  panelOpen: boolean;
-  layerVisible: boolean;
-  userRevision: number;
-}
-
-export interface OverlayTransactionRecord {
-  revision: number;
-  origin: OverlayChangeOrigin;
-  targetId: string;
-  before: OverlaySnapshotEntry[];
-  after: OverlaySnapshotEntry[];
-}
-
 export interface OverlayLegendProps {
   /** Resolved title string (already translated by the caller). */
   title: string;
@@ -747,6 +724,8 @@ export interface VoiceInput {
  * Everything `@openmapx/web-sdk` exports at run time. The OpenMapX web app
  * provides one object of this type; inside an installed bundle every import of
  * the package reads it.
+ *
+ * @hostImplemented
  */
 export interface WebSdk {
   defineWebIntegration: <T extends WebIntegrationModule>(module: T) => T;
@@ -780,9 +759,6 @@ export interface WebSdk {
    * open connection blocks it.
    */
   integrationDatabaseName: (integrationId: string) => string;
-  /** Pass to a mutation when the caller shows the failure itself, so the app does not show it again. */
-  CALLER_SHOWS_ERRORS: { readonly meta: { readonly errorShownByCaller: true } };
-  isErrorShownByCaller: (meta: MutationMeta | undefined) => boolean;
 
   /** The integration's own messages, or the `namespace` inside them. */
   useTranslations: (namespace?: string) => Translator;
@@ -950,16 +926,26 @@ export interface WebSdk {
   /** Closes the overlays that exclude this one while its layer is visible. */
   useOverlayExclusion: (overlayId: string, layerVisible: boolean) => void;
   useOverlayVisibilitySetter: (overlayId: string) => (visible: boolean) => void;
+  /**
+   * Shows or hides the overlay's layer and leaves its panel as it is. An installed
+   * integration passes only the id of the overlay it declares; a host may ignore
+   * other ids.
+   */
   setOverlayLayerVisible: (
     overlayId: string,
     visible: boolean,
     origin: OverlayChangeOrigin,
-  ) => OverlayTransactionRecord | undefined;
+  ) => void;
+  /**
+   * Opens the overlay's panel, closing the overlays it excludes, or closes it. An
+   * installed integration passes only the id of the overlay it declares; a host may
+   * ignore other ids.
+   */
   runOverlayTransaction: (
     overlayId: string,
     desired: { panelOpen: boolean; layerVisible?: boolean },
     origin: OverlayChangeOrigin,
-  ) => OverlayTransactionRecord | undefined;
+  ) => void;
   useOverlayLayerVisible: (overlayId: string) => boolean;
   useOverlayPanelOpen: (overlayId: string) => boolean;
   useOverlaySetLayerVisible: (overlayId: string) => (visible: boolean) => void;

@@ -1,7 +1,22 @@
+import type { LngLat } from "../types/geometry";
+import { solarAltitudeDeg } from "./solar";
+
+/** Selects artwork only; solar position is not a provider measurement. */
+export function weatherIconIsDay(
+  isDay: boolean | undefined,
+  time: string,
+  location?: LngLat,
+): boolean {
+  if (isDay !== undefined) return isDay;
+  const date = new Date(time);
+  if (!Number.isFinite(date.getTime())) return true;
+  return location ? solarAltitudeDeg(date, location[1], location[0]) > 0 : true;
+}
+
 export interface WeatherCodeInfo {
   description: string;
   /** Meteocons icon name (without `meteocons:` prefix). Use with @iconify/react. */
-  icon: string;
+  icon?: string;
   severity: "none" | "light" | "moderate" | "heavy" | "extreme";
 }
 
@@ -40,6 +55,24 @@ const WMO_CODES: Record<number, CodeEntry> = {
     description: "Overcast",
     dayIcon: "overcast-fill",
     nightIcon: "overcast-fill",
+    severity: "none",
+  },
+  4: {
+    description: "Smoke",
+    dayIcon: "smoke-fill",
+    nightIcon: "smoke-fill",
+    severity: "none",
+  },
+  5: {
+    description: "Haze",
+    dayIcon: "haze-day-fill",
+    nightIcon: "haze-night-fill",
+    severity: "none",
+  },
+  6: {
+    description: "Dust",
+    dayIcon: "dust-fill",
+    nightIcon: "dust-fill",
     severity: "none",
   },
   45: {
@@ -237,11 +270,12 @@ const FALLBACK: CodeEntry = {
   severity: "none",
 };
 
-export function weatherCodeToInfo(code: number, isDay: boolean): WeatherCodeInfo {
+export function weatherCodeToInfo(code: number, isDay?: boolean): WeatherCodeInfo {
   const entry = WMO_CODES[code] ?? FALLBACK;
+  const icon = weatherCodeToIcon(code, isDay);
   return {
     description: entry.description,
-    icon: isDay ? entry.dayIcon : entry.nightIcon,
+    ...(icon === undefined ? {} : { icon }),
     severity: entry.severity,
   };
 }
@@ -250,7 +284,10 @@ export function weatherCodeToDescription(code: number): string {
   return (WMO_CODES[code] ?? FALLBACK).description;
 }
 
-export function weatherCodeToIcon(code: number, isDay: boolean): string {
+export function weatherCodeToIcon(code: number, isDay: boolean): string;
+export function weatherCodeToIcon(code: number, isDay?: boolean): string | undefined;
+export function weatherCodeToIcon(code: number, isDay?: boolean): string | undefined {
+  if (isDay === undefined) return undefined;
   const entry = WMO_CODES[code] ?? FALLBACK;
   return isDay ? entry.dayIcon : entry.nightIcon;
 }

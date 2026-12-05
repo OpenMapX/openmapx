@@ -1,5 +1,5 @@
 import { routeFingerprint } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { describe, expect, it } from "vitest";
 import { MAX_EVENTS_PER_REPLY, parseBbox, setup } from "../index.js";
 import type {
@@ -58,7 +58,7 @@ function eventsHarness(opts?: {
     getProviderOrder: () => [],
     getIntegrationsByDomain: () => integrations,
     log: { warn() {}, error() {}, info() {}, debug() {} },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 
   setup(ctx);
 
@@ -159,7 +159,7 @@ function flowRouteHarness(opts?: {
     getProviderOrder: () => [],
     getIntegrationsByDomain: () => integrations,
     log: { warn() {}, error() {}, info() {}, debug() {} },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 
   setup(ctx);
 
@@ -632,7 +632,7 @@ describe("GET /bindings", () => {
         })),
       getDisallowedSourceIds: async () => new Set(disallowed),
       log: { warn() {}, error() {}, info() {}, debug() {} },
-    } as unknown as IntegrationContext;
+    } as unknown as HostIntegrationContext;
     setup(ctx);
     return async (query: Record<string, string | undefined>) => {
       let status = 200;

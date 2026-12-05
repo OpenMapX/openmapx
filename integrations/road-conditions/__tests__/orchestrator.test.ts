@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { BBox } from "@openmapx/core";
 import {
   effectiveProviderOrder,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type LoadedIntegration,
 } from "@openmapx/integration-framework";
 import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
@@ -67,7 +67,7 @@ function flowProvider(
 function ctxWith(
   providers: RoadConditionsProvider[],
   opts?: { disallowed?: string[]; order?: string[] },
-): IntegrationContext {
+): HostIntegrationContext {
   const list = providers.map((p) => ({
     id: p.id,
     providers: new Map<string, RoadConditionsProvider[]>([["road-conditions", [p]]]),
@@ -77,7 +77,7 @@ function ctxWith(
     getIntegrationsByDomain: () => list,
     getDisallowedSourceIds: opts?.disallowed ? async () => new Set(opts.disallowed) : undefined,
     log: { warn() {}, error() {}, info() {}, debug() {} },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
 describe("collectProviders", () => {

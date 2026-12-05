@@ -6,7 +6,7 @@ import type {
 } from "@openmapx/core";
 import {
   type DataSourceSearchResult,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type MobilityDataSourceProvider,
   selectedOptions,
   siteAttributions,
@@ -63,7 +63,7 @@ const DETAIL_CACHE_TTL_S = 60;
  * in part is marked partial with the reason, so the host does not cache it.
  */
 export function createBorderCrossingDataSource(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
 ): MobilityDataSourceProvider {
   const crossings = createBorderCrossingOrchestrator(ctx);
   return {

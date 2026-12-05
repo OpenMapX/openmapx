@@ -13,7 +13,7 @@ import {
   captureResultContributors,
   collectOrderedProviders,
   contributorsForRecords,
-  type IntegrationContext,
+  type HostIntegrationContext,
   resolveCapturedContributors,
   withContributors,
 } from "@openmapx/integration-framework";
@@ -33,7 +33,7 @@ function sourcesOf(provider: WeatherProvider): readonly string[] {
   return ids.length > 0 ? ids : [provider.id];
 }
 
-export function createWeatherOrchestrator(ctx: IntegrationContext) {
+export function createWeatherOrchestrator(ctx: HostIntegrationContext) {
   /**
    * Providers in the operator's order, minus those the data-use policy
    * disallows: every provider of a disallowed integration, and a provider all

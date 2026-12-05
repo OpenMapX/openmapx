@@ -1,8 +1,7 @@
 {
   "name": "@openmapx/integration-sdk",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Public SDK that OpenMapX extension backends import from the host",
-  "private": true,
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -130,13 +129,17 @@
       "import": "./src/weather.ts",
       "default": "./src/weather.ts"
     },
+    "./api-report.json": "./api-report.json",
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
+    "api-report.json",
     "LICENSE"
   ],
   "publishConfig": {
+    "directory": ".publish",
+    "linkDirectory": false,
     "access": "public",
     "exports": {
       ".": {
@@ -235,15 +238,17 @@
         "types": "./dist/weather.d.ts",
         "import": "./dist/weather.js"
       },
+      "./api-report.json": "./api-report.json",
       "./package.json": "./package.json"
     }
   },
   "scripts": {
     "build": "tsup && rollup --config rollup.config.mjs",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "prepack": "pnpm build && node ../../scripts/pack-manifest.mjs stage",
+    "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "dependencies": {
-    "@fragaria/address-formatter": "^7.1.2",
     "@openmapx/air-quality": "workspace:^",
     "@openmapx/core": "workspace:^",
     "@openmapx/extension-contracts": "workspace:^",
@@ -251,23 +256,24 @@
     "@openmapx/mobility-core": "workspace:^",
     "@openmapx/place-ids": "workspace:^",
     "@openmapx/provider-kit": "workspace:^",
-    "@photostructure/tz-lookup": "^11.8.0",
-    "@types/geojson": "^7946.0.16",
-    "escape-html": "1.0.3",
-    "parse5": "8.1.1",
-    "spdx-expression-parse": "5.0.0",
-    "undici": "8.12.4",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
     "@types/node": ">=24"
   },
   "devDependencies": {
+    "@fragaria/address-formatter": "^7.1.2",
+    "@photostructure/tz-lookup": "^11.8.0",
+    "@types/geojson": "^7946.0.16",
     "@types/node": "^26.6.6",
+    "escape-html": "1.0.3",
+    "parse5": "8.1.1",
     "rollup": "4.66.0",
     "rollup-plugin-dts": "6.5.1",
+    "spdx-expression-parse": "5.0.0",
     "tsup": "9.0.0",
     "typescript": "^6.0.3",
+    "undici": "8.12.4",
     "vitest": "^5.0.5"
   },
   "repository": {

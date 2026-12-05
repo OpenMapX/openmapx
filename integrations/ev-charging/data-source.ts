@@ -9,7 +9,7 @@ import { CATEGORY_FILTERS, connectorStandardOf } from "@openmapx/core";
 import {
   type ChargingSite,
   type DataSourceSearchResult,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type MobilityDataSourceProvider,
   selectedOptions,
   siteAttributions,
@@ -125,7 +125,9 @@ function matches(site: ChargingSite, filters: Record<string, unknown> | undefine
  * only in part is marked partial with the reason, so the host does not cache
  * it and the map says a closer view loads more only when it does.
  */
-export function createEvChargingDataSource(ctx: IntegrationContext): MobilityDataSourceProvider {
+export function createEvChargingDataSource(
+  ctx: HostIntegrationContext,
+): MobilityDataSourceProvider {
   const sites = createChargingSiteOrchestrator(ctx);
   return {
     id: "ev-charging",

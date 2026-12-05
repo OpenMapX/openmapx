@@ -118,13 +118,98 @@ describe("owmIdToWmo condition mapping", () => {
     [802, 2], // scattered clouds
     [803, 3], // broken clouds
     [804, 3], // overcast
-    [999, 0], // unknown -> clear default
   ])("maps OWM id %i to WMO code %i", (id, expected) => {
     expect(owmIdToWmo(id)).toBe(expected);
   });
 });
 
 describe("OpenWeatherMap weather provider", () => {
+  it("omits unpublished OWM measurements in current and forecasts", async () => {
+    const data = forecastResponse();
+    for (const entry of data.list) {
+      Reflect.deleteProperty(entry, "rain");
+      Reflect.deleteProperty(entry, "snow");
+      Reflect.deleteProperty(entry, "pop");
+      Reflect.deleteProperty(entry, "wind");
+      Reflect.deleteProperty(entry, "clouds");
+      Reflect.deleteProperty(entry.main, "pressure");
+    }
+    mockFetch.mockImplementation(() => mockOk(data));
+    const provider = getProvider();
+    for (const point of (await provider.getHourlyForecast(COORDS, 6, { units: "imperial" }))
+      .points) {
+      expect(Object.keys(point).sort()).toEqual([
+        "precipitation",
+        "temperature",
+        "time",
+        "weatherCode",
+      ]);
+      expect(point.precipitation).toBe(0);
+    }
+    for (const point of (await provider.getDailyForecast(COORDS, 2)).points) {
+      expect(point.precipitationSum).toBe(0);
+      expect(Object.hasOwn(point, "windSpeedMax")).toBe(false);
+    }
+    const current = currentResponse();
+    for (const key of ["rain", "wind", "clouds", "sys"]) Reflect.deleteProperty(current, key);
+    for (const key of ["feels_like", "humidity", "pressure"])
+      Reflect.deleteProperty(current.main, key);
+    mockFetch.mockResolvedValueOnce(mockOk(current));
+    expect((await provider.getCurrentWeather(COORDS)).current).toEqual({
+      temperature: 8.4,
+      weatherCode: 61,
+      isDay: true,
+      time: new Date(current.dt * 1000).toISOString(),
+    });
+  });
+
+  it("keeps zero gusts and omits day/night without sunrise or an icon variant", async () => {
+    const data = currentResponse();
+    data.wind.gust = 0;
+    Reflect.deleteProperty(data, "sys");
+    for (const weather of data.weather) Reflect.deleteProperty(weather, "icon");
+    mockFetch.mockResolvedValueOnce(mockOk(data));
+    const { current } = await getProvider().getCurrentWeather(COORDS);
+    expect(current.windGusts).toBe(0);
+    expect(current).not.toHaveProperty("isDay");
+  });
+
+  it("declines missing required temperatures and conditions instead of inventing clear weather", async () => {
+    expect(() => owmIdToWmo(999)).toThrow();
+    const current = currentResponse();
+    current.weather = [];
+    mockFetch.mockResolvedValueOnce(mockOk(current));
+    await expect(getProvider().getCurrentWeather(COORDS)).rejects.toThrow();
+    const forecast = forecastResponse();
+    for (const entry of forecast.list) Reflect.set(entry.main, "temp", null);
+    mockFetch.mockImplementation(() => mockOk(forecast));
+    await expect(getProvider().getHourlyForecast(COORDS, 6)).rejects.toMatchObject({
+      reason: "no-data",
+    });
+    await expect(getProvider().getDailyForecast(COORDS, 2)).rejects.toMatchObject({
+      reason: "no-data",
+    });
+  });
+
+  it.each(["temperature", "condition"])(
+    "keeps other forecast steps without a required %s",
+    async (missing) => {
+      const data = forecastResponse();
+      const first = data.list[0];
+      if (!first) throw new Error("Missing fixture point");
+      if (missing === "temperature") Reflect.set(first.main, "temp", null);
+      else first.weather = [];
+      mockFetch.mockImplementation(() => mockOk(data));
+      const provider = getProvider();
+      expect((await provider.getHourlyForecast(COORDS, 12)).points).toHaveLength(
+        data.list.length - 1,
+      );
+      expect((await provider.getDailyForecast(COORDS, 7)).points.map((p) => p.date)).toEqual([
+        "2025-03-11",
+      ]);
+    },
+  );
+
   it("does not register when no apiKey is configured", () => {
     const ctx = createMockIntegrationContext({ config: {} });
     setup(ctx);

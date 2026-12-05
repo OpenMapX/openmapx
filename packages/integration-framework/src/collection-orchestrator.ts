@@ -1,5 +1,5 @@
 import type { BBox, DataSourcePartialReason } from "@openmapx/core";
-import type { IntegrationContext, Logger } from "./context";
+import type { HostIntegrationContext, Logger } from "./context";
 import type { ProviderDomain } from "./contracts/provider-shapes";
 import { collectOrderedProviders } from "./provider-order";
 import { describeThrown } from "./thrown";
@@ -107,7 +107,7 @@ export function createCollectionOrchestrator<
   TItem,
   TQuery extends CollectionQuery,
 >(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   options: CollectionOrchestratorOptions<TProvider, TItem, TQuery>,
 ): CollectionOrchestrator<TProvider, TItem, TQuery> {
   const outages = options.outages ?? createProviderOutages(ctx.log, options.logPrefix);

@@ -3,10 +3,10 @@ import {
   normalizeSearchTerm,
   type SearchSuggestionQuery,
 } from "@openmapx/core";
-import { type IntegrationContext, scalarQueries } from "@openmapx/integration-framework";
+import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
 import { createSearchSuggestionsOrchestrator } from "./orchestrator.js";
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const orchestrator = createSearchSuggestionsOrchestrator(ctx);
   ctx.registerRoute("GET", "/search", async (req, reply) => {
     const rawQuery = scalarQueries(req.query).q ?? "";

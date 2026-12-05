@@ -1,5 +1,6 @@
 import type {
   CurrentWeather,
+  LngLat,
   RadarFrame,
   TemperatureUnit,
   WeatherSubLayer,
@@ -46,6 +47,7 @@ export const useWeatherStore = createOverlayStore({
     radarHost: "",
 
     currentWeather: null as CurrentWeather | null,
+    currentWeatherLocation: undefined as LngLat | undefined,
     locationName: "",
     currentWeatherContributors: [] as NonNullable<ContributingRecord["contributors"]>,
     locationNameContributors: [] as NonNullable<ContributingRecord["contributors"]>,
@@ -67,9 +69,11 @@ export const useWeatherStore = createOverlayStore({
     setCurrentWeather: (
       weather: CurrentWeather | null,
       contributors: NonNullable<ContributingRecord["contributors"]> = [],
+      location?: LngLat,
     ) =>
       set({
         currentWeather: weather,
+        currentWeatherLocation: location,
         currentWeatherContributors: snapshotContributors(contributors),
       }),
     setLocationName: (
@@ -86,6 +90,7 @@ export const useWeatherStore = createOverlayStore({
     radarPlaying: false,
     radarFrameIndex: 0,
     currentWeather: null,
+    currentWeatherLocation: undefined,
     currentWeatherContributors: [],
     locationNameContributors: [],
     locationName: "",

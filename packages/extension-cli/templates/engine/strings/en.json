@@ -1,0 +1,11 @@
+{
+  "name": "__ID__",
+  "description": "Community routing engine adapter extension for OpenMapX",
+  "dataSources": {
+    "__ID__": {
+      "purpose": "Calculate routes using the companion routing engine's dataset.",
+      "dataSent": "Waypoint coordinates, travel mode and alternatives preference.",
+      "dataReceived": "Route geometry, distance, duration and turn-by-turn instructions."
+    }
+  }
+}

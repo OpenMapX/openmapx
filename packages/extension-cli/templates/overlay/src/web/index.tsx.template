@@ -1,0 +1,10 @@
+import { defineWebIntegration } from "@openmapx/web-sdk";
+import { OverlayLegendSlot } from "./legend.js";
+import { OverlayMapLayer } from "./map-layer.js";
+import { OverlayPanel } from "./panel.js";
+
+export default defineWebIntegration({
+  mapLayer: OverlayMapLayer,
+  legend: OverlayLegendSlot,
+  panel: OverlayPanel,
+});

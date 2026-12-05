@@ -1,8 +1,12 @@
 # `__ID__`
 
-Declarative OpenMapX integration for the `__DOMAIN__` domain. Fill in `manifest.json`, localized strings and any declared static assets. Keep executable behavior in a separate companion service connected through a supported host protocol or reviewed adapter.
+Declarative OpenMapX integration for the `__DOMAIN__` domain. Fill in `manifest.json`, localized strings and any declared static assets. If you want to ship backend or browser bundles instead, scaffold with `openmapx-ext scaffold provider`, `engine` or `overlay`.
 
 ## Install the authoring tools
+
+`scaffold integration __ID__ --out ./extensions` creates `./extensions/__ID__/`. Use `--directory ./my-extension` for an exact target directory; it cannot be combined with `--out`. Existing directories are refused.
+
+The generated `LICENSE` contains the MIT text declared by the manifest. Replace `[year] [copyright holder]` with your copyright year and holder. If you choose another code licence, replace the text and update the manifest. Validation warns when a declared code licence has no LICENSE, LICENCE or COPYING file.
 
 Use Node.js 24.22.2 or newer. Once the matching CLI version is published:
 
@@ -38,4 +42,4 @@ If this integration is nested in a larger repository, move the workflow into tha
 
 ## Try it in OpenMapX
 
-Use a separate development host and install the packaged artifact, not this authoring directory. Follow the [external extension guide](https://docs.openmapx.org/developer/building-an-external-extension/#test-in-a-local-development-host) for host setup, installation, reload, update and removal. A declarative manifest alone does not register a runtime provider or add executable UI.
+Use a separate development host and install the packaged artifact, not this authoring directory. Follow the [external extension guide](https://docs.openmapx.org/developer/building-an-external-extension/#test-in-a-local-development-host) for host setup, installation, reload, update and removal.

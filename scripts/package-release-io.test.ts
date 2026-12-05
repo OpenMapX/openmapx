@@ -40,13 +40,15 @@ const context = {
 function fixture() {
   const cwd = mkdtempSync(join(tmpdir(), "openmapx-package-io-"));
   dirs.push(cwd);
-  const packages = ["extension-contracts", "extension-cli"].map((slug) => ({
-    name: `@openmapx/${slug}`,
-    directory: `packages/${slug}`,
-    version: "0.1.0",
-    private: false,
-    dependencies: {},
-  }));
+  const packages = ["extension-contracts", "integration-sdk", "web-sdk", "extension-cli"].map(
+    (slug) => ({
+      name: `@openmapx/${slug}`,
+      directory: `packages/${slug}`,
+      version: "0.1.0",
+      private: false,
+      dependencies: {},
+    }),
+  );
   const batch = planPackageRelease({
     operation: "qualify",
     context,
@@ -98,7 +100,7 @@ function statement(item: { name: string; version: string; sha512: string }) {
     predicateType: "https://slsa.dev/provenance/v1",
     subject: [
       {
-        name: `${item.name === "@openmapx/extension-contracts" ? "pkg:npm/%40openmapx/extension-contracts" : "pkg:npm/%40openmapx/extension-cli"}@${item.version}`,
+        name: `pkg:npm/%40openmapx/${item.name.split("/")[1]}@${item.version}`,
         digest: { sha512: item.sha512 },
       },
     ],
@@ -130,6 +132,29 @@ function statement(item: { name: string; version: string; sha512: string }) {
   };
 }
 describe("immutable candidate receipt and exact bytes", () => {
+  it.each(["^0.1.0", "workspace:^", "*"])("checks packed SDK contracts range %s", (range) => {
+    const f = fixture();
+    const run = (executable: string, args: string[], options: object = {}) => {
+      const output = execFileSync(executable, args, { encoding: "utf8", ...options }).trim();
+      if (executable === "tar" && args[0] === "-xOf") {
+        const manifest = JSON.parse(output);
+        if (manifest.name.endsWith("sdk"))
+          manifest.dependencies = { "@openmapx/extension-contracts": range };
+        return JSON.stringify(manifest);
+      }
+      return output;
+    };
+    const write = () =>
+      writePackageCandidate({
+        directory: f.cwd,
+        batch: f.batch,
+        items: f.items,
+        tools: { changesets: "3.0.3" },
+        run,
+      });
+    if (range === "^0.1.0") expect(write).not.toThrow();
+    else expect(write).toThrow(/topology/);
+  });
   it("reads the exact paths and SHA512 bytes without repacking", () => {
     const f = candidate();
     const result = readPackageCandidate({

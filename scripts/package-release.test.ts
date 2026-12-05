@@ -10,12 +10,15 @@ import {
   preparePackageRelease,
   publishPackageRelease,
 } from "./package-release.mjs";
+import { packageNames } from "./package-release-plan.mjs";
 
 const sha = "a".repeat(40);
-const names: readonly [string, string] = [
+const names = [
   "@openmapx/extension-contracts",
+  "@openmapx/integration-sdk",
+  "@openmapx/web-sdk",
   "@openmapx/extension-cli",
-];
+] as const;
 function input(operation = "publish") {
   return {
     operation,
@@ -53,12 +56,12 @@ function input(operation = "publish") {
       mergeSha: "b".repeat(40),
       headSha: "c".repeat(40),
       reachable: true,
-      packages: [{ name: names[0], version: "0.1.1" }],
+      packages: [{ name: String(names[0]), version: "0.1.1" }],
     },
     pending: [],
     packages: names.map((name, i) => ({
-      name,
-      directory: `packages/extension-${i ? "cli" : "contracts"}`,
+      name: String(name),
+      directory: `packages/${name.split("/")[1]}`,
       version: i ? "0.1.0" : "0.1.1",
       private: false,
       dependencies: {},
@@ -67,12 +70,81 @@ function input(operation = "publish") {
     nativePlan: {
       version: 1,
       plan: [
-        [{ kind: "publish", name: names[0], version: "0.1.1", access: "public", tag: "latest" }],
+        [
+          {
+            kind: "publish",
+            name: String(names[0]),
+            version: "0.1.1",
+            access: "public",
+            tag: "latest",
+          },
+        ],
       ],
     },
   };
 }
 describe("qualified package batch planning", () => {
+  it("qualifies SDK contracts and private implementations after the manifest transform", () => {
+    const data = input("qualify");
+    nth(data.packages, 1).dependencies = {
+      "@openmapx/extension-contracts": "workspace:^",
+      "@openmapx/core": "workspace:^",
+    };
+    expect(() => planPackageRelease(data)).not.toThrow();
+  });
+  it.each(["*", "latest", "workspace:*", "file:../contracts"])(
+    "rejects SDK contracts range %s",
+    (range) => {
+      const data = input("qualify");
+      nth(data.packages, 1).dependencies = { "@openmapx/extension-contracts": range };
+      expect(() => planPackageRelease(data)).toThrow(/topology/);
+    },
+  );
+  it("refuses private SDK peer dependencies", () => {
+    const data = input("qualify");
+    data.packages[1] = {
+      ...nth(data.packages, 1),
+      peerDependencies: { "@openmapx/core": "workspace:^" },
+    } as (typeof data.packages)[number];
+    expect(() => planPackageRelease(data)).toThrow(/topology/);
+  });
+  it("orders shuffled consumers and qualification selections by the ledger", () => {
+    const data = input("qualify");
+    data.packages.reverse();
+    const batch = planPackageRelease(data);
+    expect(batch.consumers.map((p: { name: string }) => p.name)).toEqual(names);
+    expect(batch.selected.map((p: { name: string }) => p.name)).toEqual(names);
+  });
+  it("orders a shuffled canonical publication batch by the ledger", () => {
+    const data = input();
+    data.packages.reverse();
+    data.canonical.packages = data.packages.map(({ name, version }) => ({ name, version }));
+    expect(planPackageRelease(data).selected.map((p: { name: string }) => p.name)).toEqual(names);
+  });
+  it("lists public dependencies before their consumers in the ledger", () => {
+    for (const [index, name] of packageNames.entries()) {
+      const manifest = JSON.parse(
+        readFileSync(
+          resolve(import.meta.dirname, `../packages/${name.split("/")[1]}/package.json`),
+          "utf8",
+        ),
+      );
+      for (const field of [
+        "dependencies",
+        "optionalDependencies",
+        "peerDependencies",
+        "devDependencies",
+      ]) {
+        for (const dependency of Object.keys(manifest[field] ?? {})) {
+          if (packageNames.includes(dependency))
+            expect(
+              packageNames.indexOf(dependency),
+              `${name} depends on ${dependency}`,
+            ).toBeLessThan(index);
+        }
+      }
+    }
+  });
   it("selects the canonical batch, keeping the unchanged CLI consumer-only", () => {
     expect(planPackageRelease(input()).selected.map((p: { name: string }) => p.name)).toEqual([
       names[0],
@@ -244,7 +316,7 @@ describe("qualified package batch planning", () => {
   });
   it("fails unsupported future public runtime dependency topology", () => {
     const data = input();
-    nth(data.packages, 1).dependencies = { [names[0]]: "^0.1.0" };
+    nth(data.packages, 3).dependencies = { [names[0]]: "^0.1.0" };
     expect(() => planPackageRelease(data)).toThrow(/topology/);
   });
 });
@@ -421,7 +493,7 @@ it("shows the selected and consumer-only artifacts plus binding identities befor
     hash: "f".repeat(64),
     all: [
       { ...data.packages[0], selected: true, integrity: "sha512-selected" },
-      { ...data.packages[1], selected: false, integrity: "sha512-companion" },
+      { ...data.packages[3], selected: false, integrity: "sha512-companion" },
     ],
     receipt: { nativePlanSha256: "e".repeat(64), tools: { changesets: "3.0.3" } },
   });

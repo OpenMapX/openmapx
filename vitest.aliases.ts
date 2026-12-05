@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
 
 /**
@@ -11,6 +12,12 @@ export function createRepoVitestAliases(repoRoot: string) {
     // when an integration package exposes its frontend only through the host.
     { find: "react", replacement: resolve(repoRoot, "apps/web/node_modules/react") },
     { find: "react-dom", replacement: resolve(repoRoot, "apps/web/node_modules/react-dom") },
+    {
+      find: "@iconify/react/offline",
+      replacement: createRequire(resolve(repoRoot, "apps/web/package.json")).resolve(
+        "@iconify/react/offline",
+      ),
+    },
     {
       find: /^@integrations\/(.+)$/,
       replacement: resolve(repoRoot, "integrations/$1"),

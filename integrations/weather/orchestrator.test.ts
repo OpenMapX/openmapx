@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import {
   effectiveProviderOrder,
   type LoadedIntegration,
+  ProviderDeclinedError,
   type WeatherProvider,
 } from "@openmapx/integration-framework";
 import {
@@ -65,6 +66,24 @@ async function askedFor(integrations: LoadedIntegration[], ctx = hostLike(integr
 }
 
 describe("weather sources in the operator's order", () => {
+  it.each(["no-coverage", "no-data"] as const)(
+    "tries the next source when the first declines with %s",
+    async (reason) => {
+      const first = weatherProvider("first", 1, {
+        getCurrentWeather: vi.fn().mockRejectedValue(new ProviderDeclinedError(reason)),
+      });
+      const second = weatherProvider("second", 2);
+      const ctx = hostLike(
+        [integration("weather-first", first), integration("weather-second", second)],
+        ["weather-first", "weather-second"],
+      );
+      expect((await createWeatherOrchestrator(ctx).getCurrentWeather([13, 52]))?.source).toBe(
+        "second",
+      );
+      expect(first.getCurrentWeather).toHaveBeenCalledOnce();
+      expect(second.getCurrentWeather).toHaveBeenCalledOnce();
+    },
+  );
   it("asks an installed source at the position the operator chose", async () => {
     const acme = integration("weather-acme", weatherProvider("acme", 50));
     const openMeteo = integration("weather-open-meteo", weatherProvider("open-meteo", 10));

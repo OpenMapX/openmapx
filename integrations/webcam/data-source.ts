@@ -7,7 +7,7 @@ import type {
 import {
   type CameraType,
   type DataSourceSearchResult,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type MobilityDataSourceProvider,
   selectedOptions,
   siteAttributions,
@@ -66,7 +66,7 @@ const DETAIL_CACHE_TTL_S = 30;
  * only in part is marked partial with the reason, so the host does not cache
  * it.
  */
-export function createWebcamDataSource(ctx: IntegrationContext): MobilityDataSourceProvider {
+export function createWebcamDataSource(ctx: HostIntegrationContext): MobilityDataSourceProvider {
   const cameras = createCameraOrchestrator(ctx);
   return {
     id: "webcam",

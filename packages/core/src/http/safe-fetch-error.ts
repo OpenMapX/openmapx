@@ -1,6 +1,16 @@
 // Kept apart from safe-download so code that only classifies the error does not
 // load the pinned fetch transport and its HTTP client.
 
+/** A host HTTP destination was refused before opening a socket. No URL or credentials are retained. */
+export class HttpDestinationError extends Error {
+  readonly code = "HTTP_DESTINATION_REFUSED";
+
+  constructor(readonly reason: "policy" | "resolution" = "policy") {
+    super("HTTP destination refused (private, non-public, invalid or unresolvable address)");
+    this.name = "HttpDestinationError";
+  }
+}
+
 /** Safe metadata for non-success HTTP responses; deliberately excludes their body and request headers. */
 export class SafeFetchHttpError extends Error {
   readonly status: number;

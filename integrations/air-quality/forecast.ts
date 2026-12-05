@@ -8,7 +8,10 @@ import {
   resolveStandard,
   selectAirQuality,
 } from "@openmapx/air-quality";
-import type { ForecastAirQualityQuery, IntegrationContext } from "@openmapx/integration-framework";
+import type {
+  ForecastAirQualityQuery,
+  HostIntegrationContext,
+} from "@openmapx/integration-framework";
 
 import {
   canonicalPointCacheKey,
@@ -32,7 +35,7 @@ function compact(selected: ReturnType<typeof selectAirQuality>) {
   return { reasons: selected.reasons, rejected: selected.rejected.slice(0, 1_024) };
 }
 
-export function createForecastService(ctx: IntegrationContext) {
+export function createForecastService(ctx: HostIntegrationContext) {
   const orchestrator = createAirQualityOrchestrator(ctx);
 
   return async function forecast(

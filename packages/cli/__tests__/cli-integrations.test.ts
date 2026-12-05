@@ -1481,7 +1481,7 @@ describe("packageIntegration", () => {
     await expect(failure).rejects.toThrow(reason);
   });
 
-  it.each(EXTRA_WEB_FILES)(
+  it.each(EXTRA_WEB_FILES.filter((file) => file.path !== "dist/web/index.mjs.map"))(
     "refuses to package $label beside the web entry",
     async ({ path, named }) => {
       const src = webSource("package-extra-web");
@@ -1493,6 +1493,23 @@ describe("packageIntegration", () => {
       ).rejects.toThrow(extraWebFileRefusal(named));
     },
   );
+
+  it("ignores dist/web/index.mjs.map in a source tree and never ships it", async () => {
+    const src = webSource("package-web-sourcemap");
+    writeFileSync(join(src, "dist", "web", "index.mjs"), "export default {};", "utf-8");
+    writeFileSync(
+      join(src, "dist", "web", "index.mjs.map"),
+      '{"version":3,"mappings":""}',
+      "utf-8",
+    );
+    const result = await packageIntegration({
+      rootDir: tmp,
+      source: src,
+      outFile: join(tmp, "web-sourcemap.tar.gz"),
+    });
+    expect(result.files).toContain("dist/web/index.mjs");
+    expect(result.files).not.toContain("dist/web/index.mjs.map");
+  });
 
   it("leaves a dot-file in messages behind and packages the message files", async () => {
     const src = webSource("package-dotfile");

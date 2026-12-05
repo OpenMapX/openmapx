@@ -6,6 +6,7 @@ import {
   packageIntegration,
   validateIntegrationDirectory,
 } from "@openmapx/integration-framework/installer";
+import { codeLicenseWarnings } from "../code-license.js";
 
 import {
   validateExtensionAuthoringInput,
@@ -16,6 +17,7 @@ export type AuthoringKind = "integration" | "service" | "extension" | "contribut
 export interface AuthoringValidationResult {
   valid: boolean;
   errors: string[];
+  warnings?: string[];
   /** For a service: what an administrator approves when installing it. */
   grants?: GrantId[];
 }
@@ -34,7 +36,11 @@ export async function validateAuthoringInput(
         outFile: "",
         dryRun: true,
       });
-      return { valid: true, errors: [] };
+      const manifest = JSON.parse(readFileSync(resolve(source, "manifest.json"), "utf8")) as {
+        license?: string;
+      };
+      const warnings = codeLicenseWarnings(source, manifest.license);
+      return { valid: true, errors: [], ...(warnings.length ? { warnings } : {}) };
     }
     const raw: unknown = JSON.parse(readFileSync(source, "utf8"));
     if (kind === "service") return validateServiceAuthoringInput(raw);
@@ -58,6 +64,7 @@ export async function runValidate(
   kind: AuthoringKind = "integration",
 ): Promise<void> {
   const result = await validateAuthoringInput(source, kind);
+  for (const warning of result.warnings ?? []) console.warn(`WARNING: ${warning}`);
   if (result.valid) {
     console.log(
       `✓ ${source}: valid ${kind} authoring input (host installation applies additional runtime checks)`,

@@ -1,4 +1,4 @@
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import type { PoiSearchProvider, PoiSearchResult } from "@openmapx/provider-kit/poi-search";
 import { describe, expect, it, vi } from "vitest";
 import { setup } from "../index";
@@ -44,7 +44,7 @@ function makeReply(): FakeReply {
   return reply;
 }
 
-function makeRouteCtx(): IntegrationContext & { routes: Map<string, RouteHandler> } {
+function makeRouteCtx(): HostIntegrationContext & { routes: Map<string, RouteHandler> } {
   const routes = new Map<string, RouteHandler>();
   const ctx = {
     registerRoute(_method: string, path: string, handler: RouteHandler) {
@@ -58,7 +58,7 @@ function makeRouteCtx(): IntegrationContext & { routes: Map<string, RouteHandler
       },
     },
     routes,
-  } as unknown as IntegrationContext & { routes: Map<string, RouteHandler> };
+  } as unknown as HostIntegrationContext & { routes: Map<string, RouteHandler> };
   return ctx;
 }
 

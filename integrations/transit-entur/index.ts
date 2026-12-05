@@ -1,7 +1,7 @@
 import { createEnturClient, createEnturGeocoderSources } from "@openmapx/entur-client";
 import {
   captureTransitContributors,
-  type IntegrationContext,
+  type HostIntegrationContext,
   ProviderRetiredError,
   resolveIntegrationContributors,
   snapshotContributors,
@@ -13,7 +13,7 @@ import { createEnturTransitProvider } from "./provider.js";
 
 const NORWAY_BBOX: [number, number, number, number] = [4.0, 57.0, 32.0, 71.5];
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const { id, http, upstreamRuntime } = ctx;
   const generation = new AbortController();
   const sourceIds = {

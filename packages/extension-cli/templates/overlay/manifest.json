@@ -1,0 +1,29 @@
+{
+  "id": "__ID__",
+  "version": "1.0.0",
+  "platform": "1.0",
+  "webPlatform": "1.0",
+  "author": "Your Name",
+  "license": "MIT",
+  "documentation": "https://example.com/__ID__",
+  "domains": ["__DOMAIN__"],
+  "quality": "community",
+  "backend": {
+    "entry": "dist/backend/index.mjs",
+    "routes": true
+  },
+  "frontend": {
+    "entry": "dist/web/index.mjs",
+    "mapLayer": true,
+    "legend": true,
+    "panel": {},
+    "layerSelector": {
+      "group": "map-details",
+      "labelKey": "layer"
+    }
+  },
+  "database": {
+    "migrations": true
+  },
+  "dataSources": []
+}

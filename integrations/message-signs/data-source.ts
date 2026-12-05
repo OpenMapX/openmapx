@@ -6,7 +6,7 @@ import type {
 } from "@openmapx/core";
 import {
   type DataSourceSearchResult,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type MobilityDataSourceProvider,
   selectedOptions,
   siteAttributions,
@@ -59,7 +59,9 @@ const DETAIL_CACHE_TTL_S = 30;
  * provider is registered, and a search some provider answered only in part
  * is marked partial with the reason, so the host does not cache it.
  */
-export function createMessageSignDataSource(ctx: IntegrationContext): MobilityDataSourceProvider {
+export function createMessageSignDataSource(
+  ctx: HostIntegrationContext,
+): MobilityDataSourceProvider {
   const signs = createMessageSignOrchestrator(ctx);
   return {
     id: "message-signs",

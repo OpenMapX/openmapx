@@ -1,4 +1,4 @@
-import type { IntegrationContext, TransitProvider } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, TransitProvider } from "@openmapx/integration-framework";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import type { MotisInstance } from "@openmapx/mobility-core/motis-client";
 import type { TransitReachabilityQuery } from "@openmapx/mobility-core/transit-reachability";
@@ -68,7 +68,7 @@ for (const path of ["primary", "local fallback"] as const) {
       registerTransitProvider: (p: TransitProvider) => {
         provider = p;
       },
-    } as unknown as IntegrationContext;
+    } as unknown as HostIntegrationContext;
     if (path === "primary") setupCloud(ctx, hosted, "primary");
     else
       setupLocal(ctx, {

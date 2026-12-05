@@ -15,7 +15,7 @@ import {
 } from "./fetchWithRedirects";
 import { createPinnedFetchTransport } from "./pinned-fetch";
 import { parseRetryAfterMs } from "./retry-after";
-import { SafeFetchHttpError } from "./safe-fetch-error";
+import { HttpDestinationError, SafeFetchHttpError } from "./safe-fetch-error";
 import { assertHttpProtocol, validatePublicUrl } from "./validate-url";
 
 export { hostMatchesAllowlist } from "./fetchWithRedirects";
@@ -173,11 +173,16 @@ function normalizeGloballyRoutableAddress(
  * socket ends up on a private address.
  */
 async function resolveHostname(hostname: string): Promise<FetchConnectionAddress[]> {
-  const addresses = await dnsLookup(hostname, { all: true, verbatim: true });
-  if (!addresses.length) {
-    throw new Error(`No DNS records for ${hostname}`);
+  const literal = hostname.replace(/^\[|\]$/g, "");
+  const family = isIP(literal);
+  if (family === 4 || family === 6) return [{ address: literal, family }];
+  try {
+    const addresses = await dnsLookup(hostname, { all: true, verbatim: true });
+    if (!addresses.length) throw new HttpDestinationError("resolution");
+    return addresses as FetchConnectionAddress[];
+  } catch {
+    throw new HttpDestinationError("resolution");
   }
-  return addresses as FetchConnectionAddress[];
 }
 
 async function resolvePublicAddresses(hostname: string): Promise<FetchConnectionAddress[]> {
@@ -186,7 +191,7 @@ async function resolvePublicAddresses(hostname: string): Promise<FetchConnection
   for (const { address, family } of addresses) {
     const approved = normalizeGloballyRoutableAddress(address, family);
     if (!approved) {
-      throw new Error(`Hostname ${hostname} resolves to private IP/non-public address`);
+      throw new HttpDestinationError();
     }
     normalized.push(approved);
   }
@@ -665,7 +670,7 @@ function isDeclaredPrivateHost(hostname: string, allowPrivateHosts: string[]): b
  * Gate a fetch target: always HTTP(S), and public unless the operator declared
  * this specific host as an allowed private target.
  */
-async function assertFetchTargetAllowed(
+export async function resolveFetchConnectionAddresses(
   url: string,
   allowPrivateHosts: string[],
   signal?: AbortSignal,
@@ -677,7 +682,7 @@ async function assertFetchTargetAllowed(
     resolution = resolveHostname(parsed.hostname);
   } else {
     validatePublicUrl(url);
-    resolution = resolvePublicHostOrThrow(parsed.hostname);
+    resolution = resolvePublicAddresses(parsed.hostname);
   }
   return signal ? abortable(resolution, signal) : resolution;
 }
@@ -691,7 +696,7 @@ export async function assertFeedUrlAllowed(
   url: string,
   allowPrivateHosts: string[] = privateFeedHostAllowlist(),
 ): Promise<void> {
-  await assertFetchTargetAllowed(url, allowPrivateHosts);
+  await resolveFetchConnectionAddresses(url, allowPrivateHosts);
 }
 
 interface SafeFetchResponseContext {
@@ -717,7 +722,7 @@ async function consumeSafeFetchResponse<T>(
     ? AbortSignal.any([opts.signal, timeoutSignal])
     : timeoutSignal;
 
-  await assertFetchTargetAllowed(url, allowPrivateHosts, operationSignal);
+  await resolveFetchConnectionAddresses(url, allowPrivateHosts, operationSignal);
   const { hostname } = new URL(url);
   const pinnedTransport = createPinnedFetchTransport();
   let response: Response | undefined;
@@ -813,13 +818,13 @@ async function consumeSafeFetchResponse<T>(
         return true;
       },
       resolveConnectionAddresses: (nextUrl) =>
-        assertFetchTargetAllowed(nextUrl.toString(), allowPrivateHosts, operationSignal),
+        resolveFetchConnectionAddresses(nextUrl.toString(), allowPrivateHosts, operationSignal),
     });
 
     const finalUrl = response.url || url;
     const finalHostname = new URL(finalUrl).hostname;
     if (finalHostname !== hostname) {
-      await assertFetchTargetAllowed(finalUrl, allowPrivateHosts, operationSignal);
+      await resolveFetchConnectionAddresses(finalUrl, allowPrivateHosts, operationSignal);
     }
 
     result = await consume({

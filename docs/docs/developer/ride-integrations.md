@@ -9,8 +9,9 @@ sidebar_position: 10
 A ride integration implements `RideProvider` for availability, products, fares
 and booking handoffs. Register it with `ctx.registerRideProvider` and declare
 `domains: ["ride-hailing"]`. Read the [integration system](./integration-system.md)
-and [built-in authoring guide](./writing-an-integration.md) first. Installed
-community artifacts cannot execute provider code in the API process.
+and [in-tree authoring guide](./writing-an-integration.md) first. Installed
+integrations use the same provider contract through `@openmapx/integration-sdk`;
+their backend code runs in the API process with full access.
 
 ## What a ride integration is, and what it is not
 

@@ -1,4 +1,4 @@
-import type { IntegrationContext, RealtimeProvider } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, RealtimeProvider } from "@openmapx/integration-framework";
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
 import type { Departure, TransitStop } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
@@ -66,7 +66,7 @@ describe("transit contributor receipts", () => {
     const ctx = {
       getProviderOrder: () => [],
       getIntegrationsByDomain: () => [{ providers: new Map([["live-transit", [rt]]]) }],
-    } as unknown as IntegrationContext;
+    } as unknown as HostIntegrationContext;
     const out = await enrichDeparturesWithRealtime(
       { ctx, timed: async (_id, _method, fn) => ({ ok: true, value: await fn() }) },
       base,
@@ -96,7 +96,7 @@ it("drops duplicate stop B receipts after real provider fan-out and capping", as
   const ctx = {
     getProviderOrder: () => [],
     getIntegrationsByDomain: () => [{ providers: new Map([["transit", providers]]) }],
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
   const out = await createTransitOrchestrator(ctx).searchByName("Central", 1);
   expect(out.data.map((row) => row.contributors)).toEqual([[a]]);
   expect(out.attributions).toEqual([a]);
@@ -110,7 +110,7 @@ it("credits no discarded discovery candidates when linked-stop pruning is empty"
       set: async () => {},
       withCache: (_key: string, _ttl: number, load: () => unknown) => load(),
     },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
   const orchestrator = {
     searchByNameRaw: async () => ({
       data: [{ id: "a:far", name: "Central", lat: 0, lng: 0, provider: "a", modes: ["rail"] }],

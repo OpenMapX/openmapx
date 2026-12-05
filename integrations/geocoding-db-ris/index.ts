@@ -1,7 +1,7 @@
 import type { Place } from "@openmapx/core";
 import {
   createGeocoderSuggestionProvider,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type Wgs84BoundingBox,
 } from "@openmapx/integration-framework";
 import { createRisClient } from "@openmapx/mobility-core/ris-client";
@@ -17,7 +17,7 @@ const ATTRIBUTION_SOURCE_ID = "db-ris-stations";
  */
 const COVERAGE: Wgs84BoundingBox = [5.5, 45.5, 17.5, 55.5];
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const risClient = createRisClient(
     {
       clientId: ctx.config.clientId as string | undefined,

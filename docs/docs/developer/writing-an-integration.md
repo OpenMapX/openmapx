@@ -1,16 +1,16 @@
 ---
 title: Writing an integration
-description: "A hands-on walkthrough for trusted built-in integrations: scaffold a directory, write the manifest, and implement setup(ctx) in the OpenMapX monorepo."
+description: "A hands-on walkthrough for in-tree integrations: scaffold a directory, write the manifest, and implement setup(ctx) in the OpenMapX monorepo."
 sidebar_position: 5
 ---
 
 # Writing an integration
 
 :::note
-Building an integration in your **own repository**? See [Building an external extension](./building-an-external-extension.md) for the separate declarative-artifact and companion-service path.
+Building an integration in your **own repository**? See [Building an external extension](./building-an-external-extension.md) for SDK authoring and packaging.
 :::
 
-Build a trusted integration inside the OpenMapX monorepo with this walkthrough.
+Build an in-tree integration inside the OpenMapX monorepo with this walkthrough.
 Start with a working [development setup](./development-setup.md), installed
 workspace dependencies and an API process you can restart. Read the
 [Integration system](./integration-system.md) reference for the manifest and
@@ -59,11 +59,12 @@ in your real data sources, health check URL, and author info.
 
 ## Scaffold the directory
 
-An integration is just a directory. Create this trusted built-in integration
+An integration is just a directory. Create this in-tree integration
 under `integrations/` so the API loads it directly from TypeScript source: no
-build step, and a new API process discovers it at startup. Community
-extensions use a separate declarative artifact and companion-service contract;
-do not convert this directory into one.
+build step, and a new API process discovers it at startup. The same framework
+serves installed integrations. Built-ins may import host internals; installed
+code imports only `@openmapx/integration-sdk` and `@openmapx/web-sdk`, and ships
+bundles instead of workspace source. See the [external guide](./building-an-external-extension.md).
 
 ```bash
 mkdir -p integrations/knowledge-sunrise-sunset/strings
@@ -278,7 +279,7 @@ and include setup guidance for every supported locale.
 
 ### Adding a map overlay
 
-This walkthrough builds a trusted built-in route-only provider, so its `frontend`
+This walkthrough builds an in-tree route-only provider, so its `frontend`
 flags are all `false`. A built-in map integration can ship a `map-layer.tsx`
 (and optionally `legend.tsx` / `panel.tsx`), set the matching
 `frontend.mapLayer` / `legend` / `panel` flag, add `domains: ["map-overlay"]`
@@ -291,15 +292,16 @@ strip while it is drawn.
 
 Compiled built-ins import web capabilities through focused
 `@/integration-api/map/...`, `overlay/...`, `runtime/...`, or `components/...`
-paths. This is the trusted web host's app-local API, not an extension SDK.
-Installed community integrations cannot consume these modules; their prebuilt
-web bundles import `@openmapx/web-sdk` instead.
+paths. `@openmapx/web-sdk` is the published form of `@/integration-api` for
+installed bundles. No module in the web app or `integrations/` imports the
+package root: in-tree code keeps focused app-local imports, while installed
+web bundles import `@openmapx/web-sdk`.
 
 Dialogs use `@/integration-api/components/Dialog` instead of
 `@mui/material/Dialog`, so the system Back gesture closes them on a phone; lint
 rejects the direct import.
 
-The full `frontend.overlay` schema and the community-code restriction are documented in
+The full `frontend.overlay` schema and installed slot contract are documented in
 [Integration system → Map overlays](./integration-system.md#map-overlays).
 
 ## Implement `setup(ctx)`
@@ -430,8 +432,10 @@ services:
   `post` reject a non-2xx answer with `FetchJsonHttpError`, which carries the
   status, and `get` can cache JSON in Redis when you pass `{ cache: { ttl } }`.
   `fetchJson` is accepted for simple, public, unkeyed JSON from a fixed provider
-  host. Use `safeFetch*` when the URL comes from data, users or operator
-  configuration, because it is the SSRF boundary. Never call raw `fetch` from
+  host. `ctx.http` also guards configured and data-supplied public destinations,
+  blocks non-public addresses and pins DNS to sockets. Use `safeFetch*` when its
+  feed-specific policy, explicit authorized mirror allowance or download helpers
+  are needed. Never call raw `fetch` from
   server-side integration code; `pnpm check-provider-http` refuses it. See
   [Choosing the HTTP path](./integration-system.md#choosing-the-http-path).
 - **`ctx.log`** is a structured logger already tagged with the integration id.
@@ -473,6 +477,27 @@ envelopes. Daily points name calendar days at the location, with their IANA
 `timeZone`; group UTC readings with `groupByLocalDay` and `forecastTimeZone` from
 `@openmapx/provider-kit/weather`. Use `ctx.http`, captured contributors and
 shutdown handling inside the factory.
+
+Weather readings that the source does not publish must be omitted as properties,
+never replaced with `0`, `null`, `NaN` or an own property containing `undefined`.
+Hourly points require only `time`, `temperature` and `weatherCode`; precipitation
+probability/amount, wind speed/direction, cloud cover and pressure are optional.
+Daily points require `date`, `weatherCode`, `temperatureMax` and `temperatureMin`;
+precipitation sum and maximum wind speed are optional. Omit an aggregate when a
+contributing measurement is missing rather than presenting a partial sum or
+maximum as complete. Unit conversion must preserve absence and measured zeros.
+
+Current conditions require `time`, `temperature` and `weatherCode`. All other
+readings, including `isDay`, are optional: publish day/night only when the source
+identifies it. If required temperature or condition evidence is unavailable,
+decline the current acquisition so the orchestrator can try another provider.
+Omit a forecast hour or day missing required values and deliver the remaining
+steps; decline with `ProviderDeclinedError("no-data")` when none remain. Consumers
+omit missing readings. Icon artwork uses provider day/night when available and
+otherwise the sun's position at the requested place and weather time; this does
+not add a provider reading. Do not derive dry weather, calm wind or clear skies
+from missing measurements unless the source explicitly defines absence that way.
+These rules also apply through `@openmapx/integration-sdk/weather`.
 
 The same shape holds for `registerGeocodingProvider`, `registerRoutingProvider`,
 `registerKnowledgeProvider`, `registerPhotoProvider`, and the rest. The typed
@@ -603,7 +628,7 @@ never reaches the server or its cache key. The bridge accepts HTTP(S) response
 producers, limits encoded images to 8 MiB, and commits each response snapshot
 only when that same native load commits its texture. Browser HTTP revalidation
 retains body/header identity; a standalone 304 without cached content is an error.
-This is a trusted host transport contract, not executable community extension code.
+Installed integrations use the same transport contract through the SDK.
 
 The host captures raster payload alpha alongside that same texture receipt.
 Fully transparent decoded PNGs contribute no raster supplier. JPEG opacity and
@@ -720,9 +745,11 @@ curl -X POST http://localhost:3001/api/integrations/reload
 
 Reload stages providers, dynamic routes, lifecycle resources, and bindings in a
 detached generation, then swaps it into service before retiring the old one. A
-failed setup leaves the current generation serving. Trusted built-in entry imports
-are cache-busted by entry-file mtime and size. This does not invalidate the full
-transitive ESM graph. Confirm the integration is loaded
+failed built-in setup leaves the current generation serving; an installed
+integration that fails is left out of the new generation. Built-in entry imports
+are cache-busted by entry-file mtime and size, which does not invalidate the full
+transitive ESM graph. Installed bundles are verified and imported by SHA-256
+from the API's code cache; unchanged bytes reuse the module. Confirm the integration is loaded
 and hit its route:
 
 ```bash
@@ -752,22 +779,26 @@ receipts and cancellation. Run the affected policy checks (`check-legal-tables`,
 These checks do not replace a live upstream or rendered UI check when those are
 part of the change. Follow the current [Contributing quality bar](https://github.com/OpenMapX/openmapx/blob/main/CONTRIBUTING.md#quality-bar).
 
-## Community extensions use a separate contract
+## Packaging an installed integration
 
 An integration under `integrations/` is **built-in**: it runs from workspace
 TypeScript source, needs no build step, and ships in this repository. This
-walkthrough intentionally ends at that trusted boundary.
+walkthrough describes that in-tree workflow.
 
-A community artifact is not a packaged form of this directory. It holds its
+A packaged integration uses the same framework and slots. It holds its
 manifest, strings and assets, and optionally two prebuilt bundles: backend code
 at `dist/backend/index.mjs`, which runs in the API process, and browser code at
 `dist/web/index.mjs`, one bundled file that runs in every visitor's browser with
 the page's full access. Unbundled TypeScript source and presentation modules are
 never packaged. Behavior that needs its own process belongs in a companion
 service; package the artifact and pin both in an `extension.json`. Follow [Building an external
-extension](./building-an-external-extension.md) for that separate workflow and
+extension](./building-an-external-extension.md) for SDK imports and packaging and
 the [Community extensions](../administration/community-extensions.md) guide for
 operator installation.
+
+A change to anything the SDK packages export requires `pnpm api-report:generate`
+and review of the report diff. Deprecate before removing an export; see the
+[compatibility policy](./extension-compatibility.md).
 
 ## Framing the map
 

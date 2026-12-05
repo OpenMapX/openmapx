@@ -1,4 +1,4 @@
-import type { IntegrationContext } from "./context";
+import type { HostIntegrationContext } from "./context";
 import type { ProviderDomain } from "./contracts/provider-shapes";
 import type { LoadedIntegration } from "./loader";
 
@@ -291,7 +291,7 @@ function servedProviders<T>(
  * members live on their prototype.
  */
 export function collectOrderedProviders<T>(
-  ctx: Pick<IntegrationContext, "getProviderOrder" | "getIntegrationsByDomain">,
+  ctx: Pick<HostIntegrationContext, "getProviderOrder" | "getIntegrationsByDomain">,
   domain: ProviderDomain,
   options: { unlisted?: "append" | "exclude" } = {},
 ): OrderedProvider<T>[] {
@@ -328,7 +328,7 @@ export function effectiveProviderOrder(
  * position). Unlisted providers count only where the domain appends them.
  */
 export function providerOrderFingerprintInput(
-  source: Pick<IntegrationContext, "getProviderOrder" | "getIntegrationsByDomain">,
+  source: Pick<HostIntegrationContext, "getProviderOrder" | "getIntegrationsByDomain">,
   domain: string,
 ): string {
   const include = unlistedRuleOf(domain) === "append";

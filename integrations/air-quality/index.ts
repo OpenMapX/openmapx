@@ -1,6 +1,6 @@
 import type { AirQualityApiError } from "@openmapx/air-quality";
 import {
-  type IntegrationContext,
+  type HostIntegrationContext,
   QueryValidationError,
   type RouteHandler,
 } from "@openmapx/integration-framework";
@@ -22,7 +22,7 @@ function sendError(
   reply.status(status).send({ error, code, ...(details ? { details } : {}) });
 }
 
-function disabled(ctx: IntegrationContext, reply: Parameters<RouteHandler>[1]): boolean {
+function disabled(ctx: HostIntegrationContext, reply: Parameters<RouteHandler>[1]): boolean {
   if (ctx.config.enabled !== false) return false;
   sendError(reply, 503, "DOMAIN_DISABLED", "The canonical air-quality domain is disabled");
   return true;
@@ -53,7 +53,7 @@ function failure(reply: Parameters<RouteHandler>[1], error: unknown): void {
   );
 }
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const current = createCurrentService(ctx);
   const forecast = createForecastService(ctx);
   const stations = createStationsService(ctx);

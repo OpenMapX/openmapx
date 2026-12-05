@@ -8,7 +8,7 @@ import {
   type CustomHealthCheckFn,
   createActivationTransactionScope,
   describeThrown,
-  type HttpClient,
+  type HostIntegrationContext,
   type IntegrationContext,
   type IntegrationDataSource,
   IntegrationEventBus,
@@ -127,6 +127,7 @@ import {
 import { getSecret, secretsKeyProblem } from "./services/secrets";
 import { getServiceRegistry, resolveRequiresForIntegration } from "./services/service-registry";
 import { createRedisUpstreamRuntime, type UpstreamRedisClient } from "./services/upstream-runtime";
+import { integrationHttpPolicy } from "./utils/integration-http-policy";
 
 export type { ConfigSource, ConfigValueWithSource };
 export { resolveConfigWithSources };
@@ -174,6 +175,8 @@ function normalizeIntegrationDirs(
 /** An installed integration the operations agent reports intact, with the digests of its files. */
 export interface AgentInstalledIntegration {
   integrationId: string;
+  /** Trusted owner recorded by the agent, never read from the integration manifest. */
+  extensionId?: string | null;
   files: ReadonlyArray<{ path: string; sha256: string }>;
 }
 
@@ -214,15 +217,19 @@ function parseManifest(bytes: Buffer | null): ReturnType<typeof JSON.parse> | nu
   }
 }
 
-async function discoverManifests(
-  dirs: NormalizedIntegrationDirectory[],
-): Promise<
-  Array<{ manifest: ReturnType<typeof JSON.parse>; directory: string; isBuiltIn: boolean }>
+async function discoverManifests(dirs: NormalizedIntegrationDirectory[]): Promise<
+  Array<{
+    manifest: ReturnType<typeof JSON.parse>;
+    directory: string;
+    isBuiltIn: boolean;
+    extensionId?: string | null;
+  }>
 > {
   const results: Array<{
     manifest: ReturnType<typeof JSON.parse>;
     directory: string;
     isBuiltIn: boolean;
+    extensionId?: string | null;
   }> = [];
 
   // With an operations agent, an installed directory is loaded only when the
@@ -243,7 +250,7 @@ async function discoverManifests(
 
   for (const { directory: baseDir, isBuiltIn } of dirs) {
     if (!isBuiltIn && installed) {
-      for (const { integrationId } of installed) {
+      for (const { integrationId, extensionId } of installed) {
         const directory = resolve(baseDir, integrationId);
         const manifest = parseManifest(readIntegrationFile(directory, "manifest.json"));
         if (!manifest) {
@@ -253,7 +260,7 @@ async function discoverManifests(
           );
           continue;
         }
-        results.push({ manifest, directory, isBuiltIn });
+        results.push({ manifest, directory, isBuiltIn, extensionId });
       }
       continue;
     }
@@ -375,6 +382,7 @@ type DiscoveredEntry = {
   manifest: Record<string, unknown>;
   directory: string;
   isBuiltIn: boolean;
+  extensionId?: string | null;
 };
 
 function topologicalSort(entries: DiscoveredEntry[]): DiscoveredEntry[] {
@@ -540,7 +548,7 @@ function buildIntegrationDb(
 /**
  * Resolver for the data-use policy's disallowed source set, injected by the host
  * app (app.ts) to avoid a static import cycle with the policy service. The
- * IntegrationContext exposes it to orchestrators via `getDisallowedSourceIds`.
+ * HostIntegrationContext exposes it to orchestrators via `getDisallowedSourceIds`.
  */
 let disallowedSourceResolver: (() => Promise<Set<string>>) | null = null;
 
@@ -550,11 +558,11 @@ export function setDisallowedSourceResolver(fn: () => Promise<Set<string>>): voi
 
 /** Policy authority is injected alongside source filtering to avoid a host/service cycle. */
 let roadConditionsPolicyResolver: NonNullable<
-  IntegrationContext["getRoadConditionsPolicySnapshot"]
+  HostIntegrationContext["getRoadConditionsPolicySnapshot"]
 > | null = null;
 
 export function setRoadConditionsPolicyResolver(
-  fn: NonNullable<IntegrationContext["getRoadConditionsPolicySnapshot"]>,
+  fn: NonNullable<HostIntegrationContext["getRoadConditionsPolicySnapshot"]>,
 ): void {
   roadConditionsPolicyResolver = fn;
 }
@@ -562,7 +570,7 @@ export function setRoadConditionsPolicyResolver(
 /**
  * Resolver for the data-use policy's disallowed *integration* set (every data
  * source fully gated), injected by app.ts alongside the source resolver. The
- * IntegrationContext exposes it via `getDisallowedIntegrationIds` for transit /
+ * HostIntegrationContext exposes it via `getDisallowedIntegrationIds` for transit /
  * knowledge orchestrators that key on the integration rather than a `source` field.
  */
 let disallowedIntegrationResolver: (() => Promise<Set<string>>) | null = null;
@@ -907,24 +915,24 @@ function buildIntegrationContext(args: {
   manifest: IntegrationManifest;
   config: Record<string, unknown>;
   log: Logger;
-  http: HttpClient;
   cache: CacheClient;
   requiresMap: ReturnType<typeof resolveRequiresForIntegration>;
   providers: Map<string, unknown[]>;
   shutdownHandlers: Array<() => Promise<void>>;
   integration: LoadedIntegration;
+  extensionId?: string | null;
+  serviceExtensionIds: ReadonlyMap<string, string>;
   eventBus: IntegrationEventBus;
   integrationsByDomain: (domain: string) => LoadedIntegration[];
   /** The generation's provider order of each orchestrator integration, by its id. */
   providerOrders: ReadonlyMap<string, readonly string[]>;
   activationScope: ActivationTransactionScope;
-}): IntegrationContext {
+}): HostIntegrationContext {
   const {
     id,
     manifest,
     config,
     log,
-    http,
     cache,
     requiresMap,
     providers,
@@ -935,6 +943,14 @@ function buildIntegrationContext(args: {
     activationScope,
   } = args;
   const { integration } = args;
+  const http = createHttpClient(
+    log,
+    integrationHttpPolicy(integration, requiresMap, process.env, {
+      extensionId: args.extensionId,
+      serviceExtensionId: (serviceId) => args.serviceExtensionIds.get(serviceId),
+    }),
+  );
+  shutdownHandlers.push(() => http.dispose());
   integration.resolvedServices = Object.freeze(
     Object.fromEntries(
       [...requiresMap].map(([key, service]) => [key, Object.freeze({ ...service })]),
@@ -973,7 +989,7 @@ function buildIntegrationContext(args: {
     providers,
     bind: (domain, provider) => bindProviderToScope(provider, scope, { domain, log: hostLog }),
   });
-  const ctx: IntegrationContext = {
+  const ctx: HostIntegrationContext = {
     id,
     manifest,
     config,
@@ -1180,7 +1196,79 @@ interface IntegrationContextControl {
   closeTasks(): void;
 }
 
-const contextControls = new WeakMap<IntegrationContext, IntegrationContextControl>();
+const contextControls = new WeakMap<HostIntegrationContext, IntegrationContextControl>();
+
+/** Every member of the public `IntegrationContext`; the compiler keeps the list complete. */
+const PUBLIC_CONTEXT_MEMBERS: Readonly<Record<keyof IntegrationContext, true>> = {
+  id: true,
+  manifest: true,
+  config: true,
+  http: true,
+  cache: true,
+  db: true,
+  log: true,
+  secrets: true,
+  upstreamRuntime: true,
+  registerTransitProvider: true,
+  registerRealtimeProvider: true,
+  registerMobilityDataSource: true,
+  registerWeatherProvider: true,
+  registerAirQualityProvider: true,
+  registerGeocodingProvider: true,
+  registerRoutingProvider: true,
+  registerRideProvider: true,
+  registerRoadConditionsProvider: true,
+  registerFuelStationProvider: true,
+  registerParkingSiteProvider: true,
+  registerChargingSiteProvider: true,
+  registerCameraProvider: true,
+  registerMessageSignProvider: true,
+  registerLandmarkModelProvider: true,
+  registerRoadWeatherProvider: true,
+  registerServiceVehicleProvider: true,
+  registerBorderCrossingProvider: true,
+  registerHazardsProvider: true,
+  registerPhotoProvider: true,
+  registerStreetLevelProvider: true,
+  registerReviewProvider: true,
+  registerPoiSearchProvider: true,
+  registerSearchSuggestionProvider: true,
+  registerKnowledgeProvider: true,
+  registerGtfsCatalogProvider: true,
+  registerRoute: true,
+  registerHealthCheck: true,
+  setDataSources: true,
+  onActivate: true,
+  onShutdown: true,
+  schedule: true,
+  registerSubjectDataHandler: true,
+  getRequiredService: true,
+  resolvePlatformEndpoint: true,
+  getDisallowedSourceIds: true,
+};
+
+/**
+ * What an installed integration's `setup` receives: the public members of
+ * `ctx` and nothing else, so the contract it compiles against is all it is
+ * handed; the orchestrators' health, metrics, policy and peer-discovery
+ * members stay with the host. Each member reads through to `ctx`, so runtime
+ * data sources stay visible. The data-use policy is cut down to the
+ * integration's own sources, so it reveals nothing about other integrations.
+ */
+function publicIntegrationContext(ctx: HostIntegrationContext): IntegrationContext {
+  const ownDisallowedSourceIds = async (): Promise<ReadonlySet<string>> => {
+    const disallowed = (await ctx.getDisallowedSourceIds?.()) ?? new Set<string>();
+    const own = new Set([ctx.id, ...(ctx.manifest.dataSources ?? []).map((s) => s.sourceId)]);
+    return new Set([...disallowed].filter((sourceId) => own.has(sourceId)));
+  };
+  const view = {};
+  for (const member of Object.keys(PUBLIC_CONTEXT_MEMBERS) as (keyof IntegrationContext)[]) {
+    const get =
+      member === "getDisallowedSourceIds" ? () => ownDisallowedSourceIds : () => ctx[member];
+    Object.defineProperty(view, member, { enumerable: true, get });
+  }
+  return Object.freeze(view) as IntegrationContext;
+}
 
 let scheduler: IntegrationScheduler | null = null;
 
@@ -1445,7 +1533,7 @@ async function refreshSubjectDataHandlers(): Promise<void> {
  */
 async function loadIntegrationBackend(args: {
   integration: LoadedIntegration;
-  ctx: IntegrationContext;
+  ctx: HostIntegrationContext;
   shutdownHandlers: Array<() => Promise<void>>;
 }): Promise<"loaded" | "left-out"> {
   const { integration, ctx, shutdownHandlers } = args;
@@ -1501,7 +1589,9 @@ async function loadIntegrationBackend(args: {
         markIntegrationLoading(integration.id, "setup");
         const { setup } = mod;
         if (typeof setup === "function")
-          await deadline.within(() => runSetup(integration, scope, () => setup(ctx)));
+          await deadline.within(() =>
+            runSetup(integration, scope, () => setup(publicIntegrationContext(ctx))),
+          );
       } finally {
         deadline.clear();
         markIntegrationLoaded();
@@ -1712,7 +1802,7 @@ export async function initIntegrations(
   );
   providerOrders = orders;
 
-  for (const { manifest: raw, directory, isBuiltIn } of sorted) {
+  for (const { manifest: raw, directory, isBuiltIn, extensionId } of sorted) {
     const validation = validateManifest(raw, { firstParty: isBuiltIn });
     if (!validation.valid) {
       fastify.log.warn(
@@ -1734,7 +1824,6 @@ export async function initIntegrations(
     warnInvalidConfig(manifest, config, id, (msg) => fastify.log.warn(msg));
 
     const log = createLogger(id, fastify);
-    const http = createHttpClient(log);
     const cache = createCacheClient(id);
     const shutdownHandlers: Array<() => Promise<void>> = [];
     const providers = new Map<string, unknown[]>();
@@ -1785,13 +1874,18 @@ export async function initIntegrations(
       manifest,
       config,
       log,
-      http,
       cache,
       requiresMap,
       providers,
       shutdownHandlers,
       integration,
       eventBus,
+      extensionId,
+      serviceExtensionIds: new Map(
+        loadedServices.flatMap((service) =>
+          service.extension ? [[service.manifest.id, service.extension.id]] : [],
+        ),
+      ),
       integrationsByDomain: getIntegrationsByDomain,
       providerOrders: orders,
       activationScope,
@@ -2166,7 +2260,7 @@ async function doReloadIntegrations(
       gates,
     );
 
-    for (const { manifest: raw, directory, isBuiltIn } of sorted) {
+    for (const { manifest: raw, directory, isBuiltIn, extensionId } of sorted) {
       const validation = validateManifest(raw, { firstParty: isBuiltIn });
       if (!validation.valid) {
         const replacesActiveIntegration = previousIntegrations.some(
@@ -2194,7 +2288,6 @@ async function doReloadIntegrations(
 
       const config = await configOf(manifest, directory);
       const log = createLogger(id, _fastify);
-      const http = createHttpClient(log);
       const cache = createCacheClient(id);
       const shutdownHandlers: Array<() => Promise<void>> = [];
       const providers = new Map<string, unknown[]>();
@@ -2246,13 +2339,18 @@ async function doReloadIntegrations(
         manifest,
         config,
         log,
-        http,
         cache,
         requiresMap: reloadRequiresMap,
         providers,
         shutdownHandlers,
         integration,
         eventBus: stagedEventBus,
+        extensionId,
+        serviceExtensionIds: new Map(
+          reloadServices.flatMap((service) =>
+            service.extension ? [[service.manifest.id, service.extension.id]] : [],
+          ),
+        ),
         integrationsByDomain: (domain) =>
           Array.from(next.values()).filter(
             (candidate) => candidate.enabled && candidate.manifest.domains.includes(domain),

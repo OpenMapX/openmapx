@@ -3,7 +3,7 @@ import { currentOpeningHoursInfo } from "@openmapx/core/server";
 import {
   type BoundingBoxLimits,
   clampViewportBoundingBox,
-  type IntegrationContext,
+  type HostIntegrationContext,
   scalarQueries,
 } from "@openmapx/integration-framework";
 import { createDataSourceOrchestrator } from "./orchestrator.js";
@@ -24,7 +24,7 @@ export function parseDataSourceBBox(query: Record<string, string>) {
   return { south, west, north, east };
 }
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const orchestrator = createDataSourceOrchestrator(ctx);
 
   ctx.registerRoute("GET", "/", async (_req, reply) => {

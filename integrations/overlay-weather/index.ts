@@ -1,7 +1,7 @@
 import { USER_AGENT } from "@openmapx/core";
 import {
   captureCacheWriter,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type RouteHandler,
   scalarQueries,
 } from "@openmapx/integration-framework";
@@ -72,7 +72,7 @@ const ALLOWED_OWM_LAYERS = [
   "pressure_new",
 ];
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const owmApiKey = ctx.config.owmApiKey as string | undefined;
 
   // RainViewer is non-commercial-only (commercialUse: "no"). Honour the operator's

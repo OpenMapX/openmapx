@@ -30,45 +30,83 @@ export interface PinnedFetchTransport {
 }
 
 export interface PinnedFetchTransportOptions {
+  /** Pool sockets for one policy, resolving and classifying afresh on every new connection. */
+  resolveConnectionAddresses?: (url: URL, signal: AbortSignal) => Promise<FetchConnectionAddress[]>;
   /** Test seam for the socket-owning dispatcher; production uses a direct Undici Agent. */
   createDispatcher?: (addresses: FetchConnectionAddress[]) => PinnedDispatcher;
   /** Test seam for the paired direct Undici fetch implementation. */
   fetchImplementation?: (input: string | URL, init: PinnedFetchRequestInit) => Promise<Response>;
 }
 
-function createPinnedDispatcher(addresses: FetchConnectionAddress[]): Dispatcher {
+function createPinnedDispatcher(
+  addresses: FetchConnectionAddress[],
+  resolveAddresses?: PinnedFetchTransportOptions["resolveConnectionAddresses"],
+  lifetimeSignal?: AbortSignal,
+): Dispatcher {
   if (!addresses.length) throw new Error("No validated addresses available for connection");
   const connector = buildConnector({});
-  let nextAddress = 0;
   return new Agent({
     connect(options, callback) {
-      const connectNext = (): void => {
-        const address = addresses[nextAddress++];
-        if (!address) {
-          callback(new Error("No validated addresses available for connection"), null);
-          return;
-        }
-        connector(
-          {
-            ...options,
-            hostname: address.address,
-            // Preserve the requested hostname for TLS certificate verification and SNI.
-            servername: options.servername ?? options.hostname,
-          },
-          (error, socket) => {
-            if (error) {
-              if (nextAddress < addresses.length) {
-                connectNext();
+      const connect = (checked: FetchConnectionAddress[]) => {
+        let nextAddress = 0;
+        const connectNext = (): void => {
+          const address = checked[nextAddress++];
+          if (!address) {
+            callback(new Error("No validated addresses available for connection"), null);
+            return;
+          }
+          connector(
+            {
+              ...options,
+              hostname: address.address,
+              // Preserve the requested hostname for TLS certificate verification and SNI.
+              servername: options.servername ?? options.hostname,
+            },
+            (error, socket) => {
+              if (error) {
+                if (nextAddress < checked.length) {
+                  connectNext();
+                  return;
+                }
+                callback(error, null);
                 return;
               }
-              callback(error, null);
-              return;
-            }
-            callback(null, socket);
-          },
-        );
+              callback(null, socket);
+            },
+          );
+        };
+        connectNext();
       };
-      connectNext();
+      if (!resolveAddresses) {
+        connect(addresses);
+        return;
+      }
+      const deadline = new AbortController();
+      const deadlineTimer = setTimeout(
+        () => deadline.abort(new DOMException("Connection resolution timed out", "TimeoutError")),
+        10_000,
+      );
+      const signal = AbortSignal.any([
+        lifetimeSignal ?? new AbortController().signal,
+        deadline.signal,
+      ]);
+      const hostname =
+        options.hostname.includes(":") && !options.hostname.startsWith("[")
+          ? `[${options.hostname}]`
+          : options.hostname;
+      void resolveAddresses(new URL(`${options.protocol}//${hostname}:${options.port}`), signal)
+        .finally(() => clearTimeout(deadlineTimer))
+        .then(
+          (checked) => {
+            if (signal.aborted) callback(signal.reason, null);
+            else connect(checked);
+          },
+          (error) =>
+            callback(
+              error instanceof Error ? error : new Error("Connection resolution failed"),
+              null,
+            ),
+        );
     },
   });
 }
@@ -156,7 +194,8 @@ async function scavengePendingDispatchers(): Promise<void> {
  * Server-only transport that pairs direct Undici fetch with the same-version
  * Agent controlling DNS-pinned socket connection. Every created Agent is
  * released after the associated response body is consumed/canceled, or
- * immediately if fetching fails before a response exists.
+ * immediately if fetching fails before a response exists. With a policy
+ * resolver, one Agent retains checked sockets until explicit disposal.
  */
 export function createPinnedFetchTransport(
   options: PinnedFetchTransportOptions = {},
@@ -165,7 +204,13 @@ export function createPinnedFetchTransport(
     options.fetchImplementation ??
     ((input: string | URL, init: PinnedFetchRequestInit) =>
       undiciFetch(input, init as unknown as UndiciRequestInit) as unknown as Promise<Response>);
-  const createDispatcher = options.createDispatcher ?? createPinnedDispatcher;
+  const lifetime = new AbortController();
+  const createDispatcher =
+    options.createDispatcher ??
+    ((addresses) =>
+      createPinnedDispatcher(addresses, options.resolveConnectionAddresses, lifetime.signal));
+  let pooledDispatcher: PinnedDispatcher | undefined;
+  let disposed = false;
   const dispatchers = new Set<PinnedDispatcher>();
   const responseDispatchers = new WeakMap<Response, PinnedDispatcher>();
 
@@ -180,20 +225,25 @@ export function createPinnedFetchTransport(
 
   return {
     async fetch(input, addresses, init) {
+      if (disposed) throw new Error("Pinned fetch transport disposed");
       await scavengePendingDispatchers();
-      const dispatcher = createDispatcher(addresses);
+      if (disposed) throw new Error("Pinned fetch transport disposed");
+      const dispatcher = pooledDispatcher ?? createDispatcher(addresses);
+      if (options.resolveConnectionAddresses) pooledDispatcher = dispatcher;
       dispatchers.add(dispatcher);
       try {
         const response = await fetchImplementation(input, { ...init, dispatcher });
         responseDispatchers.set(response, dispatcher);
         return response;
       } catch (error) {
-        try {
-          await releaseDispatcher(dispatcher);
-        } catch {
-          // The original connection/setup failure is authoritative. The
-          // dispatcher remains owned by both the transport and process
-          // scavenger until a later bounded cleanup succeeds.
+        if (!options.resolveConnectionAddresses) {
+          try {
+            await releaseDispatcher(dispatcher);
+          } catch {
+            // The original connection/setup failure is authoritative. The
+            // dispatcher remains owned by both the transport and process
+            // scavenger until a later bounded cleanup succeeds.
+          }
         }
         throw error;
       }
@@ -201,10 +251,12 @@ export function createPinnedFetchTransport(
     async releaseResponse(response, options) {
       const dispatcher = responseDispatchers.get(response);
       if (!dispatcher) return;
-      await releaseDispatcher(dispatcher, options);
+      if (!pooledDispatcher) await releaseDispatcher(dispatcher, options);
       responseDispatchers.delete(response);
     },
     async dispose(options) {
+      disposed = true;
+      lifetime.abort(new Error("Pinned fetch transport disposed"));
       const results = await Promise.allSettled(
         [...dispatchers].map((dispatcher) => releaseDispatcher(dispatcher, options)),
       );

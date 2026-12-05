@@ -1,5 +1,5 @@
 import type { RoadConditionEvent } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boundEvent, effect, roadConditionEvent } from "./__tests__/support/road-condition.js";
 import { applyClosureExclusions } from "./closure-exclusions.js";
@@ -9,7 +9,7 @@ describe("applyClosureExclusions", () => {
     const ctx = {
       log: { warn: vi.fn() },
       getIntegrationsByDomain: vi.fn(),
-    } as unknown as IntegrationContext;
+    } as unknown as HostIntegrationContext;
     const r = await applyClosureExclusions(
       ctx,
       [
@@ -54,7 +54,7 @@ describe("applyClosureExclusions near a road closed to all but local access", ()
             ]
           : [],
       log: { warn: vi.fn(), error: vi.fn() },
-    }) as unknown as IntegrationContext;
+    }) as unknown as HostIntegrationContext;
   const toStreet: [number, number][] = [
     [13.3, 52.5],
     [13.486, 52.43705],

@@ -1,7 +1,7 @@
 import type { BBox } from "@openmapx/core";
 import { describe, expect, test, vi } from "vitest";
 import { createCollectionOrchestrator, createProviderOutages } from "../collection-orchestrator";
-import type { IntegrationContext } from "../context";
+import type { HostIntegrationContext } from "../context";
 
 interface Item {
   id: string;
@@ -44,10 +44,10 @@ function ctxWith(providers: Provider[], disallowed?: string[], lines: string[] =
       debug: (m: string) => lines.push(`debug ${m}`),
       error: (m: string) => lines.push(`error ${m}`),
     },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
-function collection(ctx: IntegrationContext) {
+function collection(ctx: HostIntegrationContext) {
   return createCollectionOrchestrator<Provider, Item, Query>(ctx, {
     domain: "cameras",
     logPrefix: "test",

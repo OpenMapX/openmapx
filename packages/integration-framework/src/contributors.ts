@@ -5,7 +5,7 @@ import {
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 
-import type { IntegrationContext } from "./context";
+import type { HostIntegrationContext } from "./context";
 import { dataSourceToAttribution } from "./manifest";
 
 export {
@@ -67,7 +67,7 @@ export function asModifiedContributors(credits: readonly Attribution[]): Attribu
 
 /** Capture exact built-in source IDs from their declared metadata or runtime feed index. */
 export function resolveIntegrationContributors(
-  ctx: Pick<IntegrationContext, "manifest" | "attributionIndex">,
+  ctx: Pick<HostIntegrationContext, "manifest" | "attributionIndex">,
   sourceIds: Iterable<string>,
 ): Attribution[] {
   return resolveSourceContributors(sourceIds, (id) => {
@@ -86,7 +86,7 @@ export interface CapturedContributorCatalogue {
 }
 
 export function captureIntegrationContributorCatalogue(
-  ctx: Pick<IntegrationContext, "getIntegrationsByDomain" | "attributionIndex">,
+  ctx: Pick<HostIntegrationContext, "getIntegrationsByDomain" | "attributionIndex">,
   domain: string,
 ): CapturedContributorCatalogue {
   const declaredByIntegration = new Map<string, readonly Attribution[]>();

@@ -18,6 +18,7 @@ const entryFiles = readdirSync(sourceDirectory)
 const ENTRY_POINTS = [
   ".",
   "./air-quality",
+  "./api-report.json",
   "./attribution",
   "./data-source",
   "./errors",
@@ -67,7 +68,7 @@ describe("integration SDK surface", () => {
   });
 
   it("has one source file for every entry point", () => {
-    const fromExports = ENTRY_POINTS.filter((key) => key !== "./package.json").map((key) =>
+    const fromExports = ENTRY_POINTS.filter((key) => !key.endsWith(".json")).map((key) =>
       key === "." ? "index.ts" : `${key.slice(2)}.ts`,
     );
     expect(entryFiles.map(({ file }) => file).sort()).toEqual(fromExports.sort());
@@ -83,6 +84,84 @@ describe("integration SDK surface", () => {
       "validateDataSource",
     ])
       expect(name in root).toBe(false);
+  });
+
+  it("keeps the orchestrators' host services out", async () => {
+    const removed = {
+      "@openmapx/integration-sdk/attribution": [
+        "captureIntegrationContributorCatalogue",
+        "resolveCapturedContributors",
+      ],
+      "@openmapx/integration-sdk/data-source": [
+        "createSharedMobilityContributorResolver",
+        "createSharedMobilityProvider",
+      ],
+      "@openmapx/integration-sdk/errors": ["OpaqueCursorError", "classifyProviderFailure"],
+      "@openmapx/integration-sdk/knowledge": ["createTidesIntegration"],
+      "@openmapx/integration-sdk/places": ["getPlaceResolver"],
+      "@openmapx/integration-sdk/testing": ["fakeAttributionIndex", "installHostCapabilities"],
+    };
+    for (const [specifier, names] of Object.entries(removed)) {
+      const entry = await import(specifier);
+      for (const name of names) expect(name in entry, `${specifier} ${name}`).toBe(false);
+    }
+    const { createMockIntegrationContext } = await import("@openmapx/integration-sdk/testing");
+    const ctx = createMockIntegrationContext();
+    for (const name of [
+      "attributionIndex",
+      "providerHealth",
+      "metricsRecorder",
+      "cursorCodec",
+      "registerDisclosure",
+      "emit",
+      "on",
+      "getIntegrationsByDomain",
+      "getProviderOrder",
+      "getProviderOrderFingerprint",
+      "getDisallowedIntegrationIds",
+      "getRoadConditionsPolicySnapshot",
+    ])
+      expect(name in ctx, name).toBe(false);
+    expect("disclosures" in ctx.registered).toBe(false);
+  });
+
+  it("keeps the test context's members replaceable", async () => {
+    const { createMockIntegrationContext } = await import("@openmapx/integration-sdk/testing");
+    const ctx = createMockIntegrationContext({ requiredServices: { engine: "http://engine" } });
+    ctx.getRequiredService = () => null;
+    expect(ctx.getRequiredService("engine")).toBeNull();
+    expect(Object.isFrozen(ctx)).toBe(false);
+  });
+
+  it("credits only the integration's own manifest sources", async () => {
+    const { resolveIntegrationContributors } = await import(
+      "@openmapx/integration-sdk/attribution"
+    );
+    const manifest = {
+      id: "demo",
+      domains: ["weather"],
+      dataSources: [
+        {
+          sourceId: "demo-feed",
+          name: "Demo feed",
+          url: "https://example.org",
+          providerCountry: "DE",
+          providerPrivacyUrl: "https://example.org/privacy",
+          licensing: { version: 1 as const, bindings: [] },
+        },
+      ],
+    };
+    const host = {
+      manifest,
+      attributionIndex: {
+        getById: () => ({ sourceId: "motis-feed", name: "MOTIS feed" }),
+      },
+    };
+    expect(
+      resolveIntegrationContributors(host, ["demo-feed", "motis-feed"]).map(
+        (credit) => credit.sourceId,
+      ),
+    ).toEqual(["demo-feed"]);
   });
 
   it("keeps the host's place-resolver controls out of the places entry", async () => {
@@ -103,7 +182,7 @@ describe("integration SDK surface", () => {
 
   it("uses named re-exports only", () => {
     const starred = entryFiles
-      .filter(({ file, text }) => file !== "testing.ts" && /^export \* from/m.test(text))
+      .filter(({ text }) => /^export \* from/m.test(text))
       .map(({ file }) => file);
     expect(starred).toEqual([]);
   });

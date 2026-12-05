@@ -18,6 +18,7 @@ import type {
   CustomHealthCheckFn,
   DatabaseClient,
   Disclosure,
+  HostIntegrationContext,
   HttpClient,
   HttpClientOptions,
   HttpResponse,
@@ -75,6 +76,7 @@ export interface FakeMobilityHttpRequest {
   options?: MobilityHttpRequestOptions;
 }
 
+/** @hostImplemented */
 export interface FakeMobilityHttpTransport extends MobilityHttpTransport {
   readonly calls: FakeMobilityHttpRequest[];
 }
@@ -139,6 +141,7 @@ export interface FakeHttpRequest {
  */
 export type FakeHttpResponder = ((req: FakeHttpRequest) => unknown) | Record<string, unknown>;
 
+/** @hostImplemented */
 export interface FakeHttpClient extends HttpClient {
   /** Every request seen, in order — assert against this. */
   readonly calls: FakeHttpRequest[];
@@ -450,7 +453,11 @@ export function createPassthroughCache(): CacheClient {
   };
 }
 
-/** An in-memory `CacheClient` that models the host's administrative clear fence. */
+/**
+ * An in-memory `CacheClient` that models the host's administrative clear fence.
+ *
+ * @hostImplemented
+ */
 export interface FencedMemoryCache extends CacheClient {
   /** Stored values by key. Reads return copies. */
   readonly values: Map<string, unknown>;
@@ -514,7 +521,11 @@ export function createFencedMemoryCache(): FencedMemoryCache {
   };
 }
 
-/** Every provider/route/source an integration registered during `setup()`. */
+/**
+ * Every provider/route/source an integration registered during `setup()`.
+ *
+ * @hostImplemented
+ */
 export interface CapturedRegistrations {
   transit: TransitProvider[];
   realtime: RealtimeProvider[];
@@ -544,7 +555,6 @@ export interface CapturedRegistrations {
   gtfsCatalog: GtfsCatalogProvider[];
   routes: { method: string; path: string; handler: RouteHandler; options?: RouteOptions }[];
   healthChecks: CustomHealthCheckFn[];
-  disclosures: Disclosure[];
   /** Every list passed to `setDataSources()`, in call order. */
   dataSourceLists: IntegrationDataSource[][];
   /** Every task passed to `schedule()`, in call order. */
@@ -555,6 +565,15 @@ export interface CapturedRegistrations {
   }[];
   /** The handler passed to `registerSubjectDataHandler()`, or `null`. */
   subjectDataHandler: SubjectDataHandler | null;
+}
+
+/**
+ * The registrations of a built-in, which may also register disclosures.
+ *
+ * @hostImplemented
+ */
+export interface HostCapturedRegistrations extends CapturedRegistrations {
+  disclosures: Disclosure[];
 }
 
 export interface MockContextOverrides {
@@ -568,6 +587,9 @@ export interface MockContextOverrides {
   manifest?: IntegrationContext["manifest"];
   /** Required services the host has running, by service id, each with its URL. */
   requiredServices?: Record<string, string>;
+}
+
+export interface HostMockContextOverrides extends MockContextOverrides {
   /** The operator's provider order, by domain; empty for a domain not named. */
   providerOrder?: Record<string, readonly string[]>;
 }
@@ -578,6 +600,8 @@ export interface MockContextOverrides {
  * that it is a nickname such as `@daily` or has five fields. An expression
  * with a value out of range, such as `0 25 * * *`, or one that never matches,
  * such as `0 0 31 2 *`, passes here and fails the load in the host.
+ *
+ * @hostImplemented
  */
 export interface MockIntegrationContext extends IntegrationContext {
   /** Captured registrations from `setup()` — drives contract conformance. */
@@ -595,15 +619,26 @@ export interface MockIntegrationContext extends IntegrationContext {
 }
 
 /**
+ * The mock with the host members built-ins read, which an installed
+ * integration's context lacks.
+ *
+ * @hostImplemented
+ */
+export interface HostMockIntegrationContext extends HostIntegrationContext, MockIntegrationContext {
+  readonly registered: HostCapturedRegistrations;
+  getDisallowedSourceIds?(): Promise<Set<string>>;
+}
+
+/**
  * Build an `IntegrationContext` backed by inert fakes. Pass overrides for
  * the pieces a test cares about (typically `config` + `http`). The returned
  * `registered` collects everything `setup(ctx)` wires up, which is how the
  * repo-wide provider-contract conformance test inspects real integrations.
  */
 export function createMockIntegrationContext(
-  overrides: MockContextOverrides = {},
-): MockIntegrationContext {
-  const registered: CapturedRegistrations = {
+  overrides: HostMockContextOverrides = {},
+): HostMockIntegrationContext {
+  const registered: HostCapturedRegistrations = {
     transit: [],
     realtime: [],
     mobilityDataSource: [],
@@ -646,7 +681,7 @@ export function createMockIntegrationContext(
   const id = overrides.id ?? "test-integration";
   const manifest = overrides.manifest ?? ({} as IntegrationContext["manifest"]);
   const db = overrides.db ?? unstubbedDatabase(id, manifest);
-  const ctx: MockIntegrationContext = {
+  const ctx: HostMockIntegrationContext = {
     id,
     manifest,
     config: overrides.config ?? {},
@@ -839,13 +874,13 @@ export function createMockIntegrationContext(
 /** Host capabilities a test installs on a context; integrations only read them. */
 export type HostCapabilities = Partial<
   Pick<
-    IntegrationContext,
+    HostIntegrationContext,
     "manifest" | "attributionIndex" | "providerHealth" | "metricsRecorder" | "upstreamRuntime"
   >
 >;
 
 /** Install host capability doubles on an existing context, typed against the context. */
-export function installHostCapabilities<T extends IntegrationContext>(
+export function installHostCapabilities<T extends HostIntegrationContext>(
   ctx: T,
   capabilities: HostCapabilities,
 ): T {

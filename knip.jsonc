@@ -20,6 +20,8 @@
     "scripts": {
       // Discover dynamically loaded GraphQL Code Generator plugins from their real config.
       "graphql-codegen": { "config": ["entur/codegen.config.mjs"] },
+      // Fixture package read by path from scripts/api-report.test.ts.
+      "ignoreFiles": ["__fixtures__/api-report/**"],
       "entry": [
         // The Git pre-commit hook invokes this script directly.
         "check-staged.mjs",
@@ -196,13 +198,11 @@
       "ignoreDependencies": ["shapefile"]
     },
     "packages/integration-sdk": {
-      // Run by hand to test the packed package outside the monorepo.
-      "entry": ["scripts/check-external-consumer.mjs"],
       // Bundles resolve zod through the integration code cache's link to this
       // package's zod. The bundled declarations import `geojson` types, which
-      // no source file here names directly. The published build leaves the
-      // third-party libraries that inlined workspace modules call as imports,
-      // so the SDK declares them although no source file here names them.
+      // no source file here names directly. The build inlines the third-party
+      // libraries that the bundled workspace modules call, so they are
+      // devDependencies here although no source file here names them.
       "ignoreDependencies": [
         "zod",
         "@types/geojson",
@@ -213,6 +213,11 @@
         "spdx-expression-parse",
         "undici"
       ]
+    },
+    "packages/web-sdk": {
+      // A shared module the web app hands installed bundles; the peer range
+      // tells authors which version they share, though no contract type names it.
+      "ignoreDependencies": ["@tanstack/react-query"]
     },
     "packages/presets": {
       // The schema is loaded with a template-literal dynamic import.

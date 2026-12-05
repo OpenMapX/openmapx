@@ -129,6 +129,12 @@ avoids those side effects. The static collector describes declarations without p
 integration reaches each registration at runtime. Focused setup and route tests
 verify that behavior.
 
+Installed integrations use the same wildcard dispatcher, but their routes are
+outside the built-in static collection and absent from the committed document.
+Their verified browser bundles, assets and messages are served under
+`/api/integration-files/<id>/<digest>/<path>`; the digest covers the whole
+servable file set.
+
 The consequence is a constraint: **`registerRoute` must be called with literal
 method and path strings.** A computed path fails the scan with an explanatory
 error rather than silently vanishing from the document.
@@ -391,6 +397,14 @@ points. Hourly and daily fallback can select different suppliers. A successful
 empty forecast keeps its selected source with empty points and receipts; when
 no provider succeeds, the source is `null` and both arrays are empty.
 
+Hourly points require `time`, `temperature` and `weatherCode`; precipitation
+probability/amount, wind speed/direction, cloud cover and pressure are optional.
+Daily points require `date`, `weatherCode`, `temperatureMax` and `temperatureMin`;
+precipitation sum and maximum wind speed are optional. Absent readings are omitted,
+not null or zero. In-tree providers omit steps missing required values and decline
+with `no-data` when none remain. An absent OpenWeatherMap rain/snow object means
+no such precipitation in that forecast period, so its dry amounts are zero.
+
 A daily point's `date` is a calendar date at the forecast location, not a UTC
 date, and `timeZone` names its IANA zone when the provider states it. Providers
 that report UTC instants group them by the zone resolved from the coordinates;
@@ -626,7 +640,7 @@ this family. Host configuration revision ownership is documented in
 
 ## Extension administration
 
-`extensionAdminOperations` owns all eighteen catalog, installed-extension, preview,
+`extensionAdminOperations` owns the catalog, installed-extension, preview,
 install/update/remove, enable/disable, purge, retained-data, pre-release, settings
 (`GET` and `PUT /api/admin/extensions/:id/settings`), source and refresh
 operations. Producers use the shared
@@ -634,6 +648,17 @@ administration registrar after the inherited admin guard. The independent
 extension preview limiter and the shared install/update store limiter run before
 structural validation; global CSRF, public rate limits
 and JSON parsing retain their lifecycle positions.
+
+The committed document includes `GET /api/admin/extensions/catalog` and
+`/catalog/:id`, `GET /installed` and `/retained`, `POST /install-preview`,
+`/install` and `/refresh-catalog`, `GET`/`POST`/`DELETE /sources`,
+`POST /:id/update`, `/:id/enable`, `/:id/disable`, `/:id/purge`,
+`DELETE /:id`, `PUT /:id/prereleases`, and `GET`/`PUT /:id/settings`, all
+under `/api/admin/extensions`. Safe-mode state and exit use
+`GET /api/admin/safe-mode` and `POST /api/admin/safe-mode/leave`; provider ordering
+is read at `GET /api/admin/provider-order` and written through
+`PATCH /api/admin/integrations/:id/config`. The operator CLI submits the reviewed
+fingerprint with `--confirmation`.
 
 Import the generated functions and canonical wire types from
 `@openmapx/core/api-admin-sdk`. Catalog list and detail are distinct projections;

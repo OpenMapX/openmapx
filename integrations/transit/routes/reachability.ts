@@ -1,4 +1,4 @@
-import type { IntegrationContext, RouteHandler } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, RouteHandler } from "@openmapx/integration-framework";
 import {
   parseTransitIsochroneRequest,
   TRANSIT_ISOCHRONE_METHOD,
@@ -52,7 +52,7 @@ function reachabilityFailure(error: unknown, signal?: AbortSignal) {
 
 /** Handlers for reachability capabilities, surfaces, exact checks and isochrones. */
 export function createReachabilityHandlers(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   orchestrator: TransitOrchestrator,
 ) {
   return {

@@ -1,6 +1,6 @@
 import { mobilityHttpTransport } from "@openmapx/core/mobility-http-transport";
 import { createDataSourceResolver } from "@openmapx/integration-data-source/resolver";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { createSharedMobilityContributorResolver } from "@openmapx/integration-framework/shared-mobility-provider";
 import { createSharedMobilityRuntime } from "@openmapx/mobility-core/shared-mobility-runtime";
 import { registerPlaceResolver } from "@openmapx/place-ids";
@@ -10,7 +10,7 @@ import { searchDonkey } from "./providers/donkey-client.js";
 import { searchNextbike } from "./providers/nextbike-client.js";
 import { createBikeSharingProvider } from "./providers/provider.js";
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const resolveContributors = createSharedMobilityContributorResolver(
     ctx.manifest.dataSources ?? [],
   );

@@ -1,3 +1,4 @@
+import "../../test/integration-http";
 import { createMaptilerGeocodingService } from "@integrations/geocoding-maptiler/provider.js";
 import { createNoopLogger } from "@openmapx/integration-framework/testing";
 import { describe, expect, it } from "vitest";

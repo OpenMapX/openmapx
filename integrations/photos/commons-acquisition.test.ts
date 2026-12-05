@@ -1,4 +1,4 @@
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { describe, expect, it, vi } from "vitest";
 import { createOsmImagePhotoProvider, searchHeroPhotos, searchPhotos } from "./orchestrator";
 
@@ -28,7 +28,7 @@ function context(get: ReturnType<typeof vi.fn>, blocked: string[] = []) {
   return {
     http: { get },
     getDisallowedSourceIds: async () => new Set(blocked),
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 describe("contextual OSM Commons acquisition", () => {
   it("uses host HTTP and the gallery operation signal with a bounded deadline", async () => {

@@ -83,8 +83,8 @@ interface Budget {
   nodes: number;
 }
 
-function rejected(): never {
-  throw new Error(FAILED);
+function rejected(path: string, keyword: string): never {
+  throw new Error(`${FAILED}: ${path}.${keyword}`);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -114,14 +114,16 @@ function boundedJson(value: unknown, depth = 0, budget: Budget = { nodes: 0 }): 
   );
 }
 
-function safePattern(pattern: string): RegExp {
+function safePattern(pattern: string, path = "configSchema.pattern"): RegExp {
   if (pattern.length < 1 || pattern.length > MAX_PATTERN_LENGTH || /[(){}|\\]/.test(pattern)) {
-    rejected();
+    throw new Error(
+      `${FAILED}: ${path} must have 1–128 characters and no backslashes, parentheses, braces or alternation; use [.] instead of an escaped dot.`,
+    );
   }
   try {
     return new RegExp(pattern, "u");
   } catch {
-    rejected();
+    throw new Error(`${FAILED}: ${path} must be a valid Unicode regular expression.`);
   }
 }
 
@@ -137,80 +139,93 @@ function assertSchemaNode(
   schema: unknown,
   depth: number,
   budget: Budget,
+  path = "configSchema",
 ): asserts schema is Record<string, unknown> {
   budget.nodes += 1;
-  if (!isRecord(schema) || depth > MAX_SCHEMA_DEPTH || budget.nodes > MAX_SCHEMA_NODES) rejected();
-  if (Object.keys(schema).some((key) => !SCHEMA_KEYWORDS.has(key))) rejected();
+  if (!isRecord(schema)) rejected(path, "type");
+  if (depth > MAX_SCHEMA_DEPTH) rejected(path, "depth");
+  if (budget.nodes > MAX_SCHEMA_NODES) rejected(path, "nodes");
+  for (const key of Object.keys(schema)) {
+    if (!SCHEMA_KEYWORDS.has(key)) rejected(path, key);
+  }
   if (schema.type !== undefined && (typeof schema.type !== "string" || !TYPES.has(schema.type)))
-    rejected();
-  if (schema.readOnly !== undefined && typeof schema.readOnly !== "boolean") rejected();
+    rejected(path, "type");
+  if (schema.readOnly !== undefined && typeof schema.readOnly !== "boolean")
+    rejected(path, "readOnly");
   if (schema["x-openmapx-secret"] !== undefined && typeof schema["x-openmapx-secret"] !== "boolean")
-    rejected();
+    rejected(path, "x-openmapx-secret");
   if (
     schema.title !== undefined &&
     (typeof schema.title !== "string" || schema.title.length > 1_024)
   )
-    rejected();
+    rejected(path, "title");
   if (
     schema.description !== undefined &&
     (typeof schema.description !== "string" || schema.description.length > 8 * 1024)
   )
-    rejected();
+    rejected(path, "description");
   const sharedSecretName = schema["x-openmapx-sharedSecretName"];
   if (
     sharedSecretName !== undefined &&
     (typeof sharedSecretName !== "string" || sharedSecretName.length > 128)
   )
-    rejected();
+    rejected(path, "x-openmapx-sharedSecretName");
   if (schema["x-openmapx-setup"] !== undefined && !boundedJson(schema["x-openmapx-setup"]))
-    rejected();
-  if (schema.default !== undefined && !boundedJson(schema.default)) rejected();
-  if (schema.const !== undefined && !boundedJson(schema.const)) rejected();
+    rejected(path, "x-openmapx-setup");
+  if (schema.default !== undefined && !boundedJson(schema.default)) rejected(path, "default");
+  if (schema.const !== undefined && !boundedJson(schema.const)) rejected(path, "const");
   if (schema.enum !== undefined) {
     if (
       !Array.isArray(schema.enum) ||
       schema.enum.length < 1 ||
       schema.enum.length > MAX_SCHEMA_BRANCHES
     )
-      rejected();
-    if (!schema.enum.every((entry) => boundedJson(entry))) rejected();
+      rejected(path, "enum");
+    if (!schema.enum.every((entry) => boundedJson(entry))) rejected(path, "enum");
   }
   for (const key of ["minLength", "maxLength", "minItems", "maxItems"] as const) {
-    if (schema[key] !== undefined && !nonNegativeInteger(schema[key])) rejected();
+    if (schema[key] !== undefined && !nonNegativeInteger(schema[key])) rejected(path, key);
   }
-  if (
-    (finiteNumber(schema.minLength) &&
-      finiteNumber(schema.maxLength) &&
-      schema.minLength > schema.maxLength) ||
-    (finiteNumber(schema.minItems) &&
-      finiteNumber(schema.maxItems) &&
-      schema.minItems > schema.maxItems)
-  )
-    rejected();
+  for (const [minimum, maximum] of [
+    ["minLength", "maxLength"],
+    ["minItems", "maxItems"],
+  ] as const) {
+    if (
+      finiteNumber(schema[minimum]) &&
+      finiteNumber(schema[maximum]) &&
+      schema[minimum] > schema[maximum]
+    )
+      rejected(path, maximum);
+  }
   for (const key of ["minimum", "maximum"] as const) {
-    if (schema[key] !== undefined && !finiteNumber(schema[key])) rejected();
+    if (schema[key] !== undefined && !finiteNumber(schema[key])) rejected(path, key);
   }
   if (
     finiteNumber(schema.minimum) &&
     finiteNumber(schema.maximum) &&
     schema.minimum > schema.maximum
   )
-    rejected();
-  if (schema.pattern !== undefined && typeof schema.pattern !== "string") rejected();
-  if (typeof schema.pattern === "string") safePattern(schema.pattern);
+    rejected(path, "maximum");
+  if (schema.pattern !== undefined && typeof schema.pattern !== "string") rejected(path, "pattern");
+  if (typeof schema.pattern === "string") safePattern(schema.pattern, `${path}.pattern`);
   if (
     schema.format !== undefined &&
     !["url", "password", ...OPERATOR_STRING_FORMATS].includes(schema.format as string)
   )
-    rejected();
+    rejected(path, "format");
   if (
     schema.additionalProperties !== undefined &&
     typeof schema.additionalProperties !== "boolean" &&
     !isRecord(schema.additionalProperties)
   )
-    rejected();
+    rejected(path, "additionalProperties");
   if (isRecord(schema.additionalProperties)) {
-    assertSchemaNode(schema.additionalProperties, depth + 1, budget);
+    assertSchemaNode(
+      schema.additionalProperties,
+      depth + 1,
+      budget,
+      `${path}.additionalProperties`,
+    );
   }
 
   if (schema.properties !== undefined) {
@@ -218,10 +233,10 @@ function assertSchemaNode(
       !isRecord(schema.properties) ||
       Object.keys(schema.properties).length > MAX_SCHEMA_PROPERTIES
     )
-      rejected();
+      rejected(path, "properties");
     for (const [key, child] of Object.entries(schema.properties)) {
-      if (!safeKey(key)) rejected();
-      assertSchemaNode(child, depth + 1, budget);
+      if (!safeKey(key)) rejected(`${path}.properties`, key);
+      assertSchemaNode(child, depth + 1, budget, `${path}.properties.${key}`);
     }
   }
   if (schema.required !== undefined) {
@@ -231,29 +246,32 @@ function assertSchemaNode(
       schema.required.some((key) => typeof key !== "string" || !safeKey(key)) ||
       new Set(schema.required).size !== schema.required.length
     )
-      rejected();
+      rejected(path, "required");
   }
-  if (schema.items !== undefined) assertSchemaNode(schema.items, depth + 1, budget);
+  if (schema.items !== undefined)
+    assertSchemaNode(schema.items, depth + 1, budget, `${path}.items`);
   for (const key of ["oneOf", "allOf"] as const) {
     if (schema[key] === undefined) continue;
     const branches = schema[key];
     if (!Array.isArray(branches) || branches.length < 1 || branches.length > MAX_SCHEMA_BRANCHES)
-      rejected();
-    for (const branch of branches) assertSchemaNode(branch, depth + 1, budget);
+      rejected(path, key);
+    for (const [index, branch] of branches.entries())
+      assertSchemaNode(branch, depth + 1, budget, `${path}.${key}[${index}]`);
   }
-  if (schema.if !== undefined) assertSchemaNode(schema.if, depth + 1, budget);
+  if (schema.if !== undefined) assertSchemaNode(schema.if, depth + 1, budget, `${path}.if`);
   if (schema.then !== undefined) {
-    if (schema.if === undefined) rejected();
-    assertSchemaNode(schema.then, depth + 1, budget);
+    if (schema.if === undefined) rejected(path, "then");
+    assertSchemaNode(schema.then, depth + 1, budget, `${path}.then`);
   }
   if (schema.else !== undefined) {
-    if (schema.if === undefined) rejected();
-    assertSchemaNode(schema.else, depth + 1, budget);
+    if (schema.if === undefined) rejected(path, "else");
+    assertSchemaNode(schema.else, depth + 1, budget, `${path}.else`);
   }
 }
 
 function rootSchema(schema: Record<string, unknown> | undefined): Record<string, unknown> {
-  if (!schema) return { type: "object", properties: {}, additionalProperties: false };
+  if (schema === undefined) return { type: "object", properties: {}, additionalProperties: false };
+  if (!isRecord(schema)) rejected("configSchema", "type");
   if (
     "properties" in schema ||
     "type" in schema ||
@@ -267,11 +285,7 @@ function rootSchema(schema: Record<string, unknown> | undefined): Record<string,
 export function assertTrustedConfigurationSchema(
   schema: Record<string, unknown> | undefined,
 ): void {
-  try {
-    assertSchemaNode(rootSchema(schema), 0, { nodes: 0 });
-  } catch {
-    rejected();
-  }
+  assertSchemaNode(rootSchema(schema), 0, { nodes: 0 });
 }
 
 function equalJson(left: unknown, right: unknown): boolean {
@@ -401,7 +415,7 @@ export function validateTrustedConfigurationValues(
     const { required: _required, ...rest } = root;
     const properties = isRecord(rest.properties) ? { ...rest.properties } : {};
     for (const key of controlledKeys) {
-      if (!safeKey(key)) rejected();
+      if (!safeKey(key)) rejected("configSchema.properties", key);
       properties[key] ??= { type: "boolean" };
     }
     return matchesSchema(values, {

@@ -1,6 +1,6 @@
 import type { BoundingBox } from "@openmapx/core";
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   ParkingSite,
   ParkingSiteProvider,
   ParkingSiteQuery,
@@ -50,7 +50,7 @@ type LogLine = { level: string; message: string };
 function ctxWith(
   providers: ParkingSiteProvider[],
   opts: { disallowed?: string[]; lines?: LogLine[] } = {},
-): IntegrationContext {
+): HostIntegrationContext {
   const at =
     (level: string) =>
     (message: string): void => {
@@ -67,7 +67,7 @@ function ctxWith(
         : [],
     getDisallowedSourceIds: opts.disallowed ? async () => new Set(opts.disallowed) : undefined,
     log: { warn: at("warn"), error: at("error"), info: at("info"), debug: at("debug") },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
 describe("parking orchestrator", () => {

@@ -1,8 +1,9 @@
+import "../../test/integration-http";
 import { setup as setupCrowdReports } from "@integrations/crowd-reports";
 import { setup as setupTransit } from "@integrations/transit";
 import { ApiClient, fetchVehicleJourney, itemAt } from "@openmapx/core";
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   LoadedIntegration,
   TransitProvider,
 } from "@openmapx/integration-framework";
@@ -68,9 +69,14 @@ const transitProvider = {
   },
 } as unknown as TransitProvider;
 
-function contextFor(id: string): IntegrationContext {
+function contextFor(id: string): HostIntegrationContext {
   // The host's own client, so a relayed URL reaches `fetch` exactly as production builds it.
-  const ctx = createMockIntegrationContext({ id, http: createHttpClient(createNoopLogger()) });
+  const ctx = createMockIntegrationContext({
+    id,
+    http: createHttpClient(createNoopLogger(), {
+      allowPrivateHosts: id === "crowd-reports" ? ["localhost"] : [],
+    }),
+  });
   const transitIntegration = {
     id: "fake-transit",
     manifest: { dataSources: [] },
@@ -80,7 +86,7 @@ function contextFor(id: string): IntegrationContext {
     getIntegrationsByDomain: ((domain: string) =>
       domain === "transit"
         ? [transitIntegration]
-        : []) as IntegrationContext["getIntegrationsByDomain"],
+        : []) as HostIntegrationContext["getIntegrationsByDomain"],
     registerRoute: (
       method: string,
       path: string,

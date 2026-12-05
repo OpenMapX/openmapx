@@ -1,5 +1,5 @@
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   RealtimeProvider,
   TripUpdate,
 } from "@openmapx/integration-framework";
@@ -50,7 +50,7 @@ function makeProvider(overrides: Partial<RealtimeProvider> = {}): RealtimeProvid
   };
 }
 
-function makeCtx(providers: RealtimeProvider[]): IntegrationContext {
+function makeCtx(providers: RealtimeProvider[]): HostIntegrationContext {
   return {
     getProviderOrder: () => [],
     getIntegrationsByDomain: (domain: string) => {
@@ -61,7 +61,7 @@ function makeCtx(providers: RealtimeProvider[]): IntegrationContext {
         },
       ];
     },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
 const timed = async <T>(
@@ -457,7 +457,7 @@ it("asks live-transit sources in the operator's order before their priority", as
   const ctx = {
     getProviderOrder: (domain: string) => (domain === "live-transit" ? ["live-transit-acme"] : []),
     getIntegrationsByDomain: (domain: string) => (domain === "live-transit" ? integrations : []),
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
   const base = { data: [dep({ tripId: "ms:trip-1" })], attributions: [], freshness: fresh() };
   await enrichDeparturesWithRealtime({ ctx, timed }, base, { stopId: "ms:s" });
   // The listed source answered every trip, so the higher-priority one is never asked.

@@ -42,8 +42,14 @@ function integration(id: string, priority: number): LoadedIntegration {
     getCurrentWeather: async () => {
       throw new Error("not used");
     },
-    getHourlyForecast: async () => ({ source: id, points: [hourly] }),
-    getDailyForecast: async () => ({ source: id, points: [daily] }),
+    getHourlyForecast: async () => ({
+      source: id,
+      points: [hourly, { time: hourly.time, temperature: 9, weatherCode: 3 }],
+    }),
+    getDailyForecast: async () => ({
+      source: id,
+      points: [daily, { date: daily.date, weatherCode: 3, temperatureMax: 10, temperatureMin: 5 }],
+    }),
   };
   return {
     id: `${id}-integration`,
@@ -108,6 +114,22 @@ it("reacquires an allowed forecast fallback after cached supplier policy changes
     const allowed = await read();
     expect(allowed.hourly.source).toBe("preferred");
     expect(allowed.daily.source).toBe("preferred");
+    expect(allowed.hourly.points[0]).toMatchObject(hourly);
+    expect(allowed.daily.points[0]).toMatchObject(daily);
+    expect(allowed.hourly.points[1]).toEqual({
+      time: hourly.time,
+      temperature: 9,
+      weatherCode: 3,
+      contributors: allowed.hourly.points[0].contributors,
+    });
+    expect(allowed.daily.points[1]).toEqual({
+      date: daily.date,
+      weatherCode: 3,
+      temperatureMax: 10,
+      temperatureMin: 5,
+      contributors: allowed.daily.points[0].contributors,
+    });
+    expect(await read()).toEqual(allowed);
     gated = new Set(["preferred"]);
     const restricted = await read();
     expect(restricted.hourly.source).toBe("fallback");

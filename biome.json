@@ -25,7 +25,8 @@
       "!packages/otp-client/schema/*.graphql",
       "!integrations/transit-mbta/schema/swagger.json",
       "!packages/brands/src/data/brands-index.json",
-      "!integrations/overlay-sun-time/data/timezones.simplified.json"
+      "!integrations/overlay-sun-time/data/timezones.simplified.json",
+      "!packages/*/api-report.json"
     ]
   },
   "formatter": {

@@ -28,6 +28,7 @@ export const POLICY_CHECKS = [
   "check-api-sdk",
   "check-data-manager-openapi",
   "check-data-manager-sdk",
+  "check-api-reports",
 ];
 
 /**

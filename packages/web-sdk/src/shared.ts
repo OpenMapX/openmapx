@@ -182,8 +182,6 @@ export const WEB_SDK_EXPORTS: readonly (keyof WebSdk)[] = [
   "isApiClientError",
   "useIntegrationStorage",
   "integrationDatabaseName",
-  "CALLER_SHOWS_ERRORS",
-  "isErrorShownByCaller",
   "useTranslations",
   "useLocale",
   "useDateTimeFormat",

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { LngLat, RoadConditionRouteImpact, RoutingOptions, TravelMode } from "@openmapx/core";
 import { timeZoneAt, zonedWallClockToInstant } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { activeClosuresForBbox } from "./closures.js";
 import { nearbyLines, planLocalAccess } from "./local-access.js";
 
@@ -58,7 +58,7 @@ export interface ClosureExclusionResult {
  * immediately without hitting any provider.
  */
 export async function applyClosureExclusions(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   waypoints: [number, number][],
   wantClosureAvoidance: boolean,
   at?: Date,

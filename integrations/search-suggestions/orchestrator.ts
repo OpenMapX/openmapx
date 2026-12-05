@@ -7,7 +7,7 @@ import {
 } from "@openmapx/core";
 import {
   classifyProviderFailure,
-  type IntegrationContext,
+  type HostIntegrationContext,
   ProviderCancelledError,
   runWithProviderDeadline,
   type SearchSuggestionProvider,
@@ -31,7 +31,7 @@ interface SuccessfulProvider {
   result: SearchSuggestionProviderResult;
 }
 
-function collectProviders(ctx: IntegrationContext): ProviderEntry[] {
+function collectProviders(ctx: HostIntegrationContext): ProviderEntry[] {
   const entries: ProviderEntry[] = [];
   for (const integration of ctx.getIntegrationsByDomain("search-suggestions")) {
     const providers = (integration.providers.get("search-suggestions") ??
@@ -42,7 +42,7 @@ function collectProviders(ctx: IntegrationContext): ProviderEntry[] {
 }
 
 async function invokeProvider(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   entry: ProviderEntry,
   query: SearchSuggestionQuery,
   signal?: AbortSignal,
@@ -100,7 +100,7 @@ async function invokeProvider(
   }
 }
 
-export function createSearchSuggestionsOrchestrator(ctx: IntegrationContext): {
+export function createSearchSuggestionsOrchestrator(ctx: HostIntegrationContext): {
   search(query: SearchSuggestionQuery, signal?: AbortSignal): Promise<SearchSuggestionsResponse>;
 } {
   return {

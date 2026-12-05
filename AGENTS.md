@@ -5,14 +5,22 @@
 Read the [integration system](docs/docs/developer/integration-system.md) for host,
 provider and attribution contracts. Use the [built-in integration guide](docs/docs/developer/writing-an-integration.md)
 for in-tree features and the [external extension guide](docs/docs/developer/building-an-external-extension.md)
-for installed community extensions; these have different execution and trust boundaries.
+for installed community extensions; built-in integrations may import host internals;
+installed integrations import only `@openmapx/integration-sdk` and `@openmapx/web-sdk`.
 
 - Access host services through `IntegrationContext`. Use its HTTP client (or an
   `HttpClient` injected from it) for credentialed, quota-bound, binary or tile requests
   and `upstreamRuntime` for quota-bound acquisition; preserve source-policy controls.
   `fetchJson` is for public, unkeyed JSON from a fixed host, `safeFetch*` for URLs from
-  data or configuration, and raw `fetch` is refused by `pnpm check-provider-http`.
+  data or configuration when its feed-specific policy or download helpers are needed.
+  `ctx.http` also blocks non-public addresses and pins DNS on every hop; only the
+  installed integration's resolved services from the same extension package and
+  explicit built-in operator endpoints are exempt; built-ins retain resolved-service access.
+  Raw `fetch` is refused by `pnpm check-provider-http`.
 - Keep integrations' web-host imports within the focused `@/integration-api/...` surface.
+- A change to anything the SDK packages export changes their API report: run
+  `pnpm api-report:generate`, review the diff, and deprecate before removing
+  (see the [compatibility policy](docs/docs/developer/extension-compatibility.md)).
 - For statically declared upstreams, update manifest source/privacy metadata and
   source-ID-keyed localized disclosures together. Credit the sources that supplied the result.
 

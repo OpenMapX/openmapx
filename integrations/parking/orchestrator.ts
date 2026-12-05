@@ -1,6 +1,6 @@
 import {
   createSiteOrchestrator,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type ParkingSite,
   type ParkingSiteProvider,
   type ParkingSiteQuery,
@@ -12,7 +12,7 @@ import {
  * search and one read by id; see `createSiteOrchestrator`.
  */
 export function createParkingSiteOrchestrator(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
 ): SiteOrchestrator<ParkingSiteProvider, ParkingSite, ParkingSiteQuery> {
   return createSiteOrchestrator<ParkingSiteProvider, ParkingSite, ParkingSiteQuery>(ctx, {
     domain: "parking-sites",

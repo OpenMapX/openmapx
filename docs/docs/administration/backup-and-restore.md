@@ -38,6 +38,10 @@ volumes. Community services can declare additional backup-enabled named volumes.
 Inspect the resulting manifest instead of assuming the three core services are
 the complete inventory.
 
+The database dump covers the whole database, including every `ext_<id>`
+integration schema without an extra setting. An extension service's named volume
+is captured only when its manifest marks it `backup: true`.
+
 Database dumps stream while the database stays running. For
 `tar`-mode volumes, the producing service stops during the copy and restarts
 afterward. Plan for that interruption. Separate services are captured in
@@ -161,6 +165,15 @@ Rebuild those indexes from retained source data using
 transit manifests and configuration separately when they cannot be reacquired.
 Named-volume backups do not capture arbitrary bind-mounted data.
 
+Operations-agent extension state is not in these backups: installed integration
+files and repository records holding approved grants must be recovered separately.
+A restored database can therefore name extensions whose files are missing.
+Reinstall each at its recorded version to reattach the data kept in the database.
+A restore refuses an archive whose owning database roles are missing: reinstall
+an extension that provisioned roles **before** restoring its data. There is no
+automatic role reprovisioning or extension-scoped backup. Remote systems and
+unflagged volumes are outside the backup.
+
 :::caution[Save configuration and recovery material separately]
 
 Snapshots do not contain `infra/docker/.env`, host secret files, the external
@@ -235,6 +248,8 @@ boundaries in detail.
 :::
 
 ## Personal data in backups
+
+Extension tables referencing users are part of the dump like platform tables.
 
 Backups are kept for up to `RETENTION_BACKUP_DAYS` and are used only to recover
 from failure. They are not searched automatically for an access request, and no

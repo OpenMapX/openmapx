@@ -16,7 +16,7 @@ import {
 import { currentOpeningHoursInfo } from "@openmapx/core/server";
 import {
   contributorsForField,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type RouteHandler,
   scalarQueries,
   snapshotContributors,
@@ -65,7 +65,7 @@ async function withCurrentHours(result: PoiSearchResponse): Promise<PoiSearchRes
   };
 }
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const orchestrator = createPoiSearchOrchestrator(ctx);
   // Results depend on which providers are loaded and in which order (the
   // fusion base, the text/filter provider), so a reorder or a provider joining

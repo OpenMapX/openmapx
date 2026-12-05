@@ -1,0 +1,46 @@
+{
+  "id": "__ID__",
+  "version": "1.0.0",
+  "platform": "1.0",
+  "author": "Your Name",
+  "license": "MIT",
+  "documentation": "https://example.com/__ID__",
+  "domains": ["__DOMAIN__"],
+  "quality": "community",
+  "backend": {
+    "entry": "dist/backend/index.mjs"
+  },
+  "dataSources": [
+    {
+      "sourceId": "__ID__",
+      "name": "Example weather API",
+      "url": "https://api.example.com/",
+      "providerCountry": "DE",
+      "providerPrivacyUrl": "https://example.com/privacy",
+      "endUserExposure": "server-only",
+      "personalData": false,
+      "cookies": false,
+      "dpaAvailable": false,
+      "licensing": {
+        "version": 1,
+        "bindings": [
+          {
+            "scope": "data",
+            "subject": "Example weather observations",
+            "license": { "kind": "unknown" }
+          }
+        ]
+      }
+    }
+  ],
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "endpoint": {
+        "type": "string",
+        "default": "https://api.example.com/v1/weather",
+        "title": "Weather API endpoint"
+      }
+    }
+  }
+}

@@ -62,7 +62,13 @@ export function PlaceHeaderWeather({ lat, lng, clearCloseButton = false }: Props
           mt: clearCloseButton ? 4 : 0,
         }}
       >
-        <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={40} />
+        <WeatherIcon
+          code={current.weatherCode}
+          isDay={current.isDay}
+          time={current.time}
+          location={[lng, lat]}
+          size={40}
+        />
         <Typography variant="body2" sx={{ color: "text.secondary", mt: 0.25 }}>
           {info.description} · {Math.round(current.temperature)}°C
         </Typography>

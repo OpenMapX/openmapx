@@ -1,8 +1,30 @@
 import { describe, expect, it, vi } from "vitest";
-import { ProviderCancelledError } from "../provider-execution";
+import {
+  classifyProviderFailure,
+  ProviderCancelledError,
+  ProviderDeclinedError,
+} from "../provider-execution";
 import { createFallbackChain, createMergeAll } from "../strategies";
 
 describe("provider strategies", () => {
+  it.each(["no-coverage", "no-data"] as const)(
+    "falls through a %s decline with the same diagnostic outcome",
+    async (reason) => {
+      const decline = new ProviderDeclinedError(reason);
+      const onError = vi.fn();
+      const fallback = createFallbackChain(
+        () => ["first", "second"],
+        async (provider) => {
+          if (provider === "first") throw decline;
+          return ["available result"];
+        },
+        { onError },
+      );
+      await expect(fallback()).resolves.toEqual(["available result"]);
+      expect(onError).toHaveBeenCalledExactlyOnceWith("first", decline);
+      expect(classifyProviderFailure(decline)).toBe("input");
+    },
+  );
   it("aborts a timed-out fallback provider before trying the next", async () => {
     vi.useFakeTimers();
     let firstAborted = false;

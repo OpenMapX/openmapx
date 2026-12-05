@@ -218,9 +218,17 @@ describe("classifyProviderFailure for upstream 4xx and host retirement", () => {
 
   it.each([
     ["no-coverage", "input"],
+    ["no-data", "input"],
     ["unsupported", "input"],
   ])("does not count a %s refusal against the provider", (reason, outcome) => {
     expect(classifyProviderFailure(new ProviderDeclinedError(reason as never))).toBe(outcome);
+  });
+
+  it("exposes a typed no-data refusal without turning it into a connection failure", () => {
+    const declined = new ProviderDeclinedError("no-data", "forecast-fields-unavailable");
+    expect(declined.reason).toBe("no-data");
+    expect(declined.message).toBe("forecast-fields-unavailable");
+    expect(classifyProviderFailure(new Error("wrapped", { cause: declined }))).toBe("input");
   });
 
   it("counts a provider that declines because a required service is unavailable", () => {

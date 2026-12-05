@@ -3,7 +3,7 @@ import { situation } from "@integrations/road-conditions/__tests__/fixtures";
 import { roadConditionAttributions } from "@integrations/road-conditions/attributions";
 import { roadConditionFeatureToEvent } from "@openmapx/core";
 import { itemAt } from "@openmapx/core/item-at";
-import type { IntegrationContext, LoadedIntegration } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, LoadedIntegration } from "@openmapx/integration-framework";
 import Fastify from "fastify";
 import { expect, it, vi } from "vitest";
 import {
@@ -69,7 +69,7 @@ it("retains full and empty receipts through the actual events HTTP serializer an
       },
     ],
     log: { warn() {}, error() {} },
-  } as unknown as IntegrationContext);
+  } as unknown as HostIntegrationContext);
   registerIntegrationRouteDispatcher(
     app,
     new Map([["road-conditions", { id: "road-conditions", enabled: true } as LoadedIntegration]]),

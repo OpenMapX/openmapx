@@ -2,10 +2,17 @@
   "name": "@openmapx/web-sdk",
   "version": "1.0.0",
   "description": "The contract that OpenMapX extension browser bundles compile against; the web app provides every export",
-  "private": true,
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "dist",
+    "api-report.json",
+    "LICENSE"
+  ],
   "exports": {
     ".": {
       "types": "./src/index.ts",
@@ -18,15 +25,39 @@
     "./testing": {
       "types": "./src/testing.ts",
       "default": "./src/testing.ts"
+    },
+    "./api-report.json": "./api-report.json",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "directory": ".publish",
+    "linkDirectory": false,
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./shared": {
+        "types": "./dist/shared.d.ts",
+        "import": "./dist/shared.js"
+      },
+      "./testing": {
+        "types": "./dist/testing.d.ts",
+        "import": "./dist/testing.js"
+      },
+      "./api-report.json": "./api-report.json",
+      "./package.json": "./package.json"
     }
   },
   "scripts": {
     "build": "tsup",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "prepack": "pnpm build && node ../../scripts/pack-manifest.mjs stage",
+    "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "dependencies": {
-    "@openmapx/extension-contracts": "workspace:^",
-    "@types/geojson": "^7946.0.16"
+    "@openmapx/extension-contracts": "workspace:^"
   },
   "peerDependencies": {
     "@emotion/react": "^11.14.0",
@@ -38,6 +69,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@types/geojson": "^7946.0.16",
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
     "@mui/material": "^9.5.0",

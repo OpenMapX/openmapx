@@ -2,7 +2,7 @@ import {
   type CapturedContributorCatalogue,
   captureIntegrationContributorCatalogue,
   collectOrderedProviders,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type OrderedProvider,
   resolveCapturedContributors,
   UNLISTED_BY_DOMAIN,
@@ -14,13 +14,13 @@ import type { GeocodingProvider } from "@openmapx/provider-kit/geocoding";
  * Selected entries already warned about, per context. A reload builds new
  * contexts, so each reload warns once about each entry it cannot serve.
  */
-const warnedEntries = new WeakMap<IntegrationContext, Set<string>>();
+const warnedEntries = new WeakMap<HostIntegrationContext, Set<string>>();
 
 /**
  * The operator's selection of geocoders, in order: only listed integrations
  * are asked. The registered providers are used as they are, never copied.
  */
-function selectedChain(ctx: IntegrationContext): OrderedProvider<GeocodingProvider>[] {
+function selectedChain(ctx: HostIntegrationContext): OrderedProvider<GeocodingProvider>[] {
   const chain = collectOrderedProviders<GeocodingProvider>(ctx, "geocoding", {
     unlisted: UNLISTED_BY_DOMAIN.geocoding,
   });
@@ -84,7 +84,7 @@ function tagRecord<T extends ContributingRecord & { provider?: string; sourceIds
  * provider is selected and loaded" when none of it is loaded. Each result
  * carries a `provider` tag (the serving integration ID) via tagProvider.
  */
-export function getGeocodingProvider(ctx: IntegrationContext): GeocodingProvider {
+export function getGeocodingProvider(ctx: HostIntegrationContext): GeocodingProvider {
   return {
     async geocode(query, lang, proximity) {
       const chain = selectedChain(ctx);

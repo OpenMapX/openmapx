@@ -49,6 +49,8 @@ coverage
 .next/
 out/
 build
+!packages/extension-cli/src/build/
+!packages/extension-cli/src/build/**
 dist
 # Temporary declaration-rollup output; only survives a failed extension-sdk build.
 dist-temp/
@@ -138,3 +140,6 @@ dist/mobile/
 
 # Role-private control signing and recovery material
 infra/docker/control-private/
+
+# Generated SDK pack staging directories
+packages/*/.publish/

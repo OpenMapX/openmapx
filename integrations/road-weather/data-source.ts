@@ -6,7 +6,7 @@ import type {
 } from "@openmapx/core";
 import {
   type DataSourceSearchResult,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type MobilityDataSourceProvider,
   selectedOptions,
   siteAttributions,
@@ -62,7 +62,9 @@ const DETAIL_CACHE_TTL_S = 60;
  * provider is registered, and a search some provider answered only in part
  * is marked partial with the reason, so the host does not cache it.
  */
-export function createRoadWeatherDataSource(ctx: IntegrationContext): MobilityDataSourceProvider {
+export function createRoadWeatherDataSource(
+  ctx: HostIntegrationContext,
+): MobilityDataSourceProvider {
   const stations = createRoadWeatherOrchestrator(ctx);
   return {
     id: "road-weather",

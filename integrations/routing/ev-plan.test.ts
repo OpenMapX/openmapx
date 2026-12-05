@@ -2,7 +2,7 @@ import {
   type ChargingSiteProvider,
   type ChargingSiteQuery,
   createSiteOrchestrator,
-  type IntegrationContext,
+  type HostIntegrationContext,
 } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
 import type { ChargingSite, EnergyTariff } from "@openmapx/mobility-core/ev-charging";
@@ -129,7 +129,7 @@ describe("runEvPlan", () => {
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
 
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -153,7 +153,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -194,7 +194,7 @@ describe("runEvPlan", () => {
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
     await expect(
-      runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+      runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
         waypoints: [
           [0, 50],
           [2.7, 50],
@@ -220,7 +220,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -249,7 +249,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -271,7 +271,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -294,7 +294,7 @@ describe("runEvPlan", () => {
       const getProviders = (): ResolvedRoutingProvider[] => [
         { integrationId: "valhalla", provider: ctx._valhalla },
       ];
-      return runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+      return runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
         waypoints: [
           [0, 50],
           [2.7, 50],
@@ -320,7 +320,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -349,7 +349,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -379,7 +379,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -404,7 +404,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -434,7 +434,7 @@ describe("runEvPlan", () => {
       { integrationId: "valhalla", provider: lowTargetCtx._valhalla },
     ];
     const lowResult = await runEvPlan(
-      lowTargetCtx as unknown as IntegrationContext,
+      lowTargetCtx as unknown as HostIntegrationContext,
       getProvidersLow,
       {
         waypoints: [
@@ -457,7 +457,7 @@ describe("runEvPlan", () => {
       { integrationId: "valhalla", provider: highTargetCtx._valhalla },
     ];
     const highResult = await runEvPlan(
-      highTargetCtx as unknown as IntegrationContext,
+      highTargetCtx as unknown as HostIntegrationContext,
       getProvidersHigh,
       {
         waypoints: [
@@ -485,7 +485,7 @@ describe("runEvPlan", () => {
       const getProviders = (): ResolvedRoutingProvider[] => [
         { integrationId: "valhalla", provider: ctx._valhalla },
       ];
-      return runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+      return runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
         waypoints: [
           [0, 50],
           [2.7, 50],
@@ -520,7 +520,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -542,7 +542,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -564,7 +564,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -596,7 +596,7 @@ describe("runEvPlan", () => {
       ChargingSiteProvider,
       ChargingSite,
       ChargingSiteQuery
-    >(ctx as unknown as IntegrationContext, {
+    >(ctx as unknown as HostIntegrationContext, {
       domain: "charging-sites",
       logPrefix: "test",
       search: { name: "searchSites", run: (p, bbox, query) => p.searchSites(bbox, query) },
@@ -607,7 +607,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -651,7 +651,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -702,7 +702,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -721,7 +721,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -751,8 +751,8 @@ describe("runEvPlan", () => {
       socStartPct: 40,
       avoidClosures: false,
     };
-    await runEvPlan(ctx as unknown as IntegrationContext, getProviders, args);
-    await runEvPlan(ctx as unknown as IntegrationContext, getProviders, args);
+    await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, args);
+    await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, args);
     expect(ctx.log.warn).toHaveBeenCalledTimes(1);
   });
 
@@ -763,7 +763,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -784,7 +784,7 @@ describe("runEvPlan", () => {
     const getProviders = (): ResolvedRoutingProvider[] => [
       { integrationId: "valhalla", provider: ctx._valhalla },
     ];
-    const result = await runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+    const result = await runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
       waypoints: [
         [0, 50],
         [2.7, 50],
@@ -827,7 +827,7 @@ describe("runEvPlan", () => {
       const getProviders = (): ResolvedRoutingProvider[] => [
         { integrationId: "valhalla", provider: ctx._valhalla },
       ];
-      return runEvPlan(ctx as unknown as IntegrationContext, getProviders, {
+      return runEvPlan(ctx as unknown as HostIntegrationContext, getProviders, {
         waypoints: [
           [0, 50],
           [2.7, 50],
@@ -855,7 +855,7 @@ it("carries the selected charger acquisition receipt into the stop and station p
     ),
   });
   const result = await runEvPlan(
-    ctx as unknown as IntegrationContext,
+    ctx as unknown as HostIntegrationContext,
     () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
     {
       waypoints: [
@@ -892,7 +892,7 @@ it("projects selected connector receipts without borrowing an unused connector s
   connectors.push({ ...nth(connectors, 0), key: "e1/2", maxPowerKw: 10 });
   const ctx = fakeCtx({ getIntegrationsByDomain: chargingDomain(sitesProvider([site])) });
   const result = await runEvPlan(
-    ctx as unknown as IntegrationContext,
+    ctx as unknown as HostIntegrationContext,
     () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
     {
       waypoints: [
@@ -939,7 +939,7 @@ it("keeps planned model and total receipts from the base acquisition after rerou
     s.map(() => t.map(() => ({ seconds: 120, km: 2, contributors: [matrix] }))),
   );
   const result = await runEvPlan(
-    ctx as unknown as IntegrationContext,
+    ctx as unknown as HostIntegrationContext,
     () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
     {
       waypoints: [
@@ -991,7 +991,7 @@ it.each([false, true])(
     });
     const ctx = fakeCtx({ getIntegrationsByDomain: chargingDomain(sitesProvider([site])) });
     const result = await runEvPlan(
-      ctx as unknown as IntegrationContext,
+      ctx as unknown as HostIntegrationContext,
       () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
       {
         waypoints: [
@@ -1033,7 +1033,7 @@ it("keeps only selected approach matrix receipts in modeled values and exact ene
     ),
   );
   const result = await runEvPlan(
-    ctx as unknown as IntegrationContext,
+    ctx as unknown as HostIntegrationContext,
     () => [{ integrationId: "valhalla", provider: ctx._valhalla }],
     {
       waypoints: [

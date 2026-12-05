@@ -7,8 +7,11 @@
 
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { HttpClient } from "@openmapx/integration-framework";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createIntegrationHostTestApp as makeApp } from "./__tests__/support/integration-host-environment.js";
 import { integrationFileCache } from "./integration-file-cache";
@@ -22,6 +25,7 @@ import {
 } from "./integration-host.js";
 import { describedFile } from "./integration-web-files";
 import { processLogger } from "./process-logger";
+import { getServiceRegistry, resolveRequiresForIntegration } from "./services/service-registry";
 
 const MANIFEST = {
   id: "delta",
@@ -100,6 +104,69 @@ afterEach(async () => {
 });
 
 describe("installed integrations without an operations agent", () => {
+  it("scopes private access to the agent-recorded package and retires pooled clients on reload and shutdown", async () => {
+    const server = createServer((_req, res) =>
+      res.writeHead(200, { "content-type": "application/json" }).end("{}"),
+    );
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    const registryMock = vi.mocked(getServiceRegistry);
+    const requiresMock = vi.mocked(resolveRequiresForIntegration);
+    registryMock.mockReturnValue({
+      list: () => [{ manifest: { id: "engine" }, extension: { id: "weather-package" } }],
+    } as ReturnType<typeof getServiceRegistry>);
+    requiresMock.mockReturnValue(
+      new Map([["engine", { serviceId: "engine", enabled: true, url }]]),
+    );
+    const g = globalThis as typeof globalThis & { __omxHttpClient?: HttpClient };
+    const capturedClient = () => {
+      if (!g.__omxHttpClient) throw new Error("integration did not capture its HTTP client");
+      return g.__omxHttpClient;
+    };
+    write(
+      "manifest.json",
+      JSON.stringify({
+        ...MANIFEST,
+        requires: [{ service: "engine", optional: true }],
+        backend: { entry: "dist/backend/index.mjs" },
+      }),
+    );
+    write(
+      "dist/backend/index.mjs",
+      "export function setup(ctx) { globalThis.__omxHttpClient = ctx.http; }",
+    );
+    agentReports([
+      { integrationId: "delta", extensionId: "weather-package", files: recordedFiles() },
+    ]);
+    try {
+      await start();
+      expect(getIntegration("delta")).toMatchObject({ enabled: true, loadState: "loaded" });
+      const previous = capturedClient();
+      await expect(previous.get(url)).resolves.toEqual({});
+      await reloadIntegrations();
+      await expect(previous.get(url)).rejects.toThrow(/disposed/);
+      const current = capturedClient();
+      await expect(current.get(url)).resolves.toEqual({});
+      await shutdownIntegrations();
+      await expect(current.get(url)).rejects.toThrow(/disposed/);
+      agentReports([
+        { integrationId: "delta", extensionId: "another-package", files: recordedFiles() },
+      ]);
+      await start();
+      await expect(capturedClient().get(url)).rejects.toMatchObject({
+        name: "HttpDestinationError",
+        reason: "policy",
+      });
+    } finally {
+      delete g.__omxHttpClient;
+      registryMock.mockImplementation(() => {
+        throw new Error("service registry unavailable (test mock)");
+      });
+      requiresMock.mockReturnValue(new Map());
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
   it.each([
     ["no resolver", () => setInstalledIntegrationResolver(null)],
     ["a resolver that reports no agent", () => agentReports(null)],

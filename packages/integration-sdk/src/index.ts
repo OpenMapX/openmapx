@@ -1,4 +1,3 @@
-export type { Disclosure } from "@openmapx/core/api-contracts";
 export type { LocalizedText } from "@openmapx/core/types/roadConditions";
 export type {
   IntegrationDataSource,
@@ -6,7 +5,6 @@ export type {
 } from "@openmapx/extension-contracts/integration";
 export { PLATFORM_VERSION } from "@openmapx/extension-contracts/platform";
 export type {
-  AttributionIndexHandle,
   CustomHealthCheckFn,
   DatabaseClient,
   DatabaseTransaction,

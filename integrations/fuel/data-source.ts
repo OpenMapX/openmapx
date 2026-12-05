@@ -9,7 +9,7 @@ import {
   type DataSourceSearchResult,
   type FuelStation,
   type FuelStationQuery,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type MobilityDataSourceProvider,
   selectedOptions,
   siteAttributions,
@@ -63,7 +63,7 @@ function hasPrice(station: FuelStation): boolean {
  * host does not cache it and the map says a closer view loads more only when
  * it does.
  */
-export function createFuelDataSource(ctx: IntegrationContext): MobilityDataSourceProvider {
+export function createFuelDataSource(ctx: HostIntegrationContext): MobilityDataSourceProvider {
   const stations = createFuelStationOrchestrator(ctx);
   return {
     id: "fuel",

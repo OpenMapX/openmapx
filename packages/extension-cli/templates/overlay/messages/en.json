@@ -1,0 +1,7 @@
+{
+  "layer": "__ID__",
+  "title": "__ID__",
+  "toggleLayer": "Toggle overlay layer",
+  "legendItem": "Overlay item",
+  "panelEmpty": "Select a feature on the map to inspect its details."
+}

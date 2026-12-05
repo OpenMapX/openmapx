@@ -97,12 +97,14 @@ interface TrackedTimer {
 /**
  * The first application frame that created a timer, or null for library and
  * test timers. The database driver's idle timers belong to the pools, which
- * the server ends at shutdown rather than `stop()`.
+ * the server ends at shutdown rather than `stop()`; so do the HTTP client's
+ * socket timers, which undici creates for the pooled connections of setup-time
+ * requests and which close with each integration client's pool.
  */
 function applicationOrigin(): string | null {
   const frames = (new Error().stack ?? "").split("\n").slice(2);
   const creator = frames.find((line) => !line.includes("app-postgres.test"));
-  if (creator?.includes("node_modules/postgres/")) return null;
+  if (/node_modules\/(postgres|undici)\//.test(creator ?? "")) return null;
   const frame = frames.find(
     (line) =>
       /\/(apps\/api\/src|integrations|packages)\//.test(line) &&

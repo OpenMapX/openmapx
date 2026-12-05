@@ -1,4 +1,4 @@
-import type { AutocompleteResult, IntegrationContext } from "@openmapx/integration-framework";
+import type { AutocompleteResult, HostIntegrationContext } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
   routeRequest,
@@ -41,7 +41,7 @@ function harness() {
   });
   const integrations = [
     { id: "geocoding-maptiler", providers: new Map([["geocoding", [provider]]]) },
-  ] as unknown as ReturnType<IntegrationContext["getIntegrationsByDomain"]>;
+  ] as unknown as ReturnType<HostIntegrationContext["getIntegrationsByDomain"]>;
   ctx.getIntegrationsByDomain = () => integrations;
   setup(ctx);
   const route = ctx.registered.routes.find((r) => r.path === "/autocomplete");

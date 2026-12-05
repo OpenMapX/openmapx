@@ -393,7 +393,7 @@ describe("readLoadableIntegrations", () => {
     agentAnswers([
       snapshot(
         [
-          { integrationId: "intg-one", files },
+          { integrationId: "intg-one", files, extensionId: "weather-package" },
           { integrationId: "intg-two", status: "needs_reinstall", reason: "manifest changed" },
         ],
         ["stray"],
@@ -401,7 +401,7 @@ describe("readLoadableIntegrations", () => {
     ]);
 
     await expect(integrations.readLoadableIntegrations()).resolves.toEqual([
-      { integrationId: "intg-one", files },
+      { integrationId: "intg-one", files, extensionId: "weather-package" },
     ]);
     expect(warn).toHaveBeenCalledWith(
       expect.objectContaining({ integrationId: "intg-two" }),
@@ -425,7 +425,11 @@ describe("readLoadableIntegrations", () => {
     const onChange = vi.fn();
 
     await expect(integrations.readLoadableIntegrations({ onChange })).resolves.toEqual([
-      { integrationId: "intg-one", files: [{ path: "manifest.json", sha256: SHA }] },
+      {
+        integrationId: "intg-one",
+        files: [{ path: "manifest.json", sha256: SHA }],
+        extensionId: null,
+      },
     ]);
     expect(warn).toHaveBeenCalledWith(
       expect.anything(),

@@ -1,5 +1,5 @@
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   LandmarkAsset,
   LandmarkCatalogueSnapshot,
   LandmarkModelFetchResult,
@@ -59,7 +59,7 @@ export function fakeProvider(
 export function contextWith(
   providers: FakeProvider[],
   options: { config?: Record<string, unknown>; disallowed?: string[] } = {},
-): IntegrationContext {
+): HostIntegrationContext {
   const ctx = createMockIntegrationContext({
     id: "landmark-models",
     config: options.config ?? {},
@@ -72,7 +72,7 @@ export function contextWith(
           enabled: true,
           manifest: { id: provider.id, domains: ["landmark-models"] },
           providers: new Map([["landmark-models", [provider]]]),
-        }) as unknown as ReturnType<IntegrationContext["getIntegrationsByDomain"]>[number],
+        }) as unknown as ReturnType<HostIntegrationContext["getIntegrationsByDomain"]>[number],
     );
   ctx.getDisallowedSourceIds = async () => new Set(options.disallowed ?? []);
   return ctx;

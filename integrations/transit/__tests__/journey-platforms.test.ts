@@ -1,4 +1,4 @@
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
 import { describe, expect, it, vi } from "vitest";
 import { enrichJourneyPlatforms } from "../journey-platforms";
@@ -56,7 +56,10 @@ const timed = async <T>(_id: string, _method: string, fn: () => Promise<T>) => (
 describe("journey passenger-platform enrichment", () => {
   it("corrects a cloned journey, retaining identity, baseline and supplier receipts", async () => {
     const f = context();
-    const result = await enrichJourneyPlatforms({ ctx: f.ctx as IntegrationContext, timed }, base);
+    const result = await enrichJourneyPlatforms(
+      { ctx: f.ctx as HostIntegrationContext, timed },
+      base,
+    );
     expect(result.data?.stops[0]).toMatchObject({ platform: "3", scheduledPlatform: "3" });
     expect(base.data.stops[0]?.platform).toBe("78");
     expect(result.attributions.map((a) => a.sourceId)).toEqual(["baseline", "siri"]);

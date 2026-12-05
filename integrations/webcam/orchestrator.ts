@@ -3,7 +3,7 @@ import {
   type CameraProvider,
   type CameraQuery,
   createSiteOrchestrator,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type SiteOrchestrator,
 } from "@openmapx/integration-framework";
 
@@ -12,7 +12,7 @@ import {
  * read by id; see `createSiteOrchestrator`.
  */
 export function createCameraOrchestrator(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
 ): SiteOrchestrator<CameraProvider, Camera, CameraQuery> {
   return createSiteOrchestrator<CameraProvider, Camera, CameraQuery>(ctx, {
     domain: "cameras",

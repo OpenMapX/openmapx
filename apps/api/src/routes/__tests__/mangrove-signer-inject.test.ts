@@ -1,3 +1,4 @@
+import "../../test/integration-http";
 import { generateKeyPairSync } from "node:crypto";
 import { setup } from "@integrations/reviews-mangrove";
 import {
@@ -130,7 +131,7 @@ describe("Mangrove signer over the production dispatcher and host HTTP client", 
       "https://signer.mangrove.reviews/account",
       expect.objectContaining({
         method: "POST",
-        redirect: "error",
+        redirect: "manual",
         body: '{"session_token":"fixture-token"}',
       }),
     ]);
@@ -156,7 +157,7 @@ describe("Mangrove signer over the production dispatcher and host HTTP client", 
         headers: AUTH,
         payload: { sessionToken: "fixture-token" },
       });
-      expect(response.statusCode).toBe(failure === "redirect" ? 502 : 503);
+      expect(response.statusCode).toBe(503);
       expect(response.headers["cache-control"]).toBe("no-store");
       expect(response.body).not.toContain("fixture-token");
       expect(fetchMock).toHaveBeenCalledTimes(1);

@@ -6,14 +6,15 @@ sidebar_position: 3
 
 # Integration system
 
-An integration adds an application feature through a manifest and, for trusted
-built-ins, provider or UI code. Geocoding, routing, transit, map overlays,
+An integration adds an application feature through a manifest and optional
+provider or UI code. Built-in and installed integrations use one framework,
+one `setup(ctx)` contract and the same slots. Geocoding, routing, transit, map overlays,
 photos, reviews and weather use this system.
 
 Use this reference when declaring a manifest, choosing a provider contract or
 working with the host lifecycle. For a new built-in, follow
 [Writing an integration](./writing-an-integration.md). For a separately
-published declarative artifact or companion service, follow
+published integration or container service, follow
 [Building an external extension](./building-an-external-extension.md).
 
 [How it works](../overview/how-it-works.md) explains the service, integration and
@@ -36,8 +37,8 @@ An integration is a directory. Built-in integrations live under `integrations/`
 and run directly from workspace TypeScript source; community integrations live
 in the operations agent's integration store, which the API mounts at
 `custom_integrations/`, and contain metadata, assets and optionally a bundled
-backend (`dist/backend/index.mjs`) (see
-[Built-in versus community](#built-in-versus-community)). The directory can contain these entry files:
+backend (`dist/backend/index.mjs`) and web bundle (`dist/web/index.mjs`) (see
+[Built-in versus installed](#built-in-versus-installed)). The directory can contain these entry files:
 
 - **`manifest.json`**: declarative metadata. Required. This is what the host
   discovers and validates; an integration with only a manifest and no code is a
@@ -47,6 +48,11 @@ backend (`dist/backend/index.mjs`) (see
   It exports a `setup(ctx)` function that the host invokes once at load time,
   passing the [`IntegrationContext`](#the-integration-context). This is where an
   integration registers providers, routes, and lifecycle hooks.
+- **`dist/web/index.mjs`**: an installed integration's default-exported slot map.
+- **`migrations/NNNN_name.sql`**: consecutively numbered database migrations when
+  `database.migrations: true` is declared.
+- **`assets/**`**, **`messages/<locale>.json`** and **`strings/`**: static assets,
+  browser messages and manifest metadata translations.
 
 Most integrations also ship `strings/<locale>.json` localization files and, when
 they have a frontend, a map overlay: the MapLibre layer component, plus
@@ -84,6 +90,7 @@ the exhaustive list.
   license?: string;      // SPDX id of the integration's own code
   documentation?: string;
   platform?: string;     // minimum platform version, "major.minor"; required for community integrations
+  webPlatform?: string;  // required with frontend.entry
   quality?: "built-in" | "community";
 }
 ```
@@ -99,6 +106,11 @@ The `id` names the integration's directory, its config cache
 namespace, its environment-variable prefix, and its API route prefix
 (`/api/integrations/<id>/...`). It is constrained to a safe slug because it also
 names files, URLs, and generated build-time identifiers.
+
+`platform` covers manifests and the backend SDK. `webPlatform` covers the web
+SDK and the major versions of shared browser libraries, and applies only when
+`frontend.entry` is present. Both require the same major and a host minor at
+least as high as the required minor. See [Extension compatibility](./extension-compatibility.md).
 
 ### Domains
 
@@ -140,19 +152,24 @@ described in [Capability requirement resolution](#capability-requirement-resolut
 ```ts
 {
   frontend?: {
+    entry?: "dist/web/index.mjs";
     mapLayer?: boolean;      // ships a code map-layer component
     sharedMapLayer?: string; // sibling providers mount one common layer/legend
     legend?: boolean;        // ships a code legend component
     panel?: { detents?: "list" | "place" }; // ships a code side-panel component
+    mapControl?: boolean;
+    legendKind?: "card" | "toolbar";
     searchCategory?: { id: string; label?: string; showInChipBar?: boolean; iconPath?: string };
     layerSelector?: {
       group: "map-details" | "map-tools" | "map-types";
+      section?: "transport" | "outdoors" | "weatherEnvironment";
       labelKey: string;
       icon?: string;
       preview?: string | null; // integration-root-relative SVG, e.g. "preview.svg"
       quickSelector?: boolean; // include in the desktop quick selector
     };
     overlay?: {
+      id?: string;
       excludes?: string[];   // overlay ids this one is mutually exclusive with
       minZoom?: number;
       // Declarative legend — the host renders it, so no legend.tsx is needed
@@ -166,19 +183,23 @@ described in [Capability requirement resolution](#capability-requirement-resolut
     };
   };
   backend?: {
+    entry?: "dist/backend/index.mjs";
     routes?: boolean;        // registers routes via ctx.registerRoute
   };
+  database?: { migrations: true };
 }
 ```
 
-`mapLayer` / `legend` / `panel` advertise **trusted built-in code** components.
-Installable community manifests that set those flags are rejected, because the
-installer does not yet accept archives with web code. `searchCategory` and `layerSelector` are pure
+`mapLayer`, `legend`, `panel` and `mapControl` advertise code components for
+built-ins and installed integrations alike. An installed code slot requires
+`frontend.entry` and `webPlatform`. `searchCategory` and `layerSelector` are pure
 declarations the host renders (a search-bar category chip; a layer-selector
 entry). `overlay` carries mutual-exclusion rules (`excludes`), `minZoom`, and an
 optional **declarative legend** the host draws from the manifest, which an
 overlay can use instead of shipping a `legend.tsx`. `backend.routes` signals that
-the integration registers HTTP routes. A built-in that starts a timer owns its cleanup through `onShutdown`.
+the integration registers HTTP routes. Register scheduled work in code with
+`ctx.schedule`; there is no `backend.cron` field. Source logos use
+`dataSources[].logoAsset`, a file under `assets/`.
 How an overlay renders is detailed in [Map overlays](#map-overlays).
 
 Several enabled providers can intentionally share one overlay, as Mapillary and
@@ -226,6 +247,10 @@ form or in API responses and is set through the Credentials tab instead. The
 An integration that declares any secret field will refuse to load at startup
 unless the vault key (`OPENMAPX_SECRETS_KEY_FILE`) is usable, so a missing key is a
 hard boot error rather than a silent degrade.
+
+Author validation, packaging and installation apply the same bounded schema rule. A `pattern` must be a valid Unicode regular expression of 1–128 characters, without backslashes, parentheses, braces or alternation (`|`). Use `[.]` for a literal dot, for example `^https://www[.]ndbc[.]noaa[.]gov/`. Other supported keywords are `type`, `properties`, `required`, `additionalProperties`, `const`, `enum`, `oneOf`, `allOf`, `if`, `then`, `else`, `minLength`, `maxLength`, `format`, `minimum`, `maximum`, `minItems`, `maxItems`, `items`, `default`, `title`, `description`, `readOnly`, `x-openmapx-secret`, `x-openmapx-setup` and `x-openmapx-sharedSecretName`. Unsupported keywords are refused; this is a restricted schema vocabulary rather than arbitrary JSON Schema.
+
+Diagnostics name the rejected field path and keyword. Supported string formats are `url`, `password`, `map-url`, `map-tile-url`, `ollama-duration`, `photon-duration` and `resource-region`; JSON Schema formats such as `uri` and `email` are refused. Schemas allow at most 16 nested levels, 4,096 nodes, 512 properties per object and 64 entries in each `enum`, `oneOf` or `allOf`. JSON values in defaults, constants and setup metadata use the same depth and node limits, with at most 512 members per array or object and strings of at most 8,192 characters.
 
 ### Personal-data storage declarations
 
@@ -453,9 +478,12 @@ never infer the parent from a name or remove its notice.
 Capture metadata **before the first await for acquisition**, then stamp returned
 records before caching, validation, deduplication, truncation, or publication.
 For known IDs use `resolveIntegrationContributors(ctx, sourceIds)`; when a
-backend/feed is identified only by the response, capture a resolution catalogue
-with `captureIntegrationContributorCatalogue(ctx, domain)` before awaiting,
-then use `resolveCapturedContributors(catalogue, integrationId, evidence)`.
+backend/feed is identified only by the response, a built-in captures a resolution
+catalogue with `captureIntegrationContributorCatalogue(ctx, domain)` before
+awaiting, then uses `resolveCapturedContributors(catalogue, integrationId, evidence)`.
+The SDK's `resolveIntegrationContributors` resolves only the integration's own
+manifest sources; the catalogue helpers read other integrations and the host's
+attribution index, so they are not part of the SDK.
 That catalogue is a lookup, never a display union. Its single-declared-supplier
 compatibility option requires a proven uniform adapter. Registry reloads and
 new responses must not rewrite old cached record or tile generations.
@@ -710,6 +738,16 @@ API server, the database driver, or Redis directly; it uses the context, which
 the host backs with concrete implementations. The structural definition lives in
 `packages/integration-framework/src/context.ts`.
 
+`IntegrationContext` is the public contract that `@openmapx/integration-sdk`
+exports. Built-in integrations receive a `HostIntegrationContext`, which extends
+it with the members only the built-in orchestrators use: the attribution index,
+provider health, metrics, the cursor codec, disclosures, the event bus, peer
+discovery, provider order and the data-use policy across all integrations. An
+installed integration receives a frozen object with exactly the public members,
+whose data-use policy lists only its own sources. This is the contract, not an
+isolation boundary: installed code runs with full access to the process (see
+[Built-in versus installed](#built-in-versus-installed)).
+
 ### Identity and configuration
 
 ```ts
@@ -776,14 +814,26 @@ interface IntegrationContext {
   warning per method.
 - **`log`** is a structured logger tagged with the integration id.
 - **`secrets`** retrieves a decrypted credential from the vault.
+- **`getProviderOrder(domain)`** (built-ins, on `HostIntegrationContext`)
+  returns the operator's configured order for
+  an orchestrator; installed providers use the same selection, ordering,
+  attribution and display paths as built-ins. Calls into providers have host
+  timeouts and carry the integration id in their async logging context.
 
 #### Database migrations
 
 An integration that declares `database.migrations: true` ships SQL files as
-`migrations/NNNN_name.sql`: four digits, then lower-case words joined by `_`.
+`migrations/NNNN_name.sql`: four digits, then lowercase letters/digits joined by
+`_`, matching `MIGRATION_NAME_PATTERN`. Number from `0001` without gaps or repeats.
 The API applies them at every start and reload, before it imports the
 integration's code and outside the 60-second load budget, with the API's
 database role:
+
+These own tables live in `extensionSchemaName(id)` (`ext_` plus the id with
+hyphens replaced by underscores). They are outside the platform's drift gates
+and released-migrations lock and inside the whole-database backup. Migrations
+are forward-only and run without the ordinary statement timeout; their separate
+lock and transaction deadlines still apply.
 
 - The files apply in the order of their numbers, each once. All files a start
   applies run in one transaction: if one fails, none of them is applied. Each
@@ -961,19 +1011,23 @@ for their upstream policy:
 
 ```ts
 interface IntegrationContext {
+  readonly upstreamRuntime?: UpstreamRuntime; // distributed cache/lease/quota
+  // …
+}
+
+interface HostIntegrationContext extends IntegrationContext {
   readonly attributionIndex?: AttributionIndexHandle; // resolve sourceIds + MOTIS feeds
   readonly providerHealth?: ProviderHealthHandle; // record latency/outcome; cooldowns
   readonly metricsRecorder?: MetricsRecorder; // OpenTelemetry per-call counters
-  readonly upstreamRuntime?: UpstreamRuntime; // distributed cache/lease/quota
   readonly cursorCodec?: OpaqueCursorCodec; // signed, purpose-scoped cursors
   // …
 }
 ```
 
-These let an orchestrator skip a provider that is in a failure cooldown, record
-per-call latency and outcome, and resolve attribution rows without the
-framework taking a compile-time dependency on the API server (they are declared
-as structural interfaces and injected by the host).
+The host-context members let a built-in orchestrator skip a provider that is in
+a failure cooldown, record per-call latency and outcome, and resolve attribution
+rows without the framework taking a compile-time dependency on the API server
+(they are declared as structural interfaces and injected by the host).
 
 `upstreamRuntime` is the production primitive for quota-bound acquisition. Its
 cache returns `fresh`, `stale`, `stale-if-error`, or `miss`; a refresh lease is
@@ -1092,10 +1146,56 @@ paths:
   status or response headers matter.
 - **`fetchJson`** from `@openmapx/core` is accepted for simple, public, unkeyed
   JSON from a fixed provider host.
-- **`safeFetch*`** or `mobilityHttpTransport` is required when the URL comes from
-  data, users or operator configuration. It is the SSRF boundary: it pins DNS and
-  refuses private hosts unless the operator allowlists them. `ctx.http` does not
-  provide that boundary.
+- **`safeFetch*`** or `mobilityHttpTransport` supplies feed-specific mirror
+  authorization, final-URL metadata and download helpers for URLs from data,
+  users or operator configuration. `ctx.http` also accepts configurable public
+  destinations under the guard below.
+
+`ctx.http` validates HTTP(S), rejects URL credentials, refuses every non-public
+literal or resolved address using the same classification as `safeFetch*`, pins
+checked DNS answers to sockets and rechecks every redirect. Connections are pooled
+per integration generation; each new socket resolves and checks DNS again, and
+unloading or reloading the integration closes its pool. This includes
+loopback, link-local, private, unique-local, CGNAT, multicast and unspecified
+addresses. Refusal is a typed `HttpDestinationError` with stable
+`code: "HTTP_DESTINATION_REFUSED"` (also exported from the SDK's `errors`
+subpath), with `reason: "policy" | "resolution"` to distinguish a destination
+policy refusal from a resolver failure. Check its code across separately bundled code. Errors omit the URL
+and credentials. These HTTP helpers do not sandbox trusted integration code.
+
+For installed integrations, only enabled, declared and resolved services delivered
+by the same extension package are exempt. The host matches the agent-recorded
+extension owners; missing ownership grants no exemption. Requiring a core service
+(including API, operations agent, data-manager, Redis or PostGIS) or another
+package's service does not authorize private access. Built-ins retain access to
+their enabled resolved requirements. The host also explicitly preserves these
+built-in operator backends, scoped to the named integration:
+
+- `routing-valhalla`: `endpoint` and `VALHALLA_URL`.
+- `routing-brouter`: `endpoint`.
+- `transit-motis`: `endpoint`, `transitousUrl`, `MOTIS_URL` and `TRANSITOUS_URL`.
+- `bike-sharing`, `car-sharing` and `scooter-sharing`: `MOTIS_URL` and
+  `TRANSITOUS_URL` for their shared rental clients.
+- `transit-otp`: `endpoint`, or its local `http://localhost:8090` default.
+- `routing`: `DATA_MANAGER_URL`, or its local `http://localhost:4000` default.
+- `openconditions`: `OPENCONDITIONS_URL`.
+- `crowd-reports`: `OPENCONDITIONS_CONTRIBUTIONS_URL`, or its local
+  `http://localhost:4200` default.
+- `geocoding-entur`: `endpoint`; `transit-entur`: `journeyPlannerEndpoint`,
+  `vehiclesEndpoint`, `geocoderEndpoint` and `nsrEndpoint`; `live-transit-entur`:
+  `journeyPlannerEndpoint` and `vehiclesEndpoint`.
+- `transit-opentransportdata-ch`: `ojpEndpoint`, `ojpFareEndpoint`,
+  `fallbackEndpoint`, `gtfsSaEndpoint`, `gtfsRtEndpoint`, `siriSxEndpoint`,
+  `siriSxUnplannedEndpoint` and `formationEndpoint`.
+- `overlay-nautical`: `seamarkTileBase`, `depthWmsUrl`, `gebcoWmsUrl`,
+  `noaaWmsUrl`, `kartverketWmsUrl` and `harbourApiUrl`.
+
+These are exact host allowances built from the generation's resolved settings
+and environment, not request-level bypasses. Installed integrations cannot gain
+them by choosing a built-in id or declaring arbitrary configuration. Redirect
+targets still need to pass the destination policy. A redirect into an exempt
+host is allowed only from another exempt host. Credential-bearing
+requests refuse redirects unless response methods explicitly allow trusted hosts.
 
 Never use raw `fetch` in server-side integration code or the shared provider
 packages, apart from listed local-service probes. `pnpm check-provider-http`
@@ -1177,6 +1277,9 @@ once. The mock checks a registration as the host does, except that it checks
 only the shape of a cron expression: one with a value out of range, or one that
 never matches, passes the mock and fails the load in the host.
 
+Task history in `integration_task_run` is pruned after 30 days. Scheduled tasks
+do not use the admin job runner.
+
 Scheduled tasks rely on there being one API process per instance, which is the
 only supported deployment (see [Requirements](../install/requirements.md)). Each
 task's running run is one row in `integration_task_run`, and the restart
@@ -1185,6 +1288,13 @@ database would start runs beside the first one's and fail them at its own
 start.
 
 #### Subject-data handlers
+
+Apply the personal-data rules in order: use a foreign key to `public."user"`
+with cascade deletion where possible; register export/erase handlers for data
+that cannot cascade; export from loaded handlers and list those that could not
+be asked. Keep-data uninstall is refused while erasures are pending. Requests
+arriving after such an uninstall are not replayed, so retained data must cascade
+or be removed. The detailed handler and catalogue contracts follow.
 
 An integration that stores data about a person, typically in its own schema
 through `ctx.db`, registers how that data is erased when the person's account
@@ -1338,12 +1448,15 @@ interface IntegrationContext {
 
   registerRoute(method, path, handler, options?): void; // options.rateLimitTier, requireAuth, bodyLimit
   registerHealthCheck(fn: CustomHealthCheckFn): void; // overrides manifest probe
-  registerDisclosure(d: Disclosure): void; // surfaces a capability note
   setDataSources(list: IntegrationDataSource[]): IntegrationDataSource[]; // runtimeDataSources only; returns the accepted list
+}
+
+interface HostIntegrationContext extends IntegrationContext {
+  registerDisclosure(d: Disclosure): void; // AI-search or e-mail processing note on the privacy page
 }
 ```
 
-The typed registrars enforce the contract shape at compile time, so the
+The registrars check the registered shape at runtime as well as through types, so the
 orchestrator can dispatch on a declared capability rather than reflecting over
 the object. `registerRoute` mounts a route under the integration's prefix; passing
 `{ requireAuth: true }` makes the host reject unauthenticated callers with 401
@@ -1421,6 +1534,10 @@ with `releaseProbe(providerId, heldProbe(providerId))`, read when the call
 started, so the next request can probe at once; the release deletes the lease
 only while it still holds that owner token.
 
+For a deliberate provider decline, throw `ProviderDeclinedError` with `no-coverage` when the request lies outside coverage, `no-data` when the place is covered but the source publishes no data of that kind, or `unsupported` for an unsupported mode or option. The chain moves on and classifies these as the observable, non-counted `input` outcome. Reserve `unavailable` for a missing required service; it is a counted connection failure. Backend extension authors import the error from `@openmapx/integration-sdk/errors`.
+
+Weather forecasts also decline with `no-data` when a response has the expected shape but no row carries the required values; a response with the wrong shape remains a payload error.
+
 Orchestrators derive the outcome with `classifyProviderFailure(error, signal)`
 from `@openmapx/integration-framework`, passing the caller's signal. The error
 that settled the call decides: a caller abort is `caller_cancelled`, a deadline
@@ -1438,22 +1555,25 @@ compatibility fields; user strings and location identifiers are not labels.
 
 ```ts
 interface IntegrationContext {
-  emit(event: string, data: unknown): void;
-  on(event: string, handler: (data: unknown) => void): () => void;
   onActivate(activate: () => void, rollback?: () => void): void;
   onShutdown(cleanup: () => Promise<void>): void;
+  getRequiredService(key: string): { serviceId: string; url: string; enabled: boolean } | null;
+  resolvePlatformEndpoint(id: PlatformEndpointId): ResolvedPlatformEndpoint | null;
+  getDisallowedSourceIds?(): Promise<ReadonlySet<string>>; // installed code: its own sources only
+}
+
+interface HostIntegrationContext extends IntegrationContext {
+  emit(event: string, data: unknown): void;
+  on(event: string, handler: (data: unknown) => void): () => void;
   getIntegrationsByDomain(domain: string): LoadedIntegration[];
   getProviderOrder(domain: string): readonly string[];
   getProviderOrderFingerprint(domain: string): string;
-
-  getRequiredService(key: string): { serviceId: string; url: string; enabled: boolean } | null;
-  resolvePlatformEndpoint(id: PlatformEndpointId): ResolvedPlatformEndpoint | null;
-  getDisallowedSourceIds?(): Promise<Set<string>>;
+  getDisallowedSourceIds?(): Promise<Set<string>>; // every integration's sources
   getDisallowedIntegrationIds?(): Promise<Set<string>>;
 }
 ```
 
-`emit`/`on` are a lightweight event bus shared across integrations.
+`emit`/`on` are a lightweight event bus shared across built-in integrations.
 `onActivate` publishes a synchronous process-wide mutation when the generation
 activates. During reload, the host defers it until staging succeeds; a rollback
 callback restores the old state if activation fails. Use it for shared setters
@@ -1500,7 +1620,10 @@ runtime (see below). `resolvePlatformEndpoint(id)` returns the instance of a
 platform backend the integration should query, as its health checks probe it
 (see [Platform endpoints](#platform-endpoints)). The two `getDisallowed*` resolvers expose the operator's
 data-use policy: orchestrators skip providers whose source or whole
-integration the policy disallows, and fall back to the next.
+integration the policy disallows, and fall back to the next. An installed
+integration's `getDisallowedSourceIds` lists only its own declared source IDs
+(and its id), so it can gate its own routes and acquisition without learning
+another integration's state.
 
 ## Domains and provider contracts
 
@@ -1603,7 +1726,22 @@ Continue with [Data-source integrations](./data-source-integrations.md),
 
 ## Map overlays
 
-A trusted built-in integration that draws on the map (`domains` includes
+Both built-in and installed integrations can use `mapLayer`, `sharedMapLayer`,
+`legend`, `layerSelector`, `overlay`, `searchCategory`, `panel` and `mapControl`.
+Installed slots use the web SDK and a bundled default export. Prefix MapLibre
+sources, layers and images with `useMapIds()` (`ext:<id>:`), and register the
+attribution for rendered records through SDK hooks. All these ids share the
+map's namespace.
+
+Strings load under `integrations.<id>` for built-ins too; `labelKey` resolves
+there first. `useIntegrationStorage` uses `openmapx:ext:<id>:` and
+`integrationDatabaseName(id)` names the integration's IndexedDB database. Both
+are cleared on account deletion in that browser. Register a map click mode with
+`registerMapClickMode` inside an effect that returns its remover, releasing it
+on disable, crash or unmount. Each slot instance has its own error boundary;
+a crash removes that slot for the session and logs to the console.
+
+An in-tree integration that draws on the map (`domains` includes
 `map-overlay`) ships a `map-layer.tsx`. Its
 legend is the one part it can declare instead of writing.
 
@@ -1639,7 +1777,8 @@ legends, and stand above the card.
 
 ### Map layers (shipped components)
 
-For trusted built-ins the layer itself is a shipped component: `map-layer.tsx`, with the
+For built-ins the layer is a shipped component (an installed integration ships the
+same slot in `dist/web/index.mjs`): `map-layer.tsx`, with the
 `frontend.mapLayer` flag set (and `frontend.legend` plus a `legend.tsx` when the
 declarative legend above isn't expressive enough). Built-in overlays use the
 web host's focused integration API instead of importing arbitrary application
@@ -1932,7 +2071,7 @@ A static wiring guard checks actual focused host calls/imports and excludes
 test-only mentions; behavioral provider/rendering tests prove the supplied
 receipts and visible projection.
 
-### Community presentation boundary
+### Installed UI code
 
 A community integration artifact can ship a prebuilt `dist/web/index.mjs`, which
 its manifest declares as `frontend.entry`, and `messages/<locale>.json`. The
@@ -1950,6 +2089,22 @@ registry. Such code runs on the application's origin with the signed-in user's
 authority, which CSP cannot narrow. The app-local integration API
 is unavailable to installed extensions. Static SVG previews and host-rendered
 manifest fields remain supported.
+
+The host fills the plain object `globalThis.__openmapxShared` with `react`,
+`react/jsx-runtime`, `react-dom`, `maplibre-gl`, `@mui/material`,
+`@mui/material/styles`, `@mui/material/utils`, `@mui/material/colors`,
+`@emotion/react`, `@emotion/styled`, `@tanstack/react-query` and
+`@openmapx/web-sdk` (`SHARED_SPECIFIERS`). It also shares the single-component
+`@mui/material/<Name>` paths in `SHARED_MUI_SUBPATHS`, such as
+`@mui/material/Box`; a deeper path is not shared. `openmapx-ext build` rewrites
+these imports to registry reads and refuses other subpaths of shared libraries.
+The [external guide](./building-an-external-extension.md#shared-libraries-and-styling)
+describes authoring imports.
+
+The digest covers the whole servable file set, including assets and messages;
+responses use immutable caching. The service worker caches these files so
+installed UI works offline like built-in UI. The registry loads only when at
+least one installed integration ships web code.
 
 ## Lifecycle: discovery, loading, and hosting
 
@@ -1994,9 +2149,10 @@ For each integration in dependency order the host:
    point, imports it and awaits `setup(ctx)`.
 
 A disabled integration (its `enabled` config resolves to `false`) is recorded but
-never set up. If `setup(ctx)` throws, the host marks the integration disabled,
-emits an error event, and continues: one broken integration does not take down
-the rest.
+never set up. A failing installed integration is left out of the new generation;
+a failing built-in aborts staging. During an install/update job, failure of the
+integration being installed fails the job and rolls it back. Installed import
+and setup share a 60-second limit, with a setup warning at 10 seconds.
 
 ### 4. Serving
 
@@ -2019,9 +2175,28 @@ old generation. A staging/setup failure leaves the serving generation untouched.
 activation require inspecting the serving state; reload is not a transaction
 across the database, host configuration and every follow-up index. Config
 and binding changes therefore take effect without exposing a partially rebuilt
-host. Trusted built-in backend imports are cache-busted by the entry file
+host. Built-in backend imports are cache-busted by the entry file
 mtime and size. Changes only in transitive modules can remain in the ESM cache;
 restart the API when those changes are not reflected.
+
+Installed backend reads verify the bytes against the recorded SHA-256, write
+them to `<cache>/<integration-id>/<sha256>/index.mjs` and import that path.
+The cache is rebuilt at boot; unchanged code is not imported twice in a process.
+A checkout placed by hand in the community directory is not loaded.
+
+### Safe mode and recovery
+
+`OPENMAPX_SAFE_MODE=1` or `openmapx control safe-mode on` starts the API without
+installed integrations and the web app without installed UI; built-ins load.
+Three unclean exits in ten minutes, counted only after a boot started loading
+installed code, put the next boot in safe mode. The `safe-mode` attention item
+names the integration when known. A watchdog exits when the event loop remains
+blocked beyond its threshold.
+
+`POST /api/admin/safe-mode/leave` leaves safe mode, but returns 409 while the
+environment variable forces it. `openmapx extensions disable <id>` queues a
+disable job; `--offline` works without the API and requires PostGIS. See the
+[operator recovery guide](../administration/safe-mode.md).
 
 ## Capability requirement resolution
 
@@ -2059,7 +2234,7 @@ and re-reads them on reload. The full binding workflow is documented on the
 [Integrations & bindings](../administration/integrations-administration.md#capability-bindings)
 page.
 
-## Built-in versus community
+## Built-in versus installed
 
 The host treats the two install locations differently, and the
 `isBuiltIn` flag on a loaded integration drives the distinction:
@@ -2094,3 +2269,9 @@ The host treats the two install locations differently, and the
 
 Installing and managing community integrations is an administrator task; see
 [Community extensions](../administration/community-extensions.md).
+
+The remaining differences are the public-SDK import boundary, protocol-version
+checks for installed code, and failure handling (installed failures are left out;
+built-in failures abort staging). Installed code runs in the API process and
+web app origin with full access. Installed routes use the wildcard dispatcher
+and are absent from the committed OpenAPI document.

@@ -1,0 +1,11 @@
+{
+  "name": "__ID__",
+  "description": "Community __DOMAIN__ provider extension for OpenMapX",
+  "dataSources": {
+    "__ID__": {
+      "purpose": "Retrieve current weather for the requested location.",
+      "dataSent": "Latitude and longitude rounded to four decimal places.",
+      "dataReceived": "Current temperature, humidity, wind, weather code, day/night flag and observation time."
+    }
+  }
+}

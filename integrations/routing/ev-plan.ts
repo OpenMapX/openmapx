@@ -21,7 +21,7 @@ import {
   type ChargingSiteProvider,
   type ChargingSiteQuery,
   createSiteOrchestrator,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type SiteOrchestrator,
   toBBox,
 } from "@openmapx/integration-framework";
@@ -92,7 +92,7 @@ export interface ResolvedRoutingProvider {
 
 type ChargingSites = SiteOrchestrator<ChargingSiteProvider, ChargingSite, ChargingSiteQuery>;
 
-const chargingSitesByContext = new WeakMap<IntegrationContext, ChargingSites>();
+const chargingSitesByContext = new WeakMap<HostIntegrationContext, ChargingSites>();
 
 /**
  * Every `charging-sites` provider behind one search. The operator's
@@ -101,7 +101,7 @@ const chargingSitesByContext = new WeakMap<IntegrationContext, ChargingSites>();
  * orchestrator serves every plan of an integration, so a failing provider is
  * logged once per outage rather than once per plan.
  */
-function chargingSites(ctx: IntegrationContext): ChargingSites {
+function chargingSites(ctx: HostIntegrationContext): ChargingSites {
   let sites = chargingSitesByContext.get(ctx);
   if (!sites) {
     sites = createSiteOrchestrator<ChargingSiteProvider, ChargingSite, ChargingSiteQuery>(ctx, {
@@ -210,7 +210,7 @@ function roundToMinorUnit(amount: number, currency: string): number {
  * assemble the response the `POST /directions/ev` route sends back.
  */
 export async function runEvPlan(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   getRoutingProviders: (
     mode: "driving",
     o: { requireTimeAware: boolean },

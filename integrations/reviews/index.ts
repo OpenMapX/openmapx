@@ -1,4 +1,4 @@
-import { type IntegrationContext, scalarQueries } from "@openmapx/integration-framework";
+import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
 import type { ReviewSubject } from "@openmapx/provider-kit/reviews";
 import {
   fetchAggregate,
@@ -30,7 +30,7 @@ function parseSubject(query: Record<string, string>): ReviewSubject | null {
   return { lat, lng, name, osmId: query.osmId?.trim() || undefined };
 }
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   /** GET /reviews — list reviews for a subject (Redis-cached). */
   ctx.registerRoute("GET", "/reviews", async (req, reply) => {
     const subject = parseSubject(scalarQueries(req.query));

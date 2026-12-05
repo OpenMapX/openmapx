@@ -420,6 +420,9 @@ The renderer translates this into a docker-compose `healthcheck` block. `http`
 becomes a `curl` probe against `http://localhost:<port><path>`, `tcp` becomes a
 port probe, and `exec` runs `command` directly.
 
+Container health is part of the service status and install completion; there is
+no separate readiness field.
+
 ```json
 "healthcheck": {
   "type": "http",
@@ -642,7 +645,11 @@ helper with Docker's `--init`; the engine must provide `docker-init`.
 First-party services mount files from their own directory or a small whitelist
 of host references into the container. Community services may not declare any
 `bindMounts` entry, including read-only entries; use a namespaced named volume
-for persistent state instead.
+for persistent state instead, or request an explicit host directory through
+`requests.hostPaths`. Each entry names an absolute `source`, container `target`
+and `readOnly` mode; approved grants render as read-only or read-write bind
+mounts. Paths reaching the Docker socket, secrets directory or agent state stay
+unrequestable. See [Grants and networks](#grants-and-networks).
 
 ```json
 "bindMounts": [
@@ -837,6 +844,9 @@ Declares the Postgres schema this service owns and migrates itself, idempotently
 on boot. The value must be a lowercase Postgres identifier that starts with a letter and
 has at most 63 characters (`[a-z][a-z0-9_]{0,62}`).
 
+For community services, reserved names and prefixes from
+[Database roles](#database-roles) are refused for `ownsSchema` too.
+
 ```json
 "ownsSchema": "conditions"
 ```
@@ -948,7 +958,10 @@ The validator enforces the invariant in both directions: a first-party
 manifest must declare `quality: "built-in"`, and a third-party manifest must
 declare `quality: "community"`. A manifest cannot grant itself first-party
 privileges by changing this field, and there is no self-declared "verified"
-label: verified trust is a store tier the host derives from digest pins.
+label: verified trust is a store tier the host derives from digest pins. A
+third-party service's security rating is likewise recomputed from the grants its
+installation approved, not read from the manifest; see
+[Service security rating](../administration/community-extensions.md#service-security-rating).
 
 | Origin                                                        | Sandbox                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | :------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

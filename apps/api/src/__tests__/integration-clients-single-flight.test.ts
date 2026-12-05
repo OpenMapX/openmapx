@@ -1,3 +1,4 @@
+import "../test/integration-http";
 import { runWithProviderDeadline } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
@@ -73,6 +74,14 @@ import { createCacheClient, createHttpClient } from "../integration-clients";
 import { cacheInvalidation } from "../services/cache-invalidation";
 import { BoundedSingleFlight } from "../utils/bounded-single-flight";
 import { httpCacheKey } from "../utils/http-cache-key";
+
+it("refuses a seeded cached response for a private URL", async () => {
+  const url = "http://127.0.0.1/private";
+  sharedValues.set(httpCacheKey(url), JSON.stringify({ secret: "cached-private-data" }));
+  await expect(
+    createHttpClient(createNoopLogger()).get(url, { cache: { ttl: 30 } }),
+  ).rejects.toMatchObject({ name: "HttpDestinationError", code: "HTTP_DESTINATION_REFUSED" });
+});
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void;
@@ -776,9 +785,9 @@ describe("Entur setup ownership through host clients", () => {
           ? "https://a.test/vehicles"
           : "https://a.test/geocoder/v3/autocomplete?q=Stop&limit=1&layers=stopPlace&sources=nsr&countries=no&multimodal=parent",
       );
-      expect((callArg(fetch, 0, 1) as RequestInit).headers).toMatchObject({
-        "ET-Client-Name": "a-client",
-      });
+      expect(new Headers((callArg(fetch, 0, 1) as RequestInit).headers).get("ET-Client-Name")).toBe(
+        "a-client",
+      );
       expect(result.data[0]?.contributors?.[0]?.name).toBe("a");
       await a.retire();
       await b.retire();

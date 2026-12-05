@@ -20,7 +20,7 @@ import { envString } from "@openmapx/core/server-env";
 import { readDataManagerToken } from "@openmapx/core/service-secret-files";
 import {
   collectOrderedProviders,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type RoadConditionsProvider,
 } from "@openmapx/integration-framework";
 import { assessRoadConditionForRoute } from "./road-condition-routing.js";
@@ -136,7 +136,9 @@ export function snapshotMatchesProof(
   );
 }
 
-async function readSnapshot(ctx: IntegrationContext): Promise<TrafficApplicationSnapshot | null> {
+async function readSnapshot(
+  ctx: HostIntegrationContext,
+): Promise<TrafficApplicationSnapshot | null> {
   try {
     const token = readDataManagerToken();
     if (!token) return null;
@@ -162,7 +164,7 @@ async function readSnapshot(ctx: IntegrationContext): Promise<TrafficApplication
  * snapshot vouches only for the engine it names.
  */
 async function reconcileRouteTraffic(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   routes: Route[],
   fallback: RoadConditionRouteImpact | undefined,
   providerId: string | undefined,
@@ -314,7 +316,7 @@ async function reconcileRouteTraffic(
 }
 
 export async function verifyRouteTraffic(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   routes: Route[],
   fallback: RoadConditionRouteImpact | undefined,
   providerId: string | undefined,

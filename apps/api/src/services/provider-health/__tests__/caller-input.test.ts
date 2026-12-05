@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import { createTransitOrchestrator } from "@integrations/transit/orchestrator";
 import { setup as setupTransitland } from "@integrations/transit-transitland/index";
 import { itemAt } from "@openmapx/core/item-at";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import {
+  classifyProviderFailure,
+  createFallbackChain,
+  type HostIntegrationContext,
+  ProviderDeclinedError,
+} from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
   fakeHttpClient,
@@ -56,10 +61,42 @@ function transitWithTransitland(health: ProviderHealth) {
     getProviderOrder: () => [],
     getIntegrationsByDomain: (domain: string) =>
       domain === "transit" ? [{ manifest, providers: new Map([["transit", [provider]]]) }] : [],
-  } as unknown as IntegrationContext);
+  } as unknown as HostIntegrationContext);
 }
 
 describe("caller-supplied identifiers and the provider circuit", () => {
+  it.each(["no-coverage", "no-data"] as const)(
+    "keeps repeated %s declines visible without counting circuit failures",
+    async (reason) => {
+      const redis = new FakeRedis();
+      const health = await ProviderHealth.init({ redis: redis as unknown as Redis });
+      const recorded: Promise<void>[] = [];
+      const diagnostics: unknown[] = [];
+      const fallback = createFallbackChain(
+        () => ["missing", "available"],
+        async (provider) => {
+          if (provider === "missing") throw new ProviderDeclinedError(reason);
+          return "answer";
+        },
+        {
+          onError: (provider, error) => {
+            const outcome = classifyProviderFailure(error);
+            diagnostics.push({
+              provider,
+              outcome,
+              reason: (error as ProviderDeclinedError).reason,
+            });
+            recorded.push(health.recordFailure(provider, 1, outcome, (error as Error).message));
+          },
+        },
+      );
+      for (let attempt = 0; attempt < 8; attempt++)
+        await expect(fallback()).resolves.toBe("answer");
+      await Promise.all(recorded);
+      expect(redis.counted).toEqual(Array(8).fill("0"));
+      expect(diagnostics).toEqual(Array(8).fill({ provider: "missing", outcome: "input", reason }));
+    },
+  );
   it("never counts repeated unknown stop ids, but counts a 404 on a fixed endpoint", async () => {
     const redis = new FakeRedis();
     const health = await ProviderHealth.init({ redis: redis as unknown as Redis });

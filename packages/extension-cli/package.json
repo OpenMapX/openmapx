@@ -22,11 +22,14 @@
   },
   "dependencies": {
     "commander": "^15.0.0",
+    "esbuild": "^0.28.2",
     "typescript": "^6.0.3"
   },
   "devDependencies": {
     "@openmapx/extension-contracts": "workspace:^",
     "@openmapx/integration-framework": "workspace:^",
+    "@openmapx/integration-sdk": "workspace:^",
+    "@openmapx/web-sdk": "workspace:^",
     "@types/node": "^26.6.6",
     "tsup": "9.0.0",
     "vitest": "^5.0.5"

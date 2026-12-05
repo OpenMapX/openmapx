@@ -6,9 +6,17 @@ title: Independent package releases
 # Independent package releases
 
 OpenMapX packages use deliberate Changesets batches, independently of product
-versions, Docker images and preview. Only `@openmapx/extension-contracts` and
-`@openmapx/extension-cli` in `scripts/public-packages.json` are qualified. Both currently declare `0.1.0` in source; that is not a statement of public
-registry availability.
+versions, Docker images and preview. `scripts/public-packages.json` qualifies
+`@openmapx/extension-contracts`, `@openmapx/integration-sdk`, `@openmapx/web-sdk`
+and `@openmapx/extension-cli`. Contracts and the CLI keep independent `0.x`
+versions. The SDKs carry the `platform` and `webPlatform` protocol versions in
+their major and, once frozen, minor. Both first publish as `1.0.0` and take no Changeset before that
+publication. Until then, `ignore` in `.changeset/config.json` lists both SDKs, so a contracts
+release does not bump them through their dependency on it. The first publication removes them
+from that list. Changesets refuses a versioned package that depends on an unversioned private
+one, so the backend SDK can leave the list only once its bundled private workspace packages are
+no longer in its `dependencies`. The declared-imports policy check currently requires them
+there, so that check changes in the same step. Source versions do not establish public registry availability.
 Private workspaces are never published or tagged.
 
 ## Prepare and review a batch
@@ -42,9 +50,15 @@ maintainer and must be read back separately; source code does not enable it.
 
 ## Qualify initial candidates without publishing
 
-Run operation **qualify** on main to build and pack both declared versions,
+Run operation **qualify** on main to build and pack all four declared versions,
 exercise their exact tarballs in an independent consumer, and download the
 candidate artifact. This operation has no publishing environment or OIDC access.
+Qualification also type-checks, tests and builds the provider, engine and overlay
+scaffolds against those exact tarballs, then lints, validates and packages them.
+The backend SDK declarations are checked with NodeNext and Bundler resolution
+without browser peers or DOM globals; the browser SDK uses Bundler resolution
+because a MapLibre dependency's declarations fail NodeNext library checking.
+Neither check skips library checks.
 It does not create notes, bump versions, publish, or create tags, even if npm has
 no package records. Pending notes must be deliberately versioned first.
 
@@ -52,7 +66,7 @@ The artifact contains exact tarballs, the native Changesets packed plan and a
 bounded `receipt.json`. The receipt records source SHA, workflow/run/attempt,
 selected versions, consumer-only companions, tool versions, SHA512 npm integrity,
 native plan SHA256 and candidate hash. It records the successful strict TypeScript
-(NodeNext and Bundler) and CLI scaffold/package/bundle/rejection qualification.
+SDK qualification described above and CLI scaffold/package/bundle/rejection checks.
 The supplied-tarball checker never repacks, and hashes are checked before/after.
 
 ## One-time npm preparation and first publication

@@ -1,11 +1,10 @@
+import type { IntegrationContext } from "@openmapx/integration-framework/context";
+import { resolveIntegrationContributors as resolveHostContributors } from "@openmapx/integration-framework/contributors";
+import type { Attribution } from "@openmapx/mobility-core/attribution";
+
 export { buildAttributionPresentation } from "@openmapx/core/attribution";
 export { dataSourceToAttribution } from "@openmapx/extension-contracts/contributors";
-export {
-  asModifiedContributors,
-  captureIntegrationContributorCatalogue,
-  resolveCapturedContributors,
-  resolveIntegrationContributors,
-} from "@openmapx/integration-framework/contributors";
+export { asModifiedContributors } from "@openmapx/integration-framework/contributors";
 export type { ManifestAttributionStore } from "@openmapx/integration-framework/manifest";
 export { createManifestAttribution } from "@openmapx/integration-framework/manifest";
 export { siteAttributions } from "@openmapx/integration-framework/site-orchestrator";
@@ -37,3 +36,15 @@ export {
 } from "@openmapx/mobility-core/licensing";
 export type { MobilityEnvelope, MobilityResult } from "@openmapx/mobility-core/result";
 export { withAttribution } from "@openmapx/mobility-core/result";
+
+/**
+ * The credits of the integration's own manifest data sources named by
+ * `sourceIds`, captured before an acquisition. An ID the manifest does not
+ * declare (also through `ctx.setDataSources`) yields no credit.
+ */
+export function resolveIntegrationContributors(
+  ctx: Pick<IntegrationContext, "manifest">,
+  sourceIds: Iterable<string>,
+): Attribution[] {
+  return resolveHostContributors({ manifest: ctx.manifest }, sourceIds);
+}

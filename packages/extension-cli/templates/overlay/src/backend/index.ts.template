@@ -1,0 +1,44 @@
+import type { IntegrationContext } from "@openmapx/integration-sdk";
+
+interface StoredItemRow {
+  id: string;
+  title: string;
+  lng: number;
+  lat: number;
+  updated_at: string;
+}
+
+export function setup(ctx: IntegrationContext): void {
+  ctx.registerRoute("GET", "/items", async (_req, reply) => {
+    if (!ctx.db) {
+      return reply.status(503).send({ error: "Database unavailable" });
+    }
+    const rows = await ctx.db.execute<StoredItemRow[]>(
+      "select id, title, lng, lat, updated_at from __SCHEMA__.item order by updated_at desc limit 500",
+    );
+    const features = (Array.isArray(rows) ? rows : []).map((row) => ({
+      type: "Feature" as const,
+      id: row.id,
+      geometry: {
+        type: "Point" as const,
+        coordinates: [row.lng, row.lat] as [number, number],
+      },
+      properties: {
+        id: row.id,
+        title: row.title,
+        updatedAt: row.updated_at,
+      },
+    }));
+    reply.header("Cache-Control", "public, max-age=60");
+    return reply.send({ type: "FeatureCollection", features });
+  });
+
+  ctx.schedule("refresh-items", { everyMs: 15 * 60 * 1000, deadlineMs: 60_000 }, async () => {
+    if (!ctx.db) return;
+    await ctx.db.transaction(async (tx) => {
+      await tx.execute(
+        "delete from __SCHEMA__.item where updated_at < now() - interval '30 days'",
+      );
+    });
+  });
+}

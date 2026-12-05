@@ -4,7 +4,7 @@ import {
   type SearchSuggestionQuery,
 } from "@openmapx/core";
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   ProviderCallContext,
   SearchSuggestionProvider,
 } from "@openmapx/integration-framework";
@@ -86,7 +86,7 @@ export function createTransitSuggestionProvider(
  * Registers the transit routes. Each registration stays a literal call here, so
  * the API surface can be read statically; the handlers live in `routes/` by domain.
  */
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const orchestrator = createTransitOrchestrator(ctx);
   ctx.registerSearchSuggestionProvider(createTransitSuggestionProvider(orchestrator));
   const placeTransit = createPlaceTransit(ctx, orchestrator, {

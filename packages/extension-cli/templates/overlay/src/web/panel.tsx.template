@@ -1,0 +1,19 @@
+import Box from "@mui/material/Box";
+import Typography from "@mui/material/Typography";
+import { PanelHeader, type PanelProps, useTranslations } from "@openmapx/web-sdk";
+
+export function OverlayPanel({ params }: PanelProps) {
+  const t = useTranslations();
+  const record =
+    typeof params === "object" && params !== null ? (params as Record<string, unknown>) : null;
+  const title = typeof record?.title === "string" ? record.title : t("panelEmpty");
+
+  return (
+    <Box sx={{ p: 2 }}>
+      <PanelHeader title={t("title")} />
+      <Typography variant="body2" sx={{ mt: 1.5 }}>
+        {title}
+      </Typography>
+    </Box>
+  );
+}

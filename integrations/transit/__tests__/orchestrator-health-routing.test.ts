@@ -1,5 +1,5 @@
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   ProviderHealthHandle,
   TransitProvider,
 } from "@openmapx/integration-framework";
@@ -47,7 +47,7 @@ function makeProvider(overrides: Partial<TransitProvider>): TransitProvider {
 function makeCtx(
   providers: TransitProvider[],
   health: Pick<ProviderHealthHandle, "isHealthy">,
-): IntegrationContext {
+): HostIntegrationContext {
   return {
     providerHealth: {
       isHealthy: health.isHealthy,
@@ -76,7 +76,7 @@ function makeCtx(
       if (domain !== "transit") return [];
       return [{ id: "transit-test", providers: new Map([["transit", providers]]) }];
     },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
 describe("orchestrator prefix routing honours provider health", () => {

@@ -1,6 +1,6 @@
 import type { BoundingBox } from "@openmapx/core";
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   MessageSign,
   MessageSignProvider,
 } from "@openmapx/integration-framework";
@@ -45,7 +45,7 @@ function provider(
 function ctxWith(
   providers: MessageSignProvider[],
   opts: { disallowed?: string[] } = {},
-): IntegrationContext {
+): HostIntegrationContext {
   const quiet = (): void => {};
   return {
     getProviderOrder: () => [],
@@ -58,7 +58,7 @@ function ctxWith(
         : [],
     getDisallowedSourceIds: opts.disallowed ? async () => new Set(opts.disallowed) : undefined,
     log: { warn: quiet, error: quiet, info: quiet, debug: quiet },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
 describe("message-signs data source", () => {

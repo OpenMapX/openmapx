@@ -1,3 +1,4 @@
+import "../../apps/api/src/test/integration-http";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -349,9 +350,9 @@ describe("national situation snapshot cache", () => {
     expect(hit.data.map((a) => a.id)).toEqual(["entur:current"]);
     expect(mockFetch).toHaveBeenCalledTimes(2);
     expect(String(mockFetch.mock.calls[1]?.[0])).toBe("https://example.test/graphql");
-    expect((mockFetch.mock.calls[1]?.[1] as RequestInit).headers).toMatchObject({
-      "ET-Client-Name": "new-client",
-    });
+    expect(
+      new Headers((mockFetch.mock.calls[1]?.[1] as RequestInit).headers).get("ET-Client-Name"),
+    ).toBe("new-client");
   });
 });
 

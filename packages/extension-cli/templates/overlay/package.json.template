@@ -1,0 +1,26 @@
+{
+  "name": "openmapx-extension-__ID__",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "lint": "openmapx-ext lint .",
+    "check-types": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "openmapx-ext build .",
+    "validate": "openmapx-ext validate .",
+    "package": "openmapx-ext package . --out ../__ID__.tar.gz",
+    "check-install": "openmapx-ext check-install ../__ID__.tar.gz"
+  },
+  "devDependencies": {
+    "@openmapx/extension-cli": "__CLI_VERSION__",
+    "@openmapx/integration-sdk": "__SDK_RANGE__",
+    "@openmapx/web-sdk": "__WEB_SDK_RANGE__",
+    "@types/react": "^19.3.0",
+    "@types/node": "^26.6.6",
+    "@types/geojson": "^7946.0.16",
+    "typescript": "^6.0.3",
+    "vitest": "^5.0.5"
+  }
+}

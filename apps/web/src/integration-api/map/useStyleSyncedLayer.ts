@@ -2,7 +2,7 @@
 
 import type * as maplibregl from "maplibre-gl";
 import { type DependencyList, useEffect } from "react";
-import type { MapContextValue } from "@/integration-api/map/MapContext";
+import type { PublicMapContextValue } from "@/integration-api/map/MapContext";
 import { setLayerVisibility } from "./layerStyleUtils";
 import { subscribeStyleLoaded } from "./styleLoadedSync";
 import { useSlottedLayersCleanup } from "./useSlottedLayersCleanup";
@@ -29,7 +29,7 @@ import { useSlottedLayersCleanup } from "./useSlottedLayersCleanup";
  *  - `deps`: the effect dependency array (mirrors the original effect exactly).
  */
 export function useStyleSyncedLayer(params: {
-  map: MapContextValue;
+  map: Pick<PublicMapContextValue, "mapRef" | "mapReady" | "styleVersion">;
   visible: boolean;
   sourceId: string;
   layerId: string;

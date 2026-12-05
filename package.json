@@ -83,7 +83,9 @@
     "mbta:generate": "node scripts/mbta/codegen.mjs",
     "check-mbta": "node scripts/mbta/codegen.mjs --check",
     "otp:generate": "node packages/otp-codegen/generate.mjs",
-    "check-otp": "node packages/otp-codegen/generate.mjs --check"
+    "check-otp": "node packages/otp-codegen/generate.mjs --check",
+    "api-report:generate": "node scripts/api-report.mjs --write",
+    "check-api-reports": "node scripts/api-report.mjs --check"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.3",

@@ -46,6 +46,7 @@ export function WeatherLegend() {
   const radarPastFrames = useWeatherStore((s) => s.radarPastFrames);
   const radarNowcastFrames = useWeatherStore((s) => s.radarNowcastFrames);
   const currentWeather = useWeatherStore((s) => s.currentWeather);
+  const currentWeatherLocation = useWeatherStore((s) => s.currentWeatherLocation);
   const locationName = useWeatherStore((s) => s.locationName);
   const weatherContributors = useWeatherStore((s) => s.currentWeatherContributors);
   const locationContributors = useWeatherStore((s) => s.locationNameContributors);
@@ -92,7 +93,13 @@ export function WeatherLegend() {
       {/* Current weather conditions */}
       {currentWeather ? (
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1.5 }}>
-          <WeatherIcon code={currentWeather.weatherCode} isDay={currentWeather.isDay} size={28} />
+          <WeatherIcon
+            code={currentWeather.weatherCode}
+            isDay={currentWeather.isDay}
+            time={currentWeather.time}
+            location={currentWeatherLocation}
+            size={28}
+          />
           <Box sx={{ minWidth: 0 }}>
             <Box sx={{ display: "flex", alignItems: "baseline", gap: 0.75 }}>
               <Typography sx={{ fontWeight: 600, fontSize: 18, lineHeight: 1 }}>

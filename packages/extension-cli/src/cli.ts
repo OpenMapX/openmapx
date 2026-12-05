@@ -1,9 +1,18 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import packageInfo from "../package.json";
+import { runBuild } from "./commands/build.js";
 import { type BundleCommandOptions, runBundle } from "./commands/bundle.js";
+import { checkInstallArchive } from "./commands/check-install.js";
+import { runLint } from "./commands/lint.js";
 import { runPackage } from "./commands/package.js";
-import { scaffoldIntegration, scaffoldService } from "./commands/scaffold.js";
+import {
+  type ExtensionShape,
+  scaffoldExtension,
+  scaffoldIntegration,
+  scaffoldService,
+} from "./commands/scaffold.js";
 import { type AuthoringKind, runValidate } from "./commands/validate.js";
 
 function collect(value: string, previous: string[]): string[] {
@@ -23,21 +32,144 @@ const scaffold = program
   .command("scaffold")
   .description("Scaffold a new integration or service from a template");
 
+program
+  .command("check-install <archive>")
+  .description("Run static host installation checks in a temporary store without executing code")
+  .action(async (archive: string) => {
+    try {
+      const { id } = await checkInstallArchive(archive);
+      console.log(`Install check passed: ${id}`);
+    } catch (error) {
+      console.error(`✗ ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = 1;
+    }
+  });
+
+function printExtensionNextSteps(
+  shape: ExtensionShape | "integration",
+  id: string,
+  destDir: string,
+): void {
+  console.log(`Scaffolded ${shape} extension "${id}" at ${destDir}`);
+  console.log("");
+  console.log("Next steps:");
+  console.log(`  1. cd ${destDir}`);
+  console.log("  2. npm install");
+  let step = 3;
+  if (shape === "integration") console.log(`  ${step++}. Fill in manifest.json.`);
+  const pkg = JSON.parse(readFileSync(join(destDir, "package.json"), "utf8")) as {
+    scripts: Record<string, string>;
+  };
+  for (const script of Object.keys(pkg.scripts)) {
+    console.log(`  ${step++}. ${script === "test" ? "npm test" : `npm run ${script}`}`);
+  }
+}
+
+scaffold
+  .command("provider <id>")
+  .description("Scaffold a provider extension repository (backend bundle)")
+  .requiredOption("--domain <domain>", "Provider domain (supported: weather)")
+  .option(
+    "--out <dir>",
+    "Parent directory; appends the integration id (default: current directory)",
+  )
+  .addOption(
+    new Option("--directory <dir>", "Exact target directory; does not append the id").conflicts(
+      "out",
+    ),
+  )
+  .action((id: string, options: { domain: string; out?: string; directory?: string }) => {
+    try {
+      const destDir = scaffoldExtension({
+        shape: "provider",
+        id,
+        domain: options.domain,
+        outDir: options.out,
+        directory: options.directory,
+      });
+      printExtensionNextSteps("provider", id, destDir);
+    } catch (err) {
+      console.error(`scaffold provider failed: ${(err as Error).message}`);
+      process.exit(1);
+    }
+  });
+
+scaffold
+  .command("engine <id>")
+  .description("Scaffold an engine adapter extension with a companion service")
+  .option(
+    "--out <dir>",
+    "Parent directory; appends the integration id (default: current directory)",
+  )
+  .addOption(
+    new Option("--directory <dir>", "Exact target directory; does not append the id").conflicts(
+      "out",
+    ),
+  )
+  .action((id: string, options: { out?: string; directory?: string }) => {
+    try {
+      const destDir = scaffoldExtension({
+        shape: "engine",
+        id,
+        outDir: options.out,
+        directory: options.directory,
+      });
+      printExtensionNextSteps("engine", id, destDir);
+    } catch (err) {
+      console.error(`scaffold engine failed: ${(err as Error).message}`);
+      process.exit(1);
+    }
+  });
+
+scaffold
+  .command("overlay <id>")
+  .description("Scaffold a map overlay extension (backend, web UI, migrations and messages)")
+  .option(
+    "--out <dir>",
+    "Parent directory; appends the integration id (default: current directory)",
+  )
+  .addOption(
+    new Option("--directory <dir>", "Exact target directory; does not append the id").conflicts(
+      "out",
+    ),
+  )
+  .action((id: string, options: { out?: string; directory?: string }) => {
+    try {
+      const destDir = scaffoldExtension({
+        shape: "overlay",
+        id,
+        outDir: options.out,
+        directory: options.directory,
+      });
+      printExtensionNextSteps("overlay", id, destDir);
+    } catch (err) {
+      console.error(`scaffold overlay failed: ${(err as Error).message}`);
+      process.exit(1);
+    }
+  });
+
 scaffold
   .command("integration <id>")
-  .description("Scaffold a new integration directory from the built-in template")
+  .description("Scaffold a declarative integration directory from the built-in template")
   .option("--domain <domain>", "Primary domain (e.g. knowledge, weather)")
-  .option("--out <dir>", "Output directory (defaults to current working directory)", process.cwd())
-  .action((id: string, options: { domain?: string; out: string }) => {
+  .option(
+    "--out <dir>",
+    "Parent directory; appends the integration id (default: current directory)",
+  )
+  .addOption(
+    new Option("--directory <dir>", "Exact target directory; does not append the id").conflicts(
+      "out",
+    ),
+  )
+  .action((id: string, options: { domain?: string; out?: string; directory?: string }) => {
     try {
-      const destDir = scaffoldIntegration({ id, domain: options.domain, outDir: options.out });
-      console.log(`Scaffolded integration "${id}" at ${destDir}`);
-      console.log("");
-      console.log("Next steps:");
-      console.log("  1. Fill in manifest.json and update healthCheck.url.");
-      console.log("  2. Put executable behavior in a separately sandboxed service component.");
-      console.log(`  3. Run: openmapx-ext validate ${join(options.out, id)}`);
-      console.log(`  4. Run: openmapx-ext package ${join(options.out, id)} --out artifact.tar.gz`);
+      const destDir = scaffoldIntegration({
+        id,
+        domain: options.domain,
+        outDir: options.out,
+        directory: options.directory,
+      });
+      printExtensionNextSteps("integration", id, destDir);
     } catch (err) {
       console.error(`scaffold integration failed: ${(err as Error).message}`);
       process.exit(1);
@@ -78,6 +210,67 @@ program
       process.exit(1);
     }
   });
+
+program
+  .command("build [source]")
+  .description("Build the backend and web bundles of an integration")
+  .option("--backend-entry <file>", "Backend source entry file (default: src/backend/index.ts)")
+  .option(
+    "--web-entry <file>",
+    "Web source entry file (default: src/web/index.tsx or src/web/index.ts)",
+  )
+  .option("--no-minify", "Disable minification for the web bundle")
+  .option("--sourcemap", "Write external source maps beside the bundles")
+  .action(
+    async (
+      source: string | undefined,
+      options: {
+        backendEntry?: string;
+        webEntry?: string;
+        minify?: boolean;
+        sourcemap?: boolean;
+      },
+    ) => {
+      try {
+        await runBuild({
+          source: source ?? ".",
+          backendEntry: options.backendEntry,
+          webEntry: options.webEntry,
+          minify: options.minify,
+          sourcemap: options.sourcemap,
+          onLog: (line) => console.log(line),
+        });
+      } catch (err) {
+        console.error(`build failed: ${(err as Error).message}`);
+        process.exit(1);
+      }
+    },
+  );
+
+program
+  .command("lint [source]")
+  .description("Lint an extension for HTTP, cache-write and deprecated API use")
+  .option("--backend-entry <file>", "Backend source entry file")
+  .option("--strict", "Treat deprecation warnings as errors")
+  .action(
+    async (source: string | undefined, options: { backendEntry?: string; strict?: boolean }) => {
+      try {
+        const result = await runLint({
+          source: source ?? ".",
+          backendEntry: options.backendEntry,
+          strict: options.strict,
+        });
+        for (const finding of result.findings) {
+          console.log(`${finding.file}:${finding.line}  ${finding.rule}  ${finding.message}`);
+        }
+        console.log(`${result.errorCount} errors, ${result.warningCount} warnings`);
+        if (result.errorCount > 0) process.exit(1);
+      } catch (err) {
+        console.error(`lint failed: ${(err as Error).message}`);
+        process.exit(1);
+      }
+    },
+  );
 
 program
   .command("validate <source>")

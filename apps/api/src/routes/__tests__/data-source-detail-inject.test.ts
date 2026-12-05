@@ -1,6 +1,6 @@
 import { setup as setupDataSource } from "@integrations/data-source";
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   LoadedIntegration,
   MobilityDataSourceProvider,
 } from "@openmapx/integration-framework";
@@ -61,7 +61,9 @@ async function plugin(fastify: FastifyInstance): Promise<void> {
   };
   Object.assign(ctx, {
     getIntegrationsByDomain: ((domain: string) =>
-      domain === "data-source" ? [parking] : []) as IntegrationContext["getIntegrationsByDomain"],
+      domain === "data-source"
+        ? [parking]
+        : []) as HostIntegrationContext["getIntegrationsByDomain"],
     registerRoute: (
       method: string,
       path: string,

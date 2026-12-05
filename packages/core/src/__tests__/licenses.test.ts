@@ -20,6 +20,42 @@ describe("scanLicenses", () => {
     }
   });
 
+  it("includes linked local dependencies when scanning an artifact's bundled code", () => {
+    const root = makeFixtureRoot();
+    const dependency = join(root, "linked");
+    mkdirSync(dependency);
+    mkdirSync(join(root, "node_modules"));
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { linked: "file:./linked" } }),
+    );
+    writeFileSync(
+      join(dependency, "package.json"),
+      JSON.stringify({
+        name: "linked",
+        version: "1.0.0",
+        private: true,
+        license: "MIT",
+        main: "index.js",
+      }),
+    );
+    writeFileSync(join(dependency, "index.js"), "export const value = 1;");
+    writeFileSync(join(dependency, "LICENSE"), "Copyright Linked. Permission granted.");
+    symlinkSync(dependency, join(root, "node_modules/linked"), "dir");
+    expect(
+      scanLicenses({
+        rootPackageJsonPaths: [join(root, "package.json")],
+        includeLocalPackages: true,
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        name: "linked",
+        version: "1.0.0",
+        licenseText: "Copyright Linked. Permission granted.",
+      }),
+    ]);
+  });
+
   it("extracts matching SPDX license text from a REUSE LICENSES/ directory", () => {
     const root = makeFixtureRoot();
     writeFileSync(

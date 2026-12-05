@@ -1,6 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   LandmarkModelProvider,
   RouteHandler,
   RouteParams,
@@ -77,7 +77,7 @@ function sendError(reply: Reply, status: number, error: string, code: string, re
  * turning the proxy into an upstream traffic amplifier.
  */
 export function createModelProxy(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   source: LandmarkIndexSource,
   options: ModelProxyOptions = {},
 ): { handle: ModelRouteHandler; stats(): ModelProxyStats; stop(): void } {

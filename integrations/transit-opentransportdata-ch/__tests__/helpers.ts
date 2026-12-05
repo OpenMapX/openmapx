@@ -1,3 +1,4 @@
+import "../../../apps/api/src/test/integration-http";
 import type { CacheClient, UpstreamRuntime } from "@openmapx/integration-framework";
 import { createNoopLogger } from "@openmapx/integration-framework/testing";
 import { createHttpClient } from "../../../apps/api/src/integration-clients.js";

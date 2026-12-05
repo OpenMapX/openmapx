@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { bboxCacheKey } from "@openmapx/core";
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   MobilityDataSourceProvider,
 } from "@openmapx/integration-framework";
 
@@ -14,7 +14,7 @@ function hashKey(prefix: string, data: unknown): string {
   return `${prefix}:${hash}`;
 }
 
-export function createDataSourceOrchestrator(ctx: IntegrationContext) {
+export function createDataSourceOrchestrator(ctx: HostIntegrationContext) {
   function getAllProviders(): MobilityDataSourceProvider[] {
     const integrations = ctx.getIntegrationsByDomain("data-source");
     const providers: MobilityDataSourceProvider[] = [];

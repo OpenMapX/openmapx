@@ -569,6 +569,8 @@ export interface MetricsRecorder {
  * `apps/api/src/services/attribution/`. Declared here as a structural
  * interface so the integration framework doesn't depend on apps/api at
  * compile time.
+ *
+ * @hostImplemented
  */
 export interface AttributionIndexHandle {
   /** Capture named source metadata before an acquisition; never display the whole catalogue. */
@@ -585,11 +587,16 @@ export interface AttributionIndexHandle {
 }
 
 /**
- * What the host gives an integration's `setup`. Once the host has unloaded an
- * installed integration (left it out, or retired its generation on a reload),
- * the registering, emitting and subscribing methods do nothing and log one
- * warning per method, so late work the integration scheduled cannot reach the
- * next generation.
+ * What the host gives an integration's `setup`: the public contract of
+ * `@openmapx/integration-sdk`. An installed integration receives a frozen
+ * object with exactly these members; that is the contract it compiles
+ * against, not an isolation boundary, since installed code runs with full
+ * access to the process. Once the host has unloaded an installed
+ * integration (left it out, or retired its generation on a reload), the
+ * registering methods do nothing and log one warning per method, so late work
+ * the integration scheduled cannot reach the next generation.
+ *
+ * @hostImplemented
  */
 export interface IntegrationContext {
   readonly id: string;
@@ -601,35 +608,6 @@ export interface IntegrationContext {
   readonly db?: DatabaseClient;
   readonly log: Logger;
   readonly secrets: SecretsClient;
-
-  /**
-   * Optional handle to the host's AttributionIndex. When present, providers
-   * and orchestrators can resolve sourceIds against the MOTIS license.json +
-   * integration-manifest dataSources without re-reading those sources.
-   * Undefined when the host has not initialised an index (e.g. tests, dev
-   * scripts).
-   */
-  readonly attributionIndex?: AttributionIndexHandle;
-
-  /**
-   * Optional handle to the host's persistent ProviderHealth tracker. When
-   * present, orchestrators record latency + outcome per call so the host can
-   * compute sliding-window failure rates and auto-disable misbehaving
-   * providers across process restarts. Undefined in tests / dev scripts; the
-   * orchestrator treats the absence as "all providers healthy".
-   */
-  readonly providerHealth?: ProviderHealthHandle;
-
-  /**
-   * Optional handle to the host's OpenTelemetry metrics recorder. When
-   * present, orchestrators bump a per-call counter + histogram alongside the
-   * provider-health write — same `(providerId, method, outcome)` labels both
-   * places. Undefined when the host has not wired OTEL (tests, CLI scripts).
-   */
-  readonly metricsRecorder?: MetricsRecorder;
-
-  /** Host-signed, purpose-scoped cursor codec. Absent when no server signing secret is configured. */
-  readonly cursorCodec?: OpaqueCursorCodec;
 
   /** Distributed cache/lease/quota runtime. Absent when no production store is configured. */
   readonly upstreamRuntime?: UpstreamRuntime;
@@ -751,7 +729,6 @@ export interface IntegrationContext {
     options?: RouteOptions,
   ): void;
   registerHealthCheck(fn: CustomHealthCheckFn): void;
-  registerDisclosure(disclosure: Disclosure): void;
   /**
    * Replace this integration's data sources. Only for a manifest with
    * `runtimeDataSources: true`; throws otherwise. Each source is validated
@@ -769,9 +746,6 @@ export interface IntegrationContext {
    * after the first call.
    */
   setDataSources(list: IntegrationDataSource[]): IntegrationDataSource[];
-
-  emit(event: string, data: unknown): void;
-  on(event: string, handler: (data: unknown) => void): () => void;
 
   /**
    * Publish a synchronous process-wide runtime mutation with this integration
@@ -809,6 +783,83 @@ export interface IntegrationContext {
    */
   registerSubjectDataHandler(handler: SubjectDataHandler): void;
 
+  /**
+   * Which of the integration's own source IDs (its `dataSources[].sourceId`s,
+   * and its id where a source carries it) the operator's data-use policy
+   * (non-commercial / grey-area) currently disallows; never another
+   * integration's. An integration answers
+   * a request for such a source with HTTP 451 or skips it, and makes no
+   * upstream call for it. Read it per request; the policy can change at any
+   * time. Empty when the policy permits everything; absent on hosts that do
+   * not enforce a policy.
+   */
+  getDisallowedSourceIds?(): Promise<ReadonlySet<string>>;
+
+  /**
+   * Returns the resolved target for a `requires:` entry declared by this integration.
+   *
+   * @param key - Either a specific service slug ("valhalla") for `{ service: "valhalla" }`
+   *   requirements, or a capability name ("routing-engine") for `{ capability: "routing-engine" }`
+   *   requirements.
+   * @returns `{ serviceId, url, enabled }` when the requirement is satisfied and the service
+   *   is reachable, `null` otherwise.
+   */
+  getRequiredService(key: string): { serviceId: string; url: string; enabled: boolean } | null;
+
+  /**
+   * The instance of a platform backend this integration should query: its
+   * enabled self-hosted requirement, then its own URL setting (manifest
+   * `endpointConfigKeys`), then the operator's URL, then the public default.
+   * A `${endpoint:<id>}` health check resolves the same instance. Null when
+   * none is set and the backend has no public default (a self-hosted MOTIS).
+   */
+  resolvePlatformEndpoint(id: PlatformEndpointId): ResolvedPlatformEndpoint | null;
+}
+
+/**
+ * The context the host builds for every integration. Built-in integrations
+ * receive all of it; the members beyond `IntegrationContext` serve the
+ * built-in orchestrators (provider order, health, metrics, policy and peer
+ * discovery) and are not part of the public SDK, so the host does not hand
+ * them to an installed integration.
+ *
+ * @hostImplemented
+ */
+export interface HostIntegrationContext extends IntegrationContext {
+  /**
+   * Optional handle to the host's AttributionIndex. When present, providers
+   * and orchestrators can resolve sourceIds against the MOTIS license.json +
+   * integration-manifest dataSources without re-reading those sources.
+   * Undefined when the host has not initialised an index (e.g. tests, dev
+   * scripts).
+   */
+  readonly attributionIndex?: AttributionIndexHandle;
+
+  /**
+   * Optional handle to the host's persistent ProviderHealth tracker. When
+   * present, orchestrators record latency + outcome per call so the host can
+   * compute sliding-window failure rates and auto-disable misbehaving
+   * providers across process restarts. Undefined in tests / dev scripts; the
+   * orchestrator treats the absence as "all providers healthy".
+   */
+  readonly providerHealth?: ProviderHealthHandle;
+
+  /**
+   * Optional handle to the host's OpenTelemetry metrics recorder. When
+   * present, orchestrators bump a per-call counter + histogram alongside the
+   * provider-health write — same `(providerId, method, outcome)` labels both
+   * places. Undefined when the host has not wired OTEL (tests, CLI scripts).
+   */
+  readonly metricsRecorder?: MetricsRecorder;
+
+  /** Host-signed, purpose-scoped cursor codec. Absent when no server signing secret is configured. */
+  readonly cursorCodec?: OpaqueCursorCodec;
+
+  registerDisclosure(disclosure: Disclosure): void;
+
+  emit(event: string, data: unknown): void;
+  on(event: string, handler: (data: unknown) => void): () => void;
+
   /** Query all enabled integrations registered under a domain. */
   getIntegrationsByDomain(domain: string): LoadedIntegration[];
 
@@ -835,10 +886,10 @@ export interface IntegrationContext {
   getProviderOrderFingerprint(domain: string): string;
 
   /**
-   * Source IDs (`dataSources[].sourceId`) currently disallowed by the operator's
-   * data-use policy (non-commercial / grey-area). Orchestrators should skip
-   * providers whose source is in this set and fall back to the next. Empty when
-   * the policy permits everything; absent on hosts that don't enforce a policy.
+   * Every source ID (`dataSources[].sourceId` of any integration) currently
+   * disallowed by the operator's data-use policy, where the public member
+   * lists only the integration's own. Orchestrators skip providers whose
+   * source is in this set and fall back to the next.
    */
   getDisallowedSourceIds?(): Promise<Set<string>>;
 
@@ -862,24 +913,4 @@ export interface IntegrationContext {
    * everything; absent on hosts that don't enforce a policy.
    */
   getDisallowedIntegrationIds?(): Promise<Set<string>>;
-
-  /**
-   * Returns the resolved target for a `requires:` entry declared by this integration.
-   *
-   * @param key - Either a specific service slug ("valhalla") for `{ service: "valhalla" }`
-   *   requirements, or a capability name ("routing-engine") for `{ capability: "routing-engine" }`
-   *   requirements.
-   * @returns `{ serviceId, url, enabled }` when the requirement is satisfied and the service
-   *   is reachable, `null` otherwise.
-   */
-  getRequiredService(key: string): { serviceId: string; url: string; enabled: boolean } | null;
-
-  /**
-   * The instance of a platform backend this integration should query: its
-   * enabled self-hosted requirement, then its own URL setting (manifest
-   * `endpointConfigKeys`), then the operator's URL, then the public default.
-   * A `${endpoint:<id>}` health check resolves the same instance. Null when
-   * none is set and the backend has no public default (a self-hosted MOTIS).
-   */
-  resolvePlatformEndpoint(id: PlatformEndpointId): ResolvedPlatformEndpoint | null;
 }

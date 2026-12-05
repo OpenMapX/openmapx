@@ -1,0 +1,42 @@
+import Box from "@mui/material/Box";
+import Typography from "@mui/material/Typography";
+import {
+  OverlayLegend,
+  PRIMARY_BLUE_HEX,
+  useIntegrationId,
+  useOverlayLayerVisible,
+  useOverlayPanelOpen,
+  useOverlaySetLayerVisible,
+  useTranslations,
+} from "@openmapx/web-sdk";
+
+export function OverlayLegendSlot() {
+  const t = useTranslations();
+  const integrationId = useIntegrationId();
+  const panelOpen = useOverlayPanelOpen(integrationId);
+  const layerVisible = useOverlayLayerVisible(integrationId);
+  const setLayerVisible = useOverlaySetLayerVisible(integrationId);
+
+  return (
+    <OverlayLegend
+      title={t("title")}
+      panelOpen={panelOpen}
+      layerVisible={layerVisible}
+      loading={false}
+      setLayerVisible={setLayerVisible}
+      toggleAriaLabel={t("toggleLayer")}
+    >
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <Box
+          sx={{
+            width: 10,
+            height: 10,
+            borderRadius: "50%",
+            bgcolor: PRIMARY_BLUE_HEX,
+          }}
+        />
+        <Typography variant="caption">{t("legendItem")}</Typography>
+      </Box>
+    </OverlayLegend>
+  );
+}

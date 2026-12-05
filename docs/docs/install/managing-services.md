@@ -537,6 +537,12 @@ non-loopback host port is flagged as publicly accessible in the install preview.
 Approved platform proxy routes and community host ports have different trust
 boundaries; see the [service-manifest contract](../developer/service-manifest.md).
 
+Extensions request grants for host directories, networks, database roles and
+other access beyond the default container. The install review shows every grant;
+updates adding one stop for approval. Optional services are registered but stay
+stopped until enabled in Services. Container health determines install completion;
+without a health check the service must run unchanged for 30 seconds.
+
 A loopback port that is already taken on the host can be moved from
 `infra/docker/.env` with `<SERVICE>_HOST_PORT`, for example
 `DATA_MANAGER_HOST_PORT=14000` or `POSTGIS_HOST_PORT=15432`. The CLI follows

@@ -189,7 +189,9 @@ database, and temporary-disk cost.
 
 ## `extensions`
 
-Browse and manage bundles of integrations and isolated services. `ext` is an
+Browse and manage extensions whose integrations can carry backend and UI code,
+alongside container services. Integration code has full access to the instance
+and its users' data. `ext` is an
 alias of `extensions`: `ext list` and `extensions list` are the same command.
 These commands use the admin API as the administrator session in
 `--session-file`, with `--api-origin` and `--allow-loopback-http` as described
@@ -270,9 +272,10 @@ and install only extensions you trust.
 
 ## `integrations`
 
-The developer-side build/package tooling for integrations (distinct from the
+The host-side scaffold, install and package tooling for integrations (distinct from the
 `ext` store above) — the CLI is the only place integrations are built and
-packaged; the API container never builds at runtime. The integration model is
+packaged; external authors use `openmapx-ext` for SDK builds, and the API container
+never builds at runtime. The integration model is
 documented in [Integration system](./integration-system.md).
 
 | Command                         | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -287,6 +290,36 @@ documented in [Integration system](./integration-system.md).
 After installing or removing an integration, restart `api` so the
 integration host picks up the change:
 `pnpm openmapx services restart api`.
+
+## `openmapx-ext scaffold`
+
+The standalone authoring CLI scaffolds external extension projects with
+`openmapx-ext scaffold provider|engine|overlay|integration <id>`. `--out <dir>`
+names the parent directory and appends the id; `--directory <dir>` names the
+exact target directory instead, and the two cannot be combined. See the
+[external extension guide](./building-an-external-extension.md) and the CLI
+package README for the generated files.
+
+## `openmapx-ext check-install`
+
+External authors can check a local integration archive before uploading it:
+
+```bash
+openmapx-ext check-install ../my-weather.tar.gz
+```
+
+The standalone authoring CLI bundles the same host installer, directory
+validator and backend import scanner. It installs into a fresh temporary store,
+prints a result for each step, and removes that store on success or refusal.
+It exits non-zero at the refused step; integrations without a backend report
+that the import step is skipped. The archive is unchanged and no bundle code
+is imported or executed.
+
+This checks the host contracts bundled with that CLI version. It does not
+activate services, run migrations or setup, validate the UI at runtime, check
+the target host's existing ids, grants or bindings, or replace administrator
+review. Use a CLI matching the intended host and still test in a disposable host.
+See the [external extension release steps](./building-an-external-extension.md#release-recipe-with-a-computed-hash).
 
 ## `users`
 

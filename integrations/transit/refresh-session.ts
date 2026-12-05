@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   collectOrderedProviders,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type TransitProvider,
   type TripPlanRequest,
 } from "@openmapx/integration-framework";
@@ -78,7 +78,7 @@ export function isRefreshEligible(itinerary: TripItinerary): boolean {
  * instead of asking the planner twice. Without a secret no token is issued.
  */
 export function createRefreshSession(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   orchestrator: TransitOrchestrator,
   secret: string,
 ) {

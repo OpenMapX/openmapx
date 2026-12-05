@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { itemAt } from "@openmapx/core";
-import type { IntegrationContext, UpstreamRuntime } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, UpstreamRuntime } from "@openmapx/integration-framework";
 import { SOURCE_ID } from "./match";
 import { MAX_BYTES, parseSiriEt, type SiriJourney } from "./siri-et-stream";
 
@@ -35,7 +35,7 @@ function usable(value: Manifest, now: number) {
 }
 
 /** Bulk acquisition is detached from journey latency and fail-closed on shared-store failure. */
-export function createSiriClient(ctx: IntegrationContext, now: () => number = Date.now) {
+export function createSiriClient(ctx: HostIntegrationContext, now: () => number = Date.now) {
   const runtime = ctx.upstreamRuntime;
   const allowed = async () => !(await ctx.getDisallowedSourceIds?.())?.has(SOURCE_ID);
   let flight: Promise<void> | undefined;

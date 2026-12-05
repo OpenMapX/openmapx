@@ -1,6 +1,6 @@
 import {
   createSiteOrchestrator,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type RoadWeatherProvider,
   type RoadWeatherQuery,
   type RoadWeatherStation,
@@ -12,7 +12,7 @@ import {
  * search and one read by id; see `createSiteOrchestrator`.
  */
 export function createRoadWeatherOrchestrator(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
 ): SiteOrchestrator<RoadWeatherProvider, RoadWeatherStation, RoadWeatherQuery> {
   return createSiteOrchestrator<RoadWeatherProvider, RoadWeatherStation, RoadWeatherQuery>(ctx, {
     domain: "road-weather",

@@ -1,8 +1,11 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { dts } from "rollup-plugin-dts";
 import ts from "typescript";
+import { SDK_BUNDLED_LIBRARIES } from "../../scripts/bundled-library-policy.mjs";
+import { noticesForInputs } from "../extension-contracts/bundled-notices.mjs";
 import { INLINED_WORKSPACE_PACKAGES } from "./inlined-packages.mjs";
 
 // Bundles the SDK's declarations so the published `.d.ts` files name only its
@@ -11,6 +14,7 @@ import { INLINED_WORKSPACE_PACKAGES } from "./inlined-packages.mjs";
 // the JavaScript build inlines too, and leaves everything else as imports.
 const sdkDirectory = import.meta.dirname;
 const packagesDirectory = resolve(sdkDirectory, "..");
+const geojson = createRequire(import.meta.url).resolve("@types/geojson/index.d.ts");
 
 const entries = readdirSync(join(sdkDirectory, "src"))
   .filter((file) => file.endsWith(".ts"))
@@ -55,7 +59,10 @@ function emitDeclarations(sources, outDir) {
     emitDeclarationOnly: true,
     declarationMap: false,
     outDir,
-    paths: Object.fromEntries(Object.entries(sources).map(([key, file]) => [key, [file]])),
+    paths: {
+      ...Object.fromEntries(Object.entries(sources).map(([key, file]) => [key, [file]])),
+      geojson: [geojson],
+    },
   };
   const program = ts.createProgram(entries, options);
   const diagnosed = new Map();
@@ -158,26 +165,66 @@ export default {
     // An import that a kept module names but no kept declaration uses.
     if (warning.code !== "UNUSED_EXTERNAL_IMPORT") warn(warning);
   },
-  // Everything but the private workspace modules stays an import. The emitted
+  // Private workspace modules and GeoJSON types are inlined. The emitted
   // declarations sit outside the repository's `node_modules` tree, so this is
   // decided here and not by resolution. JSON modules are only reached through
-  // code that is tree-shaken away. `check-external-consumer.mjs` refuses any
+  // code that is tree-shaken away. `check-packed-packages.mjs` refuses any
   // import in the output other than zod, the contracts package and declared
   // type packages.
   external: (id) =>
-    id.endsWith(".json") || (!id.startsWith(".") && !id.startsWith("/") && !(id in sources)),
+    id.endsWith(".json") ||
+    (id !== "geojson" && !id.startsWith(".") && !id.startsWith("/") && !(id in sources)),
   plugins: [
     dts({
+      respectExternal: true,
       compilerOptions: {
-        paths: Object.fromEntries(
-          Object.entries(sources).map(([key, file]) => [
+        paths: Object.fromEntries([
+          ...Object.entries(sources).map(([key, file]) => [
             key,
             [declarationPath(rootDir, outDir, file)],
           ]),
-        ),
+          ["geojson", [geojson]],
+        ]),
       },
     }),
     checkDiagnosedModules(diagnosed),
+    {
+      name: "declaration-module-paths",
+      renderChunk(code, chunk) {
+        const markers = Object.entries(chunk.modules)
+          .filter(([id, module]) => id.includes("/node_modules/") && module.renderedLength > 0)
+          .map(([id]) => `// ${relative(sdkDirectory, id)}`);
+        return { code: [...markers, code].join("\n"), map: null };
+      },
+    },
+    {
+      name: "declaration-library-notices",
+      generateBundle(_options, bundle) {
+        const inputs = Object.values(bundle)
+          .filter((chunk) => chunk.type === "chunk")
+          .flatMap((chunk) =>
+            Object.entries(chunk.modules)
+              .filter(([, module]) => module.renderedLength > 0)
+              .map(([id]) => id),
+          )
+          .filter((id) => !id.startsWith(outDir));
+        const runtime = JSON.parse(
+          readFileSync(join(sdkDirectory, "dist/THIRD-PARTY-NOTICES.json"), "utf8"),
+        );
+        const notices = [
+          ...new Map(
+            [...runtime.notices, ...noticesForInputs(inputs, SDK_BUNDLED_LIBRARIES)].map(
+              (notice) => [`${notice.name}@${notice.version}`, notice],
+            ),
+          ).values(),
+        ].sort((a, b) => a.name.localeCompare(b.name));
+        this.emitFile({
+          type: "asset",
+          fileName: "THIRD-PARTY-NOTICES.json",
+          source: `${JSON.stringify({ bundledLibraries: notices.map(({ name, version }) => ({ name, version })), notices }, null, 2)}\n`,
+        });
+      },
+    },
     removeDirectory(outDir),
   ],
 };

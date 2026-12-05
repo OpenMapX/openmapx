@@ -1,5 +1,5 @@
 import {
-  type IntegrationContext,
+  type HostIntegrationContext,
   type PlatformEndpointId,
   type RealtimeProvider,
   resolveIntegrationPlatformEndpoint,
@@ -15,7 +15,7 @@ vi.mock("@motis-project/motis-client", () => ({
 vi.mock("@openmapx/mobility-core/motis-radar", () => ({ getMotisVehicleRadar: vi.fn() }));
 
 interface CtxHandle {
-  ctx: IntegrationContext;
+  ctx: HostIntegrationContext;
   getProvider(): RealtimeProvider;
 }
 
@@ -64,7 +64,7 @@ function createCtx(config: Record<string, unknown> = { endpoint: "http://motis:8
     registerRealtimeProvider: (next: RealtimeProvider) => {
       provider = next;
     },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
   return {
     ctx,
     getProvider() {

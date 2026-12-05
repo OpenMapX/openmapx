@@ -1,6 +1,6 @@
 import { getBrandByQid, suggestBrands } from "@openmapx/brands";
 import { brandToFilter, validateOverpassFilter } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { nth } from "@openmapx/integration-framework/testing";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import { describe, expect, it, vi } from "vitest";
@@ -42,7 +42,7 @@ function makeReply(): FakeReply {
   return reply;
 }
 
-function makeCtx(): IntegrationContext & { routes: Map<string, RouteHandler> } {
+function makeCtx(): HostIntegrationContext & { routes: Map<string, RouteHandler> } {
   const routes = new Map<string, RouteHandler>();
   const ctx = {
     manifest,
@@ -58,7 +58,7 @@ function makeCtx(): IntegrationContext & { routes: Map<string, RouteHandler> } {
     },
     log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
     routes,
-  } as unknown as IntegrationContext & { routes: Map<string, RouteHandler> };
+  } as unknown as HostIntegrationContext & { routes: Map<string, RouteHandler> };
   return ctx;
 }
 

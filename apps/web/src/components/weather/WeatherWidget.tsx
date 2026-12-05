@@ -74,7 +74,13 @@ export function WeatherWidget() {
             transition: "opacity 0.3s",
           }}
         >
-          <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={20} />
+          <WeatherIcon
+            code={current.weatherCode}
+            isDay={current.isDay}
+            time={current.time}
+            location={data.location}
+            size={20}
+          />
           <Typography sx={{ fontWeight: 600, fontSize: 14, lineHeight: 1 }}>
             {Math.round(current.temperature)}°C
           </Typography>

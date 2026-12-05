@@ -3,7 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { declaredImportViolations, undeclaredWorkspaceImports } from "./check-declared-imports.mjs";
+import {
+  declaredImportViolations,
+  toolingFiles,
+  undeclaredWorkspaceImports,
+} from "./check-declared-imports.mjs";
 
 const workspaces: string[] = [];
 afterEach(() => {
@@ -284,6 +288,44 @@ describe("declared imports in public package sources", () => {
 });
 
 describe("files reachable from checked sources", () => {
+  it("keeps SDK notice generation build-only and refuses importing it into a runtime bundle", () => {
+    const path = "packages/extension-contracts/bundled-notices.mjs";
+    const files = {
+      [path]: 'import licenses from "spdx-license-list/full.js"; export const notices = licenses;',
+      "packages/extension-contracts/package.json": JSON.stringify({
+        name: "@fixture/sdk",
+        private: true,
+        devDependencies: { "spdx-license-list": "^6.12.0" },
+      }),
+      "packages/tool/package.json": manifest("tool", {
+        devDependencies: { "@fixture/sdk": "workspace:*" },
+      }),
+      "pnpm-lock.yaml": lockfile((model) => {
+        model.importers["packages/tool"] = {
+          devDependencies: { "@fixture/sdk": link("../extension-contracts") },
+        };
+        model.importers["packages/extension-contracts"] = {};
+      }),
+    };
+    const options = {
+      tooling: [
+        { path: toolScript, reason: "fixture maintenance script" },
+        ...toolingFiles.filter((entry) => entry.path === path),
+      ],
+    };
+    expect(check(files, options)).toEqual([]);
+    expect(
+      check(
+        {
+          ...files,
+          "packages/extension-contracts/src/index.ts": 'import "../bundled-notices.mjs";',
+        },
+        options,
+      ),
+    ).toEqual([
+      `packages/extension-contracts/src/index.ts:1: "../bundled-notices.mjs" resolves to ${path}, which this check skips`,
+    ]);
+  });
   it.each([
     ["./__tests__/fixture", "packages/lib/src/__tests__/fixture.ts"],
     ["./value.test", "packages/lib/src/value.test.ts"],

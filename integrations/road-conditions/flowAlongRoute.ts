@@ -5,7 +5,7 @@ import {
   projectFlowToRoute,
   routeFingerprint,
 } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { aggregateRoadFlow } from "./orchestrator.js";
 
 /** Route chunk length for the corridor queries, and the corridor half-width. */
@@ -130,7 +130,7 @@ export function parseRouteFlowBody(body: unknown): RouteFlowInput[] | null {
  * route in the request, not just the one that failed.
  */
 export async function flowSpansForRoutes(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   routes: RouteFlowInput[],
 ): Promise<RouteFlowResponse> {
   const results = await Promise.all(

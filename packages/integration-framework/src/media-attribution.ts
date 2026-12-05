@@ -6,13 +6,13 @@ import {
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import { parseLicensing } from "@openmapx/mobility-core/licensing";
-import type { IntegrationContext } from "./context";
+import type { HostIntegrationContext } from "./context";
 import type { PhotoProvider } from "./contracts/photo-provider";
 import type { StreetLevelProvider } from "./contracts/street-level-imagery-provider";
 import { resolveIntegrationContributors } from "./contributors";
 import { dataSourceToAttribution } from "./manifest";
 
-type CaptureContext = Pick<IntegrationContext, "manifest" | "attributionIndex">;
+type CaptureContext = Pick<HostIntegrationContext, "manifest" | "attributionIndex">;
 
 function serviceReceipts(receipts: readonly Attribution[]): Attribution[] {
   return receipts.flatMap((receipt) => {

@@ -10,7 +10,7 @@ import type {
   RoadConditionEvent,
   TrafficApplicationSnapshot,
 } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { fakeHttpClient } from "@openmapx/integration-framework/testing";
 import Fastify from "fastify";
 import { verifyRouteTraffic } from "../../../integrations/routing/traffic-application.js";
@@ -200,7 +200,7 @@ const ctx = {
     validUntil,
     disallowedSourceIds: [],
   }),
-} as unknown as IntegrationContext;
+} as unknown as HostIntegrationContext;
 const fallback = {
   availability: "unsupported" as const,
   evaluatedAt: new Date().toISOString(),

@@ -278,6 +278,15 @@ export function findProviderHttpFindings(
   return findings;
 }
 
+export const PROVIDER_HTTP_ADVICE: Readonly<Record<ProviderHttpRule, string>> = {
+  "raw-fetch":
+    "calls raw fetch. Use ctx.http or an injected HttpClient; see Choosing the HTTP path.",
+  "credentialed-fetch-json":
+    "reads a credential and calls fetchJson. Use ctx.http or an injected HttpClient for credentialed requests.",
+  "null-island":
+    "defaults a coordinate to zero. Reject or omit the record instead of placing it at 0° N 0° E.",
+};
+
 /**
  * One failure message per file whose findings no exception covers exactly, and
  * per exception that names an unscanned file or a file without findings.
@@ -294,14 +303,6 @@ export function checkProviderHttp(
       counts.set(key, [...(counts.get(key) ?? []), finding]);
     }
   }
-  const advice: Record<ProviderHttpRule, string> = {
-    "raw-fetch":
-      "calls raw fetch. Use ctx.http or an injected HttpClient; see Choosing the HTTP path.",
-    "credentialed-fetch-json":
-      "reads a credential and calls fetchJson. Use ctx.http or an injected HttpClient for credentialed requests.",
-    "null-island":
-      "defaults a coordinate to zero. Reject or omit the record instead of placing it at 0° N 0° E.",
-  };
   for (const [key, findings] of counts) {
     const [rule, path] = key.split("\0") as [ProviderHttpRule, string];
     const exception = exceptions[rule][path];
@@ -310,7 +311,7 @@ export function checkProviderHttp(
     failures.push(
       exception
         ? `${path} holds ${findings.length} ${rule} findings; its exception allows ${exception.count}. Update the exception only if every finding still matches its reason.\n${where}`
-        : `${path} ${advice[rule]}\n${where}`,
+        : `${path} ${PROVIDER_HTTP_ADVICE[rule]}\n${where}`,
     );
   }
   for (const rule of Object.keys(exceptions) as ProviderHttpRule[]) {

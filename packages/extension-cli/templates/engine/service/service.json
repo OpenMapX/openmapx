@@ -1,0 +1,28 @@
+{
+  "id": "__ID__-engine",
+  "name": "__ID__ Engine",
+  "version": "1.0.0",
+  "platform": "1.0",
+  "quality": "community",
+  "container": {
+    "image": "ghcr.io/your-org/__ID__-engine",
+    "tag": "1.0.0",
+    "expose": [8080],
+    "memory": "512m",
+    "environment": {},
+    "dependsOn": [],
+    "healthcheck": {
+      "type": "http",
+      "path": "/health",
+      "port": 8080,
+      "interval": "30s",
+      "timeout": "10s",
+      "retries": 3,
+      "startPeriod": "10s"
+    }
+  },
+  "provides": [],
+  "requests": {
+    "reachableByPlatform": true
+  }
+}

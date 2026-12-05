@@ -1,0 +1,63 @@
+import { createMockIntegrationContext, fakeHttpClient } from "@openmapx/integration-sdk/testing";
+import { describe, expect, it } from "vitest";
+import { setup } from "./index.js";
+import type { EngineRouteResponse } from "./provider.js";
+
+const FIXTURE: EngineRouteResponse = {
+  routes: [
+    {
+      distance: 1200,
+      duration: 180,
+      summary: "Main St",
+      geometry: [
+        [13.405, 52.52],
+        [13.415, 52.525],
+      ],
+      steps: [
+        {
+          instruction: "Head east on Main St",
+          distance: 1200,
+          duration: 180,
+          coordinates: [
+            [13.405, 52.52],
+            [13.415, 52.525],
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+describe("__ID__ engine adapter", () => {
+  it("queries its required companion service and maps a recorded route fixture", async () => {
+    const http = fakeHttpClient({
+      "__ID__-engine:8080/route": FIXTURE,
+    });
+    const ctx = createMockIntegrationContext({
+      id: "__ID__",
+      http,
+      requiredServices: {
+        "__ID__-engine": "http://__ID__-engine:8080",
+      },
+    });
+    setup(ctx);
+
+    expect(ctx.registered.routing).toHaveLength(1);
+    const provider = ctx.registered.routing[0];
+    expect(provider).toBeDefined();
+    if (!provider) return;
+
+    const result = await provider.getRoute(
+      [
+        [13.405, 52.52],
+        [13.415, 52.525],
+      ],
+      "driving",
+    );
+    expect(result.provider).toBe("__ID__");
+    expect(result.routes).toHaveLength(1);
+    expect(result.routes[0]?.distance).toBe(1200);
+    expect(result.routes[0]?.duration).toBe(180);
+    expect(http.calls).toHaveLength(1);
+  });
+});

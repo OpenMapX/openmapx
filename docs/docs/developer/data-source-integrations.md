@@ -14,8 +14,8 @@ layer that renders its results.
 
 Read the [integration system](./integration-system.md) for manifests and host
 lifecycle, then [Writing an integration](./writing-an-integration.md) for the
-in-tree setup workflow. This runtime contract is for trusted built-ins;
-installed declarative artifacts cannot register providers. The user-facing
+in-tree setup workflow. Installed integrations register the same providers
+through `@openmapx/integration-sdk`. The user-facing
 categories are listed in [Mobility & live data](../features/mobility-data.md).
 
 ## What a data-source provider is

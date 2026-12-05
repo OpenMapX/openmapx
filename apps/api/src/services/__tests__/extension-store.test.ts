@@ -296,7 +296,7 @@ describe("extension fetches ignore the private feed mirror allowlist", () => {
       resolveExtensionManifest(
         entry({ id: "e", name: "E", version: "1", manifest: "https://feeds.example.test/e.json" }),
       ),
-    ).rejects.toThrow(/not allowed \(private/);
+    ).rejects.toMatchObject({ name: "HttpDestinationError", reason: "policy" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

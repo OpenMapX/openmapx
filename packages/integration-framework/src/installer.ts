@@ -168,8 +168,10 @@ function assertAgentLoads(directory: string, id: string): void {
   const manifest = readManifest(directory);
   try {
     assertTrustedConfigurationSchema(manifest?.configSchema as Record<string, unknown> | undefined);
-  } catch {
-    throw new Error("configSchema uses a construct the operations agent does not accept");
+  } catch (error) {
+    throw new Error(
+      `configSchema uses a construct the operations agent does not accept: ${(error as Error).message}`,
+    );
   }
   try {
     assertTrustedIntegrationDirectory(directory, id);
@@ -388,6 +390,9 @@ export function validateIntegrationDirectory(directory: string): ValidateResult 
   const errors = [...result.errors];
   if (result.valid) {
     try {
+      assertTrustedConfigurationSchema(
+        manifest.configSchema as Record<string, unknown> | undefined,
+      );
       resolveLayerSelectorPreview(directory, manifest);
     } catch (error) {
       errors.push((error as Error).message);
@@ -512,10 +517,39 @@ export async function installIntegration(opts: InstallOptions): Promise<InstallR
     stage = stageLocalSource(opts.rootDir, opts.source);
   }
 
+  return installStagedIntegration(opts, stage, archiveSha256);
+}
+
+type LocalArtifactInstallOptions = Omit<InstallOptions, "sourceKind" | "allowLocalSources" | "ref">;
+
+/** Local-artifact admission without remote acquisition code in consumers' bundles. */
+export async function installLocalIntegrationArtifact(
+  opts: LocalArtifactInstallOptions,
+): Promise<InstallResult> {
+  if (
+    URL_SCHEME_REGEX.test(opts.source) ||
+    !existsSync(opts.source) ||
+    !statSync(opts.source).isFile()
+  ) {
+    throw new Error("Artifact must be an existing local .tar.gz file");
+  }
+  const artifact = await stageLocalArtifactSource(opts);
+  return installStagedIntegration(
+    { ...opts, sourceKind: "artifact" },
+    artifact.directory,
+    artifact.archiveSha256,
+  );
+}
+
+async function installStagedIntegration(
+  opts: InstallOptions,
+  stage: string,
+  archiveSha256: string | null,
+): Promise<InstallResult> {
   try {
     const { id, manifest } = validateStagedIntegration(stage, {
       builtInIds: builtInIntegrationIds(opts.rootDir),
-      artifact: sourceKind === "artifact",
+      artifact: opts.sourceKind === "artifact",
       allowLinks: true,
     });
 
@@ -524,7 +558,7 @@ export async function installIntegration(opts: InstallOptions): Promise<InstallR
     // loosens AND verifies the resolved path stays under custom_integrations/.
     const target = resolveInstallTarget(opts.rootDir, id);
     assertNoShippedNodeModules(stage);
-    if (sourceKind === "artifact") {
+    if (opts.sourceKind === "artifact") {
       validateArtifactMetadata(stage, manifest);
     }
     if (opts.expectedId !== undefined && opts.expectedId !== id)
@@ -662,6 +696,7 @@ function stageLocalSource(rootDir: string, source: string): string {
 async function stageArtifactSource(
   opts: InstallOptions,
 ): Promise<{ directory: string; archiveSha256: string }> {
+  if (!URL_SCHEME_REGEX.test(opts.source)) return stageLocalArtifactSource(opts);
   const token = randomBytes(4).toString("hex");
   const parent = stagingDir(opts.rootDir);
   const maxArtifactBytes = opts.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES;
@@ -670,31 +705,36 @@ async function stageArtifactSource(
   const archivePath = join(parent, `artifact-${token}.tar.gz`);
 
   try {
-    let sourcePath = opts.source;
-    if (URL_SCHEME_REGEX.test(opts.source)) {
-      await safeDownload({
-        url: new URL(opts.source),
-        destination: archivePath,
-        maxBytes: maxArtifactBytes,
-        timeoutMs: 5 * 60_000,
-        allowedContentTypes: [],
-        credentialPolicy: "none",
-        headers: { "User-Agent": "Open-MapX-integration-installer" },
-      });
-      sourcePath = archivePath;
-    }
-
-    return await extractIntegrationArchive({
-      archivePath: sourcePath,
-      extractRoot: join(parent, `artifact-${token}`),
-      promoted: join(parent, `source-${token}`),
+    await safeDownload({
+      url: new URL(opts.source),
+      destination: archivePath,
       maxBytes: maxArtifactBytes,
-      expectedSha256: opts.artifactSha256,
-      signal: opts.signal ?? new AbortController().signal,
+      timeoutMs: 5 * 60_000,
+      allowedContentTypes: [],
+      credentialPolicy: "none",
+      headers: { "User-Agent": "Open-MapX-integration-installer" },
     });
+    return await stageLocalArtifactSource({ ...opts, source: archivePath });
   } finally {
     rmSync(archivePath, { force: true });
   }
+}
+
+async function stageLocalArtifactSource(
+  opts: LocalArtifactInstallOptions,
+): Promise<{ directory: string; archiveSha256: string }> {
+  const token = randomBytes(4).toString("hex");
+  const parent = stagingDir(opts.rootDir);
+  prepareCustomDir(opts.rootDir);
+  mkdirSync(parent, { recursive: true, mode: 0o700 });
+  return extractIntegrationArchive({
+    archivePath: opts.source,
+    extractRoot: join(parent, `artifact-${token}`),
+    promoted: join(parent, `source-${token}`),
+    maxBytes: opts.maxArtifactBytes ?? DEFAULT_MAX_ARTIFACT_BYTES,
+    expectedSha256: opts.artifactSha256,
+    signal: opts.signal ?? new AbortController().signal,
+  });
 }
 
 function assertArtifactFileSize(path: string, maxBytes: number): void {
@@ -2255,7 +2295,7 @@ const MAX_LOCALE_BYTES = 256 * 1024;
 const MAX_PREVIEW_BYTES = 64 * 1024;
 const MAX_LEGAL_BYTES = 1024 * 1024;
 const LOCALE_NAME = /^[a-z0-9-]{2,35}\.json$/;
-const LEGAL_FILES = ["LICENSE", "LICENSE.txt", "LICENSE.md", "NOTICE", "NOTICE.txt"] as const;
+const LEGAL_FILE = /^(?:licen[cs]e|copying|notice)(?:\.(?:md|txt))?$/i;
 
 interface StagedFile {
   /** Path relative to the artifact root. */
@@ -2379,7 +2419,9 @@ function collectArtifactFiles(
     if (staged) files.push(staged);
   }
 
-  for (const legal of LEGAL_FILES) {
+  for (const legal of readdirSync(directory)
+    .filter((name) => LEGAL_FILE.test(name))
+    .sort()) {
     const staged = collectStagedFile(directory, legal, MAX_LEGAL_BYTES, false);
     if (staged) files.push(staged);
   }
@@ -2743,10 +2785,11 @@ function assertInstallableMessages(directory: string): void {
 /**
  * Nothing below `dist/web/` but the entry. An installed tree is published as
  * it is, so a chunk or source map there would reach every visitor outside the
- * entry's size limit; a source tree is refused too, because packaging would
- * leave the file behind and the bundle would then fail in visitors' browsers.
+ * entry's size limit; a source tree ignores the sibling `dist/web/index.mjs.map`
+ * written by `build --sourcemap` (packaging never collects it, matching the
+ * backend map), while still refusing chunks and other unexpected files.
  */
-function assertOnlyWebEntry(directory: string): void {
+function assertOnlyWebEntry(directory: string, tree: "installed" | "source"): void {
   const web = join(directory, WEB_DIRECTORY);
   if (lstatOrNull(web) === null) return;
   // Packaging would otherwise follow a linked directory and silently leave
@@ -2755,6 +2798,7 @@ function assertOnlyWebEntry(directory: string): void {
   for (const name of readdirSync(web).sort()) {
     const path = `${WEB_DIRECTORY}/${name}`;
     if (integrationArchiveEntryKind(path) === "web-entry") continue;
+    if (tree === "source" && path === `${WEB_ENTRY_PATH}.map`) continue;
     throw new Error(
       `${path} is not part of the archive layout; an extension's browser code must be one bundled file, ${WEB_ENTRY_PATH}`,
     );
@@ -2797,17 +2841,10 @@ function assertShippedSourceLogos(directory: string, manifest: Record<string, un
   }
 }
 
-/**
- * Refuses a tree whose browser code, messages or source logos the web app
- * could not load: a web bundle the manifest does not declare (or the
- * reverse), a slot that needs code without the bundle, an oversized bundle,
- * the retired bundle path, message files outside the archive layout, and a
- * declared source logo the tree does not ship. Unbundled UI source at the
- * root (`map-layer.tsx` and the like) is neither refused nor served.
- */
-export function assertInstallableFrontend(
+function assertFrontendLayout(
   directory: string,
   manifest: Record<string, unknown>,
+  tree: "installed" | "source",
 ): void {
   const declared = manifestDeclaresWebEntry(manifest);
   if (!declared && manifestDeclaresCodeSlot(manifest)) {
@@ -2830,12 +2867,27 @@ export function assertInstallableFrontend(
   if (bundle && bundle.size > INTEGRATION_ARCHIVE_LIMITS.webEntryBytes) {
     throw new Error(`${WEB_ENTRY_PATH} exceeds ${INTEGRATION_ARCHIVE_LIMITS.webEntryBytes} bytes`);
   }
-  assertOnlyWebEntry(directory);
+  assertOnlyWebEntry(directory, tree);
   if (lstatOrNull(join(directory, RETIRED_FRONTEND_BUNDLE_PATH)) !== null) {
     throw new Error(`${RETIRED_FRONTEND_BUNDLE_PATH} is not supported; build ${WEB_ENTRY_PATH}`);
   }
   assertInstallableMessages(directory);
   assertShippedSourceLogos(directory, manifest);
+}
+
+/**
+ * Refuses a tree whose browser code, messages or source logos the web app
+ * could not load: a web bundle the manifest does not declare (or the
+ * reverse), a slot that needs code without the bundle, an oversized bundle,
+ * the retired bundle path, message files outside the archive layout, and a
+ * declared source logo the tree does not ship. Unbundled UI source at the
+ * root (`map-layer.tsx` and the like) is neither refused nor served.
+ */
+export function assertInstallableFrontend(
+  directory: string,
+  manifest: Record<string, unknown>,
+): void {
+  assertFrontendLayout(directory, manifest, "installed");
 }
 
 export function integrationBackendBundlePath(directory: string): string {
@@ -2908,8 +2960,9 @@ export async function packageIntegration(opts: PackageOptions): Promise<PackageR
     throw new Error(`Manifest validation failed:\n  - ${validation.errors.join("\n  - ")}`);
   }
   assertCompatibleManifestProtocol(manifest);
+  assertTrustedConfigurationSchema(manifest.configSchema as Record<string, unknown> | undefined);
   resolveLayerSelectorPreview(directory, manifest);
-  assertInstallableFrontend(directory, manifest);
+  assertFrontendLayout(directory, manifest, "source");
   assertBackendLayout(directory, manifest, "source");
 
   // Authoring dependencies and sources may exist in the source tree. The
@@ -3000,12 +3053,21 @@ function buildArtifactLicenses(
     notices = scanLicenses({
       rootPackageJsonPaths: [pkgJsonPath],
       skipNamePrefixes: ["@openmapx/"],
+      includeLocalPackages: true,
     });
   } catch (err) {
     onLog?.(`license scan skipped: ${(err as Error).message}`, "stderr");
     return null;
   }
   if (notices.length === 0) return null;
+  for (const notice of notices) {
+    if (!notice.licenseText?.trim()) {
+      onLog?.(
+        `WARNING: ${notice.name}@${notice.version} has no licence text in the dependency notice. Obtain the upstream LICENSE and include it in the dependency, or choose a dependency that ships its full licence text before distributing.`,
+        "stderr",
+      );
+    }
+  }
   onLog?.(`license manifest → dist/licenses.json (${notices.length} entries)`, "stdout");
   return `${JSON.stringify({ integrationId: manifest.id, notices }, null, 2)}\n`;
 }

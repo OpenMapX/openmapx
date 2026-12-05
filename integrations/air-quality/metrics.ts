@@ -3,7 +3,7 @@ import type {
   AirQualityForecastResponse,
   AirQualityStationsResponse,
 } from "@openmapx/air-quality";
-import type { AirQualityMetrics, IntegrationContext } from "@openmapx/integration-framework";
+import type { AirQualityMetrics, HostIntegrationContext } from "@openmapx/integration-framework";
 
 type PointResponse = AirQualityCurrentResponse | AirQualityForecastResponse;
 
@@ -51,7 +51,7 @@ function rejection(response: PointResponse): AirQualityMetrics["rejectionCode"] 
 }
 
 export function recordPointMetric(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   method: "current" | "forecast",
   response: PointResponse,
   startedAt: number,
@@ -69,7 +69,7 @@ export function recordPointMetric(
 }
 
 export function recordStationsMetric(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   response: AirQualityStationsResponse,
   startedAt: number,
 ): void {
@@ -91,7 +91,7 @@ export function recordStationsMetric(
 }
 
 export function recordCanonicalError(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   method: "current" | "forecast" | "stations",
   startedAt: number,
 ): void {

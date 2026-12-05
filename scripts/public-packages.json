@@ -8,6 +8,16 @@
       "versionedSchemas": "schemas"
     },
     {
+      "name": "@openmapx/integration-sdk",
+      "directory": "packages/integration-sdk",
+      "bundleWorkspaceDependencies": true
+    },
+    {
+      "name": "@openmapx/web-sdk",
+      "directory": "packages/web-sdk",
+      "bundleWorkspaceDependencies": true
+    },
+    {
       "name": "@openmapx/extension-cli",
       "directory": "packages/extension-cli",
       "bundleWorkspaceDependencies": true

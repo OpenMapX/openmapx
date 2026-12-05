@@ -1,7 +1,7 @@
 import type { BBox } from "@openmapx/core";
 import {
   createManifestAttribution,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type RealtimeProvider,
   type TransitProvider,
 } from "@openmapx/integration-framework";
@@ -9,7 +9,7 @@ import {
 const PROVIDER_ID = "live-transit-siri-sx-ch";
 const SWITZERLAND_BBOX: BBox = [5.96, 45.82, 10.49, 47.81];
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const attribution = createManifestAttribution();
   attribution.set(ctx.manifest.dataSources ?? []);
   // The host supplies the staged dependency graph during detached setup.

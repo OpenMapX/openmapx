@@ -1,6 +1,6 @@
 import type { BoundingBox } from "@openmapx/core";
 import type {
-  IntegrationContext,
+  HostIntegrationContext,
   ServiceVehicle,
   ServiceVehicleProvider,
 } from "@openmapx/integration-framework";
@@ -43,7 +43,7 @@ function provider(
 function ctxWith(
   providers: ServiceVehicleProvider[],
   opts: { disallowed?: string[] } = {},
-): IntegrationContext {
+): HostIntegrationContext {
   const quiet = (): void => {};
   return {
     getProviderOrder: () => [],
@@ -56,7 +56,7 @@ function ctxWith(
         : [],
     getDisallowedSourceIds: opts.disallowed ? async () => new Set(opts.disallowed) : undefined,
     log: { warn: quiet, error: quiet, info: quiet, debug: quiet },
-  } as unknown as IntegrationContext;
+  } as unknown as HostIntegrationContext;
 }
 
 describe("road-maintenance data source", () => {

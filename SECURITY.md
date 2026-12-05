@@ -69,9 +69,12 @@ Out of scope (report upstream instead):
   Pelias, MapLibre tile servers, PostgreSQL, etc.).
 - Third-party APIs that integrations query (MapTiler, Mapillary, transit
   agency APIs, etc.).
-- Community integrations distributed from external repositories. Report those to
-  their authors first. If a vulnerability affects the integration loading or
-  sandboxing mechanism in OpenMapX itself, that _is_ in scope.
+- Code of extensions distributed from external repositories. Report those to
+  their authors first. By design an installed integration runs with full access,
+  so reaching instance data from inside an installed integration is not a
+  vulnerability in OpenMapX. In scope are faults in what guards the decision to
+  install and run: hash and pin verification of installed code, tier evaluation,
+  grant derivation and approval, revocation handling, safe mode and the offline disable.
 - Findings that require a misconfigured or out-of-date self-hosted deployment,
   physical access, or social engineering of a maintainer.
 
@@ -100,12 +103,10 @@ If you self-host OpenMapX, a few recommendations:
 - Terminate TLS at Traefik (the default config provisions Let's Encrypt
   certificates).
 - Restrict admin routes to a trusted network or VPN where possible.
-- Review community extension manifests, source, requested network access, and
-  host ports before installing, and install only extensions you trust. An
-  extension's integration backend code runs in the API process with the same
-  access as a built-in integration to the instance and its users' data; the
-  API's import check before loading catches packaging mistakes and is not a
-  sandbox. Service components run container code. See the
+- An extension's integration code runs in the API process and in the web app
+  with full access to the instance and its users' data. Install only extensions
+  you trust, read the grants in the install review, and keep the daily revocation
+  check and remote disable on unless you have a reason to turn them off. See the
   [extension trust boundary](docs/docs/developer/building-an-external-extension.md).
 - Keep generated credentials, mobile signing output and host state (database
   backups, ops-agent state, maintenance records and the runtime-recovery

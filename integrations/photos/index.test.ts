@@ -1,5 +1,5 @@
 import type { PlacePhoto } from "@openmapx/core";
-import type { IntegrationContext, LoadedIntegration } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, LoadedIntegration } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
   routeRequest,
@@ -39,7 +39,7 @@ describe("photo search route", () => {
           realPhoto,
         ]),
       },
-    } as unknown as IntegrationContext);
+    } as unknown as HostIntegrationContext);
     const send = vi.fn();
     const reply = { header: vi.fn(), send, status: vi.fn() };
 

@@ -3,7 +3,7 @@ import {
   type BorderCrossingProvider,
   type BorderCrossingQuery,
   createSiteOrchestrator,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type SiteOrchestrator,
 } from "@openmapx/integration-framework";
 
@@ -12,7 +12,7 @@ import {
  * one search and one read by id; see `createSiteOrchestrator`.
  */
 export function createBorderCrossingOrchestrator(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
 ): SiteOrchestrator<BorderCrossingProvider, BorderCrossing, BorderCrossingQuery> {
   return createSiteOrchestrator<BorderCrossingProvider, BorderCrossing, BorderCrossingQuery>(ctx, {
     domain: "border-crossings",

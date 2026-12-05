@@ -4,8 +4,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import muiPackageJson from "@mui/material/package.json";
+import { createOverlayStore, registerOverlayEntry } from "@openmapx/core";
 import { SHARED_MUI_SUBPATHS, SHARED_SPECIFIERS, WEB_SDK_EXPORTS } from "@openmapx/web-sdk/shared";
 import { describe, expect, it, vi } from "vitest";
+import { useInstalledMap } from "./webSdkHooks";
 import { webSdkHost } from "./webSdkHost";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
@@ -83,6 +85,32 @@ function appImportsOf(module: string): string[] {
 describe("webSdkHost", () => {
   it("implements exactly the contract", () => {
     expect(Object.keys(webSdkHost).sort()).toEqual([...WEB_SDK_EXPORTS].sort());
+  });
+
+  it("hands installed code the map context without the canvas notifications", () => {
+    expect(webSdkHost.useMap).toBe(useInstalledMap);
+  });
+
+  it("hands installed code only the typed API client methods", () => {
+    const client = webSdkHost.apiClient as unknown as Record<string, unknown>;
+    expect(Object.isFrozen(client)).toBe(true);
+    expect(Object.keys(client).sort()).toEqual(
+      ["delete", "get", "getOptional", "patch", "post", "put", "request"].sort(),
+    );
+    expect("downloadTarget" in client).toBe(false);
+    expect("connectionTarget" in client).toBe(false);
+  });
+
+  it("returns no overlay transaction record to installed code", () => {
+    const id = "web-sdk-host-overlay";
+    const store = createOverlayStore({ overlayId: id, extra: {} });
+    registerOverlayEntry({ id, getState: store.getState, useActive: () => false, excludes: [] });
+    const origin = { kind: "system", reason: "test" } as const;
+
+    expect(webSdkHost.setOverlayLayerVisible(id, true, origin)).toBeUndefined();
+    expect(store.getState().layerVisible).toBe(true);
+    expect(webSdkHost.runOverlayTransaction(id, { panelOpen: true }, origin)).toBeUndefined();
+    expect(store.getState().panelOpen).toBe(true);
   });
 
   it("gives built-in integrations the panel API installed bundles get", async () => {

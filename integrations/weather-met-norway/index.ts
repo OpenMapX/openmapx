@@ -6,7 +6,7 @@ import type {
   WeatherOptions,
   WeatherResponse,
 } from "@openmapx/core";
-import type { IntegrationContext } from "@openmapx/integration-framework";
+import { type IntegrationContext, ProviderDeclinedError } from "@openmapx/integration-framework";
 import {
   fetchJsonWithTimeout,
   forecastTimeZone,
@@ -73,22 +73,22 @@ export const SYMBOL_TO_WMO: Readonly<Record<string, number>> = {
 };
 
 interface MetInstantDetails {
-  air_temperature: number;
-  air_pressure_at_sea_level: number;
-  cloud_area_fraction: number;
-  relative_humidity: number;
-  wind_from_direction: number;
-  wind_speed: number;
-  wind_speed_of_gust?: number;
+  air_temperature?: number | null;
+  air_pressure_at_sea_level?: number | null;
+  cloud_area_fraction?: number | null;
+  relative_humidity?: number | null;
+  wind_from_direction?: number | null;
+  wind_speed?: number | null;
+  wind_speed_of_gust?: number | null;
 }
 
 interface MetPeriodDetails {
-  precipitation_amount: number;
-  precipitation_amount_max?: number;
-  precipitation_amount_min?: number;
-  probability_of_precipitation?: number;
-  air_temperature_max?: number;
-  air_temperature_min?: number;
+  precipitation_amount?: number | null;
+  precipitation_amount_max?: number | null;
+  precipitation_amount_min?: number | null;
+  probability_of_precipitation?: number | null;
+  air_temperature_max?: number | null;
+  air_temperature_min?: number | null;
 }
 
 interface MetTimeseriesEntry {
@@ -110,16 +110,17 @@ interface MetResponse {
 const VARIANT_SUFFIX = /_(day|night|polartwilight)$/;
 
 /** Polar twilight means the sun is below the horizon, so it reads as night. */
-export function parseMetSymbol(symbolCode: string): { wmo: number | undefined; isDay: boolean } {
+export function parseMetSymbol(symbolCode: string): { wmo: number | undefined; isDay?: boolean } {
   const variant = VARIANT_SUFFIX.exec(symbolCode);
   const base = variant ? symbolCode.slice(0, variant.index) : symbolCode;
   return {
     wmo: Object.hasOwn(SYMBOL_TO_WMO, base) ? SYMBOL_TO_WMO[base] : undefined,
-    isDay: !variant || variant[1] === "day",
+    ...(variant ? { isDay: variant[1] === "day" } : {}),
   };
 }
 
-function cloudCoverToWmo(cloudCover: number): number {
+function cloudCoverToWmo(cloudCover: number | null | undefined): number | undefined {
+  if (cloudCover == null) return undefined;
   if (cloudCover < 25) return 0;
   if (cloudCover < 75) return 2;
   return 3;
@@ -129,13 +130,13 @@ function cloudCoverToWmo(cloudCover: number): number {
  * An entry's symbol for its own next period. Without a known symbol, the
  * forecast cloud cover is classified rather than guessing a condition.
  */
-function entryConditions(entry: MetTimeseriesEntry): { wmo: number; isDay: boolean } {
+function entryConditions(entry: MetTimeseriesEntry): { wmo: number | undefined; isDay?: boolean } {
   const symbol =
     entry.data.next_1_hours?.summary.symbol_code ?? entry.data.next_6_hours?.summary.symbol_code;
-  const parsed = symbol ? parseMetSymbol(symbol) : { wmo: undefined, isDay: true };
+  const parsed = symbol ? parseMetSymbol(symbol) : { wmo: undefined };
   return {
     wmo: parsed.wmo ?? cloudCoverToWmo(entry.data.instant.details.cloud_area_fraction),
-    isDay: parsed.isDay,
+    ...(parsed.isDay === undefined ? {} : { isDay: parsed.isDay }),
   };
 }
 
@@ -148,8 +149,10 @@ const HOUR_MS = 60 * 60 * 1000;
  * hourly period (the later 6-hourly steps); a period starting inside one
  * already counted is skipped.
  */
-function countedPrecipitation(timeseries: MetTimeseriesEntry[]): Map<MetTimeseriesEntry, number> {
-  const counted = new Map<MetTimeseriesEntry, number>();
+function countedPrecipitation(
+  timeseries: MetTimeseriesEntry[],
+): Map<MetTimeseriesEntry, number | null | undefined> {
+  const counted = new Map<MetTimeseriesEntry, number | null | undefined>();
   let coveredUntil = Number.NEGATIVE_INFINITY;
   for (const entry of timeseries) {
     const start = Date.parse(entry.time);
@@ -180,7 +183,10 @@ const metNorwayProvider: WeatherProvider = {
     if (!entry) throw new Error("No timeseries data from MET Norway");
 
     const d = entry.data.instant.details;
+    if (d.air_temperature == null || !Number.isFinite(d.air_temperature))
+      throw new Error("No MET Norway temperature");
     const { wmo, isDay } = entryConditions(entry);
+    if (wmo === undefined) throw new Error("No MET Norway condition or cloud cover");
 
     const isImperial = options?.units === "imperial";
     const windMultiplier = isImperial ? 2.237 : 3.6; // m/s → mph or km/h
@@ -189,16 +195,20 @@ const metNorwayProvider: WeatherProvider = {
       location: coords,
       current: {
         temperature: isImperial ? (d.air_temperature * 9) / 5 + 32 : d.air_temperature,
-        humidity: d.relative_humidity,
-        pressure: d.air_pressure_at_sea_level,
-        windSpeed: d.wind_speed * windMultiplier,
-        windDirection: d.wind_from_direction,
-        windGusts: d.wind_speed_of_gust != null ? d.wind_speed_of_gust * windMultiplier : undefined,
+        ...(d.relative_humidity == null ? {} : { humidity: d.relative_humidity }),
+        ...(d.air_pressure_at_sea_level == null ? {} : { pressure: d.air_pressure_at_sea_level }),
+        ...(d.wind_speed == null ? {} : { windSpeed: d.wind_speed * windMultiplier }),
+        ...(d.wind_from_direction == null ? {} : { windDirection: d.wind_from_direction }),
+        ...(d.wind_speed_of_gust == null
+          ? {}
+          : { windGusts: d.wind_speed_of_gust * windMultiplier }),
         // A next_6_hours total is not a current amount.
-        precipitation: entry.data.next_1_hours?.details.precipitation_amount,
-        cloudCover: d.cloud_area_fraction,
+        ...(entry.data.next_1_hours?.details.precipitation_amount == null
+          ? {}
+          : { precipitation: entry.data.next_1_hours.details.precipitation_amount }),
+        ...(d.cloud_area_fraction == null ? {} : { cloudCover: d.cloud_area_fraction }),
         weatherCode: wmo,
-        isDay,
+        ...(isDay === undefined ? {} : { isDay }),
         time: entry.time,
       },
       source: "met-norway",
@@ -220,21 +230,36 @@ const metNorwayProvider: WeatherProvider = {
       if (results.length >= hours) break;
 
       const d = entry.data.instant.details;
+      if (
+        d.air_temperature == null ||
+        !Number.isFinite(d.air_temperature) ||
+        !Number.isFinite(Date.parse(entry.time))
+      )
+        continue;
       const { wmo } = entryConditions(entry);
+      if (wmo === undefined) continue;
 
       results.push({
         time: entry.time,
         temperature: isImperial ? (d.air_temperature * 9) / 5 + 32 : d.air_temperature,
         weatherCode: wmo,
-        precipitationProbability: entry.data.next_1_hours.details.probability_of_precipitation ?? 0,
-        precipitation: entry.data.next_1_hours.details.precipitation_amount,
-        windSpeed: d.wind_speed * windMultiplier,
-        windDirection: d.wind_from_direction,
-        cloudCover: d.cloud_area_fraction,
-        pressure: d.air_pressure_at_sea_level,
+        ...(entry.data.next_1_hours.details.probability_of_precipitation == null
+          ? {}
+          : {
+              precipitationProbability:
+                entry.data.next_1_hours.details.probability_of_precipitation,
+            }),
+        ...(entry.data.next_1_hours.details.precipitation_amount == null
+          ? {}
+          : { precipitation: entry.data.next_1_hours.details.precipitation_amount }),
+        ...(d.wind_speed == null ? {} : { windSpeed: d.wind_speed * windMultiplier }),
+        ...(d.wind_from_direction == null ? {} : { windDirection: d.wind_from_direction }),
+        ...(d.cloud_area_fraction == null ? {} : { cloudCover: d.cloud_area_fraction }),
+        ...(d.air_pressure_at_sea_level == null ? {} : { pressure: d.air_pressure_at_sea_level }),
       });
     }
 
+    if (!results.length) throw new ProviderDeclinedError("no-data");
     return { source: "met-norway", points: results };
   },
 
@@ -259,18 +284,40 @@ const metNorwayProvider: WeatherProvider = {
       timeZone,
     )) {
       if (results.length >= days) break;
+      if (
+        entries.some(
+          (entry) =>
+            entry.data.instant.details.air_temperature == null ||
+            !Number.isFinite(entry.data.instant.details.air_temperature),
+        )
+      )
+        continue;
+      const { wmo } = entryConditions(noon);
+      if (wmo === undefined) continue;
 
       let minTemp = Number.POSITIVE_INFINITY;
       let maxTemp = Number.NEGATIVE_INFINITY;
       let precipSum = 0;
-      let maxWind = 0;
+      let precipitationPeriods = 0;
+      let maxWind = Number.NEGATIVE_INFINITY;
+      let hasPrecipitation = true;
+      let hasWind = true;
 
       for (const entry of entries) {
-        precipSum += counted.get(entry) ?? 0;
+        if (counted.has(entry)) {
+          const amount = counted.get(entry);
+          if (amount == null) hasPrecipitation = false;
+          else {
+            precipSum += amount;
+            precipitationPeriods++;
+          }
+        }
         const temp = entry.data.instant.details.air_temperature;
+        if (temp == null) continue;
         if (temp < minTemp) minTemp = temp;
         if (temp > maxTemp) maxTemp = temp;
-        if (entry.data.instant.details.wind_speed > maxWind) {
+        if (entry.data.instant.details.wind_speed == null) hasWind = false;
+        else if (entry.data.instant.details.wind_speed > maxWind) {
           maxWind = entry.data.instant.details.wind_speed;
         }
         if (entry.data.next_6_hours?.details) {
@@ -282,8 +329,6 @@ const metNorwayProvider: WeatherProvider = {
         }
       }
 
-      const { wmo } = entryConditions(noon);
-
       const convertTemp = (c: number) => (isImperial ? (c * 9) / 5 + 32 : c);
 
       results.push({
@@ -292,11 +337,12 @@ const metNorwayProvider: WeatherProvider = {
         weatherCode: wmo,
         temperatureMax: convertTemp(maxTemp),
         temperatureMin: convertTemp(minTemp),
-        precipitationSum: precipSum,
-        windSpeedMax: maxWind * windMultiplier,
+        ...(hasPrecipitation && precipitationPeriods > 0 ? { precipitationSum: precipSum } : {}),
+        ...(hasWind ? { windSpeedMax: maxWind * windMultiplier } : {}),
       });
     }
 
+    if (!results.length) throw new ProviderDeclinedError("no-data");
     return { source: "met-norway", points: results };
   },
 };

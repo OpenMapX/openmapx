@@ -1,0 +1,1955 @@
+{
+  "entries": {
+    ".": {
+      "ActiveAlert": {
+        "kind": "interface",
+        "members": {
+          "alert": {
+            "signature": "RoadAlert"
+          },
+          "distanceMeters": {
+            "signature": "number"
+          },
+          "warn": {
+            "signature": "boolean"
+          }
+        },
+        "signature": ""
+      },
+      "ApiClient": {
+        "kind": "interface",
+        "members": {
+          "delete": {
+            "signature": "<T = void>(path: string, options?: ApiReadOptions | undefined) => Promise<T>"
+          },
+          "get": {
+            "signature": "<T>(path: string, params?: Readonly<Record<string, readonly string[] | string>> | undefined, options?: ApiReadOptions | undefined) => Promise<T>"
+          },
+          "getOptional": {
+            "signature": "<T>(path: string, params?: Readonly<Record<string, readonly string[] | string>> | undefined, options?: ApiReadOptions | undefined) => Promise<T | null>"
+          },
+          "patch": {
+            "signature": "<T>(path: string, body: unknown, options?: ApiReadOptions | undefined) => Promise<T>"
+          },
+          "post": {
+            "signature": "<T>(path: string, body: unknown, options?: ApiReadOptions | undefined) => Promise<T>"
+          },
+          "put": {
+            "signature": "<T>(path: string, body: unknown, options?: ApiReadOptions | undefined) => Promise<T>"
+          },
+          "request": {
+            "signature": "<T>(path: string, init: RequestInit, consume: (response: Response, signal: AbortSignal) => Promise<T>, options?: ApiResponseOptions | undefined) => Promise<T>"
+          }
+        },
+        "signature": ""
+      },
+      "ApiClientError": {
+        "kind": "interface",
+        "members": {
+          "payload": {
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "unknown"
+          },
+          "retryAfterSeconds": {
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "null | number"
+          },
+          "status": {
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "number"
+          }
+        },
+        "signature": "extends Error"
+      },
+      "ApiQueryParams": {
+        "kind": "type",
+        "signature": "{ readonly [x: string]: readonly string[] | string; }"
+      },
+      "ApiReadOptions": {
+        "kind": "interface",
+        "members": {
+          "cache?": {
+            "signature": "RequestCache | undefined"
+          },
+          "headers?": {
+            "signature": "HeadersInit | undefined"
+          },
+          "maxBytes?": {
+            "signature": "number | undefined"
+          },
+          "signal?": {
+            "signature": "AbortSignal | undefined"
+          },
+          "timeoutMs?": {
+            "signature": "number | undefined"
+          }
+        },
+        "signature": "extends ApiRequestOptions"
+      },
+      "ApiRequestOptions": {
+        "kind": "interface",
+        "members": {
+          "cache?": {
+            "signature": "RequestCache | undefined"
+          },
+          "headers?": {
+            "signature": "HeadersInit | undefined"
+          },
+          "signal?": {
+            "signature": "AbortSignal | undefined"
+          },
+          "timeoutMs?": {
+            "signature": "number | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "ApiResponseOptions": {
+        "kind": "interface",
+        "members": {
+          "acceptedStatuses?": {
+            "signature": "\"all\" | readonly number[] | undefined"
+          },
+          "cache?": {
+            "signature": "RequestCache | undefined"
+          },
+          "expectedRequestMediaType?": {
+            "signature": "\"application/octet-stream\" | undefined"
+          },
+          "headers?": {
+            "signature": "HeadersInit | undefined"
+          },
+          "signal?": {
+            "signature": "AbortSignal | undefined"
+          },
+          "timeoutMs?": {
+            "signature": "number | undefined"
+          }
+        },
+        "signature": "extends ApiRequestOptions"
+      },
+      "Attribution": {
+        "kind": "interface",
+        "members": {
+          "attributionText?": {
+            "signature": "string | undefined"
+          },
+          "licensing?": {
+            "signature": "undefined | { version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }"
+          },
+          "modified?": {
+            "signature": "true | undefined"
+          },
+          "name": {
+            "signature": "string"
+          },
+          "notes?": {
+            "signature": "string | undefined"
+          },
+          "publisher?": {
+            "signature": "undefined | { name: string; url?: string | undefined; }"
+          },
+          "retrievedAt?": {
+            "signature": "string | undefined"
+          },
+          "sourceId": {
+            "signature": "string"
+          },
+          "url?": {
+            "signature": "string | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "AttributionDetail": {
+        "kind": "interface",
+        "members": {
+          "attribution?": {
+            "signature": "Attribution | undefined"
+          },
+          "html": {
+            "signature": "string"
+          },
+          "links?": {
+            "signature": "readonly { label: string; url: string; }[] | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "AttributionLabels": {
+        "kind": "interface",
+        "members": {
+          "modified": {
+            "signature": "string"
+          }
+        },
+        "signature": ""
+      },
+      "AttributionLogo": {
+        "kind": "type",
+        "signature": "\"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\""
+      },
+      "AttributionLogoAsset": {
+        "kind": "interface",
+        "members": {
+          "darkSrc?": {
+            "signature": "string | undefined"
+          },
+          "href": {
+            "signature": "string"
+          },
+          "name": {
+            "signature": "string"
+          },
+          "src": {
+            "signature": "string"
+          }
+        },
+        "signature": ""
+      },
+      "AttributionLogoRef": {
+        "kind": "type",
+        "signature": "\"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | `source:${string}`"
+      },
+      "AttributionStrip": {
+        "kind": "const",
+        "signature": "(props: AttributionStripProps) => ReactNode"
+      },
+      "AttributionStripProps": {
+        "kind": "interface",
+        "members": {
+          "additionalDetails?": {
+            "signature": "readonly AttributionDetail[] | undefined"
+          },
+          "additionalLogos?": {
+            "signature": "readonly (\"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\")[] | undefined"
+          },
+          "attributions": {
+            "signature": "Attribution[] | null | undefined"
+          },
+          "color?": {
+            "signature": "string | undefined"
+          },
+          "keepVisibleWithContent?": {
+            "signature": "boolean | undefined"
+          },
+          "label?": {
+            "signature": "string | undefined"
+          },
+          "maxVisible?": {
+            "signature": "number | undefined"
+          },
+          "navigable?": {
+            "signature": "boolean | undefined"
+          },
+          "provenanceDisplay?": {
+            "signature": "\"chips\" | \"details\" | undefined"
+          },
+          "surface?": {
+            "signature": "\"content\" | \"image\" | \"map\" | undefined"
+          },
+          "variant?": {
+            "signature": "AttributionStripVariant | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "AttributionStripVariant": {
+        "kind": "type",
+        "signature": "\"inline\" | \"panel-header\" | \"plain\""
+      },
+      "AttributionSurface": {
+        "kind": "type",
+        "signature": "\"content\" | \"image\" | \"map\""
+      },
+      "BRAND": {
+        "kind": "const",
+        "signature": "string"
+      },
+      "BRAND_HEX": {
+        "kind": "const",
+        "signature": "string"
+      },
+      "BRAND_LIGHT": {
+        "kind": "const",
+        "signature": "string"
+      },
+      "CanvasPoint": {
+        "kind": "interface",
+        "members": {
+          "x": {
+            "signature": "number"
+          },
+          "y": {
+            "signature": "number"
+          }
+        },
+        "signature": ""
+      },
+      "ContributingRecord": {
+        "kind": "interface",
+        "members": {
+          "contributors?": {
+            "signature": "readonly Attribution[] | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "ContributorEvidence": {
+        "kind": "interface",
+        "members": {
+          "contributors?": {
+            "signature": "unknown"
+          },
+          "sourceIds?": {
+            "signature": "Iterable<string> | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "DateTimeFormatters": {
+        "kind": "interface",
+        "members": {
+          "date": {
+            "signature": "(value: Date | number | string, opts?: DateTimeFormatOptions | undefined) => string"
+          },
+          "dateTime": {
+            "signature": "(value: Date | number | string, opts?: DateTimeFormatOptions | undefined) => string"
+          },
+          "recent": {
+            "signature": "(value: Date | number | string) => string"
+          },
+          "relative": {
+            "signature": "(value: Date | number | string) => string"
+          },
+          "time": {
+            "signature": "(value: Date | number | string, opts?: ClockTimeFormatOptions | undefined) => string"
+          }
+        },
+        "signature": ""
+      },
+      "DeviceCapabilities": {
+        "kind": "interface",
+        "members": {
+          "pageGeolocation": {
+            "signature": "boolean"
+          },
+          "pageMicrophone": {
+            "signature": "boolean"
+          },
+          "pageNotifications": {
+            "signature": "boolean"
+          },
+          "pageWakeLock": {
+            "signature": "boolean"
+          },
+          "shell": {
+            "signature": "boolean"
+          }
+        },
+        "signature": ""
+      },
+      "Dialog": {
+        "kind": "const",
+        "signature": "(props: DialogProps) => ReactNode"
+      },
+      "EMPTY_FEATURE_COLLECTION": {
+        "kind": "const",
+        "signature": "FeatureCollection<Geometry, GeoJsonProperties>"
+      },
+      "FitBoundsOptions": {
+        "kind": "interface",
+        "members": {
+          "bearing?": {
+            "signature": "number | undefined"
+          },
+          "duration?": {
+            "signature": "number | undefined"
+          },
+          "maxZoom?": {
+            "signature": "number | undefined"
+          },
+          "pitch?": {
+            "signature": "number | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "ForegroundFix": {
+        "kind": "interface",
+        "members": {
+          "accuracy?": {
+            "signature": "number | undefined"
+          },
+          "heading?": {
+            "signature": "number | undefined"
+          },
+          "lat": {
+            "signature": "number"
+          },
+          "lng": {
+            "signature": "number"
+          },
+          "speed?": {
+            "signature": "number | undefined"
+          },
+          "timestampMs": {
+            "signature": "number"
+          }
+        },
+        "signature": ""
+      },
+      "ForegroundLocationResult": {
+        "kind": "type",
+        "signature": "{ status: \"denied\" | \"timeout\" | \"unavailable\"; } | { status: \"ok\"; fix: ForegroundFix; }"
+      },
+      "GeoJsonSourceData": {
+        "kind": "type",
+        "signature": "GeoJSON<Geometry, GeoJsonProperties> | string"
+      },
+      "GeoJsonSourceDataApplyResult": {
+        "kind": "type",
+        "signature": "{ status: \"applied\"; } | { status: \"incompatible\"; incompatibleSources: { sourceId: string; sourceType: string; }[]; missingSourceIds: string[]; } | { status: \"waiting\"; missingSourceIds: string[]; }"
+      },
+      "GeoJsonSourceDataBridgeHandle": {
+        "kind": "interface",
+        "members": {
+          "apply": {
+            "signature": "() => GeoJsonSourceDataApplyResult | undefined"
+          },
+          "beginRequest": {
+            "signature": "() => GeoJsonSourceDataRequest"
+          },
+          "clear": {
+            "signature": "(sourceIds?: readonly string[] | undefined) => void"
+          },
+          "publish": {
+            "signature": "(entries: readonly GeoJsonSourceDataEntry[]) => GeoJsonSourceDataApplyResult | undefined"
+          },
+          "reset": {
+            "signature": "(entries: readonly GeoJsonSourceDataEntry[]) => void"
+          }
+        },
+        "signature": ""
+      },
+      "GeoJsonSourceDataEntry": {
+        "kind": "interface",
+        "members": {
+          "data": {
+            "signature": "GeoJSON<Geometry, GeoJsonProperties> | string"
+          },
+          "sourceId": {
+            "signature": "string"
+          },
+          "update?": {
+            "signature": "GeoJSONSourceDiff | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "GeoJsonSourceDataRequest": {
+        "kind": "interface",
+        "members": {
+          "cancel": {
+            "signature": "() => void"
+          },
+          "isCurrent": {
+            "signature": "() => boolean"
+          },
+          "isLatest": {
+            "signature": "() => boolean"
+          },
+          "signal": {
+            "signature": "AbortSignal"
+          }
+        },
+        "signature": ""
+      },
+      "IncidentAlert": {
+        "kind": "interface",
+        "members": {
+          "alongMeters": {
+            "signature": "number"
+          },
+          "approach": {
+            "signature": "{ leadSec: number; minM: number; maxM: number; }"
+          },
+          "closesRoad": {
+            "signature": "boolean"
+          },
+          "contributors?": {
+            "signature": "readonly Attribution[] | undefined"
+          },
+          "coord": {
+            "signature": "LngLat"
+          },
+          "delaySeconds?": {
+            "signature": "number | undefined"
+          },
+          "eventType": {
+            "signature": "string"
+          },
+          "geometry": {
+            "signature": "Geometry"
+          },
+          "groupId?": {
+            "signature": "string | undefined"
+          },
+          "headline?": {
+            "signature": "LocalizedText | undefined"
+          },
+          "id": {
+            "signature": "string"
+          },
+          "kind": {
+            "signature": "string"
+          },
+          "origin": {
+            "signature": "\"crowd\" | \"derived\" | \"federation\" | \"feed\""
+          },
+          "severity": {
+            "signature": "RoadConditionSeverityLabel"
+          },
+          "speedLimitKmh?": {
+            "signature": "number | undefined"
+          },
+          "type": {
+            "signature": "\"traffic_incident\""
+          }
+        },
+        "signature": "extends RoadAlert, ContributingRecord"
+      },
+      "InnerPadding": {
+        "kind": "type",
+        "signature": "PaddingOptions | number"
+      },
+      "IntegrationStorage": {
+        "kind": "interface",
+        "members": {
+          "get": {
+            "signature": "(name: string) => null | string"
+          },
+          "remove": {
+            "signature": "(name: string) => void"
+          },
+          "set": {
+            "signature": "(name: string, value: string) => void"
+          }
+        },
+        "signature": ""
+      },
+      "LngLat": {
+        "kind": "type",
+        "signature": "[number, number]"
+      },
+      "LocalizedText": {
+        "kind": "type",
+        "signature": "{ lang: string; text: string; }[]"
+      },
+      "LocationMinimap": {
+        "kind": "const",
+        "signature": "(props: LocationMinimapProps) => ReactNode"
+      },
+      "LocationMinimapProps": {
+        "kind": "type",
+        "signature": "{ lng: number; lat: number; zoom?: number | undefined; sx?: SxProps<Theme> | undefined; onCreditsChange?: ((credits: readonly Attribution[]) => void) | undefined; } & ({ onClick: () => void; clickLabel: string; } | { onClick?: undefined; clickLabel?: undefined; })"
+      },
+      "MAP_LAYER_SLOTS": {
+        "kind": "const",
+        "signature": "readonly MapLayerSlot[]"
+      },
+      "MapBounds": {
+        "kind": "type",
+        "signature": "[[number, number], [number, number]]"
+      },
+      "MapContextValue": {
+        "kind": "interface",
+        "members": {
+          "fitBounds": {
+            "signature": "(bounds: MapBounds, padding?: InnerPadding | undefined, options?: FitBoundsOptions | undefined) => void"
+          },
+          "flyTo": {
+            "signature": "(center: LngLat, zoom?: number | undefined, motion?: undefined | { duration?: number | undefined; }) => void"
+          },
+          "mapReady": {
+            "signature": "boolean"
+          },
+          "mapRef": {
+            "signature": "RefObject<Map$1 | null>"
+          },
+          "resetBearing": {
+            "signature": "() => void"
+          },
+          "styleVersion": {
+            "signature": "number"
+          },
+          "zoomIn": {
+            "signature": "() => void"
+          },
+          "zoomOut": {
+            "signature": "() => void"
+          }
+        },
+        "signature": ""
+      },
+      "MapControlButton": {
+        "kind": "const",
+        "signature": "(props: { label: string; onClick(): void; children: ReactNode; }) => ReactNode"
+      },
+      "MapIds": {
+        "kind": "interface",
+        "members": {
+          "image": {
+            "signature": "(name: string) => string"
+          },
+          "layer": {
+            "signature": "(name: string) => string"
+          },
+          "prefix": {
+            "signature": "string"
+          },
+          "source": {
+            "signature": "(name: string) => string"
+          }
+        },
+        "signature": ""
+      },
+      "MapLayerGroup": {
+        "kind": "interface",
+        "members": {
+          "images?": {
+            "signature": "Record<string, (map: Map$1) => void> | undefined"
+          },
+          "layers": {
+            "signature": "SlottedLayer[]"
+          },
+          "sources": {
+            "signature": "Record<string, SourceSpecification>"
+          }
+        },
+        "signature": ""
+      },
+      "MapLayerSlot": {
+        "kind": "type",
+        "signature": "\"area-overlays\" | \"base-raster\" | \"basemap-symbols\" | \"conditions-lines\" | \"nav-top\" | \"overlay-heat\" | \"overlay-lines\" | \"overlay-markers\" | \"overlay-points\" | \"raster-overlays\" | \"route-active\" | \"route-alt\" | \"route-congestion\" | \"route-ghost\" | \"route-markers\" | \"scene-3d\" | \"traffic-flow\""
+      },
+      "MapOverlayInteractionEvent": {
+        "kind": "interface",
+        "members": {
+          "event": {
+            "signature": "MapMouseEvent"
+          },
+          "features": {
+            "signature": "MapGeoJSONFeature[]"
+          }
+        },
+        "signature": ""
+      },
+      "MapOverlayInteractionOptions": {
+        "kind": "interface",
+        "members": {
+          "enabled?": {
+            "signature": "boolean | undefined"
+          },
+          "hitTest?": {
+            "signature": "((point: Point) => boolean) | undefined"
+          },
+          "id": {
+            "signature": "string"
+          },
+          "layerIds": {
+            "signature": "readonly string[]"
+          },
+          "onClick?": {
+            "signature": "((event: MapOverlayInteractionEvent) => void) | undefined"
+          },
+          "onHover?": {
+            "signature": "((features: MapGeoJSONFeature[] | null, event?: MapMouseEvent | undefined) => void) | undefined"
+          },
+          "priority": {
+            "signature": "number"
+          }
+        },
+        "signature": "extends MapOverlayInteractionRegistration"
+      },
+      "MapOverlayInteractionRegistration": {
+        "kind": "interface",
+        "members": {
+          "hitTest?": {
+            "signature": "((point: Point) => boolean) | undefined"
+          },
+          "id": {
+            "signature": "string"
+          },
+          "layerIds": {
+            "signature": "readonly string[]"
+          },
+          "onClick?": {
+            "signature": "((event: MapOverlayInteractionEvent) => void) | undefined"
+          },
+          "onHover?": {
+            "signature": "((features: MapGeoJSONFeature[] | null, event?: MapMouseEvent | undefined) => void) | undefined"
+          },
+          "priority": {
+            "signature": "number"
+          }
+        },
+        "signature": ""
+      },
+      "MapView": {
+        "kind": "interface",
+        "members": {
+          "bearing": {
+            "signature": "number"
+          },
+          "center": {
+            "signature": "LngLat"
+          },
+          "pitch": {
+            "signature": "number"
+          },
+          "zoom": {
+            "signature": "number"
+          }
+        },
+        "signature": ""
+      },
+      "NavigationProgress": {
+        "kind": "interface",
+        "members": {
+          "alongMeters": {
+            "signature": "number"
+          },
+          "speedMps": {
+            "signature": "number"
+          }
+        },
+        "signature": ""
+      },
+      "OverlayChangeOrigin": {
+        "kind": "type",
+        "signature": "{ kind: \"automation\"; owner: string; } | { kind: \"system\"; reason: string; } | { kind: \"user\"; }"
+      },
+      "OverlayLegend": {
+        "kind": "const",
+        "signature": "(props: OverlayLegendProps) => ReactNode"
+      },
+      "OverlayLegendProps": {
+        "kind": "interface",
+        "members": {
+          "children": {
+            "signature": "ReactNode"
+          },
+          "headerSx?": {
+            "signature": "SxProps<Theme> | undefined"
+          },
+          "layerVisible": {
+            "signature": "boolean"
+          },
+          "loading": {
+            "signature": "boolean"
+          },
+          "panelOpen": {
+            "signature": "boolean"
+          },
+          "paperSx?": {
+            "signature": "SxProps<Theme> | undefined"
+          },
+          "setLayerVisible": {
+            "signature": "(visible: boolean) => void"
+          },
+          "title": {
+            "signature": "string"
+          },
+          "titleSx?": {
+            "signature": "SxProps<Theme> | undefined"
+          },
+          "toggleAriaLabel": {
+            "signature": "string"
+          }
+        },
+        "signature": ""
+      },
+      "OverlayStore": {
+        "kind": "interface",
+        "members": {
+          "()": {
+            "signature": "(): T\n<U>(selector: (state: T) => U): U"
+          },
+          "getInitialState": {
+            "signature": "() => T"
+          },
+          "getState": {
+            "signature": "() => T"
+          },
+          "setState": {
+            "signature": "(partial: ((state: T) => Partial<T> | T) | Partial<T> | T, replace?: false | undefined) => void"
+          },
+          "subscribe": {
+            "signature": "(listener: (state: T, previousState: T) => void) => () => void"
+          }
+        },
+        "signature": "<T>"
+      },
+      "OverlayStoreBase": {
+        "kind": "interface",
+        "members": {
+          "closePanel": {
+            "signature": "() => void"
+          },
+          "layerVisible": {
+            "signature": "boolean"
+          },
+          "openPanel": {
+            "signature": "() => void"
+          },
+          "panelOpen": {
+            "signature": "boolean"
+          },
+          "setLayerVisible": {
+            "signature": "(visible: boolean) => void"
+          },
+          "userRevision": {
+            "signature": "number"
+          }
+        },
+        "signature": ""
+      },
+      "OverlayStoreConfig": {
+        "kind": "interface",
+        "members": {
+          "actions?": {
+            "signature": "((set: (partial: ((state: OverlayStoreBase & TExtra) => Partial<OverlayStoreBase & TExtra>) | Partial<OverlayStoreBase & TExtra>) => void, get: () => OverlayStoreBase & TExtra & TActions) => TActions) | undefined"
+          },
+          "extra": {
+            "signature": "TExtra"
+          },
+          "onClose?": {
+            "signature": "(() => Partial<TExtra>) | undefined"
+          },
+          "overlayId?": {
+            "signature": "string | undefined"
+          }
+        },
+        "signature": "<TExtra extends Record<string, unknown>, TActions extends Record<string, (...args: never[]) => void>>"
+      },
+      "PRIMARY_BLUE": {
+        "kind": "const",
+        "signature": "string"
+      },
+      "PRIMARY_BLUE_HEX": {
+        "kind": "const",
+        "signature": "string"
+      },
+      "PanelControls": {
+        "kind": "interface",
+        "members": {
+          "close": {
+            "signature": "() => void"
+          },
+          "isOpen": {
+            "signature": "boolean"
+          },
+          "open": {
+            "signature": "(params?: unknown) => void"
+          }
+        },
+        "signature": ""
+      },
+      "PanelHeader": {
+        "kind": "const",
+        "signature": "(props: { title: string; subtitle?: string | undefined; }) => ReactNode"
+      },
+      "PanelProps": {
+        "kind": "interface",
+        "members": {
+          "close": {
+            "signature": "() => void"
+          },
+          "params": {
+            "signature": "unknown"
+          }
+        },
+        "signature": ""
+      },
+      "PopupCardRow": {
+        "kind": "interface",
+        "members": {
+          "field": {
+            "signature": "string"
+          },
+          "format?": {
+            "signature": "\"date\" | \"label\" | \"number\" | \"text\" | undefined"
+          },
+          "label?": {
+            "signature": "string | undefined"
+          },
+          "labelKey?": {
+            "signature": "string | undefined"
+          },
+          "variant?": {
+            "signature": "\"block\" | \"chip\" | \"row\" | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "PopupCardSpec": {
+        "kind": "interface",
+        "members": {
+          "attributionField?": {
+            "signature": "string | undefined"
+          },
+          "rows?": {
+            "signature": "PopupCardRow[] | undefined"
+          },
+          "severityField?": {
+            "signature": "string | undefined"
+          },
+          "severityLabelField?": {
+            "signature": "string | undefined"
+          },
+          "titleField": {
+            "signature": "string"
+          }
+        },
+        "signature": ""
+      },
+      "PopupCreditsOptions": {
+        "kind": "interface",
+        "members": {
+          "dark?": {
+            "signature": "boolean | undefined"
+          },
+          "detailsLabel?": {
+            "signature": "string | undefined"
+          },
+          "labels?": {
+            "signature": "AttributionLabels | undefined"
+          },
+          "logoAssets?": {
+            "signature": "((ref: AttributionLogoRef) => AttributionLogoAsset | undefined) | undefined"
+          },
+          "sourceLinkLabel?": {
+            "signature": "string | undefined"
+          },
+          "surface?": {
+            "signature": "\"content\" | \"image\" | \"map\" | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "RasterAttributionDescriptor": {
+        "kind": "interface",
+        "members": {
+          "contributors": {
+            "signature": "readonly Attribution[]"
+          },
+          "layerId": {
+            "signature": "string"
+          },
+          "sourceId": {
+            "signature": "string"
+          }
+        },
+        "signature": ""
+      },
+      "RelativeTimeOptions": {
+        "kind": "interface",
+        "members": {
+          "locale?": {
+            "signature": "string | undefined"
+          },
+          "now?": {
+            "signature": "number | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "RenderedMapAttributionOptions": {
+        "kind": "interface",
+        "members": {
+          "complementaryGradientGroups?": {
+            "signature": "readonly (readonly string[])[] | undefined"
+          },
+          "featureContributorKey?": {
+            "signature": "((feature: MapGeoJSONFeature) => string | undefined) | undefined"
+          },
+          "layerContributors?": {
+            "signature": "Readonly<Record<string, readonly Attribution[]>> | undefined"
+          },
+          "resolveCustomContributors?": {
+            "signature": "(() => readonly Attribution[]) | undefined"
+          },
+          "resolveFeatureContributors?": {
+            "signature": "((feature: MapGeoJSONFeature) => readonly Attribution[] | undefined) | undefined"
+          },
+          "resolveTileCoverageContributors?": {
+            "signature": "(() => readonly Attribution[]) | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "RichTranslationValues": {
+        "kind": "type",
+        "signature": "{ [x: string]: ((chunks: ReactNode) => ReactNode) | Date | number | string; }"
+      },
+      "RoadAlert": {
+        "kind": "interface",
+        "members": {
+          "alongMeters": {
+            "signature": "number"
+          },
+          "approach?": {
+            "signature": "undefined | { leadSec: number; minM: number; maxM: number; }"
+          },
+          "coord": {
+            "signature": "LngLat"
+          },
+          "id": {
+            "signature": "string"
+          },
+          "speedLimitKmh?": {
+            "signature": "number | undefined"
+          },
+          "type": {
+            "signature": "RoadAlertType"
+          }
+        },
+        "signature": ""
+      },
+      "RoadAlertType": {
+        "kind": "type",
+        "signature": "\"give_way\" | \"pedestrian_crossing\" | \"railway_crossing\" | \"speed_camera\" | \"stop\" | \"traffic_calming\" | \"traffic_incident\" | \"tunnel\""
+      },
+      "RoadConditionSeverityLabel": {
+        "kind": "type",
+        "signature": "\"critical\" | \"major\" | \"minor\" | \"moderate\" | \"none\" | \"unknown\""
+      },
+      "SelectedPlace": {
+        "kind": "interface",
+        "members": {
+          "address": {
+            "signature": "string"
+          },
+          "category?": {
+            "signature": "string | undefined"
+          },
+          "coordinates": {
+            "signature": "LngLat"
+          },
+          "id": {
+            "signature": "string"
+          },
+          "name": {
+            "signature": "string"
+          }
+        },
+        "signature": ""
+      },
+      "SlottedLayer": {
+        "kind": "type",
+        "signature": "AddLayerObject & { slot: MapLayerSlot; order?: number | undefined; }"
+      },
+      "SlottedLayersToRemove": {
+        "kind": "interface",
+        "members": {
+          "layerIds": {
+            "signature": "readonly string[]"
+          },
+          "sourceIds?": {
+            "signature": "readonly string[] | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "StackMap": {
+        "kind": "interface",
+        "members": {
+          "getLayer": {
+            "signature": "(id: string) => undefined | { type: string; }"
+          },
+          "getLayersOrder": {
+            "signature": "() => string[]"
+          },
+          "moveLayer": {
+            "signature": "(id: string, beforeId?: string | undefined) => unknown"
+          }
+        },
+        "signature": ""
+      },
+      "SxStyleObject": {
+        "kind": "type",
+        "signature": "CSSPseudoSelectorProps<Theme> | CSSSelectorObjectOrCssVariables<Theme> | SystemCssProperties<Theme> | null"
+      },
+      "TemperatureUnit": {
+        "kind": "type",
+        "signature": "\"celsius\" | \"fahrenheit\""
+      },
+      "TranslationValues": {
+        "kind": "type",
+        "signature": "{ [x: string]: Date | number | string; }"
+      },
+      "Translator": {
+        "kind": "interface",
+        "members": {
+          "()": {
+            "signature": "(key: string, values?: TranslationValues | undefined): string"
+          },
+          "has": {
+            "signature": "(key: string) => boolean"
+          },
+          "rich": {
+            "signature": "(key: string, values?: RichTranslationValues | undefined) => ReactNode"
+          }
+        },
+        "signature": ""
+      },
+      "UnitSystem": {
+        "kind": "type",
+        "signature": "\"imperial\" | \"metric\""
+      },
+      "Units": {
+        "kind": "interface",
+        "members": {
+          "temperatureUnit": {
+            "signature": "TemperatureUnit"
+          },
+          "unitSystem": {
+            "signature": "UnitSystem"
+          },
+          "windSpeedUnit": {
+            "signature": "WindSpeedUnit"
+          }
+        },
+        "signature": ""
+      },
+      "VectorLineReference": {
+        "kind": "interface",
+        "members": {
+          "source": {
+            "signature": "string"
+          },
+          "sourceLayer": {
+            "signature": "string"
+          }
+        },
+        "signature": ""
+      },
+      "VoiceInput": {
+        "kind": "interface",
+        "members": {
+          "cancel": {
+            "signature": "() => void"
+          },
+          "start": {
+            "signature": "(locale: string, callbacks: VoiceInputCallbacks) => void"
+          },
+          "stop": {
+            "signature": "() => void"
+          }
+        },
+        "signature": ""
+      },
+      "VoiceInputCallbacks": {
+        "kind": "interface",
+        "members": {
+          "onEnd": {
+            "signature": "() => void"
+          },
+          "onError": {
+            "signature": "(error: VoiceInputError) => void"
+          },
+          "onFinal": {
+            "signature": "(text: string) => void"
+          },
+          "onPartial": {
+            "signature": "(text: string) => void"
+          }
+        },
+        "signature": ""
+      },
+      "VoiceInputError": {
+        "kind": "type",
+        "signature": "\"aborted\" | \"audio-capture\" | \"busy\" | \"generic\" | \"language-not-supported\" | \"no-speech\" | \"not-allowed\" | \"unavailable\""
+      },
+      "WebIntegrationModule": {
+        "kind": "interface",
+        "members": {
+          "legend?": {
+            "signature": "ComponentType | undefined"
+          },
+          "mapControl?": {
+            "signature": "ComponentType | undefined"
+          },
+          "mapLayer?": {
+            "signature": "ComponentType | undefined"
+          },
+          "panel?": {
+            "signature": "ComponentType<PanelProps> | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "WebSdk": {
+        "hostImplemented": true,
+        "kind": "interface",
+        "members": {
+          "AttributionStrip": {
+            "signature": "(props: AttributionStripProps) => ReactNode"
+          },
+          "BRAND": {
+            "signature": "string"
+          },
+          "BRAND_HEX": {
+            "signature": "string"
+          },
+          "BRAND_LIGHT": {
+            "signature": "string"
+          },
+          "Dialog": {
+            "signature": "(props: DialogProps) => ReactNode"
+          },
+          "EMPTY_FEATURE_COLLECTION": {
+            "signature": "FeatureCollection<Geometry, GeoJsonProperties>"
+          },
+          "LocationMinimap": {
+            "signature": "(props: LocationMinimapProps) => ReactNode"
+          },
+          "MAP_LAYER_SLOTS": {
+            "signature": "readonly MapLayerSlot[]"
+          },
+          "MapControlButton": {
+            "signature": "(props: { label: string; onClick(): void; children: ReactNode; }) => ReactNode"
+          },
+          "OverlayLegend": {
+            "signature": "(props: OverlayLegendProps) => ReactNode"
+          },
+          "PRIMARY_BLUE": {
+            "signature": "string"
+          },
+          "PRIMARY_BLUE_HEX": {
+            "signature": "string"
+          },
+          "PanelHeader": {
+            "signature": "(props: { title: string; subtitle?: string | undefined; }) => ReactNode"
+          },
+          "addAttributedRasterSource": {
+            "signature": "(map: Pick<Map$1, \"addSource\" | \"getSource\">, sourceId: string, specification: RasterDEMSourceSpecification | RasterSourceSpecification, contributors: readonly Attribution[], receiptMode?: \"response\" | \"uniform\" | undefined) => void"
+          },
+          "addLayerInSlot": {
+            "signature": "(map: Map$1, spec: AddLayerObject, slot: MapLayerSlot, order?: number | undefined) => void"
+          },
+          "apiClient": {
+            "signature": "ApiClient"
+          },
+          "bearingBetween": {
+            "signature": "(a: LngLat, b: LngLat) => number"
+          },
+          "buildPopupCard": {
+            "signature": "(spec: PopupCardSpec, properties: Record<string, unknown>, resolveLabel?: ((key: string) => string) | undefined) => string"
+          },
+          "buildPopupCreditsHtml": {
+            "signature": "(attributions: readonly Attribution[], options?: PopupCreditsOptions | undefined) => string"
+          },
+          "contributorKey": {
+            "signature": "(receipt: Attribution) => string"
+          },
+          "createHeatmapPaint": {
+            "signature": "(weightProperty: string, weightMax: number) => { \"heatmap-radius\"?: DataDrivenPropertyValueSpecification<number> | undefined; \"heatmap-radius-transition\"?: TransitionSpecification | undefined; \"heatmap-weight\"?: DataDrivenPropertyValueSpecification<number> | undefined; \"heatmap-intensity\"?: PropertyValueSpecification<number> | undefined; \"heatmap-intensity-transition\"?: TransitionSpecification | undefined; \"heatmap-color\"?: ExpressionSpecification | undefined; \"heatmap-opacity\"?: PropertyValueSpecification<number> | undefined; \"heatmap-opacity-transition\"?: TransitionSpecification | undefined; }"
+          },
+          "createOverlayStore": {
+            "signature": "<TExtra extends Record<string, unknown>, TActions extends Record<string, (...args: never[]) => void> = Record<never, never>>(config: OverlayStoreConfig<TExtra, TActions>) => OverlayStore<OverlayStoreBase & TExtra & TActions>"
+          },
+          "dataSourceToAttribution": {
+            "signature": "<T extends SourceCreditMetadata>(ds: T) => Attribution"
+          },
+          "defineWebIntegration": {
+            "signature": "<T extends WebIntegrationModule>(module: T) => T"
+          },
+          "escapeHtml": {
+            "signature": "(str: string) => string"
+          },
+          "findVectorLineReference": {
+            "signature": "(map: Map$1, sourceHints: readonly RegExp[]) => VectorLineReference | null"
+          },
+          "formatArea": {
+            "signature": "(squareMetres: number, system?: UnitSystem | undefined) => string"
+          },
+          "formatDuration": {
+            "signature": "(seconds: number, locale: string) => string"
+          },
+          "formatMeasurementDistance": {
+            "signature": "(metres: number, system?: UnitSystem | undefined) => string"
+          },
+          "formatRelativeTime": {
+            "signature": "(value: Date | number | string, options?: RelativeTimeOptions | undefined) => string"
+          },
+          "getMapClickOwner": {
+            "signature": "(event: object) => null | string"
+          },
+          "haversineDistance": {
+            "signature": "(a: LngLat, b: LngLat) => number"
+          },
+          "integrationDatabaseName": {
+            "signature": "(integrationId: string) => string"
+          },
+          "isApiClientError": {
+            "signature": "(value: unknown) => value is ApiClientError"
+          },
+          "localizedTextFor": {
+            "signature": "(text: LocalizedText | undefined, locale: string) => string | undefined"
+          },
+          "mobileFullScreenDialogPaperSx": {
+            "signature": "SxStyleObject"
+          },
+          "moveLayerToSlot": {
+            "signature": "(map: StackMap, layerId: string, slot: MapLayerSlot, order: number) => void"
+          },
+          "parseContributors": {
+            "signature": "(value: unknown) => Attribution[] | undefined"
+          },
+          "readCapturedContributors": {
+            "signature": "(value: unknown) => Attribution[] | undefined"
+          },
+          "registerCustomMapHitTester": {
+            "signature": "(map: object, id: string, hit: (point: CanvasPoint) => boolean) => () => void"
+          },
+          "registerInteractiveLayers": {
+            "signature": "(ids: readonly string[]) => () => void"
+          },
+          "registerMapClickMode": {
+            "signature": "(id: string, mode: { isActive: () => boolean; onPick: (lngLat: [number, number]) => void; }) => () => void"
+          },
+          "registerMapOverlayInteraction": {
+            "signature": "(map: Map$1, registration: MapOverlayInteractionRegistration) => () => void"
+          },
+          "removeMapOverlayPopup": {
+            "signature": "(map: Map$1, popup: Popup) => void"
+          },
+          "removeSlottedLayers": {
+            "signature": "(map: Pick<Map$1, \"getLayer\" | \"getLayersOrder\" | \"getSource\" | \"removeLayer\" | \"removeSource\">, layerIds: readonly string[], sourceIds?: readonly string[] | undefined) => void"
+          },
+          "replaceMapOverlayPopup": {
+            "signature": "(map: Map$1, popup: Popup) => void"
+          },
+          "runOverlayTransaction": {
+            "signature": "(overlayId: string, desired: { panelOpen: boolean; layerVisible?: boolean | undefined; }, origin: OverlayChangeOrigin) => void"
+          },
+          "sanitizeUrl": {
+            "signature": "(url: string) => string"
+          },
+          "selectActiveAlert": {
+            "signature": "(alerts: RoadAlert[], alongMeters: number, speedMps: number, spoken: string[]) => ActiveAlert | null"
+          },
+          "serializeContributors": {
+            "signature": "(receipts: readonly Attribution[]) => string"
+          },
+          "setLayerVisibility": {
+            "signature": "(map: Map$1, layerId: string, visible: boolean) => void"
+          },
+          "setOverlayLayerVisible": {
+            "signature": "(overlayId: string, visible: boolean, origin: OverlayChangeOrigin) => void"
+          },
+          "snapshotContributors": {
+            "signature": "(...groups: readonly (readonly Attribution[])[]) => Attribution[]"
+          },
+          "subscribeStyleLoaded": {
+            "signature": "(map: Map$1, apply: () => void) => () => void"
+          },
+          "useApiBase": {
+            "signature": "() => string"
+          },
+          "useAssetUrl": {
+            "signature": "() => (path: string) => string"
+          },
+          "useContributorResolver": {
+            "signature": "() => (evidence: ContributorEvidence) => Attribution[]"
+          },
+          "useCurrentLocation": {
+            "signature": "() => (options?: undefined | { highAccuracy?: boolean | undefined; }) => Promise<ForegroundLocationResult>"
+          },
+          "useDateTimeFormat": {
+            "signature": "() => DateTimeFormatters"
+          },
+          "useDebouncedCallback": {
+            "signature": "<T extends (...args: never[]) => void>(callback: T, delay: number) => T"
+          },
+          "useDeviceCapabilities": {
+            "signature": "() => DeviceCapabilities"
+          },
+          "useFullScreenOnMobile": {
+            "signature": "() => boolean"
+          },
+          "useGeoJsonSourceDataBridge": {
+            "signature": "(params: Pick<MapContextValue, \"mapReady\" | \"mapRef\" | \"styleVersion\"> & { visible: boolean; }) => GeoJsonSourceDataBridgeHandle"
+          },
+          "useIntegrationFetch": {
+            "signature": "() => (path: string, init?: RequestInit | undefined) => Promise<Response>"
+          },
+          "useIntegrationId": {
+            "signature": "() => string"
+          },
+          "useIntegrationStorage": {
+            "signature": "() => IntegrationStorage"
+          },
+          "useLocale": {
+            "signature": "() => string"
+          },
+          "useMap": {
+            "signature": "() => MapContextValue"
+          },
+          "useMapAttributions": {
+            "signature": "(layerKey: string, attributions: Attribution[]) => void"
+          },
+          "useMapIds": {
+            "signature": "() => MapIds"
+          },
+          "useMapLayerGroup": {
+            "signature": "(group: MapLayerGroup | null) => void"
+          },
+          "useMapOverlayInteraction": {
+            "signature": "(options: MapOverlayInteractionOptions) => void"
+          },
+          "useMapOverlayPopup": {
+            "signature": "(open?: boolean | undefined) => { show: (popup: Popup) => void; close: () => void; }"
+          },
+          "useMapView": {
+            "signature": "() => MapView"
+          },
+          "useMarkerMapAttributions": {
+            "signature": "(key: string, element: Element | null, contributors: readonly Attribution[], channel?: \"geometry\" | \"text\" | undefined) => void"
+          },
+          "useNavIncidents": {
+            "signature": "() => { incidents: IncidentAlert[]; }"
+          },
+          "useNavigationActive": {
+            "signature": "() => boolean"
+          },
+          "useNavigationProgress": {
+            "signature": "() => NavigationProgress | null"
+          },
+          "useOverlayExclusion": {
+            "signature": "(overlayId: string, layerVisible: boolean) => void"
+          },
+          "useOverlayLayerVisible": {
+            "signature": "(overlayId: string) => boolean"
+          },
+          "useOverlayMinZoom": {
+            "signature": "(overlayId: string) => number"
+          },
+          "useOverlayPanelOpen": {
+            "signature": "(overlayId: string) => boolean"
+          },
+          "useOverlaySetLayerVisible": {
+            "signature": "(overlayId: string) => (visible: boolean) => void"
+          },
+          "useOverlayVisibilitySetter": {
+            "signature": "(overlayId: string) => (visible: boolean) => void"
+          },
+          "usePanel": {
+            "signature": "() => PanelControls"
+          },
+          "usePopupCreditOptions": {
+            "signature": "() => PopupCreditsOptions"
+          },
+          "useRasterMapAttributions": {
+            "signature": "(key: string, descriptors: readonly RasterAttributionDescriptor[], visible: boolean) => void"
+          },
+          "useRenderedMapAttributions": {
+            "signature": "(layerKey: string, layerIds: readonly string[], visible: boolean, options?: RenderedMapAttributionOptions | undefined) => void"
+          },
+          "useSelectedPlace": {
+            "signature": "() => SelectedPlace | null"
+          },
+          "useSlottedLayersCleanup": {
+            "signature": "(mapRef: RefObject<Map$1 | null>, collect: () => SlottedLayersToRemove) => void"
+          },
+          "useStyleSyncedLayer": {
+            "signature": "(params: { map: MapContextValue; visible: boolean; sourceId: string; layerId: string; addSource: (map: Map$1) => void; addLayer: (map: Map$1) => void; deps: DependencyList; }) => void"
+          },
+          "useTranslations": {
+            "signature": "(namespace?: string | undefined) => Translator"
+          },
+          "useUnits": {
+            "signature": "() => Units"
+          },
+          "useUserLocation": {
+            "signature": "() => LngLat | null"
+          },
+          "useVoiceInput": {
+            "signature": "() => VoiceInput | null"
+          },
+          "useWakeLock": {
+            "signature": "(active: boolean) => void"
+          },
+          "withFeatureContributors": {
+            "signature": "<T extends { properties?: Record<string, unknown> | null; }>(feature: T, receipts: readonly Attribution[]) => T & { properties: Record<string, unknown> & { _mapAttributions: string; }; }"
+          }
+        },
+        "signature": ""
+      },
+      "WindSpeedUnit": {
+        "kind": "type",
+        "signature": "\"kmh\" | \"knots\" | \"mph\" | \"ms\""
+      },
+      "addAttributedRasterSource": {
+        "kind": "const",
+        "signature": "(map: Pick<Map$1, \"addSource\" | \"getSource\">, sourceId: string, specification: RasterDEMSourceSpecification | RasterSourceSpecification, contributors: readonly Attribution[], receiptMode?: \"response\" | \"uniform\" | undefined) => void"
+      },
+      "addLayerInSlot": {
+        "kind": "const",
+        "signature": "(map: Map$1, spec: AddLayerObject, slot: MapLayerSlot, order?: number | undefined) => void"
+      },
+      "apiClient": {
+        "kind": "const",
+        "signature": "ApiClient"
+      },
+      "bearingBetween": {
+        "kind": "const",
+        "signature": "(a: LngLat, b: LngLat) => number"
+      },
+      "buildPopupCard": {
+        "kind": "const",
+        "signature": "(spec: PopupCardSpec, properties: Record<string, unknown>, resolveLabel?: ((key: string) => string) | undefined) => string"
+      },
+      "buildPopupCreditsHtml": {
+        "kind": "const",
+        "signature": "(attributions: readonly Attribution[], options?: PopupCreditsOptions | undefined) => string"
+      },
+      "contributorKey": {
+        "kind": "const",
+        "signature": "(receipt: Attribution) => string"
+      },
+      "createHeatmapPaint": {
+        "kind": "const",
+        "signature": "(weightProperty: string, weightMax: number) => { \"heatmap-radius\"?: DataDrivenPropertyValueSpecification<number> | undefined; \"heatmap-radius-transition\"?: TransitionSpecification | undefined; \"heatmap-weight\"?: DataDrivenPropertyValueSpecification<number> | undefined; \"heatmap-intensity\"?: PropertyValueSpecification<number> | undefined; \"heatmap-intensity-transition\"?: TransitionSpecification | undefined; \"heatmap-color\"?: ExpressionSpecification | undefined; \"heatmap-opacity\"?: PropertyValueSpecification<number> | undefined; \"heatmap-opacity-transition\"?: TransitionSpecification | undefined; }"
+      },
+      "createOverlayStore": {
+        "kind": "const",
+        "signature": "<TExtra extends Record<string, unknown>, TActions extends Record<string, (...args: never[]) => void> = Record<never, never>>(config: OverlayStoreConfig<TExtra, TActions>) => OverlayStore<OverlayStoreBase & TExtra & TActions>"
+      },
+      "dataSourceToAttribution": {
+        "kind": "const",
+        "signature": "<T extends SourceCreditMetadata>(ds: T) => Attribution"
+      },
+      "defineWebIntegration": {
+        "kind": "function",
+        "signature": "<T extends WebIntegrationModule>(module: T): T"
+      },
+      "escapeHtml": {
+        "kind": "const",
+        "signature": "(str: string) => string"
+      },
+      "findVectorLineReference": {
+        "kind": "const",
+        "signature": "(map: Map$1, sourceHints: readonly RegExp[]) => VectorLineReference | null"
+      },
+      "formatArea": {
+        "kind": "const",
+        "signature": "(squareMetres: number, system?: UnitSystem | undefined) => string"
+      },
+      "formatDuration": {
+        "kind": "const",
+        "signature": "(seconds: number, locale: string) => string"
+      },
+      "formatMeasurementDistance": {
+        "kind": "const",
+        "signature": "(metres: number, system?: UnitSystem | undefined) => string"
+      },
+      "formatRelativeTime": {
+        "kind": "const",
+        "signature": "(value: Date | number | string, options?: RelativeTimeOptions | undefined) => string"
+      },
+      "getMapClickOwner": {
+        "kind": "const",
+        "signature": "(event: object) => null | string"
+      },
+      "haversineDistance": {
+        "kind": "const",
+        "signature": "(a: LngLat, b: LngLat) => number"
+      },
+      "integrationDatabaseName": {
+        "kind": "const",
+        "signature": "(integrationId: string) => string"
+      },
+      "isApiClientError": {
+        "kind": "const",
+        "signature": "(value: unknown) => value is ApiClientError"
+      },
+      "localizedTextFor": {
+        "kind": "const",
+        "signature": "(text: LocalizedText | undefined, locale: string) => string | undefined"
+      },
+      "mobileFullScreenDialogPaperSx": {
+        "kind": "const",
+        "signature": "SxStyleObject"
+      },
+      "moveLayerToSlot": {
+        "kind": "const",
+        "signature": "(map: StackMap, layerId: string, slot: MapLayerSlot, order: number) => void"
+      },
+      "parseContributors": {
+        "kind": "const",
+        "signature": "(value: unknown) => Attribution[] | undefined"
+      },
+      "readCapturedContributors": {
+        "kind": "const",
+        "signature": "(value: unknown) => Attribution[] | undefined"
+      },
+      "registerCustomMapHitTester": {
+        "kind": "const",
+        "signature": "(map: object, id: string, hit: (point: CanvasPoint) => boolean) => () => void"
+      },
+      "registerInteractiveLayers": {
+        "kind": "const",
+        "signature": "(ids: readonly string[]) => () => void"
+      },
+      "registerMapClickMode": {
+        "kind": "const",
+        "signature": "(id: string, mode: { isActive: () => boolean; onPick: (lngLat: [number, number]) => void; }) => () => void"
+      },
+      "registerMapOverlayInteraction": {
+        "kind": "const",
+        "signature": "(map: Map$1, registration: MapOverlayInteractionRegistration) => () => void"
+      },
+      "removeMapOverlayPopup": {
+        "kind": "const",
+        "signature": "(map: Map$1, popup: Popup) => void"
+      },
+      "removeSlottedLayers": {
+        "kind": "const",
+        "signature": "(map: Pick<Map$1, \"getLayer\" | \"getLayersOrder\" | \"getSource\" | \"removeLayer\" | \"removeSource\">, layerIds: readonly string[], sourceIds?: readonly string[] | undefined) => void"
+      },
+      "replaceMapOverlayPopup": {
+        "kind": "const",
+        "signature": "(map: Map$1, popup: Popup) => void"
+      },
+      "runOverlayTransaction": {
+        "kind": "const",
+        "signature": "(overlayId: string, desired: { panelOpen: boolean; layerVisible?: boolean | undefined; }, origin: OverlayChangeOrigin) => void"
+      },
+      "sanitizeUrl": {
+        "kind": "const",
+        "signature": "(url: string) => string"
+      },
+      "selectActiveAlert": {
+        "kind": "const",
+        "signature": "(alerts: RoadAlert[], alongMeters: number, speedMps: number, spoken: string[]) => ActiveAlert | null"
+      },
+      "serializeContributors": {
+        "kind": "const",
+        "signature": "(receipts: readonly Attribution[]) => string"
+      },
+      "setLayerVisibility": {
+        "kind": "const",
+        "signature": "(map: Map$1, layerId: string, visible: boolean) => void"
+      },
+      "setOverlayLayerVisible": {
+        "kind": "const",
+        "signature": "(overlayId: string, visible: boolean, origin: OverlayChangeOrigin) => void"
+      },
+      "snapshotContributors": {
+        "kind": "const",
+        "signature": "(...groups: readonly (readonly Attribution[])[]) => Attribution[]"
+      },
+      "subscribeStyleLoaded": {
+        "kind": "const",
+        "signature": "(map: Map$1, apply: () => void) => () => void"
+      },
+      "useApiBase": {
+        "kind": "const",
+        "signature": "() => string"
+      },
+      "useAssetUrl": {
+        "kind": "const",
+        "signature": "() => (path: string) => string"
+      },
+      "useContributorResolver": {
+        "kind": "const",
+        "signature": "() => (evidence: ContributorEvidence) => Attribution[]"
+      },
+      "useCurrentLocation": {
+        "kind": "const",
+        "signature": "() => (options?: undefined | { highAccuracy?: boolean | undefined; }) => Promise<ForegroundLocationResult>"
+      },
+      "useDateTimeFormat": {
+        "kind": "const",
+        "signature": "() => DateTimeFormatters"
+      },
+      "useDebouncedCallback": {
+        "kind": "const",
+        "signature": "<T extends (...args: never[]) => void>(callback: T, delay: number) => T"
+      },
+      "useDeviceCapabilities": {
+        "kind": "const",
+        "signature": "() => DeviceCapabilities"
+      },
+      "useFullScreenOnMobile": {
+        "kind": "const",
+        "signature": "() => boolean"
+      },
+      "useGeoJsonSourceDataBridge": {
+        "kind": "const",
+        "signature": "(params: Pick<MapContextValue, \"mapReady\" | \"mapRef\" | \"styleVersion\"> & { visible: boolean; }) => GeoJsonSourceDataBridgeHandle"
+      },
+      "useIntegrationFetch": {
+        "kind": "const",
+        "signature": "() => (path: string, init?: RequestInit | undefined) => Promise<Response>"
+      },
+      "useIntegrationId": {
+        "kind": "const",
+        "signature": "() => string"
+      },
+      "useIntegrationStorage": {
+        "kind": "const",
+        "signature": "() => IntegrationStorage"
+      },
+      "useLocale": {
+        "kind": "const",
+        "signature": "() => string"
+      },
+      "useMap": {
+        "kind": "const",
+        "signature": "() => MapContextValue"
+      },
+      "useMapAttributions": {
+        "kind": "const",
+        "signature": "(layerKey: string, attributions: Attribution[]) => void"
+      },
+      "useMapIds": {
+        "kind": "const",
+        "signature": "() => MapIds"
+      },
+      "useMapLayerGroup": {
+        "kind": "const",
+        "signature": "(group: MapLayerGroup | null) => void"
+      },
+      "useMapOverlayInteraction": {
+        "kind": "const",
+        "signature": "(options: MapOverlayInteractionOptions) => void"
+      },
+      "useMapOverlayPopup": {
+        "kind": "const",
+        "signature": "(open?: boolean | undefined) => { show: (popup: Popup) => void; close: () => void; }"
+      },
+      "useMapView": {
+        "kind": "const",
+        "signature": "() => MapView"
+      },
+      "useMarkerMapAttributions": {
+        "kind": "const",
+        "signature": "(key: string, element: Element | null, contributors: readonly Attribution[], channel?: \"geometry\" | \"text\" | undefined) => void"
+      },
+      "useNavIncidents": {
+        "kind": "const",
+        "signature": "() => { incidents: IncidentAlert[]; }"
+      },
+      "useNavigationActive": {
+        "kind": "const",
+        "signature": "() => boolean"
+      },
+      "useNavigationProgress": {
+        "kind": "const",
+        "signature": "() => NavigationProgress | null"
+      },
+      "useOverlayExclusion": {
+        "kind": "const",
+        "signature": "(overlayId: string, layerVisible: boolean) => void"
+      },
+      "useOverlayLayerVisible": {
+        "kind": "const",
+        "signature": "(overlayId: string) => boolean"
+      },
+      "useOverlayMinZoom": {
+        "kind": "const",
+        "signature": "(overlayId: string) => number"
+      },
+      "useOverlayPanelOpen": {
+        "kind": "const",
+        "signature": "(overlayId: string) => boolean"
+      },
+      "useOverlaySetLayerVisible": {
+        "kind": "const",
+        "signature": "(overlayId: string) => (visible: boolean) => void"
+      },
+      "useOverlayVisibilitySetter": {
+        "kind": "const",
+        "signature": "(overlayId: string) => (visible: boolean) => void"
+      },
+      "usePanel": {
+        "kind": "const",
+        "signature": "() => PanelControls"
+      },
+      "usePopupCreditOptions": {
+        "kind": "const",
+        "signature": "() => PopupCreditsOptions"
+      },
+      "useRasterMapAttributions": {
+        "kind": "const",
+        "signature": "(key: string, descriptors: readonly RasterAttributionDescriptor[], visible: boolean) => void"
+      },
+      "useRenderedMapAttributions": {
+        "kind": "const",
+        "signature": "(layerKey: string, layerIds: readonly string[], visible: boolean, options?: RenderedMapAttributionOptions | undefined) => void"
+      },
+      "useSelectedPlace": {
+        "kind": "const",
+        "signature": "() => SelectedPlace | null"
+      },
+      "useSlottedLayersCleanup": {
+        "kind": "const",
+        "signature": "(mapRef: RefObject<Map$1 | null>, collect: () => SlottedLayersToRemove) => void"
+      },
+      "useStyleSyncedLayer": {
+        "kind": "const",
+        "signature": "(params: { map: MapContextValue; visible: boolean; sourceId: string; layerId: string; addSource: (map: Map$1) => void; addLayer: (map: Map$1) => void; deps: DependencyList; }) => void"
+      },
+      "useTranslations": {
+        "kind": "const",
+        "signature": "(namespace?: string | undefined) => Translator"
+      },
+      "useUnits": {
+        "kind": "const",
+        "signature": "() => Units"
+      },
+      "useUserLocation": {
+        "kind": "const",
+        "signature": "() => LngLat | null"
+      },
+      "useVoiceInput": {
+        "kind": "const",
+        "signature": "() => VoiceInput | null"
+      },
+      "useWakeLock": {
+        "kind": "const",
+        "signature": "(active: boolean) => void"
+      },
+      "withFeatureContributors": {
+        "kind": "const",
+        "signature": "<T extends { properties?: Record<string, unknown> | null; }>(feature: T, receipts: readonly Attribution[]) => T & { properties: Record<string, unknown> & { _mapAttributions: string; }; }"
+      }
+    },
+    "./shared": {
+      "SHARED_MUI_SUBPATHS": {
+        "kind": "const",
+        "signature": "readonly string[]"
+      },
+      "SHARED_SPECIFIERS": {
+        "kind": "const",
+        "signature": "readonly [\"react\", \"react/jsx-runtime\", \"react-dom\", \"maplibre-gl\", \"@mui/material\", \"@mui/material/styles\", \"@mui/material/utils\", \"@mui/material/colors\", \"@emotion/react\", \"@emotion/styled\", \"@tanstack/react-query\", \"@openmapx/web-sdk\"]"
+      },
+      "WEB_SDK_EXPORTS": {
+        "kind": "const",
+        "signature": "readonly (keyof WebSdk)[]"
+      },
+      "isSharedSpecifier": {
+        "kind": "function",
+        "signature": "(specifier: string): boolean"
+      }
+    },
+    "./testing": {
+      "provideWebSdkHost": {
+        "kind": "function",
+        "signature": "(host: Partial<WebSdk>): void"
+      }
+    }
+  },
+  "frozen": false,
+  "governedBy": "webPlatform",
+  "package": "@openmapx/web-sdk",
+  "referenced": {
+    "ATTRIBUTION_LOGOS": {
+      "kind": "const",
+      "signature": "readonly [\"openweather\", \"mapillary\", \"maptiler\", \"tdx\"]"
+    },
+    "ATTRIBUTION_SURFACES": {
+      "kind": "const",
+      "signature": "readonly [\"map\", \"content\", \"image\"]"
+    },
+    "ClockTimeFormatOptions": {
+      "kind": "interface",
+      "members": {
+        "seconds?": {
+          "signature": "boolean | undefined"
+        },
+        "timeZone?": {
+          "signature": "string | undefined"
+        }
+      },
+      "signature": "extends DateTimeFormatOptions"
+    },
+    "DateTimeFormatOptions": {
+      "kind": "interface",
+      "members": {
+        "timeZone?": {
+          "signature": "string | undefined"
+        }
+      },
+      "signature": ""
+    },
+    "Licensing": {
+      "kind": "type",
+      "signature": "{ version: 1; bindings: readonly { scope: \"data\" | \"imagery\" | \"service\" | \"software\" | \"style\"; subject: string; license: { kind: \"custom\"; id: string; namespace: string; name: string; url?: string | undefined; version?: string | undefined; } | { kind: \"per-item\"; raw?: string | undefined; url?: string | undefined; } | { kind: \"public-domain\"; name: string; url?: string | undefined; } | { kind: \"spdx\"; expression: string; url?: string | undefined; } | { kind: \"status\"; id: \"CC-PDM-1.0\"; url?: string | undefined; } | { kind: \"unknown\"; raw?: string | undefined; url?: string | undefined; }; notice?: string | undefined; conditions?: readonly string[] | undefined; attribution?: undefined | { placement: \"details\" | \"visible\"; surfaces: readonly (\"content\" | \"image\" | \"map\")[]; basis: \"licence\" | \"provider-terms\" | \"recommendation\" | \"unresolved\"; reviewedAt: string; evidenceUrls: readonly string[]; reason: string; compactText?: string | undefined; logo?: \"mapillary\" | \"maptiler\" | \"openweather\" | \"tdx\" | undefined; prominence?: \"normal\" | undefined; includePublisher?: true | undefined; }; }[]; declarations?: readonly { text?: string | undefined; url?: string | undefined; }[] | undefined; }"
+    },
+    "SourceCreditMetadata": {
+      "kind": "interface",
+      "members": {
+        "attribution?": {
+          "signature": "string | undefined"
+        },
+        "licensing": {
+          "signature": "unknown"
+        },
+        "name": {
+          "signature": "string"
+        },
+        "notes?": {
+          "signature": "string | undefined"
+        },
+        "sourceId": {
+          "signature": "string"
+        },
+        "url": {
+          "signature": "string"
+        }
+      },
+      "signature": ""
+    },
+    "contributorKey@packages/extension-contracts/src/contributors.ts": {
+      "kind": "function",
+      "signature": "(receipt: Attribution): string"
+    },
+    "dataSourceToAttribution@packages/extension-contracts/src/contributors.ts": {
+      "kind": "function",
+      "signature": "<T extends SourceCreditMetadata>(ds: T): Attribution"
+    },
+    "parseContributors@packages/extension-contracts/src/contributors.ts": {
+      "kind": "function",
+      "signature": "(value: unknown): Attribution[] | undefined"
+    },
+    "readCapturedContributors@packages/extension-contracts/src/contributors.ts": {
+      "kind": "function",
+      "signature": "(value: unknown): Attribution[] | undefined"
+    },
+    "serializeContributors@packages/extension-contracts/src/contributors.ts": {
+      "kind": "function",
+      "signature": "(receipts: readonly Attribution[]): string"
+    },
+    "snapshotContributors@packages/extension-contracts/src/contributors.ts": {
+      "kind": "function",
+      "signature": "(...groups: readonly (readonly Attribution[])[]): Attribution[]"
+    },
+    "withFeatureContributors@packages/extension-contracts/src/contributors.ts": {
+      "kind": "function",
+      "signature": "<T extends { properties?: Record<string, unknown> | null; }>(feature: T, receipts: readonly Attribution[]): T & { properties: Record<string, unknown> & { _mapAttributions: string; }; }"
+    }
+  },
+  "schemaVersion": 1,
+  "version": "1.0"
+}

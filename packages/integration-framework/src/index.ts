@@ -30,6 +30,7 @@ export type {
   EmailDisclosure,
   EmailProvider,
   HealthCheckResult,
+  HostIntegrationContext,
   HttpClient,
   HttpClientOptions,
   HttpResponse,

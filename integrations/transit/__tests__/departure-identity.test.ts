@@ -1,4 +1,4 @@
-import type { IntegrationContext, TransitProvider } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, TransitProvider } from "@openmapx/integration-framework";
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
 import { withAttribution } from "@openmapx/mobility-core/result";
 import type { VehicleJourney } from "@openmapx/mobility-core/transit";
@@ -124,7 +124,7 @@ describe("vehicle journey lookup across a merged departure's trip ids", () => {
         domain === "transit"
           ? [{ manifest: { dataSources: [] }, providers: new Map([["transit", providers]]) }]
           : [],
-    } as unknown as IntegrationContext;
+    } as unknown as HostIntegrationContext;
     return createTransitOrchestrator(ctx);
   }
 

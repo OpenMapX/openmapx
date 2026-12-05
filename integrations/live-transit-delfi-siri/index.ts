@@ -1,13 +1,13 @@
 import {
   createManifestAttribution,
-  type IntegrationContext,
+  type HostIntegrationContext,
   type RealtimeProvider,
 } from "@openmapx/integration-framework";
 import { withAttribution } from "@openmapx/mobility-core/result";
 import { createSiriClient } from "./client";
 import { matchJourneyPlatforms } from "./match";
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const attribution = createManifestAttribution();
   attribution.set(ctx.manifest.dataSources ?? []);
   const client = createSiriClient(ctx);

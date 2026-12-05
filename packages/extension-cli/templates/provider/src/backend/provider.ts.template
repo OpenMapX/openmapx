@@ -1,0 +1,72 @@
+import type { HttpClient } from "@openmapx/integration-sdk";
+import type { LngLat } from "@openmapx/integration-sdk/geo";
+import {
+  round4,
+  type WeatherOptions,
+  type WeatherProvider,
+  type WeatherResponse,
+} from "@openmapx/integration-sdk/weather";
+
+export interface UpstreamWeatherPayload {
+  current: {
+    time: string;
+    temperatureC: number;
+    weatherCode: number;
+    isDay: boolean;
+    humidity?: number;
+    windSpeedKmh?: number;
+  };
+}
+
+export function mapCurrentWeather(
+  payload: UpstreamWeatherPayload,
+  coords: LngLat,
+  options?: WeatherOptions,
+): WeatherResponse {
+  const { current } = payload;
+  const temperature =
+    options?.units === "imperial" ? (current.temperatureC * 9) / 5 + 32 : current.temperatureC;
+  const windSpeed =
+    current.windSpeedKmh === undefined
+      ? undefined
+      : options?.units === "imperial"
+        ? current.windSpeedKmh * 0.621371
+        : current.windSpeedKmh;
+
+  return {
+    location: coords,
+    current: {
+      temperature,
+      ...(current.humidity === undefined ? {} : { humidity: current.humidity }),
+      ...(windSpeed === undefined ? {} : { windSpeed }),
+      weatherCode: current.weatherCode,
+      isDay: current.isDay,
+      time: current.time,
+    },
+    source: "__ID__",
+  };
+}
+
+export function createWeatherProvider(options: {
+  http: HttpClient;
+  endpoint: string;
+}): WeatherProvider {
+  const { http, endpoint } = options;
+
+  return {
+    id: "__ID__",
+    priority: 50,
+
+    async getCurrentWeather(coords: LngLat, weatherOptions?: WeatherOptions): Promise<WeatherResponse> {
+      const [lng, lat] = coords;
+      const payload = await http.get<UpstreamWeatherPayload>(endpoint, {
+        params: {
+          lat: round4(lat),
+          lng: round4(lng),
+        },
+        cache: { ttl: 300 },
+      });
+      return mapCurrentWeather(payload, coords, weatherOptions);
+    },
+  };
+}

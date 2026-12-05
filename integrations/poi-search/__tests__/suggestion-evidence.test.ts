@@ -1,6 +1,6 @@
 import type { BrandSuggestResponse } from "@openmapx/core";
 import { brandSuggestionRows, presetSuggestionRows, rankAutocompleteRows } from "@openmapx/core";
-import type { IntegrationContext, RouteHandler } from "@openmapx/integration-framework";
+import type { HostIntegrationContext, RouteHandler } from "@openmapx/integration-framework";
 import type { PresetMatch } from "@openmapx/presets";
 import { describe, expect, it, vi } from "vitest";
 import { setup } from "../index";
@@ -18,7 +18,7 @@ async function response(path: string, query: Record<string, string>): Promise<un
       withCache: async (_key: string, _ttl: number, load: () => Promise<unknown>) => load(),
     },
     log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-  } as unknown as IntegrationContext);
+  } as unknown as HostIntegrationContext);
   let payload: unknown;
   const reply = {
     header: () => reply,

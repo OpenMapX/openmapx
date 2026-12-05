@@ -95,6 +95,14 @@ describe("installed backend bundle imports", () => {
   });
 
   it.each([
+    [
+      'import "@openmapx/integration-sdk/api-report.json" with { type: "json" };',
+      "@openmapx/integration-sdk/api-report.json",
+    ],
+    [
+      'import "@openmapx/web-sdk/api-report.json" with { type: "json" };',
+      "@openmapx/web-sdk/api-report.json",
+    ],
     ['import "@openmapx/integration-framework";', "@openmapx/integration-framework"],
     ['import "@openmapx/integration-sdk/not-an-entry";', "@openmapx/integration-sdk/not-an-entry"],
     [

@@ -7,7 +7,7 @@ sidebar_position: 4
 # Community extensions
 
 Install community components through **Admin → Extensions** or
-`pnpm openmapx ext`. An extension can contain integration artifacts, container
+`openmapx extensions`. An extension can contain integration artifacts, container
 services, or both. An integration artifact can include backend code and browser
 code.
 
@@ -177,6 +177,11 @@ Select an entry, inspect the preview and confirm the installation. For an
 extension outside a catalog, use **Install from URL** with its `extension.json`
 URL. Direct URL installs always have community trust.
 
+Update offers compare semantic versions, and the review shows a changelog link
+before updating. Pre-release offers require **Show pre-releases** for that
+extension. Enable and disable apply to the whole extension, including all its
+integrations and services.
+
 ## Standalone integrations
 
 Use **Extensions → Install integration** for an integration that has no
@@ -221,23 +226,23 @@ The same operations are available on the CLI:
 
 ```bash
 SESSION="$HOME/.local/state/openmapx/admin-session"
-pnpm openmapx ext browse --session-file "$SESSION"                 # list the catalog
-pnpm openmapx ext preview <catalog-id> --session-file "$SESSION"   # inspect the review and its fingerprint
-pnpm openmapx ext install <catalog-id> --confirmation <fingerprint> --session-file "$SESSION"
-pnpm openmapx ext preview https://example.com/my-ext/extension.json --session-file "$SESSION"
-pnpm openmapx ext install https://example.com/my-ext/extension.json --confirmation <fingerprint> --session-file "$SESSION"
-pnpm openmapx ext list --session-file "$SESSION"                   # what's installed
-pnpm openmapx ext update <id> --session-file "$SESSION"            # update when it asks for nothing new
-pnpm openmapx ext disable <id> --session-file "$SESSION"           # stop it, keep it installed
-pnpm openmapx ext enable <id> --session-file "$SESSION"            # start it again
-pnpm openmapx ext remove <id> --keep-data --session-file "$SESSION"   # uninstall, keep its data
-pnpm openmapx ext remove <id> --remove-data --session-file "$SESSION" # uninstall and delete its data
-pnpm openmapx ext purge <id> --session-file "$SESSION"             # delete the data an uninstall kept
-pnpm openmapx ext prereleases <id> on --session-file "$SESSION"    # offer its pre-release versions
+pnpm openmapx extensions browse --session-file "$SESSION"                 # list the catalog
+pnpm openmapx extensions preview <catalog-id> --session-file "$SESSION"   # inspect the review and its fingerprint
+pnpm openmapx extensions install <catalog-id> --confirmation <fingerprint> --session-file "$SESSION"
+pnpm openmapx extensions preview https://example.com/my-ext/extension.json --session-file "$SESSION"
+pnpm openmapx extensions install https://example.com/my-ext/extension.json --confirmation <fingerprint> --session-file "$SESSION"
+pnpm openmapx extensions list --session-file "$SESSION"                   # what's installed
+pnpm openmapx extensions update <id> --session-file "$SESSION"            # update when it asks for nothing new
+pnpm openmapx extensions disable <id> --session-file "$SESSION"           # stop it, keep it installed
+pnpm openmapx extensions enable <id> --session-file "$SESSION"            # start it again
+pnpm openmapx extensions remove <id> --keep-data --session-file "$SESSION"   # uninstall, keep its data
+pnpm openmapx extensions remove <id> --remove-data --session-file "$SESSION" # uninstall and delete its data
+pnpm openmapx extensions purge <id> --session-file "$SESSION"             # delete the data an uninstall kept
+pnpm openmapx extensions prereleases <id> on --session-file "$SESSION"    # offer its pre-release versions
 pnpm openmapx extensions recover <jobId> --session-file "$SESSION" # retry a job pending recovery
 ```
 
-`ext remove` needs exactly one of `--keep-data` and `--remove-data`.
+`extensions remove` needs exactly one of `--keep-data` and `--remove-data`.
 `--remove-data` and `purge` delete data for good and ask for a typed `y`, or
 `--yes`. The [CLI reference](../developer/cli-reference.md) lists every command.
 
@@ -261,11 +266,11 @@ with `--set-file <key>=-` to read it from standard input. A file may hold at
 most 65,536 bytes, and exactly one trailing newline is removed from it:
 
 ```bash
-pnpm openmapx ext preview <idOrUrl> --session-file "$SESSION"
-pnpm openmapx ext install <idOrUrl> --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
+pnpm openmapx extensions preview <idOrUrl> --session-file "$SESSION"
+pnpm openmapx extensions install <idOrUrl> --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
 # An update that asks for anything new needs a review of the same catalog ID:
-pnpm openmapx ext preview <id> --session-file "$SESSION"
-pnpm openmapx ext update <id> --confirmation <fingerprint> --session-file "$SESSION"
+pnpm openmapx extensions preview <id> --session-file "$SESSION"
+pnpm openmapx extensions update <id> --confirmation <fingerprint> --session-file "$SESSION"
 ```
 
 Without `--confirmation`, an update is queued directly, and its job refuses it,
@@ -286,7 +291,7 @@ changes against the installed version, and the warnings and problems.
 Preview may fetch and stage repositories. Direct manifest URLs follow the same
 review flow and always have community trust. Because install, and update with
 `--confirmation` or `--set`, obtain another preview, respect the
-one-preview-per-30-seconds limit after an explicit `ext preview` before
+one-preview-per-30-seconds limit after an explicit `extensions preview` before
 invoking them. A 429 exits without retrying; wait for its `Retry-After` before
 a deliberate new invocation.
 
@@ -321,6 +326,14 @@ automatically.
 ## What happens on install
 
 Install is a queued orchestration with ownership records and recovery journals.
+Before it queues, resolution and verification produce a review of components,
+backend/browser code, grants, ports and required settings, with one full-access
+notice and a community acknowledgement. The administrator supplies required
+human inputs; the platform provisions generated values before enabling.
+Optional services are registered and shown in review but not started; enable
+them later in Services. Installation finishes only after enabled services pass
+the health/running checks below.
+
 It attempts rollback on failure; a rollback or cleanup failure still requires
 operator investigation. Do not assume a failed job left every component
 unchanged.
@@ -448,7 +461,31 @@ agent with the same credentials, and `api` can install any artifact as an
 admin anyway. What the agent guarantees is that every installed file is one it
 verified and recorded.
 
-### The service sandbox
+### The default container and grants
+
+An extension's approved grants are stored with its installation. An update
+asking for a grant not yet approved stops for a new review showing the difference.
+The grant identifiers are:
+
+| Access                               | Grant                                            |
+| ------------------------------------ | ------------------------------------------------ |
+| Read-only/read-write host directory  | `host-path:<source>:ro`, `host-path:<source>:rw` |
+| Host networking                      | `host-network`                                   |
+| Device, GPU                          | `device:<path>`, `gpu`                           |
+| Each added Linux capability          | `capability:<NAME>`                              |
+| Privileged container, logging driver | `privileged`, `logging`                          |
+| Platform service network             | `platform-service:<id>`                          |
+| Platform access to the extension     | `reachable-by-platform`                          |
+| Services of the same extension       | `peer-services`                                  |
+| Database role                        | `database-role:<name>`                           |
+
+`reachable-by-platform` shares `openmapx-extensions` with API, data-manager and
+other granted extensions, which can reach each other. A platform-service grant
+shares `openmapx-ext-<platform-service-id>` with that built-in and other
+extensions granted it; do not rely on the network for authentication.
+`peer-services` uses `openmapx-peers-<extensionId>`. A service cannot claim a
+built-in service's id. Docker socket, secrets-directory and agent-state access
+remain unrequestable. See [the full grant model](../developer/service-manifest.md#grants-and-networks).
 
 The sandbox is derived from provenance, not the manifest's `quality` label:
 manifests loaded from the community store are third-party, must say `community`,
@@ -525,6 +562,9 @@ browser and in the mobile app's web view with the page's full access. These
 reduce the blast radius of a malformed
 archive. They cannot establish that the author's code is safe.
 
+The agent records the SHA-256 of declared entry files; the API verifies their
+bytes again before loading them.
+
 The agent also refuses an archive it would not load, before it replaces
 anything:
 
@@ -546,7 +586,7 @@ Extension previews have an independent limit of one request per 30 seconds per
 network peer key. Install and update admission share a separate bucket with the
 same limit. At the HTTP level, preview can therefore be followed immediately by
 a deliberate install or update write. The CLI's install/update acquire their own
-fresh preview, so after `ext preview` they must also respect the preview bucket.
+fresh preview, so after `extensions preview` they must also respect the preview bucket.
 Repeated requests in either bucket return 429 with
 `Retry-After`; there is no automatic mutation retry. Administrator, CSRF and
 broader API rate limits still apply.
@@ -643,7 +683,7 @@ An entry may also carry:
   whose **Show pre-releases** switch you turned on, and only while its version
   is higher than the stable entry's. An extension with only a pre-release entry
   is not listed. Turn its pre-releases on with
-  `pnpm openmapx ext prereleases <id> on`; the store shows the switch only for
+  `openmapx extensions prereleases <id> on`; the store shows the switch only for
   extensions it lists or that are installed.
 - `"changelog"` is an HTTPS link to release notes, shown as **What's new** and in
   the review. A link that is not HTTPS is dropped. A manifest's own `changelog`
@@ -744,7 +784,7 @@ run, or remove the data.
 
 Data an uninstall kept is listed under **Data kept from uninstalled
 extensions** on the **Installed** tab. **Remove data** there, or
-`pnpm openmapx ext purge <id>`, deletes it later; the request is refused for an
+`openmapx extensions purge <id>`, deletes it later; the request is refused for an
 extension that is installed and for an id of which nothing is kept.
 
 A removal can be refused, before it starts or part way. What was not deleted
@@ -911,6 +951,9 @@ write that branch can add denials and also drop earlier ones.
 - A feed with `schemaVersion` and no lists is a readable, empty feed and lifts
   every revocation.
 
+The feed is deny-only and its format evolves additively: readers ignore unknown
+keys, `schemaVersion` stays `1`, and an incompatible successor needs a new URL.
+
 Revoke by merging a change to `revocations.json`, not by editing the catalog: a
 catalog's own `removed` or `critical` block stops installs and updates only,
 never an installed copy, and installations that pin the catalogue read it at
@@ -921,6 +964,37 @@ Service repos installed as part of an extension are pinned and marked
 managed-by-extension. Update them through the extension (which re-pins every part
 together). A manual refresh of a managed repository is refused.
 :::
+
+## Safe mode and recovery
+
+Use safe mode when installed code prevents normal operation. Set
+`OPENMAPX_SAFE_MODE=1` or run `openmapx control safe-mode on`: the API starts
+without installed integrations and the web app without installed UI; built-ins
+load. After three unclean exits in ten minutes, counted only for boots that
+started loading installed code, the next boot enters safe mode automatically.
+The `safe-mode` attention item explains why and names the integration when
+known. A watchdog also exits the process if its event loop remains blocked.
+
+The attention item's action leaves safe mode through
+`POST /api/admin/safe-mode/leave`; it returns 409 while the environment variable
+forces safe mode. `openmapx control safe-mode off` is the host alternative.
+`openmapx extensions disable <id>` queues a disable job; with `--offline` it
+works without the API and requires PostGIS. See [Safe mode and recovery](./safe-mode.md)
+for the complete repair sequence.
+
+## Extension data
+
+An integration's scheduled tasks appear in Activity separately from admin jobs.
+Its own tables live in `ext_<id>`, with hyphens replaced by underscores, and
+are included in whole-database backups. Service volumes need `backup: true`.
+See [Backup and restore](./backup-and-restore.md).
+
+Person-owned rows should reference the platform user table with cascade
+deletion. Data that cannot cascade uses the integration's export/erase handler:
+unreachable erasures are recorded as pending and replayed when it next loads.
+Keep-data uninstall is refused while erasures are pending, but erasures arriving
+after uninstall are not replayed; kept data must cascade or be removed. Exports
+ask loaded handlers and list the extensions they could not ask.
 
 ## Example: OpenConditions
 
@@ -955,9 +1029,9 @@ versions left to the operator:
 
    ```bash
    SESSION="$HOME/.local/state/openmapx/admin-session"   # your administrator session cookie
-   pnpm openmapx ext preview openconditions --session-file "$SESSION"
+   pnpm openmapx extensions preview openconditions --session-file "$SESSION"
    # After reviewing the preview, wait for its preview rate-limit window if needed:
-   pnpm openmapx ext install openconditions --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
+   pnpm openmapx extensions install openconditions --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
    ```
 
    In the admin panel, the same review asks for the required settings and the

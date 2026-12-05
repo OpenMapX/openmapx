@@ -3,7 +3,6 @@ import {
   DEFAULT_FETCH_JSON_MAX_BYTES,
   DEFAULT_FETCH_TIMEOUT_MS,
   FetchJsonHttpError,
-  fetchWithRedirects,
   hasPotentiallyCredentialBearingHeaders,
   readBoundedJsonResponse,
 } from "@openmapx/core";
@@ -27,6 +26,12 @@ import {
   boundedIntegrationResponseStream,
   bufferIntegrationResponse,
 } from "./utils/integration-http-response";
+import {
+  assertIntegrationHttpDestination,
+  createIntegrationHttpTransport,
+  fetchIntegrationResponse,
+  type IntegrationHttpPolicy,
+} from "./utils/integration-http-transport";
 import { createIntegrationLogger } from "./utils/integration-logger";
 
 const integrationSingleFlight = new BoundedSingleFlight(1_000);
@@ -34,28 +39,6 @@ const integrationSingleFlight = new BoundedSingleFlight(1_000);
 function cacheTtlWithJitter(ttlSeconds: number): number {
   if (ttlSeconds < 60) return ttlSeconds;
   return Math.max(1, Math.round(ttlSeconds * (0.9 + Math.random() * 0.2)));
-}
-
-/** Retain late-response ownership while caller cancellation interrupts redirect cleanup. */
-function awaitHttpResponse(operation: Promise<Response>, signal: AbortSignal): Promise<Response> {
-  return new Promise<Response>((resolve, reject) => {
-    const abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-    if (signal.aborted) abort();
-    void operation.then(
-      (response) => {
-        signal.removeEventListener("abort", abort);
-        if (signal.aborted) {
-          void response.body?.cancel(signal.reason).catch(() => {});
-          reject(signal.reason);
-        } else resolve(response);
-      },
-      (error) => {
-        signal.removeEventListener("abort", abort);
-        reject(error);
-      },
-    );
-  });
 }
 
 /**
@@ -72,7 +55,11 @@ function redirectPolicyFor(headers: Record<string, string> | undefined): "error"
   return hasPotentiallyCredentialBearingHeaders(callerHeaders) ? "error" : undefined;
 }
 
-export function createHttpClient(_log: Logger): HttpClient {
+export function createHttpClient(
+  _log: Logger,
+  policy: IntegrationHttpPolicy = {},
+): HttpClient & { dispose(): Promise<void> } {
+  const transport = createIntegrationHttpTransport(policy);
   const signalFor = (options?: HttpClientOptions, operationSignal = options?.signal) => {
     const timeout = AbortSignal.timeout(options?.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS);
     return operationSignal ? AbortSignal.any([operationSignal, timeout]) : timeout;
@@ -109,11 +96,14 @@ export function createHttpClient(_log: Logger): HttpClient {
     options: HttpClientOptions | undefined,
     signal: AbortSignal,
   ): Promise<T> => {
-    const response = await fetch(url, {
-      ...init,
+    const response = await fetchIntegrationResponse(
+      url,
+      init,
       signal,
-      redirect: redirectPolicyFor(options?.headers),
-    });
+      redirectPolicyFor(options?.headers),
+      policy,
+      transport,
+    );
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       // Provider keys often sit in the query string, so the message never names the URL.
@@ -133,56 +123,14 @@ export function createHttpClient(_log: Logger): HttpClient {
     const signal = signalFor(options);
     const initialUrl = urlFor(url, options).toString();
     const redirect = options.redirect ?? redirectPolicyFor(options.headers);
-    if (typeof redirect === "object") {
-      if (!redirect.allowedHosts.length) {
-        throw new Error("integration HTTP redirect allowlist must not be empty");
-      }
-      let previousOrigin = new URL(initialUrl).origin;
-      let credentialsRemoved = false;
-      const response = await awaitHttpResponse(
-        fetchWithRedirects(initialUrl, {
-          ...init,
-          headers: init.headers ?? options.headers,
-          signal,
-          allowedRedirectHosts: [...redirect.allowedHosts],
-          follow203Redirect: redirect.follow203,
-          maxRedirects: redirect.maxRedirects,
-          validateRedirectUrl: (next, previous) => {
-            if (
-              next.username ||
-              next.password ||
-              (previous.protocol === "https:" && next.protocol !== "https:")
-            ) {
-              // The core helper's default rejection includes the full target URL.
-              throw new Error("integration HTTP redirect target rejected");
-            }
-            return true;
-          },
-          cleanupDeadlineAt: Date.now() + (options.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS),
-          fetchImplementation: (input, nextInit) => {
-            const origin = new URL(input).origin;
-            credentialsRemoved ||= origin !== previousOrigin;
-            previousOrigin = origin;
-            const headers = new Headers(nextInit?.headers);
-            if (credentialsRemoved) {
-              headers.delete("authorization");
-              headers.delete("cookie");
-              headers.delete("proxy-authorization");
-            }
-            return fetch(input, { ...nextInit, headers });
-          },
-        }),
-        signal,
-      );
-      return { response, signal };
-    }
-    signal.throwIfAborted();
-    const response = await fetch(initialUrl, {
-      ...init,
-      headers: init.headers ?? options.headers,
+    const response = await fetchIntegrationResponse(
+      initialUrl,
+      { ...init, headers: init.headers ?? options.headers },
       signal,
       redirect,
-    });
+      policy,
+      transport,
+    );
     return { response, signal };
   };
   const boundedResponse = async <T>(
@@ -220,10 +168,12 @@ export function createHttpClient(_log: Logger): HttpClient {
     };
   };
   return {
+    dispose: () => transport.dispose({ force: true }),
     async get<T>(url: string, options?: HttpClientOptions): Promise<T> {
       const u = urlFor(url, options);
 
       if (options?.cache?.ttl) {
+        await assertIntegrationHttpDestination(u.toString(), policy, signalFor(options));
         const cacheKey = httpCacheKey(u.toString(), options?.headers);
         const cacheTtl = options.cache.ttl;
         const epoch = await cacheInvalidation.captureEpoch();

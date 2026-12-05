@@ -2,7 +2,7 @@ import type { BBox } from "@openmapx/core";
 import {
   captureIntegrationContributorCatalogue,
   collectOrderedProviders,
-  type IntegrationContext,
+  type HostIntegrationContext,
   parseContributors,
   resolveCapturedContributors,
   snapshotContributors,
@@ -35,7 +35,7 @@ type FlowCapableProvider = RoadConditionsProvider & {
  * in this order, so of two equally fresh copies of a situation the earlier
  * provider's survives.
  */
-export function collectProviders(ctx: IntegrationContext): RoadConditionsProvider[] {
+export function collectProviders(ctx: HostIntegrationContext): RoadConditionsProvider[] {
   return collectOrderedProviders<RoadConditionsProvider>(ctx, "road-conditions").map(
     ({ provider }) => provider,
   );
@@ -80,7 +80,7 @@ function sourceIds(e: RoadConditionEvent): string[] {
  * all providers' events), not a fallback chain.
  */
 export async function aggregateRoadConditions(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   bbox: BBox,
   opts?: RoadConditionsQuery,
 ): Promise<RoadConditionEvent[]> {
@@ -169,7 +169,7 @@ function matchesClassification(e: RoadConditionEvent, opts?: RoadConditionsQuery
  * collapse across providers.
  */
 export async function aggregateRoadFlow(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   bbox: BBox,
   opts?: RoadFlowQuery,
 ): Promise<RoadFlowSegmentWithProvider[]> {

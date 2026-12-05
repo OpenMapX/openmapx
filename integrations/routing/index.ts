@@ -10,7 +10,7 @@ import {
 } from "@openmapx/core";
 import {
   captureCacheWriter,
-  type IntegrationContext,
+  type HostIntegrationContext,
   parseWgs84BoundingBox,
   parseWgs84Point,
   parseWgs84PointList,
@@ -119,7 +119,7 @@ function routeMetricValues(result: DirectionsResult): {
 }
 
 function recordRoutingRequest(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   args: {
     providerId: string;
     mode: TravelMode;
@@ -148,7 +148,10 @@ function isUnsupportedExclusionsError(error: unknown): boolean {
   return error instanceof RoutingProviderError && error.code === "unsupported-exclusions";
 }
 
-async function planDirectionsRequest(ctx: IntegrationContext, request: ParsedDirectionsRequest) {
+async function planDirectionsRequest(
+  ctx: HostIntegrationContext,
+  request: ParsedDirectionsRequest,
+) {
   const { waypoints, avoidClosures, routingOptions: baseRoutingOptions } = request;
   const closureRefTime = resolveTravelInstant(
     waypoints,
@@ -325,7 +328,7 @@ export function cacheTtlSeconds(travelInstant: Date | undefined): number {
 }
 
 async function withOptionalCache<T>(
-  ctx: IntegrationContext,
+  ctx: HostIntegrationContext,
   key: string,
   ttl: number,
   factory: () => Promise<T>,
@@ -340,7 +343,7 @@ async function withOptionalCache<T>(
  */
 const MAX_MATCH_TRACE_POINTS = 10_000;
 
-export function setup(ctx: IntegrationContext): void {
+export function setup(ctx: HostIntegrationContext): void {
   const { getRoutingProviders, getOptimizeProviders, getMatchProvider } =
     createRoutingOrchestrator(ctx);
 

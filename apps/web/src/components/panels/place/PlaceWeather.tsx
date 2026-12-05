@@ -37,7 +37,13 @@ export function PlaceWeather({ lat, lng }: Props) {
   return (
     <Box sx={{ py: 1 }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-        <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={28} />
+        <WeatherIcon
+          code={current.weatherCode}
+          isDay={current.isDay}
+          time={current.time}
+          location={[lng, lat]}
+          size={28}
+        />
         <Typography sx={{ fontWeight: 600, fontSize: 18 }}>
           {Math.round(current.temperature)}°C
         </Typography>

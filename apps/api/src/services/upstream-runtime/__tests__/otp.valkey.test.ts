@@ -1,3 +1,4 @@
+import "../../../test/integration-http";
 import { randomUUID } from "node:crypto";
 import { createNoopLogger, fakeHttpClient } from "@openmapx/integration-framework/testing";
 import Redis from "ioredis";
