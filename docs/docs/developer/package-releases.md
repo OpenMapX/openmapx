@@ -15,7 +15,8 @@ publication. Until then, `ignore` in `.changeset/config.json` lists both SDKs, s
 release does not bump them through their dependency on it. The first publication removes them
 from that list. Changesets refuses a versioned package that depends on an unversioned private
 one, so the backend SDK can leave the list only once its bundled private workspace packages are
-no longer in its `dependencies`. Source versions do not establish public registry availability.
+no longer in its `dependencies`. The declared-imports policy check currently requires them
+there, so that check changes in the same step. Source versions do not establish public registry availability.
 Private workspaces are never published or tagged.
 
 ## Prepare and review a batch
