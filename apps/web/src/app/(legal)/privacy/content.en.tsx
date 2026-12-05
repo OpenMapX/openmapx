@@ -12,6 +12,7 @@ import { sectionSlug } from "@openmapx/core/legal";
 import type { PublicLegalConfig } from "@openmapx/core/server-api";
 import { emailCountryName, emailTransferNote } from "../emailDisclosure";
 import { generatePrivacySectionsFromManifests } from "../generateLegalSections";
+import { IntegrationPrivacyNotices, IntegrationRetentionItems } from "./IntegrationPrivacyNotices";
 import { privacyTitles } from "./sections";
 
 export default function PrivacyContent({
@@ -54,7 +55,7 @@ export default function PrivacyContent({
           mb: 4,
         }}
       >
-        Last updated: December 2, 2026
+        Last updated: December 5, 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -109,8 +110,8 @@ export default function PrivacyContent({
           </li>
           <li>
             <Typography>
-              Passing on traffic and hazard reports you submit to OpenConditions, if you use that
-              feature (see Section&nbsp;8)
+              Passing on what you submit through features of installed extensions (see
+              Section&nbsp;8)
             </Typography>
           </li>
           <li>
@@ -648,76 +649,12 @@ export default function PrivacyContent({
           Art.&nbsp;49(1)(a)&nbsp;GDPR.
         </Typography>
       </Section>
-      <Section title={T.crowdReports}>
-        <Typography>
-          If this instance offers traffic and hazard reports, you can report a situation on the
-          road, such as an accident, a hazard or a closure, and confirm or deny a report others made
-          when you approach it. You can do so without an account. Reports go to the OpenConditions
-          service this instance&apos;s operator connects, which turns them into traffic messages for
-          everyone.
-        </Typography>
-        <ul>
-          <li>
-            <Typography>
-              <strong>A reporting identity on this device, not linked to your account.</strong> When
-              you first send a report or vote, your browser creates a key pair and keeps it in this
-              browser&apos;s IndexedDB storage (database <code>openmapx:crowd</code>). The private
-              key is created as non-extractable: the browser can sign with it, but no script,
-              OpenMapX&apos;s own included, can read or copy it. A reporting permission that is
-              valid for about a day, and renewed with your next report or vote after that, is kept
-              in local storage (<code>openmapx:crowd:grant</code>) together with the identifier of
-              the key it was issued for. Every report and vote is signed with the private key, which
-              never leaves the browser. The key is never connected to your OpenMapX account, and
-              OpenMapX does not store reports in its own database. It acts as a pseudonym:
-              OpenConditions can tell that reports came from the same device, but not from whom.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>What is sent.</strong> A report contains the kind of situation, the location
-              you chose for it, an optional severity, the time and the public key with its
-              signature. A vote contains the report it refers to, whether you confirm or deny it,
-              the time and the public key with its signature; since you are asked only when you
-              approach a report, a vote also shows that the device was near that place at that time.
-              OpenMapX&apos;s server forwards them without your IP address or browser details, so
-              OpenConditions sees only the server. To limit abuse, OpenMapX&apos;s server counts the
-              reports, votes and enrollments each address sends, only in memory, and forgets the
-              address within about three minutes of its last request.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>What OpenConditions keeps.</strong> It stores the public key, when it was last
-              used and a reliability score derived from how earlier reports turned out. It keeps
-              your reports and votes linked to the key and uses that link to check whether the
-              reports of one device are plausible together and to limit abuse. A key that is not
-              used for 12 months is deleted together with its votes; its reports then stay only as
-              unlinked traffic information. A key that was blocked for abuse stays on the block list
-              while the block stands.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>What is published.</strong> The resulting traffic messages, with their
-              location, kind and time, are shown to all users and may be shared with other traffic
-              information services. They never carry the key.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Ending the link.</strong> Clearing this browser&apos;s site data, or deleting
-              your account in this browser, deletes the key from the device. After that, nobody can
-              connect the reporting identity to you, and OpenConditions deletes it 12 months after
-              its last use.
-            </Typography>
-          </li>
-        </ul>
-        <Typography sx={{ mt: 1 }}>
-          The legal basis is Art.&nbsp;6(1)(f) GDPR: our legitimate interest, and that of other road
-          users, in current and reliable information about traffic and hazards, including keeping
-          false and abusive reports out.
-        </Typography>
-      </Section>
+      <IntegrationPrivacyNotices
+        title={T.extensions}
+        integrations={integrations}
+        locale="en"
+        empty="No installed extension on this instance adds processing of its own."
+      />
       <Section title={T.thirdParty}>
         <Typography>
           To provide its mapping features, OpenMapX sends requests to various third-party APIs. When
@@ -944,8 +881,8 @@ export default function PrivacyContent({
               receive no user-related data at all. Our server fetches repository files without
               transmitting any coordinates, search queries, or user identifiers. No transfer of
               personal data occurs in these cases. Our server no longer contacts NASA FIRMS or USGS:
-              hazard data from them reaches OpenMapX through the OpenConditions instance, which
-              fetches their public feeds without any user data.
+              hazard data from them reaches OpenMapX through an installed road-conditions extension,
+              which fetches their public feeds without any user data.
             </Typography>
           </li>
         </ul>
@@ -990,25 +927,16 @@ export default function PrivacyContent({
           </li>
           <li>
             <Typography>
-              <strong>Traffic reporting key</strong> (IndexedDB database <code>openmapx:crowd</code>
-              , localStorage <code>openmapx:crowd:grant</code>) — If you send a traffic or hazard
-              report or vote, the non-extractable reporting key pair is kept in IndexedDB and its
-              current reporting permission in localStorage (see Section&nbsp;8). They stay until you
-              clear this browser&apos;s site data or delete your account in it.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
               <strong>Storage of installed extensions</strong> (localStorage keys beginning{" "}
               <code>openmapx:ext:&lt;extension id&gt;:</code>, IndexedDB databases named{" "}
               <code>openmapx:ext:&lt;extension id&gt;</code>) — Extensions that the operator of this
               instance installed can keep data in this browser under these names; which data an
-              extension keeps is up to that extension. This storage belongs to the browser, not to
-              an account: it is shared by every account that signs in here and stays after sign-out.
-              OpenMapX keeps an index of the extensions that used storage (localStorage{" "}
-              <code>openmapx:extensions:storage-owners</code>) so that it can find their data again.
-              All of it is deleted when you delete your account in this browser, or when you clear
-              this browser&apos;s site data.
+              extension keeps is up to that extension (see Section&nbsp;8). This storage belongs to
+              the browser, not to an account: it is shared by every account that signs in here and
+              stays after sign-out. OpenMapX keeps an index of the extensions that used storage
+              (localStorage <code>openmapx:extensions:storage-owners</code>) so that it can find
+              their data again. All of it is deleted when you delete your account in this browser,
+              or when you clear this browser&apos;s site data.
             </Typography>
           </li>
           <li>
@@ -1306,14 +1234,7 @@ export default function PrivacyContent({
               successful outcome records after 24 hours; neither contains contribution content.
             </Typography>
           </li>
-          <li>
-            <Typography>
-              <strong>Traffic and hazard reports</strong> — the reporting identity is deleted by
-              OpenConditions 12 months after its last use, together with its votes; its reports stay
-              only as unlinked traffic information (see Section&nbsp;8). The key on your device
-              stays until you clear this browser&apos;s site data or delete your account in it.
-            </Typography>
-          </li>
+          <IntegrationRetentionItems integrations={integrations} locale="en" />
           <li>
             <Typography>
               <strong>Persisted application logs</strong> — automatically deleted after{" "}

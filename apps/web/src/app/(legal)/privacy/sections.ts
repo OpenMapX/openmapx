@@ -17,7 +17,7 @@ const KEYS = [
   "accounts",
   "reviews",
   "osmContributions",
-  "crowdReports",
+  "extensions",
   "thirdParty",
   "cookies",
   "caching",
@@ -43,7 +43,7 @@ const TITLES: Record<Loc, Record<SectionKey, { title: string; label: string }>> 
       title: "7. OpenStreetMap Contributions",
       label: "OSM Contributions",
     },
-    crowdReports: { title: "8. Traffic and Hazard Reports", label: "Traffic Reports" },
+    extensions: { title: "8. Features of Installed Extensions", label: "Installed Extensions" },
     thirdParty: {
       title: "9. Third-Party Services and Data Transfers",
       label: "Third-Party Services",
@@ -68,7 +68,10 @@ const TITLES: Record<Loc, Record<SectionKey, { title: string; label: string }>> 
       title: "7. OpenStreetMap-Beiträge",
       label: "OpenStreetMap-Beiträge",
     },
-    crowdReports: { title: "8. Verkehrs- und Gefahrenmeldungen", label: "Verkehrsmeldungen" },
+    extensions: {
+      title: "8. Funktionen installierter Erweiterungen",
+      label: "Installierte Erweiterungen",
+    },
     thirdParty: {
       title: "9. Drittanbieter-Dienste und Datenübermittlungen",
       label: "Drittanbieter-Dienste",

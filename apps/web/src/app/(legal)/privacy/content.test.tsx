@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 
+import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
 import type { PublicLegalConfig } from "@openmapx/core/server-api";
 import {
   CACHE_STORAGE_NAMES,
   EXTENSION_STORAGE_PREFIX,
   STORAGE_KEYS,
 } from "@openmapx/core/storage-keys";
-import { render } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import crowdReportsDe from "../../../../../../integrations/crowd-reports/strings/de.json";
+import crowdReportsEn from "../../../../../../integrations/crowd-reports/strings/en.json";
 import PrivacyContentDe from "./content.de";
 import PrivacyContentEn from "./content.en";
 
@@ -31,6 +34,25 @@ const legal: PublicLegalConfig = {
   backupRetentionDays: 14,
   auditLogRetentionDays: 730,
 };
+
+function integration(id: string): IntegrationMetadata {
+  return { id, name: id, enabled: true, isBuiltIn: false, domains: [] };
+}
+
+function withNotice(id: string): IntegrationMetadata {
+  return {
+    ...integration(id),
+    strings: {
+      en: {
+        privacyNotice: {
+          title: "Demo reports",
+          paragraphs: ["What is sent. A location."],
+          retention: "kept for 12 months",
+        },
+      },
+    },
+  };
+}
 
 function backupStatement(container: HTMLElement, heading: string): string {
   const item = [...container.querySelectorAll("li")].find((element) =>
@@ -81,13 +103,59 @@ describe("privacy page backup statement", () => {
   });
 
   it("describes traffic and hazard reports and their 12-month retention in both languages", () => {
-    const en = render(<PrivacyContentEn legal={legal} />).container;
-    expect(en.textContent).toContain("8. Traffic and Hazard Reports");
+    const crowdReports: IntegrationMetadata = {
+      ...integration("crowd-reports"),
+      strings: { en: crowdReportsEn, de: crowdReportsDe },
+    };
+    const en = render(<PrivacyContentEn legal={legal} integrations={[crowdReports]} />).container;
+    expect(
+      within(en).getByRole("heading", { level: 3, name: "Traffic and Hazard Reports" }),
+    ).toBeInTheDocument();
     expect(en.textContent).toContain("never connected to your OpenMapX account");
-    expect(backupStatement(en, "Traffic and hazard reports")).toContain("12 months");
-    const de = render(<PrivacyContentDe legal={legal} />).container;
-    expect(de.textContent).toContain("8. Verkehrs- und Gefahrenmeldungen");
+    expect(backupStatement(en, "Traffic and Hazard Reports")).toContain("12 months");
+    const de = render(<PrivacyContentDe legal={legal} integrations={[crowdReports]} />).container;
+    expect(
+      within(de).getByRole("heading", { level: 3, name: "Verkehrs- und Gefahrenmeldungen" }),
+    ).toBeInTheDocument();
+    expect(de.textContent).toContain("nie mit Ihrem OpenMapX-Konto verbunden");
     expect(backupStatement(de, "Verkehrs- und Gefahrenmeldungen")).toContain("12 Monate");
+  });
+
+  it("shows the privacy notice an enabled integration ships", () => {
+    const { container } = render(
+      <PrivacyContentEn legal={legal} integrations={[withNotice("demo")]} />,
+    );
+    expect(screen.getByRole("heading", { name: "Demo reports" })).toBeInTheDocument();
+    expect(screen.getByText("What is sent.").tagName).toBe("STRONG");
+    expect(backupStatement(container, "Demo reports")).toContain("kept for 12 months");
+  });
+
+  it("shows no notice of a disabled integration or one without a notice in the language", () => {
+    const { container } = render(
+      <PrivacyContentDe
+        legal={legal}
+        integrations={[{ ...withNotice("off"), enabled: false }, withNotice("demo")]}
+      />,
+    );
+    expect(container.textContent).not.toContain("Demo reports");
+    expect(container.textContent).toContain(
+      "Auf dieser Instanz fügt keine installierte Erweiterung eine eigene Verarbeitung hinzu.",
+    );
+  });
+
+  it("says so when no installed extension adds processing", () => {
+    const { container } = render(<PrivacyContentEn legal={legal} />);
+    expect(container.textContent).toContain("8. Features of Installed Extensions");
+    expect(container.textContent).toContain(
+      "No installed extension on this instance adds processing of its own.",
+    );
+  });
+
+  it("names no extension in the static text", () => {
+    for (const Content of [PrivacyContentEn, PrivacyContentDe])
+      expect(render(<Content legal={legal} />).container.textContent).not.toMatch(
+        /OpenConditions|openmapx:crowd/,
+      );
   });
 
   it("names the browser storage and cache of installed extensions in both languages", () => {
