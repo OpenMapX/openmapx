@@ -216,6 +216,11 @@
         "undici"
       ]
     },
+    "packages/web-sdk": {
+      // A shared module the web app hands installed bundles; the peer range
+      // tells authors which version they share, though no contract type names it.
+      "ignoreDependencies": ["@tanstack/react-query"]
+    },
     "packages/presets": {
       // The schema is loaded with a template-literal dynamic import.
       "ignoreDependencies": ["@openstreetmap/id-tagging-schema"]
