@@ -33,6 +33,10 @@ does nothing after upgrading:
   `openconditions-contributions-api` service, every crowd-reports route
   answers 502.
 
+Crowd reporters start with a new reporting identity after the upgrade, because
+the browser now keeps it under the extension's own storage names. The old key
+stays in the browser until its site data is cleared.
+
 ## Required action
 
 1. After upgrading, open Admin -> Integrations.
@@ -41,6 +45,7 @@ does nothing after upgrading:
    `OPENCONDITIONS_OPERATOR_TOKEN` credential.
 3. Store the relay token as the `relayToken` setting of `crowd-reports`. Use
    the value the contributions service holds, at least 32 characters.
-4. Make sure both OpenConditions services are installed and enabled, so the
-   registry resolves them.
+4. Once an installable OpenConditions release (0.9.0) is available, make sure
+   both OpenConditions services are installed and enabled, so the registry
+   resolves them.
 5. Delete the four `OPENCONDITIONS_*` entries from `infra/docker/.env`.

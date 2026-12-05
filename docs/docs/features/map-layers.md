@@ -161,8 +161,8 @@ While you navigate a car, bike or walking route, the incidents shown are those
 along the route and up to about 1 km beside it, so the map stays readable; the
 phone and Android Auto show the same. Outside navigation the overlay shows
 everything in view.
-Without a road-conditions source, such as an OpenConditions instance at
-`OPENCONDITIONS_URL`, **Road conditions** stays in the layer list and its legend
+Without a road-conditions source, such as the installed OpenConditions
+`openconditions-ingest` service, **Road conditions** stays in the layer list and its legend
 says traffic incidents are unavailable instead of showing a clear road.
 Navigation then reports live incidents as not current.
 These overlays complement the dedicated [public transit](./public-transit.md) and
@@ -242,8 +242,8 @@ places.
 
 The earthquake, wildfire, natural-event, and weather-alert layers read through
 [OpenConditions](../administration/community-extensions.md#example-openconditions): it fetches the
-public hazard feeds, and OpenMapX reads the result from the instance at
-`OPENCONDITIONS_URL`. Without it the overlays stay in the layer list and their
+public hazard feeds, and OpenMapX reads the result from the installed
+`openconditions-ingest` service through the service registry. Without it the overlays stay in the layer list and their
 legends say the data is unavailable. The weather alert layer, which loads the
 whole world at once, credits every feed it loaded; the other layers credit the
 feeds of what they drew. Weather alerts are cleared from the map four minutes

@@ -1059,15 +1059,10 @@ first start.
 This describes the current behaviour of this version; it does not depend on an
 OpenConditions release.
 
-The API's built-in `openconditions` integration and its contributions relay
-read their endpoints and tokens from `infra/docker/.env`:
-
-```bash
-OPENCONDITIONS_URL=http://openmapx-openconditions-ingest:4100
-OPENCONDITIONS_CONTRIBUTIONS_URL=http://openmapx-openconditions-contributions-api:4200
-OPENCONDITIONS_OPERATOR_TOKEN=
-OPENCONDITIONS_RELAY_TOKEN=<the contributions service's relay token>
-```
+The API's built-in `openconditions` and `crowd-reports` integrations reach
+`openconditions-ingest` and `openconditions-contributions-api` through the
+service registry; their tokens are the `operatorToken` and `relayToken`
+settings in **Admin → Integrations**.
 
 The relay token must equal the one the contributions service has: the API
 relays crowd reports from browsers and never forwards the reporter's address,
@@ -1106,8 +1101,8 @@ ID. Community services receive no platform public proxy route. See
 
 #### The operator token
 
-Set the same `OPENCONDITIONS_OPERATOR_TOKEN` in the ingest service's
-**Credentials** and in OpenMapX's `.env`. The API sends it as a bearer token.
+Set the same value in the ingest service's **Credentials** and in the
+`operatorToken` setting of `openconditions` in **Admin → Integrations**. The API sends it as a bearer token.
 Data Manager does not read `.env` for it: it sends the token an extension's
 settings give it for the feed, and reads in public scope without one. The
 ingest service requires at least 32 characters when configured;
@@ -1140,13 +1135,9 @@ configuration generation; **Save & apply** also queues recreation of the selecte
 service. Credential changes queue their own apply. Check Activity for completion.
 These actions do not recreate every consumer of that service.
 
-After editing `OPENCONDITIONS_URL`, `OPENCONDITIONS_CONTRIBUTIONS_URL` or the
-consumer token in the host `.env`, recreate the API from the repository
-checkout:
-
-```bash
-pnpm openmapx services start api
-```
+The API's built-ins reach `openconditions-ingest` and
+`openconditions-contributions-api` through the service registry; their tokens
+are the `operatorToken` and `relayToken` settings in **Admin → Integrations**.
 
 Host renders preserve settings and service secrets from the last published
 configuration generation; they do not silently replace all admin values with

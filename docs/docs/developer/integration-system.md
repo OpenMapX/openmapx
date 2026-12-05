@@ -693,8 +693,9 @@ as server-only. `check-credential-keys` fails a credential-keyed integration
 that sets the flag.
 
 The built-in `openconditions` integration is a runtime integration. Its sources
-are the feeds of the OpenConditions instance at `OPENCONDITIONS_URL`, which the
-instance lists at `GET /sources`. The integration reads that list during
+are the feeds of the installed `openconditions-ingest` service, which the
+built-in reaches through the service registry and which lists them at
+`GET /sources`. The integration reads that list during
 `setup()` and every five minutes after, and maps each entry to a data source:
 
 - the feed id becomes the `sourceId`;
@@ -1208,9 +1209,6 @@ built-in operator backends, scoped to the named integration:
   `TRANSITOUS_URL` for their shared rental clients.
 - `transit-otp`: `endpoint`, or its local `http://localhost:8090` default.
 - `routing`: `DATA_MANAGER_URL`, or its local `http://localhost:4000` default.
-- `openconditions`: `OPENCONDITIONS_URL`.
-- `crowd-reports`: `OPENCONDITIONS_CONTRIBUTIONS_URL`, or its local
-  `http://localhost:4200` default.
 - `geocoding-entur`: `endpoint`; `transit-entur`: `journeyPlannerEndpoint`,
   `vehiclesEndpoint`, `geocoderEndpoint` and `nsrEndpoint`; `live-transit-entur`:
   `journeyPlannerEndpoint` and `vehiclesEndpoint`.
