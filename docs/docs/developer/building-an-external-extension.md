@@ -117,6 +117,13 @@ Registrars validate the provider's shape. The bundle leaves only the SDK and its
 subpaths, `zod` and its subpaths, and Node built-ins external; other libraries are
 bundled. Do not import OpenMapX host internals.
 
+The `ctx` an installed integration receives has exactly the members of the SDK's
+`IntegrationContext`. The services built-in orchestrators use to order, monitor
+and police other providers (provider order, provider health, metrics, the
+data-use policy, peer discovery, the attribution index, disclosures and the
+cross-integration event bus) are not part of it. `resolveIntegrationContributors`
+and the media capture helpers credit only your own manifest data sources.
+
 `ctx.registerRoute("GET", "/items", handler)` serves
 `/api/integrations/<id>/items` through the dynamic dispatcher. Installed routes
 are absent from the committed OpenAPI document. Validate parsed input and return
@@ -448,8 +455,6 @@ provideWebSdkHost({
     mapRef: { current: map as unknown as MapLibreMap },
     mapReady: true,
     styleVersion: 0,
-    notifyMapReady: vi.fn(),
-    notifyStyleReload: vi.fn(),
     flyTo: vi.fn(),
     fitBounds: vi.fn(),
     zoomIn: vi.fn(),

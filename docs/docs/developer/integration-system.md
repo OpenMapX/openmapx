@@ -478,9 +478,12 @@ never infer the parent from a name or remove its notice.
 Capture metadata **before the first await for acquisition**, then stamp returned
 records before caching, validation, deduplication, truncation, or publication.
 For known IDs use `resolveIntegrationContributors(ctx, sourceIds)`; when a
-backend/feed is identified only by the response, capture a resolution catalogue
-with `captureIntegrationContributorCatalogue(ctx, domain)` before awaiting,
-then use `resolveCapturedContributors(catalogue, integrationId, evidence)`.
+backend/feed is identified only by the response, a built-in captures a resolution
+catalogue with `captureIntegrationContributorCatalogue(ctx, domain)` before
+awaiting, then uses `resolveCapturedContributors(catalogue, integrationId, evidence)`.
+The SDK's `resolveIntegrationContributors` resolves only the integration's own
+manifest sources; the catalogue helpers read other integrations and the host's
+attribution index, so they are not part of the SDK.
 That catalogue is a lookup, never a display union. Its single-declared-supplier
 compatibility option requires a proven uniform adapter. Registry reloads and
 new responses must not rewrite old cached record or tile generations.
@@ -735,6 +738,13 @@ API server, the database driver, or Redis directly; it uses the context, which
 the host backs with concrete implementations. The structural definition lives in
 `packages/integration-framework/src/context.ts`.
 
+`IntegrationContext` is the public contract that `@openmapx/integration-sdk`
+exports. Built-in integrations receive a `HostIntegrationContext`, which extends
+it with the members only the built-in orchestrators use: the attribution index,
+provider health, metrics, the cursor codec, disclosures, the event bus, peer
+discovery, provider order and the data-use policy resolvers. An installed
+integration receives an object with exactly the public members.
+
 ### Identity and configuration
 
 ```ts
@@ -801,7 +811,8 @@ interface IntegrationContext {
   warning per method.
 - **`log`** is a structured logger tagged with the integration id.
 - **`secrets`** retrieves a decrypted credential from the vault.
-- **`getProviderOrder(domain)`** returns the operator's configured order for
+- **`getProviderOrder(domain)`** (built-ins, on `HostIntegrationContext`)
+  returns the operator's configured order for
   an orchestrator; installed providers use the same selection, ordering,
   attribution and display paths as built-ins. Calls into providers have host
   timeouts and carry the integration id in their async logging context.
@@ -997,19 +1008,23 @@ for their upstream policy:
 
 ```ts
 interface IntegrationContext {
+  readonly upstreamRuntime?: UpstreamRuntime; // distributed cache/lease/quota
+  // …
+}
+
+interface HostIntegrationContext extends IntegrationContext {
   readonly attributionIndex?: AttributionIndexHandle; // resolve sourceIds + MOTIS feeds
   readonly providerHealth?: ProviderHealthHandle; // record latency/outcome; cooldowns
   readonly metricsRecorder?: MetricsRecorder; // OpenTelemetry per-call counters
-  readonly upstreamRuntime?: UpstreamRuntime; // distributed cache/lease/quota
   readonly cursorCodec?: OpaqueCursorCodec; // signed, purpose-scoped cursors
   // …
 }
 ```
 
-These let an orchestrator skip a provider that is in a failure cooldown, record
-per-call latency and outcome, and resolve attribution rows without the
-framework taking a compile-time dependency on the API server (they are declared
-as structural interfaces and injected by the host).
+The host-context members let a built-in orchestrator skip a provider that is in
+a failure cooldown, record per-call latency and outcome, and resolve attribution
+rows without the framework taking a compile-time dependency on the API server
+(they are declared as structural interfaces and injected by the host).
 
 `upstreamRuntime` is the production primitive for quota-bound acquisition. Its
 cache returns `fresh`, `stale`, `stale-if-error`, or `miss`; a refresh lease is
@@ -1430,8 +1445,11 @@ interface IntegrationContext {
 
   registerRoute(method, path, handler, options?): void; // options.rateLimitTier, requireAuth, bodyLimit
   registerHealthCheck(fn: CustomHealthCheckFn): void; // overrides manifest probe
-  registerDisclosure(d: Disclosure): void; // surfaces a capability note
   setDataSources(list: IntegrationDataSource[]): IntegrationDataSource[]; // runtimeDataSources only; returns the accepted list
+}
+
+interface HostIntegrationContext extends IntegrationContext {
+  registerDisclosure(d: Disclosure): void; // AI-search or e-mail processing note on the privacy page
 }
 ```
 
@@ -1534,22 +1552,24 @@ compatibility fields; user strings and location identifiers are not labels.
 
 ```ts
 interface IntegrationContext {
-  emit(event: string, data: unknown): void;
-  on(event: string, handler: (data: unknown) => void): () => void;
   onActivate(activate: () => void, rollback?: () => void): void;
   onShutdown(cleanup: () => Promise<void>): void;
+  getRequiredService(key: string): { serviceId: string; url: string; enabled: boolean } | null;
+  resolvePlatformEndpoint(id: PlatformEndpointId): ResolvedPlatformEndpoint | null;
+}
+
+interface HostIntegrationContext extends IntegrationContext {
+  emit(event: string, data: unknown): void;
+  on(event: string, handler: (data: unknown) => void): () => void;
   getIntegrationsByDomain(domain: string): LoadedIntegration[];
   getProviderOrder(domain: string): readonly string[];
   getProviderOrderFingerprint(domain: string): string;
-
-  getRequiredService(key: string): { serviceId: string; url: string; enabled: boolean } | null;
-  resolvePlatformEndpoint(id: PlatformEndpointId): ResolvedPlatformEndpoint | null;
   getDisallowedSourceIds?(): Promise<Set<string>>;
   getDisallowedIntegrationIds?(): Promise<Set<string>>;
 }
 ```
 
-`emit`/`on` are a lightweight event bus shared across integrations.
+`emit`/`on` are a lightweight event bus shared across built-in integrations.
 `onActivate` publishes a synchronous process-wide mutation when the generation
 activates. During reload, the host defers it until staging succeeds; a rollback
 callback restores the old state if activation fails. Use it for shared setters
