@@ -62,13 +62,29 @@ manifest instead of shipped as code. See [Map overlays](#map-overlays).
 An integration that processes personal data of its own, beyond the upstream
 requests its `dataSources` describe, explains it with an optional `privacyNotice`
 key in each `strings/<locale>.json`:
-`{ "title": string, "paragraphs": string[], "retention"?: string }`. While the
-integration is enabled, the privacy page shows the notice under "Features of
-Installed Extensions", with the title as a sub-heading, and adds the `retention`
-text to its retention list under the same title. Paragraphs are plain text; a
-paragraph that opens with a short label (under 80 characters, without a full
-stop of its own) followed by a full stop and a space shows the label in bold. A
-locale without a notice shows none in that language.
+
+```json
+{
+  "privacyNotice": {
+    "title": "Traffic reports",
+    "paragraphs": ["Plain text.", { "label": "What is sent.", "text": "The location you chose." }],
+    "retention": "deleted 12 months after its last use."
+  }
+}
+```
+
+The privacy page shows the notice under "Features of Installed Extensions",
+with the title as a sub-heading, each paragraph as plain text and a `label` in
+bold, and adds the `retention` text to its retention list under the same title.
+It does so for every installed integration, also a disabled one, because data
+collected while it was on stays; the page then says the feature is switched off.
+The page takes the notice in its own language, else English, else any language
+the integration ships, and then notes that the extension provides it only in
+that language. `pnpm check-legal-tables` requires a valid notice in every locale
+the page renders once an in-tree integration ships one in any locale, and
+`pnpm check-legal-updated` treats a changed notice as a change to the Privacy
+Policy. The notice is legal text: an external extension versions it with its
+own releases, and its author is responsible for keeping it accurate.
 
 A backend entry point wires its implementation into the context:
 

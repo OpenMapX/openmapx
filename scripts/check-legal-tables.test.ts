@@ -145,3 +145,41 @@ describe("check-legal-tables for a static integration", () => {
     ]);
   });
 });
+
+describe("check-legal-tables for a privacy notice", () => {
+  const notice = {
+    title: "Reports",
+    paragraphs: ["Intro.", { label: "What is sent.", text: "A location." }],
+    retention: "kept for 12 months",
+  };
+
+  it("requires the notice in every locale the privacy page renders", () => {
+    writeIntegration("notice-probe", {}, { en: { privacyNotice: notice }, de: {} });
+    expect(problemsOf("notice-probe")).toEqual([
+      "de: strings.privacyNotice is missing — another locale has one, and the privacy page renders every locale",
+    ]);
+  });
+
+  it("rejects a notice whose shape the privacy page cannot render", () => {
+    writeIntegration(
+      "notice-probe",
+      {},
+      {
+        en: { privacyNotice: notice },
+        de: { privacyNotice: { ...notice, paragraphs: [{ label: "Was." }] } },
+      },
+    );
+    expect(problemsOf("notice-probe").join("\n")).toMatch(/de: strings\.privacyNotice is invalid/);
+  });
+
+  it("accepts a complete notice, and an integration without one", () => {
+    writeIntegration(
+      "notice-probe",
+      {},
+      { en: { privacyNotice: notice }, de: { privacyNotice: notice } },
+    );
+    writeIntegration("plain-probe", {}, { en: {}, de: {} });
+    expect(problemsOf("notice-probe")).toEqual([]);
+    expect(problemsOf("plain-probe")).toEqual([]);
+  });
+});

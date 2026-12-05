@@ -52,6 +52,7 @@ import {
   legalSectionStrings,
   type PrivacyServiceRow,
 } from "../apps/web/src/app/(legal)/generateLegalSections.ts";
+import { parsePrivacyNotice } from "../apps/web/src/app/(legal)/privacy/privacyNotice.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -351,6 +352,32 @@ function checkHeadings(it: DiscoveredIntegration): string[] {
   return problems;
 }
 
+/**
+ * A `privacyNotice` is privacy-policy text. Once an integration ships one in
+ * any locale, every locale the page renders needs a notice the page can show;
+ * otherwise a reader of that locale sees it only through the page's fallback.
+ */
+function checkPrivacyNotice(it: DiscoveredIntegration): string[] {
+  const locales = Object.keys(it.strings).filter(
+    (locale) => it.strings[locale]?.privacyNotice !== undefined,
+  );
+  if (locales.length === 0) return [];
+  const problems: string[] = [];
+  for (const locale of new Set([...LOCALES, ...locales])) {
+    const value = it.strings[locale]?.privacyNotice;
+    if (value === undefined) {
+      problems.push(
+        `${locale}: strings.privacyNotice is missing — another locale has one, and the privacy page renders every locale`,
+      );
+    } else if (!parsePrivacyNotice(value)) {
+      problems.push(
+        `${locale}: strings.privacyNotice is invalid — it needs a title, non-empty paragraphs (each a string or { "label", "text" }) and an optional retention string`,
+      );
+    }
+  }
+  return problems;
+}
+
 export interface LegalTableProblems {
   /** Integrations with static sources, whose rows are checked cell by cell. */
   contributing: DiscoveredIntegration[];
@@ -373,6 +400,7 @@ export function collectLegalTableProblems(integrationsDir: string): LegalTablePr
       structuralByDir.set(dir, [...(structuralByDir.get(dir) ?? []), ...problems]);
   };
   for (const it of integrations) addProblems(it.dir, checkStructure(it));
+  for (const it of integrations) addProblems(it.dir, checkPrivacyNotice(it));
   for (const it of runtime) addProblems(it.dir, checkRuntimeDomainStrings(it));
   // Heading coverage is only meaningful for integrations that render rows.
   for (const it of [...contributing, ...runtime]) addProblems(it.dir, checkHeadings(it));

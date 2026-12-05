@@ -1,99 +1,76 @@
-import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
-import { sectionSlug } from "@openmapx/core/legal";
+import { type PrivacyNoticeParagraph, resolvePrivacyNotices } from "./privacyNotice";
 
 type Locale = "en" | "de";
 
-interface IntegrationPrivacyNotice {
-  integrationId: string;
-  title: string;
-  paragraphs: string[];
-  retention?: string;
+const HOST_NOTES: Record<Locale, { switchedOff: string; onlyIn: (language: string) => string }> = {
+  en: {
+    switchedOff:
+      "This feature is currently switched off on this instance; data collected while it was on is kept as described below.",
+    onlyIn: (language) => `This extension provides this notice only in ${language}.`,
+  },
+  de: {
+    switchedOff:
+      "Diese Funktion ist auf dieser Instanz derzeit ausgeschaltet; Daten, die erfasst wurden, während sie eingeschaltet war, werden wie unten beschrieben aufbewahrt.",
+    onlyIn: (language) => `Diese Erweiterung stellt diesen Hinweis nur auf ${language} bereit.`,
+  },
+};
+
+function languageName(lang: string, locale: Locale): string {
+  try {
+    return new Intl.DisplayNames([locale], { type: "language" }).of(lang) ?? lang;
+  } catch {
+    return lang;
+  }
 }
 
-/**
- * Strings are free-form JSON served by the API, so a notice is shown only when
- * it has the documented shape; anything else is left out rather than rendered
- * half-formed on a legal page.
- */
-function readNotice(value: unknown): Omit<IntegrationPrivacyNotice, "integrationId"> | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-  const { title, paragraphs, retention } = value as Record<string, unknown>;
-  if (typeof title !== "string" || title.trim() === "") return null;
-  if (!Array.isArray(paragraphs) || !paragraphs.every((p) => typeof p === "string")) return null;
-  if (retention !== undefined && typeof retention !== "string") return null;
-  return { title, paragraphs, ...(retention ? { retention } : {}) };
-}
-
-/** The privacy notices enabled integrations ship for `locale`, in the order given. */
-function integrationPrivacyNotices(
-  integrations: IntegrationMetadata[],
-  locale: Locale,
-): IntegrationPrivacyNotice[] {
-  return integrations.flatMap((integration) => {
-    if (!integration.enabled) return [];
-    const notice = readNotice(integration.strings?.[locale]?.privacyNotice);
-    return notice ? [{ integrationId: integration.id, ...notice }] : [];
-  });
-}
-
-/**
- * A short opening sentence ending in a full stop and a space is a label. The
- * length limit and the plain space keep an ordinary first sentence, or an
- * abbreviation such as "Art." followed by a non-breaking space, from being
- * taken for one.
- */
-const LABEL = /^([^.]{1,79}\.) (\S[\s\S]*)$/;
-
-function NoticeParagraph({ text }: { text: string }) {
-  const match = LABEL.exec(text);
+function NoticeParagraph({ paragraph }: { paragraph: PrivacyNoticeParagraph }) {
   return (
     <Typography sx={{ mt: 1 }}>
-      {match ? (
-        <>
-          <strong>{match[1]}</strong> {match[2]}
-        </>
+      {typeof paragraph === "string" ? (
+        paragraph
       ) : (
-        text
+        <>
+          <strong>{paragraph.label}</strong> {paragraph.text}
+        </>
       )}
     </Typography>
   );
 }
 
+/** The body of the privacy page's section on what installed extensions process. */
 export function IntegrationPrivacyNotices({
-  title,
   integrations,
   locale,
   empty,
 }: {
-  title: string;
   integrations: IntegrationMetadata[];
   locale: Locale;
   empty: string;
 }) {
-  const notices = integrationPrivacyNotices(integrations, locale);
-  return (
-    <Box id={sectionSlug(title)} sx={{ mb: 4, scrollMarginTop: 16 }}>
-      <Typography variant="h6" component="h2" sx={{ fontWeight: 600, mb: 1 }}>
-        {title}
-      </Typography>
-      {notices.length === 0 ? (
-        <Typography>{empty}</Typography>
-      ) : (
-        notices.map((notice) => (
-          <div key={notice.integrationId}>
-            <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
-              {notice.title}
-            </Typography>
-            {notice.paragraphs.map((paragraph) => (
-              <NoticeParagraph key={paragraph} text={paragraph} />
-            ))}
-          </div>
-        ))
+  const notices = resolvePrivacyNotices(integrations, locale);
+  if (notices.length === 0) return <Typography>{empty}</Typography>;
+  const notes = HOST_NOTES[locale];
+  return notices.map(({ integrationId, notice, lang, enabled }) => (
+    <div key={integrationId}>
+      {!enabled && <Typography sx={{ mt: 3 }}>{notes.switchedOff}</Typography>}
+      {lang !== locale && (
+        <Typography sx={{ mt: enabled ? 3 : 1 }}>
+          {notes.onlyIn(languageName(lang, locale))}
+        </Typography>
       )}
-    </Box>
-  );
+      <div lang={lang === locale ? undefined : lang}>
+        <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
+          {notice.title}
+        </Typography>
+        {notice.paragraphs.map((paragraph, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: paragraphs have no identity beyond their position
+          <NoticeParagraph key={index} paragraph={paragraph} />
+        ))}
+      </div>
+    </div>
+  ));
 }
 
 /** One retention list item per notice that states a retention period. */
@@ -104,13 +81,15 @@ export function IntegrationRetentionItems({
   integrations: IntegrationMetadata[];
   locale: Locale;
 }) {
-  return integrationPrivacyNotices(integrations, locale)
-    .filter((notice) => notice.retention)
-    .map((notice) => (
-      <li key={notice.integrationId}>
-        <Typography>
-          <strong>{notice.title}</strong> &mdash; {notice.retention}
-        </Typography>
-      </li>
-    ));
+  return resolvePrivacyNotices(integrations, locale).flatMap(({ integrationId, notice, lang }) =>
+    notice.retention
+      ? [
+          <li key={integrationId} lang={lang === locale ? undefined : lang}>
+            <Typography>
+              <strong>{notice.title}</strong> &mdash; {notice.retention}
+            </Typography>
+          </li>,
+        ]
+      : [],
+  );
 }

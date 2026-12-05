@@ -187,3 +187,96 @@ describe("legal-date enforcement in CI", () => {
     }
   });
 });
+
+describe("integration privacy notices count as privacy-page content", () => {
+  const stringsPath = "integrations/demo/strings/en.json";
+  const notice = (title: string) => ({ title, paragraphs: ["Text."] });
+
+  function setUp() {
+    const fixture = mkdtempSync(join(tmpdir(), "openmapx-legal-notice-"));
+    const scriptsDir = join(fixture, "scripts");
+    mkdirSync(scriptsDir, { recursive: true });
+    mkdirSync(join(fixture, "integrations/demo/strings"), { recursive: true });
+    copyFileSync(
+      join(SOURCE_ROOT, "scripts/check-legal-updated.ts"),
+      join(scriptsDir, "check-legal-updated.ts"),
+    );
+    const git = (...args: string[]) =>
+      execFileSync(
+        "git",
+        [
+          "-c",
+          "commit.gpgsign=false",
+          "-c",
+          "user.email=test@example.test",
+          "-c",
+          "user.name=Test",
+          ...args,
+        ],
+        { cwd: fixture, encoding: "utf8" },
+      );
+    const writeStrings = (content: Record<string, unknown>) =>
+      writeFileSync(join(fixture, stringsPath), JSON.stringify(content));
+    const bumpPrivacyDate = () =>
+      privacy(
+        "August 9, 2026",
+        "9. August 2026",
+        join(fixture, "apps/web/src/app/(legal)/privacy"),
+      );
+    const run = (base?: string) => {
+      const { OPENMAPX_POLICY_BASE: _ignored, ...env } = process.env;
+      return spawnSync(process.execPath, [join(scriptsDir, "check-legal-updated.ts")], {
+        cwd: fixture,
+        encoding: "utf8",
+        env: base ? { ...env, OPENMAPX_POLICY_BASE: base } : env,
+      });
+    };
+    git("init", "-q");
+    for (const page of ["privacy", "terms"]) {
+      const dir = join(fixture, `apps/web/src/app/(legal)/${page}`);
+      mkdirSync(dir, { recursive: true });
+      privacy("August 8, 2026", "8. August 2026", dir);
+    }
+    writeStrings({ name: "Demo", privacyNotice: notice("Reports") });
+    git("add", ".");
+    git("commit", "-qm", "base");
+    return { fixture, git, writeStrings, bumpPrivacyDate, run };
+  }
+
+  it.each([
+    {
+      name: "rejects a changed notice without a privacy date bump",
+      strings: { name: "Demo", privacyNotice: notice("Demo reports") },
+      bump: false,
+      status: 1,
+    },
+    {
+      name: "accepts a changed notice with a privacy date bump",
+      strings: { name: "Demo", privacyNotice: notice("Demo reports") },
+      bump: true,
+      status: 0,
+    },
+    {
+      name: "accepts other strings changes without a bump",
+      strings: { name: "Demo app", privacyNotice: notice("Reports") },
+      bump: false,
+      status: 0,
+    },
+  ])("$name in CI and when staged", ({ strings, bump, status }) => {
+    const { fixture, git, writeStrings, bumpPrivacyDate, run } = setUp();
+    try {
+      const base = git("rev-parse", "HEAD").trim();
+      writeStrings(strings);
+      if (bump) bumpPrivacyDate();
+      git("add", ".");
+      const staged = run();
+      expect(staged.status, staged.stderr).toBe(status);
+      git("commit", "-qm", "strings change");
+      const committed = run(base);
+      expect(committed.status, committed.stderr).toBe(status);
+      if (status) expect(committed.stderr).toContain(`${stringsPath} changes its privacyNotice`);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+});

@@ -8,7 +8,9 @@
  *   1. Staleness — a legal content file has changes but its date line
  *      wasn't bumped in the same change. Uses the staged diff (`git diff --cached`),
  *      or the committed PR diff when OPENMAPX_POLICY_BASE is supplied by CI.
- *      A required CI base that cannot be resolved is a failure.
+ *      A required CI base that cannot be resolved is a failure. A changed
+ *      `privacyNotice` in an integration's `strings/<locale>.json` counts as a
+ *      Privacy Policy change, because the page renders it.
  *   2. Locale drift — the EN and DE copies of a page disagree on the date.
  *
  * Run on demand with `pnpm check-legal-updated`.
@@ -187,6 +189,32 @@ function dateLineChangedInStaged(file: string): boolean {
   return false;
 }
 
+/**
+ * An integration's `privacyNotice` renders on the Privacy Policy, so changing
+ * it changes the policy even when the page's own files are untouched.
+ */
+const INTEGRATION_STRINGS = /^integrations\/[^/]+\/strings\/[^/]+\.json$/;
+
+/** The serialized `privacyNotice` of a strings file at a revision ("" is the index). */
+function privacyNoticeAt(revision: string, file: string): string {
+  try {
+    const text = execFileSync("git", ["show", `${revision}:${file}`], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return JSON.stringify((JSON.parse(text) as { privacyNotice?: unknown }).privacyNotice ?? null);
+  } catch {
+    // An absent or unparsable file carries no notice; JSON validity is checked elsewhere.
+    return "null";
+  }
+}
+
+function privacyNoticeChanged(file: string): boolean {
+  const [before, after] = comparisonBase ? [comparisonBase, "HEAD"] : ["HEAD", ""];
+  return privacyNoticeAt(before, file) !== privacyNoticeAt(after, file);
+}
+
 function main(): void {
   if (comparisonBase && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(comparisonBase)) {
     console.error("OPENMAPX_POLICY_BASE must be a full Git commit SHA.");
@@ -224,6 +252,20 @@ function main(): void {
             `${rel} has changes but its "Last updated" date wasn't bumped — update it in the same change.`,
           );
         }
+      }
+    }
+  }
+
+  const privacyPage = PAGES.find((page) => page.key === "privacy");
+  if (staged && privacyPage) {
+    const bumped = () =>
+      dateLineChangedInStaged(privacyPage.files.en) &&
+      dateLineChangedInStaged(privacyPage.files.de);
+    for (const rel of staged.filter((file) => INTEGRATION_STRINGS.test(file))) {
+      if (privacyNoticeChanged(rel) && !bumped()) {
+        problems.push(
+          `${rel} changes its privacyNotice, which renders on the Privacy Policy, but the privacy page's "Last updated" date wasn't bumped — update it in the same change.`,
+        );
       }
     }
   }

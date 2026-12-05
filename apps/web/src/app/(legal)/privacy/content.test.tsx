@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { IntegrationMetadata } from "@openmapx/core/api-contracts";
+import { sectionSlug } from "@openmapx/core/legal";
 import type { PublicLegalConfig } from "@openmapx/core/server-api";
 import {
   CACHE_STORAGE_NAMES,
@@ -46,7 +47,7 @@ function withNotice(id: string): IntegrationMetadata {
       en: {
         privacyNotice: {
           title: "Demo reports",
-          paragraphs: ["What is sent. A location."],
+          paragraphs: [{ label: "What is sent.", text: "A location." }, "Art. 6 applies."],
           retention: "kept for 12 months",
         },
       },
@@ -121,26 +122,60 @@ describe("privacy page backup statement", () => {
     expect(backupStatement(de, "Verkehrs- und Gefahrenmeldungen")).toContain("12 Monate");
   });
 
+  it("bolds exactly the labels the crowd-reports notice declares", () => {
+    const crowdReports: IntegrationMetadata = {
+      ...integration("crowd-reports"),
+      strings: { en: crowdReportsEn, de: crowdReportsDe },
+    };
+    render(<PrivacyContentEn legal={legal} integrations={[crowdReports]} />);
+    const section = document.getElementById(sectionSlug("8. Features of Installed Extensions"));
+    expect(section).not.toBeNull();
+    expect([...(section?.querySelectorAll("strong") ?? [])].map((s) => s.textContent)).toEqual([
+      "A reporting identity on this device, not linked to your account.",
+      "What is sent.",
+      "What OpenConditions keeps.",
+      "What is published.",
+      "Ending the link.",
+    ]);
+  });
+
   it("shows the privacy notice an enabled integration ships", () => {
     const { container } = render(
       <PrivacyContentEn legal={legal} integrations={[withNotice("demo")]} />,
     );
     expect(screen.getByRole("heading", { name: "Demo reports" })).toBeInTheDocument();
     expect(screen.getByText("What is sent.").tagName).toBe("STRONG");
+    expect(screen.getByText("Art. 6 applies.").querySelector("strong")).toBeNull();
     expect(backupStatement(container, "Demo reports")).toContain("kept for 12 months");
+    expect(container.textContent).toContain(
+      "Passing on what you submit through features of installed extensions",
+    );
   });
 
-  it("shows no notice of a disabled integration or one without a notice in the language", () => {
+  it("falls back to the English notice and says so on a German page", () => {
     const { container } = render(
-      <PrivacyContentDe
-        legal={legal}
-        integrations={[{ ...withNotice("off"), enabled: false }, withNotice("demo")]}
-      />,
+      <PrivacyContentDe legal={legal} integrations={[withNotice("demo")]} />,
     );
-    expect(container.textContent).not.toContain("Demo reports");
+    const heading = screen.getByRole("heading", { level: 3, name: "Demo reports" });
+    expect(heading.closest("[lang]")?.getAttribute("lang")).toBe("en");
     expect(container.textContent).toContain(
+      "Diese Erweiterung stellt diesen Hinweis nur auf Englisch bereit.",
+    );
+    expect(backupStatement(container, "Demo reports")).toContain("kept for 12 months");
+    expect(container.textContent).not.toContain(
       "Auf dieser Instanz fügt keine installierte Erweiterung eine eigene Verarbeitung hinzu.",
     );
+  });
+
+  it("keeps the notice and retention of a switched-off integration and says it is off", () => {
+    const { container } = render(
+      <PrivacyContentEn legal={legal} integrations={[{ ...withNotice("off"), enabled: false }]} />,
+    );
+    expect(screen.getByRole("heading", { level: 3, name: "Demo reports" })).toBeInTheDocument();
+    expect(container.textContent).toContain(
+      "This feature is currently switched off on this instance; data collected while it was on is kept as described below.",
+    );
+    expect(backupStatement(container, "Demo reports")).toContain("kept for 12 months");
   });
 
   it("says so when no installed extension adds processing", () => {
@@ -149,6 +184,7 @@ describe("privacy page backup statement", () => {
     expect(container.textContent).toContain(
       "No installed extension on this instance adds processing of its own.",
     );
+    expect(container.textContent).not.toContain("features of installed extensions");
   });
 
   it("names no extension in the static text", () => {

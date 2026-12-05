@@ -13,6 +13,7 @@ import type { PublicLegalConfig } from "@openmapx/core/server-api";
 import { emailCountryName, emailTransferNote } from "../emailDisclosure";
 import { generatePrivacySectionsFromManifests } from "../generateLegalSections";
 import { IntegrationPrivacyNotices, IntegrationRetentionItems } from "./IntegrationPrivacyNotices";
+import { resolvePrivacyNotices } from "./privacyNotice";
 import { privacyTitles } from "./sections";
 
 export default function PrivacyContent({
@@ -42,6 +43,7 @@ export default function PrivacyContent({
     auditLogRetentionDays,
   } = legal;
   const T = privacyTitles("en");
+  const hasExtensionNotices = resolvePrivacyNotices(integrations, "en").length > 0;
 
   return (
     <Box>
@@ -108,12 +110,14 @@ export default function PrivacyContent({
               (see Section&nbsp;7)
             </Typography>
           </li>
-          <li>
-            <Typography>
-              Passing on what you submit through features of installed extensions (see
-              Section&nbsp;8)
-            </Typography>
-          </li>
+          {hasExtensionNotices && (
+            <li>
+              <Typography>
+                Passing on what you submit through features of installed extensions (see
+                Section&nbsp;8)
+              </Typography>
+            </li>
+          )}
           <li>
             <Typography>
               Optional, read-only display of personal location history from a Dawarich instance that
@@ -649,12 +653,13 @@ export default function PrivacyContent({
           Art.&nbsp;49(1)(a)&nbsp;GDPR.
         </Typography>
       </Section>
-      <IntegrationPrivacyNotices
-        title={T.extensions}
-        integrations={integrations}
-        locale="en"
-        empty="No installed extension on this instance adds processing of its own."
-      />
+      <Section title={T.extensions}>
+        <IntegrationPrivacyNotices
+          integrations={integrations}
+          locale="en"
+          empty="No installed extension on this instance adds processing of its own."
+        />
+      </Section>
       <Section title={T.thirdParty}>
         <Typography>
           To provide its mapping features, OpenMapX sends requests to various third-party APIs. When

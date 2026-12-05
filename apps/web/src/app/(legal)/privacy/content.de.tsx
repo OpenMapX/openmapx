@@ -13,6 +13,7 @@ import type { PublicLegalConfig } from "@openmapx/core/server-api";
 import { emailCountryName, emailTransferNote } from "../emailDisclosure";
 import { generatePrivacySectionsFromManifests } from "../generateLegalSections";
 import { IntegrationPrivacyNotices, IntegrationRetentionItems } from "./IntegrationPrivacyNotices";
+import { resolvePrivacyNotices } from "./privacyNotice";
 import { privacyTitles } from "./sections";
 
 export default function PrivacyContentDe({
@@ -42,6 +43,7 @@ export default function PrivacyContentDe({
     auditLogRetentionDays,
   } = legal;
   const T = privacyTitles("de");
+  const hasExtensionNotices = resolvePrivacyNotices(integrations, "de").length > 0;
 
   return (
     <Box>
@@ -110,12 +112,14 @@ export default function PrivacyContentDe({
               die Beitragsfunktion nutzen (siehe Abschnitt&nbsp;7)
             </Typography>
           </li>
-          <li>
-            <Typography>
-              Weitergabe dessen, was Sie über Funktionen installierter Erweiterungen übermitteln
-              (siehe Abschnitt&nbsp;8)
-            </Typography>
-          </li>
+          {hasExtensionNotices && (
+            <li>
+              <Typography>
+                Weitergabe dessen, was Sie über Funktionen installierter Erweiterungen übermitteln
+                (siehe Abschnitt&nbsp;8)
+              </Typography>
+            </li>
+          )}
           <li>
             <Typography>
               Optionale, schreibgeschützte Anzeige persönlicher Standortverläufe aus einer von Ihnen
@@ -693,12 +697,13 @@ export default function PrivacyContentDe({
           auf Ihre ausdrückliche Einwilligung nach Art.&nbsp;49 Abs.&nbsp;1 lit.&nbsp;a DSGVO.
         </Typography>
       </Section>
-      <IntegrationPrivacyNotices
-        title={T.extensions}
-        integrations={integrations}
-        locale="de"
-        empty="Auf dieser Instanz fügt keine installierte Erweiterung eine eigene Verarbeitung hinzu."
-      />
+      <Section title={T.extensions}>
+        <IntegrationPrivacyNotices
+          integrations={integrations}
+          locale="de"
+          empty="Auf dieser Instanz fügt keine installierte Erweiterung eine eigene Verarbeitung hinzu."
+        />
+      </Section>
       <Section title={T.thirdParty}>
         <Typography>
           Um seine Kartenfunktionen bereitzustellen, sendet OpenMapX Anfragen an verschiedene
