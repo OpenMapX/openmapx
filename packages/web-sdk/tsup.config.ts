@@ -22,7 +22,14 @@ export default defineConfig({
   },
   format: ["esm"],
   clean: true,
-  dts: { resolve: WEB_BUNDLED_DECLARATIONS.map(({ module }) => module) },
+  // One program emits every entry's declarations in the order the bundler loads
+  // them, which varies between runs. Stable ordering makes union members and
+  // inferred object keys independent of that order, so packing the same source
+  // yields the same bytes.
+  dts: {
+    resolve: WEB_BUNDLED_DECLARATIONS.map(({ module }) => module),
+    compilerOptions: { stableTypeOrdering: true },
+  },
   esbuildOptions(options) {
     options.metafile = true;
   },
