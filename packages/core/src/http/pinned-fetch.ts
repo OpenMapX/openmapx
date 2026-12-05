@@ -81,28 +81,32 @@ function createPinnedDispatcher(
         connect(addresses);
         return;
       }
+      const deadline = new AbortController();
+      const deadlineTimer = setTimeout(
+        () => deadline.abort(new DOMException("Connection resolution timed out", "TimeoutError")),
+        10_000,
+      );
       const signal = AbortSignal.any([
         lifetimeSignal ?? new AbortController().signal,
-        AbortSignal.timeout(10_000),
+        deadline.signal,
       ]);
       const hostname =
         options.hostname.includes(":") && !options.hostname.startsWith("[")
           ? `[${options.hostname}]`
           : options.hostname;
-      void resolveAddresses(
-        new URL(`${options.protocol}//${hostname}:${options.port}`),
-        signal,
-      ).then(
-        (checked) => {
-          if (signal.aborted) callback(signal.reason, null);
-          else connect(checked);
-        },
-        (error) =>
-          callback(
-            error instanceof Error ? error : new Error("Connection resolution failed"),
-            null,
-          ),
-      );
+      void resolveAddresses(new URL(`${options.protocol}//${hostname}:${options.port}`), signal)
+        .finally(() => clearTimeout(deadlineTimer))
+        .then(
+          (checked) => {
+            if (signal.aborted) callback(signal.reason, null);
+            else connect(checked);
+          },
+          (error) =>
+            callback(
+              error instanceof Error ? error : new Error("Connection resolution failed"),
+              null,
+            ),
+        );
     },
   });
 }

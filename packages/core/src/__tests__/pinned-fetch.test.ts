@@ -38,6 +38,35 @@ describe("createPinnedFetchTransport", () => {
     }
   });
 
+  it("leaves no resolution deadline pending once a socket is connected", async () => {
+    const server = createServer((_req, res) => res.end("ok"));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const transport = createPinnedFetchTransport({
+      resolveConnectionAddresses: async () => [{ address: "127.0.0.1", family: 4 as const }],
+    });
+    const deadlines = new Set<unknown>();
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
+    try {
+      const url = `http://pool.invalid:${(server.address() as AddressInfo).port}/`;
+      const response = await transport.fetch(url, [{ address: "127.0.0.1", family: 4 }], {});
+      expect(await response.text()).toBe("ok");
+      await transport.releaseResponse(response);
+      setTimeoutSpy.mock.calls.forEach(([, delay], index) => {
+        if (delay === 10_000) deadlines.add(setTimeoutSpy.mock.results[index]?.value);
+      });
+      const cleared = new Set(clearTimeoutSpy.mock.calls.map(([timer]) => timer));
+      expect(deadlines.size).toBe(1);
+      expect([...deadlines].every((timer) => cleared.has(timer as NodeJS.Timeout))).toBe(true);
+    } finally {
+      setTimeoutSpy.mockRestore();
+      clearTimeoutSpy.mockRestore();
+      await transport.dispose({ force: true });
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   it("resolves and checks again for every replacement socket", async () => {
     const server = createServer((_req, res) =>
       res.writeHead(200, { Connection: "close" }).end("ok"),
