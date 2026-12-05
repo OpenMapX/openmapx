@@ -6195,6 +6195,14 @@
         },
         "signature": ""
       },
+      "ROUTE_MANEUVER_MODIFIERS": {
+        "kind": "const",
+        "signature": "readonly [\"uturn\", \"sharp right\", \"right\", \"slight right\", \"straight\", \"slight left\", \"left\", \"sharp left\"]"
+      },
+      "ROUTE_MANEUVER_TYPES": {
+        "kind": "const",
+        "signature": "readonly [\"depart\", \"arrive\", \"turn\", \"continue\", \"new name\", \"merge\", \"on ramp\", \"off ramp\", \"fork\", \"end of road\", \"use lane\", \"notification\", \"roundabout\", \"rotary\", \"roundabout turn\", \"exit roundabout\", \"exit rotary\", \"keep\", \"stairs\", \"elevator\"]"
+      },
       "Route": {
         "kind": "interface",
         "members": {

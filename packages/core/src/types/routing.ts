@@ -85,6 +85,42 @@ export interface ManeuverSign {
   exitNames?: string[];
 }
 
+/** Known provider and host guidance vocabulary; RouteStep remains open to future string values. */
+export const ROUTE_MANEUVER_TYPES = [
+  "depart",
+  "arrive",
+  "turn",
+  "continue",
+  "new name",
+  "merge",
+  "on ramp",
+  "off ramp",
+  "fork",
+  "end of road",
+  "use lane",
+  "notification",
+  "roundabout",
+  "rotary",
+  "roundabout turn",
+  "exit roundabout",
+  "exit rotary",
+  "keep",
+  "stairs",
+  "elevator",
+] as const;
+
+/** Directional modifiers shared by web, phone and car guidance; a U-turn is a turn with modifier uturn. */
+export const ROUTE_MANEUVER_MODIFIERS = [
+  "uturn",
+  "sharp right",
+  "right",
+  "slight right",
+  "straight",
+  "slight left",
+  "left",
+  "sharp left",
+] as const;
+
 export interface RouteStep extends ContributingRecord {
   fieldContributors?: FieldContributors;
   instruction: string;
@@ -93,7 +129,7 @@ export interface RouteStep extends ContributingRecord {
   coordinates: LngLat[];
   /** Road names and refs for this step, used to match direction-specific incidents to the route. */
   roadNames?: string[];
-  /** Normalized maneuver for icon + voice phrasing. Optional — populated when the engine provides it. */
+  /** Normalized maneuver for icon + voice phrasing. Known values are in ROUTE_MANEUVER_TYPES/MODIFIERS; future strings remain valid. */
   maneuver?: { type: string; modifier?: string };
   /** Speed limit in km/h for this step, when known. */
   speedLimit?: number;
@@ -114,7 +150,7 @@ export interface RouteStep extends ContributingRecord {
   verbalPost?: string;
   /** Brief variant for small screens / terse announcements. */
   verbalSuccinct?: string;
-  /** Roundabout exit ordinal (1-based), when this is a roundabout maneuver. */
+  /** Positive 1-based exit ordinal on the roundabout/rotary entry step only; omit when unknown and on the exit step. */
   roundaboutExitCount?: number;
   /** Interchange signage (exit number / branch / toward), when known. */
   sign?: ManeuverSign;

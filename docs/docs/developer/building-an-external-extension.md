@@ -208,6 +208,34 @@ forwarding. Avoid credentials in URLs. Raw `fetch` is refused by the provider
 HTTP gate. The other lint gate requires captured cache writes through a writer
 from `captureCacheWriter` (in-tree code may also use `withCache`), so results retain their source receipts.
 
+### Routing maneuvers
+
+Import `ROUTE_MANEUVER_TYPES`, `ROUTE_MANEUVER_MODIFIERS` and `RouteStep` from
+`@openmapx/integration-sdk/routing`. The constants describe the current vocabulary;
+`maneuver.type` and `maneuver.modifier` remain strings so future values are valid.
+
+| Types                                                                       | Host interpretation                                                                |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `depart`, `arrive`                                                          | Start and destination                                                              |
+| `turn`, `continue`, `new name`, `end of road`, `use lane`, `notification`   | Directional arrow from the modifier, or straight fallback                          |
+| `merge`, `on ramp`, `off ramp`, `fork`, `keep`                              | Merge, branch or stay on the current road                                          |
+| `roundabout`, `rotary`, `roundabout turn`, `exit roundabout`, `exit rotary` | Enter, turn at or leave a roundabout; entry geometry supplies the roundabout glyph |
+| `stairs`, `elevator`                                                        | Pedestrian or indoor guidance                                                      |
+
+Modifiers are `uturn`, `sharp right`, `right`, `slight right`, `straight`,
+`slight left`, `left` and `sharp left`. For a U-turn, send
+`{ type: "turn", modifier: "uturn" }`. Unknown types/modifiers retain the host's
+generic directional/straight fallback. The web and mobile car projection use
+the same guidance glyph vocabulary.
+
+Set `roundaboutExitCount` to the positive, 1-based exit ordinal on the entry
+step (`roundabout` or `rotary`), for example `3` for the third exit. Omit it when
+the engine does not know the count. Use `exit roundabout` or `exit rotary` for a
+separate leaving step and omit its count: repeating it can misidentify another
+entry. Preserve `coordinates`, `bearingBefore`, `bearingAfter` and `drivingSide`
+when supplied so the host can draw the circulation and exit angle. A
+`roundabout turn` is a small roundabout represented as an ordinary directional turn.
+
 ### Routing contributors from several sources
 
 Import `withRoutingContributors` from `@openmapx/integration-sdk/routing`, and

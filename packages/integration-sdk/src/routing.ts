@@ -7,6 +7,7 @@ export type {
   TripSchedule,
   WaypointSchedule,
 } from "@openmapx/core/types/routing";
+export { ROUTE_MANEUVER_MODIFIERS, ROUTE_MANEUVER_TYPES } from "@openmapx/core/types/routing";
 export { withRoutingContributors } from "@openmapx/integration-framework/routing-contributors";
 export type {
   DirectionsResult,
