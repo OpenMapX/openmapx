@@ -1,6 +1,5 @@
 "use client";
 
-import { useCrowdReportStore } from "@integrations/crowd-reports/store";
 import { useTravelTimeStore } from "@integrations/overlay-tool-travel-time/store";
 import {
   PANEL,
@@ -75,13 +74,6 @@ export function MapClickHandler() {
       if (owner === "parking") {
         if (claimMapClick(e, owner))
           useParkingStore.getState().setPickedCoords([e.lngLat.lng, e.lngLat.lat]);
-        return;
-      }
-      // Crowd-report location picking: consume the tap to place the report point
-      // and re-open the dialog, instead of the normal place/waypoint behavior.
-      if (owner === "crowd") {
-        if (claimMapClick(e, owner))
-          useCrowdReportStore.getState().setLocation([e.lngLat.lng, e.lngLat.lat]);
         return;
       }
       if (owner?.startsWith("mode:")) {

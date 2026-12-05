@@ -14,14 +14,7 @@ import { useNavIncidentResource } from "@openmapx/integration-framework/react";
 import type { Route } from "@openmapx/provider-kit/routing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
-import { Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-// The lazy loader (a template-literal `import()`, unanalyzable by tsc) — same
-// as the production mount inside `<MapControls />` — so this test doesn't
-// statically import an integration `.tsx` file into apps/web's own tsc
-// program; that program targets ES2017 and lacks integration-only `paths`
-// overrides, exactly what `crowdReportsLazy.tsx` exists to route around.
-import { CrowdApproachPromptLazy } from "@/components/map/crowdReportsLazy";
 import { useNavAlerts } from "@/lib/navigation/useNavAlerts";
 import { useNavigationEngine } from "@/lib/navigation/useNavigationEngine";
 import { nth } from "@/test";
@@ -132,14 +125,18 @@ function AlertsHarness() {
   return null;
 }
 
+/** A map-layer consumer outside the navigation view, as an integration's prompt is. */
+function LayerConsumerHarness() {
+  useNavIncidentResource();
+  return null;
+}
+
 function Harness() {
   return (
     <NavIncidentsProvider>
       <EngineHarness />
       <AlertsHarness />
-      <Suspense fallback={null}>
-        <CrowdApproachPromptLazy />
-      </Suspense>
+      <LayerConsumerHarness />
     </NavIncidentsProvider>
   );
 }

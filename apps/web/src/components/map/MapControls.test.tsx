@@ -10,10 +10,8 @@ import { act, createFakeMap, fireEvent, render, resolvedStyle, screen, waitFor }
 type AlignStatus = StreetGridAlignment["status"];
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
-const controls = vi.hoisted(() => ({ reportEnabled: false }));
 vi.mock("@openmapx/integration-framework/react", () => ({
   useIntegrationRegistry: () => ({
-    get: () => (controls.reportEnabled ? {} : undefined),
     getAll: () => [],
     getWithMapControl: () => [],
   }),
@@ -43,11 +41,6 @@ vi.mock("@/lib/mobile/useNavigationMutations", () => ({
 }));
 vi.mock("@/components/command-palette/useMyLocation", () => ({ useMyLocation: () => vi.fn() }));
 vi.mock("./Pegman", () => ({ Pegman: () => <button type="button" aria-label="Pegman" /> }));
-vi.mock("./crowdReportsLazy", () => ({
-  CrowdApproachPromptLazy: () => null,
-  ReportDialogLazy: () => null,
-  ReportFabLazy: () => <button type="button" aria-label="Report" />,
-}));
 // The real alignment hook runs here, with only the grid computation stubbed:
 // the path from a click to the words on screen now crosses two modules, and a
 // mocked hook would assert nothing about it.
@@ -96,7 +89,7 @@ describe("MapControls align to streets", () => {
   afterEach(() => {
     if (fakeTimersActive) act(() => vi.advanceTimersByTime(0));
     vi.useRealTimers();
-    controls.reportEnabled = false;
+    fixture.Control = null;
     publishMapObstruction("controls-test-filter", "top", null);
     useNavigationStore.setState({ status: "idle", kind: "ground", cameraMode: "follow" });
     compute.mockReset();
@@ -219,7 +212,11 @@ describe("MapControls align to streets", () => {
         return DOMRect.fromRect({ width: 44, height });
       });
     try {
-      controls.reportEnabled = true;
+      fixture.Control = () => (
+        <MapControlButton label="Fixture" onClick={() => {}}>
+          <span>i</span>
+        </MapControlButton>
+      );
       act(() => {
         publishMapObstruction("controls-test-filter", "top", 400);
         useMapStore.setState({ bearing: 45 });
@@ -228,7 +225,7 @@ describe("MapControls align to streets", () => {
       vi.useRealTimers();
       fakeTimersActive = false;
 
-      expect(screen.getByRole("button", { name: "Report" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Fixture" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Pegman" })).toBeTruthy();
       expect(screen.getByLabelText(ALIGN_LABEL)).toBeTruthy();
       expect(screen.getByLabelText("map.resetBearingAriaLabel")).toBeTruthy();
@@ -243,10 +240,10 @@ describe("MapControls align to streets", () => {
       });
 
       act(() => {
-        controls.reportEnabled = false;
+        fixture.Control = null;
         useMapStore.setState({ bearing: 0 });
       });
-      // The registry mock is intentionally nonreactive; rerender for the changed integration set.
+      // The control fixture is intentionally nonreactive; rerender for the changed integration set.
       view.rerender(<MapControls />);
       await waitFor(() => {
         expect(

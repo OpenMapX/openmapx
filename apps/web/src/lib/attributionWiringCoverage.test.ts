@@ -111,6 +111,8 @@ function wiresAttribution(dir: string, wires: Record<string, string> = MAP_WIRES
 }
 
 const NO_CREDIT_OWED: Record<string, string> = {
+  "crowd-reports":
+    "mounts the report dialog and the approach prompt beside the map and draws no map content",
   "overlay-3d-buildings":
     "extrudes the basemap's existing building dataset, already credited by the base style",
   "overlay-cycling":

@@ -4,6 +4,7 @@
   "author": "OpenMapX",
   "license": "AGPL-3.0-or-later",
   "domains": ["crowd-reports"],
+  "frontend": { "mapLayer": true, "mapControl": true },
   "backend": {
     "routes": true
   },
