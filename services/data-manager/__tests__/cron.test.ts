@@ -325,8 +325,8 @@ describe("setupCron", () => {
                 trafficExtractCronExpression: "disabled",
                 trafficLiveCronExpression: "disabled",
                 trafficPredictedCronExpression: "disabled",
-                openConditionsUrl: "https://traffic.example.test",
-                openConditionsToken: "",
+                roadConditionsFeedUrl: "https://traffic.example.test",
+                roadConditionsFeedToken: "",
                 runStalenessCheck: async () => {},
                 fetchConditionsJson: async () =>
                   '{"schema_version":2,"complete":true,"conditions":[]}',
@@ -754,7 +754,7 @@ describe("setupCron", () => {
       const handles = setupCron(
         baseOptions({
           trafficLiveCronExpression: "disabled",
-          openConditionsUrl: "http://openconditions-ingest:4100",
+          roadConditionsFeedUrl: "http://road-conditions-feed:4100",
         }),
       );
       expect(handles.trafficLiveCron).toBeNull();
@@ -789,7 +789,7 @@ describe("setupCron", () => {
       const handles = setupCron(
         baseOptions({
           trafficLiveCronExpression: "0 0 1 1 *",
-          openConditionsUrl: "http://openconditions-ingest:4100",
+          roadConditionsFeedUrl: "http://road-conditions-feed:4100",
           trafficTarPath: "/data/osm/traffic.tar",
           fetchLiveTrafficCsv,
           fetchConditionsJson: async () => '{"schema_version":2,"complete":true,"conditions":[]}',
@@ -830,7 +830,7 @@ describe("setupCron", () => {
       const ensureTrafficExtract = vi.fn().mockResolvedValue({ built: true });
       const handles = setupCron(
         baseOptions({
-          openConditionsUrl: "http://openconditions-ingest:4100",
+          roadConditionsFeedUrl: "http://road-conditions-feed:4100",
           trafficLiveCronExpression: "disabled",
           fetchLiveTrafficCsv: async () => "way_id,dir,current_kph,free_flow_kph,los\n",
           fetchConditionsJson: async () => '{"schema_version":2,"complete":true,"conditions":[]}',
@@ -874,7 +874,7 @@ describe("setupCron", () => {
       const ensureTrafficExtract = vi.fn().mockResolvedValue({ built: true });
       const isTrafficExtractStale = vi.fn().mockResolvedValue(true);
       const handles = setupCron(
-        baseOptions({ openConditionsUrl: "", ensureTrafficExtract, isTrafficExtractStale }),
+        baseOptions({ roadConditionsFeedUrl: "", ensureTrafficExtract, isTrafficExtractStale }),
       );
 
       await handles.runTrafficExtractStartupNow();
@@ -896,7 +896,7 @@ describe("setupCron", () => {
         const refreshWaysToEdges = vi.fn().mockResolvedValue({ wayCount: 1, edgeCount: 2 });
         const handles = setupCron(
           baseOptions({
-            openConditionsUrl: "http://openconditions-ingest:4100",
+            roadConditionsFeedUrl: "http://road-conditions-feed:4100",
             ensureTrafficExtract: vi.fn().mockResolvedValue({ built: false }),
             getCoveredWayIds,
             refreshWaysToEdges,
@@ -918,7 +918,7 @@ describe("setupCron", () => {
       const refreshWaysToEdges = vi.fn().mockResolvedValue({ wayCount: 1, edgeCount: 2 });
       const handles = setupCron(
         baseOptions({
-          openConditionsUrl: "http://openconditions-ingest:4100",
+          roadConditionsFeedUrl: "http://road-conditions-feed:4100",
           isTrafficExtractStale: vi.fn().mockResolvedValue(false),
           ensureTrafficExtract: vi.fn().mockResolvedValue({ built: false }),
           getCoveredWayIds: vi.fn().mockResolvedValue(new Set([123])),
@@ -938,7 +938,7 @@ describe("setupCron", () => {
       const refreshWaysToEdges = vi.fn().mockResolvedValue({ wayCount: 1, edgeCount: 2 });
       const handles = setupCron(
         baseOptions({
-          openConditionsUrl: "http://openconditions-ingest:4100",
+          roadConditionsFeedUrl: "http://road-conditions-feed:4100",
           isTrafficExtractStale: vi.fn().mockRejectedValue(new Error("docker gone")),
           ensureTrafficExtract: vi.fn().mockResolvedValue({ built: false }),
           getCoveredWayIds: vi.fn().mockResolvedValue(new Set([123])),
@@ -961,7 +961,7 @@ describe("setupCron", () => {
         const refreshWaysToEdges = vi.fn();
         const handles = setupCron(
           baseOptions({
-            openConditionsUrl: "http://openconditions-ingest:4100",
+            roadConditionsFeedUrl: "http://road-conditions-feed:4100",
             ensureTrafficExtract: vi.fn().mockResolvedValue({ built: false }),
             getCoveredWayIds: vi.fn().mockResolvedValue(new Set([123])),
             refreshWaysToEdges,
@@ -987,7 +987,7 @@ describe("setupCron", () => {
         const refreshWaysToEdges = vi.fn().mockResolvedValue({ wayCount: 1, edgeCount: 2 });
         const handles = setupCron(
           baseOptions({
-            openConditionsUrl: "http://openconditions-ingest:4100",
+            roadConditionsFeedUrl: "http://road-conditions-feed:4100",
             ensureTrafficExtract: vi.fn().mockResolvedValue({ built: true }),
             getCoveredWayIds: vi.fn().mockResolvedValue(new Set([123])),
             refreshWaysToEdges,
@@ -1011,7 +1011,7 @@ describe("setupCron", () => {
         const refreshWaysToEdges = vi.fn();
         const handles = setupCron(
           baseOptions({
-            openConditionsUrl: "http://openconditions-ingest:4100",
+            roadConditionsFeedUrl: "http://road-conditions-feed:4100",
             ensureTrafficExtract: vi.fn().mockResolvedValue({ built: false }),
             refreshWaysToEdges,
           }),

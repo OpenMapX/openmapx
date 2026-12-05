@@ -630,7 +630,7 @@ function buildTrafficStreams(
     return baseStream({
       key: sourceFor(streamName),
       owner: { kind: "service", id: "data-manager" },
-      sourceId: streamName === "graph" ? "valhalla-traffic" : "openconditions",
+      sourceId: streamName === "graph" ? "valhalla-traffic" : "road-conditions-feed",
       stream: domainStream,
       domain: "traffic",
       now,

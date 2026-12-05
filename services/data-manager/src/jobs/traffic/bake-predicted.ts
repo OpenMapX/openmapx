@@ -99,10 +99,10 @@ interface TrafficLogger {
 }
 
 export interface BakePredictedDeps {
-  /** Base URL of the OpenConditions ingest extension (`GET {url}/segments/profiles.json`). */
-  openConditionsUrl: string;
-  /** The feed's token, sent as a bearer token with every OpenConditions read when set. */
-  openConditionsToken?: string;
+  /** Base URL of the road-conditions feed (`GET {url}/segments/profiles.json`). */
+  roadConditionsFeedUrl: string;
+  /** The feed's token, sent as a bearer token with every feed read when set. */
+  roadConditionsFeedToken?: string;
   /** Host-visible directory the per-tile CSVs are written to. Defaults under `DATA_DIR`. */
   csvDir?: string;
   /** Test seam; production creates a unique directory for every prepared bake. */
@@ -110,7 +110,7 @@ export interface BakePredictedDeps {
   /** Same directory as seen INSIDE the Valhalla container. Defaults to the `osm-pbf` shared mount point. */
   containerCsvDir?: string;
   configPath?: string;
-  /** Test seam: invoked instead of a real `fetch()` against `${openConditionsUrl}/segments/profiles.json`. */
+  /** Test seam: invoked instead of a real `fetch()` against `${roadConditionsFeedUrl}/segments/profiles.json`. */
   fetchProfiles?: () => Promise<ProfileSegment[]>;
   /** Test seam: resolves the union way-id key set the pre-bake map refresh is built from. */
   getCoveredWayIds?: () => Promise<Set<number>>;
@@ -243,14 +243,14 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
     deps.fetchProfiles ??
     (() =>
       readProfiles({
-        url: deps.openConditionsUrl,
-        token: deps.openConditionsToken,
+        url: deps.roadConditionsFeedUrl,
+        token: deps.roadConditionsFeedToken,
         timeoutMs: PROFILES_FETCH_TIMEOUT_MS,
       }));
   const resolveCoveredWayIds =
     deps.getCoveredWayIds ??
     (() =>
-      fetchCoveredWayIds(deps.openConditionsUrl, deps.openConditionsToken, (message) =>
+      fetchCoveredWayIds(deps.roadConditionsFeedUrl, deps.roadConditionsFeedToken, (message) =>
         deps.logger?.warn(message),
       ));
   const loadEdges = deps.loadWaysToEdges ?? (() => loadWaysToEdgesDefault());
@@ -280,7 +280,7 @@ export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredic
   // bake would rebuild nothing and report success.
   if (malformed > 0 && profiles.length === 0) {
     throw new Error(
-      `bake-predicted: all ${malformed} profiles from ${deps.openConditionsUrl}/segments/profiles.json lack a full week of hourly speeds`,
+      `bake-predicted: all ${malformed} profiles from ${deps.roadConditionsFeedUrl}/segments/profiles.json lack a full week of hourly speeds`,
     );
   }
   if (malformed > 0) {

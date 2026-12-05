@@ -188,19 +188,19 @@ export interface CronSetupOptions extends TrafficLiveOptions {
    * `road-conditions-feed`; without one the live-traffic cron isn't scheduled
    * at all — such a service is an optional community extension.
    */
-  openConditionsUrl?: string;
+  roadConditionsFeedUrl?: string;
   /**
    * Token sent as `Authorization: Bearer` with every feed read, so restricted
    * sources reach the traffic graph too. Defaults to the token the provider's
    * extension gave data-manager; without one, reads are in public scope.
    */
-  openConditionsToken?: string;
+  roadConditionsFeedToken?: string;
   /** Override the predicted-traffic bake cron schedule (e.g. for tests). */
   trafficPredictedCronExpression?: string;
   /**
    * Test seam: invoked instead of the real `bakePredicted` (which shells out
    * to `docker exec`/`docker restart` and writes CSVs to disk). Gated on
-   * `openConditionsUrl` exactly like the live-traffic writer above.
+   * `roadConditionsFeedUrl` exactly like the live-traffic writer above.
    */
   bakePredicted?: (deps: BakePredictedDeps) => Promise<BakePredictedResult>;
   /**
@@ -225,9 +225,9 @@ interface CronJobs {
   overtureConflationRetryCron: Cron | null;
   /** Slow guard cron that rebuilds the Valhalla traffic.tar when it's stale. */
   trafficExtractCron: Cron | null;
-  /** Live-traffic writer cron; null when OpenConditions isn't configured. */
+  /** Live-traffic writer cron; null when no road-conditions feed is installed. */
   trafficLiveCron: Cron | null;
-  /** Predicted-traffic bake cron; null when OpenConditions isn't configured. */
+  /** Predicted-traffic bake cron; null when no road-conditions feed is installed. */
   trafficPredictedCron: Cron | null;
   /** Weekly auto-bump cron; null unless `TRANSITOUS_AUTO_BUMP_CRON` is set (opt-in). */
   autoBumpCron: Cron | null;
@@ -565,11 +565,12 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   };
 
   const roadConditionsFeed =
-    options.openConditionsUrl === undefined
+    options.roadConditionsFeedUrl === undefined
       ? consumedEndpoint("road-conditions-feed", { warn: (message) => log.warn(message) })
       : null;
-  const openConditionsUrl = options.openConditionsUrl ?? roadConditionsFeed?.url ?? "";
-  const openConditionsToken = options.openConditionsToken ?? roadConditionsFeed?.token ?? "";
+  const roadConditionsFeedUrl = options.roadConditionsFeedUrl ?? roadConditionsFeed?.url ?? "";
+  const roadConditionsFeedToken =
+    options.roadConditionsFeedToken ?? roadConditionsFeed?.token ?? "";
 
   const ensureExtract = options.ensureTrafficExtract ?? ensureTrafficExtract;
   const checkExtractStale = options.isTrafficExtractStale ?? isTrafficExtractStale;
@@ -618,7 +619,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   // Without them nothing uses it, and on a host without Valhalla the agent's
   // rebuild fails part way and keeps the Valhalla target held.
   const trafficExtractUnused = (phase: string): boolean => {
-    if (openConditionsUrl) return false;
+    if (roadConditionsFeedUrl) return false;
     log.info(`traffic-extract: ${phase} skipped (no road-conditions feed service installed)`);
     return true;
   };
@@ -704,8 +705,8 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     options,
     dataDir: options.dataDir,
     log,
-    openConditionsUrl,
-    openConditionsToken,
+    roadConditionsFeedUrl,
+    roadConditionsFeedToken,
     nextScheduledRun: () => crons.trafficLiveCron?.nextRun()?.getTime(),
     scheduleGraphMaintenanceCheck,
     refreshWaysToEdges: runWaysToEdgesRefresh,
@@ -718,14 +719,14 @@ export function setupCron(options: CronSetupOptions): CronHandles {
   // Valhalla restart) itself — this cron just gates on configuration and logs
   // the result, mirroring the live-traffic cron's shape.
   const runTrafficPredicted = async (): Promise<void> => {
-    if (!openConditionsUrl) {
+    if (!roadConditionsFeedUrl) {
       log.info("traffic-predicted: skipped (no road-conditions feed service installed)");
       return;
     }
     try {
       const result = await runLocalDataExecution(
         { kind: "traffic-predicted" },
-        () => bake({ openConditionsUrl, openConditionsToken, logger: log }),
+        () => bake({ roadConditionsFeedUrl, roadConditionsFeedToken, logger: log }),
         { trigger: "cron" },
       );
       log.info("traffic-predicted: cycle complete", { ...result });
@@ -835,7 +836,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     },
     trafficLiveCron: {
       name: "traffic-live",
-      expression: openConditionsUrl ? trafficLiveExpr : null,
+      expression: roadConditionsFeedUrl ? trafficLiveExpr : null,
       run: trafficLive.run,
       onReject: { level: "error", message: "traffic-live: cron threw" },
       scheduled: "traffic-live: scheduled",
@@ -845,7 +846,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
     },
     trafficPredictedCron: {
       name: "traffic-predicted",
-      expression: openConditionsUrl ? trafficPredictedExpr : null,
+      expression: roadConditionsFeedUrl ? trafficPredictedExpr : null,
       run: runTrafficPredicted,
       onReject: { level: "error", message: "traffic-predicted: cron threw" },
       scheduled: "traffic-predicted: scheduled",

@@ -61,7 +61,7 @@ function keyOf(
   );
 }
 
-/** A feed OpenConditions cannot poll until the operator gives it credentials. */
+/** A feed the provider cannot poll until the operator gives it credentials. */
 function unconfigured(
   owner: string,
   domain: CoverageDomain,
@@ -95,8 +95,8 @@ function unconfigured(
       basis: "catalog-only",
       staleAt: null,
       expiresAt: null,
-      version: "openconditions-places-v1",
-      provenance: "OpenConditions feed status: credentials missing",
+      version: "site-feed-status-v1",
+      provenance: "Provider feed status: credentials missing",
     },
     freshness: "not-applicable",
     reasons: ["not_configured"],
@@ -156,10 +156,10 @@ function stream(
       expectedIntervalSeconds: feed.expectedIntervalSeconds,
       staleAt: deadline,
       expiresAt: deadline,
-      version: "openconditions-places-v1",
+      version: "site-feed-status-v1",
       provenance: standing
-        ? "OpenConditions fetches this source for the area a read asks for"
-        : "OpenConditions durable feed status and live record coverage",
+        ? "The provider fetches this source for the area a read asks for"
+        : "Provider durable feed status and live record coverage",
     },
     freshness: "unknown",
     reasons: [

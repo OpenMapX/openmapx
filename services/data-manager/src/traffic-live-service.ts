@@ -81,9 +81,9 @@ export interface TrafficLiveOptions {
   trafficLiveStatePath?: string;
   /** Versioned traffic freshness evidence path. Defaults beside the live-state file. */
   trafficEvidencePath?: string;
-  /** Test seam: invoked instead of the bounded read of `${openConditionsUrl}/segments/speed.csv`. */
+  /** Test seam: invoked instead of the bounded read of `${roadConditionsFeedUrl}/segments/speed.csv`. */
   fetchLiveTrafficCsv?: () => Promise<string>;
-  /** Test seam: the document's text, invoked instead of the bounded read of `${openConditionsUrl}/segments/conditions.json`. */
+  /** Test seam: the document's text, invoked instead of the bounded read of `${roadConditionsFeedUrl}/segments/conditions.json`. */
   fetchConditionsJson?: () => Promise<string>;
   fetchTrafficPolicy?: () => Promise<TrafficPolicy>;
   /**
@@ -129,10 +129,10 @@ export interface TrafficLiveServiceDeps {
   options: TrafficLiveOptions;
   dataDir: string;
   log: TrafficLiveLog;
-  /** Empty when OpenConditions is not configured; a cycle then does nothing. */
-  openConditionsUrl: string;
+  /** Empty when no road-conditions feed is installed; a cycle then does nothing. */
+  roadConditionsFeedUrl: string;
   /** Sent as a bearer token with every feed read when non-empty. */
-  openConditionsToken: string;
+  roadConditionsFeedToken: string;
   /** When the schedule fires next, if it is scheduled at all. */
   nextScheduledRun: () => number | undefined;
   /** Ask for a graph maintenance check after the engine's graph could not be attested. */
@@ -149,13 +149,13 @@ export interface TrafficLiveServiceDeps {
  * would come too late.
  */
 export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
-  const { options, log, openConditionsUrl, openConditionsToken } = deps;
+  const { options, log, roadConditionsFeedUrl, roadConditionsFeedToken } = deps;
   const trafficTarPath =
     options.trafficTarPath ??
     envString("TRAFFIC_TAR_PATH", join(deps.dataDir, "valhalla", "osm-pbf", "traffic.tar"));
   const feedRead = {
-    url: openConditionsUrl,
-    token: openConditionsToken,
+    url: roadConditionsFeedUrl,
+    token: roadConditionsFeedToken,
     timeoutMs: TRAFFIC_LIVE_FETCH_TIMEOUT_MS,
   };
 
@@ -300,7 +300,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
   };
 
   const runTrafficLiveCycle = async (): Promise<void> => {
-    if (!openConditionsUrl) {
+    if (!roadConditionsFeedUrl) {
       log.info("traffic-live: skipped (no road-conditions feed service installed)");
       return;
     }

@@ -98,7 +98,7 @@ describe("bakePredicted", () => {
     ]);
 
     return {
-      openConditionsUrl: "http://openconditions.local",
+      roadConditionsFeedUrl: "http://road-conditions-feed.local",
       csvDir,
       preparedGeneration: "22222222-2222-4222-8222-222222222222",
       getCoveredWayIds: async () => new Set([3001]),
@@ -144,8 +144,8 @@ describe("bakePredicted", () => {
           },
           async (provider) => {
             const deps = makeDeps({
-              openConditionsUrl: provider.replace(/\/fixture$/, ""),
-              openConditionsToken: "operator-token",
+              roadConditionsFeedUrl: provider.replace(/\/fixture$/, ""),
+              roadConditionsFeedToken: "operator-token",
             });
             delete deps.fetchProfiles;
             await expect(bakePredicted(deps)).rejects.toThrow();
@@ -162,7 +162,7 @@ describe("bakePredicted", () => {
         response.end(JSON.stringify([{ way_id: "3001", dir: "sideways", hourly: [] }]));
       },
       async (provider) => {
-        const deps = makeDeps({ openConditionsUrl: provider.replace(/\/fixture$/, "") });
+        const deps = makeDeps({ roadConditionsFeedUrl: provider.replace(/\/fixture$/, "") });
         delete deps.fetchProfiles;
         await expect(bakePredicted(deps)).rejects.toThrow(
           "Predicted traffic inputs are unavailable: road-conditions-feed from 127.0.0.1: profiles feed is malformed",
@@ -369,7 +369,7 @@ describe("bakePredicted", () => {
         }),
       ),
     ).rejects.toThrow(
-      "bake-predicted: all 2 profiles from http://openconditions.local/segments/profiles.json lack a full week of hourly speeds",
+      "bake-predicted: all 2 profiles from http://road-conditions-feed.local/segments/profiles.json lack a full week of hourly speeds",
     );
     expect(refreshWaysCalls).toHaveLength(0);
     expect(opsCalls).toHaveLength(0);

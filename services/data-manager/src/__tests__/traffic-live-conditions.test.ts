@@ -39,7 +39,7 @@ function liveClosure(
 }
 
 const A1 = "a:1#closure";
-const OPEN_CONDITIONS_URL = "http://openconditions-ingest:4100";
+const ROAD_CONDITIONS_FEED_URL = "http://road-conditions-feed:4100";
 const HEADER_ONLY_CSV = "way_id,dir,current_kph,free_flow_kph,los\n";
 
 /** One exact, feed-origin closure bound to way 10 in the forward direction. */
@@ -155,7 +155,7 @@ function setupCronWithSeams(seams: Seams) {
     trafficExtractCronExpression: "disabled",
     trafficLiveCronExpression: seams.trafficLiveCronExpression ?? "disabled",
     trafficPredictedCronExpression: "disabled",
-    openConditionsUrl: OPEN_CONDITIONS_URL,
+    roadConditionsFeedUrl: ROAD_CONDITIONS_FEED_URL,
     roadConditionsMode: seams.roadConditionsMode ?? "active",
     readTrafficGraphState:
       seams.readTrafficGraphState ??

@@ -332,7 +332,7 @@ function evidenceForProvider(
   if (operationId === "traffic.traffic-aware-routing") return byKey("traffic:graph");
   if (provider.kind === "data-source") {
     const wanted = new Set(provider.sourceIds);
-    // An integration serving several domains (openconditions) owns streams of all of them.
+    // An integration serving several domains, such as the provider's, owns streams of all of them.
     const domain = operationId.split(".")[0];
     const matches = streams.filter(
       (stream) =>
