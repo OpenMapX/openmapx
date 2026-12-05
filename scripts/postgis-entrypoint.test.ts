@@ -357,8 +357,15 @@ describe("PostGIS entrypoint child ownership", () => {
       expect(f.read("tile-sync-sql")).toContain(
         "\\gexec\nALTER ROLE openmapx_tiles SET search_path = extensions;",
       );
-      // OpenConditions grants the tile function's role what it reads.
-      expect(f.read("tile-sync-sql")).not.toMatch(/GRANT [^;]* (SCHEMA )?conditions\b/);
+      // The tile function calls whichever provider the tile owner was granted.
+      const script = f.read("tile-sync-sql");
+      expect(script).not.toMatch(/\bconditions\./);
+      expect(script).toContain("ERRCODE = 'undefined_function'");
+      // The shell renders the escaped dollars of the function body literally.
+      expect(script).toContain("format('SELECT %s($1, $2, $3, $4)', provider::regproc)");
+      expect(script).toContain(
+        "LANGUAGE plpgsql STABLE STRICT SECURITY DEFINER\n  SET search_path = pg_catalog, extensions, pg_temp\nAS $$\nDECLARE",
+      );
       f.mark("exit-now");
       expect(await f.finished).toEqual({ code: 0, childExited: true, synced: true });
     });

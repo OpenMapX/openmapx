@@ -29,7 +29,6 @@ import ToggleButton from "@mui/material/ToggleButton";
 import Typography from "@mui/material/Typography";
 import { createSvgIcon } from "@mui/material/utils";
 import { CALLER_SHOWS_ERRORS, useMapStore } from "@openmapx/core";
-import { useTranslations } from "next-intl";
 import { useState } from "react";
 import Dialog from "@/integration-api/components/Dialog";
 import { LocationMinimap } from "@/integration-api/components/LocationMinimap";
@@ -37,6 +36,7 @@ import {
   mobileFullScreenDialogPaperSx,
   useFullScreenOnMobile,
 } from "@/integration-api/runtime/useFullScreenOnMobile";
+import { useIntegrationTranslations } from "@/integration-api/runtime/useIntegrationTranslations";
 import {
   buildReportClaim,
   defaultSeverityForCategory,
@@ -110,7 +110,7 @@ function readableOn(hex: string): string {
  * relayed to the contributions-api (see `useSubmitReport`).
  */
 export function ReportDialog() {
-  const t = useTranslations("crowdReports");
+  const t = useIntegrationTranslations();
   const fullScreen = useFullScreenOnMobile();
   const open = useCrowdReportStore((s) => s.open);
   const location = useCrowdReportStore((s) => s.location);

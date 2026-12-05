@@ -83,11 +83,11 @@ const answers =
 
 function readerWith(
   respond: Responder,
-  env: NodeJS.ProcessEnv = { OPENCONDITIONS_URL: BASE_URL },
+  token: string | null = null,
   scopes: SourceScopes = scopesOf(),
 ) {
   const http = fakeHttpClient(respond);
-  const client = createOpenConditionsClient(env, http);
+  const client = createOpenConditionsClient({ url: BASE_URL }, token, http);
   assert.exists(client);
   return { http, client, reader: createSiteEvidenceReader(client, scopes) };
 }
@@ -416,7 +416,7 @@ describe("site coverage evidence from OpenConditions", () => {
     };
     const { reader } = readerWith(
       answers(coverage, status),
-      { OPENCONDITIONS_URL: BASE_URL },
+      null,
       scopesOf({ "fi-digitraffic-cameras": { accessMode: "bulk", country: "FI" } }),
     );
 
@@ -441,10 +441,7 @@ describe("site coverage evidence from OpenConditions", () => {
   });
 
   test("reads both answers with the operator token, once for the three domains read together", async () => {
-    const { http, reader } = readerWith(answers(), {
-      OPENCONDITIONS_URL: BASE_URL,
-      OPENCONDITIONS_OPERATOR_TOKEN: "op-token",
-    });
+    const { http, reader } = readerWith(answers(), "op-token");
     await Promise.all([reader.read("charging"), reader.read("parking"), reader.read("fuel")]);
 
     expect(http.calls.map((call) => call.url).sort()).toEqual([
@@ -578,8 +575,12 @@ describe("site coverage evidence from OpenConditions", () => {
           }
         : answers()(req),
     );
-    const ctx = createMockIntegrationContext({ id: "openconditions", http });
-    await setup(ctx, { OPENCONDITIONS_URL: BASE_URL });
+    const ctx = createMockIntegrationContext({
+      id: "openconditions",
+      http,
+      requiredServices: { "openconditions-ingest": BASE_URL },
+    });
+    await setup(ctx);
     const [charging] = ctx.registered.chargingSites;
     const [parking] = ctx.registered.parkingSites;
     const [fuelStations] = ctx.registered.fuelStations;

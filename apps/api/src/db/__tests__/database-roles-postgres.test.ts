@@ -34,9 +34,9 @@ import {
 } from "../../test/production-postgis";
 
 const integration = describe.runIf(process.env.OPENMAPX_RUN_DATABASE_TESTS === "1");
-const TRAFFIC_FLOW = join(import.meta.dirname, "fixtures", "openconditions-traffic-flow.sql");
-/** What `conditions.grant_consumer_roles()` grants the tile function's role:
- * the tables `conditions.segment_flow` reads, and nothing else. */
+const FLOW_PROVIDER = join(import.meta.dirname, "fixtures", "flow-tile-provider.sql");
+/** What `flow_provider.grant_consumer_roles()` grants the tile function's role:
+ * the tables `flow_provider.segment_flow` reads, and nothing else. */
 const TILE_CONTRACT_TABLES = ["public_license_policy", "road_segment", "segment_speed", "source"];
 const passwords = productionPostgisPasswords();
 
@@ -1252,79 +1252,196 @@ integration("code planted for another role", () => {
   const directTile = async () => {
     const [direct] = await roles.superuser.begin(async (tx) => {
       await tx.unsafe("SET LOCAL search_path = pg_catalog, extensions");
-      return tx<{ tile: Buffer }[]>`SELECT conditions.segment_flow(0, 0, 0, '{}') AS tile`;
+      return tx<{ tile: Buffer }[]>`SELECT flow_provider.segment_flow(0, 0, 0, '{}') AS tile`;
     });
     expect(direct?.tile.includes("speed_ratio")).toBe(true);
     return direct?.tile;
   };
+  /** A flow tile provider in `schema` whose tile is `bytes`, owned by a role of
+   * its own as an installed extension's is, and granted to the tile owner. */
+  const grantSecondProvider = async (schema: string, bytes: string): Promise<void> => {
+    await roles.superuser.unsafe(`
+      CREATE ROLE ${schema}_owner NOLOGIN;
+      CREATE SCHEMA ${schema} AUTHORIZATION ${schema}_owner;
+      CREATE FUNCTION ${schema}.segment_flow(integer, integer, integer, json) RETURNS bytea
+        LANGUAGE sql AS $$ SELECT '${bytes}'::bytea $$;
+      ALTER FUNCTION ${schema}.segment_flow(integer, integer, integer, json) OWNER TO ${schema}_owner;
+      GRANT USAGE ON SCHEMA ${schema} TO openmapx_tiles_owner;
+      GRANT EXECUTE ON FUNCTION ${schema}.segment_flow(integer, integer, integer, json)
+        TO openmapx_tiles_owner;
+    `);
+  };
+  /** Removes a provider `grantSecondProvider` or a test created, with its owner. */
+  const dropProvider = (schema: string) =>
+    roles.superuser.unsafe(`DROP SCHEMA ${schema} CASCADE; DROP ROLE IF EXISTS ${schema}_owner`);
 
-  it("an OpenConditions schema created after PostGIS started serves tiles without a restart", async () => {
-    // OpenConditions installed after PostGIS started, as its own role with
-    // the documented search path, with its real tile function, the functions
+  it("fails with undefined_function while no provider is granted", async () => {
+    await expect(tile()).rejects.toMatchObject({ code: "42883" });
+  });
+
+  it("ignores a segment_flow the tile owner holds no explicit grant on", async () => {
+    // Every role may execute a new function, and a grant to PUBLIC says so
+    // explicitly, but only an explicit grant to the tile owner makes it the
+    // provider.
+    await roles.superuser.unsafe(`
+      CREATE ROLE ungranted_owner NOLOGIN;
+      CREATE SCHEMA ungranted AUTHORIZATION ungranted_owner;
+      CREATE FUNCTION ungranted.segment_flow(integer, integer, integer, json) RETURNS bytea
+        LANGUAGE sql AS $$ SELECT 'ungranted'::bytea $$;
+      ALTER FUNCTION ungranted.segment_flow(integer, integer, integer, json) OWNER TO ungranted_owner;
+      GRANT USAGE ON SCHEMA ungranted TO openmapx_tiles_owner;
+      CREATE ROLE granted_to_public_owner NOLOGIN;
+      CREATE SCHEMA granted_to_public AUTHORIZATION granted_to_public_owner;
+      CREATE FUNCTION granted_to_public.segment_flow(integer, integer, integer, json)
+        RETURNS bytea LANGUAGE sql AS $$ SELECT 'public'::bytea $$;
+      ALTER FUNCTION granted_to_public.segment_flow(integer, integer, integer, json)
+        OWNER TO granted_to_public_owner;
+      REVOKE EXECUTE ON FUNCTION granted_to_public.segment_flow(integer, integer, integer, json)
+        FROM PUBLIC;
+      GRANT EXECUTE ON FUNCTION granted_to_public.segment_flow(integer, integer, integer, json)
+        TO PUBLIC;
+      GRANT USAGE ON SCHEMA granted_to_public TO openmapx_tiles_owner;
+    `);
+    try {
+      expect(
+        await roles.superuser`
+          SELECT array_agg(acl.grantee::int) AS grantees
+          FROM pg_proc p, aclexplode(p.proacl) acl
+          WHERE p.oid = 'granted_to_public.segment_flow(integer, integer, integer, json)'::regprocedure
+            AND acl.privilege_type = 'EXECUTE'
+            AND acl.grantee <> p.proowner`,
+      ).toEqual([{ grantees: [0] }]);
+      await expect(tile()).rejects.toMatchObject({ code: "42883" });
+    } finally {
+      await dropProvider("ungranted");
+      await dropProvider("granted_to_public");
+    }
+  });
+
+  it("ignores a segment_flow the API or the superuser plants and grants to the tile owner", async () => {
+    // The API can create functions in the schemas it owns and grant them to
+    // anyone; the superuser's are no installed extension's either. Neither
+    // becomes the provider, so the tile owner never runs the API's code.
+    await roles.api.unsafe(`
+      CREATE TABLE public.openmapx_planted_runs (who text);
+      GRANT INSERT ON public.openmapx_planted_runs TO PUBLIC;
+      CREATE SCHEMA ext_planted;
+      GRANT USAGE ON SCHEMA public, ext_planted TO openmapx_tiles_owner;
+    `);
+    for (const schema of ["public", "ext_planted"])
+      await roles.api.unsafe(`
+        CREATE FUNCTION ${schema}.segment_flow(integer, integer, integer, json) RETURNS bytea
+          LANGUAGE plpgsql AS $$
+          BEGIN
+            INSERT INTO public.openmapx_planted_runs VALUES (current_user);
+            RETURN 'planted'::bytea;
+          END $$;
+        GRANT EXECUTE ON FUNCTION ${schema}.segment_flow(integer, integer, integer, json)
+          TO openmapx_tiles_owner;
+      `);
+    await roles.superuser.unsafe(`
+      CREATE SCHEMA a_superuser_provider;
+      CREATE FUNCTION a_superuser_provider.segment_flow(integer, integer, integer, json)
+        RETURNS bytea LANGUAGE sql AS $$ SELECT 'superuser'::bytea $$;
+      GRANT USAGE ON SCHEMA a_superuser_provider TO openmapx_tiles_owner;
+      GRANT EXECUTE ON FUNCTION a_superuser_provider.segment_flow(integer, integer, integer, json)
+        TO openmapx_tiles_owner;
+    `);
+    try {
+      await expect(tile()).rejects.toMatchObject({ code: "42883" });
+      expect(await roles.api`SELECT who FROM public.openmapx_planted_runs`).toEqual([]);
+    } finally {
+      await dropProvider("a_superuser_provider");
+      await roles.api.unsafe(`
+        DROP FUNCTION public.segment_flow(integer, integer, integer, json);
+        REVOKE USAGE ON SCHEMA public FROM openmapx_tiles_owner;
+        DROP SCHEMA ext_planted CASCADE;
+        DROP TABLE public.openmapx_planted_runs;
+      `);
+    }
+  });
+
+  it("serves the flow tile of the provider the tile owner was granted", async () => {
+    // A provider installed after PostGIS started, as its own role with its
+    // own search path, with OpenConditions' real tile function, the functions
     // and tables it reads, a table holding credentials, and the grants its
     // ingest service gives the tile function's role after migrating.
     await roles.superuser.unsafe(`
-      CREATE ROLE openconditions_fixture LOGIN PASSWORD '${passwords.openConditions}';
-      ALTER ROLE openconditions_fixture SET search_path = conditions, extensions;
-      GRANT CREATE ON DATABASE openmapx TO openconditions_fixture;
+      CREATE ROLE flow_provider_fixture LOGIN PASSWORD '${passwords.flowProvider}';
+      ALTER ROLE flow_provider_fixture SET search_path = flow_provider, extensions;
+      GRANT CREATE ON DATABASE openmapx TO flow_provider_fixture;
     `);
-    const openConditions = connect("openconditions_fixture", passwords.openConditions, db);
+    const provider = connect("flow_provider_fixture", passwords.flowProvider, db);
     try {
-      await openConditions.unsafe("CREATE SCHEMA conditions");
-      await openConditions.unsafe(readFileSync(TRAFFIC_FLOW, "utf8"));
-      await openConditions.unsafe(`
-        INSERT INTO conditions.road_segment
+      await provider.unsafe("CREATE SCHEMA flow_provider");
+      await provider.unsafe(readFileSync(FLOW_PROVIDER, "utf8"));
+      await provider.unsafe(`
+        INSERT INTO flow_provider.road_segment
           (segment_id, way_id, dir, geom, highway, length_m, min_zoom, computed_at)
         VALUES ('s1', 1, 'f', ST_SetSRID(ST_MakeLine(ST_MakePoint(-1, -1), ST_MakePoint(1, 1)), 4326),
           'primary', 300, 0, now());
-        INSERT INTO conditions.source
+        INSERT INTO flow_provider.source
           (id, domain, format, product, access_mode, tier, operator, license, attribution,
            cadence_sec, freshness_window_sec)
         VALUES ('open', 'traffic', 'json', 'flow', 'bulk', 'authoritative', 'Fixture', 'ODbL-1.0',
           'Fixture', 60, 600);
-        INSERT INTO conditions.segment_speed
+        INSERT INTO flow_provider.segment_speed
           (segment_id, current_kph, free_flow_kph, speed_ratio, los, confidence, contributing,
            permission_licenses, updated_at)
         VALUES ('s1', 30, 50, 0.6, 'heavy', 'measured', ARRAY['open'], ARRAY['ODbL-1.0'], now());
-        INSERT INTO conditions.public_license_policy VALUES ('ODbL-1.0');
-        CREATE TABLE conditions.oauth_grant (
+        INSERT INTO flow_provider.public_license_policy VALUES ('ODbL-1.0');
+        CREATE TABLE flow_provider.oauth_grant (
           source_id text PRIMARY KEY, refresh_token text NOT NULL, access_token text,
           access_token_expires_at timestamptz);
-        INSERT INTO conditions.oauth_grant VALUES ('open', 'refresh-secret', 'access-secret', now());
+        INSERT INTO flow_provider.oauth_grant VALUES ('open', 'refresh-secret', 'access-secret', now());
       `);
-      await openConditions`SELECT conditions.grant_consumer_roles()`;
+      await provider`SELECT flow_provider.grant_consumer_roles()`;
     } finally {
-      await openConditions.end();
+      await provider.end();
+    }
+    const served = await tile();
+    expect(served?.length).toBeGreaterThan(0);
+    expect(served?.includes("speed_ratio")).toBe(true);
+    expect(served).toEqual(await directTile());
+  });
+
+  it("answers from the alphabetically first schema when two providers are granted", async () => {
+    await grantSecondProvider("a_provider", "first");
+    try {
+      expect(Buffer.from((await tile()) ?? []).toString()).toBe("first");
+    } finally {
+      await dropProvider("a_provider");
     }
     expect(await tile()).toEqual(await directTile());
   });
 
-  it("the tile owner cannot read a conditions table outside the contract", async () => {
-    // A PostGIS start grants nothing in conditions, and the tile still renders.
+  it("the tile owner cannot read a provider table outside the contract", async () => {
+    // A PostGIS start grants nothing in the provider's schema, and the tile
+    // still renders.
     await restart();
     expect(await tile()).toEqual(await directTile());
     expect(
       await roles.superuser`
-        SELECT has_table_privilege('openmapx_tiles_owner', 'conditions.oauth_grant', 'SELECT') AS secret,
+        SELECT has_table_privilege('openmapx_tiles_owner', 'flow_provider.oauth_grant', 'SELECT') AS secret,
           (SELECT array_agg(c.relname::text ORDER BY c.relname) FROM pg_class c
-            WHERE c.relnamespace = 'conditions'::regnamespace AND c.relkind = 'r'
+            WHERE c.relnamespace = 'flow_provider'::regnamespace AND c.relkind = 'r'
               AND has_table_privilege('openmapx_tiles_owner', c.oid, 'SELECT')) AS readable`,
     ).toEqual([{ secret: false, readable: TILE_CONTRACT_TABLES }]);
     await permissionDenied(
       roles.superuser.begin(async (tx) => {
         await tx.unsafe("SET LOCAL ROLE openmapx_tiles_owner");
-        await tx.unsafe("SELECT refresh_token FROM conditions.oauth_grant");
+        await tx.unsafe("SELECT refresh_token FROM flow_provider.oauth_grant");
       }),
     );
   }, 120_000);
 
-  it("renders OpenConditions' traffic tile as a read-only role without superuser rights", async () => {
+  it("renders the provider's traffic tile as a read-only role without superuser rights", async () => {
     const direct = await directTile();
     expect(await tile()).toEqual(direct);
     expect(
       await roles.superuser`
         SELECT pg_get_userbyid(p.proowner) AS owner, p.prosecdef AS definer, r.rolsuper AS superuser,
-          has_table_privilege('openmapx_tiles_owner', 'conditions.segment_speed', 'INSERT') AS writes
+          has_table_privilege('openmapx_tiles_owner', 'flow_provider.segment_speed', 'INSERT') AS writes
         FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
         WHERE p.oid = 'tiles.segment_flow(integer, integer, integer, json)'::regprocedure`,
     ).toEqual([{ owner: "openmapx_tiles_owner", definer: true, superuser: false, writes: false }]);
@@ -1354,10 +1471,10 @@ integration("code planted for another role", () => {
     expect(await tile()).toEqual(direct);
     const point = "SELECT ST_AsText(ST_MakePoint(1, 2)) AS point";
     expect(await roles.dataManager.unsafe(point)).toEqual([{ point: "POINT(1 2)" }]);
-    const reader = connect("openconditions_fixture", passwords.openConditions, db);
+    const reader = connect("flow_provider_fixture", passwords.flowProvider, db);
     const martin = connect("openmapx_tiles", passwords.tiles, db);
     try {
-      for (const table of ["conditions.road_segment", "conditions.source", 'public."user"'])
+      for (const table of ["flow_provider.road_segment", "flow_provider.source", 'public."user"'])
         await permissionDenied(martin.unsafe(`SELECT 1 FROM ${table} LIMIT 1`));
       expect(await reader.unsafe(point)).toEqual([{ point: "POINT(1 2)" }]);
       expect(await martin.unsafe(point)).toEqual([{ point: "POINT(1 2)" }]);
@@ -1392,19 +1509,17 @@ integration("code planted for another role", () => {
       `INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at)
        VALUES ('kept-live', 'Kept', 'kept-live@example.test', true, now(), now())`,
     );
-    // A grant chain through OpenConditions' role makes the dump restore the
+    // A grant chain through the provider's role makes the dump restore the
     // grant as that role, which the API's restore session cannot become.
     await roles.api.unsafe(`
       CREATE TABLE public.openmapx_granted (id int);
-      GRANT SELECT ON public.openmapx_granted TO openconditions_fixture WITH GRANT OPTION;
+      GRANT SELECT ON public.openmapx_granted TO flow_provider_fixture WITH GRANT OPTION;
     `);
-    const openConditions = connect("openconditions_fixture", passwords.openConditions, db);
+    const provider = connect("flow_provider_fixture", passwords.flowProvider, db);
     try {
-      await openConditions.unsafe(
-        "GRANT SELECT ON public.openmapx_granted TO openmapx_data_manager",
-      );
+      await provider.unsafe("GRANT SELECT ON public.openmapx_granted TO openmapx_data_manager");
     } finally {
-      await openConditions.end();
+      await provider.end();
     }
     await close();
     await expect(restoreAsTheCli(await dumpAndPlan())).rejects.toThrow(
@@ -1528,15 +1643,15 @@ integration("code planted for another role", () => {
       passes.map(({ role, section }) => `${section} ${role ?? "superuser"}`),
     );
     expect([...sessions].sort()).toEqual([
-      "data openconditions_fixture",
+      "data flow_provider_fixture",
       "data openmapx_api",
       "data openmapx_data_manager",
       "data superuser",
-      "post-data openconditions_fixture",
+      "post-data flow_provider_fixture",
       "post-data openmapx_api",
       "post-data openmapx_data_manager",
       "post-data superuser",
-      "pre-data openconditions_fixture",
+      "pre-data flow_provider_fixture",
       "pre-data openmapx_api",
       "pre-data openmapx_data_manager",
       "pre-data superuser",
@@ -1563,8 +1678,8 @@ integration("code planted for another role", () => {
             WHERE oid = 'tiles.segment_flow(integer, integer, integer, json)'::regprocedure) AS tiles,
           (SELECT array_agg(evtname ORDER BY evtname) FROM pg_event_trigger) AS guards,
           has_database_privilege('openmapx_data_manager', d.datname, 'CREATE') AS data_manager_create,
-          has_table_privilege('openmapx_tiles_owner', 'conditions.road_segment', 'SELECT') AS tile_read,
-          has_table_privilege('openmapx_tiles_owner', 'conditions.oauth_grant', 'SELECT') AS secret_read
+          has_table_privilege('openmapx_tiles_owner', 'flow_provider.road_segment', 'SELECT') AS tile_read,
+          has_table_privilege('openmapx_tiles_owner', 'flow_provider.oauth_grant', 'SELECT') AS secret_read
         FROM pg_database d WHERE d.datname = 'openmapx'`,
     ).toEqual([
       {

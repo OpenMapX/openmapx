@@ -1,49 +1,30 @@
 import { fakeHttpClient } from "@openmapx/integration-framework/testing";
 import { describe, expect, it } from "vitest";
 import {
-  contributionsBaseUrl,
+  checkedRelayToken,
   isRecordClass,
   isSafeReportId,
   isSubClaimAction,
   RECORD_CLASSES,
   RELAY_TOKEN_MIN_LENGTH,
   relayContribution,
-  relayToken,
   SUBCLAIM_ACTIONS,
 } from "../relay.js";
 
-describe("contributionsBaseUrl", () => {
-  it("defaults to the contributions-api's own port 4200 when the env var is unset", () => {
-    expect(contributionsBaseUrl({})).toBe("http://localhost:4200");
-  });
-
-  it("uses the configured URL and strips a trailing slash", () => {
-    expect(
-      contributionsBaseUrl({ OPENCONDITIONS_CONTRIBUTIONS_URL: "https://contrib.example.org/" }),
-    ).toBe("https://contrib.example.org");
-  });
-
-  it("falls back to the default for a Compose-injected empty string", () => {
-    expect(contributionsBaseUrl({ OPENCONDITIONS_CONTRIBUTIONS_URL: "  " })).toBe(
-      "http://localhost:4200",
-    );
-  });
-});
-
 const TOKEN = "r".repeat(RELAY_TOKEN_MIN_LENGTH);
 
-describe("relayToken", () => {
-  it("is absent when unset or blank", () => {
-    expect(relayToken({})).toBeUndefined();
-    expect(relayToken({ OPENCONDITIONS_RELAY_TOKEN: "  " })).toBeUndefined();
+describe("checkedRelayToken", () => {
+  it("is absent when none is stored or the stored value is blank", () => {
+    expect(checkedRelayToken(null)).toBeUndefined();
+    expect(checkedRelayToken("  ")).toBeUndefined();
   });
 
   it("returns a token of at least 32 characters, trimmed", () => {
-    expect(relayToken({ OPENCONDITIONS_RELAY_TOKEN: ` ${TOKEN} ` })).toBe(TOKEN);
+    expect(checkedRelayToken(` ${TOKEN} `)).toBe(TOKEN);
   });
 
-  it("refuses a set but shorter token", () => {
-    expect(() => relayToken({ OPENCONDITIONS_RELAY_TOKEN: "short" })).toThrow(/at least 32/);
+  it("refuses a stored but shorter token", () => {
+    expect(() => checkedRelayToken("short")).toThrow("relay token must be at least 32 characters");
   });
 });
 

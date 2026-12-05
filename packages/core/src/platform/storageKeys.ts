@@ -119,9 +119,6 @@ export const STORAGE_KEYS = {
   mangrovePendingLogin: session("openmapx:mangrove:pending-login", false),
   mangroveMode: session("openmapx:mangrove:mode", false),
 
-  crowdGrant: local("openmapx:crowd:grant"),
-  crowdDeviceKey: record("openmapx:crowd:device-key", "crowd", true),
-
   /**
    * A JSON array of the ids of integrations that used their storage in this
    * browser. Account deletion reads it to delete their databases even when
@@ -200,8 +197,6 @@ export const INDEXED_DB_DATABASES = {
   /** The host's key-value store. */
   keyValue: "openmapx:key-value",
   offlinePackages: "openmapx:offline-packages",
-  /** The crowd-report signing identity, a non-extractable key pair. */
-  crowd: "openmapx:crowd",
 } as const;
 
 export type IndexedDbDatabaseName = keyof typeof INDEXED_DB_DATABASES;

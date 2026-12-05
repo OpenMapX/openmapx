@@ -76,6 +76,9 @@ function contextFor(id: string): HostIntegrationContext {
     http: createHttpClient(createNoopLogger(), {
       allowPrivateHosts: id === "crowd-reports" ? ["localhost"] : [],
     }),
+    ...(id === "crowd-reports"
+      ? { requiredServices: { "openconditions-contributions-api": "http://localhost:4200" } }
+      : {}),
   });
   const transitIntegration = {
     id: "fake-transit",

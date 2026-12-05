@@ -12,9 +12,8 @@ import Paper from "@mui/material/Paper";
 import Snackbar from "@mui/material/Snackbar";
 import Tooltip from "@mui/material/Tooltip";
 import { numberAt, useMapStore, useNavigationStore, useSettingsStore } from "@openmapx/core";
-import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMyLocation } from "@/components/command-palette/useMyLocation";
 import { useMap } from "@/integration-api/map/MapContext";
 import { clearAlignAnnouncement, useAlignAnnouncement } from "@/lib/alignAnnouncement";
@@ -26,7 +25,6 @@ import { useAlignToStreets } from "@/lib/useAlignToStreets";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { AlignToStreetsIcon, gridScreenTilt } from "./AlignToStreetsIcon";
 import { gridCeiling, resolveControlPlacement } from "./controlPlacement";
-import { CrowdApproachPromptLazy, ReportDialogLazy, ReportFabLazy } from "./crowdReportsLazy";
 import { MapControlHost } from "./MapControlHost";
 import { Pegman } from "./Pegman";
 
@@ -58,8 +56,6 @@ export function MapControls() {
   // The hook picks the words; this is simply the surface that shows them, for
   // every way of asking — the button below, or the command palette.
   const alignMessage = useAlignAnnouncement();
-  const registry = useIntegrationRegistry();
-  const crowdReportsEnabled = Boolean(registry.get("crowd-reports"));
   const vh = useWindowHeight();
   const { top: topInset } = useMapObstructionInsets();
   // Cap how far the controls follow the sheet — when the user drags above the
@@ -147,12 +143,6 @@ export function MapControls() {
 
   return (
     <>
-      {crowdReportsEnabled && (
-        <Suspense fallback={null}>
-          <CrowdApproachPromptLazy />
-          <ReportDialogLazy />
-        </Suspense>
-      )}
       <Box
         ref={stackRef}
         data-map-controls-columns={placement.columns}
@@ -227,13 +217,6 @@ export function MapControls() {
         {/* Integrations' own controls; a failed one leaves the stack, whose
           observer above re-measures it. */}
         <MapControlHost />
-
-        {/* Report a condition (crowd-reports) */}
-        {crowdReportsEnabled && (
-          <Suspense fallback={null}>
-            <ReportFabLazy />
-          </Suspense>
-        )}
 
         {/* My location — redundant while navigating (the follow camera and the
           recenter compass already handle it); only useful for recentering while

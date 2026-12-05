@@ -10,8 +10,9 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { localizedTextFor, useNavigationStore } from "@openmapx/core";
 import { useNavIncidentResource } from "@openmapx/integration-framework/react";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale } from "next-intl";
 import { useMemo, useState } from "react";
+import { useIntegrationTranslations } from "@/integration-api/runtime/useIntegrationTranslations";
 import { selectCrowdApproach } from "./approach";
 import { useVote } from "./useCrowdReports";
 
@@ -29,7 +30,7 @@ import { useVote } from "./useCrowdReports";
  * road-conditions pipeline.
  */
 export function CrowdApproachPrompt() {
-  const t = useTranslations("crowdReports");
+  const t = useIntegrationTranslations();
   const locale = useLocale();
   const navigating = useNavigationStore((s) => s.status !== "idle");
   const alongMeters = useNavigationStore((s) => s.progress?.alongMeters ?? 0);

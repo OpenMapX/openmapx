@@ -59,6 +59,36 @@ they have a frontend, a map overlay: the MapLibre layer component, plus
 optional legend and panel components. An overlay's legend can be declared in the
 manifest instead of shipped as code. See [Map overlays](#map-overlays).
 
+An integration that processes personal data of its own, beyond the upstream
+requests its `dataSources` describe, explains it with an optional `privacyNotice`
+key in each `strings/<locale>.json`:
+
+```json
+{
+  "privacyNotice": {
+    "title": "Traffic reports",
+    "paragraphs": ["Plain text.", { "label": "What is sent.", "text": "The location you chose." }],
+    "retention": "deleted 12 months after its last use."
+  }
+}
+```
+
+The privacy page shows the notice under "Features of Installed Extensions",
+with the title as a sub-heading, each paragraph as plain text and a `label` in
+bold, and adds the `retention` text to its retention list under the same title.
+It does so for every installed integration, also a disabled one, because data
+collected while it was on stays; the page then says the feature is switched off.
+The page takes the notice in its own language, else English, else any language
+the integration ships, and then notes that the extension does not provide it in
+the page's language and names the language it is shown in. A notice that does
+not match this shape is not shown at all, so the page may say that no extension
+adds processing; validate an external extension's notice before release.
+`pnpm check-legal-tables` requires a valid notice in every locale
+the page renders once an in-tree integration ships one in any locale, and
+`pnpm check-legal-updated` treats a changed notice as a change to the Privacy
+Policy. The notice is legal text: an external extension versions it with its
+own releases, and its author is responsible for keeping it accurate.
+
 A backend entry point wires its implementation into the context:
 
 ```ts
@@ -663,8 +693,9 @@ as server-only. `check-credential-keys` fails a credential-keyed integration
 that sets the flag.
 
 The built-in `openconditions` integration is a runtime integration. Its sources
-are the feeds of the OpenConditions instance at `OPENCONDITIONS_URL`, which the
-instance lists at `GET /sources`. The integration reads that list during
+are the feeds of the installed `openconditions-ingest` service, which the
+built-in reaches through the service registry and which lists them at
+`GET /sources`. The integration reads that list during
 `setup()` and every five minutes after, and maps each entry to a data source:
 
 - the feed id becomes the `sourceId`;
@@ -1178,9 +1209,6 @@ built-in operator backends, scoped to the named integration:
   `TRANSITOUS_URL` for their shared rental clients.
 - `transit-otp`: `endpoint`, or its local `http://localhost:8090` default.
 - `routing`: `DATA_MANAGER_URL`, or its local `http://localhost:4000` default.
-- `openconditions`: `OPENCONDITIONS_URL`.
-- `crowd-reports`: `OPENCONDITIONS_CONTRIBUTIONS_URL`, or its local
-  `http://localhost:4200` default.
 - `geocoding-entur`: `endpoint`; `transit-entur`: `journeyPlannerEndpoint`,
   `vehiclesEndpoint`, `geocoderEndpoint` and `nsrEndpoint`; `live-transit-entur`:
   `journeyPlannerEndpoint` and `vehiclesEndpoint`.

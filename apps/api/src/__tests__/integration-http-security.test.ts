@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { createNoopLogger } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHttpClient } from "../integration-clients";
+import { integrationHttpPolicy } from "../utils/integration-http-policy";
 
 const lookup = vi.hoisted(() => vi.fn());
 vi.mock("node:dns/promises", () => ({ lookup }));
@@ -122,6 +123,41 @@ describe("integration HTTP destinations", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it.each([
+    ["openconditions", "openconditions-ingest"],
+    ["crowd-reports", "openconditions-contributions-api"],
+  ])(
+    "lets the built-in %s reach the private %s service the registry resolved, and nothing else",
+    async (id, serviceId) => {
+      const server = createServer((_req, res) =>
+        res.writeHead(200, { "Content-Type": "application/json" }).end("{}"),
+      );
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const port = (server.address() as AddressInfo).port;
+      lookup.mockResolvedValue([{ address: "127.0.0.1", family: 4 }]);
+      const host = `openmapx-${serviceId}.invalid`;
+      const client = createHttpClient(
+        createNoopLogger(),
+        integrationHttpPolicy(
+          { id, isBuiltIn: true, config: {} },
+          new Map([[serviceId, { serviceId, enabled: true, url: `http://${host}:${port}` }]]),
+          {},
+        ),
+      );
+      try {
+        await expect(client.get(`http://${host}:${port}/sources`)).resolves.toEqual({});
+        await expect(client.get(`http://other-private.invalid:${port}/`)).rejects.toMatchObject({
+          name: "HttpDestinationError",
+          reason: "policy",
+        });
+      } finally {
+        if ("dispose" in client && typeof client.dispose === "function") await client.dispose();
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    },
+  );
 
   it("guards all response forms and cache-hit requests", async () => {
     const client = createHttpClient(createNoopLogger());

@@ -220,7 +220,7 @@ function integrationApiSources(): string[] {
 function isDynamicIntegrationEntry(specifier: string): boolean {
   return (
     specifier.startsWith("@integrations/") ||
-    /(?:^|\/)(?:MapLayerHost|LegendHost|PanelHost|MapControlHost|crowdReportsLazy)(?:\.[cm]?[jt]sx?)?$/.test(
+    /(?:^|\/)(?:MapLayerHost|LegendHost|PanelHost|MapControlHost)(?:\.[cm]?[jt]sx?)?$/.test(
       specifier,
     )
   );

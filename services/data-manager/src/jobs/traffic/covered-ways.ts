@@ -98,18 +98,18 @@ export function parseConditionsWayIds(document: { conditions?: unknown } | null)
  * load-bearing and runs far more often, so a failing companion feed degrades
  * to the live set rather than leaving the map unwritten.
  *
- * Every read carries `openConditionsToken` as the operator token when set,
+ * Every read carries `roadConditionsFeedToken` as the operator token when set,
  * and each document is bounded and checked against its schema; a companion
  * read that fails is reported through `warn` and left out.
  */
 export async function fetchCoveredWayIds(
-  openConditionsUrl: string,
-  openConditionsToken: string | undefined,
+  roadConditionsFeedUrl: string,
+  roadConditionsFeedToken: string | undefined,
   warn: (message: string) => void,
 ): Promise<Set<number>> {
   const read = {
-    url: openConditionsUrl,
-    token: openConditionsToken,
+    url: roadConditionsFeedUrl,
+    token: roadConditionsFeedToken,
     timeoutMs: COVERED_WAYS_FETCH_TIMEOUT_MS,
   };
   const ids = parseCoveredWayIds(await readSpeedCsv(read));

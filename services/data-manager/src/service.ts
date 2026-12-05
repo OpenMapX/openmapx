@@ -94,8 +94,8 @@ const operationsPolicy = resolveOperationsProfileFromEnv();
 const roadConditionsFeed = consumedEndpoint("road-conditions-feed", {
   warn: (message) => app.log.warn(message),
 });
-const openConditionsUrl = roadConditionsFeed?.url ?? "";
-const openConditionsToken = roadConditionsFeed?.token ?? "";
+const roadConditionsFeedUrl = roadConditionsFeed?.url ?? "";
+const roadConditionsFeedToken = roadConditionsFeed?.token ?? "";
 
 // Shared by the build route and the scheduled refresh so the two never overlap.
 const notablePlaces = {
@@ -156,11 +156,11 @@ registerApi(app, {
   operationsPolicy,
   notablePlaces,
   readiness: () => readiness.snapshot(),
-  ...(openConditionsUrl && {
+  ...(roadConditionsFeedUrl && {
     bakePredicted: () =>
       bakePredicted({
-        openConditionsUrl,
-        openConditionsToken,
+        roadConditionsFeedUrl,
+        roadConditionsFeedToken,
         // bakePredicted's logger takes (msg, extra); app.log is Pino and takes
         // (obj, msg). Same adapter shape as asCronLogger in cron.ts.
         logger: {
@@ -263,8 +263,8 @@ async function start(): Promise<void> {
         store,
         singleFlight,
         logger: app.log,
-        openConditionsUrl,
-        openConditionsToken,
+        roadConditionsFeedUrl,
+        roadConditionsFeedToken,
         onTrafficWriterFailure: (err) => {
           app.log.error(
             { err },
@@ -274,9 +274,9 @@ async function start(): Promise<void> {
           // supervisor, which also owns expiry while this process restarts.
           process.exit(1);
         },
-        getCoveredWayIds: openConditionsUrl
+        getCoveredWayIds: roadConditionsFeedUrl
           ? () =>
-              fetchCoveredWayIds(openConditionsUrl, openConditionsToken, (message) =>
+              fetchCoveredWayIds(roadConditionsFeedUrl, roadConditionsFeedToken, (message) =>
                 app.log.warn(message),
               )
           : undefined,

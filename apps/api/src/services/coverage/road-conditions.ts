@@ -14,7 +14,7 @@ export const safeText = (value: string | null): string | null =>
         .replace(/(?:token|key|secret|password|authorization)\s*[=:]\s*\S+/gi, "[redacted]")
         .slice(0, 512);
 
-/** The coverage outcome of an OpenConditions poll outcome. */
+/** The coverage outcome of the provider's poll outcome. */
 export function attemptOutcomeOf(lastOutcome: string | null): AttemptOutcome {
   const last = lastOutcome ?? "unknown";
   return last.includes("skip")
@@ -88,7 +88,7 @@ export function roadConditionStreams(
         staleAt: feed.freshUntil,
         expiresAt: feed.freshUntil,
         version: "road-conditions-v1",
-        provenance: "OpenConditions durable feed status",
+        provenance: "Provider durable feed status",
       },
       freshness: "unknown",
       reasons: feed.graph.status === "ready" ? [] : ["region_unknown"],

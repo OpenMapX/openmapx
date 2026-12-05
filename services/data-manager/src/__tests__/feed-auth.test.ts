@@ -32,12 +32,15 @@ const HEADER_ONLY_CSV = "way_id,dir,current_kph,free_flow_kph,los\n";
 
 type Seen = { url: string; authorization: string | undefined };
 
-let OPEN_CONDITIONS_URL = "";
+let ROAD_CONDITIONS_FEED_URL = "";
 let seen: Seen[] = [];
-/** A real provider answering every OpenConditions path, recording what reached it. */
+/** A real provider answering every road-conditions feed path, recording what reached it. */
 const provider = createServer((request, response) => {
   const url = request.url ?? "";
-  seen.push({ url: `${OPEN_CONDITIONS_URL}${url}`, authorization: request.headers.authorization });
+  seen.push({
+    url: `${ROAD_CONDITIONS_FEED_URL}${url}`,
+    authorization: request.headers.authorization,
+  });
   if (url.endsWith("/segments/speed.csv")) response.end(HEADER_ONLY_CSV);
   else if (url.endsWith("/segments/profiles.json")) response.end("[]");
   else response.end(JSON.stringify({ schema_version: 2, complete: true, conditions: [] }));
@@ -48,13 +51,13 @@ function recordProbeRequests(): Seen[] {
   return seen;
 }
 
-describe("OpenConditions operator token", () => {
+describe("road-conditions feed token", () => {
   let scratch: string;
 
   beforeAll(async () => {
     await new Promise<void>((resolve) => provider.listen(0, "127.0.0.1", resolve));
     const address = provider.address() as AddressInfo;
-    OPEN_CONDITIONS_URL = `http://127.0.0.1:${address.port}`;
+    ROAD_CONDITIONS_FEED_URL = `http://127.0.0.1:${address.port}`;
   });
 
   afterAll(async () => {
@@ -63,7 +66,7 @@ describe("OpenConditions operator token", () => {
   });
 
   beforeEach(() => {
-    scratch = mkdtempSync(join(tmpdir(), "openconditions-auth-"));
+    scratch = mkdtempSync(join(tmpdir(), "feed-auth-"));
   });
 
   afterEach(() => {
@@ -83,8 +86,8 @@ describe("OpenConditions operator token", () => {
       trafficExtractCronExpression: "disabled",
       trafficLiveCronExpression: "disabled",
       trafficPredictedCronExpression: "disabled",
-      openConditionsUrl: OPEN_CONDITIONS_URL,
-      openConditionsToken: token,
+      roadConditionsFeedUrl: ROAD_CONDITIONS_FEED_URL,
+      roadConditionsFeedToken: token,
       roadConditionsMode: "shadow",
       readTrafficGraphState: async () => ({
         generation: "fixture-engine-epoch",
@@ -121,8 +124,8 @@ describe("OpenConditions operator token", () => {
       handles.stop();
     }
     expect(seen.map((s) => s.url).sort()).toEqual([
-      `${OPEN_CONDITIONS_URL}/segments/conditions.json`,
-      `${OPEN_CONDITIONS_URL}/segments/speed.csv`,
+      `${ROAD_CONDITIONS_FEED_URL}/segments/conditions.json`,
+      `${ROAD_CONDITIONS_FEED_URL}/segments/speed.csv`,
     ]);
     expect(seen.every((s) => s.authorization === `Bearer ${TOKEN}`)).toBe(true);
   });
@@ -141,8 +144,8 @@ describe("OpenConditions operator token", () => {
 
   it("the covered-way read sends the operator token to all three feeds", async () => {
     const seen = recordProbeRequests();
-    await fetchCoveredWayIds(OPEN_CONDITIONS_URL, TOKEN, () => {});
-    expect(seen.map((s) => s.url.slice(OPEN_CONDITIONS_URL.length)).sort()).toEqual([
+    await fetchCoveredWayIds(ROAD_CONDITIONS_FEED_URL, TOKEN, () => {});
+    expect(seen.map((s) => s.url.slice(ROAD_CONDITIONS_FEED_URL.length)).sort()).toEqual([
       "/segments/conditions.json",
       "/segments/profiles.json",
       "/segments/speed.csv",
@@ -155,8 +158,8 @@ describe("OpenConditions operator token", () => {
     // Every later step is stubbed: an empty profile feed bakes nothing and
     // stops before the tiles and the operations agent.
     const result = await bakePredicted({
-      openConditionsUrl: OPEN_CONDITIONS_URL,
-      openConditionsToken: TOKEN,
+      roadConditionsFeedUrl: ROAD_CONDITIONS_FEED_URL,
+      roadConditionsFeedToken: TOKEN,
       csvDir: scratch,
       preparedGeneration: "22222222-2222-4222-8222-222222222222",
       getCoveredWayIds: async () => new Set(),
@@ -165,7 +168,10 @@ describe("OpenConditions operator token", () => {
     });
     expect(result).toMatchObject({ segments: 0, rows: 0, tiles: 0, built: false });
     expect(seen).toEqual([
-      { url: `${OPEN_CONDITIONS_URL}/segments/profiles.json`, authorization: `Bearer ${TOKEN}` },
+      {
+        url: `${ROAD_CONDITIONS_FEED_URL}/segments/profiles.json`,
+        authorization: `Bearer ${TOKEN}`,
+      },
     ]);
   });
 });

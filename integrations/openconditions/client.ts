@@ -10,8 +10,8 @@ export interface OpenConditionsRequestOptions {
 }
 
 /**
- * Reads the OpenConditions HTTP API at `OPENCONDITIONS_URL`. With
- * `OPENCONDITIONS_OPERATOR_TOKEN` set, every read carries it as a bearer token:
+ * Reads the OpenConditions HTTP API at the ingest service the registry
+ * resolved. With an operator token, every read carries it as a bearer token:
  * an OpenConditions instance that holds the same token then answers in
  * operator scope, restricted sources included, and marks the response
  * `Cache-Control: private, no-store`. One that holds none answers in public
@@ -19,7 +19,7 @@ export interface OpenConditionsRequestOptions {
  * host for a shared cache, so an operator answer is never stored.
  */
 export interface OpenConditionsClient {
-  /** `OPENCONDITIONS_URL` without a trailing slash. */
+  /** The service URL without a trailing slash. */
   baseUrl: string;
   get<T>(
     path: string,
@@ -34,15 +34,18 @@ export interface OpenConditionsClient {
   ): Promise<T | null>;
 }
 
-/** The client of the configured OpenConditions instance, or null when `OPENCONDITIONS_URL` is unset. */
+/** The client of the resolved OpenConditions instance, or null when no service is resolved. */
 export function createOpenConditionsClient(
-  env: NodeJS.ProcessEnv,
+  service: { url: string } | null,
+  token: string | null,
   http: HttpClient,
 ): OpenConditionsClient | null {
-  const baseUrl = env.OPENCONDITIONS_URL?.trim().replace(/\/+$/, "");
+  const baseUrl = service?.url.trim().replace(/\/+$/, "");
   if (!baseUrl) return null;
-  const token = env.OPENCONDITIONS_OPERATOR_TOKEN?.trim();
-  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+  const operatorToken = token?.trim();
+  const headers: Record<string, string> = operatorToken
+    ? { Authorization: `Bearer ${operatorToken}` }
+    : {};
   const optionsOf = (params?: OpenConditionsParams, opts?: OpenConditionsRequestOptions) => ({
     ...(params ? { params } : {}),
     headers,

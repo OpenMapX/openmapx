@@ -12,6 +12,8 @@ import { sectionSlug } from "@openmapx/core/legal";
 import type { PublicLegalConfig } from "@openmapx/core/server-api";
 import { emailCountryName, emailTransferNote } from "../emailDisclosure";
 import { generatePrivacySectionsFromManifests } from "../generateLegalSections";
+import { IntegrationPrivacyNotices, IntegrationRetentionItems } from "./IntegrationPrivacyNotices";
+import { resolvePrivacyNotices } from "./privacyNotice";
 import { privacyTitles } from "./sections";
 
 export default function PrivacyContentDe({
@@ -19,7 +21,7 @@ export default function PrivacyContentDe({
   disclosures = [],
   legal,
 }: {
-  integrations?: IntegrationMetadata[];
+  integrations?: IntegrationMetadata[] | null;
   disclosures?: Disclosure[];
   legal: PublicLegalConfig;
 }) {
@@ -41,6 +43,9 @@ export default function PrivacyContentDe({
     auditLogRetentionDays,
   } = legal;
   const T = privacyTitles("de");
+  // Unknown extensions may add processing, so the overview keeps the bullet.
+  const hasExtensionNotices =
+    integrations === null || resolvePrivacyNotices(integrations, "de").length > 0;
 
   return (
     <Box>
@@ -54,7 +59,7 @@ export default function PrivacyContentDe({
           mb: 4,
         }}
       >
-        Zuletzt aktualisiert: 2. Dezember 2026
+        Zuletzt aktualisiert: 5. Dezember 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -109,12 +114,14 @@ export default function PrivacyContentDe({
               die Beitragsfunktion nutzen (siehe Abschnitt&nbsp;7)
             </Typography>
           </li>
-          <li>
-            <Typography>
-              Weitergabe Ihrer Verkehrs- und Gefahrenmeldungen an OpenConditions, sofern Sie diese
-              Funktion nutzen (siehe Abschnitt&nbsp;8)
-            </Typography>
-          </li>
+          {hasExtensionNotices && (
+            <li>
+              <Typography>
+                Weitergabe dessen, was Sie über Funktionen installierter Erweiterungen übermitteln
+                (siehe Abschnitt&nbsp;8)
+              </Typography>
+            </li>
+          )}
           <li>
             <Typography>
               Optionale, schreibgeschützte Anzeige persönlicher Standortverläufe aus einer von Ihnen
@@ -692,84 +699,13 @@ export default function PrivacyContentDe({
           auf Ihre ausdrückliche Einwilligung nach Art.&nbsp;49 Abs.&nbsp;1 lit.&nbsp;a DSGVO.
         </Typography>
       </Section>
-      <Section title={T.crowdReports}>
-        <Typography>
-          Wenn diese Instanz Verkehrs- und Gefahrenmeldungen anbietet, können Sie eine Lage auf der
-          Straße melden, etwa einen Unfall, eine Gefahr oder eine Sperrung, und eine Meldung anderer
-          bestätigen oder verneinen, wenn Sie sich ihr nähern. Ein Konto ist dafür nicht nötig.
-          Meldungen gehen an den OpenConditions-Dienst, den der Betreiber dieser Instanz anbindet,
-          und werden dort zu Verkehrsmeldungen für alle.
-        </Typography>
-        <ul>
-          <li>
-            <Typography>
-              <strong>
-                Eine Meldeidentität auf diesem Gerät, nicht mit Ihrem Konto verknüpft.
-              </strong>{" "}
-              Wenn Sie zum ersten Mal eine Meldung oder Rückmeldung senden, erzeugt Ihr Browser ein
-              Schlüsselpaar und bewahrt es im IndexedDB-Speicher dieses Browsers auf (Datenbank{" "}
-              <code>openmapx:crowd</code>). Der private Schlüssel wird als nicht exportierbar
-              erzeugt: Der Browser kann damit signieren, aber kein Skript, auch nicht das von
-              OpenMapX, kann ihn auslesen oder kopieren. Eine Meldeberechtigung, die etwa einen Tag
-              gilt und danach mit Ihrer nächsten Meldung oder Rückmeldung erneuert wird, liegt im
-              localStorage (<code>openmapx:crowd:grant</code>), zusammen mit der Kennung des
-              Schlüssels, für den sie ausgestellt wurde. Jede Meldung und jede Rückmeldung wird mit
-              dem privaten Schlüssel signiert, der den Browser nie verlässt. Der Schlüssel wird nie
-              mit Ihrem OpenMapX-Konto verbunden, und OpenMapX speichert Meldungen nicht in seiner
-              eigenen Datenbank. Er wirkt als Pseudonym: OpenConditions kann erkennen, dass
-              Meldungen vom selben Gerät stammen, aber nicht, von wem.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Was übermittelt wird.</strong> Eine Meldung enthält die Art der Lage, den von
-              Ihnen gewählten Ort, optional die Schwere, den Zeitpunkt sowie den öffentlichen
-              Schlüssel mit Signatur. Eine Rückmeldung enthält die Meldung, auf die sie sich
-              bezieht, ob Sie sie bestätigen oder verneinen, den Zeitpunkt sowie den öffentlichen
-              Schlüssel mit Signatur; da Sie nur gefragt werden, wenn Sie sich einer Meldung nähern,
-              zeigt eine Rückmeldung auch, dass das Gerät zu dieser Zeit in der Nähe dieses Orts
-              war. Der Server von OpenMapX leitet sie ohne Ihre IP-Adresse und ohne Browserangaben
-              weiter; OpenConditions sieht nur den Server. Um Missbrauch zu begrenzen, zählt der
-              Server von OpenMapX die Meldungen, Rückmeldungen und Anmeldungen je Adresse, nur im
-              Arbeitsspeicher, und vergisst die Adresse spätestens etwa drei Minuten nach ihrer
-              letzten Anfrage.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Was OpenConditions speichert.</strong> Gespeichert werden der öffentliche
-              Schlüssel, wann er zuletzt genutzt wurde, und ein Zuverlässigkeitswert, der sich
-              daraus ergibt, wie frühere Meldungen ausgegangen sind. Ihre Meldungen und
-              Rückmeldungen bleiben mit dem Schlüssel verknüpft; über diese Verknüpfung wird
-              geprüft, ob die Meldungen eines Geräts zusammen plausibel sind, und Missbrauch
-              begrenzt. Ein Schlüssel, der 12&nbsp;Monate nicht genutzt wird, wird mit seinen
-              Rückmeldungen gelöscht; seine Meldungen bleiben dann nur als nicht verknüpfte
-              Verkehrsinformationen. Ein wegen Missbrauchs gesperrter Schlüssel bleibt auf der
-              Sperrliste, solange die Sperre besteht.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Was veröffentlicht wird.</strong> Die daraus entstehenden Verkehrsmeldungen
-              mit Ort, Art und Zeitpunkt werden allen Nutzenden angezeigt und können an andere
-              Verkehrsinformationsdienste weitergegeben werden. Den Schlüssel enthalten sie nie.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
-              <strong>Die Verknüpfung beenden.</strong> Wenn Sie die Websitedaten dieses Browsers
-              löschen oder Ihr Konto in diesem Browser löschen, wird der Schlüssel vom Gerät
-              entfernt. Danach kann niemand die Meldeidentität mehr mit Ihnen verbinden, und
-              OpenConditions löscht sie 12&nbsp;Monate nach ihrer letzten Nutzung.
-            </Typography>
-          </li>
-        </ul>
-        <Typography sx={{ mt: 1 }}>
-          Rechtsgrundlage ist Art.&nbsp;6 Abs.&nbsp;1 lit.&nbsp;f DSGVO: unser berechtigtes
-          Interesse und das anderer Verkehrsteilnehmender an aktuellen und verlässlichen
-          Informationen über Verkehr und Gefahren, einschließlich der Abwehr falscher und
-          missbräuchlicher Meldungen.
-        </Typography>
+      <Section title={T.extensions}>
+        <IntegrationPrivacyNotices
+          integrations={integrations}
+          locale="de"
+          empty="Auf dieser Instanz fügt keine installierte Erweiterung eine eigene Verarbeitung hinzu."
+          unavailable="Die Funktionen installierter Erweiterungen konnten gerade nicht aufgelistet werden; laden Sie die Seite neu, um sie zu sehen."
+        />
       </Section>
       <Section title={T.thirdParty}>
         <Typography>
@@ -788,7 +724,7 @@ export default function PrivacyContentDe({
           wie in Abschnitt&nbsp;5 beschrieben weiter.
         </Typography>
 
-        {generatePrivacySectionsFromManifests(integrations, "de").map((section) => (
+        {generatePrivacySectionsFromManifests(integrations ?? [], "de").map((section) => (
           <div key={section.key}>
             <Typography variant="subtitle1" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>
               {section.labelDe}
@@ -1009,8 +945,8 @@ export default function PrivacyContentDe({
               Repository-Dateien ab, ohne Koordinaten, Suchanfragen oder Nutzerkennungen zu
               übermitteln. In diesen Fällen findet keine Übermittlung personenbezogener Daten statt.
               NASA FIRMS und USGS kontaktiert unser Server nicht mehr: Gefahrendaten von ihnen
-              erreichen OpenMapX über die OpenConditions-Instanz, die deren öffentliche Feeds ohne
-              Nutzerdaten abruft.
+              erreichen OpenMapX über eine installierte Erweiterung für Straßenzustände, die deren
+              öffentliche Feeds ohne Nutzerdaten abruft.
             </Typography>
           </li>
         </ul>
@@ -1061,27 +997,18 @@ export default function PrivacyContentDe({
           </li>
           <li>
             <Typography>
-              <strong>Schlüssel für Verkehrsmeldungen</strong> (IndexedDB-Datenbank{" "}
-              <code>openmapx:crowd</code>, localStorage <code>openmapx:crowd:grant</code>) &mdash;
-              Wenn Sie eine Verkehrs- oder Gefahrenmeldung oder eine Rückmeldung senden, werden das
-              nicht exportierbare Schlüsselpaar in IndexedDB und die aktuelle Meldeberechtigung im
-              localStorage gespeichert (siehe Abschnitt&nbsp;8). Sie bleiben, bis Sie die
-              Websitedaten dieses Browsers löschen oder Ihr Konto in diesem Browser löschen.
-            </Typography>
-          </li>
-          <li>
-            <Typography>
               <strong>Speicher installierter Erweiterungen</strong> (localStorage-Schlüssel, die mit{" "}
               <code>openmapx:ext:&lt;Erweiterungs-ID&gt;:</code> beginnen, IndexedDB-Datenbanken
               namens <code>openmapx:ext:&lt;Erweiterungs-ID&gt;</code>) &mdash; Erweiterungen, die
               der Betreiber dieser Instanz installiert hat, können unter diesen Namen Daten in
               diesem Browser speichern; welche Daten eine Erweiterung speichert, bestimmt die
-              jeweilige Erweiterung. Dieser Speicher gehört zum Browser, nicht zu einem Konto: Er
-              wird von allen Konten geteilt, die sich hier anmelden, und bleibt nach der Abmeldung
-              erhalten. OpenMapX führt ein Verzeichnis der Erweiterungen, die Speicher genutzt haben
-              (localStorage <code>openmapx:extensions:storage-owners</code>), damit es deren Daten
-              wiederfindet. All dies wird gelöscht, wenn Sie Ihr Konto in diesem Browser löschen
-              oder die Websitedaten dieses Browsers löschen.
+              jeweilige Erweiterung (siehe Abschnitt&nbsp;8). Dieser Speicher gehört zum Browser,
+              nicht zu einem Konto: Er wird von allen Konten geteilt, die sich hier anmelden, und
+              bleibt nach der Abmeldung erhalten. OpenMapX führt ein Verzeichnis der Erweiterungen,
+              die Speicher genutzt haben (localStorage{" "}
+              <code>openmapx:extensions:storage-owners</code>), damit es deren Daten wiederfindet.
+              All dies wird gelöscht, wenn Sie Ihr Konto in diesem Browser löschen oder die
+              Websitedaten dieses Browsers löschen.
             </Typography>
           </li>
           <li>
@@ -1408,16 +1335,7 @@ export default function PrivacyContentDe({
               Beitragsinhalte.
             </Typography>
           </li>
-          <li>
-            <Typography>
-              <strong>Verkehrs- und Gefahrenmeldungen</strong> &mdash; die Meldeidentität wird von
-              OpenConditions 12&nbsp;Monate nach ihrer letzten Nutzung zusammen mit ihren
-              Rückmeldungen gelöscht; ihre Meldungen bleiben nur als nicht verknüpfte
-              Verkehrsinformationen erhalten (siehe Abschnitt&nbsp;8). Der Schlüssel auf Ihrem Gerät
-              bleibt, bis Sie die Websitedaten dieses Browsers löschen oder Ihr Konto in diesem
-              Browser löschen.
-            </Typography>
-          </li>
+          <IntegrationRetentionItems integrations={integrations} locale="de" />
           <li>
             <Typography>
               <strong>Gespeicherte Anwendungsprotokolle</strong> &mdash; werden nach{" "}

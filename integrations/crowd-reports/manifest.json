@@ -4,6 +4,8 @@
   "author": "OpenMapX",
   "license": "AGPL-3.0-or-later",
   "domains": ["crowd-reports"],
+  "requires": [{ "service": "openconditions-contributions-api", "optional": true }],
+  "frontend": { "mapLayer": true, "mapControl": true },
   "backend": {
     "routes": true
   },
@@ -14,6 +16,13 @@
       "enabled": {
         "type": "boolean",
         "default": true
+      },
+      "relayToken": {
+        "type": "string",
+        "title": "Contributions relay token",
+        "description": "The relay token the OpenConditions contributions service holds, at least 32 characters. With it, the service treats this server as the trusted relay instead of limiting every reporter as one address.",
+        "minLength": 32,
+        "x-openmapx-secret": true
       }
     }
   }

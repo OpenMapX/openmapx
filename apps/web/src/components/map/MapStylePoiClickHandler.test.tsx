@@ -2,7 +2,7 @@
 
 import { act, render } from "@testing-library/react";
 import type { MapGeoJSONFeature } from "maplibre-gl";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/integration-api/map/MapContext", () => {
   const context = {
@@ -28,7 +28,6 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
 vi.mock("@/components/auth/AuthDialog", () => ({ AuthDialog: () => null }));
 vi.mock("@/components/panels/saved/SavePlaceDialog", () => ({ SavePlaceDialog: () => null }));
 
-import { useCrowdReportStore } from "@integrations/crowd-reports/store";
 import { useMeasurementStore } from "@integrations/overlay-tool-measurement/store";
 import { useTravelTimeStore } from "@integrations/overlay-tool-travel-time/store";
 import {
@@ -44,12 +43,19 @@ import {
 import { fireEvent, screen } from "@testing-library/react";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import * as mapContext from "@/integration-api/map/MapContext";
+import { registerMapClickMode } from "@/integration-api/runtime/mapClickModes";
 import { MapClickHandler } from "./MapClickHandler";
 import { MapStylePoiClickHandler } from "./MapStylePoiClickHandler";
 
 const mapContextTest = (mapContext as unknown as { __test: { mapRef: { current: unknown } } })
   .__test;
 const initialInteractiveLayerIds = new Set(INTERACTIVE_LAYER_IDS);
+const demoMode = { active: false, picks: [] as [number, number][] };
+const removeDemoMode = registerMapClickMode("demo", {
+  isActive: () => demoMode.active,
+  onPick: (lngLat) => demoMode.picks.push(lngLat),
+});
+afterAll(removeDemoMode);
 
 function pointFeature(
   properties: Record<string, unknown>,
@@ -113,7 +119,7 @@ function renderHandler(map: FakeMap) {
 
 beforeEach(() => {
   useParkingStore.getState().reset();
-  useCrowdReportStore.getState().stopPicking();
+  Object.assign(demoMode, { active: false, picks: [] });
   useMeasurementStore.getState().deactivate();
   useTravelTimeStore.getState().deactivate();
   finePointer.current = true;
@@ -125,7 +131,7 @@ beforeEach(() => {
 
 afterEach(() => {
   useParkingStore.getState().reset();
-  useCrowdReportStore.getState().stopPicking();
+  demoMode.active = false;
   useMeasurementStore.getState().deactivate();
   useTravelTimeStore.getState().deactivate();
   useNavigationStore.setState({ status: "idle" });
@@ -152,7 +158,7 @@ describe("MapStylePoiClickHandler", () => {
     expect(usePlaceStore.getState().selectedPlace?.name).toBe("Museum");
     expect(useTravelTimeStore.getState().origin).toEqual([8, 50]);
   });
-  it.each(["parking", "crowd", "measurement", "travel"])(
+  it.each(["parking", "registered mode", "measurement", "travel"])(
     "gives %s exclusive ownership regardless of listener order",
     (mode) => {
       for (const pickerFirst of [true, false]) {
@@ -186,7 +192,7 @@ describe("MapStylePoiClickHandler", () => {
         );
         act(() => {
           if (mode === "parking") useParkingStore.getState().setPicking(true);
-          if (mode === "crowd") useCrowdReportStore.getState().startPicking();
+          if (mode === "registered mode") demoMode.active = true;
           if (mode === "measurement") useMeasurementStore.getState().activate();
           if (mode === "travel") useTravelTimeStore.getState().activate();
           fake.emit("click", {
@@ -200,8 +206,10 @@ describe("MapStylePoiClickHandler", () => {
         expect(useSidebarStore.getState().activeDetailId).toBeNull();
         expect(useMapClickStore.getState().clickedLngLat).toBeNull();
         if (mode === "parking") expect(useParkingStore.getState().pickedCoords).toEqual([8, 50]);
-        if (mode === "crowd") expect(useCrowdReportStore.getState().location).toEqual([8, 50]);
+        if (mode === "registered mode") expect(demoMode.picks).toEqual([[8, 50]]);
         view.unmount();
+        demoMode.active = false;
+        demoMode.picks = [];
         useMeasurementStore.getState().deactivate();
         useTravelTimeStore.getState().deactivate();
       }

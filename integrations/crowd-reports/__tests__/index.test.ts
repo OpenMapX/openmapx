@@ -1,18 +1,25 @@
-import type { HttpClient } from "@openmapx/integration-framework";
+import type { HttpClient, Logger } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
+  createNoopLogger,
   type FakeHttpClient,
   fakeHttpClient,
+  type MockContextOverrides,
   routeRequest,
 } from "@openmapx/integration-framework/testing";
 import { describe, expect, it, vi } from "vitest";
 import { setup } from "../index.js";
+import manifest from "../manifest.json" with { type: "json" };
+import { RELAY_TOKEN_MIN_LENGTH } from "../relay.js";
 
 interface Captured {
   status: number;
   body: unknown;
   headers: Record<string, string>;
 }
+
+const CONTRIBUTIONS_URL = "http://openmapx-openconditions-contributions-api:4200";
+const CONTRIBUTIONS = { "openconditions-contributions-api": CONTRIBUTIONS_URL };
 
 /** A reply double capturing status/send/header for a registered route handler. */
 function fakeReply(): { reply: unknown; captured: Captured } {
@@ -37,17 +44,26 @@ function fakeReply(): { reply: unknown; captured: Captured } {
   return { reply, captured };
 }
 
-function routesOf(http?: HttpClient) {
-  const ctx = createMockIntegrationContext({ id: "crowd-reports", http });
-  setup(ctx);
+/** The stored settings a test gives the integration, by key. */
+function storedSecrets(values: Record<string, string>): MockContextOverrides["secrets"] {
+  return { get: async (key) => values[key] ?? null };
+}
+
+async function routesOf(overrides: MockContextOverrides = {}) {
+  const ctx = createMockIntegrationContext({
+    id: "crowd-reports",
+    requiredServices: CONTRIBUTIONS,
+    ...overrides,
+  });
+  await setup(ctx);
   const byKey = new Map<string, (typeof ctx.registered.routes)[number]>();
   for (const r of ctx.registered.routes) byKey.set(`${r.method} ${r.path}`, r);
   return byKey;
 }
 
 /** Resolves a registered route's handler, failing loudly when the route is missing. */
-function handlerFor(key: string, http: HttpClient) {
-  const route = routesOf(http).get(key);
+async function handlerFor(key: string, http: HttpClient, overrides: MockContextOverrides = {}) {
+  const route = (await routesOf({ http, ...overrides })).get(key);
   if (!route) throw new Error(`no route registered for ${key}`);
   return route.handler;
 }
@@ -58,8 +74,8 @@ function upstream(status: number, body: unknown): FakeHttpClient {
 }
 
 describe("crowd-reports setup", () => {
-  it("registers the five relay routes", () => {
-    const routes = routesOf();
+  it("registers the five relay routes", async () => {
+    const routes = await routesOf();
     expect([...routes.keys()].sort()).toEqual(
       [
         "GET /issuer-keys",
@@ -71,43 +87,76 @@ describe("crowd-reports setup", () => {
     );
   });
 
-  it("limits the write routes per client address in their own tiers", () => {
-    const routes = routesOf();
+  it("limits the write routes per client address in their own tiers", async () => {
+    const routes = await routesOf();
     for (const key of ["POST /reports", "POST /reports/:class/:id/:action", "POST /tokens"])
       expect(routes.get(key)?.options).toEqual({ rateLimitTier: "contribution" });
     expect(routes.get("POST /enroll")?.options).toEqual({ rateLimitTier: "enrollment" });
     expect(routes.get("GET /issuer-keys")?.options?.rateLimitTier).toBeUndefined();
   });
 
-  it("refuses to start with a relay token shorter than 32 characters", () => {
-    vi.stubEnv("OPENCONDITIONS_RELAY_TOKEN", "too-short");
-    try {
-      expect(() => routesOf()).toThrow(/at least 32/);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+  it("refuses to start with a relay token shorter than 32 characters", async () => {
+    await expect(routesOf({ secrets: storedSecrets({ relayToken: "short" }) })).rejects.toThrow(
+      "at least 32 characters",
+    );
+  });
+
+  it("declares the relay token setting as a secret with the length setup enforces", () => {
+    expect(manifest.configSchema.properties.relayToken).toMatchObject({
+      type: "string",
+      minLength: RELAY_TOKEN_MIN_LENGTH,
+      "x-openmapx-secret": true,
+    });
   });
 
   it("sends the relay token on every relayed request", async () => {
     const token = "t".repeat(32);
-    vi.stubEnv("OPENCONDITIONS_RELAY_TOKEN", token);
-    try {
-      const http = upstream(200, { ok: true });
-      for (const key of ["POST /enroll", "POST /reports", "GET /issuer-keys"]) {
-        const { reply } = fakeReply();
-        await handlerFor(key, http)(routeRequest({ query: {}, body: {} }), reply as never);
-      }
-      expect(http.calls).toHaveLength(3);
-      for (const call of http.calls)
-        expect(call.options?.headers).toMatchObject({ Authorization: `Bearer ${token}` });
-    } finally {
-      vi.unstubAllEnvs();
+    const http = upstream(200, { ok: true });
+    const secrets = storedSecrets({ relayToken: token });
+    for (const key of ["POST /enroll", "POST /reports", "GET /issuer-keys"]) {
+      const { reply } = fakeReply();
+      await (await handlerFor(key, http, { secrets }))(
+        routeRequest({ query: {}, body: {} }),
+        reply as never,
+      );
     }
+    expect(http.calls).toHaveLength(3);
+    for (const call of http.calls)
+      expect(call.options?.headers).toMatchObject({ Authorization: `Bearer ${token}` });
   });
 
-  it("POST /reports forwards the signed body to the contributions-api and passes status through", async () => {
+  it("relays without a token after one warning when none is stored", async () => {
+    const warn = vi.fn();
+    const log: Logger = { ...createNoopLogger(), warn };
     const http = upstream(201, { id: "r1" });
-    const handler = handlerFor("POST /reports", http);
+    const handler = await handlerFor("POST /reports", http, { log });
+    const { reply, captured } = fakeReply();
+
+    await handler(routeRequest({ query: {}, body: {} }), reply as never);
+    await handler(routeRequest({ query: {}, body: {} }), reply as never);
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(http.calls).toHaveLength(2);
+    for (const call of http.calls)
+      expect(call.options?.headers).toEqual({ Accept: "application/json" });
+    expect(captured.status).toBe(201);
+  });
+
+  it("answers 502 while the contributions service is not resolved", async () => {
+    const http = upstream(200, {});
+    for (const key of ["POST /reports", "POST /enroll", "POST /tokens", "GET /issuer-keys"]) {
+      const handler = await handlerFor(key, http, { requiredServices: {} });
+      const { reply, captured } = fakeReply();
+      await handler(routeRequest({ query: {}, body: {} }), reply as never);
+      expect(captured.status).toBe(502);
+      expect(captured.body).toEqual({ error: "contributions service unavailable" });
+    }
+    expect(http.calls).toHaveLength(0);
+  });
+
+  it("POST /reports forwards the signed body to the resolved contributions-api and passes status through", async () => {
+    const http = upstream(201, { id: "r1" });
+    const handler = await handlerFor("POST /reports", http);
     const { reply, captured } = fakeReply();
 
     await handler(
@@ -117,7 +166,7 @@ describe("crowd-reports setup", () => {
 
     expect(http.calls).toHaveLength(1);
     expect(http.calls[0]?.method).toBe("postResponse");
-    expect(http.calls[0]?.url).toContain("/contrib/reports");
+    expect(http.calls[0]?.url).toBe(`${CONTRIBUTIONS_URL}/contrib/reports`);
     expect(http.calls[0]?.body).toEqual({ alg: "ES256", signature: "sig", claim: {} });
     expect(captured.status).toBe(201);
     expect(captured.body).toEqual({ id: "r1" });
@@ -136,7 +185,7 @@ describe("crowd-reports setup", () => {
     ["an empty component", { class: "feature", id: "f1", action: "confirm" }, { component: "" }],
   ])("POST /reports/:class/:id/:action rejects %s before relaying", async (_, params, query) => {
     const http = upstream(200, {});
-    const handler = handlerFor("POST /reports/:class/:id/:action", http);
+    const handler = await handlerFor("POST /reports/:class/:id/:action", http);
     const { reply, captured } = fakeReply();
 
     await handler(routeRequest({ query, params, body: {} }), reply as never);
@@ -147,7 +196,7 @@ describe("crowd-reports setup", () => {
 
   it("POST /reports/:class/:id/:action relays a valid confirm to the encoded path", async () => {
     const http = upstream(200, { record: { class: "situation", id: "s 1" } });
-    const handler = handlerFor("POST /reports/:class/:id/:action", http);
+    const handler = await handlerFor("POST /reports/:class/:id/:action", http);
     const { reply, captured } = fakeReply();
 
     await handler(
@@ -166,7 +215,7 @@ describe("crowd-reports setup", () => {
 
   it("POST /reports/:class/:id/:action passes a feature component through", async () => {
     const http = upstream(422, { reason: "unsupported_record_class" });
-    const handler = handlerFor("POST /reports/:class/:id/:action", http);
+    const handler = await handlerFor("POST /reports/:class/:id/:action", http);
     const { reply, captured } = fakeReply();
 
     await handler(
@@ -187,7 +236,7 @@ describe("crowd-reports setup", () => {
 
   it("GET /issuer-keys does not cache a non-2xx upstream response", async () => {
     const http = upstream(503, { error: "down" });
-    const handler = handlerFor("GET /issuer-keys", http);
+    const handler = await handlerFor("GET /issuer-keys", http);
     const { reply, captured } = fakeReply();
 
     await handler(routeRequest({ query: {} }), reply as never);
@@ -201,7 +250,7 @@ describe("crowd-reports setup", () => {
     const http = fakeHttpClient(() => {
       throw new Error("ECONNREFUSED");
     });
-    const handler = handlerFor("POST /enroll", http);
+    const handler = await handlerFor("POST /enroll", http);
     const { reply, captured } = fakeReply();
 
     await handler(routeRequest({ query: {}, body: {} }), reply as never);
@@ -212,7 +261,7 @@ describe("crowd-reports setup", () => {
     const http = fakeHttpClient(() => {
       throw new Error("integration HTTP response has unexpected content type");
     });
-    const handler = handlerFor("POST /tokens", http);
+    const handler = await handlerFor("POST /tokens", http);
     const { reply, captured } = fakeReply();
 
     await handler(routeRequest({ query: {}, body: {} }), reply as never);

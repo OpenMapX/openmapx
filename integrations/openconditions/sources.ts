@@ -598,7 +598,7 @@ export function startSourceSync(
       }
       if (withheld.length > 0) {
         ctx.log.debug(
-          `OpenConditions /sources: ${withheld.join(", ")} restricted; not served in the public scope (OPENCONDITIONS_OPERATOR_TOKEN unset, or not the token OpenConditions holds)`,
+          `OpenConditions /sources: ${withheld.join(", ")} restricted; not served in the public scope (no operator token stored, or not the token OpenConditions holds)`,
         );
       }
       // The host may drop an entry (no credit link, a sourceId another

@@ -1,15 +1,20 @@
-import { captureCacheWriter, type IntegrationContext } from "@openmapx/integration-framework";
 import {
+  captureCacheWriter,
+  type IntegrationContext,
+  type RouteHandler,
+} from "@openmapx/integration-framework";
+import {
+  checkedRelayToken,
   isRecordClass,
   isSafeReportId,
   isSubClaimAction,
   type RelayResult,
   relayContribution,
-  relayToken,
 } from "./relay.js";
 
 const ISSUER_KEYS_CACHE_KEY = "crowd-reports:issuer-keys";
 const ISSUER_KEYS_TTL_SECONDS = 300;
+const CONTRIBUTIONS_SERVICE = "openconditions-contributions-api";
 
 /**
  * Crowd-reports backend: thin relays from the browser to the self-hosted
@@ -20,23 +25,41 @@ const ISSUER_KEYS_TTL_SECONDS = 300;
  * — this side adds no user auth (reports are pseudonymous) and never inspects
  * the signed payload.
  *
- * Every relayed request carries `OPENCONDITIONS_RELAY_TOKEN` as a bearer token,
- * so contributions-api treats this server as the trusted relay rather than as
- * one address. The client's address is never forwarded; instead reports, votes
- * and token exchanges are limited per client address here, in the host's
- * `contribution` bucket, and enrollments in the tighter `enrollment` bucket, at
- * the contributions-api's own per-address enrollment limit.
+ * Every relayed request carries the stored `relayToken` setting as a bearer
+ * token, so contributions-api treats this server as the trusted relay rather
+ * than as one address. The client's address is never forwarded; instead
+ * reports, votes and token exchanges are limited per client address here, in
+ * the host's `contribution` bucket, and enrollments in the tighter `enrollment`
+ * bucket, at the contributions-api's own per-address enrollment limit.
  *
- * Egress target: `OPENCONDITIONS_CONTRIBUTIONS_URL` (operator-configured,
- * default `http://localhost:4200`) — see `relay.ts` for the trust model.
+ * Egress target: the `openconditions-contributions-api` service the registry
+ * resolved — see `relay.ts` for the trust model. While none is resolved, every
+ * route answers 502.
  */
-export function setup(ctx: IntegrationContext): void {
-  const token = relayToken();
+export async function setup(ctx: IntegrationContext): Promise<void> {
+  const token = checkedRelayToken(await ctx.secrets.get("relayToken"));
   if (!token) {
     ctx.log.warn(
-      "crowd-reports: OPENCONDITIONS_RELAY_TOKEN is not set, so contributions-api limits every reporter as one address",
+      "crowd-reports: no relay token is stored, so contributions-api limits every reporter as one address",
     );
   }
+
+  /** Relays one request to the resolved contributions service; null while none is resolved. */
+  const forward = async (
+    method: "GET" | "POST",
+    path: string,
+    body?: unknown,
+  ): Promise<RelayResult | null> => {
+    const service = ctx.getRequiredService(CONTRIBUTIONS_SERVICE);
+    if (!service) return null;
+    return relayContribution(ctx.http, method, path, {
+      base: service.url.replace(/\/+$/, ""),
+      body,
+      token,
+    });
+  };
+  const unavailable = (reply: Parameters<RouteHandler>[1]) =>
+    reply.status(502).send({ error: "contributions service unavailable" });
 
   // POST /reports → /contrib/reports (signed SignedReport envelope in the body).
   ctx.registerRoute(
@@ -44,14 +67,12 @@ export function setup(ctx: IntegrationContext): void {
     "/reports",
     async (req, reply) => {
       try {
-        const result = await relayContribution(ctx.http, "POST", "/contrib/reports", {
-          body: req.body,
-          token,
-        });
+        const result = await forward("POST", "/contrib/reports", req.body);
+        if (!result) return unavailable(reply);
         reply.status(result.status).send(result.body);
       } catch (err) {
         ctx.log.error("crowd-reports relay POST /reports failed", err);
-        reply.status(502).send({ error: "contributions service unavailable" });
+        unavailable(reply);
       }
     },
     { rateLimitTier: "contribution" },
@@ -77,16 +98,16 @@ export function setup(ctx: IntegrationContext): void {
       }
       const query = component === undefined ? "" : `?component=${encodeURIComponent(component)}`;
       try {
-        const result = await relayContribution(
-          ctx.http,
+        const result = await forward(
           "POST",
           `/contrib/reports/${recordClass}/${encodeURIComponent(id)}/${action}${query}`,
-          { body: req.body, token },
+          req.body,
         );
+        if (!result) return unavailable(reply);
         reply.status(result.status).send(result.body);
       } catch (err) {
         ctx.log.error("crowd-reports relay POST /reports/:class/:id/:action failed", err);
-        reply.status(502).send({ error: "contributions service unavailable" });
+        unavailable(reply);
       }
     },
     { rateLimitTier: "contribution" },
@@ -98,14 +119,12 @@ export function setup(ctx: IntegrationContext): void {
     "/enroll",
     async (req, reply) => {
       try {
-        const result = await relayContribution(ctx.http, "POST", "/contrib/enroll", {
-          body: req.body,
-          token,
-        });
+        const result = await forward("POST", "/contrib/enroll", req.body);
+        if (!result) return unavailable(reply);
         reply.status(result.status).send(result.body);
       } catch (err) {
         ctx.log.error("crowd-reports relay POST /enroll failed", err);
-        reply.status(502).send({ error: "contributions service unavailable" });
+        unavailable(reply);
       }
     },
     { rateLimitTier: "enrollment" },
@@ -117,14 +136,12 @@ export function setup(ctx: IntegrationContext): void {
     "/tokens",
     async (req, reply) => {
       try {
-        const result = await relayContribution(ctx.http, "POST", "/contrib/tokens", {
-          body: req.body,
-          token,
-        });
+        const result = await forward("POST", "/contrib/tokens", req.body);
+        if (!result) return unavailable(reply);
         reply.status(result.status).send(result.body);
       } catch (err) {
         ctx.log.error("crowd-reports relay POST /tokens failed", err);
-        reply.status(502).send({ error: "contributions service unavailable" });
+        unavailable(reply);
       }
     },
     { rateLimitTier: "contribution" },
@@ -142,7 +159,8 @@ export function setup(ctx: IntegrationContext): void {
         return;
       }
       const writer = await captureCacheWriter(ctx.cache);
-      const result = await relayContribution(ctx.http, "GET", "/contrib/issuer-keys", { token });
+      const result = await forward("GET", "/contrib/issuer-keys");
+      if (!result) return unavailable(reply);
       if (result.status >= 200 && result.status < 300) {
         await writer.set(ISSUER_KEYS_CACHE_KEY, result, ISSUER_KEYS_TTL_SECONDS);
         reply.header("Cache-Control", `public, max-age=${ISSUER_KEYS_TTL_SECONDS}`);
@@ -152,7 +170,7 @@ export function setup(ctx: IntegrationContext): void {
       reply.status(result.status).send(result.body);
     } catch (err) {
       ctx.log.error("crowd-reports relay GET /issuer-keys failed", err);
-      reply.status(502).send({ error: "contributions service unavailable" });
+      unavailable(reply);
     }
   });
 }

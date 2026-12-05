@@ -1,4 +1,32 @@
 {
   "name": "Crowd reports",
-  "description": "Lets people report live road conditions from the map, signed device-side and relayed to the self-hosted OpenConditions contributions service. Includes confirm-on-approach voting while navigating."
+  "description": "Lets people report live road conditions from the map, signed device-side and relayed to the self-hosted OpenConditions contributions service. Includes confirm-on-approach voting while navigating.",
+  "privacyNotice": {
+    "title": "Traffic and Hazard Reports",
+    "paragraphs": [
+      "If this instance offers traffic and hazard reports, you can report a situation on the road, such as an accident, a hazard or a closure, and confirm or deny a report others made when you approach it. You can do so without an account. Reports go to the OpenConditions service this instance's operator connects, which turns them into traffic messages for everyone.",
+      {
+        "label": "A reporting identity on this device, not linked to your account.",
+        "text": "When you first send a report or vote, your browser creates a key pair and keeps it in this browser's IndexedDB storage (database openmapx:ext:crowd-reports). The private key is created as non-extractable: the browser can sign with it, but no script, OpenMapX's own included, can read or copy it. A reporting permission that is valid for about a day, and renewed with your next report or vote after that, is kept in local storage (openmapx:ext:crowd-reports:grant) together with the identifier of the key it was issued for. Every report and vote is signed with the private key, which never leaves the browser. The key is never connected to your OpenMapX account, and OpenMapX does not store reports in its own database. It acts as a pseudonym: OpenConditions can tell that reports came from the same device, but not from whom."
+      },
+      {
+        "label": "What is sent.",
+        "text": "A report contains the kind of situation, the location you chose for it, an optional severity, the time and the public key with its signature. A vote contains the report it refers to, whether you confirm or deny it, the time and the public key with its signature; since you are asked only when you approach a report, a vote also shows that the device was near that place at that time. OpenMapX's server forwards them without your IP address or browser details, so OpenConditions sees only the server. To limit abuse, OpenMapX's server counts the reports, votes and enrollments each address sends, only in memory, and forgets the address within about three minutes of its last request."
+      },
+      {
+        "label": "What OpenConditions keeps.",
+        "text": "It stores the public key, when it was last used and a reliability score derived from how earlier reports turned out. It keeps your reports and votes linked to the key and uses that link to check whether the reports of one device are plausible together and to limit abuse. A key that is not used for 12 months is deleted together with its votes; its reports then stay only as unlinked traffic information. A key that was blocked for abuse stays on the block list while the block stands."
+      },
+      {
+        "label": "What is published.",
+        "text": "The resulting traffic messages, with their location, kind and time, are shown to all users and may be shared with other traffic information services. They never carry the key."
+      },
+      {
+        "label": "Ending the link.",
+        "text": "Clearing this browser's site data, or deleting your account in this browser, deletes the key from the device. After that, nobody can connect the reporting identity to you, and OpenConditions deletes it 12 months after its last use."
+      },
+      "The legal basis is Art. 6(1)(f) GDPR: our legitimate interest, and that of other road users, in current and reliable information about traffic and hazards, including keeping false and abusive reports out."
+    ],
+    "retention": "the reporting identity is deleted by OpenConditions 12 months after its last use, together with its votes; its reports stay only as unlinked traffic information. The key on your device stays until you clear this browser's site data or delete your account in it."
+  }
 }

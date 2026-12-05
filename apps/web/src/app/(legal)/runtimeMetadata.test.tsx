@@ -60,7 +60,11 @@ describe.each(["privacy", "terms"])("%s runtime metadata", (page) => {
     const result = (await Page()) as ReactElement<{
       children: ReactElement<Record<string, unknown>>;
     }>;
-    expect(result.props.children.props).toMatchObject({ integrations: [], disclosures: [] });
+    // The privacy page keeps the failure visible, so it can say the extensions could not be listed.
+    expect(result.props.children.props).toMatchObject({
+      integrations: page === "privacy" ? null : [],
+      disclosures: [],
+    });
     expect(metadata).toHaveBeenCalledTimes(1);
   });
 

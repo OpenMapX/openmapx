@@ -51,7 +51,7 @@ function providerWith(answer: unknown, sources: LiveSources = EVERY_SOURCE) {
   const http = fakeHttpClient((req: FakeHttpRequest) =>
     req.url === `${BASE_URL}/features` ? answer : undefined,
   );
-  const client = connectedClient({ OPENCONDITIONS_URL: BASE_URL }, http);
+  const client = connectedClient({ url: BASE_URL }, null, http);
   return { http, provider: createBorderCrossingProvider(client, sources, { now: () => NOW }) };
 }
 
@@ -194,7 +194,7 @@ describe("border-crossings-openconditions", () => {
           : body()
         : undefined,
     );
-    const client = connectedClient({ OPENCONDITIONS_URL: BASE_URL }, http);
+    const client = connectedClient({ url: BASE_URL }, null, http);
     const provider = createBorderCrossingProvider(client, EVERY_SOURCE, { now: () => NOW });
 
     const { crossings } = await provider.searchCrossings(BBOX);
@@ -229,7 +229,7 @@ describe("border-crossings-openconditions", () => {
       const inside = lon >= w && lon <= e && lat >= s && lat <= n;
       return { records: inside ? [member] : [], next: null };
     });
-    const client = connectedClient({ OPENCONDITIONS_URL: BASE_URL }, http);
+    const client = connectedClient({ url: BASE_URL }, null, http);
     const provider = createBorderCrossingProvider(client, EVERY_SOURCE, { now: () => NOW });
 
     // A view ending just south of the member still reaches it.
@@ -250,7 +250,7 @@ describe("border-crossings-openconditions", () => {
     const http = fakeHttpClient((req: FakeHttpRequest) =>
       req.url === `${BASE_URL}/features` ? answerOfSingles : undefined,
     );
-    const client = connectedClient({ OPENCONDITIONS_URL: BASE_URL }, http);
+    const client = connectedClient({ url: BASE_URL }, null, http);
     const provider = createBorderCrossingProvider(client, EVERY_SOURCE, { now: () => NOW });
     const { crossings } = await provider.searchCrossings(BBOX);
     expect(crossings.map((c) => c.name).sort()).toEqual([
@@ -267,7 +267,7 @@ describe("border-crossings-openconditions", () => {
       if (req.options?.params?.canonical === 0) throw new Error("timeout");
       return body();
     });
-    const client = connectedClient({ OPENCONDITIONS_URL: BASE_URL }, http);
+    const client = connectedClient({ url: BASE_URL }, null, http);
     const provider = createBorderCrossingProvider(client, EVERY_SOURCE, { now: () => NOW });
     const { crossings } = await provider.searchCrossings(BBOX);
     expect(crossings).toHaveLength(5);
@@ -284,15 +284,18 @@ describe("border-crossings-openconditions", () => {
     await expect(unlisted.provider.searchCrossings(BBOX)).resolves.toEqual({ crossings: [] });
   });
 
-  test("setup registers the border-crossings provider; none without OPENCONDITIONS_URL", async () => {
-    const ctx = createMockIntegrationContext({ id: "openconditions" });
-    await setup(ctx, { OPENCONDITIONS_URL: BASE_URL });
+  test("setup registers the border-crossings provider; none without a resolved ingest service", async () => {
+    const ctx = createMockIntegrationContext({
+      id: "openconditions",
+      requiredServices: { "openconditions-ingest": BASE_URL },
+    });
+    await setup(ctx);
     expect(ctx.registered.borderCrossings.map((p) => p.id)).toEqual([
       "border-crossings-openconditions",
     ]);
 
     const bare = createMockIntegrationContext({ id: "openconditions" });
-    await setup(bare, {});
+    await setup(bare);
     expect(bare.registered.borderCrossings).toEqual([]);
   });
 

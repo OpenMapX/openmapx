@@ -21,7 +21,7 @@ describe("privacy browser supplement", () => {
     localStorage.setItem("better-auth.session_token", "must-not-export");
     localStorage.setItem(STORAGE_KEYS.queryCache.key, "must-not-export");
     localStorage.setItem(STORAGE_KEYS.lastMapView.key, "must-not-export");
-    localStorage.setItem(STORAGE_KEYS.crowdGrant.key, "must-not-export");
+    localStorage.setItem(STORAGE_KEYS.garageParked.key, "must-not-export");
   });
 
   it("exports only the declared preference keys and no credentials/caches", async () => {

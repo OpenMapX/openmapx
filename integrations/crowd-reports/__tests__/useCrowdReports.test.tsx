@@ -1,31 +1,55 @@
 import { CALLER_SHOWS_ERRORS, isErrorShownByCaller } from "@openmapx/core";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
-import { nth, renderHookWithQuery, waitFor } from "@/test";
+import { act, nth, renderHookWithQuery, waitFor } from "@/test";
 
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: "https://api.test" }),
 }));
 
-// jsdom has no IndexedDB; the identity is kept in memory with the same record shape.
-const keyStore = vi.hoisted(() => ({ value: undefined as unknown, databases: [] as unknown[] }));
-vi.mock("@openmapx/openconditions-contrib-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@openmapx/openconditions-contrib-client")>()),
-  indexedDbDeviceKeyStore: (options: unknown) => {
-    keyStore.databases.push(options);
-    return {
-      get: () => keyStore.value,
-      set: (value: unknown) => {
-        keyStore.value = value;
-      },
-    };
-  },
+// The integration's own storage, kept in memory; the database name stays the host's.
+const storage = vi.hoisted(() => {
+  const values = new Map<string, string>();
+  return {
+    values,
+    get: (name: string) => values.get(name) ?? null,
+    set: (name: string, value: string) => {
+      values.set(name, value);
+    },
+    remove: (name: string) => {
+      values.delete(name);
+    },
+  };
+});
+vi.mock("@/integration-api/runtime/useIntegrationStorage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/integration-api/runtime/useIntegrationStorage")>()),
+  useIntegrationStorage: () => storage,
 }));
 
-import { loadOrCreateDeviceKey } from "@openmapx/openconditions-contrib-client";
-import { buildReportClaim } from "../claim";
-import { type SubmitReportResult, useSubmitReport, useVote } from "../useCrowdReports";
+// jsdom has no IndexedDB; the identity is kept in memory with the same record shape.
+const keyStore = vi.hoisted(() => ({ value: undefined as unknown }));
+vi.mock("@openmapx/openconditions-contrib-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/openconditions-contrib-client")>()),
+  indexedDbDeviceKeyStore: vi.fn(() => ({
+    get: () => keyStore.value,
+    set: (value: unknown) => {
+      keyStore.value = value;
+    },
+  })),
+}));
 
-const GRANT_STORAGE_KEY = "openmapx:crowd:grant";
+import {
+  indexedDbDeviceKeyStore,
+  loadOrCreateDeviceKey,
+} from "@openmapx/openconditions-contrib-client";
+import { buildReportClaim } from "../claim";
+import {
+  crowdDeviceKeyStore,
+  type SubmitReportResult,
+  useContributorSession,
+  useSubmitReport,
+  useVote,
+} from "../useCrowdReports";
+
 const ENROLL_URL = "https://api.test/api/integrations/crowd-reports/enroll";
 const REPORTS_URL = "https://api.test/api/integrations/crowd-reports/reports";
 
@@ -64,8 +88,8 @@ async function deviceKeyId(): Promise<string> {
 }
 
 async function seedGrant(reportingGrant: unknown, issuedAt: number, keyId?: string) {
-  window.localStorage.setItem(
-    GRANT_STORAGE_KEY,
+  storage.set(
+    "grant",
     JSON.stringify({
       version: 1,
       keyId: keyId ?? (await deviceKeyId()),
@@ -86,9 +110,41 @@ const CLAIM = buildReportClaim({
 
 afterEach(() => {
   fetchMock.mockReset();
-  window.localStorage.clear();
+  storage.values.clear();
   keyStore.value = undefined;
-  keyStore.databases = [];
+  vi.mocked(indexedDbDeviceKeyStore).mockClear();
+});
+
+describe("useContributorSession", () => {
+  it("caches the reporting grant under the integration's own storage", async () => {
+    routeFetch();
+    const { result } = renderHookWithQuery(() => useContributorSession());
+    await act(() => result.current.ensureGrant());
+    expect(JSON.parse(storage.get("grant") ?? "null")).toMatchObject({
+      version: 1,
+      keyId: expect.any(String),
+    });
+  });
+
+  it("keeps the device key in the integration's own database", () => {
+    crowdDeviceKeyStore();
+    expect(indexedDbDeviceKeyStore).toHaveBeenCalledWith(
+      expect.objectContaining({
+        databaseName: "openmapx:ext:crowd-reports",
+        recordKey: "device-key",
+      }),
+    );
+  });
+
+  it("enrolls through the integration's own route", async () => {
+    routeFetch();
+    const { result } = renderHookWithQuery(() => useContributorSession());
+    await act(() => result.current.ensureGrant());
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.test/api/integrations/crowd-reports/enroll",
+      expect.anything(),
+    );
+  });
 });
 
 describe("useSubmitReport", () => {
@@ -162,22 +218,22 @@ describe("useSubmitReport", () => {
     expectTypeOf<SubmitReportResult["evidenceState"]>().toEqualTypeOf<string | null>();
   });
 
-  it("keeps the identity as a non-extractable key pair in the crowd database", async () => {
+  it("keeps the identity as a non-extractable key pair in the integration's database", async () => {
     routeFetch("GRANT-FROM-ENROLL");
     const { result } = renderHookWithQuery(() => useSubmitReport());
 
     result.current.mutate(CLAIM);
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(keyStore.databases).toContainEqual({
-      databaseName: "openmapx:crowd",
-      recordKey: "openmapx:crowd:device-key",
+    expect(indexedDbDeviceKeyStore).toHaveBeenCalledWith({
+      databaseName: "openmapx:ext:crowd-reports",
+      recordKey: "device-key",
       onClosed: expect.any(Function),
     });
     const record = keyStore.value as { version: number; keyId: string; keyPair: CryptoKeyPair };
     expect(record.version).toBe(1);
     expect(record.keyPair.privateKey.extractable).toBe(false);
-    const grant = JSON.parse(window.localStorage.getItem(GRANT_STORAGE_KEY) ?? "null");
+    const grant = JSON.parse(storage.get("grant") ?? "null");
     expect(grant).toMatchObject({
       version: 1,
       keyId: record.keyId,
@@ -197,7 +253,7 @@ describe("useSubmitReport", () => {
 
     // Another context deletes the database: the store reports it closed.
     keyStore.value = undefined;
-    (keyStore.databases.at(-1) as { onClosed: () => void }).onClosed();
+    (vi.mocked(indexedDbDeviceKeyStore).mock.lastCall?.[0] as { onClosed: () => void }).onClosed();
     result.current.mutate(CLAIM);
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(4));
     await waitFor(() => expect(result.current.isSuccess).toBe(true));

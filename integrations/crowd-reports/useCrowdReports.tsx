@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  API_ENDPOINTS,
-  INDEXED_DB_DATABASES,
-  type MutationHookOptions,
-  STORAGE_KEYS,
-} from "@openmapx/core";
+import type { MutationHookOptions } from "@openmapx/core";
 import {
   CLAIM_VERSION,
   type DeviceKey,
@@ -20,10 +15,19 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import {
+  type IntegrationStorage,
+  integrationDatabaseName,
+  useIntegrationStorage,
+} from "@/integration-api/runtime/useIntegrationStorage";
 import { generateNonce } from "./claim";
 import type { SubClaimAction } from "./relay";
 
-const GRANT_STORAGE_KEY = STORAGE_KEYS.crowdGrant.key;
+const INTEGRATION_ID = "crowd-reports";
+/** Where the relay routes of this integration are mounted. */
+const ROUTE_BASE = "/api/integrations/crowd-reports";
+const GRANT_STORAGE_NAME = "grant";
+const DEVICE_KEY_RECORD = "device-key";
 /** Version of the cached grant record; a record of any other version is ignored. */
 const GRANT_RECORD_VERSION = 1;
 // Reporting grants live ~24h; treat a cached grant as expired after 23h so we
@@ -46,8 +50,8 @@ interface CachedGrant {
  */
 export function crowdDeviceKeyStore(onClosed?: () => void) {
   return indexedDbDeviceKeyStore({
-    databaseName: INDEXED_DB_DATABASES.crowd,
-    recordKey: STORAGE_KEYS.crowdDeviceKey.key,
+    databaseName: integrationDatabaseName(INTEGRATION_ID),
+    recordKey: DEVICE_KEY_RECORD,
     onClosed,
   });
 }
@@ -61,9 +65,9 @@ interface Entitlement {
 }
 
 /** The cached grant for this key, or null when there is none or it belongs to another key. */
-function loadCachedGrant(keyId: string): CachedGrant | null {
+function loadCachedGrant(storage: IntegrationStorage, keyId: string): CachedGrant | null {
   try {
-    const raw = globalThis.localStorage?.getItem(GRANT_STORAGE_KEY);
+    const raw = storage.get(GRANT_STORAGE_NAME);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<CachedGrant> | null;
     if (
@@ -79,18 +83,22 @@ function loadCachedGrant(keyId: string): CachedGrant | null {
   }
 }
 
-function storeGrant(keyId: string, reportingGrant: unknown): CachedGrant {
+/**
+ * Cache the grant for this key. Storage the browser refuses drops the write;
+ * the in-memory ref still carries the grant.
+ */
+function storeGrant(
+  storage: IntegrationStorage,
+  keyId: string,
+  reportingGrant: unknown,
+): CachedGrant {
   const entry: CachedGrant = {
     version: GRANT_RECORD_VERSION,
     keyId,
     reportingGrant,
     issuedAt: Date.now(),
   };
-  try {
-    globalThis.localStorage?.setItem(GRANT_STORAGE_KEY, JSON.stringify(entry));
-  } catch {
-    // Non-persistent storage is fine; the in-memory ref still carries the grant.
-  }
+  storage.set(GRANT_STORAGE_NAME, JSON.stringify(entry));
   return entry;
 }
 
@@ -115,6 +123,7 @@ function isFresh(entry: CachedGrant, keyId: string): boolean {
  */
 export function useContributorSession() {
   const { apiUrl } = useEnv();
+  const storage = useIntegrationStorage();
   const keyRef = useRef<DeviceKey | null>(null);
   const grantRef = useRef<CachedGrant | null>(null);
   const [keyId, setKeyId] = useState<string | null>(null);
@@ -137,7 +146,7 @@ export function useContributorSession() {
 
   const enroll = useCallback(
     async (key: DeviceKey): Promise<unknown> => {
-      const res = await fetch(`${apiUrl}${API_ENDPOINTS.crowdReportsEnroll}`, {
+      const res = await fetch(`${apiUrl}${ROUTE_BASE}/enroll`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         credentials: "include",
@@ -150,24 +159,24 @@ export function useContributorSession() {
       if (entitlement?.reportingGrant == null) {
         throw new Error("Enroll returned no reportingGrant");
       }
-      const entry = storeGrant(key.keyId, entitlement.reportingGrant);
+      const entry = storeGrant(storage, key.keyId, entitlement.reportingGrant);
       grantRef.current = entry;
       return entry.reportingGrant;
     },
-    [apiUrl],
+    [apiUrl, storage],
   );
 
   const ensureGrant = useCallback(async (): Promise<unknown> => {
     const key = await ensureKey();
     if (grantRef.current && isFresh(grantRef.current, key.keyId))
       return grantRef.current.reportingGrant;
-    const cached = loadCachedGrant(key.keyId);
+    const cached = loadCachedGrant(storage, key.keyId);
     if (cached && isFresh(cached, key.keyId)) {
       grantRef.current = cached;
       return cached.reportingGrant;
     }
     return enroll(key);
-  }, [ensureKey, enroll]);
+  }, [ensureKey, enroll, storage]);
 
   return { ensureKey, ensureGrant, keyId };
 }
@@ -202,7 +211,7 @@ export function useSubmitReport(options: MutationHookOptions = {}) {
       const key = await ensureKey();
       const reportingGrant = await ensureGrant();
       const report = await signReport(claim, key);
-      const res = await fetch(`${apiUrl}${API_ENDPOINTS.crowdReportsSubmit}`, {
+      const res = await fetch(`${apiUrl}${ROUTE_BASE}/reports`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         credentials: "include",
@@ -224,7 +233,7 @@ export interface VoteInput {
 
 /** The relay path of a vote on a record, with its component (a feature's) as a query. */
 function votePath(subject: RecordRef, action: SubClaimAction): string {
-  const path = `${API_ENDPOINTS.crowdReportsVote}/${subject.class}/${encodeURIComponent(subject.id)}/${action}`;
+  const path = `${ROUTE_BASE}/reports/${subject.class}/${encodeURIComponent(subject.id)}/${action}`;
   return subject.componentKey === undefined
     ? path
     : `${path}?component=${encodeURIComponent(subject.componentKey)}`;

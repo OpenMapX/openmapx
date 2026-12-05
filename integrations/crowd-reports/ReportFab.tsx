@@ -1,21 +1,18 @@
 "use client";
 
 import ReportProblemOutlinedIcon from "@mui/icons-material/ReportProblemOutlined";
-import IconButton from "@mui/material/IconButton";
-import Paper from "@mui/material/Paper";
-import Tooltip from "@mui/material/Tooltip";
-import { useTranslations } from "next-intl";
+import { MapControlButton } from "@/integration-api/components/MapControlButton";
 import { useMap } from "@/integration-api/map/MapContext";
+import { useIntegrationTranslations } from "@/integration-api/runtime/useIntegrationTranslations";
 import { useCrowdReportStore } from "./store";
 
 /**
- * The "report a condition" FAB, styled like the My-Location pill in the
- * MapControls stack (IconButton in a rounded Paper). Opens the report dialog
- * pre-seeded with the current map center; the dialog offers "pick on map" and
- * severity from there.
+ * The "report a condition" button in the map controls stack. Opens the report
+ * dialog pre-seeded with the current map center; the dialog offers "pick on
+ * map" and severity from there.
  */
 export function ReportFab() {
-  const t = useTranslations("crowdReports");
+  const t = useIntegrationTranslations();
   const { mapRef } = useMap();
   const openDialog = useCrowdReportStore((s) => s.openDialog);
 
@@ -25,19 +22,10 @@ export function ReportFab() {
   };
 
   return (
-    <Tooltip title={t("reportButton")} placement="left">
-      <Paper elevation={2} sx={{ borderRadius: "12px", overflow: "hidden" }}>
-        <IconButton
-          size="small"
-          onClick={handleClick}
-          sx={{ width: 36, height: 36 }}
-          aria-label={t("reportButton")}
-        >
-          {/* Amber — a warm cue that stands out from the brand-tinted
-              controls around it. */}
-          <ReportProblemOutlinedIcon sx={{ fontSize: 18, color: "#f9a825" }} />
-        </IconButton>
-      </Paper>
-    </Tooltip>
+    <MapControlButton label={t("reportButton")} onClick={handleClick}>
+      {/* Amber — a warm cue that stands out from the brand-tinted
+          controls around it. */}
+      <ReportProblemOutlinedIcon sx={{ fontSize: 18, color: "#f9a825" }} />
+    </MapControlButton>
   );
 }

@@ -1,0 +1,37 @@
+{
+  "reportButton": "Zustand melden",
+  "reportTitle": "Zustand melden",
+  "categoryLabel": "Was hast du gesehen?",
+  "category": {
+    "road_closure": "Straße gesperrt",
+    "lane_closure": "Spur gesperrt",
+    "accident": "Unfall",
+    "stopped_vehicle": "Fahrzeug am Straßenrand",
+    "hazard_object": "Objekt auf der Fahrbahn",
+    "hazard_weather": "Wettergefahr",
+    "hazard_animal": "Tier auf der Fahrbahn",
+    "jam": "Stau",
+    "roadworks": "Baustelle",
+    "other": "Sonstiges"
+  },
+  "fuzzinessLabel": "Wo ist es?",
+  "fuzziness": {
+    "here": "Hier",
+    "ahead": "Irgendwo voraus",
+    "back_of_queue": "Am Stauende",
+    "all_along": "Auf dem ganzen Abschnitt"
+  },
+  "severityLabel": "Schweregrad (optional)",
+  "locationLabel": "Standort",
+  "locationMissing": "Kein Standort gesetzt",
+  "pickOnMap": "Auf Karte wählen",
+  "useCurrentLocation": "Aktueller Standort",
+  "submit": "Senden",
+  "submitError": "Meldung konnte nicht gesendet werden. Bitte erneut versuchen.",
+  "cancel": "Abbrechen",
+  "approachStillThere": "Gemeldeter Zustand voraus",
+  "approachPrompt": "Ist es noch da?",
+  "confirm": "Noch da",
+  "negate": "Weg",
+  "dismiss": "Schließen"
+}

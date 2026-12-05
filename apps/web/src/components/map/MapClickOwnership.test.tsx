@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 
-import { useCrowdReportStore } from "@integrations/crowd-reports/store";
 import { MeasurementLayer } from "@integrations/overlay-tool-measurement/map-layer";
 import { useMeasurementStore } from "@integrations/overlay-tool-measurement/store";
 import { TravelTimeLayer } from "@integrations/overlay-tool-travel-time/map-layer";
@@ -9,6 +8,7 @@ import { useMapClickStore, useParkingStore } from "@openmapx/core";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { claimMapClickForMarker } from "@/integration-api/map/mapClickOwnership";
+import { registerMapClickMode } from "@/integration-api/runtime/mapClickModes";
 import { createFakeMap } from "@/test/fakeMap";
 import { MapClickHandler } from "./MapClickHandler";
 
@@ -31,9 +31,12 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   useTransitReachability: () => ({ data: undefined }),
 }));
 
+let removeDemoMode: (() => void) | null = null;
+
 function reset() {
+  removeDemoMode?.();
+  removeDemoMode = null;
   useParkingStore.getState().reset();
-  useCrowdReportStore.getState().stopPicking();
   useMeasurementStore.getState().deactivate();
   useTravelTimeStore.getState().deactivate();
 }
@@ -52,48 +55,79 @@ function toolMap() {
 }
 
 describe("physical map click ownership", () => {
-  it.each(
-    [true, false].flatMap((pickerFirst) =>
-      ["parking", "crowd"].map((mode) => ({ pickerFirst, mode })),
-    ),
-  )(
-    "captures $mode without adding tool points (picker first: $pickerFirst)",
-    ({ pickerFirst, mode }) => {
+  function renderTools(pickerFirst: boolean) {
+    render(
+      pickerFirst ? (
+        <>
+          <MapClickHandler />
+          <MeasurementLayer />
+          <TravelTimeLayer />
+        </>
+      ) : (
+        <>
+          <TravelTimeLayer />
+          <MeasurementLayer />
+          <MapClickHandler />
+        </>
+      ),
+    );
+  }
+
+  function click(fake: ReturnType<typeof toolMap>) {
+    act(() =>
+      fake.emit("click", {
+        point: { x: 1, y: 2 },
+        lngLat: { lng: 8, lat: 50 },
+        originalEvent: new MouseEvent("click"),
+      }),
+    );
+  }
+
+  it.each([true, false])(
+    "captures parking without adding tool points (picker first: %s)",
+    (pickerFirst) => {
       const fake = toolMap();
       act(() => {
         useMeasurementStore.getState().activate();
         useTravelTimeStore.getState().activate();
-        if (mode === "parking") useParkingStore.getState().setPicking(true);
-        else useCrowdReportStore.getState().startPicking();
+        useParkingStore.getState().setPicking(true);
       });
-      render(
-        pickerFirst ? (
-          <>
-            <MapClickHandler />
-            <MeasurementLayer />
-            <TravelTimeLayer />
-          </>
-        ) : (
-          <>
-            <TravelTimeLayer />
-            <MeasurementLayer />
-            <MapClickHandler />
-          </>
-        ),
-      );
-      act(() =>
-        fake.emit("click", {
-          point: { x: 1, y: 2 },
-          lngLat: { lng: 8, lat: 50 },
-          originalEvent: new MouseEvent("click"),
-        }),
-      );
-      if (mode === "parking") expect(useParkingStore.getState().pickedCoords).toEqual([8, 50]);
-      else expect(useCrowdReportStore.getState().location).toEqual([8, 50]);
+      renderTools(pickerFirst);
+      click(fake);
+      expect(useParkingStore.getState().pickedCoords).toEqual([8, 50]);
       expect(useMeasurementStore.getState().points).toEqual([]);
       expect(useTravelTimeStore.getState().origin).toBeNull();
     },
   );
+
+  it.each([true, false])(
+    "lets an active host tool take the click before a registered mode (mode first: %s)",
+    (pickerFirst) => {
+      const fake = toolMap();
+      const onPick = vi.fn();
+      removeDemoMode = registerMapClickMode("demo", { isActive: () => true, onPick });
+      act(() => {
+        useMeasurementStore.getState().activate();
+        useTravelTimeStore.getState().activate();
+      });
+      renderTools(pickerFirst);
+      click(fake);
+      expect(onPick).not.toHaveBeenCalled();
+      expect(useMeasurementStore.getState().points).toEqual([[8, 50]]);
+      expect(useTravelTimeStore.getState().origin).toBeNull();
+    },
+  );
+
+  it("hands an otherwise unowned click to a registered mode", () => {
+    const fake = toolMap();
+    const onPick = vi.fn();
+    removeDemoMode = registerMapClickMode("demo", { isActive: () => true, onPick });
+    useMapClickStore.getState().setClickedLngLat(null);
+    renderTools(true);
+    click(fake);
+    expect(onPick).toHaveBeenCalledWith([8, 50]);
+    expect(useMapClickStore.getState().clickedLngLat).toBeNull();
+  });
 
   it("leaves a click a marker claimed to the marker", () => {
     const fake = toolMap();

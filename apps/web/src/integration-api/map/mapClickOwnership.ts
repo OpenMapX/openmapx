@@ -9,7 +9,6 @@ import type { CanvasPoint } from "@openmapx/web-sdk";
  */
 type MapClickOwner =
   | "parking"
-  | "crowd"
   | "measurement"
   | "travel-time"
   | "marker"

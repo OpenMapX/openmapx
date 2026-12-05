@@ -39,17 +39,10 @@ processing request metadata.
 
 The built-in `crowd-reports` integration supplies the UI and relay routes and is
 enabled by default, but submitting reports requires a compatible self-hosted
-OpenConditions contributions service. Install the OpenConditions extension (or
-another compatible service) and set its endpoint for `api`:
-
-```bash
-OPENCONDITIONS_CONTRIBUTIONS_URL=http://openmapx-openconditions-contributions-api:4200
-OPENCONDITIONS_RELAY_TOKEN=<the same value as contributions-api's OPENCONDITIONS_RELAY_TOKEN>
-```
-
-This example uses the contributions service's container hostname. Ensure
-`api` can resolve and reach it on the deployment network. A host-run API
-needs an endpoint reachable from that host.
+OpenConditions contributions service. The built-in reaches
+`openconditions-contributions-api` through the service registry; the relay
+token is the `relayToken` setting of `crowd-reports` in **Admin →
+Integrations**.
 
 `api` sends the relay token (at least 32 characters, for example from
 `openssl rand -hex 32`) as a bearer token on every relayed request.
@@ -68,18 +61,18 @@ If the two token values differ, contributions-api treats every relayed request
 as coming from the one address of `api`, and neither side reports it: reporting
 works, but enrollment for the whole instance stops at contributions-api's
 per-address limit. When enrollments start failing with `429` under ordinary
-use, compare the value in `infra/docker/.env` with the one in the
+use, compare the `relayToken` setting with the value in the
 contributions-api Credentials.
 
 The reporting identity is a non-extractable P-256 key pair in the browser's
-IndexedDB (database `openmapx:crowd`); its reporting grant is cached in
-`localStorage` under `openmapx:crowd:grant`, together with the key id it was
+IndexedDB (database `openmapx:ext:crowd-reports`); its reporting grant is
+cached in `localStorage` under `openmapx:ext:crowd-reports:grant`, together
+with the key id it was
 issued for. Every signed report and vote carries `"v": 1`, the signed claim
 protocol version.
 
-The development fallback is `http://localhost:4200`, the contributions
-service's default port; without a reachable
-service, report enrollment and submission return an unavailable error. The API
+Without a resolved `openconditions-contributions-api` service, the
+crowd-report routes answer 502. The API
 also briefly caches the service's public issuer keys. See [Community
 extensions](../administration/community-extensions.md) for installing a bundled
 integration/service extension and [Building an external

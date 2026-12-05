@@ -1045,8 +1045,9 @@ versions left to the operator:
 3. Data Manager reads live traffic from the installed service that provides
    `road-conditions-feed` (see below), with the token the release's settings
    give it.
-4. The API's built-in `openconditions` integration still reads its endpoints
-   and tokens from `infra/docker/.env` (below); set them and recreate the API.
+4. The API's built-in `openconditions` and `crowd-reports` integrations reach
+   the installed services through the service registry; store their tokens as
+   described below.
 
 Follow the job in **Activity**. A completed installation does not prove that
 the feed credentials are valid; check each service's health and logs.
@@ -1059,23 +1060,16 @@ first start.
 This describes the current behaviour of this version; it does not depend on an
 OpenConditions release.
 
-The API's built-in `openconditions` integration and its contributions relay
-read their endpoints and tokens from `infra/docker/.env`:
-
-```bash
-OPENCONDITIONS_URL=http://openmapx-openconditions-ingest:4100
-OPENCONDITIONS_CONTRIBUTIONS_URL=http://openmapx-openconditions-contributions-api:4200
-OPENCONDITIONS_OPERATOR_TOKEN=
-OPENCONDITIONS_RELAY_TOKEN=<the contributions service's relay token>
-```
+The API's built-in `openconditions` and `crowd-reports` integrations reach
+`openconditions-ingest` and `openconditions-contributions-api` through the
+service registry; their tokens are the `operatorToken` and `relayToken`
+settings in **Admin → Integrations**.
 
 The relay token must equal the one the contributions service has: the API
 relays crowd reports from browsers and never forwards the reporter's address,
 and with the token the contributions service counts the API's requests in a
 relay bucket instead of as one address. With two different values, enrollment
-for the whole instance stops at that service's per-address limit. After a
-change, recreate the API as described under [Applying a change](#applying-a-change).
-A blank operator token does not enable restricted feeds; configure it
+for the whole instance stops at that service's per-address limit. A blank operator token does not enable restricted feeds; configure it
 deliberately on both sides when your source terms permit operator-scope access.
 
 Data Manager reads none of these. It reads live traffic from whichever
@@ -1106,12 +1100,13 @@ ID. Community services receive no platform public proxy route. See
 
 #### The operator token
 
-Set the same `OPENCONDITIONS_OPERATOR_TOKEN` in the ingest service's
-**Credentials** and in OpenMapX's `.env`. The API sends it as a bearer token.
+Set the same value in the ingest service's **Credentials** and in the
+`operatorToken` setting of `openconditions` in **Admin → Integrations**. The API sends it as a bearer token.
 Data Manager does not read `.env` for it: it sends the token an extension's
 settings give it for the feed, and reads in public scope without one. The
-ingest service requires at least 32 characters when configured;
-its credential is separate from the consumers' environment value.
+ingest service requires at least 32 characters when configured; its
+credential is separate from the `operatorToken` setting and must be changed
+on both sides.
 
 Operator scope includes feeds withheld from public redistribution. The reviewed
 OpenConditions configuration includes Tankerkönig (recipient restrictions),
@@ -1130,8 +1125,8 @@ retention, attribution and permitted recipients before exposing its data.
 When restricted data is missing, inspect the service's scope and provider status
 before treating it as a geographic coverage gap. Public scope does not establish
 that a region has no stations or conditions. Rotate the ingest credential and
-consumer environment together, allowing for the brief mismatch while containers
-are recreated.
+the `operatorToken` setting together, allowing for the brief mismatch while
+the ingest service restarts.
 
 #### Applying a change
 
@@ -1140,13 +1135,9 @@ configuration generation; **Save & apply** also queues recreation of the selecte
 service. Credential changes queue their own apply. Check Activity for completion.
 These actions do not recreate every consumer of that service.
 
-After editing `OPENCONDITIONS_URL`, `OPENCONDITIONS_CONTRIBUTIONS_URL` or the
-consumer token in the host `.env`, recreate the API from the repository
-checkout:
-
-```bash
-pnpm openmapx services start api
-```
+The API's built-ins reach `openconditions-ingest` and
+`openconditions-contributions-api` through the service registry; their tokens
+are the `operatorToken` and `relayToken` settings in **Admin → Integrations**.
 
 Host renders preserve settings and service secrets from the last published
 configuration generation; they do not silently replace all admin values with
