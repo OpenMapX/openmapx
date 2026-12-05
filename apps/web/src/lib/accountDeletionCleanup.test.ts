@@ -1,13 +1,9 @@
 // @vitest-environment jsdom
 
-import { configureStorage, INDEXED_DB_DATABASES, STORAGE_KEYS } from "@openmapx/core";
+import { configureStorage, STORAGE_KEYS } from "@openmapx/core";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
-import {
-  clearPrivateDeviceData,
-  deleteCrowdIdentity,
-  deleteExtensionDatabases,
-} from "./accountDeletionCleanup";
+import { clearPrivateDeviceData, deleteExtensionDatabases } from "./accountDeletionCleanup";
 import { recordIntegrationStorageOwner } from "./integrationStorageOwners";
 import { localStorageAdapter } from "./storage";
 
@@ -18,7 +14,6 @@ describe("clearPrivateDeviceData", () => {
     const deletedCaches: string[] = [];
     let idbClears = 0;
     let offlineClears = 0;
-    let crowdClears = 0;
     const clearIdb = async () => {
       idbClears += 1;
     };
@@ -38,9 +33,6 @@ describe("clearPrivateDeviceData", () => {
       },
       clearIdb,
       clearOfflinePackages,
-      clearCrowdIdentity: async () => {
-        crowdClears += 1;
-      },
     });
 
     expect(queryClient.clear).toHaveBeenCalledTimes(1);
@@ -49,7 +41,6 @@ describe("clearPrivateDeviceData", () => {
     expect(deletedCaches).toEqual(["openmapx:api-geodata"]);
     expect(idbClears).toBe(1);
     expect(offlineClears).toBe(1);
-    expect(crowdClears).toBe(1);
   });
 
   it("keeps the worker's app-shell precache and deletes every runtime cache", async () => {
@@ -181,7 +172,6 @@ describe("deleteExtensionDatabases", () => {
       cacheStorage: { keys: async () => [], delete: async () => true },
       clearIdb: async () => {},
       clearOfflinePackages: async () => {},
-      clearCrowdIdentity: async () => {},
       clearExtensionDatabases: () => deleteExtensionDatabases(["acme"], factory, 20),
     });
     expect(result.failures).toBe(1);
@@ -197,7 +187,6 @@ describe("deleteExtensionDatabases", () => {
         cacheStorage: { keys: async () => [], delete: async () => true },
         clearIdb: async () => {},
         clearOfflinePackages: async () => {},
-        clearCrowdIdentity: async () => {},
         integrationIds: ["acme", "other"],
       });
     } finally {
@@ -218,7 +207,6 @@ describe("deleteExtensionDatabases", () => {
         cacheStorage: { keys: async () => [], delete: async () => true },
         clearIdb: async () => {},
         clearOfflinePackages: async () => {},
-        clearCrowdIdentity: async () => {},
         integrationIds: ["acme"],
       });
       expect(result.failures).toBe(0);
@@ -227,34 +215,5 @@ describe("deleteExtensionDatabases", () => {
     }
     expect([...factory.deleted].sort()).toEqual(["openmapx:ext:acme", "openmapx:ext:disabled"]);
     expect(localStorage.getItem(STORAGE_KEYS.integrationStorageOwners.key)).toBeNull();
-  });
-});
-
-describe("deleteCrowdIdentity", () => {
-  function openCrowdDatabase(factory: IDBFactory): Promise<IDBDatabase> {
-    return new Promise((resolve, reject) => {
-      const request = factory.open(INDEXED_DB_DATABASES.crowd, 1);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-  }
-
-  it("deletes the database when the open connection closes on request", async () => {
-    const factory = new IDBFactory();
-    const db = await openCrowdDatabase(factory);
-    db.onversionchange = () => db.close();
-
-    await expect(deleteCrowdIdentity(factory, 50)).resolves.toBeUndefined();
-    expect((await factory.databases()).map((d) => d.name)).not.toContain(
-      INDEXED_DB_DATABASES.crowd,
-    );
-  });
-
-  it("fails instead of reporting success while a connection still blocks the delete", async () => {
-    const factory = new IDBFactory();
-    const db = await openCrowdDatabase(factory);
-
-    await expect(deleteCrowdIdentity(factory, 20)).rejects.toThrow(/blocked/);
-    db.close();
   });
 });

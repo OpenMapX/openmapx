@@ -1,10 +1,6 @@
 "use client";
 
-import {
-  EXTENSION_STORAGE_PREFIX,
-  INDEXED_DB_DATABASES,
-  integrationDatabaseName,
-} from "@openmapx/core";
+import { EXTENSION_STORAGE_PREFIX, integrationDatabaseName } from "@openmapx/core";
 import type { QueryClient } from "@tanstack/react-query";
 import { idbClear } from "./idbStore";
 import { readIntegrationStorageOwners } from "./integrationStorageOwners";
@@ -21,7 +17,6 @@ interface AccountDeletionCleanupOptions {
   cacheStorage?: CacheStorageCleanup;
   clearIdb?: () => Promise<void>;
   clearOfflinePackages?: () => Promise<void>;
-  clearCrowdIdentity?: () => Promise<void>;
   /**
    * The registered integrations, whose databases are deleted by name together
    * with those of every integration this browser's storage index names.
@@ -35,21 +30,6 @@ const BLOCKED_DELETE_TIMEOUT_MS = 5_000;
 
 function browserIndexedDb(): IDBFactory | undefined {
   return typeof indexedDB === "undefined" ? undefined : indexedDB;
-}
-
-/**
- * Delete the crowd-report signing identity together with its database. Every
- * store closes its connection when asked, so a blocked delete normally goes
- * through within moments. One still blocked after the timeout is a failure:
- * the request stays queued and completes once the last connection closes,
- * but the identity is not gone yet.
- */
-export function deleteCrowdIdentity(
-  factory: IDBFactory | undefined = browserIndexedDb(),
-  blockedTimeoutMs = BLOCKED_DELETE_TIMEOUT_MS,
-): Promise<void> {
-  if (!factory) return Promise.resolve();
-  return deleteDatabase(factory, INDEXED_DB_DATABASES.crowd, blockedTimeoutMs);
 }
 
 /**
@@ -152,7 +132,6 @@ export async function clearPrivateDeviceData(options: AccountDeletionCleanupOpti
   const tasks: Array<Promise<unknown>> = [
     (options.clearIdb ?? idbClear)(),
     (options.clearOfflinePackages ?? removeOfflinePackages)(),
-    (options.clearCrowdIdentity ?? deleteCrowdIdentity)(),
     (options.clearExtensionDatabases ?? (() => deleteExtensionDatabases(integrationIds)))(),
   ];
   if (cacheStorage) {

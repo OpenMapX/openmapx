@@ -1,9 +1,9 @@
 "use client";
 
 import ReportProblemOutlinedIcon from "@mui/icons-material/ReportProblemOutlined";
-import { useTranslations } from "next-intl";
 import { MapControlButton } from "@/integration-api/components/MapControlButton";
 import { useMap } from "@/integration-api/map/MapContext";
+import { useIntegrationTranslations } from "@/integration-api/runtime/useIntegrationTranslations";
 import { useCrowdReportStore } from "./store";
 
 /**
@@ -12,7 +12,7 @@ import { useCrowdReportStore } from "./store";
  * map" and severity from there.
  */
 export function ReportFab() {
-  const t = useTranslations("crowdReports");
+  const t = useIntegrationTranslations();
   const { mapRef } = useMap();
   const openDialog = useCrowdReportStore((s) => s.openDialog);
 

@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, userEvent } from "@/test";
 import { CrowdApproachPrompt } from "../CrowdApproachPrompt";
+import { CrowdReportsSlot } from "./slot";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
@@ -51,6 +52,7 @@ function renderPrompt(incidents: IncidentAlert[]) {
         <CrowdApproachPrompt />
       </NavIncidentContext.Provider>
     </QueryClientProvider>,
+    { wrapper: CrowdReportsSlot },
   );
 }
 
@@ -69,7 +71,9 @@ describe("CrowdApproachPrompt", () => {
 
   it("votes on the situation record and stops prompting for it", async () => {
     const { container } = renderPrompt([crowdIncident("sit-42", 100)]);
-    await userEvent.click(screen.getByRole("button", { name: "crowdReports.confirm" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "integrations.crowd-reports.confirm" }),
+    );
 
     expect(voteMutate).toHaveBeenCalledWith({
       subject: { class: "situation", id: "sit-42" },
@@ -110,6 +114,7 @@ describe("CrowdApproachPrompt", () => {
         <QueryClientProvider client={client}>
           <CrowdApproachPrompt />
         </QueryClientProvider>,
+        { wrapper: CrowdReportsSlot },
       ),
     ).toThrow(/useNavIncidentResource must be used within/);
     consoleError.mockRestore();

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, userEvent } from "@/test";
 import { ReportDialog } from "../ReportDialog";
 import { useCrowdReportStore } from "../store";
+import { CrowdReportsSlot } from "./slot";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("@/integration-api/components/LocationMinimap", () => ({
@@ -31,9 +32,13 @@ describe("ReportDialog", () => {
   });
 
   it("submits the selected category at the chosen location", async () => {
-    render(<ReportDialog />);
-    await userEvent.click(screen.getByRole("button", { name: /crowdReports\.category\.jam/ }));
-    await userEvent.click(screen.getByRole("button", { name: "crowdReports.submit" }));
+    render(<ReportDialog />, { wrapper: CrowdReportsSlot });
+    await userEvent.click(
+      screen.getByRole("button", { name: /integrations\.crowd-reports\.category\.jam/ }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "integrations.crowd-reports.submit" }),
+    );
 
     expect(submitState.mutate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -46,18 +51,20 @@ describe("ReportDialog", () => {
 
   it("shows a failed submit beside the actions, outside the scrolling form", () => {
     submitState.isError = true;
-    render(<ReportDialog />);
+    render(<ReportDialog />, { wrapper: CrowdReportsSlot });
 
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("crowdReports.submitError");
+    expect(alert).toHaveTextContent("integrations.crowd-reports.submitError");
     // The form scrolls on a phone; an error at its end sits below the fold.
     expect(alert.closest(".MuiDialogContent-root")).toBeNull();
   });
 
   it("clears a failed submit when the dialog is cancelled", async () => {
     submitState.isError = true;
-    render(<ReportDialog />);
-    await userEvent.click(screen.getByRole("button", { name: "crowdReports.cancel" }));
+    render(<ReportDialog />, { wrapper: CrowdReportsSlot });
+    await userEvent.click(
+      screen.getByRole("button", { name: "integrations.crowd-reports.cancel" }),
+    );
 
     expect(submitState.reset).toHaveBeenCalled();
     expect(useCrowdReportStore.getState().open).toBe(false);
@@ -65,9 +72,9 @@ describe("ReportDialog", () => {
 
   it("marks the submit button busy while the report is sent", () => {
     submitState.isPending = true;
-    render(<ReportDialog />);
+    render(<ReportDialog />, { wrapper: CrowdReportsSlot });
 
-    const submit = screen.getByRole("button", { name: "crowdReports.submit" });
+    const submit = screen.getByRole("button", { name: "integrations.crowd-reports.submit" });
     expect(submit).toBeDisabled();
     expect(submit).toHaveAttribute("aria-busy", "true");
     expect(screen.getByRole("progressbar")).toBeInTheDocument();

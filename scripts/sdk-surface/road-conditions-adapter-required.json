@@ -128,6 +128,7 @@
     "localizedTextFor",
     "useIntegrationFetch",
     "useIntegrationStorage",
+    "IntegrationStorage",
     "integrationDatabaseName",
     "registerMapClickMode",
     "useTranslations",

@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createQueryWrapper, render, screen, userEvent, waitFor } from "@/test";
 import { ReportDialog } from "../ReportDialog";
 import { useCrowdReportStore } from "../store";
+import { CrowdReportsSlot } from "./slot";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("next/navigation", async (importOriginal) => ({
@@ -38,16 +39,20 @@ it("shows a failed submit once, in the dialog, and not again in the app's notice
   const Wrapper = createQueryWrapper();
   render(
     <Wrapper>
-      <ReportDialog />
+      <CrowdReportsSlot>
+        <ReportDialog />
+      </CrowdReportsSlot>
       <MutationErrorNotice />
     </Wrapper>,
   );
 
-  await userEvent.click(screen.getByRole("button", { name: /crowdReports\.category\.jam/ }));
-  await userEvent.click(screen.getByRole("button", { name: "crowdReports.submit" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: /integrations\.crowd-reports\.category\.jam/ }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "integrations.crowd-reports.submit" }));
 
   await waitFor(() =>
-    expect(screen.getByRole("alert")).toHaveTextContent("crowdReports.submitError"),
+    expect(screen.getByRole("alert")).toHaveTextContent("integrations.crowd-reports.submitError"),
   );
   expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(screen.queryByText("common.actionFailed")).not.toBeInTheDocument();
