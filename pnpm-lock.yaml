@@ -3380,15 +3380,22 @@ importers:
 
   packages/integration-sdk:
     dependencies:
+      '@openmapx/extension-contracts':
+        specifier: workspace:^
+        version: link:../extension-contracts
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@fragaria/address-formatter':
+        specifier: ^7.1.2
+        version: 7.1.2
       '@openmapx/air-quality':
         specifier: workspace:^
         version: link:../air-quality
       '@openmapx/core':
         specifier: workspace:^
         version: link:../core
-      '@openmapx/extension-contracts':
-        specifier: workspace:^
-        version: link:../extension-contracts
       '@openmapx/integration-framework':
         specifier: workspace:^
         version: link:../integration-framework
@@ -3401,13 +3408,6 @@ importers:
       '@openmapx/provider-kit':
         specifier: workspace:^
         version: link:../provider-kit
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
-    devDependencies:
-      '@fragaria/address-formatter':
-        specifier: ^7.1.2
-        version: 7.1.2
       '@photostructure/tz-lookup':
         specifier: ^11.8.0
         version: 11.8.0
@@ -3895,6 +3895,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@changesets/config':
+        specifier: 4.0.1
+        version: 4.0.1
       '@types/node':
         specifier: ^26.6.6
         version: 26.6.6

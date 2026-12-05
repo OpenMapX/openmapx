@@ -11,7 +11,9 @@ versions, Docker images and preview. `scripts/public-packages.json` qualifies
 and `@openmapx/extension-cli`. Contracts and the CLI keep independent `0.x`
 versions. The SDKs carry the `platform` and `webPlatform` protocol versions in
 their major and, once frozen, minor. Both first publish as `1.0.0` and take no Changeset before that
-publication. Source versions do not establish public registry availability.
+publication. Until then, `ignore` in `.changeset/config.json` lists both SDKs, so a contracts
+release does not bump them through their dependency on it. The first publication removes them
+from that list. Source versions do not establish public registry availability.
 Private workspaces are never published or tagged.
 
 ## Prepare and review a batch

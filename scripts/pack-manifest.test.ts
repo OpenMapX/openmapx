@@ -16,7 +16,7 @@ const manifest = {
     zod: "^4.6.7",
   },
   optionalDependencies: { "@openmapx/mobility-core": "workspace:^" },
-  devDependencies: { "@openmapx/core": "workspace:^" },
+  devDependencies: { "@openmapx/core": "workspace:^", tsup: "9.0.0" },
 };
 const dirs: string[] = [];
 afterEach(() => {
@@ -39,11 +39,11 @@ function run(mode: string, dir: string) {
     stdio: "pipe",
   });
 }
-it("drops private workspace packages from the dependencies a consumer installs", () => {
+it("drops private workspace packages from every dependency list the packed manifest names", () => {
   expect(transformPackedManifest(manifest, LEDGER)).toEqual({
     name: "@openmapx/integration-sdk",
     dependencies: { "@openmapx/extension-contracts": "workspace:^", zod: "^4.6.7" },
-    devDependencies: { "@openmapx/core": "workspace:^" },
+    devDependencies: { tsup: "9.0.0" },
   });
   expect(manifest.dependencies["@openmapx/core"]).toBe("workspace:^");
 });

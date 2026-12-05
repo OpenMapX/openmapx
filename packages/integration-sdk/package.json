@@ -249,13 +249,7 @@
     "postpack": "node ../../scripts/pack-manifest.mjs restore"
   },
   "dependencies": {
-    "@openmapx/air-quality": "workspace:^",
-    "@openmapx/core": "workspace:^",
     "@openmapx/extension-contracts": "workspace:^",
-    "@openmapx/integration-framework": "workspace:^",
-    "@openmapx/mobility-core": "workspace:^",
-    "@openmapx/place-ids": "workspace:^",
-    "@openmapx/provider-kit": "workspace:^",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
@@ -263,6 +257,12 @@
   },
   "devDependencies": {
     "@fragaria/address-formatter": "^7.1.2",
+    "@openmapx/air-quality": "workspace:^",
+    "@openmapx/core": "workspace:^",
+    "@openmapx/integration-framework": "workspace:^",
+    "@openmapx/mobility-core": "workspace:^",
+    "@openmapx/place-ids": "workspace:^",
+    "@openmapx/provider-kit": "workspace:^",
     "@photostructure/tz-lookup": "^11.8.0",
     "@types/geojson": "^7946.0.16",
     "@types/node": "^26.6.6",
