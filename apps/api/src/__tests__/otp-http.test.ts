@@ -1,3 +1,4 @@
+import "../test/integration-http";
 import type { UpstreamRuntime } from "@openmapx/integration-framework";
 import { createNoopLogger } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";

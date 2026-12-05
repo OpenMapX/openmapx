@@ -1,3 +1,4 @@
+import "../test/integration-http";
 import { createNoopLogger } from "@openmapx/integration-framework/testing";
 import { HealthCheckDocument } from "@openmapx/mobility-formats/entur/journey-planner.generated.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -34,7 +35,7 @@ describe("Entur adapter through real host HTTP transport", () => {
     await expect(
       client().graphQl("vehicles", HealthCheckDocument, { id: "NSR:StopPlace:1" }, signal()),
     ).resolves.toEqual({ stopPlace: null });
-    expect(wire?.redirect).toBe("error");
+    expect(wire?.redirect).toBe("manual");
     expect(wire?.method).toBe("POST");
     expect(new Headers(wire?.headers).get("ET-Client-Name")).toBe("openmapx-server");
     expect(JSON.parse(wire?.body as string)).toEqual({

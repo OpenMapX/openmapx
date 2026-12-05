@@ -1,3 +1,4 @@
+import "../../test/integration-http";
 import { createValhallaService } from "@integrations/routing-valhalla/provider.js";
 import { createNoopLogger } from "@openmapx/integration-framework/testing";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
@@ -370,7 +371,7 @@ describe("valhallaService", () => {
 
       const options = callArg(mockFetch, 0, 1) as RequestInit;
       expect(options.method).toBe("POST");
-      expect((options.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+      expect(new Headers(options.headers).get("Content-Type")).toBe("application/json");
     });
 
     it("throws on HTTP error", async () => {

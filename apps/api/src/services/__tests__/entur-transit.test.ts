@@ -1,3 +1,4 @@
+import "../../test/integration-http";
 import { createNoopLogger } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -118,7 +119,7 @@ describe("Entur transit stop discovery", () => {
 
     const [url, init] = mockFetch.mock.calls[0] ?? [];
     expect(url).toBe("https://api.entur.io/journey-planner/v3/graphql");
-    expect((init.headers as Record<string, string>)["ET-Client-Name"]).toBe("openmapx-tests");
+    expect(new Headers(init.headers).get("ET-Client-Name")).toBe("openmapx-tests");
   });
 
   it("uses the Entur geocoder for stop-name search and keeps NSR ids", async () => {

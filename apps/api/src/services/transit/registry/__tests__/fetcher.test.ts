@@ -1,3 +1,4 @@
+import "../../../../test/integration-http";
 import { fetchRegistryEntries as fetchWith } from "@integrations/transit-dynamic-registry/fetcher";
 import { createNoopLogger } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
