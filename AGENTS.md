@@ -14,7 +14,8 @@ installed integrations import only `@openmapx/integration-sdk` and `@openmapx/we
   `fetchJson` is for public, unkeyed JSON from a fixed host, `safeFetch*` for URLs from
   data or configuration when its feed-specific policy or download helpers are needed.
   `ctx.http` also blocks non-public addresses and pins DNS on every hop; only the
-  integration's resolved services and explicit built-in operator endpoints are exempt.
+  installed integration's resolved services from the same extension package and
+  explicit built-in operator endpoints are exempt; built-ins retain resolved-service access.
   Raw `fetch` is refused by `pnpm check-provider-http`.
 - Keep integrations' web-host imports within the focused `@/integration-api/...` surface.
 - A change to anything the SDK packages export changes their API report: run

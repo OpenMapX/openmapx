@@ -110,7 +110,8 @@ That endpoint is illustrative: replace it with a fixed, reviewed provider URL.
 The generated provider project instead reads a configurable `endpoint` setting
 and passes it to `ctx.http`, which guards configured public destinations too.
 Replace the example endpoint before release. A private endpoint must be one of
-the integration's declared and resolved services; setting `endpoint` alone does
+the integration's declared and resolved services delivered by the same extension
+package; setting `endpoint` alone does
 not authorize a private host (see [Choosing the HTTP path](#choosing-the-http-path)).
 Registrars validate the provider's shape. The bundle leaves only the SDK and its
 subpaths, `zod` and its subpaths, and Node built-ins external; other libraries are
@@ -190,10 +191,14 @@ credential headers still need careful allowlisting. Every hop validates HTTP(S),
 rejects URL credentials, blocks non-public literal and DNS addresses (including
 loopback, private, link-local, CGNAT, multicast, unspecified and IPv6 unique-local
 addresses), and pins the checked DNS answers to the socket. Hosts of this
-integration's enabled, declared and resolved service requirements are exempt;
-other integrations' services and arbitrary configured private URLs are not.
-Destination refusals have `name: "HttpDestinationError"` and stable
-`code: "HTTP_DESTINATION_REFUSED"`, without the URL or credentials. The class is
+integration's enabled, declared and resolved service requirements delivered by the
+same extension package are exempt. The host checks agent-recorded ownership;
+missing ownership, core services, other packages' services and arbitrary
+configured private URLs grant no exemption.
+Redirects into an exempt host require the previous hop's host to be exempt too.
+Destination refusals have `name: "HttpDestinationError"`, stable
+`code: "HTTP_DESTINATION_REFUSED"` and `reason: "policy" | "resolution"`, without
+the URL, addresses or credentials. The class is
 exported from `@openmapx/integration-sdk/errors`; check the code when errors cross
 bundle boundaries, where class identity may differ.
 

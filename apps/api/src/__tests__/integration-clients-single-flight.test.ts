@@ -74,6 +74,14 @@ import { cacheInvalidation } from "../services/cache-invalidation";
 import { BoundedSingleFlight } from "../utils/bounded-single-flight";
 import { httpCacheKey } from "../utils/http-cache-key";
 
+it("refuses a seeded cached response for a private URL", async () => {
+  const url = "http://127.0.0.1/private";
+  sharedValues.set(httpCacheKey(url), JSON.stringify({ secret: "cached-private-data" }));
+  await expect(
+    createHttpClient(createNoopLogger()).get(url, { cache: { ttl: 30 } }),
+  ).rejects.toMatchObject({ name: "HttpDestinationError", code: "HTTP_DESTINATION_REFUSED" });
+});
+
 vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "1.1.1.1", family: 4 }] }));
 vi.mock("@openmapx/core/http/safe-download", async (original) => {
   const actual = await original<typeof import("@openmapx/core/http/safe-download")>();

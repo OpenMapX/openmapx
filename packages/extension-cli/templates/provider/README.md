@@ -12,7 +12,7 @@ The generated `LICENSE` contains the MIT text declared by the manifest. Replace 
 
 Backend code runs in the OpenMapX API process with that process's full access. Keep credentials in host-managed configuration, use `ctx.http` for upstream requests, and declare every upstream source in `manifest.json`.
 
-`ctx.http` checks configured destinations and every redirect, rejects non-public addresses and pins DNS to the socket. The `endpoint` setting must name a public host; a private engine must be a declared and resolved service requirement. A destination refusal carries `code: "HTTP_DESTINATION_REFUSED"`.
+`ctx.http` checks configured destinations and every redirect, rejects non-public addresses and pins DNS to the socket. The `endpoint` setting must name a public host; a private engine must be an enabled, declared and resolved service delivered by the same extension package, with ownership recorded by the host. Core services and other packages' services receive no exemption. A destination refusal carries `code: "HTTP_DESTINATION_REFUSED"`.
 
 ## Install dependencies
 

@@ -9,12 +9,68 @@ describe("integration HTTP private-host policy", () => {
       integrationHttpPolicy(
         integration,
         new Map([
-          ["engine", { enabled: true, url: "http://own-engine:8000" }],
-          ["disabled", { enabled: false, url: "http://disabled-engine" }],
+          ["engine", { serviceId: "engine", enabled: true, url: "http://own-engine:8000" }],
+          ["disabled", { serviceId: "disabled", enabled: false, url: "http://disabled-engine" }],
         ]),
         {},
+        { extensionId: "weather-package", serviceExtensionId: () => "weather-package" },
       ).allowPrivateHosts,
     ).toEqual(["own-engine"]);
+  });
+
+  it.each(["ops-agent", "data-manager", "api", "redis", "postgis", "other-engine"])(
+    "refuses a community requirement on %s even when its owner lookup claims the same package",
+    (serviceId) => {
+      expect(
+        integrationHttpPolicy(
+          integration,
+          new Map([[serviceId, { serviceId, enabled: true, url: `http://openmapx-${serviceId}` }]]),
+          {},
+          {
+            extensionId: "weather-package",
+            serviceExtensionId: (id) =>
+              id === "other-engine" ? "another-package" : "weather-package",
+          },
+        ).allowPrivateHosts,
+      ).toEqual([]);
+    },
+  );
+
+  it("fails closed when the integration or service has no recorded owner", () => {
+    const services = new Map([
+      ["engine", { serviceId: "engine", enabled: true, url: "http://engine" }],
+    ]);
+    expect(integrationHttpPolicy(integration, services, {}).allowPrivateHosts).toEqual([]);
+    expect(
+      integrationHttpPolicy(
+        integration,
+        services,
+        {},
+        {
+          extensionId: "weather-package",
+          serviceExtensionId: () => undefined,
+        },
+      ).allowPrivateHosts,
+    ).toEqual([]);
+  });
+
+  it("retains built-in requirements on core and other packages' services", () => {
+    expect(
+      integrationHttpPolicy(
+        { ...integration, isBuiltIn: true },
+        new Map(
+          ["data-manager", "other-engine"].map((serviceId) => [
+            serviceId,
+            {
+              serviceId,
+              enabled: true,
+              url: `http://openmapx-${serviceId}`,
+            },
+          ]),
+        ),
+        {},
+      ).allowPrivateHosts,
+    ).toEqual(["openmapx-data-manager", "openmapx-other-engine"]);
   });
 
   it("does not grant community configuration or a forged built-in id an exception", () => {
@@ -40,6 +96,24 @@ describe("integration HTTP private-host policy", () => {
     ["transit-entur", "nsrEndpoint"],
     ["live-transit-entur", "journeyPlannerEndpoint"],
     ["live-transit-entur", "vehiclesEndpoint"],
+    ...[
+      "ojpEndpoint",
+      "ojpFareEndpoint",
+      "fallbackEndpoint",
+      "gtfsSaEndpoint",
+      "gtfsRtEndpoint",
+      "siriSxEndpoint",
+      "siriSxUnplannedEndpoint",
+      "formationEndpoint",
+    ].map((key) => ["transit-opentransportdata-ch", key]),
+    ...[
+      "seamarkTileBase",
+      "depthWmsUrl",
+      "gebcoWmsUrl",
+      "noaaWmsUrl",
+      "kartverketWmsUrl",
+      "harbourApiUrl",
+    ].map((key) => ["overlay-nautical", key]),
   ])("retains the configured private endpoint for %s / %s", (id, key) => {
     const policy = integrationHttpPolicy(
       {
@@ -85,4 +159,18 @@ describe("integration HTTP private-host policy", () => {
       ).toContain("localhost");
     },
   );
+
+  it("does not turn a wildcard hostname setting into a private-host allowance", () => {
+    const policy = integrationHttpPolicy(
+      {
+        ...integration,
+        id: "routing-valhalla",
+        isBuiltIn: true,
+        config: { endpoint: "http://*.corp/" },
+      },
+      new Map(),
+      {},
+    );
+    expect(policy.allowPrivateHosts).toEqual([]);
+  });
 });

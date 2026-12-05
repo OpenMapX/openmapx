@@ -24,8 +24,9 @@ export async function assertIntegrationHttpDestination(
       [...(policy.allowPrivateHosts ?? [])],
       signal,
     );
-  } catch {
+  } catch (error) {
     signal?.throwIfAborted();
+    if (error instanceof HttpDestinationError) throw error;
     throw new HttpDestinationError();
   }
 }
@@ -71,7 +72,6 @@ export async function fetchIntegrationResponse(
   }
   let previousOrigin = new URL(url).origin;
   let credentialsRemoved = false;
-  let redirects = 0;
   let response: Response;
   try {
     response = await awaitResponse(
@@ -82,8 +82,11 @@ export async function fetchIntegrationResponse(
         allowedRedirectHosts: explicitRedirect ? [...explicitRedirect.allowedHosts] : undefined,
         follow203Redirect: explicitRedirect?.follow203,
         validateRedirectUrl(next, previous) {
-          if (redirect === "error" || redirects++ >= (explicitRedirect?.maxRedirects ?? 8)) {
-            throw new Error("integration HTTP redirect refused");
+          if (
+            policy.allowPrivateHosts?.includes(next.hostname) &&
+            !policy.allowPrivateHosts.includes(previous.hostname)
+          ) {
+            throw new HttpDestinationError();
           }
           if (
             next.username ||

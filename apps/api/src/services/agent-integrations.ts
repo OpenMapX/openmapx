@@ -130,6 +130,7 @@ export function readInstalledIntegrations(
 /** An installed integration the agent reports intact, with the digest of every file it installed. */
 export interface LoadableIntegration {
   integrationId: string;
+  extensionId: string | null;
   files: Array<{ path: string; sha256: string }>;
 }
 
@@ -159,7 +160,11 @@ async function fetchLoadableIntegrations(): Promise<LoadableIntegration[]> {
       );
       continue;
     }
-    loadable.push({ integrationId: entry.integrationId, files: entry.files });
+    loadable.push({
+      integrationId: entry.integrationId,
+      files: entry.files,
+      extensionId: entry.extensionId,
+    });
   }
   for (const integrationId of snapshot.unrecorded) {
     processLogger.warn(

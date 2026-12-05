@@ -425,6 +425,46 @@ describe("redirect cleanup ownership", () => {
 });
 
 describe("trusted redirect transport security", () => {
+  it("refuses a public redirect into an exempt private host", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((input) =>
+        String(input).includes("api.test")
+          ? Promise.resolve(
+              new Response(null, {
+                status: 302,
+                headers: { Location: "https://own-engine/private" },
+              }),
+            )
+          : Promise.resolve(
+              new Response("<private/>", { headers: { "content-type": "application/xml" } }),
+            ),
+      ),
+    );
+    await expect(
+      createHttpClient(createNoopLogger(), { allowPrivateHosts: ["own-engine"] }).getText(
+        "https://api.test/start",
+        options,
+      ),
+    ).rejects.toMatchObject({ name: "HttpDestinationError", reason: "policy" });
+  });
+
+  it("rejects URL credentials even for an exempt host", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response("<private/>", { headers: { "content-type": "application/xml" } }),
+        ),
+    );
+    await expect(
+      createHttpClient(createNoopLogger(), { allowPrivateHosts: ["own-engine"] }).getText(
+        "http://user:pass@own-engine/private",
+        options,
+      ),
+    ).rejects.toMatchObject({ name: "HttpDestinationError", reason: "policy" });
+  });
   it.each(["http://api.test/next", "https://user:password@api.test/next"])(
     "rejects unsafe target %s before sending a POST body",
     async (target) => {

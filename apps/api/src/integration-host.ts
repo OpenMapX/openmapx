@@ -174,6 +174,8 @@ function normalizeIntegrationDirs(
 /** An installed integration the operations agent reports intact, with the digests of its files. */
 export interface AgentInstalledIntegration {
   integrationId: string;
+  /** Trusted owner recorded by the agent, never read from the integration manifest. */
+  extensionId?: string | null;
   files: ReadonlyArray<{ path: string; sha256: string }>;
 }
 
@@ -214,15 +216,19 @@ function parseManifest(bytes: Buffer | null): ReturnType<typeof JSON.parse> | nu
   }
 }
 
-async function discoverManifests(
-  dirs: NormalizedIntegrationDirectory[],
-): Promise<
-  Array<{ manifest: ReturnType<typeof JSON.parse>; directory: string; isBuiltIn: boolean }>
+async function discoverManifests(dirs: NormalizedIntegrationDirectory[]): Promise<
+  Array<{
+    manifest: ReturnType<typeof JSON.parse>;
+    directory: string;
+    isBuiltIn: boolean;
+    extensionId?: string | null;
+  }>
 > {
   const results: Array<{
     manifest: ReturnType<typeof JSON.parse>;
     directory: string;
     isBuiltIn: boolean;
+    extensionId?: string | null;
   }> = [];
 
   // With an operations agent, an installed directory is loaded only when the
@@ -243,7 +249,7 @@ async function discoverManifests(
 
   for (const { directory: baseDir, isBuiltIn } of dirs) {
     if (!isBuiltIn && installed) {
-      for (const { integrationId } of installed) {
+      for (const { integrationId, extensionId } of installed) {
         const directory = resolve(baseDir, integrationId);
         const manifest = parseManifest(readIntegrationFile(directory, "manifest.json"));
         if (!manifest) {
@@ -253,7 +259,7 @@ async function discoverManifests(
           );
           continue;
         }
-        results.push({ manifest, directory, isBuiltIn });
+        results.push({ manifest, directory, isBuiltIn, extensionId });
       }
       continue;
     }
@@ -375,6 +381,7 @@ type DiscoveredEntry = {
   manifest: Record<string, unknown>;
   directory: string;
   isBuiltIn: boolean;
+  extensionId?: string | null;
 };
 
 function topologicalSort(entries: DiscoveredEntry[]): DiscoveredEntry[] {
@@ -912,6 +919,8 @@ function buildIntegrationContext(args: {
   providers: Map<string, unknown[]>;
   shutdownHandlers: Array<() => Promise<void>>;
   integration: LoadedIntegration;
+  extensionId?: string | null;
+  serviceExtensionIds: ReadonlyMap<string, string>;
   eventBus: IntegrationEventBus;
   integrationsByDomain: (domain: string) => LoadedIntegration[];
   /** The generation's provider order of each orchestrator integration, by its id. */
@@ -933,7 +942,13 @@ function buildIntegrationContext(args: {
     activationScope,
   } = args;
   const { integration } = args;
-  const http = createHttpClient(log, integrationHttpPolicy(integration, requiresMap));
+  const http = createHttpClient(
+    log,
+    integrationHttpPolicy(integration, requiresMap, process.env, {
+      extensionId: args.extensionId,
+      serviceExtensionId: (serviceId) => args.serviceExtensionIds.get(serviceId),
+    }),
+  );
   integration.resolvedServices = Object.freeze(
     Object.fromEntries(
       [...requiresMap].map(([key, service]) => [key, Object.freeze({ ...service })]),
@@ -1711,7 +1726,7 @@ export async function initIntegrations(
   );
   providerOrders = orders;
 
-  for (const { manifest: raw, directory, isBuiltIn } of sorted) {
+  for (const { manifest: raw, directory, isBuiltIn, extensionId } of sorted) {
     const validation = validateManifest(raw, { firstParty: isBuiltIn });
     if (!validation.valid) {
       fastify.log.warn(
@@ -1789,6 +1804,12 @@ export async function initIntegrations(
       shutdownHandlers,
       integration,
       eventBus,
+      extensionId,
+      serviceExtensionIds: new Map(
+        loadedServices.flatMap((service) =>
+          service.extension ? [[service.manifest.id, service.extension.id]] : [],
+        ),
+      ),
       integrationsByDomain: getIntegrationsByDomain,
       providerOrders: orders,
       activationScope,
@@ -2163,7 +2184,7 @@ async function doReloadIntegrations(
       gates,
     );
 
-    for (const { manifest: raw, directory, isBuiltIn } of sorted) {
+    for (const { manifest: raw, directory, isBuiltIn, extensionId } of sorted) {
       const validation = validateManifest(raw, { firstParty: isBuiltIn });
       if (!validation.valid) {
         const replacesActiveIntegration = previousIntegrations.some(
@@ -2248,6 +2269,12 @@ async function doReloadIntegrations(
         shutdownHandlers,
         integration,
         eventBus: stagedEventBus,
+        extensionId,
+        serviceExtensionIds: new Map(
+          reloadServices.flatMap((service) =>
+            service.extension ? [[service.manifest.id, service.extension.id]] : [],
+          ),
+        ),
         integrationsByDomain: (domain) =>
           Array.from(next.values()).filter(
             (candidate) => candidate.enabled && candidate.manifest.domains.includes(domain),

@@ -15,7 +15,7 @@ import {
 } from "./fetchWithRedirects";
 import { createPinnedFetchTransport } from "./pinned-fetch";
 import { parseRetryAfterMs } from "./retry-after";
-import { SafeFetchHttpError } from "./safe-fetch-error";
+import { HttpDestinationError, SafeFetchHttpError } from "./safe-fetch-error";
 import { assertHttpProtocol, validatePublicUrl } from "./validate-url";
 
 export { hostMatchesAllowlist } from "./fetchWithRedirects";
@@ -176,11 +176,13 @@ async function resolveHostname(hostname: string): Promise<FetchConnectionAddress
   const literal = hostname.replace(/^\[|\]$/g, "");
   const family = isIP(literal);
   if (family === 4 || family === 6) return [{ address: literal, family }];
-  const addresses = await dnsLookup(hostname, { all: true, verbatim: true });
-  if (!addresses.length) {
-    throw new Error(`No DNS records for ${hostname}`);
+  try {
+    const addresses = await dnsLookup(hostname, { all: true, verbatim: true });
+    if (!addresses.length) throw new HttpDestinationError("resolution");
+    return addresses as FetchConnectionAddress[];
+  } catch {
+    throw new HttpDestinationError("resolution");
   }
-  return addresses as FetchConnectionAddress[];
 }
 
 async function resolvePublicAddresses(hostname: string): Promise<FetchConnectionAddress[]> {
@@ -189,7 +191,7 @@ async function resolvePublicAddresses(hostname: string): Promise<FetchConnection
   for (const { address, family } of addresses) {
     const approved = normalizeGloballyRoutableAddress(address, family);
     if (!approved) {
-      throw new Error(`Hostname ${hostname} resolves to private IP/non-public address`);
+      throw new HttpDestinationError();
     }
     normalized.push(approved);
   }
@@ -680,7 +682,7 @@ export async function resolveFetchConnectionAddresses(
     resolution = resolveHostname(parsed.hostname);
   } else {
     validatePublicUrl(url);
-    resolution = resolvePublicHostOrThrow(parsed.hostname);
+    resolution = resolvePublicAddresses(parsed.hostname);
   }
   return signal ? abortable(resolution, signal) : resolution;
 }

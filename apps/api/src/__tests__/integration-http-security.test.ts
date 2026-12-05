@@ -13,6 +13,23 @@ afterEach(() => {
 });
 
 describe("integration HTTP destinations", () => {
+  it("distinguishes resolver failure from policy refusal without exposing addresses", async () => {
+    lookup.mockRejectedValue(
+      Object.assign(new Error("temporary DNS failure for secret-host"), { code: "EAI_AGAIN" }),
+    );
+    const error = await createHttpClient(createNoopLogger())
+      .get("https://secret-host/?token=secret")
+      .catch((error: unknown) => error);
+    expect(error).toMatchObject({ name: "HttpDestinationError", reason: "resolution" });
+    expect(String(error)).not.toContain("secret");
+  });
+
+  it("identifies a resolved private address as a policy refusal", async () => {
+    lookup.mockResolvedValue([{ address: "127.0.0.1", family: 4 }]);
+    await expect(
+      createHttpClient(createNoopLogger()).get("https://private.test/"),
+    ).rejects.toMatchObject({ name: "HttpDestinationError", reason: "policy" });
+  });
   it.each([
     "127.0.0.1",
     "10.0.0.1",

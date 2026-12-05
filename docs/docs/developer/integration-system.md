@@ -1139,11 +1139,16 @@ checked DNS answers to sockets and rechecks every redirect. This includes
 loopback, link-local, private, unique-local, CGNAT, multicast and unspecified
 addresses. Refusal is a typed `HttpDestinationError` with stable
 `code: "HTTP_DESTINATION_REFUSED"` (also exported from the SDK's `errors`
-subpath). Check its code across separately bundled code. Errors omit the URL
+subpath), with `reason: "policy" | "resolution"` to distinguish a destination
+policy refusal from a resolver failure. Check its code across separately bundled code. Errors omit the URL
 and credentials. These HTTP helpers do not sandbox trusted integration code.
 
-Only hosts of the integration's own enabled, declared and resolved service
-requirements are exempt by default. The host also explicitly preserves these
+For installed integrations, only enabled, declared and resolved services delivered
+by the same extension package are exempt. The host matches the agent-recorded
+extension owners; missing ownership grants no exemption. Requiring a core service
+(including API, operations agent, data-manager, Redis or PostGIS) or another
+package's service does not authorize private access. Built-ins retain access to
+their enabled resolved requirements. The host also explicitly preserves these
 built-in operator backends, scoped to the named integration:
 
 - `routing-valhalla`: `endpoint` and `VALHALLA_URL`.
@@ -1159,11 +1164,17 @@ built-in operator backends, scoped to the named integration:
 - `geocoding-entur`: `endpoint`; `transit-entur`: `journeyPlannerEndpoint`,
   `vehiclesEndpoint`, `geocoderEndpoint` and `nsrEndpoint`; `live-transit-entur`:
   `journeyPlannerEndpoint` and `vehiclesEndpoint`.
+- `transit-opentransportdata-ch`: `ojpEndpoint`, `ojpFareEndpoint`,
+  `fallbackEndpoint`, `gtfsSaEndpoint`, `gtfsRtEndpoint`, `siriSxEndpoint`,
+  `siriSxUnplannedEndpoint` and `formationEndpoint`.
+- `overlay-nautical`: `seamarkTileBase`, `depthWmsUrl`, `gebcoWmsUrl`,
+  `noaaWmsUrl`, `kartverketWmsUrl` and `harbourApiUrl`.
 
 These are exact host allowances built from the generation's resolved settings
 and environment, not request-level bypasses. Installed integrations cannot gain
 them by choosing a built-in id or declaring arbitrary configuration. Redirect
-targets still need to pass the destination policy, and credential-bearing
+targets still need to pass the destination policy. A redirect into an exempt
+host is allowed only from another exempt host. Credential-bearing
 requests refuse redirects unless response methods explicitly allow trusted hosts.
 
 Never use raw `fetch` in server-side integration code or the shared provider

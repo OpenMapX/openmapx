@@ -5,7 +5,7 @@
 export class HttpDestinationError extends Error {
   readonly code = "HTTP_DESTINATION_REFUSED";
 
-  constructor() {
+  constructor(readonly reason: "policy" | "resolution" = "policy") {
     super("HTTP destination refused (private, non-public, invalid or unresolvable address)");
     this.name = "HttpDestinationError";
   }

@@ -1998,9 +1998,15 @@
               "readonly"
             ],
             "signature": "\"HTTP_DESTINATION_REFUSED\""
+          },
+          "reason": {
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "\"policy\" | \"resolution\""
           }
         },
-        "signature": "(): HttpDestinationError"
+        "signature": "(reason?: \"policy\" | \"resolution\"): HttpDestinationError"
       },
       "OpaqueCursorError": {
         "kind": "class",

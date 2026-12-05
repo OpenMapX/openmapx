@@ -432,8 +432,10 @@ services:
   `post` reject a non-2xx answer with `FetchJsonHttpError`, which carries the
   status, and `get` can cache JSON in Redis when you pass `{ cache: { ttl } }`.
   `fetchJson` is accepted for simple, public, unkeyed JSON from a fixed provider
-  host. Use `safeFetch*` when the URL comes from data, users or operator
-  configuration, because it is the SSRF boundary. Never call raw `fetch` from
+  host. `ctx.http` also guards configured and data-supplied public destinations,
+  blocks non-public addresses and pins DNS to sockets. Use `safeFetch*` when its
+  feed-specific policy, explicit authorized mirror allowance or download helpers
+  are needed. Never call raw `fetch` from
   server-side integration code; `pnpm check-provider-http` refuses it. See
   [Choosing the HTTP path](./integration-system.md#choosing-the-http-path).
 - **`ctx.log`** is a structured logger already tagged with the integration id.

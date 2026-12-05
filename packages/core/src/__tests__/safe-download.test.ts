@@ -175,12 +175,16 @@ describe("createPinnedFetchTransport cleanup deadlines", () => {
 describe("assertResolvesToPublicIp", () => {
   it("rejects when DNS returns loopback IPv4", async () => {
     lookupMock.mockResolvedValueOnce([{ address: "127.0.0.1", family: 4 }]);
-    await expect(assertResolvesToPublicIp("sneaky.test")).rejects.toThrow(/private IP/);
+    await expect(assertResolvesToPublicIp("sneaky.test")).rejects.toMatchObject({
+      reason: "policy",
+    });
   });
 
   it("rejects when DNS returns a private RFC1918 IPv4", async () => {
     lookupMock.mockResolvedValueOnce([{ address: "10.0.0.5", family: 4 }]);
-    await expect(assertResolvesToPublicIp("sneaky.test")).rejects.toThrow(/private IP/);
+    await expect(assertResolvesToPublicIp("sneaky.test")).rejects.toMatchObject({
+      reason: "policy",
+    });
   });
 
   it("rejects when ANY returned record is private (dual-stack rebinding guard)", async () => {
@@ -188,12 +192,16 @@ describe("assertResolvesToPublicIp", () => {
       { address: "93.184.216.34", family: 4 },
       { address: "10.0.0.1", family: 4 },
     ]);
-    await expect(assertResolvesToPublicIp("sneaky.test")).rejects.toThrow(/private IP/);
+    await expect(assertResolvesToPublicIp("sneaky.test")).rejects.toMatchObject({
+      reason: "policy",
+    });
   });
 
   it("rejects when DNS returns no records", async () => {
     lookupMock.mockResolvedValueOnce([]);
-    await expect(assertResolvesToPublicIp("unknown.test")).rejects.toThrow(/No DNS records/);
+    await expect(assertResolvesToPublicIp("unknown.test")).rejects.toMatchObject({
+      reason: "resolution",
+    });
   });
 
   it.each([
@@ -461,7 +469,9 @@ describe("safeFetchStatus", () => {
       .mockResolvedValueOnce([{ address: "10.0.0.5", family: 4 }]);
     const fetchMock = stubFetchSequence();
 
-    await expect(safeFetchStatus("https://rebind.test/health")).rejects.toThrow(/not allowed/i);
+    await expect(safeFetchStatus("https://rebind.test/health")).rejects.toMatchObject({
+      reason: "policy",
+    });
     expect(lookupMock).toHaveBeenCalledTimes(2);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -693,7 +703,9 @@ describe("safeFetchJson", () => {
       }),
     );
 
-    await expect(safeFetchJson("https://rebind.test/feed.json")).rejects.toThrow(/not allowed/i);
+    await expect(safeFetchJson("https://rebind.test/feed.json")).rejects.toMatchObject({
+      reason: "policy",
+    });
     expect(lookupMock).toHaveBeenCalledTimes(2);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -714,7 +726,9 @@ describe("safeFetchJson", () => {
       }),
     );
 
-    await expect(safeFetchJson("https://ex.test/feed.json")).rejects.toThrow(/not allowed/i);
+    await expect(safeFetchJson("https://ex.test/feed.json")).rejects.toMatchObject({
+      reason: "policy",
+    });
     expect(lookupMock).toHaveBeenCalledTimes(3);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -728,7 +742,7 @@ describe("safeFetchJson", () => {
     } catch (err) {
       caught = err as Error;
     }
-    expect(caught?.message).toMatch(/not allowed/);
+    expect(caught).toMatchObject({ reason: "policy" });
     expect(caught?.message).not.toMatch(/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/);
   });
 
@@ -1052,7 +1066,7 @@ describe("safeFetchJson", () => {
       lookupMock.mockResolvedValue([{ address: "10.0.0.5", family: 4 }]);
       const fetchMock = stubFetchSequence();
 
-      await expect(safeFetchJson(MIRROR)).rejects.toThrow(/not allowed \(private/);
+      await expect(safeFetchJson(MIRROR)).rejects.toMatchObject({ reason: "policy" });
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
@@ -1078,7 +1092,7 @@ describe("safeFetchJson", () => {
 
       await expect(
         mobilityHttpTransport.fetchJson(MIRROR, { allowPrivateHosts: [] }),
-      ).rejects.toThrow(/not allowed \(private/);
+      ).rejects.toMatchObject({ reason: "policy" });
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
