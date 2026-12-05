@@ -291,6 +291,27 @@ After installing or removing an integration, restart `api` so the
 integration host picks up the change:
 `pnpm openmapx services restart api`.
 
+## `openmapx-ext check-install`
+
+External authors can check a local integration archive before uploading it:
+
+```bash
+openmapx-ext check-install ../my-weather.tar.gz
+```
+
+The standalone authoring CLI bundles the same host installer, directory
+validator and backend import scanner. It installs into a fresh temporary store,
+prints a result for each step, and removes that store on success or refusal.
+It exits non-zero at the refused step; integrations without a backend report
+that the import step is skipped. The archive is unchanged and no bundle code
+is imported or executed.
+
+This checks the host contracts bundled with that CLI version. It does not
+activate services, run migrations or setup, validate the UI at runtime, check
+the target host's existing ids, grants or bindings, or replace administrator
+review. Use a CLI matching the intended host and still test in a disposable host.
+See the [external extension release steps](./building-an-external-extension.md#release-recipe-with-a-computed-hash).
+
 ## `users`
 
 Manage user accounts directly against the PostGIS database (the commands run

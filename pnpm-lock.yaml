@@ -3346,6 +3346,9 @@ importers:
       '@openmapx/place-ids':
         specifier: workspace:^
         version: link:../place-ids
+      acorn:
+        specifier: ^8.19.0
+        version: 8.19.0
       intl-messageformat:
         specifier: ^12.1.4
         version: 12.1.4

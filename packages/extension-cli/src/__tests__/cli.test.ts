@@ -545,6 +545,13 @@ describe("CLI binary (integration + validate + package)", () => {
     const tarContents = execFileSync("tar", ["-tzf", outFile], { encoding: "utf-8" });
     expect(tarContents).not.toContain("companion-response.example.json");
     expect(tarContents).not.toContain("CONTRIBUTOR-CONTRACT.md");
+    const checked = spawnSync(process.execPath, [CLI, "check-install", outFile], {
+      encoding: "utf8",
+      cwd: tmp,
+    });
+    expect(checked.status).toBe(0);
+    expect(checked.stdout).toContain("✓ Archive installation");
+    expect(checked.stdout).toContain("- Backend bundle imports: no backend bundle");
   });
 
   it("package ships the bundle a manifest declares", () => {
@@ -570,5 +577,26 @@ describe("CLI binary (integration + validate + package)", () => {
 
     const tarContents = execFileSync("tar", ["-tzf", outFile], { encoding: "utf-8" });
     expect(tarContents).toContain("dist/backend/index.mjs");
+    const accepted = spawnSync(process.execPath, [CLI, "check-install", outFile], {
+      encoding: "utf8",
+      cwd: tmp,
+    });
+    expect(accepted.status).toBe(0);
+    expect(accepted.stdout).toContain("✓ Backend bundle imports");
+
+    writeFileSync(
+      join(directory, "dist", "backend", "index.mjs"),
+      'import "@openmapx/core"; export function setup() {}',
+    );
+    execFileSync(process.execPath, [CLI, "package", directory, "--out", outFile], {
+      cwd: tmp,
+      stdio: "pipe",
+    });
+    const refused = spawnSync(process.execPath, [CLI, "check-install", outFile], {
+      encoding: "utf8",
+      cwd: tmp,
+    });
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toMatch(/Backend bundle imports:.*@openmapx\/core/);
   });
 });

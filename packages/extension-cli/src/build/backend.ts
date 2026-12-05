@@ -7,6 +7,7 @@ import {
   BACKEND_ENTRY_PATH,
   INTEGRATION_ARCHIVE_LIMITS,
 } from "@openmapx/extension-contracts/archive";
+import { integrationSdkSpecifiers } from "@openmapx/integration-framework/bundle-imports";
 import sdkPackage from "@openmapx/integration-sdk/package.json";
 import { type BuildOptions, build, type Message, type Metafile } from "esbuild";
 
@@ -23,13 +24,7 @@ const BACKEND_BANNER =
 const SURFACED_WARNING_IDS = new Set(["unsupported-dynamic-import", "unsupported-require-call"]);
 
 // Match the host's exported SDK entries; arbitrary subpaths cannot load there.
-const SDK_SPECIFIERS = new Set(
-  Object.keys(sdkPackage.exports)
-    .filter((entry) => entry === "." || (entry.startsWith("./") && !entry.endsWith(".json")))
-    .map((entry) =>
-      entry === "." ? "@openmapx/integration-sdk" : `@openmapx/integration-sdk/${entry.slice(2)}`,
-    ),
-);
+const SDK_SPECIFIERS = integrationSdkSpecifiers(sdkPackage.exports);
 
 export interface BundleReport {
   outFile: string;

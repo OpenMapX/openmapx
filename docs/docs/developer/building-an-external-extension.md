@@ -550,6 +550,7 @@ npm test
 openmapx-ext build .
 openmapx-ext validate .
 openmapx-ext package . --out ../my-weather.tar.gz
+openmapx-ext check-install ../my-weather.tar.gz
 ```
 
 `validate` follows `build` because declared bundles must exist. Lint exceptions
@@ -577,6 +578,15 @@ Install admission also limits compressed and expanded archives to 200 MiB and
 rejects links, path escapes, missing declared files and undeclared runtime code.
 
 ### Release recipe with a computed hash
+
+Run `openmapx-ext check-install ../my-weather.tar.gz` on the final archive.
+It runs the bundled host installer, installed-directory validator and backend
+import scanner in a temporary store, prints each step, and exits non-zero on
+refusal. It cleans up the store, preserves the archive and never executes the
+bundle. This catches host admission and packaging errors; use a CLI matching
+your intended host. It does not establish runtime setup, migration, service,
+UI, target-host ownership, grant or binding acceptance. Continue with the
+disposable-host tests below.
 
 The packager writes the archive path, not its SHA-256. Compute the hash from the
 final bytes and replace the scaffold's artifact URL and hash in

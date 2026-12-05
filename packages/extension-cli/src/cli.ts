@@ -4,6 +4,7 @@ import { Command, Option } from "commander";
 import packageInfo from "../package.json";
 import { runBuild } from "./commands/build.js";
 import { type BundleCommandOptions, runBundle } from "./commands/bundle.js";
+import { checkInstallArchive } from "./commands/check-install.js";
 import { runLint } from "./commands/lint.js";
 import { runPackage } from "./commands/package.js";
 import {
@@ -30,6 +31,19 @@ program
 const scaffold = program
   .command("scaffold")
   .description("Scaffold a new integration or service from a template");
+
+program
+  .command("check-install <archive>")
+  .description("Run static host installation checks in a temporary store without executing code")
+  .action(async (archive: string) => {
+    try {
+      const { id } = await checkInstallArchive(archive);
+      console.log(`Install check passed: ${id}`);
+    } catch (error) {
+      console.error(`✗ ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = 1;
+    }
+  });
 
 function printExtensionNextSteps(
   shape: ExtensionShape | "integration",

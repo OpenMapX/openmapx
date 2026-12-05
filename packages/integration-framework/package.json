@@ -28,6 +28,10 @@
       "types": "./src/installer.ts",
       "default": "./src/installer.ts"
     },
+    "./bundle-imports": {
+      "types": "./src/bundle-imports.ts",
+      "default": "./src/bundle-imports.ts"
+    },
     "./strings": {
       "types": "./strings/index.ts",
       "default": "./strings/index.ts"
@@ -238,6 +242,7 @@
     "@openmapx/extension-contracts": "workspace:^",
     "@openmapx/mobility-core": "workspace:^",
     "@openmapx/place-ids": "workspace:^",
+    "acorn": "^8.19.0",
     "intl-messageformat": "^12.1.4",
     "p-map": "7.1.1",
     "zod": "^4.6.7"
