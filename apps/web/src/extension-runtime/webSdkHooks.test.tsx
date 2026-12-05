@@ -9,6 +9,7 @@ import { IntegrationSlotContext, type IntegrationSlotValue } from "./slotContext
 import {
   registerInteractiveLayers,
   useAssetUrl,
+  useInstalledMap,
   useIntegrationFetch,
   useMapIds,
   useMapLayerGroup,
@@ -20,9 +21,19 @@ const hostMapLayerGroup = vi.hoisted(() =>
   vi.fn((_group: unknown, _validate?: (group: never) => void) => {}),
 );
 vi.mock("@/integration-api/map/useMapLayerGroup", () => ({ useMapLayerGroup: hostMapLayerGroup }));
-vi.mock("@/integration-api/map/MapContext", () => ({
-  useMap: () => ({ mapRef: { current: null }, mapReady: false, styleVersion: 0 }),
+const hostMap = vi.hoisted(() => ({
+  mapRef: { current: null },
+  mapReady: false,
+  styleVersion: 0,
+  notifyMapReady: () => {},
+  notifyStyleReload: () => {},
+  flyTo: () => {},
+  fitBounds: () => {},
+  zoomIn: () => {},
+  zoomOut: () => {},
+  resetBearing: () => {},
 }));
+vi.mock("@/integration-api/map/MapContext", () => ({ useMap: () => hostMap }));
 
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: "https://api.example/" }),
@@ -46,6 +57,27 @@ afterEach(() => {
 });
 
 describe("web SDK hooks", () => {
+  it("useInstalledMap leaves out the host canvas's lifecycle notifications", () => {
+    const { result, rerender } = renderHook(() => useInstalledMap(), { wrapper: slot() });
+    const first = result.current;
+
+    expect(Object.keys(first).sort()).toEqual(
+      [
+        "fitBounds",
+        "flyTo",
+        "mapReady",
+        "mapRef",
+        "resetBearing",
+        "styleVersion",
+        "zoomIn",
+        "zoomOut",
+      ].sort(),
+    );
+    expect(first.mapRef).toBe(hostMap.mapRef);
+    rerender();
+    expect(result.current).toBe(first);
+  });
+
   it("useIntegrationFetch requests the integration's API path with credentials", async () => {
     const fetchMock = vi.fn(async () => new Response("{}"));
     vi.stubGlobal("fetch", fetchMock);

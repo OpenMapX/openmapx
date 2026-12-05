@@ -587,12 +587,6 @@
           "mapRef": {
             "signature": "RefObject<Map$1 | null>"
           },
-          "notifyMapReady": {
-            "signature": "() => void"
-          },
-          "notifyStyleReload": {
-            "signature": "() => void"
-          },
           "resetBearing": {
             "signature": "() => void"
           },
@@ -730,15 +724,6 @@
         },
         "signature": ""
       },
-      "MutationHookOptions": {
-        "kind": "interface",
-        "members": {
-          "meta?": {
-            "signature": "Record<string, unknown> | undefined"
-          }
-        },
-        "signature": ""
-      },
       "NavigationProgress": {
         "kind": "interface",
         "members": {
@@ -791,24 +776,6 @@
           },
           "toggleAriaLabel": {
             "signature": "string"
-          }
-        },
-        "signature": ""
-      },
-      "OverlaySnapshotEntry": {
-        "kind": "interface",
-        "members": {
-          "id": {
-            "signature": "string"
-          },
-          "layerVisible": {
-            "signature": "boolean"
-          },
-          "panelOpen": {
-            "signature": "boolean"
-          },
-          "userRevision": {
-            "signature": "number"
           }
         },
         "signature": ""
@@ -875,27 +842,6 @@
           }
         },
         "signature": "<TExtra extends Record<string, unknown>, TActions extends Record<string, (...args: never[]) => void>>"
-      },
-      "OverlayTransactionRecord": {
-        "kind": "interface",
-        "members": {
-          "after": {
-            "signature": "OverlaySnapshotEntry[]"
-          },
-          "before": {
-            "signature": "OverlaySnapshotEntry[]"
-          },
-          "origin": {
-            "signature": "OverlayChangeOrigin"
-          },
-          "revision": {
-            "signature": "number"
-          },
-          "targetId": {
-            "signature": "string"
-          }
-        },
-        "signature": ""
       },
       "PRIMARY_BLUE": {
         "kind": "const",
@@ -1403,7 +1349,7 @@
             "signature": "(map: Map$1, popup: Popup) => void"
           },
           "runOverlayTransaction": {
-            "signature": "(overlayId: string, desired: { panelOpen: boolean; layerVisible?: boolean | undefined; }, origin: OverlayChangeOrigin) => OverlayTransactionRecord | undefined"
+            "signature": "(overlayId: string, desired: { panelOpen: boolean; layerVisible?: boolean | undefined; }, origin: OverlayChangeOrigin) => void"
           },
           "sanitizeUrl": {
             "signature": "(url: string) => string"
@@ -1418,7 +1364,7 @@
             "signature": "(map: Map$1, layerId: string, visible: boolean) => void"
           },
           "setOverlayLayerVisible": {
-            "signature": "(overlayId: string, visible: boolean, origin: OverlayChangeOrigin) => OverlayTransactionRecord | undefined"
+            "signature": "(overlayId: string, visible: boolean, origin: OverlayChangeOrigin) => void"
           },
           "snapshotContributors": {
             "signature": "(...groups: readonly (readonly Attribution[])[]) => Attribution[]"
@@ -1700,7 +1646,7 @@
       },
       "runOverlayTransaction": {
         "kind": "const",
-        "signature": "(overlayId: string, desired: { panelOpen: boolean; layerVisible?: boolean | undefined; }, origin: OverlayChangeOrigin) => OverlayTransactionRecord | undefined"
+        "signature": "(overlayId: string, desired: { panelOpen: boolean; layerVisible?: boolean | undefined; }, origin: OverlayChangeOrigin) => void"
       },
       "sanitizeUrl": {
         "kind": "const",
@@ -1720,7 +1666,7 @@
       },
       "setOverlayLayerVisible": {
         "kind": "const",
-        "signature": "(overlayId: string, visible: boolean, origin: OverlayChangeOrigin) => OverlayTransactionRecord | undefined"
+        "signature": "(overlayId: string, visible: boolean, origin: OverlayChangeOrigin) => void"
       },
       "snapshotContributors": {
         "kind": "const",

@@ -7,6 +7,7 @@ import type {
   ForegroundLocationResult,
   IncidentAlert,
   LngLat,
+  MapContextValue,
   MapView,
   NavigationProgress,
   SelectedPlace,
@@ -202,6 +203,16 @@ export function useUnits(): Units {
         ? { unitSystem, temperatureUnit: "fahrenheit", windSpeedUnit: "mph" }
         : { unitSystem, temperatureUnit: "celsius", windSpeedUnit: "kmh" },
     [unitSystem],
+  );
+}
+
+/** The map context without the lifecycle notifications only the host's map canvas sends. */
+export function useInstalledMap(): MapContextValue {
+  const { mapRef, mapReady, styleVersion, flyTo, fitBounds, zoomIn, zoomOut, resetBearing } =
+    useMap();
+  return useMemo(
+    () => ({ mapRef, mapReady, styleVersion, flyTo, fitBounds, zoomIn, zoomOut, resetBearing }),
+    [mapRef, mapReady, styleVersion, flyTo, fitBounds, zoomIn, zoomOut, resetBearing],
   );
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import type { LngLat } from "@openmapx/core";
-import type { FitBoundsOptions, MapContextValue } from "@openmapx/web-sdk";
+import type { FitBoundsOptions, MapContextValue as PublicMapContextValue } from "@openmapx/web-sdk";
 import type * as maplibregl from "maplibre-gl";
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import {
@@ -14,7 +14,16 @@ import {
 import { getCameraPaddingTarget } from "@/lib/cameraPadding";
 import { prefersReducedMotion } from "@/lib/reducedMotion";
 
-export type { FitBoundsOptions, MapContextValue };
+export type { FitBoundsOptions, PublicMapContextValue };
+
+/**
+ * The map context, with the lifecycle notifications only the host's map
+ * canvas sends. Installed code gets `PublicMapContextValue`, without them.
+ */
+export interface MapContextValue extends PublicMapContextValue {
+  notifyMapReady: () => void;
+  notifyStyleReload: () => void;
+}
 
 const FLY_MS = 1500;
 const FIT_MS = 1000;

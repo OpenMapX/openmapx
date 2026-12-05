@@ -144,11 +144,6 @@ export interface DateTimeFormatters {
   recent: (value: string | number | Date) => string;
 }
 
-/** Per-caller settings accepted by mutation hooks. */
-export interface MutationHookOptions {
-  meta?: MutationMeta;
-}
-
 /**
  * Query parameters for a GET. A list value is sent as one repeated parameter
  * per item (`k=a&k=b`).
@@ -223,8 +218,6 @@ export interface MapContextValue {
   mapReady: boolean;
   /** Increments on each style load; include it in effect dependencies to re-add layers after a style swap. */
   styleVersion: number;
-  notifyMapReady: () => void;
-  notifyStyleReload: () => void;
   flyTo: (center: LngLat, zoom?: number, motion?: { duration?: number }) => void;
   /**
    * Frames `bounds` in the visible viewport. `padding` is breathing room inside
@@ -501,21 +494,6 @@ export type OverlayChangeOrigin =
   | { kind: "user" }
   | { kind: "automation"; owner: string }
   | { kind: "system"; reason: string };
-
-export interface OverlaySnapshotEntry {
-  id: string;
-  panelOpen: boolean;
-  layerVisible: boolean;
-  userRevision: number;
-}
-
-export interface OverlayTransactionRecord {
-  revision: number;
-  origin: OverlayChangeOrigin;
-  targetId: string;
-  before: OverlaySnapshotEntry[];
-  after: OverlaySnapshotEntry[];
-}
 
 export interface OverlayLegendProps {
   /** Resolved title string (already translated by the caller). */
@@ -952,16 +930,18 @@ export interface WebSdk {
   /** Closes the overlays that exclude this one while its layer is visible. */
   useOverlayExclusion: (overlayId: string, layerVisible: boolean) => void;
   useOverlayVisibilitySetter: (overlayId: string) => (visible: boolean) => void;
+  /** Shows or hides the overlay's layer and leaves its panel as it is. */
   setOverlayLayerVisible: (
     overlayId: string,
     visible: boolean,
     origin: OverlayChangeOrigin,
-  ) => OverlayTransactionRecord | undefined;
+  ) => void;
+  /** Opens the overlay's panel, closing the overlays it excludes, or closes it. */
   runOverlayTransaction: (
     overlayId: string,
     desired: { panelOpen: boolean; layerVisible?: boolean },
     origin: OverlayChangeOrigin,
-  ) => OverlayTransactionRecord | undefined;
+  ) => void;
   useOverlayLayerVisible: (overlayId: string) => boolean;
   useOverlayPanelOpen: (overlayId: string) => boolean;
   useOverlaySetLayerVisible: (overlayId: string) => (visible: boolean) => void;

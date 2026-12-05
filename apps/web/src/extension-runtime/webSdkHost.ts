@@ -44,7 +44,6 @@ import {
   removeSlottedLayers,
 } from "@/integration-api/map/layerStack";
 import { findVectorLineReference, setLayerVisibility } from "@/integration-api/map/layerStyleUtils";
-import { useMap } from "@/integration-api/map/MapContext";
 import {
   getMapClickOwner,
   registerCustomMapHitTester,
@@ -107,6 +106,7 @@ import {
   useAssetUrl,
   useCurrentLocation,
   useDeviceCapabilities,
+  useInstalledMap,
   useIntegrationFetch,
   useIntegrationId,
   useMapIds,
@@ -123,6 +123,21 @@ import {
 } from "./webSdkHooks";
 
 /**
+ * The app's API client reduced to the methods the contract names. The client
+ * itself also carries native-download and connection targets that installed
+ * code has no use for.
+ */
+const installedApiClient: WebSdk["apiClient"] = Object.freeze({
+  request: apiClient.request.bind(apiClient),
+  get: apiClient.get.bind(apiClient),
+  getOptional: apiClient.getOptional.bind(apiClient),
+  post: apiClient.post.bind(apiClient),
+  patch: apiClient.patch.bind(apiClient),
+  put: apiClient.put.bind(apiClient),
+  delete: apiClient.delete.bind(apiClient),
+});
+
+/**
  * The object behind every import of `@openmapx/web-sdk` in an installed
  * bundle. `satisfies` keeps it assignable to the published contract, so a host
  * change that would break authors fails the type check here.
@@ -134,7 +149,7 @@ export const webSdkHost = Object.freeze({
   useApiBase,
   useAssetUrl,
   useIntegrationFetch,
-  apiClient,
+  apiClient: installedApiClient,
   isApiClientError,
   useIntegrationStorage,
   integrationDatabaseName,
@@ -164,7 +179,7 @@ export const webSdkHost = Object.freeze({
   useFullScreenOnMobile,
   mobileFullScreenDialogPaperSx,
 
-  useMap,
+  useMap: useInstalledMap,
   useMapIds,
   useMapLayerGroup,
   EMPTY_FEATURE_COLLECTION,
@@ -200,8 +215,13 @@ export const webSdkHost = Object.freeze({
   createOverlayStore: createInstalledOverlayStore,
   useOverlayExclusion,
   useOverlayVisibilitySetter,
-  setOverlayLayerVisible,
-  runOverlayTransaction,
+  // The record lists the excluded overlays' state too; installed code gets nothing back.
+  setOverlayLayerVisible: (overlayId, visible, origin) => {
+    setOverlayLayerVisible(overlayId, visible, origin);
+  },
+  runOverlayTransaction: (overlayId, desired, origin) => {
+    runOverlayTransaction(overlayId, desired, origin);
+  },
   useOverlayLayerVisible,
   useOverlayPanelOpen,
   useOverlaySetLayerVisible,
