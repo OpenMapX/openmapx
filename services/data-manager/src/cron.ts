@@ -165,8 +165,8 @@ export interface CronSetupOptions extends TrafficLiveOptions {
   }) => Promise<boolean>;
   /**
    * Resolves the set of OSM way ids the live-speed writer currently covers.
-   * The entrypoint wires this to `fetchCoveredWayIds` (the same OpenConditions
-   * speed feed the writer consumes) when OpenConditions is configured; when
+   * The entrypoint wires this to `fetchCoveredWayIds` (the same road-conditions
+   * speed feed the writer consumes) when a road-conditions feed is installed; when
    * absent, the startup/guard way-to-edge refresh logs and skips rather than
    * writing a map filtered down to nothing — the whole live-traffic chain then
    * stays disabled.

@@ -8,9 +8,9 @@
  * service pattern.
  *
  * The base URL is the contributions service the registry resolved (never
- * user-supplied), so this is the same trust model as the `apps/api/src/routes/data-manager.ts` relay to
- * the internal data-manager service: a self-hosted service on the internal
- * network. The SSRF-relevant surface here is the caller-supplied path segments
+ * user-supplied), so this is the same trust model as the
+ * `apps/api/src/routes/data-manager.ts` relay to the internal data-manager
+ * service: a self-hosted service on the internal network. The SSRF-relevant surface here is the caller-supplied path segments
  * (`:class`, `:id`, `:action`) and the `component` query, which are sanitized
  * before interpolation (see `index.ts`).
  */

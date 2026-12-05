@@ -9,6 +9,8 @@ import {
 } from "@openmapx/integration-framework/testing";
 import { describe, expect, it, vi } from "vitest";
 import { setup } from "../index.js";
+import manifest from "../manifest.json" with { type: "json" };
+import { RELAY_TOKEN_MIN_LENGTH } from "../relay.js";
 
 interface Captured {
   status: number;
@@ -97,6 +99,14 @@ describe("crowd-reports setup", () => {
     await expect(routesOf({ secrets: storedSecrets({ relayToken: "short" }) })).rejects.toThrow(
       "at least 32 characters",
     );
+  });
+
+  it("declares the relay token setting as a secret with the length setup enforces", () => {
+    expect(manifest.configSchema.properties.relayToken).toMatchObject({
+      type: "string",
+      minLength: RELAY_TOKEN_MIN_LENGTH,
+      "x-openmapx-secret": true,
+    });
   });
 
   it("sends the relay token on every relayed request", async () => {

@@ -2,7 +2,7 @@ import {
   createMockIntegrationContext,
   fakeHttpClient,
 } from "@openmapx/integration-framework/testing";
-import { assert, describe, expect, test } from "vitest";
+import { assert, describe, expect, test, vi } from "vitest";
 import { createOpenConditionsClient } from "../client.js";
 import { setup } from "../index.js";
 import sourcesAnswer from "./fixtures/sources.json" with { type: "json" };
@@ -14,11 +14,10 @@ const OPERATOR_TOKEN = "o".repeat(64);
 
 describe("setup", () => {
   test("registers nothing and does not throw while the ingest service is not resolved", async () => {
-    const ctx = createMockIntegrationContext({
-      id: "openconditions",
-      secrets: { get: async () => OPERATOR_TOKEN },
-    });
+    const get = vi.fn(async () => OPERATOR_TOKEN);
+    const ctx = createMockIntegrationContext({ id: "openconditions", secrets: { get } });
     await expect(setup(ctx)).resolves.toBeUndefined();
+    expect(get).not.toHaveBeenCalled();
     expect(ctx.registered.roadConditions).toHaveLength(0);
     expect(ctx.registered.dataSourceLists).toEqual([]);
   });

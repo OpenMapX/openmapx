@@ -21,6 +21,7 @@
         "type": "string",
         "title": "Contributions relay token",
         "description": "The relay token the OpenConditions contributions service holds, at least 32 characters. With it, the service treats this server as the trusted relay instead of limiting every reporter as one address.",
+        "minLength": 32,
         "x-openmapx-secret": true
       }
     }
