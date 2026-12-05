@@ -1,8 +1,9 @@
 /**
  * OpenConditions, built in: reads the OpenConditions HTTP API at the
  * `openconditions-ingest` service the registry resolved and registers its
- * road-conditions, fuel-stations, parking-sites, charging-sites, cameras, message-signs, road-weather,
- * service-vehicles, border-crossings and hazards providers. The OpenConditions
+ * road-conditions, fuel-stations, parking-sites, charging-sites, cameras,
+ * message-signs, road-weather, service-vehicles, border-crossings and hazards
+ * providers. The OpenConditions
  * services themselves run beside OpenMapX; no OpenConditions code runs here.
  *
  * The data sources are the instance's own: the integration reads its

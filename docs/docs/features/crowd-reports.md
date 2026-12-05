@@ -71,9 +71,8 @@ with the key id it was
 issued for. Every signed report and vote carries `"v": 1`, the signed claim
 protocol version.
 
-The development fallback is `http://localhost:4200`, the contributions
-service's default port; without a reachable
-service, report enrollment and submission return an unavailable error. The API
+Without a resolved `openconditions-contributions-api` service, the
+crowd-report routes answer 502. The API
 also briefly caches the service's public issuer keys. See [Community
 extensions](../administration/community-extensions.md) for installing a bundled
 integration/service extension and [Building an external
