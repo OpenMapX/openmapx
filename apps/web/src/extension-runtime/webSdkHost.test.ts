@@ -7,6 +7,7 @@ import muiPackageJson from "@mui/material/package.json";
 import { createOverlayStore, registerOverlayEntry } from "@openmapx/core";
 import { SHARED_MUI_SUBPATHS, SHARED_SPECIFIERS, WEB_SDK_EXPORTS } from "@openmapx/web-sdk/shared";
 import { describe, expect, it, vi } from "vitest";
+import { useInstalledMap } from "./webSdkHooks";
 import { webSdkHost } from "./webSdkHost";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
@@ -84,6 +85,10 @@ function appImportsOf(module: string): string[] {
 describe("webSdkHost", () => {
   it("implements exactly the contract", () => {
     expect(Object.keys(webSdkHost).sort()).toEqual([...WEB_SDK_EXPORTS].sort());
+  });
+
+  it("hands installed code the map context without the canvas notifications", () => {
+    expect(webSdkHost.useMap).toBe(useInstalledMap);
   });
 
   it("hands installed code only the typed API client methods", () => {

@@ -280,10 +280,6 @@
         "kind": "const",
         "signature": "string"
       },
-      "CALLER_SHOWS_ERRORS": {
-        "kind": "const",
-        "signature": "{ readonly meta: { readonly errorShownByCaller: true; }; }"
-      },
       "CanvasPoint": {
         "kind": "interface",
         "members": {
@@ -1216,9 +1212,6 @@
           "BRAND_LIGHT": {
             "signature": "string"
           },
-          "CALLER_SHOWS_ERRORS": {
-            "signature": "{ readonly meta: { readonly errorShownByCaller: true; }; }"
-          },
           "Dialog": {
             "signature": "(props: DialogProps) => ReactNode"
           },
@@ -1308,9 +1301,6 @@
           },
           "isApiClientError": {
             "signature": "(value: unknown) => value is ApiClientError"
-          },
-          "isErrorShownByCaller": {
-            "signature": "(meta: Record<string, unknown> | undefined) => boolean"
           },
           "localizedTextFor": {
             "signature": "(text: LocalizedText | undefined, locale: string) => string | undefined"
@@ -1591,10 +1581,6 @@
       "isApiClientError": {
         "kind": "const",
         "signature": "(value: unknown) => value is ApiClientError"
-      },
-      "isErrorShownByCaller": {
-        "kind": "const",
-        "signature": "(meta: Record<string, unknown> | undefined) => boolean"
       },
       "localizedTextFor": {
         "kind": "const",

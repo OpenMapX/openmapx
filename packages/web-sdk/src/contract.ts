@@ -12,7 +12,6 @@ import type {
   withFeatureContributors,
 } from "@openmapx/extension-contracts/contributors";
 import type { AttributionLogo, AttributionSurface } from "@openmapx/extension-contracts/licensing";
-import type { MutationMeta } from "@tanstack/react-query";
 import type { FeatureCollection, Geometry } from "geojson";
 import type * as maplibregl from "maplibre-gl";
 import type { ComponentType, DependencyList, ReactNode, RefObject } from "react";
@@ -760,9 +759,6 @@ export interface WebSdk {
    * open connection blocks it.
    */
   integrationDatabaseName: (integrationId: string) => string;
-  /** Pass to a mutation when the caller shows the failure itself, so the app does not show it again. */
-  CALLER_SHOWS_ERRORS: { readonly meta: { readonly errorShownByCaller: true } };
-  isErrorShownByCaller: (meta: MutationMeta | undefined) => boolean;
 
   /** The integration's own messages, or the `namespace` inside them. */
   useTranslations: (namespace?: string) => Translator;

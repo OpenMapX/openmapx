@@ -11,6 +11,13 @@ describe("@openmapx/web-sdk surface", () => {
     expect(Object.keys(sdk).sort()).toEqual([...WEB_SDK_EXPORTS].sort());
   });
 
+  it("leaves the app's mutation error ownership out", () => {
+    for (const name of ["CALLER_SHOWS_ERRORS", "isErrorShownByCaller"]) {
+      expect(name in sdk, name).toBe(false);
+      expect((WEB_SDK_EXPORTS as readonly string[]).includes(name), name).toBe(false);
+    }
+  });
+
   it("recognises exactly the shared specifiers", () => {
     for (const s of [
       "react",
@@ -46,7 +53,6 @@ describe("@openmapx/web-sdk surface", () => {
   it("names the missing member, whatever kind of value it is", () => {
     expect(() => sdk.useMap()).toThrow(/provideWebSdkHost\(\) with useMap$/);
     expect(() => sdk.apiClient.get("/x")).toThrow(/provideWebSdkHost\(\) with apiClient$/);
-    expect(() => sdk.CALLER_SHOWS_ERRORS.meta).toThrow(/with CALLER_SHOWS_ERRORS$/);
     expect(() => `${sdk.BRAND}`).toThrow(/with BRAND$/);
     expect(() => [...sdk.MAP_LAYER_SLOTS]).toThrow(/with MAP_LAYER_SLOTS$/);
     expect(() => sdk.EMPTY_FEATURE_COLLECTION.features).toThrow(/with EMPTY_FEATURE_COLLECTION$/);

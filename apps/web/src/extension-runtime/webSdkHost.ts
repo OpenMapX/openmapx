@@ -3,7 +3,6 @@
 import {
   apiClient,
   bearingBetween,
-  CALLER_SHOWS_ERRORS,
   escapeHtml,
   formatArea,
   formatDuration,
@@ -11,7 +10,6 @@ import {
   formatRelativeTime,
   haversineDistance,
   isApiClientError,
-  isErrorShownByCaller,
   localizedTextFor,
   runOverlayTransaction,
   sanitizeUrl,
@@ -153,8 +151,6 @@ export const webSdkHost = Object.freeze({
   isApiClientError,
   useIntegrationStorage,
   integrationDatabaseName,
-  CALLER_SHOWS_ERRORS,
-  isErrorShownByCaller,
 
   useTranslations: useIntegrationTranslations,
   useLocale,
