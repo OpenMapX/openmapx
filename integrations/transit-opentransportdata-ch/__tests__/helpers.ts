@@ -1,7 +1,22 @@
 import type { CacheClient, UpstreamRuntime } from "@openmapx/integration-framework";
 import { createNoopLogger } from "@openmapx/integration-framework/testing";
+import { vi } from "vitest";
 import { createHttpClient } from "../../../apps/api/src/integration-clients.js";
 import { BoundedSingleFlight } from "../../../apps/api/src/utils/bounded-single-flight.js";
+
+vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "1.1.1.1", family: 4 }] }));
+vi.mock("@openmapx/core/http/safe-download", async (original) => {
+  const actual = await original<typeof import("@openmapx/core/http/safe-download")>();
+  return {
+    ...actual,
+    createPinnedFetchTransport: () =>
+      actual.createPinnedFetchTransport({
+        createDispatcher: () => ({ close: async () => {}, destroy: async () => {} }),
+        fetchImplementation: (input, { dispatcher: _dispatcher, ...init }) =>
+          globalThis.fetch(input, init),
+      }),
+  };
+});
 
 /** Exercise the production host transport against each suite's intercepted fetch. */
 export const testHttp = () => createHttpClient(createNoopLogger());

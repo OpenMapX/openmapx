@@ -7,6 +7,20 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCacheClient, createHttpClient } from "../../apps/api/src/integration-clients";
 
+vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "1.1.1.1", family: 4 }] }));
+vi.mock("@openmapx/core/http/safe-download", async (original) => {
+  const actual = await original<typeof import("@openmapx/core/http/safe-download")>();
+  return {
+    ...actual,
+    createPinnedFetchTransport: () =>
+      actual.createPinnedFetchTransport({
+        createDispatcher: () => ({ close: async () => {}, destroy: async () => {} }),
+        fetchImplementation: (input, { dispatcher: _dispatcher, ...init }) =>
+          globalThis.fetch(input, init),
+      }),
+  };
+});
+
 const { values } = vi.hoisted(() => ({
   values: new Map<string, { value: string; expires: number }>(),
 }));
@@ -349,9 +363,9 @@ describe("national situation snapshot cache", () => {
     expect(hit.data.map((a) => a.id)).toEqual(["entur:current"]);
     expect(mockFetch).toHaveBeenCalledTimes(2);
     expect(String(mockFetch.mock.calls[1]?.[0])).toBe("https://example.test/graphql");
-    expect((mockFetch.mock.calls[1]?.[1] as RequestInit).headers).toMatchObject({
-      "ET-Client-Name": "new-client",
-    });
+    expect(
+      new Headers((mockFetch.mock.calls[1]?.[1] as RequestInit).headers).get("ET-Client-Name"),
+    ).toBe("new-client");
   });
 });
 

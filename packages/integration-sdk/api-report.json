@@ -1990,6 +1990,18 @@
         },
         "signature": "(message: string, status: number, retryAfterMs?: number | undefined): FetchJsonHttpError"
       },
+      "HttpDestinationError": {
+        "kind": "class",
+        "members": {
+          "code": {
+            "modifiers": [
+              "readonly"
+            ],
+            "signature": "\"HTTP_DESTINATION_REFUSED\""
+          }
+        },
+        "signature": "(): HttpDestinationError"
+      },
       "OpaqueCursorError": {
         "kind": "class",
         "members": {

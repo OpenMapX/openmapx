@@ -108,8 +108,10 @@ export function setup(ctx: IntegrationContext): void {
 
 That endpoint is illustrative: replace it with a fixed, reviewed provider URL.
 The generated provider project instead reads a configurable `endpoint` setting
-and passes it to `ctx.http`; before release, replace it with a fixed URL or fetch
-the configured URL with `safeFetch*` (see [Choosing the HTTP path](#choosing-the-http-path) below).
+and passes it to `ctx.http`, which guards configured public destinations too.
+Replace the example endpoint before release. A private endpoint must be one of
+the integration's declared and resolved services; setting `endpoint` alone does
+not authorize a private host (see [Choosing the HTTP path](#choosing-the-http-path)).
 Registrars validate the provider's shape. The bundle leaves only the SDK and its
 subpaths, `zod` and its subpaths, and Node built-ins external; other libraries are
 bundled. Do not import OpenMapX host internals.
@@ -168,15 +170,24 @@ temperature to manufacture a usable point.
 Use `ctx.http` (or its injected `HttpClient`) for fixed-host credentialed,
 quota-bound, binary and tile requests, and `ctx.upstreamRuntime` for quota-bound
 acquisition. `fetchJson` from the SDK's HTTP subpath is for public, unkeyed JSON
-on a fixed provider host. Use `safeFetch*` from that subpath for URLs from data
-or configuration.
+on a fixed provider host. `ctx.http` also accepts URLs from data or configuration
+under its destination guard. Use `safeFetch*` from that subpath when you need
+feed-specific private-mirror authorization, final-URL metadata or its download helpers.
 
 `ctx.http` bounds responses and deadlines. Credential-bearing headers refuse
 redirects by default. Response methods can explicitly allow trusted redirect
 hosts; those redirects reject URL credentials and HTTPS downgrades and remove
 Authorization, Cookie and Proxy-Authorization after a cross-origin hop. Custom
-credential headers still need careful allowlisting. **It does not block private
-or loopback addresses or pin DNS.**
+credential headers still need careful allowlisting. Every hop validates HTTP(S),
+rejects URL credentials, blocks non-public literal and DNS addresses (including
+loopback, private, link-local, CGNAT, multicast, unspecified and IPv6 unique-local
+addresses), and pins the checked DNS answers to the socket. Hosts of this
+integration's enabled, declared and resolved service requirements are exempt;
+other integrations' services and arbitrary configured private URLs are not.
+Destination refusals have `name: "HttpDestinationError"` and stable
+`code: "HTTP_DESTINATION_REFUSED"`, without the URL or credentials. The class is
+exported from `@openmapx/integration-sdk/errors`; check the code when errors cross
+bundle boundaries, where class identity may differ.
 
 `safeFetchJson`, `safeFetchText` and `safeFetchTextResponse` validate HTTP(S),
 reject private/non-public literal and resolved addresses by default, pin checked

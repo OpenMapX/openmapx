@@ -2,6 +2,20 @@ import { createNoopLogger } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHttpClient } from "../integration-clients";
 
+vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "1.1.1.1", family: 4 }] }));
+vi.mock("@openmapx/core/http/safe-download", async (original) => {
+  const actual = await original<typeof import("@openmapx/core/http/safe-download")>();
+  return {
+    ...actual,
+    createPinnedFetchTransport: () =>
+      actual.createPinnedFetchTransport({
+        createDispatcher: () => ({ close: async () => {}, destroy: async () => {} }),
+        fetchImplementation: (input, { dispatcher: _dispatcher, ...init }) =>
+          globalThis.fetch(input, init),
+      }),
+  };
+});
+
 const options = { maxBytes: 32, contentTypes: ["application/xml"] } as const;
 const encode = (text: string) => new TextEncoder().encode(text);
 

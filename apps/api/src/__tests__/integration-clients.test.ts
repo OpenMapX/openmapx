@@ -6,6 +6,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHttpClient } from "../integration-clients";
 import { callArg } from "../test/mock-calls";
 
+vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "1.1.1.1", family: 4 }] }));
+vi.mock("@openmapx/core/http/safe-download", async (original) => {
+  const actual = await original<typeof import("@openmapx/core/http/safe-download")>();
+  return {
+    ...actual,
+    createPinnedFetchTransport: () =>
+      actual.createPinnedFetchTransport({
+        createDispatcher: () => ({ close: async () => {}, destroy: async () => {} }),
+        fetchImplementation: (input, { dispatcher: _dispatcher, ...init }) =>
+          globalThis.fetch(input, init),
+      }),
+  };
+});
+
 function jsonResponse(
   body: unknown,
   status = 200,
@@ -49,7 +63,7 @@ describe("createHttpClient", () => {
       headers: { "retry-after": "60", "x-ratelimit-remaining": "0" },
       body: { error: "quota" },
     });
-    expect(fn.mock.calls[0]?.[1]?.redirect).toBe("error");
+    expect(fn.mock.calls[0]?.[1]?.redirect).toBe("manual");
   });
 
   it("rejects response content types outside the explicit allowlist", async () => {
@@ -87,7 +101,7 @@ describe("createHttpClient", () => {
     expect(init?.method).toBe("POST");
     expect(init?.body).toBe(JSON.stringify({ blindedRequest: "abc" }));
     expect(new Headers(init?.headers).get("content-type")).toBe("application/json");
-    expect(init?.redirect).toBe("error");
+    expect(init?.redirect).toBe("manual");
     expect(init?.signal).toBeInstanceOf(AbortSignal);
   });
 
@@ -239,6 +253,7 @@ describe("createHttpClient", () => {
       timeoutMs: 10_000,
     });
 
+    await vi.waitFor(() => expect(fetchSignal).toBeDefined());
     controller.abort();
 
     await expect(work).rejects.toThrow();
@@ -357,11 +372,11 @@ describe("createHttpClient", () => {
     await client.get("https://x.test/e", { headers: { "User-Agent": "OpenMapX/test" } });
 
     expect(fn.mock.calls.map((call) => call[1]?.redirect)).toEqual([
-      "error",
-      "error",
-      undefined,
-      undefined,
-      undefined,
+      "manual",
+      "manual",
+      "manual",
+      "manual",
+      "manual",
     ]);
   });
 
@@ -382,9 +397,12 @@ describe("createHttpClient", () => {
     });
     try {
       await expect(
-        createHttpClient(createNoopLogger()).get(`http://127.0.0.1:${origin.port}/start`, {
-          headers: { "x-api-key": "secret" },
-        }),
+        createHttpClient(createNoopLogger(), { allowPrivateHosts: ["127.0.0.1"] }).get(
+          `http://127.0.0.1:${origin.port}/start`,
+          {
+            headers: { "x-api-key": "secret" },
+          },
+        ),
       ).rejects.toThrow();
       expect(seen).toEqual(["origin secret"]);
     } finally {
@@ -403,6 +421,6 @@ describe("createHttpClient", () => {
     await client.getResponse("https://x.test/a", { ...options, headers: { "x-api-key": "k" } });
     await client.getResponse("https://x.test/b", options);
 
-    expect(fn.mock.calls.map((call) => call[1]?.redirect)).toEqual(["error", undefined]);
+    expect(fn.mock.calls.map((call) => call[1]?.redirect)).toEqual(["manual", "manual"]);
   });
 });

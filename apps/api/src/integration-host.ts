@@ -8,7 +8,6 @@ import {
   type CustomHealthCheckFn,
   createActivationTransactionScope,
   describeThrown,
-  type HttpClient,
   type IntegrationContext,
   type IntegrationDataSource,
   IntegrationEventBus,
@@ -127,6 +126,7 @@ import {
 import { getSecret, secretsKeyProblem } from "./services/secrets";
 import { getServiceRegistry, resolveRequiresForIntegration } from "./services/service-registry";
 import { createRedisUpstreamRuntime, type UpstreamRedisClient } from "./services/upstream-runtime";
+import { integrationHttpPolicy } from "./utils/integration-http-policy";
 
 export type { ConfigSource, ConfigValueWithSource };
 export { resolveConfigWithSources };
@@ -907,7 +907,6 @@ function buildIntegrationContext(args: {
   manifest: IntegrationManifest;
   config: Record<string, unknown>;
   log: Logger;
-  http: HttpClient;
   cache: CacheClient;
   requiresMap: ReturnType<typeof resolveRequiresForIntegration>;
   providers: Map<string, unknown[]>;
@@ -924,7 +923,6 @@ function buildIntegrationContext(args: {
     manifest,
     config,
     log,
-    http,
     cache,
     requiresMap,
     providers,
@@ -935,6 +933,7 @@ function buildIntegrationContext(args: {
     activationScope,
   } = args;
   const { integration } = args;
+  const http = createHttpClient(log, integrationHttpPolicy(integration, requiresMap));
   integration.resolvedServices = Object.freeze(
     Object.fromEntries(
       [...requiresMap].map(([key, service]) => [key, Object.freeze({ ...service })]),
@@ -1734,7 +1733,6 @@ export async function initIntegrations(
     warnInvalidConfig(manifest, config, id, (msg) => fastify.log.warn(msg));
 
     const log = createLogger(id, fastify);
-    const http = createHttpClient(log);
     const cache = createCacheClient(id);
     const shutdownHandlers: Array<() => Promise<void>> = [];
     const providers = new Map<string, unknown[]>();
@@ -1785,7 +1783,6 @@ export async function initIntegrations(
       manifest,
       config,
       log,
-      http,
       cache,
       requiresMap,
       providers,
@@ -2194,7 +2191,6 @@ async function doReloadIntegrations(
 
       const config = await configOf(manifest, directory);
       const log = createLogger(id, _fastify);
-      const http = createHttpClient(log);
       const cache = createCacheClient(id);
       const shutdownHandlers: Array<() => Promise<void>> = [];
       const providers = new Map<string, unknown[]>();
@@ -2246,7 +2242,6 @@ async function doReloadIntegrations(
         manifest,
         config,
         log,
-        http,
         cache,
         requiresMap: reloadRequiresMap,
         providers,

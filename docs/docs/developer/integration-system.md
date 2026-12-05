@@ -1128,10 +1128,43 @@ paths:
   status or response headers matter.
 - **`fetchJson`** from `@openmapx/core` is accepted for simple, public, unkeyed
   JSON from a fixed provider host.
-- **`safeFetch*`** or `mobilityHttpTransport` is required when the URL comes from
-  data, users or operator configuration. It is the SSRF boundary: it pins DNS and
-  refuses private hosts unless the operator allowlists them. `ctx.http` does not
-  provide that boundary.
+- **`safeFetch*`** or `mobilityHttpTransport` supplies feed-specific mirror
+  authorization, final-URL metadata and download helpers for URLs from data,
+  users or operator configuration. `ctx.http` also accepts configurable public
+  destinations under the guard below.
+
+`ctx.http` validates HTTP(S), rejects URL credentials, refuses every non-public
+literal or resolved address using the same classification as `safeFetch*`, pins
+checked DNS answers to sockets and rechecks every redirect. This includes
+loopback, link-local, private, unique-local, CGNAT, multicast and unspecified
+addresses. Refusal is a typed `HttpDestinationError` with stable
+`code: "HTTP_DESTINATION_REFUSED"` (also exported from the SDK's `errors`
+subpath). Check its code across separately bundled code. Errors omit the URL
+and credentials. These HTTP helpers do not sandbox trusted integration code.
+
+Only hosts of the integration's own enabled, declared and resolved service
+requirements are exempt by default. The host also explicitly preserves these
+built-in operator backends, scoped to the named integration:
+
+- `routing-valhalla`: `endpoint` and `VALHALLA_URL`.
+- `routing-brouter`: `endpoint`.
+- `transit-motis`: `endpoint`, `transitousUrl`, `MOTIS_URL` and `TRANSITOUS_URL`.
+- `bike-sharing`, `car-sharing` and `scooter-sharing`: `MOTIS_URL` and
+  `TRANSITOUS_URL` for their shared rental clients.
+- `transit-otp`: `endpoint`, or its local `http://localhost:8090` default.
+- `routing`: `DATA_MANAGER_URL`, or its local `http://localhost:4000` default.
+- `openconditions`: `OPENCONDITIONS_URL`.
+- `crowd-reports`: `OPENCONDITIONS_CONTRIBUTIONS_URL`, or its local
+  `http://localhost:4200` default.
+- `geocoding-entur`: `endpoint`; `transit-entur`: `journeyPlannerEndpoint`,
+  `vehiclesEndpoint`, `geocoderEndpoint` and `nsrEndpoint`; `live-transit-entur`:
+  `journeyPlannerEndpoint` and `vehiclesEndpoint`.
+
+These are exact host allowances built from the generation's resolved settings
+and environment, not request-level bypasses. Installed integrations cannot gain
+them by choosing a built-in id or declaring arbitrary configuration. Redirect
+targets still need to pass the destination policy, and credential-bearing
+requests refuse redirects unless response methods explicitly allow trusted hosts.
 
 Never use raw `fetch` in server-side integration code or the shared provider
 packages, apart from listed local-service probes. `pnpm check-provider-http`
