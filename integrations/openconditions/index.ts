@@ -1,6 +1,6 @@
 /**
- * OpenConditions, built in: reads the OpenConditions HTTP API at
- * `OPENCONDITIONS_URL` and registers its road-conditions, fuel-stations,
+ * OpenConditions, built in: reads the OpenConditions HTTP API at the
+ * `openconditions-ingest` service the registry resolved and registers its road-conditions, fuel-stations,
  * parking-sites, charging-sites, cameras, message-signs, road-weather,
  * service-vehicles, border-crossings and hazards providers. The OpenConditions
  * services themselves run beside OpenMapX; no OpenConditions code runs here.
@@ -16,10 +16,11 @@
  * A list served in the public scope leaves out the restricted sources, whose
  * records that scope never serves.
  *
- * Egress target: `OPENCONDITIONS_URL` (operator-configured, never
- * user-supplied). With `OPENCONDITIONS_OPERATOR_TOKEN` set, every read sends
- * it as a bearer token and OpenConditions answers in operator scope.
- * Without `OPENCONDITIONS_URL` the integration registers nothing.
+ * Egress target: the resolved ingest service (from the service registry,
+ * never user-supplied). With the `operatorToken` setting stored, every read
+ * sends it as a bearer token and OpenConditions answers in operator scope.
+ * While the registry resolves no ingest service the integration registers
+ * nothing.
  */
 import type { IntegrationContext } from "@openmapx/integration-framework";
 import { createBorderCrossingProvider } from "./border/provider.js";
@@ -39,11 +40,14 @@ import { createServiceVehicleProvider } from "./vehicles/provider.js";
 /** How long setup waits for the first `/sources` list before registering the providers. */
 const FIRST_SOURCES_WAIT_MS = 3_000;
 
-export async function setup(
-  ctx: IntegrationContext,
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<void> {
-  const client = createOpenConditionsClient(env, ctx.http);
+export async function setup(ctx: IntegrationContext): Promise<void> {
+  const service = ctx.getRequiredService("openconditions-ingest");
+  if (!service) return;
+  const client = createOpenConditionsClient(
+    service,
+    await ctx.secrets.get("operatorToken"),
+    ctx.http,
+  );
   if (!client) return;
 
   const sources = createLiveSources();

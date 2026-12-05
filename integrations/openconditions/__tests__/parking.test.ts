@@ -68,7 +68,7 @@ const EVERY_SOURCE: LiveSources = {
 
 function providerWith(respond: Responder, sources: LiveSources = EVERY_SOURCE, now = FRESH) {
   const http = fakeHttpClient(respond);
-  const client = connectedClient({ OPENCONDITIONS_URL: BASE_URL }, http);
+  const client = connectedClient({ url: BASE_URL }, null, http);
   return { http, provider: createParkingSiteProvider(client, sources, { now: () => now }) };
 }
 
@@ -753,16 +753,19 @@ describe("recordToParkingSite", () => {
 
 describe("setup", () => {
   test("setup registers the parking provider beside road conditions and fuel", async () => {
-    const ctx = createMockIntegrationContext({ id: "openconditions" });
-    await setup(ctx, { OPENCONDITIONS_URL: BASE_URL });
+    const ctx = createMockIntegrationContext({
+      id: "openconditions",
+      requiredServices: { "openconditions-ingest": BASE_URL },
+    });
+    await setup(ctx);
     expect(ctx.registered.roadConditions).toHaveLength(1);
     expect(ctx.registered.fuelStations).toHaveLength(1);
     expect(ctx.registered.parkingSites.map((p) => p.id)).toEqual(["parking-sites-openconditions"]);
   });
 
-  test("without OPENCONDITIONS_URL no parking provider registers", async () => {
+  test("without a resolved ingest service no parking provider registers", async () => {
     const ctx = createMockIntegrationContext({ id: "openconditions" });
-    await setup(ctx, {});
+    await setup(ctx);
     expect(ctx.registered.parkingSites).toEqual([]);
   });
 });

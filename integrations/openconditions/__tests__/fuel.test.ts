@@ -53,7 +53,7 @@ type Responder = (req: FakeHttpRequest) => unknown;
 /** A fuel provider over a fake OpenConditions answering with `respond`. */
 function providerWith(respond: Responder, sources: LiveSources = EVERY_SOURCE) {
   const http = fakeHttpClient(respond);
-  const client = createOpenConditionsClient({ OPENCONDITIONS_URL: BASE_URL }, http);
+  const client = createOpenConditionsClient({ url: BASE_URL }, null, http);
   assert.exists(client);
   return { http, provider: createFuelStationProvider(client, sources) };
 }
@@ -110,8 +110,11 @@ function product(station: FuelStation, key: string) {
 
 describe("fuel-stations-openconditions", () => {
   test("setup registers the fuel provider beside the road-conditions provider", async () => {
-    const ctx = createMockIntegrationContext({ id: "openconditions" });
-    await setup(ctx, { OPENCONDITIONS_URL: BASE_URL });
+    const ctx = createMockIntegrationContext({
+      id: "openconditions",
+      requiredServices: { "openconditions-ingest": BASE_URL },
+    });
+    await setup(ctx);
     expect(ctx.registered.fuelStations.map((p) => p.id)).toEqual(["fuel-stations-openconditions"]);
   });
 
@@ -721,7 +724,8 @@ describe("fuel-stations-openconditions", () => {
   test("the provider remembers one entry per station, under all its ids, and forgets the oldest", async () => {
     let records: Rec[] = [];
     const client = createOpenConditionsClient(
-      { OPENCONDITIONS_URL: BASE_URL },
+      { url: BASE_URL },
+      null,
       fakeHttpClient((req) =>
         req.method === "getResponse" ? NOT_FOUND : { records, latest: {}, next: null },
       ),

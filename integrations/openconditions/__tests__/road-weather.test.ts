@@ -48,7 +48,7 @@ function providerWith(answer: unknown, sources: LiveSources = EVERY_SOURCE, now 
   const http = fakeHttpClient((req: FakeHttpRequest) =>
     req.url === `${BASE_URL}/features` ? answer : undefined,
   );
-  const client = connectedClient({ OPENCONDITIONS_URL: BASE_URL }, http);
+  const client = connectedClient({ url: BASE_URL }, null, http);
   return { http, provider: createRoadWeatherProvider(client, sources, { now: () => now }) };
 }
 
@@ -288,13 +288,16 @@ describe("road-weather-openconditions", () => {
     expect(box[2]).toBeGreaterThan(27.450941);
   });
 
-  test("setup registers the road-weather provider; none without OPENCONDITIONS_URL", async () => {
-    const ctx = createMockIntegrationContext({ id: "openconditions" });
-    await setup(ctx, { OPENCONDITIONS_URL: BASE_URL });
+  test("setup registers the road-weather provider; none without a resolved ingest service", async () => {
+    const ctx = createMockIntegrationContext({
+      id: "openconditions",
+      requiredServices: { "openconditions-ingest": BASE_URL },
+    });
+    await setup(ctx);
     expect(ctx.registered.roadWeather.map((p) => p.id)).toEqual(["road-weather-openconditions"]);
 
     const bare = createMockIntegrationContext({ id: "openconditions" });
-    await setup(bare, {});
+    await setup(bare);
     expect(bare.registered.roadWeather).toEqual([]);
   });
 

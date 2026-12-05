@@ -49,7 +49,7 @@ function providerWith(
   const http = fakeHttpClient((req: FakeHttpRequest) =>
     req.url === `${BASE_URL}/observations/latest` ? answer(req) : undefined,
   );
-  const client = createOpenConditionsClient({ OPENCONDITIONS_URL: BASE_URL }, http);
+  const client = createOpenConditionsClient({ url: BASE_URL }, null, http);
   assert.exists(client);
   return { http, provider: createServiceVehicleProvider(client, sources, { now: () => now }) };
 }
@@ -249,15 +249,18 @@ describe("service-vehicles-openconditions", () => {
     await expect(provider.searchVehicles(BBOX)).rejects.toThrow(/Malformed/);
   });
 
-  test("setup registers the service-vehicles provider; none without OPENCONDITIONS_URL", async () => {
-    const ctx = createMockIntegrationContext({ id: "openconditions" });
-    await setup(ctx, { OPENCONDITIONS_URL: BASE_URL });
+  test("setup registers the service-vehicles provider; none without a resolved ingest service", async () => {
+    const ctx = createMockIntegrationContext({
+      id: "openconditions",
+      requiredServices: { "openconditions-ingest": BASE_URL },
+    });
+    await setup(ctx);
     expect(ctx.registered.serviceVehicles.map((p) => p.id)).toEqual([
       "service-vehicles-openconditions",
     ]);
 
     const bare = createMockIntegrationContext({ id: "openconditions" });
-    await setup(bare, {});
+    await setup(bare);
     expect(bare.registered.serviceVehicles).toEqual([]);
   });
 

@@ -7,8 +7,8 @@
  * `integrations/reviews-mangrove` browser-signs → apps/api relay → external
  * service pattern.
  *
- * The base URL is an operator-configured env var (never user-supplied), so this
- * is the same trust model as the `apps/api/src/routes/data-manager.ts` relay to
+ * The base URL is the contributions service the registry resolved (never
+ * user-supplied), so this is the same trust model as the `apps/api/src/routes/data-manager.ts` relay to
  * the internal data-manager service: a self-hosted service on the internal
  * network. The SSRF-relevant surface here is the caller-supplied path segments
  * (`:class`, `:id`, `:action`) and the `component` query, which are sanitized
@@ -16,9 +16,6 @@
  */
 
 import type { HttpClient, ResponseOptions } from "@openmapx/integration-framework";
-
-/** OpenConditions' contributions-api listens on 4200 by default. */
-const DEFAULT_CONTRIBUTIONS_URL = "http://localhost:4200";
 
 /**
  * Ceiling for a contributions-api answer. Issuer keys and errors are tiny, but a
@@ -33,39 +30,29 @@ export interface RelayResult {
   body: unknown;
 }
 
-/**
- * Resolve the contributions-api base URL from the environment, trimming a
- * trailing slash. Uses `||` (not `??`) so a Compose-injected empty string
- * (`${VAR:-}`) falls back to the default rather than becoming a broken base.
- */
-export function contributionsBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
-  const raw = env.OPENCONDITIONS_CONTRIBUTIONS_URL?.trim();
-  return (raw && raw.length > 0 ? raw : DEFAULT_CONTRIBUTIONS_URL).replace(/\/+$/, "");
-}
-
 /** The shortest relay token contributions-api accepts; a shorter one refuses to start. */
 export const RELAY_TOKEN_MIN_LENGTH = 32;
 
 /**
  * The bearer token that identifies this server to contributions-api as the
- * trusted relay, from `OPENCONDITIONS_RELAY_TOKEN` (the same name and value on
- * both sides). Unset or empty means no token. A set but shorter token throws,
- * so the integration refuses to start rather than relay with a weak secret.
+ * trusted relay, from the stored `relayToken` setting (contributions-api holds
+ * the same value). None stored, or a blank one, means no token. A shorter
+ * token throws, so the integration refuses to start rather than relay with a
+ * weak secret.
  */
-export function relayToken(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const raw = env.OPENCONDITIONS_RELAY_TOKEN?.trim();
+export function checkedRelayToken(value: string | null): string | undefined {
+  const raw = value?.trim();
   if (!raw) return undefined;
   if (raw.length < RELAY_TOKEN_MIN_LENGTH) {
-    throw new Error(
-      `OPENCONDITIONS_RELAY_TOKEN must be at least ${RELAY_TOKEN_MIN_LENGTH} characters`,
-    );
+    throw new Error(`relay token must be at least ${RELAY_TOKEN_MIN_LENGTH} characters`);
   }
   return raw;
 }
 
 export interface RelayOptions {
+  /** The contributions service URL, without a trailing slash. */
+  base: string;
   body?: unknown;
-  base?: string;
   /** Sent as `Authorization: Bearer <token>` when set. */
   token?: string;
   timeoutMs?: number;
@@ -83,9 +70,9 @@ export async function relayContribution(
   http: HttpClient,
   method: "GET" | "POST",
   path: string,
-  opts: RelayOptions = {},
+  opts: RelayOptions,
 ): Promise<RelayResult> {
-  const url = `${opts.base ?? contributionsBaseUrl()}${path}`;
+  const url = `${opts.base}${path}`;
   const options: ResponseOptions = {
     headers: {
       Accept: "application/json",

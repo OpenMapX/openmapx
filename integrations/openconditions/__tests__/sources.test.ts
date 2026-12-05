@@ -5,6 +5,7 @@ import {
   createMockIntegrationContext,
   type FakeHttpRequest,
   fakeHttpClient,
+  httpStatus,
 } from "@openmapx/integration-framework/testing";
 import { formatLicensing, licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import { afterEach, assert, beforeEach, describe, expect, test, vi } from "vitest";
@@ -33,7 +34,10 @@ function dataSource(source: Parameters<typeof toDataSource>[0]) {
 }
 
 const BASE_URL = "http://openconditions.test:4100";
-const OPERATOR = { OPENCONDITIONS_URL: BASE_URL, OPENCONDITIONS_OPERATOR_TOKEN: "t".repeat(32) };
+const SERVICE = { url: BASE_URL };
+const INGEST = { "openconditions-ingest": BASE_URL };
+const OPERATOR_TOKEN = "t".repeat(32);
+const OPERATOR_SECRETS = { get: async () => OPERATOR_TOKEN };
 const SHARE_ALIKE =
   "Share-alike: a database derived from this data must be published under the same licence.";
 const BBOX: BBox = [13.438, 52.528, 13.443, 52.533];
@@ -450,7 +454,7 @@ describe("toDataSource", () => {
     });
     const http = fakeHttpClient(() => listOf(NDW, hidden));
     const ctx = createMockIntegrationContext({ id: "openconditions", http });
-    const sync = startSourceSync(ctx, connectedClient(OPERATOR, http));
+    const sync = startSourceSync(ctx, connectedClient(SERVICE, OPERATOR_TOKEN, http));
     await sync.first;
     sync.stop();
     expect(ctx.registered.dataSourceLists[0]?.map((d) => d.sourceId)).toEqual(["nl-ndw-events"]);
@@ -468,7 +472,7 @@ describe("startSourceSync", () => {
   test("supplies the sources at activation and refreshes them on the interval", async () => {
     let answer: unknown = listOf(NDW, ocSource({ domain: "ev", id: "de-x-ev" }));
     const http = fakeHttpClient((req) => (req.url === `${BASE_URL}/sources` ? answer : undefined));
-    const client = connectedClient(OPERATOR, http);
+    const client = connectedClient(SERVICE, OPERATOR_TOKEN, http);
     const ctx = createMockIntegrationContext({ id: "openconditions", http });
 
     const sync = startSourceSync(ctx, client, { intervalMs: 1000 });
@@ -504,7 +508,7 @@ describe("startSourceSync", () => {
     const http = fakeHttpClient((req) => (req.url === `${BASE_URL}/sources` ? answer : undefined));
     const ctx = createMockIntegrationContext({ id: "openconditions", http });
     const credits: unknown[] = [];
-    const sync = startSourceSync(ctx, connectedClient(OPERATOR, http), {
+    const sync = startSourceSync(ctx, connectedClient(SERVICE, OPERATOR_TOKEN, http), {
       intervalMs: 1000,
       onCrowd: (credit) => credits.push(credit),
     });
@@ -529,10 +533,7 @@ describe("startSourceSync", () => {
   test("in the public scope it lists only the sources that scope serves", async () => {
     const publicHttp = fakeHttpClient(() => publicListOf(NDW, ocSource()));
     const publicCtx = createMockIntegrationContext({ id: "openconditions", http: publicHttp });
-    const publicSync = startSourceSync(
-      publicCtx,
-      connectedClient({ OPENCONDITIONS_URL: BASE_URL }, publicHttp),
-    );
+    const publicSync = startSourceSync(publicCtx, connectedClient(SERVICE, null, publicHttp));
     await publicSync.first;
     publicSync.stop();
     // A restricted source's records are never served in the public scope.
@@ -542,7 +543,10 @@ describe("startSourceSync", () => {
 
     const http = fakeHttpClient(() => listOf(NDW, ocSource()));
     const operatorCtx = createMockIntegrationContext({ id: "openconditions", http });
-    const operatorSync = startSourceSync(operatorCtx, connectedClient(OPERATOR, http));
+    const operatorSync = startSourceSync(
+      operatorCtx,
+      connectedClient(SERVICE, OPERATOR_TOKEN, http),
+    );
     await operatorSync.first;
     operatorSync.stop();
     expect(operatorCtx.registered.dataSourceLists[0]?.map((d) => d.sourceId)).toEqual([
@@ -556,7 +560,7 @@ describe("startSourceSync", () => {
     // public scope, so the restricted sources' records never arrive.
     const http = fakeHttpClient(() => publicListOf(NDW, ocSource(), OSM));
     const ctx = createMockIntegrationContext({ id: "openconditions", http });
-    const sync = startSourceSync(ctx, connectedClient(OPERATOR, http));
+    const sync = startSourceSync(ctx, connectedClient(SERVICE, OPERATOR_TOKEN, http));
     await sync.first;
     sync.stop();
     expect(ctx.registered.dataSourceLists[0]?.map((d) => d.sourceId)).toEqual(["nl-ndw-events"]);
@@ -566,7 +570,7 @@ describe("startSourceSync", () => {
     let answer: unknown = listOf(NDW, ocSource());
     const http = fakeHttpClient(() => answer);
     const ctx = createMockIntegrationContext({ id: "openconditions", http });
-    const sync = startSourceSync(ctx, connectedClient(OPERATOR, http), {
+    const sync = startSourceSync(ctx, connectedClient(SERVICE, OPERATOR_TOKEN, http), {
       intervalMs: 1000,
     });
     await sync.first;
@@ -587,7 +591,7 @@ describe("startSourceSync", () => {
       if (!up) throw new Error("connect ECONNREFUSED");
       return req.url === `${BASE_URL}/sources` ? listOf(NDW) : undefined;
     });
-    const client = connectedClient({ OPENCONDITIONS_URL: BASE_URL }, http);
+    const client = connectedClient(SERVICE, null, http);
     const ctx = createMockIntegrationContext({ id: "openconditions", http });
 
     const sync = startSourceSync(ctx, client, { intervalMs: 1000, retryMs: 100 });
@@ -606,11 +610,9 @@ describe("startSourceSync", () => {
     up = true;
     const malformed = fakeHttpClient(() => ({ sources: "nope" }));
     const ctx2 = createMockIntegrationContext({ id: "openconditions", http: malformed });
-    const sync2 = startSourceSync(
-      ctx2,
-      connectedClient({ OPENCONDITIONS_URL: BASE_URL }, malformed),
-      { intervalMs: 1000 },
-    );
+    const sync2 = startSourceSync(ctx2, connectedClient(SERVICE, null, malformed), {
+      intervalMs: 1000,
+    });
     await sync2.first;
     expect(ctx2.registered.dataSourceLists).toHaveLength(0);
     sync2.stop();
@@ -651,7 +653,7 @@ describe("startSourceSync logging", () => {
     });
     const { lines, log } = recordingLog();
     const ctx = createMockIntegrationContext({ id: "openconditions", http, log });
-    const sync = startSourceSync(ctx, connectedClient({ OPENCONDITIONS_URL: BASE_URL }, http), {
+    const sync = startSourceSync(ctx, connectedClient(SERVICE, null, http), {
       intervalMs: 1000,
       retryMs: 100,
     });
@@ -680,7 +682,7 @@ describe("startSourceSync logging", () => {
     );
     const { lines, log } = recordingLog();
     const ctx = createMockIntegrationContext({ id: "openconditions", http, log });
-    const sync = startSourceSync(ctx, connectedClient({ OPENCONDITIONS_URL: BASE_URL }, http), {
+    const sync = startSourceSync(ctx, connectedClient(SERVICE, null, http), {
       intervalMs: 1000,
     });
     await sync.first;
@@ -774,8 +776,12 @@ describe("setup", () => {
     const http = fakeHttpClient(() => {
       throw new Error("connect ECONNREFUSED");
     });
-    const ctx = createMockIntegrationContext({ id: "openconditions", http });
-    await setup(ctx, { OPENCONDITIONS_URL: BASE_URL });
+    const ctx = createMockIntegrationContext({
+      id: "openconditions",
+      http,
+      requiredServices: INGEST,
+    });
+    await setup(ctx);
     expect(ctx.registered.roadConditions).toHaveLength(1);
     expect(ctx.registered.fuelStations).toHaveLength(1);
     expect(ctx.registered.parkingSites).toHaveLength(1);
@@ -799,6 +805,42 @@ describe("setup", () => {
     expect(await fuel.searchStations(BBOX)).toEqual({ stations: [], partial: "unavailable" });
     expect(await fuel.getStation("oc:feature:x")).toBeNull();
     expect(http.calls.length).toBe(callsBefore);
+  });
+
+  test("starts serving once the ingest service answers, without a reload", async () => {
+    let sourceReads = 0;
+    const http = fakeHttpClient((req) => {
+      if (req.url.endsWith("/sources")) {
+        sourceReads++;
+        return sourceReads <= 2 ? httpStatus(503) : listOf(NDW, ocSource(), OSM);
+      }
+      if (req.url.endsWith("/situations")) return { records: [], next: null };
+      if (req.url.endsWith("/segments/conditions.json")) {
+        return { schema_version: 2, complete: true, conditions: [] };
+      }
+      return undefined;
+    });
+    const ctx = createMockIntegrationContext({
+      id: "openconditions",
+      http,
+      requiredServices: INGEST,
+    });
+    vi.useFakeTimers();
+    try {
+      const done = setup(ctx);
+      await vi.advanceTimersByTimeAsync(3_000);
+      await done;
+      const [road] = ctx.registered.roadConditions;
+      assert.isDefined(road);
+      assert.isDefined(road.getRoutingEvents);
+      await expect(road.getRoutingEvents(BBOX)).rejects.toThrow(/source list/);
+
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(sourceReads).toBe(3);
+      await expect(road.getRoutingEvents(BBOX)).resolves.toMatchObject({ complete: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("a source the host refuses is served by neither provider", async () => {
@@ -840,8 +882,10 @@ describe("setup", () => {
         id: "openconditions",
         http: serve(refused),
         manifest: manifest as unknown as IntegrationManifest,
+        requiredServices: INGEST,
+        secrets: OPERATOR_SECRETS,
       });
-      await setup(ctx, OPERATOR);
+      await setup(ctx);
       const [road] = ctx.registered.roadConditions;
       const [fuel] = ctx.registered.fuelStations;
       assert.isDefined(road);
@@ -873,8 +917,10 @@ describe("setup", () => {
       id: "openconditions",
       http,
       manifest: manifest as unknown as IntegrationManifest,
+      requiredServices: INGEST,
+      secrets: OPERATOR_SECRETS,
     });
-    await setup(ctx, OPERATOR);
+    await setup(ctx);
     expect(ctx.registered.dataSourceLists).toHaveLength(1);
     const [provider] = ctx.registered.fuelStations;
 
@@ -929,8 +975,10 @@ describe("setup", () => {
       id: "openconditions",
       http,
       manifest: manifest as unknown as IntegrationManifest,
+      requiredServices: INGEST,
+      secrets: OPERATOR_SECRETS,
     });
-    await setup(ctx, OPERATOR);
+    await setup(ctx);
     const [provider] = ctx.registered.fuelStations;
 
     assert.isDefined(provider);

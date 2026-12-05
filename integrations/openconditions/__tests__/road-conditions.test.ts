@@ -113,7 +113,7 @@ function provider(
   opts: {
     serve?: (url: string, params: Params) => unknown;
     capture?: (url: string, params: Params, headers: Record<string, string> | undefined) => void;
-    env?: NodeJS.ProcessEnv;
+    token?: string;
     sources?: LiveSources;
   } = {},
 ): FullRoadConditionsProvider {
@@ -124,7 +124,7 @@ function provider(
     if (body instanceof Error) throw body;
     return body ?? { type: "FeatureCollection", features: [] };
   });
-  const client = connectedClient(opts.env ?? { OPENCONDITIONS_URL: BASE_URL }, http);
+  const client = connectedClient({ url: BASE_URL }, opts.token ?? null, http);
   const created = createRoadConditionsProvider(client, opts.sources ?? EVERY_SOURCE);
   assert(isFullProvider(created), "the road provider lacks an optional capability");
   return created;
@@ -386,7 +386,7 @@ describe("road-conditions provider", () => {
   it("reads every endpoint with the operator token", async () => {
     const seen: Array<[string, string | undefined]> = [];
     const p = provider({
-      env: { OPENCONDITIONS_URL: BASE_URL, OPENCONDITIONS_OPERATOR_TOKEN: "op-token" },
+      token: "op-token",
       serve: (url, params) =>
         url.endsWith("/feeds/status") ? { feeds: [] } : api([situation("a")])(url, params),
       capture: (url, _params, headers) => seen.push([url, headers?.Authorization]),
@@ -558,7 +558,7 @@ describe("road-conditions provider", () => {
     ]);
   });
 
-  it("getFlow fetches /segments.geojson at OPENCONDITIONS_URL with the bbox as a comma-joined param", async () => {
+  it("getFlow fetches /segments.geojson at the ingest service with the bbox as a comma-joined param", async () => {
     const fakeFc = flowFc;
     let capturedUrl = "";
     let capturedParams: Params;

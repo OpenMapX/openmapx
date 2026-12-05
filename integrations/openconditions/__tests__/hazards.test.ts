@@ -36,7 +36,7 @@ import { connectedClient, found } from "./support.js";
 type Rec = Record<string, unknown>;
 
 const BASE_URL = "http://openconditions.test:4100";
-const OPERATOR = { OPENCONDITIONS_URL: BASE_URL } as NodeJS.ProcessEnv;
+const SERVICE = { url: BASE_URL };
 const BBOX: BBox = [-180, -90, 180, 90];
 const METEOALARM = "eu-meteoalarm-alerts";
 const NWS = "us-nws-alerts";
@@ -111,7 +111,7 @@ function providerWith(responder: Responder, sources: LiveSources = liveSources()
     const params = (req.options?.params ?? {}) as Record<string, unknown>;
     return responder(path, params);
   });
-  const client = connectedClient(OPERATOR, http);
+  const client = connectedClient(SERVICE, null, http);
   const now = () => new Date("2026-10-09T02:00:00.000Z");
   const provider: HazardsProvider = createHazardsProvider(client, sources, { now });
   return { provider, calls: http.calls };
@@ -834,13 +834,16 @@ describe("text", () => {
 });
 
 describe("setup and legal disclosure", () => {
-  test("setup registers the hazards provider; none without OPENCONDITIONS_URL", async () => {
-    const ctx = createMockIntegrationContext({ id: "openconditions" });
-    await setup(ctx, OPERATOR);
+  test("setup registers the hazards provider; none without a resolved ingest service", async () => {
+    const ctx = createMockIntegrationContext({
+      id: "openconditions",
+      requiredServices: { "openconditions-ingest": BASE_URL },
+    });
+    await setup(ctx);
     expect(ctx.registered.hazards.map((p) => p.id)).toEqual(["hazards-openconditions"]);
 
     const bare = createMockIntegrationContext({ id: "openconditions" });
-    await setup(bare, {});
+    await setup(bare);
     expect(bare.registered.hazards).toEqual([]);
   });
 

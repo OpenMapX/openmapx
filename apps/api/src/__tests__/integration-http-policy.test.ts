@@ -140,8 +140,6 @@ describe("integration HTTP private-host policy", () => {
     ["scooter-sharing", "MOTIS_URL"],
     ["scooter-sharing", "TRANSITOUS_URL"],
     ["routing", "DATA_MANAGER_URL"],
-    ["openconditions", "OPENCONDITIONS_URL"],
-    ["crowd-reports", "OPENCONDITIONS_CONTRIBUTIONS_URL"],
   ])("retains the operator endpoint for %s / %s", (id, key) => {
     expect(
       integrationHttpPolicy({ ...integration, id, isBuiltIn: true }, new Map(), {
@@ -150,15 +148,35 @@ describe("integration HTTP private-host policy", () => {
     ).toContain("configured-private");
   });
 
-  it.each(["routing", "crowd-reports", "transit-otp"])(
-    "retains the explicit local default for %s",
-    (id) => {
+  it.each([
+    ["openconditions", "openconditions-ingest", "OPENCONDITIONS_URL"],
+    ["crowd-reports", "openconditions-contributions-api", "OPENCONDITIONS_CONTRIBUTIONS_URL"],
+  ])(
+    "allows %s only the %s service the registry resolved, not an environment endpoint",
+    (id, serviceId, key) => {
+      const env = { [key]: "http://configured-private:4000" };
       expect(
-        integrationHttpPolicy({ ...integration, id, isBuiltIn: true }, new Map(), {})
+        integrationHttpPolicy({ ...integration, id, isBuiltIn: true }, new Map(), env)
           .allowPrivateHosts,
-      ).toContain("localhost");
+      ).toEqual([]);
+      expect(
+        integrationHttpPolicy(
+          { ...integration, id, isBuiltIn: true },
+          new Map([
+            [serviceId, { serviceId, enabled: true, url: `http://openmapx-${serviceId}:4100` }],
+          ]),
+          env,
+        ).allowPrivateHosts,
+      ).toEqual([`openmapx-${serviceId}`]);
     },
   );
+
+  it.each(["routing", "transit-otp"])("retains the explicit local default for %s", (id) => {
+    expect(
+      integrationHttpPolicy({ ...integration, id, isBuiltIn: true }, new Map(), {})
+        .allowPrivateHosts,
+    ).toContain("localhost");
+  });
 
   it("does not turn a wildcard hostname setting into a private-host allowance", () => {
     const policy = integrationHttpPolicy(

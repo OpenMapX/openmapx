@@ -44,7 +44,7 @@ function providerWith(answer: unknown, sources: LiveSources = EVERY_SOURCE) {
   const http = fakeHttpClient((req: FakeHttpRequest) =>
     req.url === `${BASE_URL}/features` ? answer : undefined,
   );
-  const client = createOpenConditionsClient({ OPENCONDITIONS_URL: BASE_URL }, http);
+  const client = createOpenConditionsClient({ url: BASE_URL }, null, http);
   assert.exists(client);
   return { http, provider: createMessageSignProvider(client, sources) };
 }
@@ -128,13 +128,16 @@ describe("message-signs-openconditions", () => {
     expect(sign).toMatchObject({ status: "fault", pages: [] });
   });
 
-  test("setup registers the message-signs provider; none without OPENCONDITIONS_URL", async () => {
-    const ctx = createMockIntegrationContext({ id: "openconditions" });
-    await setup(ctx, { OPENCONDITIONS_URL: BASE_URL });
+  test("setup registers the message-signs provider; none without a resolved ingest service", async () => {
+    const ctx = createMockIntegrationContext({
+      id: "openconditions",
+      requiredServices: { "openconditions-ingest": BASE_URL },
+    });
+    await setup(ctx);
     expect(ctx.registered.messageSigns.map((p) => p.id)).toEqual(["message-signs-openconditions"]);
 
     const bare = createMockIntegrationContext({ id: "openconditions" });
-    await setup(bare, {});
+    await setup(bare);
     expect(bare.registered.messageSigns).toEqual([]);
   });
 

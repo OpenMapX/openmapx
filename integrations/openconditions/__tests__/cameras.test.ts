@@ -82,7 +82,7 @@ type Responder = (req: FakeHttpRequest) => unknown;
 
 function providerWith(respond: Responder, sources: MediaSources = EVERY_SOURCE, now = NOW) {
   const http = fakeHttpClient(respond);
-  const client = connectedClient({ OPENCONDITIONS_URL: BASE_URL }, http);
+  const client = connectedClient({ url: BASE_URL }, null, http);
   return { http, provider: createCameraProvider(client, sources, { now: () => now }) };
 }
 
@@ -560,13 +560,16 @@ describe("cameras-openconditions", () => {
 });
 
 describe("setup", () => {
-  test("setup registers the cameras provider; none without OPENCONDITIONS_URL", async () => {
-    const ctx = createMockIntegrationContext({ id: "openconditions" });
-    await setup(ctx, { OPENCONDITIONS_URL: BASE_URL });
+  test("setup registers the cameras provider; none without a resolved ingest service", async () => {
+    const ctx = createMockIntegrationContext({
+      id: "openconditions",
+      requiredServices: { "openconditions-ingest": BASE_URL },
+    });
+    await setup(ctx);
     expect(ctx.registered.cameras.map((p) => p.id)).toEqual(["cameras-openconditions"]);
 
     const bare = createMockIntegrationContext({ id: "openconditions" });
-    await setup(bare, {});
+    await setup(bare);
     expect(bare.registered.cameras).toEqual([]);
   });
 });

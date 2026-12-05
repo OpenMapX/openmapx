@@ -55,8 +55,6 @@ const OPERATOR_ENDPOINTS: Readonly<Record<string, readonly (readonly [string, st
   "car-sharing": [["MOTIS_URL"], ["TRANSITOUS_URL"]],
   "scooter-sharing": [["MOTIS_URL"], ["TRANSITOUS_URL"]],
   routing: [["DATA_MANAGER_URL", "http://localhost:4000"]],
-  openconditions: [["OPENCONDITIONS_URL"]],
-  "crowd-reports": [["OPENCONDITIONS_CONTRIBUTIONS_URL", "http://localhost:4200"]],
 };
 
 /** A generation's exact hosts, never wildcard patterns or an extension-supplied request bypass. */
