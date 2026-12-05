@@ -212,6 +212,16 @@ function hasReservedBinding(name: ts.BindingName): boolean {
   );
 }
 
+const UNSAFE_IN_GENERATED_CODE = new RegExp(`[<>${String.fromCharCode(0x2028, 0x2029)}]`, "g");
+
+/** A string literal for generated code, with markup characters and line separators escaped. */
+export function scriptStringLiteral(value: string): string {
+  return JSON.stringify(value).replace(
+    UNSAFE_IN_GENERATED_CODE,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
 export function rewriteSharedImports(code: string): { head: string; body: string } {
   const file = ts.createSourceFile(
     "index.mjs",

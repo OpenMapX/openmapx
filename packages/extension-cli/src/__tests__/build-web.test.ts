@@ -20,6 +20,7 @@ import {
   classifySpecifier,
   rewriteSharedImports,
   SHARED_PRELUDE,
+  scriptStringLiteral,
 } from "../build/shared-modules.js";
 import { runBuild } from "../commands/build.js";
 import { validateAuthoringInput } from "../commands/validate.js";
@@ -461,6 +462,14 @@ it.each(['import x from "unshared";', "export { x } from 'unshared';"])(
     expect(() => rewriteSharedImports(code)).toThrow('The bundle still imports "unshared".');
   },
 );
+
+it("writes string literals for generated code without markup or line separators", () => {
+  const separators = String.fromCharCode(0x2028, 0x2029);
+  const value = `</style><script>${separators}"\\`;
+  const literal = scriptStringLiteral(value);
+  for (const character of ["<", ">", ...separators]) expect(literal).not.toContain(character);
+  expect(new Function(`return ${literal};`)()).toBe(value);
+});
 
 it("rewrites every static import form while preserving multiline source positions", () => {
   const code =

@@ -9,6 +9,7 @@ import {
   classifySpecifier,
   rewriteSharedImports,
   SHARED_PRELUDE,
+  scriptStringLiteral,
   sharedModulesPlugin,
 } from "./shared-modules.js";
 
@@ -244,9 +245,9 @@ export async function buildWeb(options: {
     );
   }
   const css = result.outputFiles.find((file) => file.path.endsWith(".css"));
-  const id = JSON.stringify(`openmapx-integration-${options.integrationId}`);
+  const id = scriptStringLiteral(`openmapx-integration-${options.integrationId}`);
   const cssStatement = css
-    ? `(()=>{if(typeof document==="undefined")return;const o=document.getElementById(${id}),s=document.createElement("style");s.id=${id};s.textContent=${JSON.stringify(css.text)};o?o.replaceWith(s):document.head.appendChild(s)})();`
+    ? `(()=>{if(typeof document==="undefined")return;const o=document.getElementById(${id}),s=document.createElement("style");s.id=${id};s.textContent=${scriptStringLiteral(css.text)};o?o.replaceWith(s):document.head.appendChild(s)})();`
     : "";
   const { head, body } = rewriteSharedImports(javascript.text);
   const bytes = Buffer.from(`${SHARED_PRELUDE}${cssStatement}${head}\n${body}`);
