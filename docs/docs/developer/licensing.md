@@ -76,9 +76,9 @@ Reuse a reference only for the same terms. Capture the definition and reviewed
 conditions with the record; a client never resolves an old receipt against a
 mutable licence catalogue. Installed extensions use their own stable namespace;
 there is no global registration API. A custom reference is descriptive metadata,
-not a permission approval. OpenConditions continues to decide redistribution
-from its reviewed policy IDs and effective rights, independently of display
-bindings.
+not a permission approval. An installed extension such as OpenConditions
+continues to decide redistribution from its reviewed policy IDs and effective
+rights, independently of display bindings.
 
 Other descriptors are explicit: `{ "kind": "unknown", "raw": "..." }`,
 `{ "kind": "per-item", "raw": "..." }`,
@@ -178,14 +178,14 @@ and host HTML rendering lives in `packages/core/src/attribution/attribution.ts`.
 
 ## Location tables
 
-OpenConditions places some records with a third-party location reference
-table and names it on the record as `location.locationTable`: `{ ref, version,
-attribution?, license? }`. The OpenConditions integration credits a table that
-states a notice beside the record's sources (`locationTableCredits` in
-`integrations/openconditions/features/record.ts`), on road events and on every
-hazards record, native producer receipts included. The credit is one receipt
-per table edition, named `<ref> (<version>)`, with the notice kept verbatim as
-`attributionText` and the credit linking the table's licence.
+An installed provider extension (such as OpenConditions) may place some records
+with a third-party location reference table and name it on the record as
+`location.locationTable`: `{ ref, version, attribution?, license? }`. The
+provider's adapter credits a table that states a notice beside the record's
+sources, on road events and hazards records, native producer receipts included.
+The credit is one receipt per table edition, named `<ref> (<version>)`, with
+the notice kept verbatim as `attributionText` and the credit linking the
+table's licence.
 
 It is credited under the record's own feed id rather than a source of its own.
 The table reaches OpenMapX only inside that feed's records and OpenMapX contacts
@@ -195,10 +195,11 @@ feed it came through. Map overlays therefore show it only while a record placed
 with it is drawn.
 
 `license` is an id, not a captured definition. An SPDX id becomes that grant;
-an OpenConditions custom licence OpenMapX knows becomes OpenConditions' own
-definition (namespace `openconditions:licences`); any other id is kept as an
-`unknown` licence with the id as stated. No placement policy is captured, so the
-notice stays visible on every surface. Tables credited this way today:
+a custom licence id that the provider extension defines maps to its own
+namespaced definition (for example `openconditions:licences`); any other id is
+kept as an `unknown` licence with the id as stated. No placement policy is
+captured, so the notice stays visible on every surface. Examples of tables
+credited this way by the OpenConditions extension:
 
 | Table                                                                     | Used for                                                    | Licence                                                                                               |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -206,7 +207,7 @@ notice stays visible on every surface. Tables credited this way today:
 | TMC location code lists, such as BASt's LCL for Germany                   | Road events placed by Alert-C code                          | As the list states, such as `CC-BY-4.0`                                                               |
 
 The Croatian Open Licence asks for the source, the date, a link to the dataset
-and a mark of changes with the data. OpenConditions writes all four into the
+and a mark of changes with the data. The provider writes all four into the
 notice, so OpenMapX shows it unaltered.
 
 ## Attribution placement
@@ -214,8 +215,9 @@ notice, so OpenMapX shows it unaltered.
 The producer stores source/product requirements on
 `licensing.bindings[].attribution`, and captures them **before acquisition** with
 that record. Built-ins declare overrides in the exact manifest source binding;
-OpenConditions declares `attributionPolicy` on the exact feed (or a reviewed
-custom licence definition), then copies it into that binding before publication.
+an installed provider extension such as OpenConditions declares
+`attributionPolicy` on the exact feed (or a reviewed custom licence
+definition), then copies it into that binding before publication.
 No database column, migration, global source-ID lookup or executable extension
 callback is needed. Cached data keeps its captured terms through refresh failures
 and catalogue changes.

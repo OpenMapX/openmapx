@@ -11,9 +11,9 @@ const ENCODED_SEPARATOR = /%(?:2e|2f|5c)/i;
 // CDNs, app hosting). A wildcard over one of them, or one of their hosts
 // without a path, would admit images any of their customers serve, so only
 // an exact host with a path prefix (an S3 regional endpoint's bucket) may
-// name them. OpenConditions keeps the same list and rules for a camera
-// feed's `imageHosts` in `packages/cameras/src/feed-schema.ts`; the two
-// repositories share no code, so a change here is copied there.
+// name them. Camera-feed providers may keep the same list and rules for
+// their own `imageHosts` validation; changes here should stay aligned with
+// downstream validators.
 const MULTI_TENANT_DOMAINS = [
   "amazonaws.com",
   "cloudfront.net",

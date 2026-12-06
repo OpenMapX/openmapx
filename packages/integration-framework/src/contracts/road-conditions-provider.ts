@@ -27,7 +27,7 @@ export type {
 
 /**
  * Pluggable "road conditions" capability. Multiple integrations implement this
- * — OpenConditions (reading its record API), or live third-party APIs
+ * — installed road-conditions providers, or live third-party APIs
  * (TomTom/HERE/Waze) — and the first-party
  * `road-conditions` orchestrator merges them behind one `/events` route consumed
  * by both the map overlay and turn-by-turn navigation.
@@ -36,7 +36,7 @@ export type {
  * only on this contract, never on any provider's package.
  */
 export interface RoadConditionsProvider {
-  /** The OpenMapX integration id (e.g. "road-conditions-openconditions"). */
+  /** The OpenMapX integration id (e.g. "road-conditions-provider"). */
   readonly id: string;
   /** Provider-level attribution (per-event `attribution` takes precedence). */
   readonly attribution?: RoadConditionAttribution[];

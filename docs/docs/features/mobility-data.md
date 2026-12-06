@@ -67,10 +67,11 @@ be read as a live guarantee.
 
 Shared-mobility integrations use feeds such as GBFS and regional operator APIs.
 Charging, fuel, parking, cameras, message signs, road weather, maintenance
-vehicles, and border crossings can be supplied by
-[OpenConditions](../administration/community-extensions.md#example-openconditions).
-OpenConditions ingests and links its own datasets; OpenMapX reads its provider
-responses for the requested area.
+vehicles, and border crossings are supplied when the
+[OpenConditions extension](../administration/community-extensions.md#example-openconditions)
+(or another compatible provider) is installed from the extension store.
+OpenConditions ingests and links its own datasets and registers the matching
+providers with OpenMapX.
 
 ### Available sources {/* #the-built-in-sources */}
 
@@ -80,8 +81,9 @@ or both. OpenStreetMap-backed location data does not by itself provide live
 availability or prices.
 
 Check the credits on a result and the instance's privacy information for the
-sources actually in use. OpenConditions' feed catalogue is the detailed inventory
-for its datasets. For freshness and coverage diagnostics, operators should use
+sources actually in use. When OpenConditions is installed, its feed catalogue
+is the detailed inventory for its datasets. For freshness and coverage
+diagnostics, operators should use
 [Coverage and freshness](../administration/coverage-freshness.md).
 
 ## Enabling and configuring
@@ -92,13 +94,12 @@ The category integration and its provider must both be available. For example,
 the charging and fuel categories are unavailable when they have no registered
 site provider; enabling their UI integration alone does not supply data.
 
-To use OpenConditions, install and configure its companion services and the
-built-in adapter as described in
+To use OpenConditions, install it from the extension store as described in
 [Community extensions](../administration/community-extensions.md#example-openconditions).
-Configure upstream ingest credentials on the OpenConditions service that owns
-those feeds. Restricted sources additionally need the
-[operator token](../administration/community-extensions.md#the-operator-token)
-on both sides. A token controls access; it does not grant additional data rights.
+Configure optional feed credentials in the extension's settings; operator-scope
+tokens are generated and shared across the extension's components automatically
+during installation (a token controls technical access; it does not grant
+additional data rights).
 
 Provider acquisition follows source policy and attribution requirements. The
 backend provider requests normally pass through OpenMapX's server. External

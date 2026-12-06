@@ -59,7 +59,7 @@ export default function PrivacyContentDe({
           mb: 4,
         }}
       >
-        Zuletzt aktualisiert: 5. Dezember 2026
+        Zuletzt aktualisiert: 6. Dezember 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>

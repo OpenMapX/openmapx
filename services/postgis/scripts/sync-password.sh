@@ -270,7 +270,7 @@ REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE ${DATA_MANAGER_ROLE} GRANT USAGE ON SCHEMAS TO ${API_ROLE};
 ALTER DEFAULT PRIVILEGES FOR ROLE ${DATA_MANAGER_ROLE} GRANT SELECT ON TABLES TO ${API_ROLE};
 -- The extensions live in a schema only the superuser can create objects in,
--- and every role may use, OpenConditions' among them. They are installed
+-- and every role may use, installed extensions' among them. They are installed
 -- here, as no other role may install one; the image's own initdb script,
 -- which would put PostGIS into public, is replaced by a no-op. PostGIS
 -- cannot move to another schema once installed.
@@ -288,7 +288,7 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS fuzzystrmatch WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA extensions;
 -- Only the superuser creates large objects. Neither the platform nor
--- OpenConditions uses them, they are no schema object the event triggers
+-- installed extensions use them, they are no schema object the event triggers
 -- below could refuse, and a restore refuses one owned by a role that cannot
 -- log in, such as the tile owner whose code the API can reach.
 SELECT format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', p.oid::regprocedure)

@@ -6,6 +6,17 @@ name: Install smoke
 # path executes; main and a nightly run cover everything else.
 on:
   workflow_dispatch:
+    inputs:
+      store_extension:
+        description: Catalogue id or extension.json HTTPS URL for the store-extension case (empty skips it)
+        required: false
+        type: string
+        default: ""
+      store_extension_settings:
+        description: Space-separated key=value settings for the store-extension case (defaults to instanceId=smoke.example.org, which suits extensions with an instanceId setting; other extensions need this input)
+        required: false
+        type: string
+        default: ""
   push:
     branches: [main]
   schedule:
@@ -40,7 +51,7 @@ jobs:
   install-smoke:
     name: fresh install
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 105
     permissions:
       contents: read
     steps:
@@ -55,9 +66,12 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
-      # The extension case is skipped while its switch is empty: no extension
-      # with a service can be installed from this source yet.
+      # The lifecycle case is skipped while its switch is empty. The
+      # store-extension case runs nightly against the default catalogue entry
+      # and on workflow_dispatch when store_extension is set.
       - name: Install, start and check the stack
         env:
           INSTALL_SMOKE_LIFECYCLE_EXTENSION: ""
+          INSTALL_SMOKE_STORE_EXTENSION: ${{ github.event_name == 'schedule' && 'openconditions' || github.event_name == 'workflow_dispatch' && inputs.store_extension || '' }}
+          INSTALL_SMOKE_STORE_EXTENSION_SETTINGS: ${{ inputs.store_extension_settings || 'instanceId=smoke.example.org' }}
         run: bash scripts/ci/install-smoke.sh

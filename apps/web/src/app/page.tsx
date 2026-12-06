@@ -86,8 +86,8 @@ export default function HomePage() {
         <Box sx={{ position: "relative", width: "100%", height: "100dvh", overflow: "hidden" }}>
           {/* Shares one road-conditions fetch/timer/projection between the
               reroute engine and approach-alert selector in NavigationView and
-              the crowd-report approach prompt lazily loaded beneath
-              MapControls — both live in this subtree. */}
+              map-layer extensions mounted through MapLayerHost — all live in
+              this subtree. */}
           <NavIncidentsProvider>
             <MapCanvas />
             <MapPaddingSync />

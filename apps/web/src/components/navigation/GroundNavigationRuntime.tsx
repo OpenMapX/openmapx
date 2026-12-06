@@ -23,8 +23,8 @@ import { useWakeLock } from "@/lib/useWakeLock";
  * the moment Start is pressed — before this component would have mounted.
  *
  * Reads the nav-incident context rather than creating it: the resource is
- * owned by `NavIncidentsProvider` on the map page (a lazily-loaded
- * crowd-report prompt outside this component consumes the same context), so
+ * owned by `NavIncidentsProvider` on the map page (map-layer extensions
+ * outside this component consume the same context), so
  * this only subscribes to the shared resource — never a second `useNavIncidents`.
  */
 export function GroundNavigationRuntime() {

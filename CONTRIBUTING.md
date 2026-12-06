@@ -103,7 +103,10 @@ Docker. It builds the five application images, starts the default stack and
 removes the Compose project `openmapx` and the ignored files under `infra/docker`
 afterwards, so it refuses to run beside an existing deployment. CI runs it on
 main, nightly and on pull requests that touch the CLI, service rendering,
-`services/`, `infra/docker`, the operations agent or a Dockerfile.
+`services/`, `infra/docker`, the operations agent or a Dockerfile. The nightly
+run also installs a store extension and runs the acceptance program its
+release ships; a manual dispatch can name another extension and its settings
+with the `store_extension` and `store_extension_settings` inputs.
 
 Changes to map layers, the map style lifecycle, search, directions, the app
 shell or the loading of installed integrations' browser code should also pass

@@ -275,9 +275,11 @@ The viewer is read-only.
 
 ## Live road conditions in the routing graph
 
-The Data Manager live-traffic cycle reads OpenConditions, resolves road events
-to Valhalla edges and publishes bounded application evidence. Its default
-schedule is `TRAFFIC_LIVE_CRON=*/2 * * * *`.
+The Data Manager live-traffic cycle reads the installed `road-conditions-feed`
+provider (such as the
+[OpenConditions extension](./community-extensions.md#example-openconditions)),
+resolves road events to Valhalla edges and publishes bounded application
+evidence. Its default schedule is `TRAFFIC_LIVE_CRON=*/2 * * * *`.
 
 Road-event overrides default to `TRAFFIC_ROAD_CONDITIONS_MODE=shadow`: the cycle
 evaluates candidates without writing their closures or speed caps. Enabling

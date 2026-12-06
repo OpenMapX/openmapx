@@ -25,7 +25,7 @@ interface MinimapInstance {
 
 /**
  * Small non-interactive MapLibre map centered on a point, with a marker. Shared
- * by the photo gallery and the crowd-report dialog; callers control size and
+ * by the photo gallery and map-control extensions; callers control size and
  * placement via `sx`. Mirrors MapCanvas' style loading so it works against both
  * MapTiler and a self-hosted openmapx-streets tileserver.
  */

@@ -24,13 +24,10 @@ function manifest(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** A schema of `count` settings shaped like OpenConditions' ingest service's. */
+/** A schema of `count` settings shaped like a community ingest service's. */
 function manySettings(count: number): Record<string, unknown> {
   const ingest = JSON.parse(
-    readFileSync(
-      new URL("./__fixtures__/openconditions-ingest.service.json", import.meta.url),
-      "utf8",
-    ),
+    readFileSync(new URL("./__fixtures__/example-ingest.service.json", import.meta.url), "utf8"),
   ) as { configSchema: { properties: Record<string, unknown> } };
   const definitions = Object.entries(ingest.configSchema.properties);
   return {

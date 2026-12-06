@@ -1864,7 +1864,7 @@ async function commitOwnedConfigurationFiles(
         for (const [key, value] of Object.entries(values)) {
           // Compose bind-mounts a file secret with its host owner and mode (it
           // ignores `uid`/`mode` for file sources), so a container running as
-          // another uid (OpenConditions runs as 1001) could not read an 0400
+          // another uid (an extension container may run as e.g. 1001) could not read an 0400
           // file. The 0700 directories above are the host-side boundary; the
           // file itself is readable by whichever container mounts it.
           await writeDurable(join(serviceDirectory, key), value, 0o444);

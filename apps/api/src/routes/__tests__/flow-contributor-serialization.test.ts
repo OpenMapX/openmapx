@@ -1,53 +1,60 @@
-import { featureCollectionToRoadFlowSegments } from "@integrations/openconditions/road-conditions/flow";
 import { setup } from "@integrations/road-conditions/index";
+import type { RoadFlowSegment } from "@openmapx/core";
 import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import Fastify, { type HTTPMethods, type RouteHandlerMethod } from "fastify";
 import { expect, it } from "vitest";
 
-it("preserves selected OC field receipts through real GeoJSON and projected-route HTTP serialization", async () => {
-  const receipt = {
+it("preserves field receipts through real GeoJSON and projected-route HTTP serialization", async () => {
+  const captured = {
     sourceId: "measurement-a",
     name: "Captured publisher",
     attributionText: "Original mandatory notice",
     publisher: { name: "Original parent" },
+    modified: true as const,
   };
-  const fields = { geometry: [], ratio: [receipt], los: [], confidence: [receipt] };
+  const secondary = {
+    sourceId: "measurement-b",
+    name: "Second publisher",
+    attributionText: "Secondary mandatory notice",
+    modified: true as const,
+  };
+  const primaryFields = { geometry: [], ratio: [captured], los: [], confidence: [captured] };
+  const secondaryFields = { geometry: [], ratio: [secondary], los: [], confidence: [secondary] };
   const geometry: [[number, number], [number, number]] = [
     [6, 51],
     [6.01, 51],
   ];
-  const segments = featureCollectionToRoadFlowSegments(
+  const segments: RoadFlowSegment[] = [
     {
-      type: "FeatureCollection",
-      features: [
-        {
-          type: "Feature",
-          geometry: { type: "LineString", coordinates: geometry },
-          properties: {
-            segment_id: "s1",
-            speed_ratio: 0.4,
-            los: "queuing",
-            confidence: "measured",
-            direction: "forward",
-            field_contributors: JSON.stringify(fields),
-          },
-        },
-      ],
+      id: "s1",
+      geometry: { type: "LineString", coordinates: geometry },
+      speedRatio: 0.4,
+      los: "queuing",
+      confidence: "measured",
+      direction: "f",
+      source: "flow-provider",
+      fieldContributors: primaryFields,
     },
-    "openconditions",
-  );
-  receipt.name = "Changed catalogue";
-  receipt.attributionText = "Changed notice";
-  // A segment's rated values are derived, and the notice survives serialization.
-  const captured = {
-    ...receipt,
-    name: "Captured publisher",
-    attributionText: "Original mandatory notice",
-    modified: true,
-  };
+    {
+      id: "s2",
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [6.02, 51],
+          [6.03, 51],
+        ],
+      },
+      speedRatio: 0.7,
+      los: "heavy",
+      confidence: "estimated",
+      direction: "f",
+      source: "flow-provider",
+      fieldContributors: secondaryFields,
+    },
+  ];
   const app = Fastify();
   const provider = {
-    id: "openconditions",
+    id: "flow-provider",
     getEvents: async () => [],
     getFlow: async () => segments,
   };
@@ -73,11 +80,10 @@ it("preserves selected OC field receipts through real GeoJSON and projected-rout
   try {
     const response = await app.inject({ method: "GET", url: "/flow?bbox=5,50,7,52" });
     expect(response.statusCode).toBe(200);
-    expect(response.json().features[0].properties.fieldContributors).toEqual({
-      ...fields,
-      ratio: [captured],
-      confidence: [captured],
-    });
+    const features = response.json().features;
+    expect(features).toHaveLength(2);
+    expect(features[0].properties.fieldContributors).toEqual(primaryFields);
+    expect(features[1].properties.fieldContributors).toEqual(secondaryFields);
     const route = await app.inject({
       method: "POST",
       url: "/flow-along-route",
@@ -85,11 +91,7 @@ it("preserves selected OC field receipts through real GeoJSON and projected-rout
     });
     expect(route.statusCode).toBe(200);
     expect(route.json().routes[0].spans.length).toBeGreaterThan(0);
-    expect(route.json().routes[0].spans[0].fieldContributors).toEqual({
-      ...fields,
-      ratio: [captured],
-      confidence: [captured],
-    });
+    expect(route.json().routes[0].spans[0].fieldContributors).toEqual(primaryFields);
   } finally {
     await app.close();
   }

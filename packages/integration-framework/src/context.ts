@@ -311,7 +311,7 @@ export interface RouteOptions {
    * `public` (the default), `expensive` for routes that fan out to a costly
    * upstream, `routing` for turn-by-turn directions, `typeahead` for routes a
    * client calls while the user types, `tile` for map-tile fan-out, and
-   * `contribution` and `enrollment` for crowd reports and reporter-key
+   * `contribution` and `enrollment` for user contributions and reporter-key
    * enrollment relayed under a relay credential, which the upstream no longer
    * limits per client address.
    */

@@ -10,8 +10,6 @@ import {
 } from "@openmapx/core/storage-keys";
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import crowdReportsDe from "../../../../../../integrations/crowd-reports/strings/de.json";
-import crowdReportsEn from "../../../../../../integrations/crowd-reports/strings/en.json";
 import PrivacyContentDe from "./content.de";
 import PrivacyContentEn from "./content.en";
 
@@ -103,39 +101,78 @@ describe("privacy page backup statement", () => {
     );
   });
 
-  it("describes traffic and hazard reports and their 12-month retention in both languages", () => {
-    const crowdReports: IntegrationMetadata = {
-      ...integration("crowd-reports"),
-      strings: { en: crowdReportsEn, de: crowdReportsDe },
+  it("renders a bilingual extension notice and its retention in both languages", () => {
+    const bilingual: IntegrationMetadata = {
+      ...integration("example-reports"),
+      strings: {
+        en: {
+          privacyNotice: {
+            title: "Example Reports",
+            paragraphs: [
+              {
+                label: "Reporting identity.",
+                text: "Stored on this device, not linked to your account.",
+              },
+              { label: "What is sent.", text: "Report details and coordinates." },
+              "Legal basis applies.",
+            ],
+            retention: "kept for 12 months",
+          },
+        },
+        de: {
+          privacyNotice: {
+            title: "Beispielmeldungen",
+            paragraphs: [
+              {
+                label: "Meldeidentität.",
+                text: "Auf diesem Gerät gespeichert, nie mit Ihrem Konto verbunden.",
+              },
+              { label: "Was übermittelt wird.", text: "Meldungsdetails und Koordinaten." },
+              "Rechtsgrundlage gilt.",
+            ],
+            retention: "12\u00a0Monate gespeichert",
+          },
+        },
+      },
     };
-    const en = render(<PrivacyContentEn legal={legal} integrations={[crowdReports]} />).container;
+    const en = render(<PrivacyContentEn legal={legal} integrations={[bilingual]} />).container;
     expect(
-      within(en).getByRole("heading", { level: 3, name: "Traffic and Hazard Reports" }),
+      within(en).getByRole("heading", { level: 3, name: "Example Reports" }),
     ).toBeInTheDocument();
-    expect(en.textContent).toContain("never connected to your OpenMapX account");
-    expect(backupStatement(en, "Traffic and Hazard Reports")).toContain("12 months");
-    const de = render(<PrivacyContentDe legal={legal} integrations={[crowdReports]} />).container;
+    expect(en.textContent).toContain("not linked to your account");
+    expect(backupStatement(en, "Example Reports")).toContain("12 months");
+    const de = render(<PrivacyContentDe legal={legal} integrations={[bilingual]} />).container;
     expect(
-      within(de).getByRole("heading", { level: 3, name: "Verkehrs- und Gefahrenmeldungen" }),
+      within(de).getByRole("heading", { level: 3, name: "Beispielmeldungen" }),
     ).toBeInTheDocument();
-    expect(de.textContent).toContain("nie mit Ihrem OpenMapX-Konto verbunden");
-    expect(backupStatement(de, "Verkehrs- und Gefahrenmeldungen")).toContain("12 Monate");
+    expect(de.textContent).toContain("nie mit Ihrem Konto verbunden");
+    expect(backupStatement(de, "Beispielmeldungen")).toContain("12\u00a0Monate");
   });
 
-  it("bolds exactly the labels the crowd-reports notice declares", () => {
-    const crowdReports: IntegrationMetadata = {
-      ...integration("crowd-reports"),
-      strings: { en: crowdReportsEn, de: crowdReportsDe },
+  it("bolds exactly the labels an extension privacy notice declares", () => {
+    const labeled: IntegrationMetadata = {
+      ...integration("example-reports"),
+      strings: {
+        en: {
+          privacyNotice: {
+            title: "Example Reports",
+            paragraphs: [
+              { label: "Reporting identity.", text: "Local key." },
+              { label: "What is sent.", text: "Coordinates." },
+              { label: "What is published.", text: "Status." },
+              "Plain paragraph without a label.",
+            ],
+          },
+        },
+      },
     };
-    render(<PrivacyContentEn legal={legal} integrations={[crowdReports]} />);
+    render(<PrivacyContentEn legal={legal} integrations={[labeled]} />);
     const section = document.getElementById(sectionSlug("8. Features of Installed Extensions"));
     expect(section).not.toBeNull();
     expect([...(section?.querySelectorAll("strong") ?? [])].map((s) => s.textContent)).toEqual([
-      "A reporting identity on this device, not linked to your account.",
+      "Reporting identity.",
       "What is sent.",
-      "What OpenConditions keeps.",
       "What is published.",
-      "Ending the link.",
     ]);
   });
 

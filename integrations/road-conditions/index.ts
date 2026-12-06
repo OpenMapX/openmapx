@@ -15,14 +15,14 @@ import type { RoadConditionEvent } from "./types.js";
 const ROAD_EVENT_CACHE_MAX_AGE_S = 60;
 
 /**
- * The situation ids `/bindings` reads: OpenConditions situations, whose
- * record API serves bindings. Any other id is refused before it can reach a
- * provider's request path.
+ * Provider-prefixed situation ids accepted by `/bindings`: `<prefix>:situation:<id>`
+ * without path, query or fragment separators (`/`, `\`, `?`, `#`), so an arbitrary
+ * query value cannot alter a provider's upstream request path.
  */
-const BINDABLE_SITUATION_ID = /^oc:situation:[^/\\?#]+$/;
+const BINDABLE_SITUATION_ID = /^[a-z0-9][a-z0-9-]*:situation:[^/\\?#]+$/;
 
 /**
- * The most situations one `/events` reply carries. The OpenConditions display
+ * The most situations one `/events` reply carries. A single provider's display
  * read stops after 2,000 situations, so this cap binds only when further
  * providers add to it; the browser's reply ceiling is derived from it. A
  * reply the cap shortened says so with `truncated: true`.
@@ -65,9 +65,9 @@ function listParam(raw: string | undefined): string[] {
  * Parse a `west,south,east,north` query param into a BBox, rejecting malformed
  * or out-of-domain input rather than silently substituting a wrong value.
  *
- * NOTE: this is a byte-identical copy of `parseBbox` in OpenConditions'
- * `services/ingest/src/api/query.ts` — there is no shared package either
- * side imports from, so any future change here must be mirrored there too.
+ * NOTE: kept aligned with the provider's own `parseBbox` query parser — there
+ * is no shared package either side imports from, so any future change here
+ * must be mirrored there too.
  */
 export function parseBbox(raw: string | undefined): BBox | null {
   if (typeof raw !== "string" || !raw) return null;
@@ -110,7 +110,7 @@ export function setup(ctx: HostIntegrationContext): void {
   // Aggregates every enabled road-conditions provider into one GeoJSON
   // FeatureCollection — consumed by both the map overlay and navigation.
   // `kinds` are registry kinds to keep, `excludeKinds` registry kinds to leave
-  // out and `types` bare registry type codes, AND-ed as OpenConditions
+  // out and `types` bare registry type codes, AND-ed as the provider
   // filters them; `minSeverity` is a severity label, and an unknown label
   // reads as no threshold.
   ctx.registerRoute("GET", "/events", async (req, reply) => {
@@ -216,7 +216,7 @@ export function setup(ctx: HostIntegrationContext): void {
       id.length > 512 ||
       !BINDABLE_SITUATION_ID.test(id)
     ) {
-      reply.status(400).send({ error: "provider and an OpenConditions situation id required" });
+      reply.status(400).send({ error: "provider and a situation id required" });
       return;
     }
     const provider = collectProviders(ctx).find((p) => p.id === providerId);

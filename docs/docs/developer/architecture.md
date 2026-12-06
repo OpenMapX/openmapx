@@ -120,7 +120,6 @@ module.
 | `@openmapx/presets`                                                                                                                                                                                                                                                  | OSM preset matching and category chips, built on iD's tagging schema.                                                                                                                                                                                                                                    |
 | `@openmapx/ev-charge-planner`                                                                                                                                                                                                                                        | Pure EV trip planning: vehicle energy models, charge curves, corridor candidates, matrix scoring, network/availability/tariff policy, and itinerary estimates.                                                                                                                                           |
 | `@openmapx/extension-cli`                                                                                                                                                                                                                                            | Extension scaffolding, lint, backend/web builds, validation, deterministic packaging and bundle manifests.                                                                                                                                                                                               |
-| `@openmapx/openconditions-contrib-client`                                                                                                                                                                                                                            | Browser-side device keys, structural validation and RFC 8785/ES256 signing of OpenConditions situation and observation claims, and signed votes on records for crowd reports.                                                                                                                            |
 | `@openmapx/transitous-core`                                                                                                                                                                                                                                          | Shared Transitous catalog normalization and feed-selection logic used by the CLI, API, and data pipeline.                                                                                                                                                                                                |
 | `@openmapx/place-ids`, `@openmapx/mangrove-client`, `@openmapx/mangrove-react`, `@openmapx/command-palette`, `@openmapx/noaa-coops-data`, `@openmapx/ourairports-data`, `@openmapx/hardlinks`, `@openmapx/motis-feed-proxy-config`, `@openmapx/hey-api-client-fetch` | Focused utilities: stable place identifiers, Mangrove review signing, the search palette, bundled open datasets (tide stations, airports), the local hardlink applier, the MOTIS feed-proxy nginx config renderer, and the workspace fetch runtime used by generated API clients.                        |
 
@@ -552,7 +551,8 @@ of the typed contracts in `@openmapx/integration-framework/src/contracts/`:
 so the orchestrator dispatches by declared capability rather than reflection),
 `RealtimeProvider` (vehicle positions, trip updates, situation feeds), or
 `MobilityDataSourceProvider` (bike/scooter/car-sharing). Parking, fuel, EV
-charging, and webcams read OpenConditions through the typed `ParkingSiteProvider`,
+charging, and webcams read installed providers (such as the OpenConditions
+extension) through the typed `ParkingSiteProvider`,
 `FuelStationProvider`, `ChargingSiteProvider`, and `CameraProvider` contracts. Each provider declares its coverage box, priority, and a static
 `attribution`, and returns `MobilityResult<T>`. The orchestrator dispatches on
 capability, coverage, and current health.
@@ -572,15 +572,17 @@ have domain-specific provider contracts registered through
 Air quality has a separate canonical evidence/standards model in
 `@openmapx/air-quality`; see the [provider guide](./air-quality-integrations.md).
 
-### Bulk datasets live in OpenConditions
+### Bulk datasets live in installed extensions
 
 Registries too large to fetch per request (national EV-charging, parking, fuel
 and traffic-camera registers) and the hazard feeds (weather alerts, fire
-detections, earthquakes, natural events) are not ingested by OpenMapX.
-OpenConditions fetches, parses and links them, and OpenMapX's orchestrators read
-the result through the `charging-sites`, `parking-sites`, `fuel-stations`,
-`cameras` and `hazards` providers, so bulk datasets present the same canonical
-shape as every other source.
+detections, earthquakes, natural events) are not ingested by OpenMapX. An
+installable extension such as
+[OpenConditions](../administration/community-extensions.md#example-openconditions)
+fetches, parses and links them, and registers providers for the
+`charging-sites`, `parking-sites`, `fuel-stations`, `cameras` and `hazards`
+contracts so OpenMapX's orchestrators present bulk datasets in the same
+canonical shape as every other source.
 
 ## Where to go next
 

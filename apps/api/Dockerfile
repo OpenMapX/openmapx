@@ -32,7 +32,6 @@ COPY packages/integration-framework/package.json packages/integration-framework/
 COPY packages/integration-sdk/package.json packages/integration-sdk/
 COPY packages/mangrove-client/package.json packages/mangrove-client/
 COPY packages/noaa-coops-data/package.json packages/noaa-coops-data/
-COPY packages/openconditions-contrib-client/package.json packages/openconditions-contrib-client/
 COPY packages/ourairports-data/package.json packages/ourairports-data/
 COPY packages/open-landmarks-client/package.json packages/open-landmarks-client/
 COPY packages/place-ids/package.json packages/place-ids/
@@ -67,7 +66,6 @@ COPY packages/integration-framework/package.json packages/integration-framework/
 COPY packages/integration-sdk/package.json packages/integration-sdk/
 COPY packages/mangrove-client/package.json packages/mangrove-client/
 COPY packages/noaa-coops-data/package.json packages/noaa-coops-data/
-COPY packages/openconditions-contrib-client/package.json packages/openconditions-contrib-client/
 COPY packages/ourairports-data/package.json packages/ourairports-data/
 COPY packages/open-landmarks-client/package.json packages/open-landmarks-client/
 COPY packages/place-ids/package.json packages/place-ids/
@@ -194,7 +192,6 @@ COPY packages/integration-framework/ packages/integration-framework/
 COPY packages/integration-sdk/ packages/integration-sdk/
 COPY packages/mangrove-client/ packages/mangrove-client/
 COPY packages/noaa-coops-data/ packages/noaa-coops-data/
-COPY packages/openconditions-contrib-client/ packages/openconditions-contrib-client/
 COPY packages/ourairports-data/ packages/ourairports-data/
 COPY packages/open-landmarks-client/ packages/open-landmarks-client/
 COPY packages/place-ids/ packages/place-ids/
@@ -214,7 +211,6 @@ COPY --from=prod-deps /app/packages/integration-framework/node_modules ./package
 COPY --from=prod-deps /app/packages/integration-sdk/node_modules ./packages/integration-sdk/node_modules
 COPY --from=prod-deps /app/packages/mangrove-client/node_modules ./packages/mangrove-client/node_modules
 COPY --from=prod-deps /app/packages/noaa-coops-data/node_modules ./packages/noaa-coops-data/node_modules
-COPY --from=prod-deps /app/packages/openconditions-contrib-client/node_modules ./packages/openconditions-contrib-client/node_modules
 COPY --from=prod-deps /app/packages/ourairports-data/node_modules ./packages/ourairports-data/node_modules
 COPY --from=prod-deps /app/packages/open-landmarks-client/node_modules ./packages/open-landmarks-client/node_modules
 COPY --from=prod-deps /app/packages/presets/node_modules ./packages/presets/node_modules

@@ -149,8 +149,8 @@ describe("integration HTTP private-host policy", () => {
   });
 
   it.each([
-    ["openconditions", "openconditions-ingest", "OPENCONDITIONS_URL"],
-    ["crowd-reports", "openconditions-contributions-api", "OPENCONDITIONS_CONTRIBUTIONS_URL"],
+    ["example-provider", "example-ingest", "EXAMPLE_PROVIDER_URL"],
+    ["example-reports", "example-reports-api", "EXAMPLE_REPORTS_URL"],
   ])(
     "allows %s only the %s service the registry resolved, not an environment endpoint",
     (id, serviceId, key) => {
