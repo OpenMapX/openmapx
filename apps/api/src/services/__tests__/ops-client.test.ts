@@ -6,6 +6,7 @@ import {
   type OpsOperationKind,
   type OpsSettlement,
   type OpsSubmitResult,
+  opsBusyHolderMessage,
 } from "@openmapx/core/ops";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -18,6 +19,7 @@ import {
   followOpsEvents,
   OpsObservationPending,
   OpsSettledByOtherRelease,
+  submitOpsOperationWithRecovery,
   waitForOpsResult,
 } from "../ops-client.js";
 
@@ -893,4 +895,59 @@ it("bounds an inflight status read by the observer deadline without canceling ex
     waitForOpsResult(client, admission.kind, admission, { observerDeadlineAt: Date.now() + 20 }),
   ).rejects.toMatchObject({ name: "OpsObservationPending", reason: "observer_deadline" });
   expect(client.cancel).not.toHaveBeenCalled();
+});
+
+it("records validated busy holder detail on OpsObservationPending for fresh and resubmitted 409 refusals", async () => {
+  const heldBy = opsBusyHolderMessage({
+    target: "data-manager",
+    executor: "data-manager",
+    operationKey: `opk1_${"h".repeat(24)}`,
+    ownerKind: "notable-places-build",
+    state: "held",
+  });
+  const busyError = new OpsClientError("busy", 409);
+  busyError.message = heldBy;
+  const unvalidatedBusy = new OpsClientError("busy", 409);
+  unvalidatedBusy.message = "unvalidated free text";
+  const client = fakeClient({
+    execute: vi
+      .fn()
+      .mockRejectedValueOnce(busyError)
+      .mockRejectedValueOnce(busyError)
+      .mockRejectedValueOnce(unvalidatedBusy),
+    lookup: vi.fn().mockRejectedValue(new OpsClientError("not_found", 404)),
+  });
+  const operation = {
+    kind: "service.start" as const,
+    serviceId: "svc-one",
+    expectedConfigurationRevisionId: `cfg1_${"r".repeat(43)}`,
+  };
+  await expect(
+    submitOpsOperationWithRecovery(client, operation, "opk1_busyHolderTest00001", {
+      recoveryTimeoutMs: 20,
+    }),
+  ).rejects.toMatchObject({
+    name: "OpsObservationPending",
+    reason: "busy",
+    detail: heldBy,
+  });
+  await expect(
+    submitOpsOperationWithRecovery(client, operation, "opk1_busyHolderTest00001", {
+      admissionAlreadyAttempted: true,
+      recoveryTimeoutMs: 20,
+    }),
+  ).rejects.toMatchObject({
+    name: "OpsObservationPending",
+    reason: "busy",
+    detail: heldBy,
+  });
+  await expect(
+    submitOpsOperationWithRecovery(client, operation, "opk1_busyHolderTest00002", {
+      recoveryTimeoutMs: 20,
+    }),
+  ).rejects.toMatchObject({
+    name: "OpsObservationPending",
+    reason: "busy",
+    detail: undefined,
+  });
 });

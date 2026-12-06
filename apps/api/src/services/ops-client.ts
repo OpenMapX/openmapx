@@ -6,6 +6,7 @@ import {
   type ConfigurationApplyResult,
   configurationApplyOfSettlement,
   configurationApplyResultSchema,
+  isOpsBusyHolderMessage,
   OPS_KIND_POLICIES,
   OPS_MAX_EVENT_BATCH,
   OPS_MAX_EVENT_MESSAGE_BYTES,
@@ -70,7 +71,9 @@ export class OpsObservationPending extends Error {
       | "observer_deadline"
       | "recovery_required"
       | "unavailable"
-      | "invalid_identity",
+      | "invalid_identity"
+      | "busy",
+    readonly detail?: string,
   ) {
     super("Operations observation is pending");
     this.name = "OpsObservationPending";
@@ -230,6 +233,14 @@ function isAbortError(error: unknown): boolean {
 
 function isTransientTransportError(error: unknown): boolean {
   return isAbortError(error) || ["runtime", "timeout", "busy"].includes(errorClass(error) ?? "");
+}
+
+function busyHolderDetail(error: unknown): string | undefined {
+  return error instanceof OpsClientError &&
+    error.errorClass === "busy" &&
+    isOpsBusyHolderMessage(error.message)
+    ? error.message
+    : undefined;
 }
 
 function validatePositiveBounded(value: number, maximum: number, label: string): void {
@@ -657,8 +668,14 @@ export async function submitOpsOperationWithRecovery<K extends OpsOperationKind>
       !options.admissionAlreadyAttempted ||
       lookedUp.outcome !== "not_found" ||
       OPS_KIND_POLICIES[operation.kind].execution !== "async"
-    )
-      throw new OpsObservationPending({ kind: operation.kind, operationKey }, "transport");
+    ) {
+      const busy = errorClass(firstError) === "busy";
+      throw new OpsObservationPending(
+        { kind: operation.kind, operationKey },
+        busy ? "busy" : "transport",
+        busyHolderDetail(firstError),
+      );
+    }
     throwIfAborted(options.signal);
     try {
       return await client.execute(operation, {
@@ -669,8 +686,14 @@ export async function submitOpsOperationWithRecovery<K extends OpsOperationKind>
         payload: options.payload,
       });
     } catch (error) {
-      if (isTransientTransportError(error))
-        throw new OpsObservationPending({ kind: operation.kind, operationKey }, "transport");
+      if (isTransientTransportError(error)) {
+        const busy = errorClass(error) === "busy";
+        throw new OpsObservationPending(
+          { kind: operation.kind, operationKey },
+          busy ? "busy" : "transport",
+          busyHolderDetail(error),
+        );
+      }
       translateError(error);
     }
   }

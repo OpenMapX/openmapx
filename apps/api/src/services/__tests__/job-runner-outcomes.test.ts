@@ -1,4 +1,8 @@
-import { createControlRootOperationKey, OpsClientError } from "@openmapx/core/ops";
+import {
+  createControlRootOperationKey,
+  OpsClientError,
+  opsBusyHolderMessage,
+} from "@openmapx/core/ops";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, assert, beforeEach, expect, it, vi } from "vitest";
@@ -20,6 +24,7 @@ const store = vi.hoisted(() => ({
   selectError: undefined as Error | undefined,
   selects: 0,
   opsClient: undefined as unknown,
+  logInserts: [] as Array<{ params: unknown[] }>,
 }));
 vi.mock("../ops-client", async (importActual) => {
   const actual = await importActual<typeof import("../ops-client")>();
@@ -90,6 +95,11 @@ vi.mock("../../db", () => {
   return {
     db: {
       ...makeTx(),
+      execute: async (query: SQL) => {
+        const compiled = new PgDialect().sqlToQuery(query);
+        store.logInserts.push({ params: compiled.params });
+        return [{ owned: true, seq: store.logInserts.length }];
+      },
       transaction: async <T>(fn: (tx: ReturnType<typeof makeTx>) => Promise<T>) => fn(makeTx()),
     },
   };
@@ -115,6 +125,7 @@ beforeEach(() => {
   store.selectError = undefined;
   store.selects = 0;
   store.opsClient = undefined;
+  store.logInserts.length = 0;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -738,4 +749,76 @@ it("does not let JobOwnershipLost escape executeJob when settle loses ownership"
       new AbortController().signal,
     ),
   ).resolves.toBeUndefined();
+});
+
+it("records busy observation holder detail and logs once per distinct holder across polls", async () => {
+  const holderA = opsBusyHolderMessage({
+    target: "data-manager",
+    executor: "data-manager",
+    operationKey: `opk1_${"a".repeat(24)}`,
+    ownerKind: "notable-places-build",
+    state: "held",
+  });
+  const holderB = opsBusyHolderMessage({
+    target: "data-manager",
+    executor: "data-manager",
+    operationKey: `opk1_${"b".repeat(24)}`,
+    ownerKind: "tiles-import",
+    state: "held",
+  });
+  let currentHolder = holderA;
+  jobRunner.register("extension.enable", async () => {
+    throw new OpsObservationPending(
+      { kind: "service.start", operationKey: "opk1_busyLogTest00000001" },
+      "busy",
+      currentHolder,
+    );
+  });
+
+  // First poll with holderA: records observation detail and logs once.
+  await run("extension.enable", {});
+  const firstResultPatch = firstJsonParam(
+    new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL),
+  );
+  const firstProtocolPatch = new PgDialect().sqlToQuery(
+    store.writes.at(-1)?.values.protocol as SQL,
+  );
+  const firstHandler = JSON.parse(firstProtocolPatch.params[0] as string) as Record<
+    string,
+    unknown
+  >;
+  expect(firstResultPatch).toMatchObject({
+    observation: { state: "unknown", reason: "busy", detail: holderA },
+  });
+  expect(store.logInserts).toHaveLength(1);
+  expect(JSON.stringify(store.logInserts[0]?.params)).toContain(holderA);
+
+  // Second poll with the same holderA: updates observation, does NOT log again.
+  await run("extension.enable", { ...firstResultPatch, ...firstHandler });
+  const secondResultPatch = firstJsonParam(
+    new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL),
+  );
+  const secondProtocolPatch = new PgDialect().sqlToQuery(
+    store.writes.at(-1)?.values.protocol as SQL,
+  );
+  const secondHandler = JSON.parse(secondProtocolPatch.params[0] as string) as Record<
+    string,
+    unknown
+  >;
+  expect(secondResultPatch).toMatchObject({
+    observation: { state: "unknown", reason: "busy", detail: holderA },
+  });
+  expect(store.logInserts).toHaveLength(1);
+
+  // Third poll with a different holderB: records holderB and logs one new line.
+  currentHolder = holderB;
+  await run("extension.enable", { ...secondResultPatch, ...secondHandler });
+  const thirdResultPatch = firstJsonParam(
+    new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL),
+  );
+  expect(thirdResultPatch).toMatchObject({
+    observation: { state: "unknown", reason: "busy", detail: holderB },
+  });
+  expect(store.logInserts).toHaveLength(2);
+  expect(JSON.stringify(store.logInserts[1]?.params)).toContain(holderB);
 });

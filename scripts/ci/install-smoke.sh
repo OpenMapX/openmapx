@@ -230,7 +230,12 @@ print_job_diagnostics() {
       failedStep: result.failedStep ?? null,
       rollback: result.rollback ?? null,
       observation: obs
-        ? { state: obs.state ?? null, reason: obs.reason ?? null, nextCheckAt: obs.nextCheckAt ?? null }
+        ? {
+            state: obs.state ?? null,
+            reason: obs.reason ?? null,
+            detail: obs.detail ?? null,
+            nextCheckAt: obs.nextCheckAt ?? null,
+          }
         : null,
     };
     console.log(JSON.stringify(summary, null, 2));

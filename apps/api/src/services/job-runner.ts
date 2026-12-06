@@ -5,7 +5,11 @@ import {
 } from "@openmapx/core/api-contracts";
 import { itemAt } from "@openmapx/core/item-at";
 import { ACTIVE_JOB_STATUSES, type AdminJobType, type JobStatus } from "@openmapx/core/jobs";
-import { canonicalJson, hardlinkApplySummarySchema } from "@openmapx/core/ops";
+import {
+  canonicalJson,
+  hardlinkApplySummarySchema,
+  isOpsBusyHolderMessage,
+} from "@openmapx/core/ops";
 import { and, asc, eq, inArray, not, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJobStatusIn } from "../db/admin-job-schema";
@@ -1428,14 +1432,37 @@ class AdminJobRunner {
 
     if (!observe) this.announce(jobId, "running", { startedAt: new Date().toISOString() });
     const startedAtMs = Date.now();
-    const pending = async (reason: OpsObservationPending["reason"]) => {
+    const pending = async (reason: OpsObservationPending["reason"], detail?: string) => {
+      const validatedDetail =
+        reason === "busy" && isOpsBusyHolderMessage(detail) ? detail : undefined;
+      const loggedHolders = Array.isArray(ctx.checkpointResult?._busyLoggedHolders)
+        ? (ctx.checkpointResult._busyLoggedHolders as unknown[]).filter(
+            (entry): entry is string => typeof entry === "string",
+          )
+        : [];
+      const isNewHolder = validatedDetail !== undefined && !loggedHolders.includes(validatedDetail);
+      if (isNewHolder && !signal.aborted) {
+        const sourceEventId = `busy:${createHash("sha256").update(validatedDetail).digest("hex").slice(0, 24)}`;
+        try {
+          await ctx.log(`Waiting for busy target: ${validatedDetail}`, "stdout", sourceEventId);
+        } catch (error) {
+          if (error instanceof JobOwnershipLost) return;
+          // Logging failure never prevents parking the job for observation.
+        }
+      }
+      const nextLoggedHolders =
+        isNewHolder && loggedHolders.length < 32
+          ? [...loggedHolders, validatedDetail]
+          : loggedHolders;
       try {
         const attempts = Math.min(12, Number(ctx.checkpointResult?._observationAttempts ?? 0) + 1);
         const observationPatch = {
           _observationAttempts: attempts,
+          ...(nextLoggedHolders.length > 0 ? { _busyLoggedHolders: nextLoggedHolders } : {}),
           observation: {
             state: "unknown",
             reason,
+            ...(validatedDetail ? { detail: validatedDetail } : {}),
             nextCheckAt: new Date(
               Date.now() + Math.min(60_000, 5_000 * 2 ** (attempts - 1)),
             ).toISOString(),
@@ -1641,7 +1668,7 @@ class AdminJobRunner {
     } catch (err) {
       if (err instanceof JobOwnershipLost || err instanceof JobPersistenceUnavailable) return;
       if (err instanceof OpsObservationPending || err instanceof JobObservationPending)
-        await pending(err.reason);
+        await pending(err.reason, err.detail);
       else if (signal.aborted || (err instanceof Error && err.name === "AbortError"))
         await pending("observer_deadline");
       else if (observe && !(err instanceof AdminJobFailure) && !(err instanceof ApiOpsError))
