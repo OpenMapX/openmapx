@@ -2274,7 +2274,8 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
               .map((line) => JSON.parse(line) as string[]),
             recreates = native.filter((args) => args.includes("--force-recreate"));
           expect(recreates.map((args) => args.at(-1))).toEqual(["motis", "valhalla"]);
-          expect(recreates.every((args) => args.includes("--no-deps") === noDeps)).toBe(true);
+          // The targets are replaced alone either way; noDeps only skips starting their dependencies.
+          expect(recreates.every((args) => args.includes("--no-deps"))).toBe(true);
           expect(services.readAppliedServiceIds(host.infraDir, host.loaded)).toEqual(
             new Set(["data-manager", "motis", "valhalla"]),
           );
