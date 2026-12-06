@@ -33,7 +33,7 @@ const SCHEMA_CALL_PATTERN = /\bconditions\.[a-z_]+\(/g;
 const IDENTIFIER_PATTERNS: readonly RegExp[] = [
   /OPENCONDITIONS_[A-Z_]+/g,
   /openconditions-(?:ingest-heavy|ingest|contributions-api|federation)\b/g,
-  /openconditions_(?:ingest|contributions)\b/g,
+  /openconditions_(?:ingest|contributions)/g,
   /(["'])(?:openconditions|crowd-reports)\1/g,
 ];
 
