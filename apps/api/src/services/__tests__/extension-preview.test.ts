@@ -726,4 +726,92 @@ describe("previewExtensionInstall", () => {
       ]),
     );
   });
+
+  it('lists settings with default "" as optional and does not require a review when an update adds them', async () => {
+    state.services.set(
+      "demo",
+      demoService({
+        configSchema: {
+          properties: {
+            DEMO_INSTANCE_ID: { type: "string" },
+            CROWD_LICENSE: { type: "string", default: "" },
+            CROWD_SOURCE_URI: { type: "string", default: "", pattern: "^https://" },
+            INGEST_FEEDS: { type: "string", default: "" },
+          },
+          required: ["DEMO_INSTANCE_ID"],
+        },
+      }),
+    );
+    const withOptional = manifest({
+      config: [
+        { key: "instanceId", targets: [{ component: "service:demo", key: "DEMO_INSTANCE_ID" }] },
+        {
+          key: "crowdLicense",
+          default: "",
+          targets: [{ component: "service:demo", key: "CROWD_LICENSE" }],
+        },
+        {
+          key: "crowdSourceUri",
+          default: "",
+          targets: [{ component: "service:demo", key: "CROWD_SOURCE_URI" }],
+        },
+        {
+          key: "ingestFeeds",
+          default: "",
+          targets: [{ component: "service:demo", key: "INGEST_FEEDS" }],
+        },
+      ],
+    });
+    const first = await previewExtensionInstall({
+      manifest: withOptional,
+      sourceTrust: "community",
+    });
+    expect(first.problems).toEqual([]);
+    expect(first.confirmation).toMatch(/^[a-f0-9]{64}$/);
+    expect(
+      first.settings.filter((entry) =>
+        ["crowdLicense", "crowdSourceUri", "ingestFeeds"].includes(entry.key),
+      ),
+    ).toEqual([
+      {
+        key: "crowdLicense",
+        secret: false,
+        generated: false,
+        required: false,
+        hasValue: false,
+        targets: [{ component: "service:demo", key: "CROWD_LICENSE" }],
+      },
+      {
+        key: "crowdSourceUri",
+        secret: false,
+        generated: false,
+        required: false,
+        hasValue: false,
+        targets: [{ component: "service:demo", key: "CROWD_SOURCE_URI" }],
+      },
+      {
+        key: "ingestFeeds",
+        secret: false,
+        generated: false,
+        required: false,
+        hasValue: false,
+        targets: [{ component: "service:demo", key: "INGEST_FEEDS" }],
+      },
+    ]);
+
+    registered("demo", {
+      approvedGrants: [
+        "database-role:demo_writer",
+        "platform-service:postgis",
+        "reachable-by-platform",
+      ],
+    });
+    const update = await previewExtensionInstall({
+      manifest: withOptional,
+      sourceTrust: "community",
+    });
+    expect(update.problems).toEqual([]);
+    expect(update.changes?.addedRequiredSettings).toEqual([]);
+    expect(update.changes?.reviewRequired).toBe(false);
+  });
 });

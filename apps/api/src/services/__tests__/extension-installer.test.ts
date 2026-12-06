@@ -922,6 +922,89 @@ describe("installExtension", () => {
     expect(stageExtensionSettings).not.toHaveBeenCalled();
   });
 
+  it('succeeds through settings.stage when optional settings with default "" are not supplied', async () => {
+    const actualSettings =
+      await vi.importActual<typeof import("../extension-settings")>("../extension-settings");
+    const insertedRows: Array<Record<string, unknown>> = [];
+    const fakeTx = {
+      select: () => ({ from: () => ({ where: async () => [] }) }),
+      delete: () => ({ where: async () => undefined }),
+      insert: () => ({
+        values: (row: Record<string, unknown>) => ({
+          onConflictDoUpdate: async () => {
+            insertedRows.push(row);
+          },
+          onConflictDoNothing: () => ({
+            returning: async () => {
+              insertedRows.push(row);
+              return [{ key: row.key }];
+            },
+          }),
+        }),
+      }),
+      update: () => ({ set: () => ({ where: async () => undefined }) }),
+    };
+    vi.mocked(stageExtensionSettings).mockImplementation((_tx, targetManifest, supplied, opts) =>
+      actualSettings.stageExtensionSettings(fakeTx as never, targetManifest, supplied, opts),
+    );
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: [
+            {
+              manifest: communityManifest("svc-one", {
+                configSchema: {
+                  properties: {
+                    CROWD_LICENSE: { type: "string", default: "" },
+                    CROWD_SOURCE_URI: { type: "string", default: "" },
+                    INGEST_FEEDS: { type: "string", default: "" },
+                  },
+                },
+              }),
+              path: "svc-one",
+            },
+          ],
+        }) as never,
+    );
+    const manifest = {
+      ...MANIFEST,
+      config: [
+        {
+          key: "crowdLicense",
+          default: "",
+          targets: [{ component: "service:svc-one", key: "CROWD_LICENSE" }],
+        },
+        {
+          key: "crowdSourceUri",
+          default: "",
+          targets: [{ component: "service:svc-one", key: "CROWD_SOURCE_URI" }],
+        },
+        {
+          key: "ingestFeeds",
+          default: "",
+          targets: [{ component: "service:svc-one", key: "INGEST_FEEDS" }],
+        },
+      ],
+    } as ExtensionManifest;
+    const opts = { manifest, sourceTrust: "community" as const };
+    const confirmation = await confirmationFor(opts);
+    await expect(installExtension(makeCtx(), { ...opts, confirmation })).resolves.toEqual({
+      id: "bundle-x",
+      components: 2,
+    });
+    expect(insertedRows).toEqual([]);
+
+    // Supplying "" for an optional setting is also accepted as unset.
+    await expect(
+      installExtension(makeCtx(), {
+        ...opts,
+        confirmation,
+        settings: [{ key: "crowdLicense", value: "" }],
+      }),
+    ).resolves.toEqual({ id: "bundle-x", components: 2 });
+    expect(insertedRows).toEqual([]);
+  });
+
   it("stops an update that adds a host port or a required setting without a review", async () => {
     installedState.manifest = MANIFEST;
     inspectMock.mockImplementation(

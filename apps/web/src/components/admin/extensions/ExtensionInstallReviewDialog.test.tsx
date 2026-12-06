@@ -531,6 +531,31 @@ describe("the install review", () => {
     });
   });
 
+  it("shows optional settings as empty optional fields and lets confirmation proceed without them", async () => {
+    const onConfirm = vi.fn();
+    const preview = previewWith({
+      settings: [
+        setting("crowdLicense", { required: false, hasValue: false }),
+        setting("crowdSourceUri", { required: false, hasValue: false }),
+      ],
+    });
+    render(<ExtensionInstallReviewDialog preview={preview} {...props} onConfirm={onConfirm} />);
+    const license = screen.getByLabelText(/crowdLicense/);
+    const sourceUri = screen.getByLabelText(/crowdSourceUri/);
+    expect(license).toHaveValue("");
+    expect(license).not.toBeRequired();
+    expect(sourceUri).toHaveValue("");
+    expect(sourceUri).not.toBeRequired();
+    expect(screen.getAllByText("Optional")).toHaveLength(2);
+    const installButton = screen.getByRole("button", { name: "Install extension" });
+    expect(installButton).toBeEnabled();
+    await userEvent.click(installButton);
+    expect(onConfirm).toHaveBeenCalledWith({
+      confirmation: preview.confirmation,
+      settings: {},
+    });
+  });
+
   it("asks for a secret in a password field that is never filled in", async () => {
     const onConfirm = vi.fn();
     render(

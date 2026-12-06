@@ -5296,6 +5296,7 @@
     "settingsHeading": "Settings",
     "settingGenerated": "Created automatically.",
     "settingRequired": "Required",
+    "settingOptional": "Optional",
     "settingKeep": "Leave empty to keep the stored value.",
     "backupBeforeUpdate": "Take a full backup first (the database and every volume marked for backup)",
     "updateExtension": "Update extension",

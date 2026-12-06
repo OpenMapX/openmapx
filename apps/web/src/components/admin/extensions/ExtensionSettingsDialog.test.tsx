@@ -223,4 +223,42 @@ describe("the settings of an installed extension", () => {
     expect(key(1)).not.toBe(key(0));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
+
+  it("shows an unset optional setting as an empty optional field and allows clearing a set one", async () => {
+    const optionalSettings: AdminExtensionSetting[] = [
+      {
+        key: "crowdLicense",
+        secret: false,
+        generated: false,
+        required: false,
+        hasValue: false,
+        targets: [{ component: "service:ingest", key: "CROWD_LICENSE" }],
+      },
+      {
+        key: "crowdSourceUri",
+        secret: false,
+        generated: false,
+        required: false,
+        hasValue: true,
+        value: "https://crowd.example.org",
+        targets: [{ component: "service:ingest", key: "CROWD_SOURCE_URI" }],
+      },
+    ];
+    respond = (_url, init) =>
+      init.method !== "PUT" ? Response.json({ settings: optionalSettings }) : undefined;
+    const onClose = mount();
+    const license = await screen.findByLabelText(/crowdLicense/);
+    const sourceUri = await screen.findByLabelText(/crowdSourceUri/);
+    expect(license).toHaveValue("");
+    expect(license).not.toBeRequired();
+    expect(sourceUri).toHaveValue("https://crowd.example.org");
+    expect(screen.getAllByText("Optional")).toHaveLength(2);
+    await userEvent.clear(sourceUri);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(JSON.parse(String(puts()[0]?.init.body))).toEqual({
+      values: { crowdSourceUri: "" },
+    });
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
 });

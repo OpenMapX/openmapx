@@ -112,7 +112,13 @@ export function ExtensionSettingsForm({
         const helper =
           error ??
           setting.attention?.message ??
-          (missing ? t("settingRequired") : keeps ? t("settingKeep") : undefined);
+          (missing
+            ? t("settingRequired")
+            : keeps
+              ? t("settingKeep")
+              : !setting.required
+                ? t("settingOptional")
+                : undefined);
         return (
           <Stack key={setting.key} sx={{ gap: 0.25 }}>
             <TextField
