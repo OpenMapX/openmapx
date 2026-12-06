@@ -421,7 +421,7 @@ export function registerServicesCommands(program: Command): void {
   services
     .command("update [ids...]")
     .description(
-      "Pull selected release/local images and replace one or more services (render + hardlinks, start their dependencies without replacing them, then docker compose up -d --force-recreate --no-deps)",
+      "Pull selected release/local images and replace one or more services (render + hardlinks, start their dependencies without replacing them, then docker compose up -d --force-recreate --no-deps). For api, the database migration's one-off container may still start or replace its dependencies",
     )
     .option("--preset <names>", "Comma/space-separated preset names")
     .option("--no-deps", "Skip starting the dependencies of the selected services")

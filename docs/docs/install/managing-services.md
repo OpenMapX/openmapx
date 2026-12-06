@@ -274,6 +274,9 @@ describes how to resolve one whose outcome is unknown.
   release pins stay. Select a newer
   application release through System → Updates or authenticated `system update` after `compose release --check`; see [Upgrading](./upgrading.md).
   Use `--no-deps` to skip starting the dependencies when they are already healthy.
+  For `api` without `--no-deps`, the database migration runs first in a one-off
+  container, which can still start or replace the API's dependencies by Compose's
+  own rules.
 - **`compose rotate-redis-password`** rotates Redis credentials after clients
   (`api`, `data-manager`, and any extension clients) are stopped. Follow the
   [Redis rotation procedure](../guides/supporting-infrastructure.md#valkey--the-cache)

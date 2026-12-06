@@ -110,8 +110,8 @@ describe("services update pull failures", () => {
     ]);
   });
 
-  /** Makes `web` depend on `transitous-runner`. */
-  function webDependsOnRunner() {
+  /** Makes `web` depend on `transitous-runner` started and, if asked, `api` healthy. */
+  function webDependsOnRunner(healthyApi = false) {
     writeFileSync(
       join(root, "services/web/service.json"),
       JSON.stringify({
@@ -122,7 +122,10 @@ describe("services update pull failures", () => {
         container: {
           image: "fixture/web",
           tag: "1",
-          dependsOn: [{ service: "transitous-runner", condition: "service_started" }],
+          dependsOn: [
+            { service: "transitous-runner", condition: "service_started" },
+            ...(healthyApi ? [{ service: "api", condition: "service_healthy" }] : []),
+          ],
         },
       }),
     );
@@ -131,11 +134,46 @@ describe("services update pull failures", () => {
   it("starts only the dependencies before replacing the named service alone", async () => {
     webDependsOnRunner();
     await expect(update("web")).rejects.toThrow("exit:0");
+    // A dependency needed only started is not waited for, as Compose would not.
     expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([
       [["pull", "web"]],
-      [["up", "-d", "--wait", "--no-recreate", "transitous-runner"]],
+      [["up", "-d", "--no-recreate", "transitous-runner"]],
       [["up", "-d", "--force-recreate", "--no-deps", "web"]],
     ]);
+  });
+
+  it("waits, within a bound, only for the dependencies needed healthy", async () => {
+    webDependsOnRunner(true);
+    await expect(update("web")).rejects.toThrow("exit:0");
+    const calls = vi.mocked(dockerComposeStream).mock.calls.map((call) => call[0]);
+    expect(calls).toEqual([
+      ["pull", "web"],
+      [
+        "up",
+        "-d",
+        "--wait",
+        "--wait-timeout",
+        expect.stringMatching(/^\d+$/),
+        "--no-recreate",
+        "api",
+      ],
+      ["up", "-d", "--no-recreate", "transitous-runner"],
+      ["up", "-d", "--force-recreate", "--no-deps", "web"],
+    ]);
+    // Half of what remains of the update's fifteen-minute budget.
+    const seconds = Number(calls[1]?.[4]);
+    expect(seconds).toBeGreaterThan(400);
+    expect(seconds).toBeLessThanOrEqual(450);
+  });
+
+  it("replaces nothing when the dependencies needed healthy fail to become healthy", async () => {
+    webDependsOnRunner(true);
+    vi.mocked(dockerComposeStream).mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    await expect(update("web")).rejects.toThrow("exit:1");
+    expect(vi.mocked(dockerComposeStream).mock.calls).toHaveLength(2);
+    expect(vi.mocked(console.error).mock.calls.flat().join("\n")).toMatch(
+      /The dependencies api did not start or become healthy within \d+ seconds; nothing was replaced/,
+    );
   });
 
   it("replaces nothing when starting the dependencies fails", async () => {
@@ -144,7 +182,7 @@ describe("services update pull failures", () => {
     await expect(update("web")).rejects.toThrow("exit:5");
     expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([
       [["pull", "web"]],
-      [["up", "-d", "--wait", "--no-recreate", "transitous-runner"]],
+      [["up", "-d", "--no-recreate", "transitous-runner"]],
     ]);
   });
 

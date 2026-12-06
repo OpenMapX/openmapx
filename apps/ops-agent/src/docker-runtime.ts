@@ -793,8 +793,7 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
               15000,
             ).then((result) => JSON.parse(result.stdout) as unknown));
           const list = await commands(configuration);
-          const [first] = list;
-          if (!first) throw Error("No Compose command to run");
+          if (list.length === 0) throw Error("No Compose command to run");
           // Direct DM Start is fixed --no-recreate; guarded DM recreation is
           // checked by the actual frozen-step verifier before this adapter.
           // All implicit coordinator creation stays outside this generic path.
@@ -815,15 +814,26 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
             )
               throw Error("Coordinator maintenance required before service creation");
           }
-          let result = await changed(first, context, LIFECYCLE_TIMEOUT_MS);
-          for (const next of list.slice(1)) {
-            if (context.artifactLease)
-              await assertArtifactTargetLeaseForward(context.artifactLease);
-            if (context.controlAuthority)
-              await assertControlExecutionForward(context.controlAuthority);
-            result = await changed(next, context, LIFECYCLE_TIMEOUT_MS);
+          for (const [index, command] of list.entries()) {
+            if (index > 0) {
+              if (context.artifactLease)
+                await assertArtifactTargetLeaseForward(context.artifactLease);
+              if (context.controlAuthority)
+                await assertControlExecutionForward(context.controlAuthority);
+            }
+            try {
+              await changed(command, context, LIFECYCLE_TIMEOUT_MS);
+            } catch (error) {
+              const wait = command.indexOf("--wait-timeout");
+              if (wait >= 0 && operation.serviceId)
+                context.emitLog(
+                  "stderr",
+                  `The dependencies ${command.slice(command.indexOf("--no-recreate") + 1).join(", ")} did not start or become healthy within ${command[wait + 1]} seconds; ${operation.serviceId} was not replaced`,
+                );
+              throw error;
+            }
           }
-          return result;
+          return { changed: true } as const;
         },
         context.signal,
       );
@@ -874,19 +884,43 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
   // the target's old container. Compose would otherwise also replace each
   // dependency whose configuration diverged, and stopping one that is this
   // agent kills the command halfway. So only the target's dependencies are
-  // started first, as they are, waiting until they run or are healthy; then
-  // the target alone is created or replaced.
-  const startDependencies = async (serviceId: string, configuration: () => Promise<unknown>) => {
-    const dependencies = services
-      .composeCreationDependencyIds(await configuration(), [serviceId])
-      .filter((id) => id !== serviceId);
-    return dependencies.length
-      ? [[...composePrefix(), "up", "-d", "--wait", "--no-recreate", ...dependencies]]
-      : [];
+  // started first, as they are, and the target alone is then created or
+  // replaced. The dependencies keep the conditions the target declares: the
+  // ones it needs healthy are waited for, within a bound that ends before the
+  // deadline with a reported failure; the ones it needs started are not, so a
+  // one-shot dependency that already exited is enough, as it is for Compose.
+  const startDependencies = async (
+    serviceId: string,
+    configuration: () => Promise<unknown>,
+    context: OpsExecutionContext,
+  ) => {
+    const { healthy, started } = services.composeDependencyConditions(await configuration(), [
+      serviceId,
+    ]);
+    const seconds = services.composeDependencyWaitSeconds(
+      Math.min(LIFECYCLE_TIMEOUT_MS, context.execution.deadlineAt - Date.now()),
+    );
+    return [
+      ...(healthy.length
+        ? [
+            [
+              ...composePrefix(),
+              "up",
+              "-d",
+              "--wait",
+              "--wait-timeout",
+              String(seconds),
+              "--no-recreate",
+              ...healthy,
+            ],
+          ]
+        : []),
+      ...(started.length ? [[...composePrefix(), "up", "-d", "--no-recreate", ...started]] : []),
+    ];
   };
   runtime["service.start"] = (operation, context) =>
     preparedCreation(operation, context, async (configuration) => [
-      ...(await startDependencies(operation.serviceId, configuration)),
+      ...(await startDependencies(operation.serviceId, configuration, context)),
       // A direct Data Manager start never replaces the existing coordinator.
       [
         ...composePrefix(),
@@ -905,7 +939,7 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
     changed([...composePrefix(), "restart", operation.serviceId], context, LIFECYCLE_TIMEOUT_MS);
   runtime["service.recreate"] = (operation, context) =>
     preparedCreation(operation, context, async (configuration) => [
-      ...(await startDependencies(operation.serviceId, configuration)),
+      ...(await startDependencies(operation.serviceId, configuration, context)),
       [...composePrefix(), "up", "-d", "--force-recreate", "--no-deps", operation.serviceId],
     ]);
   runtime["service.recreateIsolated"] = (operation, context) =>

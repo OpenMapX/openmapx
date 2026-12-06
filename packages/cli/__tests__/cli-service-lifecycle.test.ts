@@ -260,7 +260,7 @@ describe("actual CLI service lifecycle preparation", () => {
     expect(order).toEqual([
       ["pull", "api"],
       ["migrate"],
-      ["up", "-d", "--wait", "--no-recreate", "alpha"],
+      ["up", "-d", "--no-recreate", "alpha"],
       ["up", "-d", "--force-recreate", "--no-deps", "api"],
     ]);
     expect(await retainedReceipt()).toMatchObject({ phase: "complete", followUp: "complete" });
@@ -377,7 +377,7 @@ describe("actual CLI service lifecycle preparation", () => {
     [
       "start",
       [
-        ["up", "-d", "--wait", "--no-recreate", "beta"],
+        ["up", "-d", "--no-recreate", "beta"],
         ["up", "-d", "--no-deps", "alpha"],
       ],
     ],
@@ -385,7 +385,7 @@ describe("actual CLI service lifecycle preparation", () => {
       "update",
       [
         ["pull", "alpha"],
-        ["up", "-d", "--wait", "--no-recreate", "beta"],
+        ["up", "-d", "--no-recreate", "beta"],
         ["up", "-d", "--force-recreate", "--no-deps", "alpha"],
       ],
     ],
