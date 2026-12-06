@@ -46,6 +46,8 @@ export interface ExtensionBeingInstalled {
    * until then so a rollback leaves those rows as they were.
    */
   pendingRows: ExtensionSettingRow[];
+  /** Keys the job clears at its commit point, hidden from its own reads until then. */
+  clearedKeys?: ReadonlySet<string>;
 }
 
 /**
@@ -114,9 +116,10 @@ export async function currentExtensionSettingRows(
 ): Promise<ExtensionSettingRow[]> {
   const install = activeInstall();
   const pendingRows = install?.pendingRows ?? [];
-  const held = new Set(pendingRows.map((row) => row.key));
+  const clearedKeys = install?.clearedKeys;
+  const held = new Set([...pendingRows.map((row) => row.key), ...(clearedKeys ?? [])]);
   const current =
-    install && pendingRows.length > 0
+    install && held.size > 0
       ? [
           ...rows.filter((row) => row.extensionId !== install.manifest.id || !held.has(row.key)),
           ...pendingRows,

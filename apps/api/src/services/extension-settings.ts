@@ -68,6 +68,21 @@ function componentTarget(
 const isSecretField = (definition: FieldDefinition | undefined) =>
   definition?.["x-openmapx-secret"] === true;
 
+/**
+ * A non-secret, non-generated entry with `default: ""` is optional: left unset
+ * it stores no row and is not projected onto its targets, so each target's own
+ * default applies.
+ */
+export function isOptionalConfigEntry(entry: ExtensionConfigEntry): boolean {
+  return entry.secret !== true && entry.generated !== true && entry.default === "";
+}
+
+function hasDefaultValue(
+  entry: ExtensionConfigEntry,
+): entry is ExtensionConfigEntry & { default: string } {
+  return entry.default !== undefined && entry.default !== "";
+}
+
 type ComponentSchemas = {
   services: ReadonlyMap<string, ServiceManifest>;
   integrations: ReadonlyMap<string, { configSchema?: Record<string, unknown> }>;
@@ -152,14 +167,14 @@ export function extensionSettingProblems(
         problems.push(
           `config "${entry.key}" sets "${component.key}" of ${label}, which is not a string field`,
         );
-      } else if (entry.secret !== true && entry.default !== undefined) {
+      } else if (entry.secret !== true && hasDefaultValue(entry)) {
         const refusal = fieldRefusal(schema, component.key, entry.default);
         if (refusal)
           problems.push(
             `config "${entry.key}" has a default that "${component.key}" of ${label} refuses: ${refusal}`,
           );
       }
-      if (component.kind === "service") {
+      if (component.kind === "service" && !isOptionalConfigEntry(entry)) {
         const keys = covered.get(component.id) ?? new Set<string>();
         keys.add(component.key);
         covered.set(component.id, keys);
@@ -175,7 +190,8 @@ export function extensionSettingProblems(
       | undefined;
     const defined = properties(schema);
     for (const key of requiredKeys(schema)) {
-      if (covered.get(component.service)?.has(key) || defined[key]?.default !== undefined) continue;
+      const hasSchemaDefault = defined[key]?.default !== undefined && defined[key]?.default !== "";
+      if (covered.get(component.service)?.has(key) || hasSchemaDefault) continue;
       problems.push(
         `Service "${component.service}" requires "${key}", which no config entry of the extension sets`,
       );
@@ -369,6 +385,11 @@ export async function stageExtensionSettings(
       throw new ExtensionPreflightError(`Setting "${entry.key}" is generated`);
     suppliedKeys.add(entry.key);
     if (!reconcile && stored.has(entry.key)) continue;
+    if (value.value === "" && isOptionalConfigEntry(entry)) {
+      if (reconcile && stored.has(entry.key))
+        await deleteExtensionSettings(tx, extensionId, [entry.key]);
+      continue;
+    }
     const columns = valueColumns(extensionId, entry, value);
     await tx
       .insert(extensionSetting)
@@ -408,7 +429,7 @@ export async function stageExtensionSettings(
         key: entry.key,
         value: randomBytes(GENERATED_SECRET_BYTES).toString("hex"),
       });
-    } else if (entry.default !== undefined) {
+    } else if (hasDefaultValue(entry)) {
       columns = valueColumns(extensionId, entry, { key: entry.key, value: entry.default });
     } else {
       continue;
@@ -443,9 +464,11 @@ export async function pendingExtensionSettingRows(
     (await readExtensionSettingRows(manifest.id, database)).map((row) => [row.key, row]),
   );
   const now = new Date();
-  const rows: ExtensionSettingRow[] = supplied.map((value) => {
+  const rows: ExtensionSettingRow[] = [];
+  for (const value of supplied) {
     const entry = configEntry(manifest, value.key);
-    return {
+    if (value.value === "" && isOptionalConfigEntry(entry)) continue;
+    rows.push({
       extensionId: manifest.id,
       key: entry.key,
       targets: entry.targets,
@@ -453,8 +476,8 @@ export async function pendingExtensionSettingRows(
       createdAt: stored.get(entry.key)?.createdAt ?? now,
       updatedAt: now,
       ...valueColumns(manifest.id, entry, value),
-    };
-  });
+    });
+  }
   const suppliedKeys = new Set(supplied.map((value) => value.key));
   for (const entry of manifest.config ?? []) {
     const row = stored.get(entry.key);
@@ -519,7 +542,8 @@ export async function readExtensionSettingRows(extensionId: string, database: ty
 /**
  * Stores the values an administrator entered for an installed extension and
  * removes the ones they cleared, in one transaction: the caller's when it
- * gives one. A cleared entry with a default gets its default again.
+ * gives one. A cleared entry with a non-empty default gets its default again;
+ * an optional entry (`default: ""`) stays unset.
  */
 export async function saveExtensionSettings(
   manifest: ExtensionManifest,

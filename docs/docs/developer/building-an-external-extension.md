@@ -590,11 +590,14 @@ Declare `config[]` in `extension.source.json`. Keys are lowerCamel, at most
 This entry requires the same manifest to declare the service and its provided
 capability. Integration targets use `integration:<id>` and the integration's
 config key. Match each target's secret declaration; secret entries have no
-default. `generated` requires `secret` and creates 64 lower-case hexadecimal
-characters once, retained across updates and reinstalls. The review collects
-required human inputs; platform-generated database connections are separate.
-Managed component fields are edited through the extension's Settings, not the
-component form. See [service configuration](./service-manifest.md#configschema).
+default. A non-secret, non-generated entry with `"default": ""` marks an
+optional setting; left empty it is not set on its targets, so each target's own
+configuration applies: the value set in that component's own settings, or else
+its schema default. `generated` requires `secret` and creates 64 lower-case
+hexadecimal characters once, retained across updates and reinstalls. The review
+collects required human inputs; platform-generated database connections are
+separate. Managed component fields are edited through the extension's Settings,
+not the component form. See [service configuration](./service-manifest.md#configschema).
 
 ## Build, lint, validate, package, bundle
 

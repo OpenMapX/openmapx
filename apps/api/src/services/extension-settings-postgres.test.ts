@@ -161,6 +161,56 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
     expect(await settings.managedIntegrationSecret("oc", "other")).toBeNull();
   });
 
+  it('leaves optional (default "") entries unstored when unset and clears them when emptied', async () => {
+    const withOptional = {
+      ...manifest,
+      config: [
+        ...(manifest.config ?? []),
+        {
+          key: "crowdLicense",
+          default: "",
+          targets: [{ component: "service:ingest", key: "CROWD_LICENSE" }],
+        },
+      ],
+    } as ExtensionManifest;
+    const inserted = await fixture.db.transaction((tx) =>
+      settings.stageExtensionSettings(tx, withOptional, []),
+    );
+    expect(inserted).toEqual(["secretsKey", "logLevel"]);
+    expect(
+      await fixture.sql`SELECT key FROM extension_setting WHERE key = 'crowdLicense'`,
+    ).toHaveLength(0);
+
+    await fixture.db.transaction((tx) =>
+      settings.stageExtensionSettings(
+        tx,
+        withOptional,
+        settings.sealExtensionSettings(withOptional, { crowdLicense: "CC-BY-4.0" }),
+      ),
+    );
+    expect(await readSetting("demo-ext", "crowdLicense")).toBe("CC-BY-4.0");
+
+    await fixture.db.transaction((tx) =>
+      settings.stageExtensionSettings(tx, withOptional, [{ key: "crowdLicense", value: "" }]),
+    );
+    expect(
+      await fixture.sql`SELECT key FROM extension_setting WHERE key = 'crowdLicense'`,
+    ).toHaveLength(0);
+
+    await settings.saveExtensionSettings(
+      withOptional,
+      settings.sealExtensionSettings(withOptional, {
+        logLevel: "debug",
+        crowdLicense: "CC-BY-4.0",
+      }),
+    );
+    await settings.saveExtensionSettings(withOptional, [], ["logLevel", "crowdLicense"]);
+    expect(await readSetting("demo-ext", "logLevel")).toBe("info");
+    expect(
+      await fixture.sql`SELECT key FROM extension_setting WHERE key = 'crowdLicense'`,
+    ).toHaveLength(0);
+  });
+
   it("names the extension setting that manages a component key", async () => {
     await stage(settings.sealExtensionSettings(manifest, { relayToken: RELAY_TOKEN }));
     expect(

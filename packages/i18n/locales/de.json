@@ -5296,6 +5296,7 @@
     "settingsHeading": "Einstellungen",
     "settingGenerated": "Wird automatisch erzeugt.",
     "settingRequired": "Erforderlich",
+    "settingOptional": "Optional",
     "settingKeep": "Leer lassen, um den gespeicherten Wert zu behalten.",
     "backupBeforeUpdate": "Zuerst eine vollständige Sicherung erstellen (die Datenbank und jedes zur Sicherung markierte Volume)",
     "updateExtension": "Erweiterung aktualisieren",
