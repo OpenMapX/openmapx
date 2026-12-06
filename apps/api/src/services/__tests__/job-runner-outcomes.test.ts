@@ -8,6 +8,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, assert, beforeEach, expect, it, vi } from "vitest";
 import { processLogger } from "../../process-logger";
 import { AdminJobFailure } from "../admin-job-failure";
+import { resumeAdminJobObservation } from "../admin-job-ops";
 import { claimAdminJob, jobOwnership } from "../admin-job-state";
 import { coordinatorLifecycleOperationKey } from "../coordinator-lifecycle";
 import { jobEventBus } from "../job-events";
@@ -821,4 +822,268 @@ it("records busy observation holder detail and logs once per distinct holder acr
   });
   expect(store.logInserts).toHaveLength(2);
   expect(JSON.stringify(store.logInserts[1]?.params)).toContain(holderB);
+});
+
+it("does not replay a closer-closed refused entry as a failure during observation once _settled exists", async () => {
+  const closedKey = createControlRootOperationKey({
+    notAfter: Date.now() - 60_000,
+    nonce: Buffer.alloc(16, 7),
+  });
+  const liveKey = "opk1_liveSettledObs000001";
+  const liveOpId = "job1_liveSettledObs000001";
+  const fingerprint = "e".repeat(64);
+  const deadlineAt = Date.now() + 60_000;
+  const makeProtocol = () => ({
+    execution,
+    operations: {
+      version: 1 as const,
+      steps: {},
+      eventTotal: 0,
+      byteTotal: 0,
+      truncated: false,
+      operations: {
+        [closedKey]: {
+          kind: "service.start" as const,
+          operationKey: closedKey,
+          phase: "refused" as const,
+          errorClass: "expired",
+          cursor: 0,
+          events: 0,
+          bytes: 0,
+          truncated: false,
+          terminal: true,
+        },
+        [liveKey]: {
+          kind: "system.diagnostics" as const,
+          operationKey: liveKey,
+          operationId: liveOpId,
+          fingerprint,
+          deadlineAt,
+          phase: "observing" as const,
+          cursor: 0,
+          events: 0,
+          bytes: 0,
+          truncated: false,
+          terminal: false,
+        },
+      },
+    },
+  });
+
+  store.opsClient = {
+    execute: vi.fn(),
+    lookup: vi.fn(),
+    cancel: vi.fn(),
+    events: vi.fn().mockResolvedValue({
+      version: 1,
+      operationId: liveOpId,
+      nextCursor: 0,
+      terminal: true,
+      truncated: false,
+      events: [],
+    }),
+    status: vi.fn().mockResolvedValue({
+      version: 1,
+      operationId: liveOpId,
+      operationKey: liveKey,
+      kind: "system.diagnostics",
+      resourceId: "system",
+      state: "succeeded",
+      admittedAt: Date.now(),
+      submittedAt: "2026-12-06T12:00:00.000Z",
+      updatedAt: "2026-12-06T12:00:01.000Z",
+      fingerprint,
+      deadlineAt,
+      result: { ok: true, checks: [] },
+    }),
+  };
+
+  const makeObserveCtx = (settled: Record<string, unknown>) => ({
+    jobId,
+    jobType: "extension.enable" as const,
+    execution,
+    payload: { id: "demo-ext" },
+    checkpointResult: { _settled: settled },
+    protocol: makeProtocol(),
+    signal: new AbortController().signal,
+    log: vi.fn().mockResolvedValue(undefined),
+    setProgress: vi.fn().mockResolvedValue(undefined),
+    checkpoint: vi.fn().mockResolvedValue(undefined),
+  });
+
+  await expect(
+    resumeAdminJobObservation(
+      makeObserveCtx({ status: "succeeded", result: { id: "demo-ext", enabled: true } }) as never,
+    ),
+  ).resolves.toMatchObject({ id: "demo-ext", enabled: true });
+
+  await expect(
+    resumeAdminJobObservation(
+      makeObserveCtx({
+        status: "failed",
+        error: "Original failure",
+        result: { failedStep: "start" },
+      }) as never,
+    ),
+  ).rejects.toMatchObject({
+    name: "AdminJobFailure",
+    message: "Original failure",
+    result: expect.objectContaining({ failedStep: "start" }),
+  });
+});
+
+it("does not leak late-operation diagnostics or errorCode into a settled job result", async () => {
+  const strayKey = "opk1_strayPullLeakTest001";
+  const strayOpId = "job1_strayPullLeakTest001";
+  const fingerprint = "d".repeat(64);
+  const deadlineAt = Date.now() + 60_000;
+  const ownDiagnostics = {
+    tail: [{ stream: "stderr" as const, message: "health check failed" }],
+    truncated: false,
+    bytes: 19,
+  };
+  const strayDiagnostics = {
+    tail: [{ stream: "stderr" as const, message: "stray pull timed out" }],
+    truncated: false,
+    bytes: 20,
+  };
+  const makeInitialProtocol = () => ({
+    execution,
+    operations: {
+      version: 1,
+      steps: {},
+      eventTotal: 0,
+      byteTotal: 0,
+      truncated: false,
+      operations: {
+        [strayKey]: {
+          kind: "service.pull",
+          operationKey: strayKey,
+          operationId: strayOpId,
+          fingerprint,
+          deadlineAt,
+          phase: "observing",
+          cursor: 0,
+          events: 0,
+          bytes: 0,
+          truncated: false,
+          terminal: false,
+        },
+      },
+    },
+  });
+  store.opsClient = {
+    execute: vi.fn(),
+    lookup: vi.fn(),
+    cancel: vi.fn(),
+    events: vi.fn().mockResolvedValue({
+      version: 1,
+      operationId: strayOpId,
+      nextCursor: 0,
+      terminal: true,
+      truncated: false,
+      events: [],
+    }),
+    status: vi.fn().mockResolvedValue({
+      version: 1,
+      operationId: strayOpId,
+      operationKey: strayKey,
+      kind: "service.pull",
+      resourceId: "svc-one",
+      state: "timed_out",
+      errorClass: "recovery_required",
+      admittedAt: Date.now(),
+      submittedAt: "2026-12-06T12:00:00.000Z",
+      updatedAt: "2026-12-06T12:00:01.000Z",
+      fingerprint,
+      deadlineAt,
+      diagnostics: strayDiagnostics,
+      failureResult: {
+        exitCode: 124,
+        diagnostics: strayDiagnostics,
+      },
+    }),
+  };
+
+  // Case 1: handler had its own diagnostics and errorCode before settle.
+  const initialProtocol1 = makeInitialProtocol();
+  store.txRow = {
+    status: "running",
+    type: "extension.enable",
+    result: { diagnostics: ownDiagnostics, errorCode: "HEALTH_FAILED" },
+    protocol: structuredClone(initialProtocol1),
+  };
+  const events1: Array<{ type: string; status?: string; result?: Record<string, unknown> | null }> =
+    [];
+  const stop1 = jobEventBus.subscribe(jobId, ({ event }) => {
+    if (event.type === "status") events1.push(event);
+  });
+  jobRunner.register("extension.enable", async () => {
+    throw new AdminJobFailure('Install failed at step "health.wait"', {
+      failedStep: "health.wait",
+      rollback: { outcome: "completed" },
+    });
+  });
+  try {
+    await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
+      jobId,
+      "extension.enable",
+      { id: "demo-ext" },
+      { diagnostics: ownDiagnostics, errorCode: "HEALTH_FAILED" },
+      structuredClone(initialProtocol1),
+      new AbortController().signal,
+    );
+  } finally {
+    stop1();
+  }
+  expect(events1.at(-1)).toMatchObject({
+    type: "status",
+    status: "failed",
+    result: {
+      failedStep: "health.wait",
+      errorCode: "HEALTH_FAILED",
+      diagnostics: ownDiagnostics,
+    },
+  });
+  expect(events1.at(-1)?.result).not.toHaveProperty("exitCode");
+
+  // Case 2: handler had NO diagnostics or errorCode before settle; neither may leak in.
+  store.writes.length = 0;
+  const initialProtocol2 = makeInitialProtocol();
+  store.txRow = {
+    status: "running",
+    type: "extension.enable",
+    result: {},
+    protocol: structuredClone(initialProtocol2),
+  };
+  const events2: Array<{ type: string; status?: string; result?: Record<string, unknown> | null }> =
+    [];
+  const stop2 = jobEventBus.subscribe(jobId, ({ event }) => {
+    if (event.type === "status") events2.push(event);
+  });
+  try {
+    await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
+      jobId,
+      "extension.enable",
+      { id: "demo-ext" },
+      {},
+      structuredClone(initialProtocol2),
+      new AbortController().signal,
+    );
+  } finally {
+    stop2();
+  }
+  expect(events2.at(-1)).toMatchObject({
+    type: "status",
+    status: "failed",
+    result: {
+      failedStep: "health.wait",
+      rollback: { outcome: "completed" },
+    },
+  });
+  expect(events2.at(-1)?.result).not.toHaveProperty("diagnostics");
+  expect(events2.at(-1)?.result).not.toHaveProperty("errorCode");
+  expect(events2.at(-1)?.result).not.toHaveProperty("exitCode");
+  expect(store.txRow.result).not.toHaveProperty("diagnostics");
+  expect(store.txRow.result).not.toHaveProperty("errorCode");
 });

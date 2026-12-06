@@ -1416,4 +1416,82 @@ describe("settleRemainingAdminJobOperations", () => {
       vi.useRealTimers();
     }
   });
+
+  it("caps concurrent closer lookups at 8 when many never-admitted entries are unsettled", async () => {
+    vi.useFakeTimers();
+    try {
+      const baseTime = Date.parse("2026-12-06T12:00:00.000Z");
+      vi.setSystemTime(baseTime);
+      const expired = baseTime - 30_000;
+      const revision = `cfg1_${"r".repeat(43)}`;
+      const keys = Array.from({ length: 12 }, (_, index) =>
+        createControlRootOperationKey({ notAfter: expired, nonce: Buffer.alloc(16, index + 10) }),
+      );
+      const ctx = context();
+      ctx.protocol = {
+        operations: {
+          version: 1,
+          steps: {},
+          eventTotal: 0,
+          byteTotal: 0,
+          truncated: false,
+          operations: Object.fromEntries(
+            keys.map((key, index) => [
+              key,
+              {
+                kind: "service.start",
+                operationKey: key,
+                operation: {
+                  kind: "service.start",
+                  serviceId: `svc-${index + 1}`,
+                  expectedConfigurationRevisionId: revision,
+                },
+                phase: "admitting",
+                outcome: "unknown",
+                cursor: 0,
+                events: 0,
+                bytes: 0,
+                truncated: false,
+                terminal: false,
+              },
+            ]),
+          ),
+        },
+      };
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const lookup = vi.fn(async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        inFlight -= 1;
+        throw new OpsClientError("not_found", 404);
+      });
+      const client = {
+        execute: vi.fn(),
+        lookup,
+        status: vi.fn(),
+        events: vi.fn(),
+        cancel: vi.fn(),
+      };
+      const run = settleRemainingAdminJobOperations(ctx, client as never, {
+        recoveryTimeoutMs: 120,
+        pollIntervalMs: 40,
+      });
+      await vi.advanceTimersByTimeAsync(500);
+      await run;
+      expect(maxInFlight).toBeGreaterThan(1);
+      expect(maxInFlight).toBeLessThanOrEqual(8);
+      const projection = readProjection(ctx.protocol, ctx.checkpointResult);
+      for (const key of keys) {
+        expect(projection.operations[key]).toMatchObject({
+          phase: "refused",
+          terminal: true,
+          errorClass: "expired",
+        });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

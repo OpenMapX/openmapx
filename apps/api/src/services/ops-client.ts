@@ -524,6 +524,7 @@ export interface LookupOpsOperationOptions {
   signal?: AbortSignal;
   recoveryTimeoutMs?: number;
   pollIntervalMs?: number;
+  maxAttempts?: number;
   execution?: { requestedDeadlineAt: number };
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
@@ -577,8 +578,10 @@ export async function lookupOpsOperationWithRecovery<K extends OpsOperationKind>
     ? AbortSignal.any([windowController.signal, options.signal])
     : windowController.signal;
   let unknownToAgent = false;
+  let attempts = 0;
   try {
     for (;;) {
+      attempts += 1;
       try {
         const status = await client.lookup(operation, operationKey, {
           signal: recoverySignal,
@@ -606,7 +609,11 @@ export async function lookupOpsOperationWithRecovery<K extends OpsOperationKind>
           throw new OpsObservationPending({ kind: operation.kind, operationKey }, "unavailable");
         }
         unknownToAgent = lookupClass === "not_found";
-        if (recoverySignal.aborted) break;
+        if (
+          recoverySignal.aborted ||
+          (options.maxAttempts !== undefined && attempts >= options.maxAttempts)
+        )
+          break;
         try {
           await sleep(pollIntervalMs, recoverySignal);
         } catch {
