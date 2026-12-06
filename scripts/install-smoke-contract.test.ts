@@ -382,7 +382,7 @@ describe("shared smoke helpers against a stub curl", () => {
   /**
    * A curl that logs each argument, the contents of a `--header @file`, its
    * stdin when it sends a body, and the end of the call; writes a session
-   * cookie into a `--cookie-jar`; and answers with $STUB_HTTP and $STUB_BODY
+   * cookie into a `--cookie-jar`; and answers with $STUB_HTTP and the stub-body file
    * as curl does with `--fail-with-body` and `--write-out '%{stderr}%{http_code}'`.
    */
   function stubCurl() {
@@ -409,7 +409,7 @@ for a in "$@"; do
 done
 if ((data)); then printf 'stdin: %s\\n' "$(cat)" >>"${log}"; fi
 echo "end" >>"${log}"
-printf '%s' "$STUB_BODY"
+cat "${dir}/stub-body"
 if [[ "$STUB_HTTP" == 000 ]]; then
   echo "curl: (7) Failed to connect to localhost port 443" >&2
   if ((writeout)); then printf 000 >&2; fi
@@ -429,12 +429,15 @@ exit 0
     writeFileSync(join(dir, "session-cookie"), `better-auth.session_token=${cookie}\n`, {
       mode: 0o600,
     });
-    const run = (body: string, answer: { http?: string; body?: string } = {}) =>
-      sourced(`cookie_file="${join(dir, "session-cookie")}"; work="${dir}"; ${body}`, {
+    // The answer body goes through a file: Linux refuses a single environment
+    // string over 128 KiB, and the large-body case exceeds that.
+    const run = (body: string, answer: { http?: string; body?: string } = {}) => {
+      writeFileSync(join(dir, "stub-body"), answer.body ?? "{}");
+      return sourced(`cookie_file="${join(dir, "session-cookie")}"; work="${dir}"; ${body}`, {
         PATH: `${bin}:${process.env.PATH}`,
         STUB_HTTP: answer.http ?? "200",
-        STUB_BODY: answer.body ?? "{}",
       });
+    };
     /** The calls curl received, each as its log lines. */
     const calls = () =>
       readFileSync(log, "utf8")
