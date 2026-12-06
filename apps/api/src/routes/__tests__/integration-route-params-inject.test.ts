@@ -1,5 +1,4 @@
 import "../../test/integration-http";
-import { setup as setupCrowdReports } from "@integrations/crowd-reports";
 import { setup as setupTransit } from "@integrations/transit";
 import { ApiClient, fetchVehicleJourney, itemAt } from "@openmapx/core";
 import type {
@@ -69,16 +68,16 @@ const transitProvider = {
   },
 } as unknown as TransitProvider;
 
+function setupParamFixture(ctx: HostIntegrationContext): void {
+  ctx.registerRoute("POST", "/reports/:class/:id/:action", (req, reply) => {
+    reply.send({ params: req.params, query: req.query });
+  });
+}
+
 function contextFor(id: string): HostIntegrationContext {
-  // The host's own client, so a relayed URL reaches `fetch` exactly as production builds it.
   const ctx = createMockIntegrationContext({
     id,
-    http: createHttpClient(createNoopLogger(), {
-      allowPrivateHosts: id === "crowd-reports" ? ["localhost"] : [],
-    }),
-    ...(id === "crowd-reports"
-      ? { requiredServices: { "openconditions-contributions-api": "http://localhost:4200" } }
-      : {}),
+    http: createHttpClient(createNoopLogger(), { allowPrivateHosts: [] }),
   });
   const transitIntegration = {
     id: "fake-transit",
@@ -102,11 +101,11 @@ function contextFor(id: string): HostIntegrationContext {
 
 async function plugin(fastify: FastifyInstance): Promise<void> {
   setupTransit(contextFor("transit"));
-  setupCrowdReports(contextFor("crowd-reports"));
+  setupParamFixture(contextFor("param-fixture"));
   const loaded = (id: string) => [id, { id, enabled: true } as LoadedIntegration] as const;
   registerIntegrationRouteDispatcher(
     fastify,
-    new Map([loaded("transit"), loaded("crowd-reports")]),
+    new Map([loaded("transit"), loaded("param-fixture")]),
   );
 }
 
@@ -277,38 +276,34 @@ describe("integration route params over the production dispatcher", () => {
     },
   );
 
-  it("a crowd-report id is decoded once before the relay re-encodes it", async () => {
-    const fetchMock = vi.fn(async (_url: string) => Response.json({}));
-    vi.stubGlobal("fetch", fetchMock);
-    const id = "oc:feature:x:a b@c=d#e%20f";
+  it("a report id with reserved characters is decoded once before reaching the handler", async () => {
+    const id = "feature:x:a b@c=d#e%20f";
 
     const response = await app.inject({
       method: "POST",
-      url: `/api/integrations/crowd-reports/reports/feature/${encodeURIComponent(id)}/confirm`,
+      url: `/api/integrations/param-fixture/reports/feature/${encodeURIComponent(id)}/confirm?component=status`,
       payload: {},
     });
 
     expect(response.statusCode, response.body).toBe(200);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const relayed = String(fetchMock.mock.calls[0]?.[0]);
-    expect(relayed.endsWith(`/contrib/reports/feature/${encodeURIComponent(id)}/confirm`)).toBe(
-      true,
-    );
+    expect(response.json()).toEqual({
+      params: { class: "feature", id, action: "confirm" },
+      query: { component: "status" },
+    });
   });
 
-  it("a crowd-report id with a slash reaches the handler, which rejects it", async () => {
-    const fetchMock = vi.fn(async () => Response.json({}));
-    vi.stubGlobal("fetch", fetchMock);
-
+  it("a report id with an encoded slash reaches the handler intact as one param", async () => {
     const response = await app.inject({
       method: "POST",
-      url: `/api/integrations/crowd-reports/reports/feature/${encodeURIComponent("a/b")}/confirm`,
+      url: `/api/integrations/param-fixture/reports/feature/${encodeURIComponent("a/b")}/confirm`,
       payload: {},
     });
 
-    expect(response.statusCode, response.body).toBe(400);
-    expect(response.json().error).toBe("invalid record class, id or action");
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json()).toEqual({
+      params: { class: "feature", id: "a/b", action: "confirm" },
+      query: {},
+    });
   });
 });
 

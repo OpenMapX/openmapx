@@ -1,0 +1,123 @@
+{
+  "id": "example-ingest",
+  "name": "Example Ingest",
+  "version": "1.0.0",
+  "platform": "1.0",
+  "description": "Neutral community ingest service fixture for configuration and manifest validation tests.",
+  "author": "Example Author",
+  "license": "AGPL-3.0-or-later",
+  "homepage": "https://example.test/ingest",
+  "quality": "community",
+  "container": {
+    "image": "registry.example.test/example-ingest",
+    "tag": "1.0.0",
+    "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "expose": [4100],
+    "networkAliases": ["example-ingest"],
+    "environment": {
+      "PORT": "4100",
+      "HOST": "0.0.0.0",
+      "DATA_DIR": "/data"
+    },
+    "memory": "512m",
+    "restart": "unless-stopped",
+    "dependsOn": [
+      {
+        "service": "postgis",
+        "condition": "service_healthy"
+      }
+    ],
+    "healthcheck": {
+      "type": "http",
+      "path": "/status",
+      "port": 4100,
+      "interval": "30s",
+      "timeout": "5s",
+      "retries": 5,
+      "startPeriod": "30s"
+    }
+  },
+  "volumes": [
+    {
+      "name": "openmapx-example-ingest-data",
+      "mountAt": "/data",
+      "backup": false,
+      "readOnly": false
+    }
+  ],
+  "provides": ["example/ingest-data"],
+  "ownsSchema": "example_data",
+  "requests": {
+    "platformServices": ["postgis"],
+    "database": {
+      "roles": [
+        {
+          "name": "example_ingest",
+          "privileges": ["create-schema:example_data", "use-schema:example_data"]
+        }
+      ]
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "required": ["OPERATOR_TOKEN"],
+    "properties": {
+      "OPERATOR_TOKEN": {
+        "type": "string",
+        "title": "Operator token",
+        "description": "Required bearer token granting operator scope.",
+        "x-openmapx-secret": true
+      },
+      "UPSTREAM_FEED_API_KEY": {
+        "type": "string",
+        "title": "Upstream feed API key",
+        "description": "Optional credential for an authenticated upstream feed.",
+        "x-openmapx-secret": true
+      },
+      "RATE_LIMIT_MAX": {
+        "type": "string",
+        "title": "Rate limit max",
+        "description": "Maximum requests per window.",
+        "default": "120",
+        "x-openmapx-secret": false
+      },
+      "RATE_LIMIT_WINDOW_MS": {
+        "type": "string",
+        "title": "Rate limit window (ms)",
+        "description": "Rate limit window length in milliseconds.",
+        "default": "60000",
+        "x-openmapx-secret": false
+      },
+      "TRUST_PROXY_CIDRS": {
+        "type": "string",
+        "title": "Trusted proxy CIDRs",
+        "description": "Proxy ranges trusted for forwarded client headers.",
+        "default": "loopback,linklocal,uniquelocal",
+        "x-openmapx-secret": false
+      },
+      "OVERPASS_URL": {
+        "type": "string",
+        "title": "Overpass URL",
+        "description": "Optional Overpass API base URL.",
+        "default": "",
+        "x-openmapx-secret": false
+      },
+      "POLL_INTERVAL_S": {
+        "type": "string",
+        "title": "Poll interval (s)",
+        "description": "Interval between feed polling cycles.",
+        "default": "300",
+        "x-openmapx-secret": false
+      },
+      "UPSTREAM_REGION": {
+        "type": "string",
+        "title": "Upstream region",
+        "description": "Optional region selector with no default.",
+        "x-openmapx-secret": false
+      }
+    }
+  },
+  "ui": {
+    "category": "data"
+  }
+}

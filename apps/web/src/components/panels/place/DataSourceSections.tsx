@@ -74,7 +74,7 @@ const SOURCE_HEADERS: Record<string, { icon: ReactNode; titleKey: string }> = {
   parking: { icon: <LocalParkingIcon sx={{ fontSize: 20 }} />, titleKey: "parking" },
   // DB Station (RIS::Stations)
   "db-station": { icon: <TrainIcon sx={{ fontSize: 20 }} />, titleKey: "dbStation" },
-  // Webcam: camera details carry OpenConditions feed ids, so the header is matched by provider.
+  // Webcam: camera details carry upstream feed ids, so the header is matched by provider.
   webcam: { icon: <VideocamIcon sx={{ fontSize: 20 }} />, titleKey: "webcams" },
   // Message signs: matched by provider for the same reason.
   "message-signs": { icon: <AnnouncementIcon sx={{ fontSize: 20 }} />, titleKey: "messageSigns" },

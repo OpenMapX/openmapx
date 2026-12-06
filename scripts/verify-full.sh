@@ -20,7 +20,7 @@ unset \
   GIT_SHALLOW_FILE \
   GIT_WORK_TREE
 
-# Share the existing lock with older OpenMapX/OpenConditions worktrees.
+# Share the existing lock with older worktrees.
 # Ordinary pushes never wait here; only explicitly requested heavy work does.
 gates='pnpm lint && pnpm check-types && pnpm check:policy && pnpm check-openapi && pnpm test --maxWorkers=50%'
 lock="${TMPDIR:-/tmp}/pre-push.lock"

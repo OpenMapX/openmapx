@@ -51,7 +51,7 @@ function coversBbox(coverage: RoadConditionsProvider["coverage"], bbox: BBox): b
 /**
  * Whether a situation starts within `horizonDays` days from `now`. One with no
  * parseable start has no announced beginning, so it counts as already in
- * effect and is never filtered out — the same rule the OpenConditions record
+ * effect and is never filtered out — the same rule the provider's record
  * read applies to a situation without a validity start.
  */
 function withinHorizon(e: RoadConditionEvent, horizonDays: number, now: number): boolean {
@@ -131,8 +131,8 @@ export async function aggregateRoadConditions(
       ? merged.filter((e) => !sourceIds(e).some((id) => disallowed.has(id)))
       : merged;
 
-  // Providers that can push the filters into their own query already have (see
-  // the OpenConditions provider); applying them again here is what guarantees
+  // Providers that can push the filters into their own query already have;
+  // applying them again here is what guarantees
   // the semantics for third-party providers that ignore `opts` entirely.
   const now = Date.now();
   return dedupeRoadConditionEvents(allowed).filter(
@@ -146,7 +146,7 @@ export async function aggregateRoadConditions(
 
 /**
  * Whether a situation is of a requested kind, of no excluded kind and of a
- * requested type (a bare type code), as OpenConditions filters `/situations`.
+ * requested type (a bare type code), as the provider filters `/situations`.
  * An absent or empty list does not narrow.
  */
 function matchesClassification(e: RoadConditionEvent, opts?: RoadConditionsQuery): boolean {

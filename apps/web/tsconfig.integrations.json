@@ -6,12 +6,10 @@
     // this project and the app's own check run back to back, and a shared
     // default path would make each invalidate the other.
     "tsBuildInfoFile": "./integrations.tsbuildinfo",
-    // The app targets ES2017 and lets Next downlevel. Source-only workspace
-    // packages an integration pulls in are authored against their own, newer
-    // target (openconditions-contrib-client is ES2024 and uses BigInt
-    // literals), so type-checking them at the app's target reports syntax
-    // errors their own `check-types` does not have. Raise the floor here; each
-    // package still enforces its real target.
+    // The app targets ES2017 and lets Next downlevel. Built-in integration
+    // frontends and source-only workspace packages they pull in are authored
+    // against newer syntax (e.g. ES2018+ regex flags), so raise the floor here;
+    // each package still enforces its real target.
     "target": "ES2022",
     "lib": ["dom", "dom.iterable", "ES2022"],
     "paths": {

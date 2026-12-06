@@ -6,8 +6,8 @@ import { useNavIncidents } from "@/lib/navigation/useNavIncidents";
 /**
  * The single mount point for ground-navigation road-condition data. Wraps the
  * subtree containing every consumer — the reroute engine and approach-alert
- * selector inside `<NavigationView />`, and the crowd-report approach prompt
- * lazily loaded beneath `<MapControls />` — so one route drives one fetch, one
+ * selector inside `<NavigationView />`, and any map-layer extension mounted
+ * through `<MapLayerHost />` — so one route drives one fetch, one
  * 120 s timer, and one route projection, shared through
  * `@openmapx/integration-framework/react`'s nav-incident context instead of
  * each consumer calling `useNavIncidents` (and re-fetching/re-projecting)

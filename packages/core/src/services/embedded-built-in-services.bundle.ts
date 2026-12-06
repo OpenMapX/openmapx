@@ -78,10 +78,6 @@ export function embeddedBuiltInIntegrationManifests(): BuiltInManifestSource | n
       import.meta.url,
     ),
     "car-sharing": new URL("../../../../integrations/car-sharing/manifest.json", import.meta.url),
-    "crowd-reports": new URL(
-      "../../../../integrations/crowd-reports/manifest.json",
-      import.meta.url,
-    ),
     "data-source": new URL("../../../../integrations/data-source/manifest.json", import.meta.url),
     "ev-charging": new URL("../../../../integrations/ev-charging/manifest.json", import.meta.url),
     flights: new URL("../../../../integrations/flights/manifest.json", import.meta.url),
@@ -199,10 +195,6 @@ export function embeddedBuiltInIntegrationManifests(): BuiltInManifestSource | n
     "map-details": new URL("../../../../integrations/map-details/manifest.json", import.meta.url),
     "message-signs": new URL(
       "../../../../integrations/message-signs/manifest.json",
-      import.meta.url,
-    ),
-    openconditions: new URL(
-      "../../../../integrations/openconditions/manifest.json",
       import.meta.url,
     ),
     "overlay-3d-buildings": new URL(

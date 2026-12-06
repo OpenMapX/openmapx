@@ -27,7 +27,7 @@ const ALL_LAYER_IDS = [FILL_LAYER_ID, LINE_LAYER_ID, CIRCLE_LAYER_ID] as const;
 const REFRESH_INTERVAL_MS = 120_000;
 /**
  * How long the layer shows alerts after its last successful load. MeteoAlarm's
- * terms allow a redistributor ten minutes behind its site: OpenConditions
+ * terms allow a redistributor ten minutes behind its site: the provider
  * serves at most 300 s behind, the route caches 60 s, and the layer keeps the
  * remaining 240 s.
  */

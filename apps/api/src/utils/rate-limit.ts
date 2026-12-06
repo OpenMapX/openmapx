@@ -355,7 +355,7 @@ export const typeaheadApiLimit = new RateLimiter({
 });
 
 /**
- * Crowd contributions (reports, votes and token exchanges) that the API relays
+ * User contributions (reports, votes and token exchanges) that the API relays
  * to a contributions service under its own relay credential. The upstream then
  * no longer limits each reporter's address, so this bucket does. It is separate
  * from `expensive`, so browsing place details never refuses a report. Fixed at

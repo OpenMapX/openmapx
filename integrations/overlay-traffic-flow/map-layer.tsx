@@ -259,7 +259,7 @@ export function TrafficFlowLayer() {
     deps: [mapReady, styleVersion, mapRef, showFlow, martinBase],
   });
 
-  // The tiles come from an OpenConditions function behind Martin, so without
+  // The tiles come from a flow-tile provider function behind Martin, so without
   // either the overlay would draw nothing while still being offered. MapLibre
   // reports failed tiles as `error` events but drops a 404 silently, and a
   // missing source is exactly a 404, so Martin's catalog is asked as well. Map

@@ -364,7 +364,7 @@ export function setup(ctx: HostIntegrationContext): void {
           throw new Error("every hazards provider failed");
         }
         // The credits name the sources of the detections served, not of those left out.
-        // OpenConditions leaves out low-confidence detections itself; another hazards
+        // Some providers leave out low-confidence detections themselves; another hazards
         // provider whose upstream cannot may still return them, so they are dropped here.
         const served = pixels.flatMap((pixel) => {
           const kept =

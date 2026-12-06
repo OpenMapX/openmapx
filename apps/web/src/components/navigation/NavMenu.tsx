@@ -25,9 +25,9 @@ export interface NavMenuProps {
  * The navigation menu: actions (directions, overview), map-overlay toggles
  * (traffic, satellite, 3D view), keep-screen-on, and settings.
  * Presentational — the container (sheet on mobile, panel on desktop) owns
- * layout; this owns the rows and their store wiring. Reporting stays the amber
- * FAB in the map controls (the crowd-reports integration is kept out of this
- * program), so it isn't duplicated here.
+ * layout; this owns the rows and their store wiring. Actions contributed by
+ * map-control extensions stay in the map controls rather than being duplicated
+ * here.
  */
 export function NavMenu({ onOpenDirections, onOverview, onOpenSettings }: NavMenuProps) {
   const t = useTranslations("navigation");

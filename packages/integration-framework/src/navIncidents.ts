@@ -4,8 +4,8 @@ import { createContext, useContext } from "react";
 /**
  * Ground-navigation road-condition incidents, owned by a single resource hook
  * (`useNavIncidents` in apps/web) and shared through this context with every
- * consumer — the reroute engine, the approach-alert selector, and the
- * crowd-report approach prompt — so one route drives one fetch, one 120 s
+ * consumer — the reroute engine, the approach-alert selector, and map-layer
+ * extensions — so one route drives one fetch, one 120 s
  * timer, and one route projection instead of three.
  */
 export type NavIncidentStatus = "disabled" | "loading" | "fresh" | "stale" | "offline";
