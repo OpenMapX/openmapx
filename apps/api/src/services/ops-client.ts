@@ -45,9 +45,11 @@ export const DEFAULT_ADMISSION_RECOVERY_TIMEOUT_MS = 35_000;
 
 export type ApiOpsClient = Pick<OpsClient, "execute" | "status" | "events" | "cancel" | "lookup">;
 
+export type ApiOpsErrorClass = OpsErrorClass | "expired";
+
 export class ApiOpsError extends Error {
   constructor(
-    readonly errorClass: OpsErrorClass,
+    readonly errorClass: ApiOpsErrorClass,
     readonly failureResult?: OpsFailureResult,
   ) {
     super(
@@ -221,7 +223,7 @@ function translateError(error: unknown): never {
   throw error;
 }
 
-function errorClass(error: unknown): OpsErrorClass | undefined {
+function errorClass(error: unknown): ApiOpsErrorClass | undefined {
   if (error instanceof ApiOpsError || error instanceof OpsClientError) return error.errorClass;
   return undefined;
 }

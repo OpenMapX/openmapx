@@ -870,7 +870,9 @@ describe("extension install busy start resubmission", () => {
 
     const ctx = makeCtx();
     ctx.jobType = "extension.enable";
-    await expect(enableExtension(ctx, { id: "bundle-x", actorId: null })).resolves.toMatchObject({
+    await expect(
+      enableExtension(ctx, { id: "bundle-x", actorId: "admin-1" }),
+    ).resolves.toMatchObject({
       id: "bundle-x",
       services: 2,
     });
