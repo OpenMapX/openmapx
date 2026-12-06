@@ -78,10 +78,14 @@ publication fingerprints and timestamps; it does not hash a large PBF from a
 GET request. Overture's Places publication timestamp is independent of later
 OSM conflation. The Places publication marker is created atomically with the active schema.
 
-OpenConditions supplies the EV, parking, fuel, camera and road-condition feed observations:
-each of its providers reports, per feed, the last poll outcome, the last
-published snapshot, and the regions the feed covers, and the page shows those
-as the stream's attempt, publication, and region. Without OpenConditions, those feed streams are unavailable; other passive provider or capability observations must still be assessed separately.
+When an extension such as
+[OpenConditions](./community-extensions.md#example-openconditions) is
+installed, it supplies the EV, parking, fuel, camera and road-condition feed
+observations: each of its providers reports, per feed, the last poll outcome,
+the last published snapshot, and the regions the feed covers, and the page shows
+those as the stream's attempt, publication, and region. Without such an
+extension installed, those feed streams are unavailable; other passive provider
+or capability observations must still be assessed separately.
 
 Transit evidence comes from the active MOTIS slot and manifest. Historical feed
 rows do not count as active coverage, and an import timestamp is not a claim
@@ -132,7 +136,7 @@ link in the source drawer:
   and wait for a successful active publication. Timestamp/hash columns without
   the new publication marker do not establish freshness.
 - **Failed attempt with an older publication**: repair the upstream feed or
-  credentials in OpenConditions, Transit, or the owning integration. The older
+  credentials in the installed extension, Transit, or the owning integration. The older
   publication is intentionally still shown until a replacement is committed.
 - **Region unknown or partial**: check the active extract, published region,
   source declaration, or provider mapping. Do not use the count as a claim of

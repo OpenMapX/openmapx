@@ -98,7 +98,7 @@ fence. Prepared predicted CSVs are consumed only from their unique generation pa
 
 `TRAFFIC_ROAD_CONDITIONS_MODE=shadow` is the deployment default. It fetches, validates and classifies candidates, reconciles away prior event effects, and leaves ordinary measured flow handling independent. Set `active` only after the deployment's graph/recovery, policy-removal and seven-day pilot gates pass. Unknown mode values remain shadow. Missing or expired policy authority and missing original-source routing evidence never authorize event writes. Truck/class-specific effects and caps below the engine's representable non-closed speed remain display-only.
 
-Do not count local synthetic results as a seven-day feed soak or national graph coverage. Use OpenConditions' pilot readiness diagnostics and actual successful graph import provenance before expansion. Roll back event actuation by restoring shadow, allowing the existing short lease to expire, and verifying the cleared graph. Keep ingestion/provider evidence available for diagnosis.
+Do not count local synthetic results as a seven-day feed soak or national graph coverage. Use the road-conditions provider's pilot readiness diagnostics and actual successful graph import provenance before expansion. Roll back event actuation by restoring shadow, allowing the existing short lease to expire, and verifying the cleared graph. Keep ingestion/provider evidence available for diagnosis.
 
 ## Per-request engine proof probe
 

@@ -256,7 +256,9 @@ excluded. An environment variable still decides its own class. To allow a class
 through such an outage, pin it with the environment variables above, which need
 no database.
 
-OpenConditions states a permission per use for each of its feeds (display,
+When an extension such as
+[OpenConditions](./community-extensions.md#example-openconditions) is
+installed, it states a permission per use for each of its feeds (display,
 redistribution, derived products, retention, commercial use): `yes` only where
 the licence grants it and someone has checked the publisher's own statement of
 that licence, `no` where it is denied, `unknown` otherwise. A feed whose

@@ -308,7 +308,8 @@ or guarantee the price you will pay.
 
 EV planning currently supports one origin and one destination; arbitrary user
 waypoints are not accepted because the planner owns the charging stops. It
-requires Valhalla routing plus a charging-site provider (OpenConditions);
+requires Valhalla routing plus an installed charging-site provider (such as the
+[OpenConditions extension](../administration/community-extensions.md#example-openconditions));
 without one the plan says no charger data is available instead of failing. Live
 occupancy and tariffs depend on the feeds available in the trip region.
 
@@ -363,8 +364,9 @@ guidance, voice timing and keep-screen-on changes reach the running trip at
 once. For a driving or motorcycle trip,
 road conditions and self-hosted traffic flow switch on contextually; a manual
 layer choice is respected and restored when the trip ends. Incidents ahead can
-produce approach alerts, including confirmation/negation prompts for compatible
-[crowd reports](./crowd-reports.md).
+produce approach alerts, including confirmation/negation prompts when the
+[OpenConditions extension](https://github.com/OpenConditions/openconditions)
+(crowd reporting) is installed.
 
 Approach alerts also cover stop signs, railway level crossings, speed bumps and,
 when enabled where they are legal, speed cameras from OpenStreetMap. An alert is
@@ -540,4 +542,5 @@ install a local flight or ride-booking service.
   and tram.
 - **[Map layers](./map-layers.md)**: traffic, satellite, and other overlays you
   can switch on while planning a route.
-- **[Crowd reports](./crowd-reports.md)**: report or verify live conditions.
+- **[OpenConditions](https://github.com/OpenConditions/openconditions)**:
+  installable extension for road conditions, mobility feeds, and crowd reports.

@@ -56,7 +56,6 @@ const sidebars: SidebarsConfig = {
             "features/street-level-imagery",
             "features/mobility-data",
             "features/weather",
-            "features/crowd-reports",
           ],
         },
         {

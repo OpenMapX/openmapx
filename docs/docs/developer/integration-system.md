@@ -692,42 +692,24 @@ reading its sources. Because the hosts it contacts are not declared,
 as server-only. `check-credential-keys` fails a credential-keyed integration
 that sets the flag.
 
-The built-in `openconditions` integration is a runtime integration. Its sources
-are the feeds of the installed `openconditions-ingest` service, which the
-built-in reaches through the service registry and which lists them at
-`GET /sources`. The integration reads that list during
-`setup()` and every five minutes after, and maps each entry to a data source:
+A typical runtime integration polls its upstream service's source-list endpoint
+during `setup()` and on a periodic timer, mapping each upstream feed into a
+`DataSource` record before passing the list to `ctx.setDataSources()`:
 
-- the feed id becomes the `sourceId`;
-- the feed's `homepage` becomes the credit link (`url`);
-- the licence, attribution, terms and privacy URL carry over;
-- the feed's rights become `commercialUse` and `redistribution` (a granted
-  redistribution right of a share-alike feed is `conditional`); its terms note
-  becomes a usage condition, and a share-alike feed gets one more, stating that
-  a database derived from it must be published under the same licence;
-- `providerCountry` is the feed's country, or `EU` / `INT` for a European or
-  international feed;
-- every source is `server-only`, since OpenMapX reads it through OpenConditions.
+- the upstream feed id becomes `sourceId` and its homepage becomes `url`;
+- licence, attribution text, terms and privacy URLs carry over;
+- upstream rights map to `commercialUse` and `redistribution` (with share-alike
+  or conditional terms captured as usage conditions);
+- `providerCountry` carries the feed's ISO country code (or `EU` / `INT`);
+- `dataFlow` is `server-only` when the integration reads the upstream service
+  from the backend rather than from browsers.
 
-OpenConditions `roads` feeds are credited under `road-conditions`, `fuel` feeds
-under `fuel-stations`, `parking` feeds under `parking-sites`, `charging` feeds
-under `charging-sites`, `cameras` feeds under `cameras`, `hazards` feeds
-under `hazards`, `weather` feeds under `road-weather`, `vehicles` feeds under
-`service-vehicles`, and `border` feeds under `border-crossings`; the roads
-domain's message-sign feeds are credited under `road-conditions` too. Feeds of
-other OpenConditions domains are left out.
-OpenConditions lists restricted feeds too, since the list is metadata, not
-records. Each `/sources` answer names the `scope` it was served in, and an
-answer without one is malformed (the last good list stays). In the `public`
-scope, which never serves a restricted feed's records, the integration lists
-only the unrestricted feeds as data sources; in the `operator` scope it lists
-every feed. The scope is OpenConditions' own: a token set in OpenMapX but not
-held by the instance still reads in public scope and credits no restricted
-feed. The instance's own community reports are no feed: the answer states
-their credit beside the feeds as `crowd` (name, licence and an optional link),
-and a fuel, parking, charging or camera reading they contributed to credits
-them with it. While the answer states no crowd credit, such a reading is left
-out, as is any reading with a contributor that is not on the list.
+When an upstream exposes multiple scopes (such as public versus operator scope),
+the integration passes only the feeds actually readable in the active scope, so
+legal tables and attribution reflect what can be served, and omits any record
+whose contributor is missing from the accepted list. For a complete worked
+example of a multi-domain runtime integration, see the
+[OpenConditions repository](https://github.com/OpenConditions/openconditions).
 The providers serve only the sources the host accepted (see above).
 A record placed with a third-party location table (`location.locationTable`)
 also credits that table under the record's feed id; see

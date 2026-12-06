@@ -139,15 +139,6 @@ cannot be read, the default catalog is unavailable. The Sources tab then shows
 **Set by EXTENSION_CATALOG_URL**. Entries of the catalog at that address are
 verified under the same rules as above.
 
-:::caution[OpenConditions 0.8.2 cannot be installed as verified]
-The catalog lists OpenConditions 0.8.2 with a hash-pinned manifest, but that
-manifest does not pin its service repository to a commit. This version of
-OpenMapX refuses to install it (`Verified extension must pin every service to a
-full commit`). A later OpenConditions release whose manifest pins its services
-to commits is needed; until the catalog lists one, OpenConditions cannot be
-installed from the catalog.
-:::
-
 ## Browsing and installing
 
 Open **Extensions** in the admin panel. It has three tabs:
@@ -998,176 +989,81 @@ ask loaded handlers and list the extensions they could not ask.
 
 ## Example: OpenConditions
 
-[OpenConditions](https://github.com/openconditions/openconditions) supplies
-container services. OpenMapX's built-in `openconditions` integration reads its
-road conditions, hazards, fuel, charging, parking, cameras, message signs,
-road weather, service vehicles and border-crossing data. The companion
-contributions API accepts crowd reports. Which data is usable depends on the
-installed release, feed credentials, source policy and publication state.
+[OpenConditions](https://github.com/OpenConditions/openconditions) is a
+self-contained extension installed from the extension store. It ships:
 
-:::caution[No OpenConditions release can be installed on this version]
-The published OpenConditions releases rely on per-service network bridges that
-this version of OpenMapX no longer has, and they request none of the grants
-that replace them. No published OpenConditions release can be installed on, or
-keeps working on, this version; an OpenConditions release that requests its
-grants (0.9.0) is needed. Until it is published, do not install the
-OpenConditions entry of the default catalog. The
-manual steps of earlier OpenMapX versions (database roles created by hand, a
-`DATABASE_URL` credential, bridges to built-in services) do not apply to this
-version; they are in the documentation of those versions.
-:::
+- **Integrations:** `openconditions` (road conditions, traffic flow, hazards,
+  fuel, charging, parking, cameras, message signs, road weather, service
+  vehicles and border crossings) and `crowd-reports` (signed traffic and hazard
+  reporting and confirmation prompts).
+- **Services:** `openconditions-ingest` and `openconditions-contributions-api`
+  (started on install), plus two optional services —
+  `openconditions-ingest-heavy` and `openconditions-federation` — that stay
+  stopped until you enable them.
 
-Once such a release is in the catalog, it is installed like any other
-community extension, and this version of OpenMapX does for it what earlier
-versions left to the operator:
+### Installing OpenConditions
 
-1. Inspect the review. It names each service's grants, for example
-   `platform-service:postgis`, `reachable-by-platform` and the database roles
-   the services ask for with the schemas they create, and the settings the
-   release declares with where each value goes. Confirm only what you
-   reviewed:
+1. Open **Admin → Extensions → Browse**, select **OpenConditions**, and review
+   the install dialog. It lists each service's requested grants (for example
+   `platform-service:postgis`, `reachable-by-platform`, `peer-services` and the
+   database roles and schema it requests), the full-access notice for installed
+   extension code, and the extension's settings.
+2. Provide the required `instanceId` (once recorded in the database, an
+   instance id must never change) and any optional feed credentials you have.
+   Shared secrets the extension marks as generated (`operatorToken`,
+   `relayToken`, `secretsKey`) are generated once by the platform, shared
+   between its services and integrations, and preserved across updates and
+   keep-data reinstalls.
+3. Confirm the review acknowledgement and start the install. From the host CLI:
 
    ```bash
    SESSION="$HOME/.local/state/openmapx/admin-session"   # your administrator session cookie
    pnpm openmapx extensions preview openconditions --session-file "$SESSION"
    # After reviewing the preview, wait for its preview rate-limit window if needed:
-   pnpm openmapx extensions install openconditions --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
+   pnpm openmapx extensions install openconditions \
+     --confirmation <fingerprint> \
+     --set instanceId=<your-instance-id> \
+     --session-file "$SESSION"
    ```
 
-   In the admin panel, the same review asks for the required settings and the
-   acknowledgement. Secrets the release marks as generated are created once by
-   the platform and kept across updates.
+   Use `--set-file <secretKey>=<path>` for optional secret feed credentials so
+   values do not appear in shell arguments.
 
-2. The install provisions each requested database role with a password the
-   operations agent generates, hands the service its connection string as a
-   Docker secret, starts the services and waits until they are healthy. Do not
-   create roles or set `DATABASE_URL` yourself.
-3. Data Manager reads live traffic from the installed service that provides
-   `road-conditions-feed` (see below), with the token the release's settings
-   give it.
-4. The API's built-in `openconditions` and `crowd-reports` integrations reach
-   the installed services through the service registry; store their tokens as
-   described below.
+4. Follow the job in **Activity**. Installation provisions the requested
+   database roles and Docker secrets, renders the network isolation, starts the
+   required services, waits for them to report healthy, and loads both
+   integrations. Do not create database roles or set `DATABASE_URL` by hand.
+5. To enable the optional heavy-ingest worker (`openconditions-ingest-heavy`)
+   or peer federation (`openconditions-federation`), open **Admin → Services**,
+   configure any required settings for that service, and enable it.
 
-Follow the job in **Activity**. A completed installation does not prove that
-the feed credentials are valid; check each service's health and logs.
-OpenConditions' own rules still apply, for example that an instance id, once
-recorded, must never change; read the release's own documentation before the
-first start.
+### How OpenMapX connects to OpenConditions
 
-### What OpenMapX reads from OpenConditions
+- The installed `openconditions` and `crowd-reports` integrations reach their
+  companion services through the service registry and read their generated
+  tokens via `ctx.secrets.get`.
+- Data Manager reads live traffic from whichever installed service provides the
+  `road-conditions-feed` capability, at the address and token the platform
+  renders into `OPENMAPX_CAPABILITY_ENDPOINTS` (see
+  [Providing a capability to the platform](../developer/service-manifest.md#providing-a-capability-to-the-platform)).
+  Data Manager enforces response-size, timeout and row limits on community
+  capability feeds and keeps the last good conditions briefly on transient
+  failures.
+- Flow vector tiles served through Martin resolve dynamically to the installed
+  provider function granted to `openmapx_tiles_owner` (see
+  [Martin overlays](../guides/map-tiles.md#martin-overlays)).
 
-This describes the current behaviour of this version; it does not depend on an
-OpenConditions release.
+### Extension settings and documentation
 
-The API's built-in `openconditions` and `crowd-reports` integrations reach
-`openconditions-ingest` and `openconditions-contributions-api` through the
-service registry; their tokens are the `operatorToken` and `relayToken`
-settings in **Admin → Integrations**.
+A completed install does not verify third-party feed credentials; check each
+service's health and logs in **Admin → Services** after installation.
+OpenConditions' own settings (feed selection, regional graph binding,
+self-hosted Overpass configuration, operator-scope licensing rules, crowd
+reporting and federation) are documented in the
+[OpenConditions repository](https://github.com/OpenConditions/openconditions).
 
-The relay token must equal the one the contributions service has: the API
-relays crowd reports from browsers and never forwards the reporter's address,
-and with the token the contributions service counts the API's requests in a
-relay bucket instead of as one address. With two different values, enrollment
-for the whole instance stops at that service's per-address limit. A blank operator token does not enable restricted feeds; configure it
-deliberately on both sides when your source terms permit operator-scope access.
-
-Data Manager reads none of these. It reads live traffic from whichever
-installed service provides the `road-conditions-feed` capability, at the
-address the platform renders into its `OPENMAPX_CAPABILITY_ENDPOINTS`, with
-the token an extension setting gives it (see
-[Providing a capability to the platform](../developer/service-manifest.md#providing-a-capability-to-the-platform)).
-
-Data Manager treats the feed as input from a community container: it stops
-reading a document that grows past its size limit (32 MiB, 64 MiB for the
-predicted profiles), stalls or takes too long, does not follow redirects, and
-refuses a document of unexpected shape, a conditions document of more than
-10,000 rows or a profiles document of more than 65,536 profiles. Its log
-then names the capability and the providing service, and the live writer keeps
-the last good conditions for a few minutes. A malformed
-`OPENMAPX_CAPABILITY_ENDPOINTS` stops Data Manager at start; applying the
-`data-manager` service again renders it.
-
-Each community service has its own network, and no built-in service joins it.
-An extension reaches platform services only through the fixed extension
-networks, and only with grants an administrator approves when installing it:
-`platform-service:postgis` and `platform-service:overpass` join the service to
-the network of that built-in, `reachable-by-platform` lets the API and Data
-Manager reach it, and `peer-services` joins it to the other services of the
-same extension. Built-in manifests no longer list OpenConditions services by
-ID. Community services receive no platform public proxy route. See
-[Grants and networks](../developer/service-manifest.md#grants-and-networks).
-
-#### The operator token
-
-Set the same value in the ingest service's **Credentials** and in the
-`operatorToken` setting of `openconditions` in **Admin → Integrations**. The API sends it as a bearer token.
-Data Manager does not read `.env` for it: it sends the token an extension's
-settings give it for the feed, and reads in public scope without one. The
-ingest service requires at least 32 characters when configured; its
-credential is separate from the `operatorToken` setting and must be changed
-on both sides.
-
-Operator scope includes feeds withheld from public redistribution. The reviewed
-OpenConditions configuration includes Tankerkönig (recipient restrictions),
-OpenStreetMap-derived records (ODbL obligations), E-Control (unasserted API terms)
-and restricted feeds in other domains. The token grants technical access; it
-does not grant redistribution rights. Review each installed source's terms,
-retention, attribution and permitted recipients before exposing its data.
-
-| Ingest credential state            | Result for OpenMapX requests                                                |
-| ---------------------------------- | --------------------------------------------------------------------------- |
-| Unset                              | Public scope, restricted sources withheld and ordinary public rate limiting |
-| Matches the consumer token         | Operator scope; restricted feeds can be returned                            |
-| Set but different                  | Bearer reads fail with 401                                                  |
-| Set but shorter than 32 characters | Ingest refuses startup                                                      |
-
-When restricted data is missing, inspect the service's scope and provider status
-before treating it as a geographic coverage gap. Public scope does not establish
-that a region has no stations or conditions. Rotate the ingest credential and
-the `operatorToken` setting together, allowing for the brief mismatch while
-the ingest service restarts.
-
-#### Applying a change
-
-For non-secret settings, **Save** stores the edit and publishes the host
-configuration generation; **Save & apply** also queues recreation of the selected
-service. Credential changes queue their own apply. Check Activity for completion.
-These actions do not recreate every consumer of that service.
-
-The API's built-ins reach `openconditions-ingest` and
-`openconditions-contributions-api` through the service registry; their tokens
-are the `operatorToken` and `relayToken` settings in **Admin → Integrations**.
-
-Host renders preserve settings and service secrets from the last published
-configuration generation; they do not silently replace all admin values with
-defaults. An unpublished database edit is not available to the CLI. Environment
-overrides come from the host during CLI rendering; an API process cannot see
-new `.env` lines until it is recreated.
-
-Once an installable OpenConditions release runs, for heavier OSM acquisition,
-point its ingest service at a self-hosted Overpass.
-OpenMapX's own `OVERPASS_URL` does not configure that service. Set its base URL
-(or full interpreter URL) and allow the private host in the service's egress
-settings:
-
-```bash
-SERVICE_OPENCONDITIONS_INGEST_OVERPASS_URL=http://openmapx-overpass:80
-SERVICE_OPENCONDITIONS_INGEST_OPENCONDITIONS_EGRESS_ALLOWED_HOSTS=openmapx-overpass
-```
-
-Address built-in services by their `openmapx-<service-id>` names, as here.
-OpenMapX refuses to install a community service whose environment, command or
-configuration defaults reach a built-in service by its bare ID, such as
-`postgis` or `overpass`.
-
-Then run `pnpm openmapx services start openconditions-ingest` or apply the
-corresponding settings in the admin form. Verify the resolved source and the
-resulting container logs.
-
-For the author-and-operator
-walkthrough of how an extension is built and bundled into one `extension.json`,
-see [Building an external extension](../developer/building-an-external-extension.md).
+For how an extension is built and bundled into one `extension.json`, see
+[Building an external extension](../developer/building-an-external-extension.md).
 
 ## Where to go next
 

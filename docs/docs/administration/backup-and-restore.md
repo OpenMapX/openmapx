@@ -206,9 +206,10 @@ The new file belongs to the user who runs `cp`, whoever owned the backup copy.
 A stored secret the current key cannot open is marked as unreadable in the
 admin settings.
 
-When OpenConditions is installed, the vault holds its secrets key
-`OPENCONDITIONS_SECRETS_KEY` encrypted under this key file, so both keys
-belong in the recovery set (see
+When OpenConditions is installed, its secrets key is an extension setting
+stored with the instance's settings in the platform database dump (encrypted
+under `secrets-key`), so keeping `secrets-key` with the database backup
+recovers it as well (see
 [Community extensions](./community-extensions.md#example-openconditions)).
 
 For erasure-safe restore, retain both

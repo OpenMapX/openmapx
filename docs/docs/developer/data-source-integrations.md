@@ -272,17 +272,19 @@ sharing categories that read GBFS, the
 discovery, fetching, and station-status normalization: build on those rather
 than parsing GBFS by hand.
 
-:::tip[Large datasets belong in OpenConditions]
+:::tip[Large datasets belong in an external ingest extension]
 When an upstream returns a whole national registry in one request, do not fetch
-it per request. Bulk sources are catalogued as feeds in OpenConditions, which
-ingests and links them; read the result through the matching provider contract
-(for example `charging-sites`) instead.
+it per request. Bulk sources belong in an installable extension such as
+[OpenConditions](../administration/community-extensions.md#example-openconditions),
+which ingests and links them and supplies records through the matching provider
+contract (for example `charging-sites`).
 :::
 
-Acquisition limits and safe downloading for those bulk feeds belong to
-OpenConditions. The OpenMapX adapter consumes the resulting typed records; it
-must still enforce accepted runtime sources, current source policy, pagination
-limits and partial-result propagation. See [Runtime data sources](./integration-system.md#runtime-data-sources).
+Acquisition limits and safe downloading for those bulk feeds belong to the
+extension's ingest service. Its integration adapter consumes the resulting typed
+records and still enforces accepted runtime sources, current source policy,
+pagination limits and partial-result propagation. See
+[Runtime data sources](./integration-system.md#runtime-data-sources).
 
 ## Attribution and freshness
 

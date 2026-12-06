@@ -107,28 +107,29 @@ The built-in overlays group into a few themes.
 
 ### Transportation
 
-| Overlay                   | Shows                                                                                                | Data                                                                                          |
-| ------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| **Traffic**               | Live traffic-flow coloring on roads                                                                  | TomTom Traffic (needs an API key)                                                             |
-| **Traffic flow**          | Congestion coloring from your own road-conditions feeds                                              | [OpenConditions](../administration/community-extensions.md#example-openconditions) speed data |
-| **Transit lines**         | Public-transport routes and lines                                                                    | OpenStreetMap                                                                                 |
-| **Schematic transit map** | Metro-map style network plans with layout and network-group choice (mutually excludes Transit lines) | [LOOM](./schematic-transit-map.md) (University of Freiburg), OpenStreetMap-derived            |
-| **Live transit**          | Real-time bus, tram, and train positions                                                             | Live-vehicle feeds (e.g. DB RIS, Entur)                                                       |
-| **Airports**              | Airport locations and metadata                                                                       | OurAirports                                                                                   |
-| **Road conditions**       | Incidents, roadworks, and closures                                                                   | [OpenConditions](../administration/community-extensions.md#example-openconditions)            |
+| Overlay                   | Shows                                                                                                | Data                                                                                                                                   |
+| ------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **Traffic**               | Live traffic-flow coloring on roads                                                                  | TomTom Traffic (needs an API key)                                                                                                      |
+| **Traffic flow**          | Congestion coloring from your own road-conditions feeds                                              | Installed flow provider (for example the [OpenConditions extension](../administration/community-extensions.md#example-openconditions)) |
+| **Transit lines**         | Public-transport routes and lines                                                                    | OpenStreetMap                                                                                                                          |
+| **Schematic transit map** | Metro-map style network plans with layout and network-group choice (mutually excludes Transit lines) | [LOOM](./schematic-transit-map.md) (University of Freiburg), OpenStreetMap-derived                                                     |
+| **Live transit**          | Real-time bus, tram, and train positions                                                             | Live-vehicle feeds (e.g. DB RIS, Entur)                                                                                                |
+| **Airports**              | Airport locations and metadata                                                                       | OurAirports                                                                                                                            |
+| **Road conditions**       | Incidents, roadworks, and closures                                                                   | Installed provider (for example the [OpenConditions extension](../administration/community-extensions.md#example-openconditions))      |
 
 The traffic overlay needs a TomTom API key (set in the admin panel or via
 `.env`), and only renders above a minimum zoom. The **Traffic flow** overlay is
 the self-hosted alternative: it colors roads by congestion using a green-to-dark-red
 gradient (free-flow, light, moderate, heavy, severe) computed from the ratio of
-current to free-flow speed in your own [OpenConditions](../administration/community-extensions.md#example-openconditions)
-road-conditions feeds (NDW, Fintraffic, Trafikverket, NYC DOT, and others),
+current to free-flow speed when the
+[OpenConditions extension](../administration/community-extensions.md#example-openconditions)
+(or another compatible flow provider) is installed,
 with line opacity marking whether each reading is measured, estimated, or typical.
 Only roads with a speed reading or a declared traffic level are colored; a road
 without traffic data keeps its normal map appearance rather than reading as
 free-flowing. It needs no API key, and because it and the TomTom **Traffic** overlay both color
-flow, turning one on turns the other off. Its tiles come from OpenConditions
-through the Martin tile server; without either, or while its tiles fail to
+flow, turning one on turns the other off. Its tiles come from the installed flow
+provider through the Martin tile server; without one, or while its tiles fail to
 load, **Traffic flow** stays in the layer list and its legend says the data is
 unavailable. The live-transit overlay picks
 one vehicle-position provider per visible region. The **Road conditions** overlay
@@ -161,8 +162,9 @@ While you navigate a car, bike or walking route, the incidents shown are those
 along the route and up to about 1 km beside it, so the map stays readable; the
 phone and Android Auto show the same. Outside navigation the overlay shows
 everything in view.
-Without a road-conditions source, such as the installed OpenConditions
-`openconditions-ingest` service, **Road conditions** stays in the layer list and its legend
+Without an installed road-conditions provider (such as the
+[OpenConditions extension](../administration/community-extensions.md#example-openconditions)),
+**Road conditions** stays in the layer list and its legend
 says traffic incidents are unavailable instead of showing a clear road.
 Navigation then reports live incidents as not current.
 These overlays complement the dedicated [public transit](./public-transit.md) and
@@ -197,12 +199,12 @@ and layers enabled only by the context switch back off when it ends.
 
 ### Environment & weather
 
-| Overlay            | Shows                                                                                   | Data                                                                |
-| ------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| **Weather**        | Precipitation radar animation, plus temperature/precipitation/cloud/wind/pressure tiles | RainViewer, OpenWeather                                             |
-| **Weather alerts** | Active severe-weather warnings                                                          | NWS, Environment Canada, DWD, MeteoAlarm, through OpenConditions    |
-| **Air quality**    | Raw pollutant concentrations from monitoring stations                                   | Canonical provider orchestration (including OpenAQ when configured) |
-| **Environment**    | Readings from community environmental sensors                                           | openSenseMap, Sensor.Community                                      |
+| Overlay            | Shows                                                                                   | Data                                                                                      |
+| ------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Weather**        | Precipitation radar animation, plus temperature/precipitation/cloud/wind/pressure tiles | RainViewer, OpenWeather                                                                   |
+| **Weather alerts** | Active severe-weather warnings                                                          | NWS, Environment Canada, DWD, MeteoAlarm (when the OpenConditions extension is installed) |
+| **Air quality**    | Raw pollutant concentrations from monitoring stations                                   | Canonical provider orchestration (including OpenAQ when configured)                       |
+| **Environment**    | Readings from community environmental sensors                                           | openSenseMap, Sensor.Community                                                            |
 
 The weather overlay's radar loop uses RainViewer without a key (returning
 HTTP 451 if RainViewer is excluded by policy); its temperature, precipitation, cloud,
@@ -240,10 +242,10 @@ places.
 | **Wildfires**      | Fire hotspots, active fire perimeters, burnt areas and smoke            | NASA FIRMS, EUMETSAT, NIFC, EFFIS, NOAA HMS |
 | **Natural events** | Tropical cyclones, volcanoes, floods, droughts and other ongoing events | NASA EONET, GDACS                           |
 
-The earthquake, wildfire, natural-event, and weather-alert layers read through
-[OpenConditions](../administration/community-extensions.md#example-openconditions): it fetches the
-public hazard feeds, and OpenMapX reads the result from the installed
-`openconditions-ingest` service through the service registry. Without it the overlays stay in the layer list and their
+The earthquake, wildfire, natural-event, and weather-alert layers are populated
+when the [OpenConditions extension](../administration/community-extensions.md#example-openconditions)
+(or another hazards provider) is installed from the extension store. Without an
+installed provider the overlays stay in the layer list and their
 legends say the data is unavailable. The weather alert layer, which loads the
 whole world at once, credits every feed it loaded; the other layers credit the
 feeds of what they drew. Weather alerts are cleared from the map four minutes
@@ -371,7 +373,7 @@ that there are no incidents, hazards, or observations.
   routing, which uses some of the same backends as the transit overlays.
 - [Street-level imagery](./street-level-imagery.md): the immersive ground-level
   view, which can't be on at the same time as some overlays.
-- [Crowd reports](./crowd-reports.md): submit and verify conditions shown by
-  the road-conditions overlay.
+- [OpenConditions](https://github.com/OpenConditions/openconditions): installable
+  extension providing road-conditions feeds, hazards, and crowd reporting.
 - [Weather](./weather.md) and [mobility data](./mobility-data.md): related
   data-driven features.
