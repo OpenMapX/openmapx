@@ -17,6 +17,7 @@ import {
   type OpsErrorClass,
   type OpsEventBatch,
   type OpsFailureResult,
+  type OpsJobStatus,
   type OpsJobStatusFor,
   type OpsOperation,
   type OpsOperationKind,
@@ -532,6 +533,23 @@ export type OpsLookupRecoveryResult<K extends OpsOperationKind> =
   | { outcome: "not_found" }
   | { outcome: "pending" };
 
+function asyncAdmissionFromStatus<K extends OpsOperationKind>(
+  kind: K,
+  status: OpsJobStatus,
+): Extract<OpsSubmitResult<K>, { execution: "async" }> {
+  return {
+    execution: "async",
+    version: status.version,
+    operationId: status.operationId,
+    operationKey: status.operationKey,
+    kind,
+    state: status.state,
+    admittedAt: status.admittedAt,
+    deadlineAt: status.deadlineAt,
+    fingerprint: status.fingerprint,
+  } as Extract<OpsSubmitResult<K>, { execution: "async" }>;
+}
+
 /**
  * Poll `client.lookup` across the full admission recovery window before
  * trusting `not_found`. Returns `"not_found"` only when the full window
@@ -573,17 +591,7 @@ export async function lookupOpsOperationWithRecovery<K extends OpsOperationKind>
           );
         return {
           outcome: "found",
-          admission: {
-            execution: "async",
-            version: status.version,
-            operationId: status.operationId,
-            operationKey: status.operationKey,
-            kind: operation.kind,
-            state: status.state,
-            admittedAt: status.admittedAt,
-            deadlineAt: status.deadlineAt,
-            fingerprint: status.fingerprint,
-          } as Extract<OpsSubmitResult<K>, { execution: "async" }>,
+          admission: asyncAdmissionFromStatus(operation.kind, status),
         };
       } catch (lookupError) {
         if (lookupError instanceof OpsObservationPending) throw lookupError;
@@ -693,6 +701,50 @@ export async function submitOpsOperationWithRecovery<K extends OpsOperationKind>
           busy ? "busy" : "transport",
           busyHolderDetail(error),
         );
+      }
+      const requestedDeadlineAt = options.execution?.requestedDeadlineAt;
+      if (
+        error instanceof OpsClientError &&
+        error.errorClass === "recovery_required" &&
+        error.status === 409 &&
+        requestedDeadlineAt !== undefined &&
+        Date.now() >= requestedDeadlineAt
+      ) {
+        const confirmSignal = options.signal
+          ? AbortSignal.any([options.signal, AbortSignal.timeout(AMBIGUOUS_ADMISSION_RECOVERY_MS)])
+          : AbortSignal.timeout(AMBIGUOUS_ADMISSION_RECOVERY_MS);
+        try {
+          const status = await client.lookup(operation, operationKey, {
+            signal: confirmSignal,
+            execution: options.execution,
+          });
+          if (status.kind !== operation.kind || status.operationKey !== operationKey) {
+            throw new OpsObservationPending(
+              { kind: operation.kind, operationKey },
+              "invalid_identity",
+            );
+          }
+          return asyncAdmissionFromStatus(operation.kind, status);
+        } catch (lookupError) {
+          if (lookupError instanceof OpsObservationPending) throw lookupError;
+          if (lookupError instanceof OpsClientError && lookupError.settlement) {
+            throw new OpsSettledByOtherRelease(
+              { kind: operation.kind, operationKey },
+              lookupError.settlement,
+            );
+          }
+          if (
+            errorClass(lookupError) === "not_found" &&
+            Date.now() >= requestedDeadlineAt &&
+            !options.signal?.aborted
+          ) {
+            throw new ApiOpsError("expired");
+          }
+          throw new OpsObservationPending(
+            { kind: operation.kind, operationKey },
+            "recovery_required",
+          );
+        }
       }
       translateError(error);
     }

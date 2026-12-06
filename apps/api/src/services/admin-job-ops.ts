@@ -554,7 +554,17 @@ async function observeOperation(
         throw new JobObservationPending("recovery_required");
       }
       if (!terminalStatus) {
-        if (!projected.operationId && fresh && ADMISSION_REFUSALS.has(error.errorClass)) {
+        const deadlineAt = entryRequestedDeadlineAt(projected);
+        const expiredResubmitRefusal =
+          !fresh &&
+          error.errorClass === "expired" &&
+          deadlineAt !== undefined &&
+          Date.now() >= deadlineAt;
+        if (
+          !projected.operationId &&
+          (fresh || expiredResubmitRefusal) &&
+          ADMISSION_REFUSALS.has(error.errorClass)
+        ) {
           projected.phase = "refused";
           projected.terminal = true;
           projected.errorClass = error.errorClass;

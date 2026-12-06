@@ -1,4 +1,5 @@
 import { approvedGrantsSchema } from "@openmapx/core/api-contracts";
+import { isOpsBusyHolderMessage } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { and, eq, exists, inArray, sql } from "drizzle-orm";
 import { db } from "../db";
@@ -130,9 +131,38 @@ function safeDiagnostic(error: unknown): string {
   return sanitizeExtensionOutputString(error instanceof Error ? error.message : String(error));
 }
 
+function lastRecordedBusyHolder(ctx?: JobContext): string | undefined {
+  const observation = ctx?.checkpointResult?.observation as
+    | { reason?: unknown; detail?: unknown }
+    | undefined;
+  if (
+    observation?.reason === "busy" &&
+    typeof observation.detail === "string" &&
+    isOpsBusyHolderMessage(observation.detail)
+  ) {
+    return observation.detail;
+  }
+  const logged = ctx?.checkpointResult?._busyLoggedHolders;
+  if (Array.isArray(logged)) {
+    for (let index = logged.length - 1; index >= 0; index -= 1) {
+      const candidate = logged[index];
+      if (typeof candidate === "string" && isOpsBusyHolderMessage(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  return undefined;
+}
+
 /** The most specific message a failure allows: an operation's error class and first diagnostic line ride along. */
-function failureMessage(error: unknown): string {
+function failureMessage(error: unknown, ctx?: JobContext): string {
   if (error instanceof ApiOpsError) {
+    if (error.errorClass === "expired") {
+      const holder = lastRecordedBusyHolder(ctx);
+      return holder
+        ? `Target stayed busy past the request deadline (${sanitizeExtensionOutputString(holder)})`
+        : "Target stayed busy past the request deadline";
+    }
     const base = `${sanitizeExtensionOutputString(error.message)} (${error.errorClass})`;
     const detail =
       error.failureResult?.diagnostics?.tail.find(
@@ -1216,7 +1246,7 @@ async function installExtensionNow(
       throw err;
     if (bookkeepingCommitted) throw err;
     if (!rollbackRequired) throw err;
-    const failure: InstallFailure = { step, message: failureMessage(err) };
+    const failure: InstallFailure = { step, message: failureMessage(err, ctx) };
     await ctx.log(`${failureSentence(ledger, failure)}. Rolling back...`, "stderr").catch(() => {});
     await extensionStep(workflow, "rollback.intent", {}, async () => ({ ledger, ...failure }));
     return finishRollback(ctx, workflow, ledger, failure);

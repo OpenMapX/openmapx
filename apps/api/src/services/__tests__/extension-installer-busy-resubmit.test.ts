@@ -708,4 +708,180 @@ describe("extension install busy start resubmission", () => {
         .mock.calls.some(([req]) => req.outcome === "rollback" || req.outcome === "release"),
     ).toBe(false);
   });
+
+  it("fails and rolls back when a busy start passes its request deadline and resubmission is refused recovery_required", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-06T12:00:00.000Z"));
+      const { initServiceRegistry, getServiceRegistry } = await import("../service-registry");
+      const { installExtension } = await import("../extension-installer");
+      const { AdminJobFailure } = await import("../admin-job-failure");
+      const { OpsObservationPending } = await import("../ops-client");
+      const { readProjection } = await import("../admin-job-projection");
+      const { reviewExtensionInstall, readReviewState, normalizedInstallOptions } = await import(
+        "../extension-preview"
+      );
+      const { inspectServiceRepository, settleServiceRepository } = await import(
+        "../community-repositories"
+      );
+
+      await initServiceRegistry();
+      applyTrustedMock.fn = async (options) => {
+        const opts = options as {
+          kind: string;
+          operationKey: string;
+          selectedRoots?: string[];
+          ctx?: JobContext;
+        };
+        renderCounter += 1;
+        const revisionId = `cfg1_${String(renderCounter).padStart(43, "c")}`;
+        if (opts.kind === "serviceSelection.apply" && opts.selectedRoots) {
+          enabledServiceIds = [...new Set(opts.selectedRoots)];
+        }
+        getServiceRegistry().applyEnabledIds(new Set(enabledServiceIds));
+        if (opts.ctx) {
+          const outcome = {
+            outcome: "committed" as const,
+            revisionId,
+            enabledServiceIds: [...enabledServiceIds],
+            followUp: "complete" as const,
+            cleanupFailed: false,
+            registryUpdateFailed: false,
+          };
+          await opts.ctx.checkpoint({
+            ...opts.ctx.checkpointResult,
+            configuration: outcome,
+            _configurationOutcomes: {
+              ...(opts.ctx.checkpointResult?._configurationOutcomes as Record<string, unknown>),
+              [opts.operationKey]: outcome,
+            },
+          });
+        }
+        return { revisionId, enabledServiceIds: [...enabledServiceIds] };
+      };
+
+      const startKeys: string[] = [];
+      let startCalls = 0;
+      opsClientRef.current = {
+        execute: vi.fn(
+          async (
+            operation: OpsOperation,
+            options?: { operationKey?: string; execution?: { requestedDeadlineAt: number } },
+          ) => {
+            if (operation.kind === "service.start") {
+              startCalls += 1;
+              if (options?.operationKey) startKeys.push(options.operationKey);
+              if (startCalls === 1) {
+                const busy = new OpsClientError("busy", 409);
+                busy.message = HELD_BY;
+                throw busy;
+              }
+              throw new OpsClientError("recovery_required", 409);
+            }
+            throw new Error(`Unexpected ops operation: ${operation.kind}`);
+          },
+        ),
+        lookup: vi.fn(async () => {
+          throw new OpsClientError("not_found", 404);
+        }),
+        status: vi.fn(async () => {
+          throw new OpsClientError("not_found", 404);
+        }),
+        events: vi.fn(),
+        cancel: vi.fn(),
+      } as unknown as ApiOpsClient;
+
+      const opts = { manifest: TWO_SERVICE_MANIFEST, sourceTrust: "community" as const };
+      const normalized = normalizedInstallOptions(opts);
+      const inspected = await inspectServiceRepository(
+        { url: REPO_URL, serviceIds: ["svc-one", "svc-two"] },
+        { operationKey: "opk1_test-confirmation-002" },
+      );
+      const review = await reviewExtensionInstall(
+        normalized,
+        new Map([[REPO_URL, inspected]]),
+        new Map(),
+        await readReviewState(TWO_SERVICE_MANIFEST),
+      );
+      const installOpts = { ...opts, confirmation: review.confirmation ?? undefined };
+
+      // Attempt 1: 409 busy parks pending and records the holder.
+      const ctx1 = makeCtx();
+      const firstRun = installExtension(ctx1, installOpts);
+      const firstSettled = firstRun.then(
+        () => ({ ok: true as const }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
+      await vi.advanceTimersByTimeAsync(2_500);
+      const firstOutcome = await firstSettled;
+      expect(firstOutcome.ok).toBe(false);
+      if (firstOutcome.ok) throw new Error("Expected attempt 1 to park");
+      expect(firstOutcome.error).toBeInstanceOf(OpsObservationPending);
+      expect((firstOutcome.error as InstanceType<typeof OpsObservationPending>).detail).toBe(
+        HELD_BY,
+      );
+
+      const projectionAfterFirst = readProjection(ctx1.protocol, ctx1.checkpointResult);
+      const startEntry = Object.values(projectionAfterFirst.operations).find(
+        (entry) => entry.kind === "service.start",
+      );
+      expect(startEntry?.attempt?.requestedDeadlineAt).toBeDefined();
+      const deadlineAt = startEntry?.attempt?.requestedDeadlineAt as number;
+
+      // Advance past the control root's requestedDeadlineAt; job-runner has
+      // recorded the last known busy holder on the job checkpoint.
+      vi.setSystemTime(deadlineAt + 5_000);
+      const ctx2 = makeCtx(
+        {
+          ...ctx1.checkpointResult,
+          observation: {
+            state: "unknown",
+            reason: "busy",
+            detail: HELD_BY,
+            nextCheckAt: new Date(deadlineAt).toISOString(),
+          },
+          _busyLoggedHolders: [HELD_BY],
+        },
+        ctx1.protocol,
+      );
+
+      const secondRun = installExtension(ctx2, installOpts);
+      const secondSettled = secondRun.then(
+        () => ({ ok: true as const }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
+      await vi.advanceTimersByTimeAsync(5_000);
+      const secondOutcome = await secondSettled;
+
+      expect(secondOutcome.ok).toBe(false);
+      if (secondOutcome.ok) throw new Error("Expected attempt 2 to fail");
+      expect(secondOutcome.error).toBeInstanceOf(AdminJobFailure);
+      const failure = secondOutcome.error as InstanceType<typeof AdminJobFailure>;
+      expect(failure.message).toContain("stayed busy past the request deadline");
+      expect(failure.message).toContain(HELD_BY);
+      expect(failure.result).toMatchObject({
+        failedStep: "start",
+        rollback: { outcome: "completed" },
+      });
+
+      // Same step identity was reused; no fresh service.start key was allocated.
+      expect(startKeys).toHaveLength(2);
+      expect(startKeys[0]).toBe(startKeys[1]);
+      const finalProjection = readProjection(ctx2.protocol, ctx2.checkpointResult);
+      const startEntries = Object.values(finalProjection.operations).filter(
+        (entry) => entry.kind === "service.start",
+      );
+      expect(startEntries).toHaveLength(1);
+      expect(startEntries[0]).toMatchObject({
+        phase: "refused",
+        terminal: true,
+        errorClass: "expired",
+      });
+      expect(
+        vi.mocked(settleServiceRepository).mock.calls.some(([req]) => req.outcome === "rollback"),
+      ).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
