@@ -462,6 +462,49 @@ exit 0
     expect(calls()[0]).toContain("arg: https://localhost/api/admin/jobs/j1?source=application");
   });
 
+  it("prints state and last 50 job logs from a large body via stdin without SSE fetch", () => {
+    const { run, calls } = stubCurl();
+    const logs = Array.from({ length: 120 }, (_, i) => ({
+      seq: i + 1,
+      stream: i % 2 === 0 ? "stdout" : "stderr",
+      line: `log-entry-${i + 1} ${"x".repeat(1500)}`,
+    }));
+    const largeBody = JSON.stringify({
+      id: "j-large",
+      type: "extension.install",
+      status: "failed",
+      progress: 40,
+      error: "Install failed at step start",
+      result: {
+        failedStep: "start",
+        rollback: { outcome: "completed" },
+        observation: { state: "unknown", reason: "transport", nextCheckAt: null },
+      },
+      logs,
+    });
+    expect(Buffer.byteLength(largeBody)).toBeGreaterThan(150 * 1024);
+    const result = run(`wait_for_job j-large 5`, { body: largeBody });
+    expect(result.status).not.toBe(0);
+    expect(calls()).toHaveLength(1);
+    expect(result.stderr).toContain('"failedStep": "start"');
+    expect(result.stderr).toContain("log-entry-120");
+    expect(result.stderr).toContain("log-entry-71");
+    expect(result.stderr).not.toContain("log-entry-70 ");
+  });
+
+  it("filters extension containers by label without extension_id and bounds control status with timeout 30", () => {
+    expect(script).toContain('--filter "label=org.openmapx.extension"');
+    expect(script).not.toContain('--filter "label=org.openmapx.extension=$extension_id"');
+    expect(script).toMatch(/timeout 30 pnpm --silent openmapx control status/);
+    const jobDiagSection = script.slice(
+      script.indexOf("print_job_diagnostics() {"),
+      script.indexOf("extension_confirmation() {"),
+    );
+    expect(jobDiagSection).not.toContain("/events?source=application");
+    expect(jobDiagSection).not.toContain('BODY="$body"');
+    expect(jobDiagSection).not.toContain('EVENTS="$events"');
+  });
+
   it.each([
     [
       "an error status",

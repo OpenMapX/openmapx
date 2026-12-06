@@ -108,11 +108,9 @@ print_diagnostics() {
   echo "--- container states ---" >&2
   docker ps --all --filter "label=com.docker.compose.project=$project" \
     --format 'table {{.Names}}\t{{.State}}\t{{.Status}}' >&2 || true
-  if [[ -n "${extension_id:-}" ]]; then
-    echo "--- extension containers ($extension_id) ---" >&2
-    docker ps --all --filter "label=org.openmapx.extension=$extension_id" \
-      --format 'table {{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}' >&2 || true
-  fi
+  echo "--- extension containers ---" >&2
+  docker ps --all --filter "label=org.openmapx.extension" \
+    --format 'table {{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}' >&2 || true
   if [[ -n "${INSTALL_SMOKE_LIFECYCLE_EXTENSION:-}" ]]; then
     echo "--- extension images ---" >&2
     docker images --digests --format 'table {{.Repository}}\t{{.Tag}}\t{{.Digest}}\t{{.ID}}' 2>/dev/null |
@@ -120,7 +118,7 @@ print_diagnostics() {
   fi
   if [[ -f "$env_file" ]] && command -v pnpm >/dev/null 2>&1; then
     echo "--- control status ---" >&2
-    openmapx control status >&2 2>&1 || true
+    timeout 30 pnpm --silent openmapx control status >&2 2>&1 || true
   fi
   local container name service
   while IFS= read -r container; do
@@ -211,72 +209,39 @@ admin_api() {
     ${data[@]+"${data[@]}"} "https://localhost$path" <<<"${3-}"
 }
 
-# Prints non-secret state fields and the last 50 event log lines of an
-# application job when wait_for_job observes failure, cancellation or timeout.
+# Prints non-secret state fields and the last 50 log lines of an application
+# job when wait_for_job observes failure, cancellation or timeout. The job JSON
+# travels over stdin so large logs never exceed Linux's environment-string limit.
 print_job_diagnostics() {
-  local id="$1" body="${2:-}" events=""
-  if [[ -n "$body" ]]; then
-    echo "--- job $id state ---" >&2
-    BODY="$body" node -e '
-      const job = JSON.parse(process.env.BODY);
-      const result = job.result && typeof job.result === "object" ? job.result : {};
-      const obs = result.observation && typeof result.observation === "object" ? result.observation : null;
-      const summary = {
-        id: job.id ?? null,
-        type: job.type ?? null,
-        status: job.status ?? null,
-        progress: job.progress ?? null,
-        error: typeof job.error === "string" ? job.error : null,
-        failedStep: result.failedStep ?? null,
-        rollback: result.rollback ?? null,
-        observation: obs
-          ? { state: obs.state ?? null, reason: obs.reason ?? null, nextCheckAt: obs.nextCheckAt ?? null }
-          : null,
-      };
-      console.log(JSON.stringify(summary, null, 2));
-    ' >&2 2>/dev/null || true
-  fi
-  echo "--- last 50 job event log lines ($id) ---" >&2
-  # The events route is an SSE stream: a terminal job closes after snapshot+end,
-  # while a still-running job stays open, so bound the read time and keep any
-  # events received before curl exits on timeout.
-  events="$(curl --silent --show-error --insecure --no-buffer --max-time 5 \
-    --header @<(printf 'cookie: ' && cat "$cookie_file") --header "origin: https://localhost" \
-    "https://localhost/api/admin/jobs/$id/events?source=application" 2>/dev/null || true)"
-  EVENTS="$events" BODY="$body" node -e '
-    const lines = [];
-    const seen = new Set();
-    const pushLog = (entry) => {
-      if (!entry || typeof entry !== "object") return;
-      const seq = entry.seq ?? "";
-      const key = `${seq}:${entry.stream ?? ""}:${entry.line ?? ""}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      lines.push(`[${seq}] [${entry.stream ?? "stdout"}] ${String(entry.line ?? "")}`);
+  local id="$1" body="${2:-}"
+  [[ -n "$body" ]] || return 0
+  echo "--- job $id state ---" >&2
+  node -e '
+    const fs = require("node:fs");
+    const job = JSON.parse(fs.readFileSync(0, "utf8"));
+    const result = job.result && typeof job.result === "object" ? job.result : {};
+    const obs = result.observation && typeof result.observation === "object" ? result.observation : null;
+    const summary = {
+      id: job.id ?? null,
+      type: job.type ?? null,
+      status: job.status ?? null,
+      progress: job.progress ?? null,
+      error: typeof job.error === "string" ? job.error : null,
+      failedStep: result.failedStep ?? null,
+      rollback: result.rollback ?? null,
+      observation: obs
+        ? { state: obs.state ?? null, reason: obs.reason ?? null, nextCheckAt: obs.nextCheckAt ?? null }
+        : null,
     };
-    let eventName = "";
-    for (const rawLine of (process.env.EVENTS || "").split(/\r?\n/)) {
-      if (rawLine.startsWith("event:")) {
-        eventName = rawLine.slice(6).trim();
-      } else if (rawLine.startsWith("data:")) {
-        try {
-          const parsed = JSON.parse(rawLine.slice(5).trim());
-          if (eventName === "snapshot" && Array.isArray(parsed?.job?.logs)) {
-            for (const entry of parsed.job.logs) pushLog(entry);
-          } else if (eventName === "log") {
-            pushLog(parsed);
-          }
-        } catch {}
+    console.log(JSON.stringify(summary, null, 2));
+    console.log(`--- last 50 job log lines (${job.id ?? ""}) ---`);
+    if (Array.isArray(job.logs)) {
+      for (const entry of job.logs.slice(-50)) {
+        if (!entry || typeof entry !== "object") continue;
+        console.log(`[${entry.seq ?? ""}] [${entry.stream ?? "stdout"}] ${String(entry.line ?? "")}`);
       }
     }
-    if (lines.length === 0 && process.env.BODY) {
-      try {
-        const job = JSON.parse(process.env.BODY);
-        if (Array.isArray(job?.logs)) for (const entry of job.logs) pushLog(entry);
-      } catch {}
-    }
-    for (const line of lines.slice(-50)) console.log(line);
-  ' >&2 2>/dev/null || true
+  ' <<<"$body" >&2 2>/dev/null || true
 }
 
 # Waits until an application job has succeeded and fails when it failed, was
@@ -298,12 +263,13 @@ wait_for_job() {
       last="no HTTP answer (curl exit $code)"
     else
       last="${http:+HTTP $http, }"
-      if ((code == 0)) && state="$(BODY="$body" node -e '
-        const job = JSON.parse(process.env.BODY);
+      if ((code == 0)) && state="$(node -e '
+        const fs = require("node:fs");
+        const job = JSON.parse(fs.readFileSync(0, "utf8"));
         if (typeof job.status !== "string") process.exit(1);
         const error = typeof job.error === "string" ? job.error.replace(/\s+/g, " ").slice(0, 300) : "";
         console.log(`${job.type ?? "unknown"}\t${job.status}\t${error}`);
-      ' 2>/dev/null)"; then
+      ' <<<"$body" 2>/dev/null)"; then
         last_body="$body"
         IFS=$'\t' read -r type status error <<<"$state"
         last+="job status $status"
