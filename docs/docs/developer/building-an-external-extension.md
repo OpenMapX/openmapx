@@ -592,7 +592,8 @@ capability. Integration targets use `integration:<id>` and the integration's
 config key. Match each target's secret declaration; secret entries have no
 default. A non-secret, non-generated entry with `"default": ""` marks an
 optional setting; left empty it is not set on its targets, so each target's own
-default applies. `generated` requires `secret` and creates 64 lower-case
+configuration applies: the value set in that component's own settings, or else
+its schema default. `generated` requires `secret` and creates 64 lower-case
 hexadecimal characters once, retained across updates and reinstalls. The review
 collects required human inputs; platform-generated database connections are
 separate. Managed component fields are edited through the extension's Settings,
