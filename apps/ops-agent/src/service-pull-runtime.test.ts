@@ -219,6 +219,66 @@ describe("service pull runtime", () => {
     expect(JSON.stringify(tail)).not.toContain("ghp_superSecretToken1234567890");
   });
 
+  it("classifies execFile timeouts by process exit and cancellations by abort signal, preferring stderr", async () => {
+    const host = await pullHost();
+    const revision = services.currentConfigurationGeneration(host.infraDir);
+    if (!revision) throw new Error("Missing current configuration generation");
+
+    // 1. Timeout killed by execFile's own timer while context.signal is not aborted.
+    const timeoutRuntime = createUnavailableRuntime();
+    installServicePullRuntime(timeoutRuntime, {
+      infraDir: host.infraDir,
+      loadAuthority: host.loadAuthority,
+      ownedServices: { inspectOwnedServices: async () => [] },
+      execFile: async () => {
+        throw Object.assign(new Error("Command failed: docker image pull secret-arg"), {
+          killed: true,
+          stderr: "",
+        });
+      },
+    });
+    const operation = {
+      kind: "service.pull" as const,
+      serviceId: "motis",
+      expectedConfigurationRevisionId: revision,
+    };
+    const timeoutError = await dispatchOpsOperation(
+      timeoutRuntime,
+      operation,
+      await host.admittedContext(operation),
+    ).catch((e: unknown) => e);
+    expect(timeoutError).toBeInstanceOf(OpsExecutionFailure);
+    expect((timeoutError as OpsExecutionFailure).errorClass).toBe("timeout");
+    expect((timeoutError as OpsExecutionFailure).failureResult.diagnostics?.tail).toEqual([]);
+
+    // 2. Cancellation via context.signal must not be misclassified as timeout.
+    const cancelRuntime = createUnavailableRuntime();
+    const cancelContext = await host.admittedContext(operation);
+    const controller = new AbortController();
+    installServicePullRuntime(cancelRuntime, {
+      infraDir: host.infraDir,
+      loadAuthority: host.loadAuthority,
+      ownedServices: { inspectOwnedServices: async () => [] },
+      execFile: async () => {
+        controller.abort();
+        throw Object.assign(new Error("The operation was aborted"), {
+          code: "ABORT_ERR",
+          killed: true,
+          stderr: "pull cancelled by operator\n",
+        });
+      },
+    });
+    const cancelError = await dispatchOpsOperation(cancelRuntime, operation, {
+      ...cancelContext,
+      signal: controller.signal,
+    }).catch((e: unknown) => e);
+    expect(cancelError).toBeInstanceOf(OpsExecutionFailure);
+    expect((cancelError as OpsExecutionFailure).errorClass).toBe("runtime");
+    expect((cancelError as OpsExecutionFailure).failureResult.diagnostics?.tail).toEqual([
+      { stream: "stderr", message: "pull cancelled by operator" },
+    ]);
+  });
+
   it("reports conflict and diagnostics over the agent HTTP status endpoint", async () => {
     const host = await pullHost();
     const runtime = createUnavailableRuntime();

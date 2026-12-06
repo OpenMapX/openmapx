@@ -113,7 +113,14 @@ function errorStderrText(error: unknown): string {
       if (text.trim().length > 0) return text;
     }
   }
-  return error instanceof Error ? error.message : String(error);
+  return "";
+}
+
+function isProcessTimeout(error: unknown, signal: AbortSignal): boolean {
+  if (signal.aborted) return false;
+  if (!error || typeof error !== "object") return false;
+  const record = error as { killed?: unknown; code?: unknown };
+  return record.killed === true || record.code === "ETIMEDOUT";
 }
 
 export function installServicePullRuntime(runtime: OpsRuntime, options: ServicePullSource) {
@@ -233,7 +240,7 @@ export function installServicePullRuntime(runtime: OpsRuntime, options: ServiceP
             } catch (error) {
               if (error instanceof OpsExecutionFailure) throw error;
               throw new OpsExecutionFailure(
-                context.signal.aborted ? "timeout" : "runtime",
+                isProcessTimeout(error, context.signal) ? "timeout" : "runtime",
                 pullDiagnostics(errorStderrText(error), context.emitLog),
               );
             }
