@@ -108,11 +108,32 @@ print_diagnostics() {
   echo "--- container states ---" >&2
   docker ps --all --filter "label=com.docker.compose.project=$project" \
     --format 'table {{.Names}}\t{{.State}}\t{{.Status}}' >&2 || true
-  local container
+  if [[ -n "${extension_id:-}" ]]; then
+    echo "--- extension containers ($extension_id) ---" >&2
+    docker ps --all --filter "label=org.openmapx.extension=$extension_id" \
+      --format 'table {{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}' >&2 || true
+  fi
+  if [[ -n "${INSTALL_SMOKE_LIFECYCLE_EXTENSION:-}" ]]; then
+    echo "--- extension images ---" >&2
+    docker images --digests --format 'table {{.Repository}}\t{{.Tag}}\t{{.Digest}}\t{{.ID}}' 2>/dev/null |
+      grep -iE 'REPOSITORY|openconditions' >&2 || true
+  fi
+  if [[ -f "$env_file" ]] && command -v pnpm >/dev/null 2>&1; then
+    echo "--- control status ---" >&2
+    openmapx control status >&2 2>&1 || true
+  fi
+  local container name service
   while IFS= read -r container; do
     [[ -n "$container" ]] || continue
-    echo "--- last log lines of $(docker inspect --format '{{.Name}}' "$container") ---" >&2
-    docker logs --tail 40 "$container" >&2 2>&1 || true
+    name="$(docker inspect --format '{{.Name}}' "$container" 2>/dev/null || echo "$container")"
+    service="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$container" 2>/dev/null || true)"
+    if [[ "$service" == "ops-agent" || "$service" == "api" ]]; then
+      echo "--- last 200 log lines of $name ---" >&2
+      docker logs --timestamps --tail 200 "$container" >&2 2>&1 || true
+    else
+      echo "--- last 40 log lines of $name ---" >&2
+      docker logs --tail 40 "$container" >&2 2>&1 || true
+    fi
   done < <(project_containers)
 }
 
@@ -190,15 +211,83 @@ admin_api() {
     ${data[@]+"${data[@]}"} "https://localhost$path" <<<"${3-}"
 }
 
+# Prints non-secret state fields and the last 50 event log lines of an
+# application job when wait_for_job observes failure, cancellation or timeout.
+print_job_diagnostics() {
+  local id="$1" body="${2:-}" events=""
+  if [[ -n "$body" ]]; then
+    echo "--- job $id state ---" >&2
+    BODY="$body" node -e '
+      const job = JSON.parse(process.env.BODY);
+      const result = job.result && typeof job.result === "object" ? job.result : {};
+      const obs = result.observation && typeof result.observation === "object" ? result.observation : null;
+      const summary = {
+        id: job.id ?? null,
+        type: job.type ?? null,
+        status: job.status ?? null,
+        progress: job.progress ?? null,
+        error: typeof job.error === "string" ? job.error : null,
+        failedStep: result.failedStep ?? null,
+        rollback: result.rollback ?? null,
+        observation: obs
+          ? { state: obs.state ?? null, reason: obs.reason ?? null, nextCheckAt: obs.nextCheckAt ?? null }
+          : null,
+      };
+      console.log(JSON.stringify(summary, null, 2));
+    ' >&2 2>/dev/null || true
+  fi
+  echo "--- last 50 job event log lines ($id) ---" >&2
+  # The events route is an SSE stream: a terminal job closes after snapshot+end,
+  # while a still-running job stays open, so bound the read time and keep any
+  # events received before curl exits on timeout.
+  events="$(curl --silent --show-error --insecure --no-buffer --max-time 5 \
+    --header @<(printf 'cookie: ' && cat "$cookie_file") --header "origin: https://localhost" \
+    "https://localhost/api/admin/jobs/$id/events?source=application" 2>/dev/null || true)"
+  EVENTS="$events" BODY="$body" node -e '
+    const lines = [];
+    const seen = new Set();
+    const pushLog = (entry) => {
+      if (!entry || typeof entry !== "object") return;
+      const seq = entry.seq ?? "";
+      const key = `${seq}:${entry.stream ?? ""}:${entry.line ?? ""}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      lines.push(`[${seq}] [${entry.stream ?? "stdout"}] ${String(entry.line ?? "")}`);
+    };
+    let eventName = "";
+    for (const rawLine of (process.env.EVENTS || "").split(/\r?\n/)) {
+      if (rawLine.startsWith("event:")) {
+        eventName = rawLine.slice(6).trim();
+      } else if (rawLine.startsWith("data:")) {
+        try {
+          const parsed = JSON.parse(rawLine.slice(5).trim());
+          if (eventName === "snapshot" && Array.isArray(parsed?.job?.logs)) {
+            for (const entry of parsed.job.logs) pushLog(entry);
+          } else if (eventName === "log") {
+            pushLog(parsed);
+          }
+        } catch {}
+      }
+    }
+    if (lines.length === 0 && process.env.BODY) {
+      try {
+        const job = JSON.parse(process.env.BODY);
+        if (Array.isArray(job?.logs)) for (const entry of job.logs) pushLog(entry);
+      } catch {}
+    }
+    for (const line of lines.slice(-50)) console.log(line);
+  ' >&2 2>/dev/null || true
+}
+
 # Waits until an application job has succeeded and fails when it failed, was
 # cancelled or is still unfinished after the timeout (default $timeout_seconds):
 #   wait_for_job <job id> [<timeout seconds>]
 # A request that fails counts as not finished yet, since installing an
 # extension can restart the API that answers it. The timeout message ends with
 # what the last poll got: its HTTP status and the job status, if one was read.
-# A response body is never printed; only the job's status and error are.
+# A response body is never printed; only non-secret job state and logs are.
 wait_for_job() {
-  local id="$1" deadline=$((SECONDS + ${2:-$timeout_seconds})) body state errors code http
+  local id="$1" deadline=$((SECONDS + ${2:-$timeout_seconds})) body="" last_body="" state errors code http
   local type="unknown" status="unanswered" error="" last="" admin_api_status_line=1
   errors="$(mktemp)"
   while true; do
@@ -215,6 +304,7 @@ wait_for_job() {
         const error = typeof job.error === "string" ? job.error.replace(/\s+/g, " ").slice(0, 300) : "";
         console.log(`${job.type ?? "unknown"}\t${job.status}\t${error}`);
       ' 2>/dev/null)"; then
+        last_body="$body"
         IFS=$'\t' read -r type status error <<<"$state"
         last+="job status $status"
       else
@@ -228,11 +318,13 @@ wait_for_job() {
         ;;
       failed | cancelled)
         rm -f "$errors"
+        print_job_diagnostics "$id" "$last_body"
         fail "job $id ($type): $status${error:+ (error: $error)}"
         ;;
     esac
     if ((SECONDS >= deadline)); then
       rm -f "$errors"
+      print_job_diagnostics "$id" "$last_body"
       fail "job $id ($type): $status (last poll: $last)"
     fi
     sleep $((deadline - SECONDS < 5 ? deadline - SECONDS : 5))
@@ -491,6 +583,7 @@ configure_environment() {
   set_env DOCKER_GID "$(docker_socket_gid)"
   set_env TRANSITOUS_COUNTRIES de
   set_env TRANSITOUS_SYNC_CRON disabled
+  set_env NOTABLE_PLACES_REFRESH_CRON off
   set_env OPENMAPX_RELEASE local
 }
 
