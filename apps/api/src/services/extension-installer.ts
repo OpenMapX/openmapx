@@ -161,7 +161,7 @@ function failureMessage(error: unknown, ctx?: JobContext): string {
       const holder = lastRecordedBusyHolder(ctx);
       return holder
         ? `Target stayed busy past the request deadline (${sanitizeExtensionOutputString(holder)})`
-        : "Target stayed busy past the request deadline";
+        : "The operation was not admitted before its request deadline";
     }
     const base = `${sanitizeExtensionOutputString(error.message)} (${error.errorClass})`;
     const detail =
