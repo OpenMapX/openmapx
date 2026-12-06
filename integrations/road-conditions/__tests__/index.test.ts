@@ -679,11 +679,33 @@ describe("GET /bindings", () => {
     expect(asked).toEqual([["oc:situation:a", { excludedSourceIds: ["grey"] }]]);
   });
 
-  it("refuses an id that is not an OpenConditions situation's before asking anyone", async () => {
+  it("accepts a non-oc provider-prefixed situation id", async () => {
+    const asked: Array<[string, unknown]> = [];
+    const get = bindingsHarness(
+      [
+        {
+          id: "acme-roads",
+          getEvents: async () => [],
+          getBindings: async (id, opts) => {
+            asked.push([id, opts]);
+            return detail;
+          },
+        },
+      ],
+      ["grey"],
+    );
+    expect(await get({ provider: "acme-roads", id: "acme-roads:situation:feed-1:42" })).toEqual({
+      status: 200,
+      body: detail,
+    });
+    expect(asked).toEqual([["acme-roads:situation:feed-1:42", { excludedSourceIds: ["grey"] }]]);
+  });
+
+  it("refuses malformed situation ids and path, query or fragment separators before asking anyone", async () => {
     let asked = 0;
     const get = bindingsHarness([
       {
-        id: "oc",
+        id: "acme-roads",
         getEvents: async () => [],
         getBindings: async () => {
           asked += 1;
@@ -691,8 +713,22 @@ describe("GET /bindings", () => {
         },
       },
     ]);
-    for (const id of ["x", "..", ".", "oc:situation:a/../../feeds", "oc:feature:a", undefined]) {
-      expect((await get({ provider: "oc", id })).status).toBe(400);
+    for (const id of [
+      "x",
+      "..",
+      ".",
+      ":situation:a",
+      "-acme:situation:a",
+      "ACME:situation:a",
+      "acme:situation:",
+      "acme:feature:a",
+      "acme:situation:a/../../feeds",
+      "acme:situation:a\\b",
+      "acme:situation:a?x=1",
+      "acme:situation:a#frag",
+      undefined,
+    ]) {
+      expect((await get({ provider: "acme-roads", id })).status).toBe(400);
     }
     expect(asked).toBe(0);
   });

@@ -15,11 +15,11 @@ import type { RoadConditionEvent } from "./types.js";
 const ROAD_EVENT_CACHE_MAX_AGE_S = 60;
 
 /**
- * The situation ids `/bindings` reads: situations whose provider record API
- * serves bindings. Any other id is refused before it can reach a provider's
- * request path.
+ * Provider-prefixed situation ids accepted by `/bindings`: `<prefix>:situation:<id>`
+ * without path, query or fragment separators (`/`, `\`, `?`, `#`), so an arbitrary
+ * query value cannot alter a provider's upstream request path.
  */
-const BINDABLE_SITUATION_ID = /^oc:situation:[^/\\?#]+$/;
+const BINDABLE_SITUATION_ID = /^[a-z0-9][a-z0-9-]*:situation:[^/\\?#]+$/;
 
 /**
  * The most situations one `/events` reply carries. A single provider's display
