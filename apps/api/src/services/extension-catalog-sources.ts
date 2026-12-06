@@ -13,11 +13,11 @@ import { readExtensionPolicy } from "./extension-policy";
 import type { ExtensionCatalogSource } from "./extension-store";
 
 /**
- * The catalogue commit this release records: the address the store falls back
- * to when the catalogue's default branch cannot be used, and the only one it
- * reads when the operator pins the catalogue.
+ * The catalogue commit the pinned snapshot of this release reads: the address
+ * the store falls back to when the catalogue's default branch cannot be used,
+ * and the only one it reads when the operator pins the catalogue.
  */
-export const PINNED_CATALOG_COMMIT = "f74e629527337c810bcf4f6cceb922c55ac756e4";
+export const PINNED_CATALOG_COMMIT = "838b8d2a23a6a1f45c4dffccb5670fee58821195";
 /**
  * The catalogue repository's default branch. What it lists is not pinned by
  * this release: an entry read from it is verified only by its own hash pin of
