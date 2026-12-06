@@ -1,0 +1,139 @@
+/**
+ * Extension-coupling policy gate.
+ *
+ * OpenConditions ships its integrations and services as an installable store
+ * extension. OpenMapX must not contain hard-coded imports, packages, routes,
+ * environment variables, service identifiers, database roles, integration ids
+ * or SQL schema calls that couple the platform to it.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+export interface ForbiddenReference {
+  line: number;
+  match: string;
+}
+
+export interface RepositoryFinding extends ForbiddenReference {
+  file: string;
+}
+
+const COUPLING_PATTERNS: readonly RegExp[] = [
+  /@integrations\/(?:openconditions|crowd-reports)/g,
+  /@openmapx\/(?:integration-openconditions|integration-crowd-reports|openconditions-contrib-client)/g,
+  /\/api\/integrations\/(?:openconditions|crowd-reports)/g,
+];
+
+const SCHEMA_CALL_PATTERN = /\bconditions\.[a-z_]+\(/g;
+
+const IDENTIFIER_PATTERNS: readonly RegExp[] = [
+  /OPENCONDITIONS_[A-Z_]+/g,
+  /openconditions-(?:ingest-heavy|ingest|contributions-api|federation)\b/g,
+  /openconditions_(?:ingest|contributions)\b/g,
+  /(["'])(?:openconditions|crowd-reports)\1/g,
+];
+
+const EXCLUDED_PREFIXES = [
+  "docs/",
+  "release-notes/",
+  ".github/",
+  "scripts/self-hosting-replay",
+  "scripts/check-extension-coupling",
+];
+
+function normalizePath(file: string): string {
+  return file.replaceAll("\\", "/");
+}
+
+function isInScope(file: string): boolean {
+  const normalized = normalizePath(file);
+  return !EXCLUDED_PREFIXES.some((prefix) => normalized.startsWith(prefix));
+}
+
+function isTestOrFixtureFile(file: string): boolean {
+  const normalized = normalizePath(file);
+  if (/(?:^|\/)(?:__tests__|__fixtures__|fixtures)\//.test(normalized)) return true;
+  const base = normalized.slice(normalized.lastIndexOf("/") + 1);
+  return /\.test\.[^/]+$/.test(base);
+}
+
+function isShellOrSqlFile(file: string): boolean {
+  const normalized = normalizePath(file);
+  return normalized.endsWith(".sh") || normalized.endsWith(".sql");
+}
+
+export function forbiddenReferences(file: string, text: string): ForbiddenReference[] {
+  if (!isInScope(file)) return [];
+
+  const patterns: RegExp[] = [...COUPLING_PATTERNS];
+  if (isShellOrSqlFile(file)) patterns.push(SCHEMA_CALL_PATTERN);
+  if (!isTestOrFixtureFile(file)) patterns.push(...IDENTIFIER_PATTERNS);
+
+  const findings: ForbiddenReference[] = [];
+  const lines = text.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index++) {
+    const lineText = lines[index] ?? "";
+    for (const pattern of patterns) {
+      pattern.lastIndex = 0;
+      for (const match of lineText.matchAll(pattern)) {
+        findings.push({ line: index + 1, match: match[0] });
+      }
+    }
+  }
+  return findings;
+}
+
+function listTrackedFiles(root: string): string[] {
+  const output = execFileSync("git", ["ls-files", "-z"], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return output.split("\0").filter(Boolean);
+}
+
+function isBinaryBuffer(buffer: Buffer): boolean {
+  const probeLength = Math.min(buffer.length, 8192);
+  for (let i = 0; i < probeLength; i++) {
+    if (buffer[i] === 0) return true;
+  }
+  return false;
+}
+
+export function scanRepository(root: string = ROOT): RepositoryFinding[] {
+  const findings: RepositoryFinding[] = [];
+  for (const file of listTrackedFiles(root)) {
+    if (!isInScope(file)) continue;
+    const absPath = join(root, file);
+    if (!existsSync(absPath)) continue;
+    const stats = statSync(absPath);
+    if (!stats.isFile()) continue;
+    const buffer = readFileSync(absPath);
+    if (isBinaryBuffer(buffer)) continue;
+    const text = buffer.toString("utf8");
+    for (const finding of forbiddenReferences(file, text)) {
+      findings.push({ file, ...finding });
+    }
+  }
+  return findings;
+}
+
+function main(): void {
+  const findings = scanRepository();
+  if (findings.length > 0) {
+    console.error(`Extension-coupling check failed (${findings.length} reference(s)):`);
+    for (const finding of findings) {
+      console.error(`  ${finding.file}:${finding.line}: ${finding.match}`);
+    }
+    process.exitCode = 1;
+    return;
+  }
+  console.log("Extension-coupling check passed: 0 forbidden references found.");
+}
+
+const entrypoint = process.argv[1] ? resolve(process.argv[1]) : undefined;
+if (entrypoint === fileURLToPath(import.meta.url)) main();

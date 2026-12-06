@@ -21,6 +21,7 @@ export const POLICY_CHECKS = [
   "check-declared-imports",
   "check-integration-cache-writes",
   "check-provider-http",
+  "check-extension-coupling",
   "check-entur-graphql",
   "check-entur-geocoder",
   "check-mbta",
