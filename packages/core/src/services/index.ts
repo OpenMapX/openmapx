@@ -163,6 +163,8 @@ export {
 } from "./core-service-ids";
 export {
   composeCreationDependencyIds,
+  composeDependencyConditions,
+  composeDependencyWaitSeconds,
   serviceCreationDependencyIds,
 } from "./creation-dependencies";
 export type {

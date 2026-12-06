@@ -274,12 +274,15 @@ describe("assembled production service authority", () => {
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line) as string[]);
-      const effects = calls.filter(
-        (args) => args.includes("pull") || args.includes("--force-recreate"),
-      );
-      expect(effects).toHaveLength(2);
-      expect(effects[0]?.slice(-2)).toEqual(["pull", "motis"]);
-      expect(effects[1]?.slice(-4)).toEqual(["up", "-d", "--force-recreate", "motis"]);
+      // The CLI the agent runs replaces only the target, which has no
+      // dependencies to start first; it can never replace the agent itself.
+      const effects = calls
+        .filter((args) => args.includes("pull") || args.includes("up"))
+        .map((args) => args.slice(args.includes("pull") ? -2 : args.indexOf("up")));
+      expect(effects).toEqual([
+        ["pull", "motis"],
+        ["up", "-d", "--force-recreate", "--no-deps", "motis"],
+      ]);
       expect(calls.some((args) => args.includes("config"))).toBe(true);
       expect(
         JSON.parse(

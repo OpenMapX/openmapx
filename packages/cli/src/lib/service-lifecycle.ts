@@ -120,22 +120,71 @@ export async function runCliServiceLifecycle(options: {
       1,
       "Coordinator maintenance required before service creation",
     );
-  const assertNativeCreation = async () => {
-    if (ids.includes("data-manager") || (options.action === "update" && options.noDeps)) return;
+  type Dependencies = { healthy: string[]; started: string[] };
+  /**
+   * Refuses to create the coordinator implicitly, and returns the direct
+   * dependencies of the selected services, by the condition they declare,
+   * which a start or recreate starts first.
+   */
+  const assertNativeCreation = async (): Promise<Dependencies> => {
+    if (options.action === "update" && options.noDeps) return { healthy: [], started: [] };
     const rendered = await dockerCompose(["config", "--format", "json"]);
     if (rendered.exitCode !== 0)
       throw new ServiceLifecycleCommandError(1, "Service creation dependencies unavailable");
-    let dependencies: string[];
+    let closure: string[], dependencies: Dependencies;
     try {
-      dependencies = services.composeCreationDependencyIds(JSON.parse(rendered.stdout), ids);
+      const configuration = JSON.parse(rendered.stdout) as unknown;
+      closure = services.composeCreationDependencyIds(configuration, ids);
+      dependencies = services.composeDependencyConditions(configuration, ids);
     } catch {
       throw new ServiceLifecycleCommandError(1, "Service creation dependencies unavailable");
     }
-    if (dependencies.includes("data-manager"))
+    if (!ids.includes("data-manager") && closure.includes("data-manager"))
       throw new ServiceLifecycleCommandError(
         1,
         "Coordinator maintenance required before service creation",
       );
+    return dependencies;
+  };
+  // A start or recreate replaces no service but the selected ones and never
+  // runs their old containers. Compose would also replace each dependency
+  // whose configuration diverged, and when the operations agent runs this
+  // command, stopping the agent kills it halfway. So only the dependencies are
+  // started first, as they are, and the selected services are then created or
+  // replaced on their own. The dependencies keep the conditions the selected
+  // services declare: the ones needed healthy are waited for, within half of
+  // what remains of the deadline; the ones needed started are not, so a
+  // one-shot dependency that already exited is enough, as it is for Compose.
+  const startDependencies = async (
+    { healthy, started }: Dependencies,
+    revisionId: string,
+    conflict: string,
+    failure: string,
+    signal?: AbortSignal,
+  ) => {
+    if (healthy.length) {
+      const seconds = services.composeDependencyWaitSeconds(execution.deadlineAt - Date.now());
+      const code = await dockerComposeStream([
+        "up",
+        "-d",
+        "--wait",
+        "--wait-timeout",
+        String(seconds),
+        "--no-recreate",
+        ...healthy,
+      ]);
+      if (code !== 0)
+        throw new ServiceLifecycleCommandError(
+          code,
+          `The dependencies ${healthy.join(", ")} did not start or become healthy within ${seconds} seconds; nothing was replaced`,
+        );
+      await beforeDockerEffect(revisionId, conflict, signal);
+    }
+    if (started.length) {
+      const code = await dockerComposeStream(["up", "-d", "--no-recreate", ...started]);
+      if (code !== 0) throw new ServiceLifecycleCommandError(code, failure);
+      await beforeDockerEffect(revisionId, conflict, signal);
+    }
   };
   const inherited = cliControlContext();
   const seed = inherited
@@ -497,7 +546,7 @@ export async function runCliServiceLifecycle(options: {
     async recreate(selected, noDeps, signal) {
       const revisionId = committedRevisionId();
       const conflict = "Lifecycle generation changed before recreation";
-      await assertNativeCreation();
+      const dependencies = await assertNativeCreation();
       if (selected.includes(API_SERVICE_ID)) {
         await beforeDockerEffect(revisionId, conflict, signal);
         const migrationCode = await migrateBeforeApiUpdate({ deps: !noDeps });
@@ -508,11 +557,22 @@ export async function runCliServiceLifecycle(options: {
           );
       }
       await beforeDockerEffect(revisionId, conflict, signal);
+      // The API the migration stopped is not among the dependencies, so its
+      // old container never starts against the migrated schema. Without
+      // `--no-deps` the migration's one-off container has already started the
+      // API's dependencies itself, by Compose's own rules.
+      await startDependencies(
+        dependencies,
+        revisionId,
+        conflict,
+        "Service recreation failed",
+        signal,
+      );
       const code = await dockerComposeStream([
         "up",
         "-d",
         "--force-recreate",
-        ...(noDeps ? ["--no-deps"] : []),
+        "--no-deps",
         ...selected,
       ]);
       if (code !== 0) throw new ServiceLifecycleCommandError(code, "Service recreation failed");
@@ -581,12 +641,15 @@ export async function runCliServiceLifecycle(options: {
         await effects.validatePins(ids);
         await prepareServiceLifecycle({ ...request, coordinatorMode: "ensure-running" }, effects);
         const revisionId = committedRevisionId();
-        await assertNativeCreation();
-        await beforeDockerEffect(revisionId, "Lifecycle generation changed before Start");
+        const dependencies = await assertNativeCreation();
+        const conflict = "Lifecycle generation changed before Start";
+        await beforeDockerEffect(revisionId, conflict);
+        await startDependencies(dependencies, revisionId, conflict, "Service Start failed");
         const code = await dockerComposeStream([
           "up",
           "-d",
           ...(ids.includes("data-manager") ? ["--no-recreate"] : []),
+          "--no-deps",
           ...ids,
         ]);
         if (code !== 0) throw new ServiceLifecycleCommandError(code, "Service Start failed");

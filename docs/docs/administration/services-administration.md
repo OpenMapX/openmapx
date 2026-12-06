@@ -96,7 +96,10 @@ go. Choose the action first; its Build or Update options appear alongside it.
 **Run Service Check** stays available in the inventory header. **Build All** opens
 a separate review with a captured list of enabled, buildable services and its build
 options. Confirmation submits those exact IDs; a later inventory refresh cannot add
-new targets to the request. Updates offer **without dependency recreation**, corresponding to `--no-deps`.
+new targets to the request. An update replaces only the selected services; it first
+starts their stopped dependencies as they are, and never replaces one. Updates offer
+**without dependency recreation**, corresponding to `--no-deps`, which skips starting
+the dependencies.
 Builds take an optional region and a "continue on errors" toggle. Other actions
 cannot carry these options. MOTIS is not buildable here: **Data → Transit →
 Sources → Review transit sync** builds, probes and promotes its data. Whole-stack starts explicitly name the

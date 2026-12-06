@@ -13,8 +13,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { type OpsOperation, opsFailureResultSchema } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
+import ts from "typescript";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { testExecution } from "./__fixtures__/execution";
@@ -31,7 +33,11 @@ const preparedRoots: string[] = [];
 afterEach(() => {
   for (const root of preparedRoots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-async function preparedStack(ids = ["motis", "postgis", "redis"]) {
+async function preparedStack(
+  ids = ["motis", "postgis", "redis"],
+  // Each dependency, `service_started` unless it ends in `:healthy`.
+  dependsOn: Record<string, string[]> = {},
+) {
   const root = mkdtempSync(join(tmpdir(), "omx-docker-prepared-")),
     infraDir = join(root, "infra/docker");
   preparedRoots.push(root);
@@ -42,7 +48,21 @@ async function preparedStack(ids = ["motis", "postgis", "redis"]) {
       name: id,
       version: "1.0.0",
       quality: "built-in",
-      container: { image: `example/${id}`, tag: "1" },
+      container: {
+        image: `example/${id}`,
+        tag: "1",
+        ...(dependsOn[id]
+          ? {
+              dependsOn: dependsOn[id].map((dependency) => {
+                const [service = dependency, healthy] = dependency.split(":");
+                return {
+                  service,
+                  condition: healthy ? ("service_healthy" as const) : ("service_started" as const),
+                };
+              }),
+            }
+          : {}),
+      },
     },
     directory: join(root, "services", id),
     enabled: true,
@@ -276,7 +296,7 @@ describe("fixed Docker runtime adapters", () => {
       .map((args) => args.slice(args.indexOf("up")));
     expect(starts).toEqual([
       ["up", "-d", "--no-recreate", "--no-deps", "motis", "postgis", "data-manager", "ops-agent"],
-      ["up", "-d", "--no-deps", "motis", "postgis"],
+      ["up", "-d", "--no-deps", "motis"],
     ]);
     expect(starts.filter((args) => !args.includes("--no-recreate")).flat()).not.toContain(
       "data-manager",
@@ -287,7 +307,7 @@ describe("fixed Docker runtime adapters", () => {
   });
 
   it("names only the frozen generated closure", async () => {
-    const prepared = await preparedStack(),
+    const prepared = await preparedStack(["motis", "tiles", "web"]),
       calls: string[][] = [];
     const runtime = createDockerRuntime({
       stack: prepared.stack,
@@ -304,14 +324,37 @@ describe("fixed Docker runtime adapters", () => {
       { kind: "stack.start", expectedConfigurationRevisionId: prepared.revisionId },
       context(),
     );
-    expect(calls.find((args) => args.includes("up"))?.slice(-6)).toEqual([
-      "up",
-      "-d",
-      "--no-deps",
-      "motis",
-      "postgis",
-      "redis",
+    expect(calls.filter((args) => args.includes("up")).map((args) => args.slice(-6))).toEqual([
+      ["up", "-d", "--no-deps", "motis", "tiles", "web"],
     ]);
+  });
+
+  it("replaces no service the agent never replaces in a whole-stack start", async () => {
+    const ids = ["api", "motis", "ops-agent", "postgis", "redis", "web"];
+    const prepared = await preparedStack(ids),
+      calls: string[][] = [];
+    const runtime = createDockerRuntime({
+      stack: prepared.stack,
+      fileExists: existsSync,
+      ownedServices,
+      execFile: async (file, args) => {
+        calls.push([...args]);
+        if (args.includes("config")) return readPreparedDockerConfig(prepared.stack, file, args);
+        return { stdout: "", stderr: "" };
+      },
+    });
+    await dispatchOpsOperation(
+      runtime,
+      { kind: "stack.start", expectedConfigurationRevisionId: prepared.revisionId },
+      context(),
+    );
+    const starts = calls
+      .filter((args) => args.includes("up"))
+      .map((args) => args.slice(args.indexOf("up")));
+    expect(starts).toHaveLength(2);
+    expect(starts[0]?.slice(0, 4)).toEqual(["up", "-d", "--no-recreate", "--no-deps"]);
+    expect([...(starts[0]?.slice(4) ?? [])].sort()).toEqual(ids);
+    expect(starts[1]).toEqual(["up", "-d", "--no-deps", "motis", "web"]);
   });
 
   it("leaves services this release cannot run out of a whole-stack start", async () => {
@@ -338,7 +381,7 @@ describe("fixed Docker runtime adapters", () => {
       .map((args) => args.slice(args.indexOf("up")));
     expect(starts).toEqual([
       ["up", "-d", "--no-recreate", "--no-deps", "motis", "postgis", "ops-agent"],
-      ["up", "-d", "--no-deps", "motis", "postgis"],
+      ["up", "-d", "--no-deps", "motis"],
     ]);
   });
 
@@ -346,19 +389,19 @@ describe("fixed Docker runtime adapters", () => {
     { kind: "stack.start", expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}` },
     {
       kind: "service.start",
-      serviceId: "postgis",
+      serviceId: "motis",
       expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
     },
     { kind: "service.stop", serviceId: "motis" },
     { kind: "service.restart", serviceId: "postgis" },
     {
       kind: "service.recreate",
-      serviceId: "postgis",
+      serviceId: "motis",
       expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
     },
     {
       kind: "service.recreateIsolated",
-      serviceId: "postgis",
+      serviceId: "motis",
       expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
     },
     { kind: "service.remove", serviceId: "postgis" },
@@ -459,13 +502,325 @@ describe("fixed Docker runtime adapters", () => {
       context(),
     );
     const stack = services.stackComposeArgs(prepared.stack, () => true);
+    // MOTIS has no dependencies here, so nothing is started before it.
     expect(calls.filter((call) => call.args.includes("up"))).toEqual([
-      { file: "docker", args: [...stack, "up", "-d", "--force-recreate", "motis"] },
+      { file: "docker", args: [...stack, "up", "-d", "--force-recreate", "--no-deps", "motis"] },
       { file: "docker", args: [...stack, "up", "-d", "--force-recreate", "--no-deps", "motis"] },
     ]);
     expect(calls.filter((call) => call.args.includes("config"))).toEqual([
       { file: "docker", args: [...stack, "config", "--format", "json"] },
     ]);
+  });
+
+  const creationKinds = ["service.start", "service.recreate", "service.recreateIsolated"] as const;
+  /** The services an `up` argv names, without its flags and their values. */
+  const namedServices = (up: readonly string[]) =>
+    up
+      .slice(1)
+      .filter((arg, index, args) => !arg.startsWith("-") && args[index - 1] !== "--wait-timeout");
+  type ModelContainer = { running: boolean; diverged: boolean };
+  /**
+   * Runs one per-service operation against a model of Compose's `up`, and
+   * returns the `up` argv from `up` on and what happened to each container.
+   * The model acts on the named services, plus their dependencies unless
+   * `--no-deps`. `--no-recreate` keeps every existing container,
+   * `--force-recreate` replaces the named ones, and otherwise a container is
+   * replaced when its configuration diverged.
+   */
+  async function serviceUps(
+    operation: (typeof creationKinds)[number],
+    serviceId: string,
+    containers: Record<string, ModelContainer> = {},
+  ) {
+    const prepared = await preparedStack(
+        ["data-manager", "motis", "ops-agent", "photon", "postgis", "tiles", "web"],
+        {
+          motis: ["postgis:healthy"],
+          "data-manager": ["ops-agent:healthy", "postgis:healthy"],
+          tiles: ["motis"],
+          web: ["postgis:healthy", "tiles"],
+        },
+      ),
+      configArgs = [
+        ...services.stackComposeArgs(prepared.stack, existsSync),
+        "config",
+        "--format",
+        "json",
+      ],
+      configuration = JSON.parse(
+        readPreparedDockerConfig(prepared.stack, "docker", configArgs).stdout,
+      ) as unknown,
+      ups: string[][] = [],
+      events: string[] = [];
+    const runtime = createDockerRuntime({
+      stack: prepared.stack,
+      fileExists: existsSync,
+      ownedServices,
+      execFile: async (file, args) => {
+        if (args.includes("config")) return readPreparedDockerConfig(prepared.stack, file, args);
+        const up = args.slice(args.indexOf("up"));
+        ups.push(up);
+        const named = namedServices(up);
+        const acted = up.includes("--no-deps")
+          ? named
+          : services.composeCreationDependencyIds(configuration, named);
+        for (const id of acted) {
+          const current = containers[id];
+          const replaced =
+            !up.includes("--no-recreate") &&
+            (current?.diverged || (up.includes("--force-recreate") && named.includes(id)));
+          if (current && !replaced) {
+            if (!current.running) events.push(`start existing ${id}`);
+            current.running = true;
+          } else {
+            events.push(`${current ? "replace" : "create"} ${id}`);
+            containers[id] = { running: true, diverged: false };
+          }
+        }
+        return { stdout: "", stderr: "" };
+      },
+    });
+    await dispatchOpsOperation(
+      runtime,
+      { kind: operation, serviceId, expectedConfigurationRevisionId: prepared.revisionId },
+      context(serviceId),
+    );
+    return { ups, events };
+  }
+
+  // Half of the ten-minute command budget, in whole seconds.
+  const waitHealthy = ["--wait", "--wait-timeout", "300"];
+
+  it("starts only the dependencies of one service before starting it alone", async () => {
+    expect((await serviceUps("service.start", "motis")).ups).toEqual([
+      ["up", "-d", ...waitHealthy, "--no-recreate", "postgis"],
+      ["up", "-d", "--no-deps", "motis"],
+    ]);
+    expect((await serviceUps("service.recreate", "motis")).ups).toEqual([
+      ["up", "-d", ...waitHealthy, "--no-recreate", "postgis"],
+      ["up", "-d", "--force-recreate", "--no-deps", "motis"],
+    ]);
+    expect((await serviceUps("service.start", "photon")).ups).toEqual([
+      ["up", "-d", "--no-deps", "photon"],
+    ]);
+  });
+
+  it("starts a dependency the target needs only started without waiting for it", async () => {
+    // A one-shot or an unhealthy dependency is enough here, as it is for Compose.
+    expect((await serviceUps("service.start", "tiles")).ups).toEqual([
+      ["up", "-d", "--no-recreate", "motis"],
+      ["up", "-d", "--no-deps", "tiles"],
+    ]);
+  });
+
+  it("waits only for the dependencies the target needs healthy", async () => {
+    expect((await serviceUps("service.recreate", "web")).ups).toEqual([
+      ["up", "-d", ...waitHealthy, "--no-recreate", "postgis"],
+      ["up", "-d", "--no-recreate", "tiles"],
+      ["up", "-d", "--force-recreate", "--no-deps", "web"],
+    ]);
+  });
+
+  it("bounds the wait by what remains of the operation's deadline", async () => {
+    const prepared = await preparedStack(["motis", "postgis"], { motis: ["postgis:healthy"] }),
+      calls: string[][] = [];
+    const runtime = createDockerRuntime({
+      stack: prepared.stack,
+      fileExists: existsSync,
+      ownedServices,
+      execFile: async (file, args) => {
+        calls.push([...args]);
+        if (args.includes("config")) return readPreparedDockerConfig(prepared.stack, file, args);
+        return { stdout: "", stderr: "" };
+      },
+    });
+    await dispatchOpsOperation(
+      runtime,
+      {
+        kind: "service.start",
+        serviceId: "motis",
+        expectedConfigurationRevisionId: prepared.revisionId,
+      },
+      {
+        ...context("motis"),
+        execution: { ...testExecution(), deadlineAt: Date.now() + 120_000 },
+      },
+    );
+    const wait = calls.find((args) => args.includes("--wait")) ?? [];
+    const seconds = Number(wait[wait.indexOf("--wait-timeout") + 1]);
+    expect(seconds).toBeGreaterThan(50);
+    expect(seconds).toBeLessThanOrEqual(60);
+  });
+
+  it("reports which dependencies failed to become healthy in time", async () => {
+    const prepared = await preparedStack(["motis", "postgis"], { motis: ["postgis:healthy"] }),
+      logs: string[] = [],
+      calls: string[][] = [];
+    const runtime = createDockerRuntime({
+      stack: prepared.stack,
+      fileExists: existsSync,
+      ownedServices,
+      execFile: async (file, args) => {
+        calls.push([...args]);
+        if (args.includes("config")) return readPreparedDockerConfig(prepared.stack, file, args);
+        if (args.includes("--wait")) throw new Error("Contained process failed");
+        return { stdout: "", stderr: "" };
+      },
+    });
+    await expect(
+      dispatchOpsOperation(
+        runtime,
+        {
+          kind: "service.recreate",
+          serviceId: "motis",
+          expectedConfigurationRevisionId: prepared.revisionId,
+        },
+        { ...context("motis"), emitLog: (_stream, message) => logs.push(message) },
+      ),
+    ).rejects.toThrow("Contained process failed");
+    expect(logs).toEqual([
+      "The dependencies postgis did not start or become healthy within 300 seconds; motis was not replaced",
+    ]);
+    expect(calls.some((args) => args.includes("--force-recreate"))).toBe(false);
+  });
+
+  it("starts Data Manager and its dependencies without replacing any of them", async () => {
+    expect((await serviceUps("service.start", "data-manager")).ups).toEqual([
+      ["up", "-d", ...waitHealthy, "--no-recreate", "ops-agent", "postgis"],
+      ["up", "-d", "--no-recreate", "--no-deps", "data-manager"],
+    ]);
+  });
+
+  it("recreates Data Manager without replacing its dependencies, the agent among them", async () => {
+    const { ups, events } = await serviceUps("service.recreate", "data-manager", {
+      "data-manager": { running: true, diverged: true },
+      "ops-agent": { running: true, diverged: true },
+      postgis: { running: true, diverged: true },
+    });
+    expect(ups).toEqual([
+      ["up", "-d", ...waitHealthy, "--no-recreate", "ops-agent", "postgis"],
+      ["up", "-d", "--force-recreate", "--no-deps", "data-manager"],
+    ]);
+    expect(events).toEqual(["replace data-manager"]);
+    expect((await serviceUps("service.recreateIsolated", "data-manager")).ups).toEqual([
+      ["up", "-d", "--force-recreate", "--no-deps", "data-manager"],
+    ]);
+  });
+
+  it.each(["service.start", "service.recreate"] as const)(
+    "never runs the old container of a stopped, diverged target for %s",
+    async (kind) => {
+      const { events } = await serviceUps(kind, "motis", {
+        motis: { running: false, diverged: true },
+        postgis: { running: false, diverged: true },
+      });
+      expect(events).toEqual(["start existing postgis", "replace motis"]);
+    },
+  );
+
+  it.each(["service.start", "service.recreate"] as const)(
+    "creates a missing target once, after its dependencies, for %s",
+    async (kind) => {
+      const { events } = await serviceUps(kind, "motis", {
+        postgis: { running: true, diverged: true },
+      });
+      expect(events).toEqual(["create motis"]);
+    },
+  );
+
+  describe.each(creationKinds)("%s", (kind) => {
+    it.each(["motis", "tiles", "web", "photon", "data-manager"])(
+      "can replace no service but %s",
+      async (serviceId) => {
+        const { ups } = await serviceUps(kind, serviceId);
+        expect(ups.length).toBeGreaterThan(0);
+        for (const args of ups) {
+          const named = namedServices(args);
+          // Only a command that excludes the dependencies names the target;
+          // one that may reach them forbids every replacement.
+          if (named.includes(serviceId)) {
+            expect(args, args.join(" ")).toContain("--no-deps");
+            expect(named).toEqual([serviceId]);
+          } else {
+            expect(args, args.join(" ")).toContain("--no-recreate");
+            expect(args, args.join(" ")).not.toContain("--force-recreate");
+          }
+        }
+      },
+    );
+
+    it.each(["ops-agent", "api", "traefik", "postgis", "redis"])(
+      "refuses %s as its target before any Docker effect",
+      async (serviceId) => {
+        const calls: string[][] = [];
+        const runtime = createDockerRuntime({
+          stack: { infraDir: "/nonexistent", composePath: "/nonexistent/compose.yml" },
+          fileExists: () => false,
+          ownedServices,
+          execFile: async (_file, args) => {
+            calls.push([...args]);
+            return { stdout: "", stderr: "" };
+          },
+        });
+        await expect(
+          dispatchOpsOperation(
+            runtime,
+            { kind, serviceId, expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}` },
+            context(serviceId),
+          ),
+        ).rejects.toThrow("Service action denied");
+        expect(calls).toEqual([]);
+      },
+    );
+  });
+
+  it("sends every Compose up of the agent with --no-deps or --no-recreate as a fixed argument", () => {
+    const sourceDir = fileURLToPath(new URL(".", import.meta.url));
+    const files = readdirSync(sourceDir, { recursive: true, encoding: "utf8" })
+      .filter(
+        (path) =>
+          path.endsWith(".ts") &&
+          !path.endsWith(".test.ts") &&
+          !path.split(/[\\/]/).some((part) => part === "__fixtures__" || part === "test-fixtures"),
+      )
+      // The CLI modules the agent runs as its child for service updates and
+      // data workflows.
+      .concat(
+        ["service-lifecycle.ts", "coordinator-ready.ts"].map((name) =>
+          join("..", "..", "..", "packages", "cli", "src", "lib", name),
+        ),
+      );
+    const ups: { at: string; flags: string[] }[] = [];
+    for (const path of files) {
+      const source = ts.createSourceFile(
+        path,
+        readFileSync(join(sourceDir, path), "utf8"),
+        ts.ScriptTarget.Latest,
+        true,
+      );
+      const visit = (node: ts.Node) => {
+        if (ts.isArrayLiteralExpression(node)) {
+          // Only the array's own literals count: a flag inside a nested or
+          // conditional spread may be left out at run time.
+          const literals = node.elements.flatMap((element) =>
+            ts.isStringLiteral(element) ? [element.text] : [],
+          );
+          if (literals.includes("up"))
+            ups.push({
+              at: `${path}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`,
+              flags: literals,
+            });
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+    }
+    for (const file of ["docker-runtime.ts:", "service-lifecycle.ts:", "coordinator-ready.ts:"])
+      expect(ups.some((up) => up.at.includes(file))).toBe(true);
+    for (const { at, flags } of ups) {
+      expect(flags.includes("--no-deps") || flags.includes("--no-recreate"), at).toBe(true);
+      if (flags.includes("--force-recreate")) expect(flags, at).toContain("--no-deps");
+    }
   });
 
   it("uses fixed container identities for MOTIS effects", async () => {

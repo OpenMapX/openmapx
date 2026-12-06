@@ -32,7 +32,7 @@ import {
   OpsExecutionFailure,
   type OpsRuntime,
 } from "./runtime";
-import { decideServiceAction } from "./service-action-policy";
+import { decideServiceAction, refusesServiceCreation } from "./service-action-policy";
 
 const containedProcessFailures = new WeakSet<object>();
 /** Only actual contained-process adapters mint this observation; it is not request authority. */
@@ -755,9 +755,14 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
   const preparedCreation = async (
     operation: { expectedConfigurationRevisionId: string; serviceId?: string },
     context: OpsExecutionContext,
-    args: () => string[],
-    continuation?: () => string[] | undefined,
+    // The Compose commands to run in order, given the generation's Compose
+    // configuration, which is read once and only when asked for.
+    commands: (configuration: () => Promise<unknown>) => Promise<string[][]> | string[][],
   ) => {
+    // The executing agent cannot outlive replacing itself; the self-update
+    // handoff replaces these services from a helper container instead.
+    if (operation.serviceId && refusesServiceCreation(operation.serviceId))
+      throw new Error("Service action denied");
     if (context.artifactLease) await assertArtifactTargetLeaseForward(context.artifactLease);
     if (context.controlAuthority) await assertControlExecutionForward(context.controlAuthority);
     try {
@@ -780,41 +785,55 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
                 },
               },
             });
-          const command = args();
+          let read: Promise<unknown> | undefined;
+          const configuration = () =>
+            (read ??= run(
+              [...composePrefix(), "config", "--format", "json"],
+              context.signal,
+              15000,
+            ).then((result) => JSON.parse(result.stdout) as unknown));
+          const list = await commands(configuration);
+          if (list.length === 0) throw Error("No Compose command to run");
           // Direct DM Start is fixed --no-recreate; guarded DM recreation is
           // checked by the actual frozen-step verifier before this adapter.
           // All implicit coordinator creation stays outside this generic path.
-          if (operation.serviceId !== "data-manager" && !command.includes("--no-deps")) {
-            const configuration = JSON.parse(
-                (
-                  await run(
-                    [...composePrefix(), "config", "--format", "json"],
-                    context.signal,
-                    15000,
-                  )
-                ).stdout,
-              ),
-              targets = operation.serviceId
-                ? [operation.serviceId]
-                : services.readAppliedComposeServiceIds(
-                    options.stack.infraDir,
-                    operation.expectedConfigurationRevisionId,
-                  );
+          if (
+            operation.serviceId !== "data-manager" &&
+            list.some((command) => !command.includes("--no-deps"))
+          ) {
+            const targets = operation.serviceId
+              ? [operation.serviceId]
+              : services.readAppliedComposeServiceIds(
+                  options.stack.infraDir,
+                  operation.expectedConfigurationRevisionId,
+                );
             if (
-              services.composeCreationDependencyIds(configuration, targets).includes("data-manager")
+              services
+                .composeCreationDependencyIds(await configuration(), targets)
+                .includes("data-manager")
             )
               throw Error("Coordinator maintenance required before service creation");
           }
-          const result = await changed(command, context, LIFECYCLE_TIMEOUT_MS);
-          const next = continuation?.();
-          if (next) {
-            if (context.artifactLease)
-              await assertArtifactTargetLeaseForward(context.artifactLease);
-            if (context.controlAuthority)
-              await assertControlExecutionForward(context.controlAuthority);
-            return await changed(next, context, LIFECYCLE_TIMEOUT_MS);
+          for (const [index, command] of list.entries()) {
+            if (index > 0) {
+              if (context.artifactLease)
+                await assertArtifactTargetLeaseForward(context.artifactLease);
+              if (context.controlAuthority)
+                await assertControlExecutionForward(context.controlAuthority);
+            }
+            try {
+              await changed(command, context, LIFECYCLE_TIMEOUT_MS);
+            } catch (error) {
+              const wait = command.indexOf("--wait-timeout");
+              if (wait >= 0 && operation.serviceId)
+                context.emitLog(
+                  "stderr",
+                  `The dependencies ${command.slice(command.indexOf("--no-recreate") + 1).join(", ")} did not start or become healthy within ${command[wait + 1]} seconds; ${operation.serviceId} was not replaced`,
+                );
+              throw error;
+            }
           }
-          return result;
+          return { changed: true } as const;
         },
         context.signal,
       );
@@ -845,41 +864,72 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
           operation.expectedConfigurationRevisionId,
         )
         .filter((id) => !retired.has(id));
-    const protectedIds = new Set(["data-manager", "ops-agent"]);
-    return preparedCreation(
-      operation,
-      context,
-      () => {
-        const ids = selected();
-        if (ids.length === 0) throw Error("No enabled services to start");
-        // Start the entire frozen closure without replacing the coordinator or
-        // executing agent. Their replacements use the dedicated guarded paths.
-        return [
-          ...composePrefix(),
-          "up",
-          "-d",
-          ...(ids.some((id) => protectedIds.has(id)) ? ["--no-recreate"] : []),
-          "--no-deps",
-          ...ids,
-        ];
-      },
-      () => {
-        const ids = selected();
-        if (!ids.some((id) => protectedIds.has(id))) return undefined;
-        const ordinary = ids.filter((id) => !protectedIds.has(id));
-        return ordinary.length
-          ? [...composePrefix(), "up", "-d", "--no-deps", ...ordinary]
-          : undefined;
-      },
+    // The coordinator, and the services the agent never replaces, keep their
+    // containers here; their replacements use the dedicated guarded paths.
+    const kept = (id: string) => id === "data-manager" || refusesServiceCreation(id);
+    return preparedCreation(operation, context, () => {
+      const ids = selected();
+      if (ids.length === 0) throw Error("No enabled services to start");
+      if (!ids.some(kept)) return [[...composePrefix(), "up", "-d", "--no-deps", ...ids]];
+      // Start the entire frozen closure without replacing anything, then let
+      // Compose replace the other services whose configuration diverged.
+      const ordinary = ids.filter((id) => !kept(id));
+      return [
+        [...composePrefix(), "up", "-d", "--no-recreate", "--no-deps", ...ids],
+        ...(ordinary.length ? [[...composePrefix(), "up", "-d", "--no-deps", ...ordinary]] : []),
+      ];
+    });
+  };
+  // One service's start or recreate replaces no other service and never runs
+  // the target's old container. Compose would otherwise also replace each
+  // dependency whose configuration diverged, and stopping one that is this
+  // agent kills the command halfway. So only the target's dependencies are
+  // started first, as they are, and the target alone is then created or
+  // replaced. The dependencies keep the conditions the target declares: the
+  // ones it needs healthy are waited for, within a bound that ends before the
+  // deadline with a reported failure; the ones it needs started are not, so a
+  // one-shot dependency that already exited is enough, as it is for Compose.
+  const startDependencies = async (
+    serviceId: string,
+    configuration: () => Promise<unknown>,
+    context: OpsExecutionContext,
+  ) => {
+    const { healthy, started } = services.composeDependencyConditions(await configuration(), [
+      serviceId,
+    ]);
+    const seconds = services.composeDependencyWaitSeconds(
+      Math.min(LIFECYCLE_TIMEOUT_MS, context.execution.deadlineAt - Date.now()),
     );
+    return [
+      ...(healthy.length
+        ? [
+            [
+              ...composePrefix(),
+              "up",
+              "-d",
+              "--wait",
+              "--wait-timeout",
+              String(seconds),
+              "--no-recreate",
+              ...healthy,
+            ],
+          ]
+        : []),
+      ...(started.length ? [[...composePrefix(), "up", "-d", "--no-recreate", ...started]] : []),
+    ];
   };
   runtime["service.start"] = (operation, context) =>
-    preparedCreation(operation, context, () => [
-      ...composePrefix(),
-      "up",
-      "-d",
-      ...(operation.serviceId === "data-manager" ? ["--no-recreate"] : []),
-      operation.serviceId,
+    preparedCreation(operation, context, async (configuration) => [
+      ...(await startDependencies(operation.serviceId, configuration, context)),
+      // A direct Data Manager start never replaces the existing coordinator.
+      [
+        ...composePrefix(),
+        "up",
+        "-d",
+        ...(operation.serviceId === "data-manager" ? ["--no-recreate"] : []),
+        "--no-deps",
+        operation.serviceId,
+      ],
     ]);
   runtime["service.stop"] = async (operation, context) => {
     const target = await ownedTarget(operation.serviceId, context, "stop");
@@ -888,21 +938,13 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
   runtime["service.restart"] = (operation, context) =>
     changed([...composePrefix(), "restart", operation.serviceId], context, LIFECYCLE_TIMEOUT_MS);
   runtime["service.recreate"] = (operation, context) =>
-    preparedCreation(operation, context, () => [
-      ...composePrefix(),
-      "up",
-      "-d",
-      "--force-recreate",
-      operation.serviceId,
+    preparedCreation(operation, context, async (configuration) => [
+      ...(await startDependencies(operation.serviceId, configuration, context)),
+      [...composePrefix(), "up", "-d", "--force-recreate", "--no-deps", operation.serviceId],
     ]);
   runtime["service.recreateIsolated"] = (operation, context) =>
     preparedCreation(operation, context, () => [
-      ...composePrefix(),
-      "up",
-      "-d",
-      "--force-recreate",
-      "--no-deps",
-      operation.serviceId,
+      [...composePrefix(), "up", "-d", "--force-recreate", "--no-deps", operation.serviceId],
     ]);
   runtime["service.remove"] = async (operation, context) => {
     if (!(await options.retiredServiceIds?.())?.has(operation.serviceId))

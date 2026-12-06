@@ -308,6 +308,37 @@ timeout while the daemon still answers, releases the lease; a crash, timeout,
 killed process or lost daemon connection leaves the outcome unknown and the lease
 held.
 
+An agent start, recreate or update of one service replaces no other service and
+never runs the target's old container. The Compose command runs inside the agent's
+container, and Compose would also replace each dependency whose configuration
+diverged: stopping a dependency that is the agent kills the command halfway and
+leaves its lease held. So the agent reads the target's direct dependencies, and the
+condition the target declares for each, from the generation's Compose
+configuration, and starts only those services first, as they are. The ones the
+target needs `service_healthy` are waited for, within half of what remains of the
+command's budget so that a wait which does not end is a reported failure before the
+deadline (`up -d --wait --wait-timeout <seconds> --no-recreate <dependencies>`). The
+ones it needs `service_started` are only started (`up -d --no-recreate
+<dependencies>`), so a one-shot dependency that already exited is enough, as it is
+for Compose. Compose applies the conditions between the dependencies themselves,
+and each command runs only when its list is not empty. The agent then creates or
+replaces the target alone (`up -d --no-deps <id>`, or
+`up -d --force-recreate --no-deps <id>`). A direct Data Manager start adds
+`--no-recreate` to that last command, and an isolated recreate runs only the last
+command. `services update` and `services start` on the host follow the same steps,
+and the `--no-deps` option of `services update` skips the dependency commands. One
+exception on the host: `services update api` without `--no-deps` first runs the
+database migration in a one-off `compose run` container, and Compose starts that
+container's dependencies by its own rules, which can replace a dependency whose
+configuration diverged. The agent refuses to start or replace `ops-agent`, `api`,
+`traefik`, `postgis` and `redis` this way; a configuration change replaces them
+through the self-update handoff. A whole-stack start also keeps their containers,
+and Data Manager's: it starts the whole closure with `--no-recreate`, then lets
+Compose replace only the other services whose configuration diverged. A dependency
+whose configuration diverged keeps its running container until something replaces
+that service itself: its own recreate, the self-update handoff or a host
+`compose up`.
+
 Host ordering is target lease, nonblocking transit reservation, then
 configuration writer. No writer is held while awaiting a child that needs that
 same writer.
