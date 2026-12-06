@@ -767,7 +767,7 @@ admin_cli() {
       for arg in "$@"; do
         if [[ "$prev" == "--set-file" ]]; then
           local k="\${arg%%=*}" f="\${arg#*=}"
-          printf '%s=%s (mode %s)\\n' "$k" "$(cat "$f")" "$(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f")" >> ${JSON.stringify(setFilesLog)}
+          printf '%s=%s (mode %s)\\n' "$k" "$(cat "$f")" "$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")" >> ${JSON.stringify(setFilesLog)}
         fi
         prev="$arg"
       done
