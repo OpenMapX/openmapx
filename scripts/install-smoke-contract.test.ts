@@ -216,6 +216,40 @@ describe("shared smoke helpers", () => {
     const run = sourced(`openmapx() { echo "$*"; }; cookie_file=/tmp/c; admin_cli ext list`);
     expect(run.stdout.trim()).toBe("ext list --session-file /tmp/c --api-origin https://localhost");
   });
+  it("filters diagnostic extension images by the configured lifecycle extension instead of a hard-coded name", () => {
+    const fakeDocker = `docker() {
+      if [[ "$1" == "images" ]]; then
+        printf 'REPOSITORY\\tTAG\\tDIGEST\\tIMAGE ID\\n'
+        printf 'ghcr.io/example/demo-ext-worker\\t1.0\\tsha256:111\\taaa\\n'
+        printf 'ghcr.io/example/custom-ext-api\\t1.0\\tsha256:222\\tbbb\\n'
+        printf 'ghcr.io/example/openconditions-ingest\\t1.0\\tsha256:333\\tccc\\n'
+        printf 'postgres\\t16\\tsha256:444\\tddd\\n'
+      fi
+    }; env_file=/nonexistent/.env; print_diagnostics`;
+
+    const byId = sourced(fakeDocker, { INSTALL_SMOKE_LIFECYCLE_EXTENSION: "demo-ext" });
+    expect(byId.status).toBe(0);
+    expect(byId.stderr).toContain("ghcr.io/example/demo-ext-worker");
+    expect(byId.stderr).not.toContain("openconditions-ingest");
+    expect(byId.stderr).not.toContain("postgres");
+
+    const byUrl = sourced(fakeDocker, {
+      INSTALL_SMOKE_LIFECYCLE_EXTENSION:
+        "https://raw.githubusercontent.com/example/custom-ext/main/extension.json",
+    });
+    expect(byUrl.status).toBe(0);
+    expect(byUrl.stderr).toContain("ghcr.io/example/custom-ext-api");
+    expect(byUrl.stderr).not.toContain("openconditions-ingest");
+    expect(byUrl.stderr).not.toContain("postgres");
+
+    const byCommitUrl = sourced(fakeDocker, {
+      INSTALL_SMOKE_LIFECYCLE_EXTENSION:
+        "https://raw.githubusercontent.com/example/custom-ext/0123456789abcdef0123456789abcdef01234567/extension.json",
+    });
+    expect(byCommitUrl.status).toBe(0);
+    expect(byCommitUrl.stderr).toContain("ghcr.io/example/custom-ext-api");
+    expect(byCommitUrl.stderr).not.toContain("openconditions-ingest");
+  });
 });
 
 describe("extension cases behind their switches", () => {

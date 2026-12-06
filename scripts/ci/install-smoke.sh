@@ -113,8 +113,16 @@ print_diagnostics() {
     --format 'table {{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}' >&2 || true
   if [[ -n "${INSTALL_SMOKE_LIFECYCLE_EXTENSION:-}" ]]; then
     echo "--- extension images ---" >&2
-    docker images --digests --format 'table {{.Repository}}\t{{.Tag}}\t{{.Digest}}\t{{.ID}}' 2>/dev/null |
-      grep -iE 'REPOSITORY|openconditions' >&2 || true
+    local ext_filter="${extension_id:-$INSTALL_SMOKE_LIFECYCLE_EXTENSION}"
+    if [[ "$ext_filter" == *"://"* ]]; then
+      ext_filter="$(printf '%s\n' "$ext_filter" |
+        sed -E 's#^[a-zA-Z0-9+.-]+://[^/]+/##; s#/extension\.json([?#].*)?$##; s#/refs/(heads|tags)/[^/]+$##; s#/(main|master|HEAD|[0-9a-fA-F]{7,40})$##' |
+        awk -F/ '{print $NF}')"
+    fi
+    if [[ -n "$ext_filter" ]]; then
+      docker images --digests --format 'table {{.Repository}}\t{{.Tag}}\t{{.Digest}}\t{{.ID}}' 2>/dev/null |
+        awk -v pat="$ext_filter" 'NR == 1 || index(tolower($0), tolower(pat)) > 0' >&2 || true
+    fi
   fi
   if [[ -f "$env_file" ]] && command -v pnpm >/dev/null 2>&1; then
     echo "--- control status ---" >&2
