@@ -157,11 +157,12 @@ export async function initServiceRegistry(options: { strict?: boolean } = {}): P
   // Reset warnings on each init so a hot-reload path doesn't accumulate stale entries.
   warnings.length = 0;
   const next = await loadRegistry(await readAgentCommunityServices(options.strict === true));
-  // In a container or agent-backed deployment, OPENMAPX_APPLIED_SERVICES is
-  // baked at boot and does not change in-process. Keep the enabled set last
-  // applied at runtime so reloading community manifests does not revert it.
+  // In a container deployment, OPENMAPX_APPLIED_SERVICES is baked at boot and
+  // does not change in-process. Keep the enabled set last applied at runtime
+  // so reloading community manifests does not revert it; when no boot-time env
+  // is set, keep reading the on-disk selection as before.
   const baked = parseServiceIdList(process.env[APPLIED_SERVICES_ENV]);
-  if (hasAppliedSelection && (baked !== null || Boolean(process.env.OPS_AGENT_URL?.trim()))) {
+  if (hasAppliedSelection && baked !== null) {
     next.applyInitialEnabledIds(new Set(appliedIds));
   } else {
     next.applyInitialEnabledIds(new Set(appliedServiceIds(findRepoRoot(), next.list())));

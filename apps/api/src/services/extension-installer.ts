@@ -183,10 +183,23 @@ function isPending(error: unknown): boolean {
   );
 }
 
+function committedEnabledServiceIds(value: unknown): string[] | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const entry = value as { outcome?: unknown; enabledServiceIds?: unknown };
+  if (
+    entry.outcome === "committed" &&
+    Array.isArray(entry.enabledServiceIds) &&
+    entry.enabledServiceIds.every((id): id is string => typeof id === "string")
+  ) {
+    return entry.enabledServiceIds;
+  }
+  return null;
+}
+
 /**
- * Restores the enabled service set from a committed configuration apply
- * recorded on the job when a re-run after an API restart replays the selection
- * and render steps against a stale container-baked OPENMAPX_APPLIED_SERVICES.
+ * Restores only the missing started service IDs on top of the current registry
+ * set from this job's newest committed configuration outcome when a re-run
+ * after an API restart replays selection/render against a stale boot-time env.
  */
 export function restoreAppliedSelectionFromJob(
   ctx: JobContext,
@@ -194,20 +207,56 @@ export function restoreAppliedSelectionFromJob(
   expectedEnabledIds: readonly string[],
 ): void {
   const registry = getServiceRegistry();
-  if (!expectedEnabledIds.some((id) => registry.get(id)?.enabled !== true)) return;
+  const missing = expectedEnabledIds.filter((id) => registry.get(id)?.enabled !== true);
+  if (missing.length === 0) return;
+
   const outcomes = ctx.checkpointResult?._configurationOutcomes as
-    | Record<string, { outcome?: unknown; enabledServiceIds?: unknown }>
+    | Record<string, unknown>
     | undefined;
+  const candidates: unknown[] = [ctx.checkpointResult?.configuration];
+  for (let index = expectedEnabledIds.length - 1; index >= 0; index -= 1) {
+    const serviceId = expectedEnabledIds[index];
+    if (!serviceId) continue;
+    candidates.push(
+      outcomes?.[
+        createDurableOpsKey("admin-job.config.prepare", `${ctx.jobId}:start:${serviceId}`)
+      ],
+    );
+  }
   for (const key of operationKeys) {
-    const entry = outcomes?.[key];
-    if (
-      entry?.outcome === "committed" &&
-      Array.isArray(entry.enabledServiceIds) &&
-      entry.enabledServiceIds.every((id): id is string => typeof id === "string")
-    ) {
-      registry.applyEnabledIds(new Set(entry.enabledServiceIds));
-      return;
+    candidates.push(outcomes?.[key]);
+  }
+
+  let newestCommitted: string[] | null = null;
+  for (const candidate of candidates) {
+    const enabled = committedEnabledServiceIds(candidate);
+    if (enabled) {
+      newestCommitted = enabled;
+      break;
     }
+  }
+  if (!newestCommitted) return;
+
+  const toEnable = missing.filter((id) => newestCommitted.includes(id));
+  if (toEnable.length === 0) return;
+
+  const currentEnabled = new Set(
+    registry
+      .list()
+      .filter((service) => service.enabled)
+      .map((service) => service.manifest.id),
+  );
+  for (const id of toEnable) currentEnabled.add(id);
+
+  if (
+    "applyInitialEnabledIds" in registry &&
+    typeof (registry as { applyInitialEnabledIds?: unknown }).applyInitialEnabledIds === "function"
+  ) {
+    (registry as { applyInitialEnabledIds(ids: Set<string>): void }).applyInitialEnabledIds(
+      currentEnabled,
+    );
+  } else {
+    registry.applyEnabledIds(currentEnabled);
   }
 }
 

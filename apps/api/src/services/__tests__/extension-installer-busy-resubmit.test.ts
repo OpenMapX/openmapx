@@ -100,8 +100,59 @@ vi.mock("../extension-revocation-check", () => ({
   enforceRevocations: vi.fn(async () => ({ disabled: [], flagged: [], cleared: [] })),
 }));
 
+vi.mock("../../utils/audit-log", () => ({
+  writeAuditLog: vi.fn(async () => undefined),
+}));
+
+vi.mock("../extension-compatibility", () => ({
+  extensionRequirements: vi.fn(async () => []),
+}));
+
+vi.mock("../extension-revocations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../extension-revocations")>()),
+  readRevocations: vi.fn(async () => ({
+    document: { removed: [], critical: [] },
+    fetchedAtMs: 1,
+    lastAttemptAtMs: null,
+    stale: false,
+    changed: false,
+    unverified: false,
+  })),
+}));
+
+const installedExtensionState = vi.hoisted(() => ({
+  enabled: false,
+}));
 vi.mock("../extension-state", () => ({
   extensionPendingErasures: vi.fn(async () => 0),
+  acknowledgedAdvisoryKeys: vi.fn(async () => new Set<string>()),
+  acknowledgeAdvisory: vi.fn(async () => undefined),
+  installedExtensionIds: vi.fn(async () => ["bundle-x"]),
+  installedExtensionRecord: vi.fn(async (id: string) =>
+    id === "bundle-x"
+      ? {
+          id: "bundle-x",
+          name: "Bundle X",
+          installedVersion: "1.2.3",
+          installationKind: "catalog" as const,
+          enabled: installedExtensionState.enabled,
+          manifest: {
+            services: [
+              { repo: "https://github.com/example/repo.git", service: "svc-one" },
+              { repo: "https://github.com/example/repo.git", service: "svc-two" },
+            ],
+            integrations: [],
+          },
+          components: [
+            { kind: "service" as const, componentId: "svc-one" },
+            { kind: "service" as const, componentId: "svc-two" },
+          ],
+        }
+      : null,
+  ),
+  setExtensionEnabled: vi.fn(async (_tx: unknown, _id: string, enabled: boolean) => {
+    installedExtensionState.enabled = enabled;
+  }),
 }));
 
 vi.mock("../extension-health-wait", async (importOriginal) => ({
@@ -207,7 +258,16 @@ vi.mock("../community-repositories", () => ({
     repository: request.repository,
     removed: true,
   })),
-  readCommunityServices: vi.fn(),
+  readCommunityServices: vi.fn(async () => ({
+    revisionId: `cfg1_${"d".repeat(43)}`,
+    repositories: [],
+    services: communityServicesRef.services,
+    incompatible: [],
+    problems: [],
+    reportedServiceIds: communityServicesRef.services.map(
+      (entry) => (entry.manifest as { id: string }).id,
+    ),
+  })),
 }));
 
 let enabledServiceIds = ["api", "postgis"];
@@ -361,12 +421,151 @@ function makeCtx(
   return ctx;
 }
 
+function installApplyTrustedStub(
+  getServiceRegistry: () => { applyEnabledIds(ids: Set<string>): void },
+  revisionPad = "a",
+  beforeApply?: (kind: string) => void,
+): void {
+  applyTrustedMock.fn = async (options) => {
+    const opts = options as {
+      kind: string;
+      operationKey: string;
+      selectedRoots?: string[];
+      ctx?: JobContext;
+    };
+    beforeApply?.(opts.kind);
+    renderCounter += 1;
+    const revisionId = `cfg1_${String(renderCounter).padStart(43, revisionPad)}`;
+    if (opts.kind === "serviceSelection.apply" && opts.selectedRoots) {
+      enabledServiceIds = [...new Set(opts.selectedRoots)];
+    }
+    getServiceRegistry().applyEnabledIds(new Set(enabledServiceIds));
+    if (opts.ctx) {
+      const outcome = {
+        outcome: "committed" as const,
+        revisionId,
+        enabledServiceIds: [...enabledServiceIds],
+        followUp: "complete" as const,
+        cleanupFailed: false,
+        registryUpdateFailed: false,
+      };
+      await opts.ctx.checkpoint({
+        ...opts.ctx.checkpointResult,
+        configuration: outcome,
+        _configurationOutcomes: {
+          ...(opts.ctx.checkpointResult?._configurationOutcomes as Record<string, unknown>),
+          [opts.operationKey]: outcome,
+        },
+      });
+    }
+    return { revisionId, enabledServiceIds: [...enabledServiceIds] };
+  };
+}
+
+function createFakeStartOpsClient(
+  options: {
+    opIdPad?: string;
+    onServiceStart?: (
+      serviceId: string,
+      attempt: number,
+      operationKey: string,
+    ) => "admit" | "busy" | "recovery_required";
+  } = {},
+) {
+  const startedServices: string[] = [];
+  const startKeys: string[] = [];
+  const attemptsByService = new Map<string, number>();
+  const admitted = new Map<string, OpsJobStatus>();
+  let opCounter = 0;
+  const pad = options.opIdPad ?? "a";
+
+  const client = {
+    execute: vi.fn(async (operation: OpsOperation, execOptions?: { operationKey?: string }) => {
+      if (operation.kind !== "service.start") {
+        throw new Error(`Unexpected ops operation: ${operation.kind}`);
+      }
+      const operationKey = execOptions?.operationKey ?? `opk1_${"k".repeat(24)}`;
+      const attempt = (attemptsByService.get(operation.serviceId) ?? 0) + 1;
+      attemptsByService.set(operation.serviceId, attempt);
+      startKeys.push(operationKey);
+      const decision =
+        options.onServiceStart?.(operation.serviceId, attempt, operationKey) ?? "admit";
+      if (decision === "busy") {
+        const busy = new OpsClientError("busy", 409);
+        busy.message = HELD_BY;
+        throw busy;
+      }
+      if (decision === "recovery_required") {
+        throw new OpsClientError("recovery_required", 409);
+      }
+      opCounter += 1;
+      const operationId = `job1_${String(opCounter).padStart(24, pad)}`;
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      const deadlineAt = now + 60_000;
+      const fingerprint = opsOperationFingerprint(operation);
+      const status: OpsJobStatus = {
+        version: 1,
+        operationId,
+        operationKey,
+        kind: "service.start",
+        resourceId: operation.serviceId,
+        state: "succeeded",
+        admittedAt: now,
+        submittedAt: nowIso,
+        updatedAt: nowIso,
+        deadlineAt,
+        fingerprint,
+        result: { changed: true },
+      };
+      admitted.set(operationId, status);
+      startedServices.push(operation.serviceId);
+      return {
+        version: 1,
+        execution: "async",
+        kind: "service.start",
+        operationId,
+        operationKey,
+        state: "queued",
+        admittedAt: now,
+        deadlineAt,
+        fingerprint,
+      };
+    }),
+    lookup: vi.fn(async () => {
+      throw new OpsClientError("not_found", 404);
+    }),
+    status: vi.fn(async (_kind: string, operationId: string) => {
+      const status = admitted.get(operationId);
+      if (!status) throw new OpsClientError("not_found", 404);
+      return status;
+    }),
+    events: vi.fn(async (operationId: string) => ({
+      version: 1 as const,
+      operationId,
+      events: [],
+      nextCursor: 0,
+      terminal: true,
+      truncated: false,
+    })),
+    cancel: vi.fn(),
+  } as unknown as ApiOpsClient;
+
+  return {
+    client,
+    startedServices,
+    startKeys,
+    attemptsFor: (serviceId: string) => attemptsByService.get(serviceId) ?? 0,
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   dbMock.db.transaction.mockImplementation(async (work: (tx: unknown) => unknown) =>
     work(jobRowDatabase),
   );
   communityServicesRef.services = [];
+  installedExtensionState.enabled = false;
   enabledServiceIds = ["api", "postgis"];
   renderCounter = 0;
 
@@ -397,7 +596,7 @@ afterEach(() => {
 
 describe("extension install busy start resubmission", () => {
   it("completes a two-service install without rolling back when service.start gets 409 busy once and is admitted on resubmission", async () => {
-    const { initServiceRegistry } = await import("../service-registry");
+    const { initServiceRegistry, getServiceRegistry } = await import("../service-registry");
     const { installExtension } = await import("../extension-installer");
     const { OpsObservationPending } = await import("../ops-client");
     const { reviewExtensionInstall, readReviewState, normalizedInstallOptions } = await import(
@@ -409,111 +608,14 @@ describe("extension install busy start resubmission", () => {
 
     // Boot the API registry with container-baked OPENMAPX_APPLIED_SERVICES.
     await initServiceRegistry();
-    const { getServiceRegistry } = await import("../service-registry");
-    applyTrustedMock.fn = async (options) => {
-      const opts = options as {
-        kind: string;
-        operationKey: string;
-        selectedRoots?: string[];
-        ctx?: JobContext;
-      };
-      renderCounter += 1;
-      const revisionId = `cfg1_${String(renderCounter).padStart(43, "a")}`;
-      if (opts.kind === "serviceSelection.apply" && opts.selectedRoots) {
-        enabledServiceIds = [...new Set(opts.selectedRoots)];
-      }
-      getServiceRegistry().applyEnabledIds(new Set(enabledServiceIds));
-      if (opts.ctx) {
-        const outcome = {
-          outcome: "committed" as const,
-          revisionId,
-          enabledServiceIds: [...enabledServiceIds],
-          followUp: "complete" as const,
-          cleanupFailed: false,
-          registryUpdateFailed: false,
-        };
-        await opts.ctx.checkpoint({
-          ...opts.ctx.checkpointResult,
-          _configurationOutcomes: {
-            ...(opts.ctx.checkpointResult?._configurationOutcomes as Record<string, unknown>),
-            [opts.operationKey]: outcome,
-          },
-        });
-      }
-      return { revisionId, enabledServiceIds: [...enabledServiceIds] };
-    };
+    installApplyTrustedStub(getServiceRegistry, "a");
 
-    const startedServices: string[] = [];
-    let svcOneStartAttempts = 0;
-    const admitted = new Map<string, OpsJobStatus>();
-    let opCounter = 0;
-
-    opsClientRef.current = {
-      execute: vi.fn(async (operation: OpsOperation, options?: { operationKey?: string }) => {
-        if (operation.kind === "service.start") {
-          const operationKey = options?.operationKey ?? `opk1_${"k".repeat(24)}`;
-          if (operation.serviceId === "svc-one") {
-            svcOneStartAttempts += 1;
-            if (svcOneStartAttempts === 1) {
-              const busy = new OpsClientError("busy", 409);
-              busy.message = HELD_BY;
-              throw busy;
-            }
-          }
-          opCounter += 1;
-          const operationId = `job1_${String(opCounter).padStart(24, "a")}`;
-          const now = Date.now();
-          const nowIso = new Date(now).toISOString();
-          const deadlineAt = now + 60_000;
-          const fingerprint = opsOperationFingerprint(operation);
-          const status: OpsJobStatus = {
-            version: 1,
-            operationId,
-            operationKey,
-            kind: "service.start",
-            resourceId: operation.serviceId,
-            state: "succeeded",
-            admittedAt: now,
-            submittedAt: nowIso,
-            updatedAt: nowIso,
-            deadlineAt,
-            fingerprint,
-            result: { changed: true },
-          };
-          admitted.set(operationId, status);
-          startedServices.push(operation.serviceId);
-          return {
-            version: 1,
-            execution: "async",
-            kind: "service.start",
-            operationId,
-            operationKey,
-            state: "queued",
-            admittedAt: now,
-            deadlineAt,
-            fingerprint,
-          };
-        }
-        throw new Error(`Unexpected ops operation: ${operation.kind}`);
-      }),
-      lookup: vi.fn(async () => {
-        throw new OpsClientError("not_found", 404);
-      }),
-      status: vi.fn(async (_kind: string, operationId: string) => {
-        const status = admitted.get(operationId);
-        if (!status) throw new OpsClientError("not_found", 404);
-        return status;
-      }),
-      events: vi.fn(async (_id: string) => ({
-        version: 1 as const,
-        operationId: _id,
-        events: [],
-        nextCursor: 0,
-        terminal: true,
-        truncated: false,
-      })),
-      cancel: vi.fn(),
-    } as unknown as ApiOpsClient;
+    const fakeOps = createFakeStartOpsClient({
+      opIdPad: "a",
+      onServiceStart: (serviceId, attempt) =>
+        serviceId === "svc-one" && attempt === 1 ? "busy" : "admit",
+    });
+    opsClientRef.current = fakeOps.client;
 
     const opts = { manifest: TWO_SERVICE_MANIFEST, sourceTrust: "community" as const };
     const normalized = normalizedInstallOptions(opts);
@@ -532,18 +634,25 @@ describe("extension install busy start resubmission", () => {
     // First attempt: svc-one service.start is refused 409 busy and parks pending.
     const ctx1 = makeCtx();
     await expect(installExtension(ctx1, installOpts)).rejects.toBeInstanceOf(OpsObservationPending);
-    expect(svcOneStartAttempts).toBe(1);
+    expect(fakeOps.attemptsFor("svc-one")).toBe(1);
     expect(vi.mocked(settleServiceRepository)).not.toHaveBeenCalled();
 
-    // Second attempt (reconciliation re-run): resubmits svc-one service.start,
-    // which is now admitted, then starts svc-two and completes with no rollback.
+    // Second attempt (reconciliation re-run): pin that strict initServiceRegistry
+    // itself preserved svc-one as enabled BEFORE restoreAppliedSelectionFromJob runs.
+    let svcOneEnabledAfterStrictInit: boolean | undefined;
     const ctx2 = makeCtx(ctx1.checkpointResult, ctx1.protocol);
+    ctx2.log = vi.fn(async (line: string) => {
+      if (line === "Rendering compose...") {
+        svcOneEnabledAfterStrictInit = getServiceRegistry().get("svc-one")?.enabled;
+      }
+    });
     await expect(installExtension(ctx2, installOpts)).resolves.toMatchObject({
       id: "bundle-x",
       components: 2,
     });
-    expect(svcOneStartAttempts).toBe(2);
-    expect(startedServices).toEqual(["svc-one", "svc-two"]);
+    expect(svcOneEnabledAfterStrictInit).toBe(true);
+    expect(fakeOps.attemptsFor("svc-one")).toBe(2);
+    expect(fakeOps.startedServices).toEqual(["svc-one", "svc-two"]);
     expect(
       vi
         .mocked(settleServiceRepository)
@@ -565,109 +674,14 @@ describe("extension install busy start resubmission", () => {
     );
 
     await initServiceRegistry();
-    applyTrustedMock.fn = async (options) => {
-      const opts = options as {
-        kind: string;
-        operationKey: string;
-        selectedRoots?: string[];
-        ctx?: JobContext;
-      };
-      renderCounter += 1;
-      const revisionId = `cfg1_${String(renderCounter).padStart(43, "a")}`;
-      if (opts.kind === "serviceSelection.apply" && opts.selectedRoots) {
-        enabledServiceIds = [...new Set(opts.selectedRoots)];
-      }
-      getServiceRegistry().applyEnabledIds(new Set(enabledServiceIds));
-      if (opts.ctx) {
-        await opts.ctx.checkpoint({
-          ...opts.ctx.checkpointResult,
-          _configurationOutcomes: {
-            ...(opts.ctx.checkpointResult?._configurationOutcomes as Record<string, unknown>),
-            [opts.operationKey]: {
-              outcome: "committed" as const,
-              revisionId,
-              enabledServiceIds: [...enabledServiceIds],
-              followUp: "complete" as const,
-              cleanupFailed: false,
-              registryUpdateFailed: false,
-            },
-          },
-        });
-      }
-      return { revisionId, enabledServiceIds: [...enabledServiceIds] };
-    };
+    installApplyTrustedStub(getServiceRegistry, "b");
 
-    const startedServices: string[] = [];
-    let svcOneStartAttempts = 0;
-    const admitted = new Map<string, OpsJobStatus>();
-    let opCounter = 0;
-
-    opsClientRef.current = {
-      execute: vi.fn(async (operation: OpsOperation, options?: { operationKey?: string }) => {
-        if (operation.kind === "service.start") {
-          const operationKey = options?.operationKey ?? `opk1_${"k".repeat(24)}`;
-          if (operation.serviceId === "svc-one") {
-            svcOneStartAttempts += 1;
-            if (svcOneStartAttempts === 1) {
-              const busy = new OpsClientError("busy", 409);
-              busy.message = HELD_BY;
-              throw busy;
-            }
-          }
-          opCounter += 1;
-          const operationId = `job1_${String(opCounter).padStart(24, "b")}`;
-          const now = Date.now();
-          const nowIso = new Date(now).toISOString();
-          const deadlineAt = now + 60_000;
-          const fingerprint = opsOperationFingerprint(operation);
-          const status: OpsJobStatus = {
-            version: 1,
-            operationId,
-            operationKey,
-            kind: "service.start",
-            resourceId: operation.serviceId,
-            state: "succeeded",
-            admittedAt: now,
-            submittedAt: nowIso,
-            updatedAt: nowIso,
-            deadlineAt,
-            fingerprint,
-            result: { changed: true },
-          };
-          admitted.set(operationId, status);
-          startedServices.push(operation.serviceId);
-          return {
-            version: 1,
-            execution: "async",
-            kind: "service.start",
-            operationId,
-            operationKey,
-            state: "queued",
-            admittedAt: now,
-            deadlineAt,
-            fingerprint,
-          };
-        }
-        throw new Error(`Unexpected ops operation: ${operation.kind}`);
-      }),
-      lookup: vi.fn(async () => {
-        throw new OpsClientError("not_found", 404);
-      }),
-      status: vi.fn(async (_kind: string, operationId: string) => {
-        const status = admitted.get(operationId);
-        if (!status) throw new OpsClientError("not_found", 404);
-        return status;
-      }),
-      events: vi.fn(async (operationId: string) => ({
-        version: 1 as const,
-        operationId,
-        events: [],
-        nextCursor: 0,
-        terminal: true,
-        truncated: false,
-      })),
-      cancel: vi.fn(),
-    } as unknown as ApiOpsClient;
+    const fakeOps = createFakeStartOpsClient({
+      opIdPad: "b",
+      onServiceStart: (serviceId, attempt) =>
+        serviceId === "svc-one" && attempt === 1 ? "busy" : "admit",
+    });
+    opsClientRef.current = fakeOps.client;
 
     const opts = { manifest: TWO_SERVICE_MANIFEST, sourceTrust: "community" as const };
     const normalized = normalizedInstallOptions(opts);
@@ -685,7 +699,7 @@ describe("extension install busy start resubmission", () => {
 
     const ctx1 = makeCtx();
     await expect(installExtension(ctx1, installOpts)).rejects.toBeInstanceOf(OpsObservationPending);
-    expect(svcOneStartAttempts).toBe(1);
+    expect(fakeOps.attemptsFor("svc-one")).toBe(1);
 
     // Simulate an API container restart: fresh module state, stale boot env.
     vi.resetModules();
@@ -700,8 +714,8 @@ describe("extension install busy start resubmission", () => {
       id: "bundle-x",
       components: 2,
     });
-    expect(svcOneStartAttempts).toBe(2);
-    expect(startedServices).toEqual(["svc-one", "svc-two"]);
+    expect(fakeOps.attemptsFor("svc-one")).toBe(2);
+    expect(fakeOps.startedServices).toEqual(["svc-one", "svc-two"]);
     expect(
       vi
         .mocked(settleServiceRepository)
@@ -726,70 +740,13 @@ describe("extension install busy start resubmission", () => {
       );
 
       await initServiceRegistry();
-      applyTrustedMock.fn = async (options) => {
-        const opts = options as {
-          kind: string;
-          operationKey: string;
-          selectedRoots?: string[];
-          ctx?: JobContext;
-        };
-        renderCounter += 1;
-        const revisionId = `cfg1_${String(renderCounter).padStart(43, "c")}`;
-        if (opts.kind === "serviceSelection.apply" && opts.selectedRoots) {
-          enabledServiceIds = [...new Set(opts.selectedRoots)];
-        }
-        getServiceRegistry().applyEnabledIds(new Set(enabledServiceIds));
-        if (opts.ctx) {
-          const outcome = {
-            outcome: "committed" as const,
-            revisionId,
-            enabledServiceIds: [...enabledServiceIds],
-            followUp: "complete" as const,
-            cleanupFailed: false,
-            registryUpdateFailed: false,
-          };
-          await opts.ctx.checkpoint({
-            ...opts.ctx.checkpointResult,
-            configuration: outcome,
-            _configurationOutcomes: {
-              ...(opts.ctx.checkpointResult?._configurationOutcomes as Record<string, unknown>),
-              [opts.operationKey]: outcome,
-            },
-          });
-        }
-        return { revisionId, enabledServiceIds: [...enabledServiceIds] };
-      };
+      installApplyTrustedStub(getServiceRegistry, "c");
 
-      const startKeys: string[] = [];
-      let startCalls = 0;
-      opsClientRef.current = {
-        execute: vi.fn(
-          async (
-            operation: OpsOperation,
-            options?: { operationKey?: string; execution?: { requestedDeadlineAt: number } },
-          ) => {
-            if (operation.kind === "service.start") {
-              startCalls += 1;
-              if (options?.operationKey) startKeys.push(options.operationKey);
-              if (startCalls === 1) {
-                const busy = new OpsClientError("busy", 409);
-                busy.message = HELD_BY;
-                throw busy;
-              }
-              throw new OpsClientError("recovery_required", 409);
-            }
-            throw new Error(`Unexpected ops operation: ${operation.kind}`);
-          },
-        ),
-        lookup: vi.fn(async () => {
-          throw new OpsClientError("not_found", 404);
-        }),
-        status: vi.fn(async () => {
-          throw new OpsClientError("not_found", 404);
-        }),
-        events: vi.fn(),
-        cancel: vi.fn(),
-      } as unknown as ApiOpsClient;
+      const fakeOps = createFakeStartOpsClient({
+        opIdPad: "c",
+        onServiceStart: (_serviceId, attempt) => (attempt === 1 ? "busy" : "recovery_required"),
+      });
+      opsClientRef.current = fakeOps.client;
 
       const opts = { manifest: TWO_SERVICE_MANIFEST, sourceTrust: "community" as const };
       const normalized = normalizedInstallOptions(opts);
@@ -865,8 +822,8 @@ describe("extension install busy start resubmission", () => {
       });
 
       // Same step identity was reused; no fresh service.start key was allocated.
-      expect(startKeys).toHaveLength(2);
-      expect(startKeys[0]).toBe(startKeys[1]);
+      expect(fakeOps.startKeys).toHaveLength(2);
+      expect(fakeOps.startKeys[0]).toBe(fakeOps.startKeys[1]);
       const finalProjection = readProjection(ctx2.protocol, ctx2.checkpointResult);
       const startEntries = Object.values(finalProjection.operations).filter(
         (entry) => entry.kind === "service.start",
@@ -883,5 +840,102 @@ describe("extension install busy start resubmission", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("enables a disabled extension's services against the real service registry when OPENMAPX_APPLIED_SERVICES predates them", async () => {
+    vi.resetModules();
+    currentAdminJobTable = (await import("../../db/schema")).adminJob;
+    communityServicesRef.services = ["svc-one", "svc-two"].map((id) => ({
+      repository: REPO_HASH,
+      directory: `/srv/openmapx/infra/docker/state/ops-agent/community/${REPO_HASH}/${id}`,
+      manifest: communityManifest(id),
+      extensionId: "bundle-x",
+      approvedGrants: [],
+    }));
+    const { initServiceRegistry, getServiceRegistry } = await import("../service-registry");
+    const { enableExtension } = await import("../extension-lifecycle");
+
+    await initServiceRegistry({ strict: true });
+    expect(getServiceRegistry().get("svc-one")?.enabled).toBe(false);
+    expect(getServiceRegistry().get("svc-two")?.enabled).toBe(false);
+
+    let svcOneEnabledAfterStrictInit: boolean | undefined;
+    installApplyTrustedStub(getServiceRegistry, "d", (kind) => {
+      if (kind === "stack.render") {
+        svcOneEnabledAfterStrictInit = getServiceRegistry().get("svc-one")?.enabled;
+      }
+    });
+    const fakeOps = createFakeStartOpsClient({ opIdPad: "d" });
+    opsClientRef.current = fakeOps.client;
+
+    const ctx = makeCtx();
+    ctx.jobType = "extension.enable";
+    await expect(enableExtension(ctx, { id: "bundle-x", actorId: null })).resolves.toMatchObject({
+      id: "bundle-x",
+      services: 2,
+    });
+    expect(installedExtensionState.enabled).toBe(true);
+    expect(svcOneEnabledAfterStrictInit).toBe(true);
+    expect(fakeOps.startedServices).toEqual(["svc-one", "svc-two"]);
+  });
+
+  it("restores only missing started IDs from the job's newest committed outcome without replacing the registry set", async () => {
+    vi.resetModules();
+    currentAdminJobTable = (await import("../../db/schema")).adminJob;
+    writeBuiltInManifest(tmp, "redis");
+    process.env.OPENMAPX_APPLIED_SERVICES = "api,postgis,redis";
+    communityServicesRef.services = ["svc-one", "svc-two"].map((id) => ({
+      repository: REPO_HASH,
+      directory: `/srv/openmapx/infra/docker/state/ops-agent/community/${REPO_HASH}/${id}`,
+      manifest: communityManifest(id),
+      extensionId: "bundle-x",
+      approvedGrants: [],
+    }));
+    const { initServiceRegistry, getServiceRegistry } = await import("../service-registry");
+    const { restoreAppliedSelectionFromJob } = await import("../extension-installer");
+    const { createDurableOpsKey } = await import("../ops-client");
+
+    await initServiceRegistry({ strict: true });
+    expect(getServiceRegistry().get("redis")?.enabled).toBe(true);
+    expect(getServiceRegistry().get("svc-one")?.enabled).toBe(false);
+    expect(getServiceRegistry().get("svc-two")?.enabled).toBe(false);
+
+    const selectionKey = createDurableOpsKey("extension.selection.enable", `${JOB_ID}:bundle-x`);
+    const renderKey = createDurableOpsKey("extension.config.render", `${JOB_ID}:bundle-x`);
+    const ctx = makeCtx({
+      // Newer committed outcome (e.g. from a later start prepare) kept svc-one
+      // but no longer includes svc-two, and predates redis in the current registry.
+      configuration: {
+        outcome: "committed",
+        revisionId: `cfg1_${"2".padStart(43, "a")}`,
+        enabledServiceIds: ["api", "postgis", "svc-one"],
+      },
+      _configurationOutcomes: {
+        [selectionKey]: {
+          outcome: "committed",
+          revisionId: `cfg1_${"0".padStart(43, "a")}`,
+          enabledServiceIds: ["api", "postgis", "svc-one", "svc-two"],
+        },
+        [renderKey]: {
+          outcome: "committed",
+          revisionId: `cfg1_${"1".padStart(43, "a")}`,
+          enabledServiceIds: ["api", "postgis", "svc-one", "svc-two"],
+        },
+      },
+    });
+
+    restoreAppliedSelectionFromJob(ctx, [renderKey, selectionKey], ["svc-one", "svc-two"]);
+
+    // Missing started ID present in newest committed outcome is restored.
+    expect(getServiceRegistry().get("svc-one")?.enabled).toBe(true);
+    // Started ID absent from the newest committed outcome is not re-enabled.
+    expect(getServiceRegistry().get("svc-two")?.enabled).toBe(false);
+    // Unrelated enabled service in the current registry is preserved.
+    expect(getServiceRegistry().get("redis")?.enabled).toBe(true);
+
+    // Restoring job-local history must not make it sticky across later reloads.
+    await initServiceRegistry({ strict: true });
+    expect(getServiceRegistry().get("svc-one")?.enabled).toBe(false);
+    expect(getServiceRegistry().get("redis")?.enabled).toBe(true);
   });
 });
