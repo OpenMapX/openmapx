@@ -130,9 +130,18 @@ function safeDiagnostic(error: unknown): string {
   return sanitizeExtensionOutputString(error instanceof Error ? error.message : String(error));
 }
 
-/** The most specific message a failure allows: an operation's error class rides along. */
+/** The most specific message a failure allows: an operation's error class and first diagnostic line ride along. */
 function failureMessage(error: unknown): string {
-  if (error instanceof ApiOpsError) return `${error.message} (${error.errorClass})`;
+  if (error instanceof ApiOpsError) {
+    const base = `${sanitizeExtensionOutputString(error.message)} (${error.errorClass})`;
+    const detail =
+      error.failureResult?.diagnostics?.tail.find(
+        (entry) => entry.stream === "stderr" && entry.message.trim().length > 0,
+      )?.message ??
+      error.failureResult?.diagnostics?.tail.find((entry) => entry.message.trim().length > 0)
+        ?.message;
+    return detail ? `${base}: ${sanitizeExtensionOutputString(detail)}` : base;
+  }
   return safeDiagnostic(error);
 }
 
@@ -863,10 +872,12 @@ async function installExtensionNow(
         operationKey: createDurableOpsKey("extension.config.render", `${ctx.jobId}:${manifest.id}`),
         signal: ctx.signal,
       });
+      // Pull every started service against the rendered revision before
+      // starting any: starting a service publishes a new configuration
+      // generation, which would make later pulls against `rendered` stale.
+      // Pull failure is fatal: starting a cached image would make the recorded
+      // extension version claim an artifact that was never acquired.
       for (const serviceId of started) {
-        // The rendered reference includes the mandatory digest. Pull failure is
-        // fatal: starting a cached image would make the recorded extension
-        // version claim an artifact that was never acquired.
         step = "pull";
         const pulled = await dockerComposeAction(serviceId, "pull", {
           expectedConfigurationRevisionId: rendered.revisionId,
@@ -880,6 +891,8 @@ async function installExtensionNow(
         if (pulled.exitCode !== 0) {
           throw new Error(`Failed to pull community service image ${serviceId}`);
         }
+      }
+      for (const serviceId of started) {
         step = "start";
         await serviceStart(serviceId, ctx);
       }

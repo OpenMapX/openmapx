@@ -430,8 +430,8 @@ async function enableExtensionNow(
         signal: ctx.signal,
       });
       for (const svc of serviceIds) {
-        // As at install: starting a cached image would run an artifact this
-        // release never acquired for the recorded version.
+        // As at install: pull every service against this rendered revision
+        // before starting any, since starting publishes a new generation.
         const pulled = await dockerComposeAction(svc, "pull", {
           expectedConfigurationRevisionId: rendered.revisionId,
           ctx,
@@ -439,6 +439,8 @@ async function enableExtensionNow(
           signal: ctx.signal,
         });
         if (pulled.exitCode !== 0) throw new Error(`Failed to pull community service image ${svc}`);
+      }
+      for (const svc of serviceIds) {
         // Kept with the job, so an undo after a restart knows what to remove
         // before the forward path has replayed this far.
         await extensionStep(workflow, startedStep(svc), svc, async () => null);

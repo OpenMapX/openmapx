@@ -221,6 +221,7 @@ import {
   stageExtensionSettings,
 } from "../extension-settings";
 import type { JobContext } from "../job-runner.js";
+import { ApiOpsError } from "../ops-client";
 import {
   communityServiceRepository,
   getServiceRegistry,
@@ -2785,6 +2786,69 @@ describe("installExtension", () => {
     expect(settleMock).not.toHaveBeenCalled();
     expect(writeSelectionMock).toHaveBeenCalledTimes(1);
     expect(renderMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("pulls every started service before starting any even when a start advances the configuration revision", async () => {
+    const initialRevision = `cfg1_${"r".repeat(43)}`;
+    let currentRevision = initialRevision;
+    let startCount = 0;
+    const events: string[] = [];
+    const originalCompose = composeMock.getMockImplementation();
+    const originalStart = serviceStartMock.getMockImplementation();
+    renderMock.mockImplementationOnce(async () => {
+      currentRevision = initialRevision;
+      return { revisionId: currentRevision };
+    });
+    composeMock.mockImplementation(async (service, action, options) => {
+      events.push(`${action}:${service}`);
+      if (action === "pull" && options?.expectedConfigurationRevisionId !== currentRevision) {
+        throw new ApiOpsError("conflict", {
+          diagnostics: {
+            tail: [{ stream: "stderr", message: "Pull configuration revision changed" }],
+            truncated: false,
+          },
+        });
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    serviceStartMock.mockImplementation(async (service) => {
+      events.push(`start:${service}`);
+      startCount += 1;
+      currentRevision = `cfg1_${String(startCount).repeat(43)}`;
+    });
+
+    try {
+      await expect(
+        installExtension(makeCtx(), { manifest: TWO_REPO_MANIFEST, sourceTrust: "community" }),
+      ).resolves.toMatchObject({ id: "bundle-x" });
+    } finally {
+      if (originalCompose) composeMock.mockImplementation(originalCompose);
+      else composeMock.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
+      if (originalStart) serviceStartMock.mockImplementation(originalStart);
+      else serviceStartMock.mockResolvedValue(undefined);
+    }
+
+    expect(events).toEqual(["pull:svc-one", "pull:svc-two", "start:svc-one", "start:svc-two"]);
+  });
+
+  it("appends the first diagnostic line from an ops pull failure to the job error", async () => {
+    composeMock.mockRejectedValueOnce(
+      new ApiOpsError("runtime", {
+        diagnostics: {
+          truncated: false,
+          tail: [
+            { stream: "stdout", message: "Pulling from ghcr.io/example/service" },
+            { stream: "stderr", message: "Error response from daemon: manifest unknown" },
+          ],
+        },
+      }),
+    );
+
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow(
+      'Install failed at step "pull": Operations request failed (runtime): Error response from daemon: manifest unknown',
+    );
   });
 
   it("fails closed on a service image pull failure and records no requested version", async () => {
