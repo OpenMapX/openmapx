@@ -234,26 +234,35 @@ describe("actual CLI service lifecycle preparation", () => {
         name: "api",
         version: "1.0.0",
         quality: "built-in",
-        container: { image: "fixture/api", tag: "1" },
+        container: {
+          image: "fixture/api",
+          tag: "1",
+          dependsOn: [{ service: "alpha", condition: "service_started" }],
+        },
       }),
     );
     services.writeServiceSelectionFile(join(root, "infra/docker"), ["alpha", "api", "beta"]);
     await renderComposeForRepo({ rootDir: root, domain: "example.test" });
-    const order: string[] = [];
+    const order: string[][] = [];
     vi.mocked(dockerComposeStream).mockImplementation(async (args) => {
       expectConfigurationWriterFree();
-      const [action] = args;
-      assert.isDefined(action);
-      order.push(action);
+      order.push([...args]);
       return 0;
     });
     vi.mocked(migrateBeforeApiUpdate).mockImplementation(async () => {
       expectConfigurationWriterFree();
-      order.push("migrate");
+      order.push(["migrate"]);
       return 0;
     });
     await expect(command("update", [], "api")).rejects.toThrow("exit:0");
-    expect(order).toEqual(["pull", "migrate", "up", "up"]);
+    // The migration stopped the old API: only its dependencies start before
+    // the new API replaces it, so the old one never runs on the new schema.
+    expect(order).toEqual([
+      ["pull", "api"],
+      ["migrate"],
+      ["up", "-d", "--wait", "--no-recreate", "alpha"],
+      ["up", "-d", "--force-recreate", "--no-deps", "api"],
+    ]);
     expect(await retainedReceipt()).toMatchObject({ phase: "complete", followUp: "complete" });
   });
   it("refuses to commit or recreate when another writer moves the generation during pull", async () => {
@@ -314,7 +323,7 @@ describe("actual CLI service lifecycle preparation", () => {
   });
   it("holds physical target ownership through target-only Start after full-selection preparation", async () => {
     vi.mocked(dockerComposeStream).mockImplementation(async (args) => {
-      expect(args).toEqual(["up", "-d", "alpha"]);
+      expect(args).toEqual(["up", "-d", "--no-deps", "alpha"]);
       expect(targetLocks()).toContain("alpha");
       expect(
         JSON.parse(
@@ -361,9 +370,42 @@ describe("actual CLI service lifecycle preparation", () => {
     await expect(command("update")).rejects.toThrow("exit:0");
     expect(calls).toEqual([
       ["pull", "alpha"],
-      ["up", "-d", "--no-recreate", "alpha"],
       ["up", "-d", "--force-recreate", "--no-deps", "alpha"],
     ]);
+  });
+  it.each([
+    [
+      "start",
+      [
+        ["up", "-d", "--wait", "--no-recreate", "beta"],
+        ["up", "-d", "--no-deps", "alpha"],
+      ],
+    ],
+    [
+      "update",
+      [
+        ["pull", "alpha"],
+        ["up", "-d", "--wait", "--no-recreate", "beta"],
+        ["up", "-d", "--force-recreate", "--no-deps", "alpha"],
+      ],
+    ],
+  ] as const)("starts only the dependencies before the %s of the target", async (action, argv) => {
+    writeFileSync(
+      join(root, "services/alpha/service.json"),
+      JSON.stringify({
+        id: "alpha",
+        name: "alpha",
+        version: "1.0.0",
+        quality: "built-in",
+        container: {
+          image: "fixture/alpha",
+          tag: "1",
+          dependsOn: [{ service: "beta", condition: "service_started" }],
+        },
+      }),
+    );
+    await expect(command(action)).rejects.toThrow("exit:0");
+    expect(vi.mocked(dockerComposeStream).mock.calls.map((call) => call[0])).toEqual(argv);
   });
   it("applies no-deps only to recreation while retaining the full selected generation", async () => {
     await expect(command("update", ["--no-deps"])).rejects.toThrow("exit:0");
@@ -556,7 +598,7 @@ describe("actual CLI service lifecycle preparation", () => {
         running.add("alpha");
         return 1;
       }
-      for (const id of args.slice(2)) running.add(id);
+      for (const id of args.slice(2).filter((arg) => !arg.startsWith("-"))) running.add(id);
       return 0;
     });
     await expect(command("start", ["beta"])).rejects.toThrow("exit:1");
@@ -564,8 +606,8 @@ describe("actual CLI service lifecycle preparation", () => {
     await expect(command("start", ["beta"])).rejects.toThrow("exit:0");
     expect([...running].sort()).toEqual(["alpha", "beta"]);
     expect(vi.mocked(dockerComposeStream).mock.calls.map((call) => call[0])).toEqual([
-      ["up", "-d", "alpha", "beta"],
-      ["up", "-d", "alpha", "beta"],
+      ["up", "-d", "--no-deps", "alpha", "beta"],
+      ["up", "-d", "--no-deps", "alpha", "beta"],
     ]);
     expect((await retainedReceipts()).map((receipt) => receipt.phase).sort()).toEqual([
       "complete",

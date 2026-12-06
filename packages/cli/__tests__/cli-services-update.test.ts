@@ -106,17 +106,45 @@ describe("services update pull failures", () => {
     await expect(update("ops-agent")).rejects.toThrow("exit:0");
     expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([
       [["pull", "ops-agent"]],
-      [["up", "-d", "--no-recreate", "ops-agent"]],
       [["up", "-d", "--force-recreate", "--no-deps", "ops-agent"]],
     ]);
   });
 
-  it("replaces no dependency and stops when starting the dependencies fails", async () => {
-    vi.mocked(dockerComposeStream).mockResolvedValueOnce(0).mockResolvedValueOnce(5);
-    await expect(update("web", "transitous-runner")).rejects.toThrow("exit:5");
+  /** Makes `web` depend on `transitous-runner`. */
+  function webDependsOnRunner() {
+    writeFileSync(
+      join(root, "services/web/service.json"),
+      JSON.stringify({
+        id: "web",
+        name: "web",
+        version: "1.0.0",
+        quality: "built-in",
+        container: {
+          image: "fixture/web",
+          tag: "1",
+          dependsOn: [{ service: "transitous-runner", condition: "service_started" }],
+        },
+      }),
+    );
+  }
+
+  it("starts only the dependencies before replacing the named service alone", async () => {
+    webDependsOnRunner();
+    await expect(update("web")).rejects.toThrow("exit:0");
     expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([
-      [["pull", "transitous-runner", "web"]],
-      [["up", "-d", "--no-recreate", "transitous-runner", "web"]],
+      [["pull", "web"]],
+      [["up", "-d", "--wait", "--no-recreate", "transitous-runner"]],
+      [["up", "-d", "--force-recreate", "--no-deps", "web"]],
+    ]);
+  });
+
+  it("replaces nothing when starting the dependencies fails", async () => {
+    webDependsOnRunner();
+    vi.mocked(dockerComposeStream).mockResolvedValueOnce(0).mockResolvedValueOnce(5);
+    await expect(update("web")).rejects.toThrow("exit:5");
+    expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([
+      [["pull", "web"]],
+      [["up", "-d", "--wait", "--no-recreate", "transitous-runner"]],
     ]);
   });
 
@@ -172,7 +200,7 @@ describe("services update pull failures", () => {
       return 0;
     });
     await expect(update("ops-agent")).rejects.toThrow("exit:0");
-    expect(events).toEqual(["pull", "recreate", "recreate"]);
+    expect(events).toEqual(["pull", "recreate"]);
   });
 });
 

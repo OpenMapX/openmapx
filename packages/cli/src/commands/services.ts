@@ -344,7 +344,7 @@ export function registerServicesCommands(program: Command): void {
   services
     .command("start [ids...]")
     .description(
-      "Render compose, auto-apply/prune hardlinks, then start one or more services (docker compose up -d)",
+      "Render compose, auto-apply/prune hardlinks, start their dependencies without replacing them, then start one or more services (docker compose up -d --no-deps)",
     )
     .option(
       "--preset <names>",
@@ -421,10 +421,10 @@ export function registerServicesCommands(program: Command): void {
   services
     .command("update [ids...]")
     .description(
-      "Pull selected release/local images and replace one or more services (render + hardlinks + docker compose up -d --force-recreate)",
+      "Pull selected release/local images and replace one or more services (render + hardlinks, start their dependencies without replacing them, then docker compose up -d --force-recreate --no-deps)",
     )
     .option("--preset <names>", "Comma/space-separated preset names")
-    .option("--no-deps", "Replace only selected services without starting their dependencies")
+    .option("--no-deps", "Skip starting the dependencies of the selected services")
     .option(
       "--expected-configuration-revision <revision>",
       "Require this applied configuration generation",
