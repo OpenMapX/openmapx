@@ -1,3 +1,4 @@
+import { createControlRootOperationKey, OpsClientError } from "@openmapx/core/ops";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, assert, beforeEach, expect, it, vi } from "vitest";
@@ -13,17 +14,58 @@ const store = vi.hoisted(() => ({
   accept: true,
   status: "running",
   rows: [] as unknown[],
+  txRow: undefined as
+    | { status: string; type: string; result: unknown; protocol: Record<string, unknown> }
+    | undefined,
   selectError: undefined as Error | undefined,
   selects: 0,
+  opsClient: undefined as unknown,
 }));
-vi.mock("../../db", () => ({
-  db: {
+vi.mock("../ops-client", async (importActual) => {
+  const actual = await importActual<typeof import("../ops-client")>();
+  return {
+    ...actual,
+    createApiOpsClient: (...args: Parameters<typeof actual.createApiOpsClient>) =>
+      (store.opsClient as ReturnType<typeof actual.createApiOpsClient> | undefined) ??
+      actual.createApiOpsClient(...args),
+  };
+});
+vi.mock("../../db", () => {
+  const makeTx = () => ({
     update: () => ({
       set: (values: Record<string, unknown>) => ({
         where: (where: unknown) => {
           store.writes.push({ values, where });
+          if (store.txRow && store.accept) {
+            if (
+              "result" in values &&
+              values.result !== undefined &&
+              typeof values.result === "object" &&
+              values.result !== null &&
+              !("queryChunks" in values.result)
+            )
+              store.txRow.result = structuredClone(values.result);
+            if (
+              "protocol" in values &&
+              values.protocol &&
+              typeof values.protocol === "object" &&
+              !("queryChunks" in values.protocol)
+            )
+              store.txRow.protocol = structuredClone(values.protocol as Record<string, unknown>);
+          }
           const result = store.accept
-            ? [{ id: "1d2b29cd-23de-4b19-8c32-86c196833b79", status: store.status }]
+            ? [
+                {
+                  id: "1d2b29cd-23de-4b19-8c32-86c196833b79",
+                  status: store.status,
+                  ...(store.txRow
+                    ? {
+                        result: structuredClone(store.txRow.result),
+                        protocol: structuredClone(store.txRow.protocol),
+                      }
+                    : {}),
+                },
+              ]
             : [];
           return Object.assign(Promise.resolve(result), { returning: async () => result });
         },
@@ -32,6 +74,7 @@ vi.mock("../../db", () => ({
     select: () => ({
       from: () => ({
         where: () => ({
+          for: async () => (store.txRow ? [structuredClone(store.txRow)] : []),
           limit: async () => store.rows,
           orderBy: () => ({
             limit: async () => {
@@ -43,8 +86,14 @@ vi.mock("../../db", () => ({
         }),
       }),
     }),
-  },
-}));
+  });
+  return {
+    db: {
+      ...makeTx(),
+      transaction: async <T>(fn: (tx: ReturnType<typeof makeTx>) => Promise<T>) => fn(makeTx()),
+    },
+  };
+});
 const { jobRunner } = await import("../job-runner");
 const jobId = "1d2b29cd-23de-4b19-8c32-86c196833b79";
 const execution = { owner: "4c0c9623-252c-41b6-8f99-41915ad38b12", version: 4 };
@@ -62,8 +111,10 @@ beforeEach(() => {
   store.accept = true;
   store.status = "running";
   store.rows = [];
+  store.txRow = undefined;
   store.selectError = undefined;
   store.selects = 0;
+  store.opsClient = undefined;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -351,4 +402,340 @@ it("keeps one pump pending and drops it on shutdown", async () => {
   expect(vi.getTimerCount()).toBe(0);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(store.selects).toBe(afterImmediate);
+});
+
+it("settles a failed job whose non-terminal operation-ID entry reaches terminal status during settle", async () => {
+  const operationKey = "opk1_settleOpIdTest00001";
+  const operationId = "job1_settleOpIdTest00001";
+  const fingerprint = "a".repeat(64);
+  const deadlineAt = Date.now() + 60_000;
+  const initialProtocol = {
+    execution,
+    operations: {
+      version: 1,
+      steps: {},
+      eventTotal: 0,
+      byteTotal: 0,
+      truncated: false,
+      operations: {
+        [operationKey]: {
+          kind: "system.diagnostics",
+          operationKey,
+          operationId,
+          fingerprint,
+          deadlineAt,
+          phase: "observing",
+          cursor: 0,
+          events: 0,
+          bytes: 0,
+          truncated: false,
+          terminal: false,
+        },
+      },
+    },
+  };
+  store.txRow = {
+    status: "running",
+    type: "extension.enable",
+    result: {},
+    protocol: structuredClone(initialProtocol),
+  };
+  store.opsClient = {
+    execute: vi.fn(),
+    lookup: vi.fn(),
+    cancel: vi.fn(),
+    events: vi.fn().mockResolvedValue({
+      version: 1,
+      operationId,
+      nextCursor: 0,
+      terminal: true,
+      truncated: false,
+      events: [],
+    }),
+    status: vi.fn().mockResolvedValue({
+      version: 1,
+      operationId,
+      operationKey,
+      kind: "system.diagnostics",
+      resourceId: "system",
+      state: "succeeded",
+      admittedAt: "2026-08-25T00:00:00.000Z",
+      submittedAt: "2026-08-25T00:00:00.000Z",
+      updatedAt: "2026-08-25T00:00:01.000Z",
+      fingerprint,
+      deadlineAt,
+      result: { ok: true, checks: [] },
+    }),
+  };
+  const events: Array<{ type: string; status?: string; result?: Record<string, unknown> | null }> =
+    [];
+  const stop = jobEventBus.subscribe(jobId, ({ event }) => {
+    if (event.type === "status") events.push(event);
+  });
+  jobRunner.register("extension.enable", async () => {
+    throw new AdminJobFailure("Enable failed after diagnostics", {
+      failedStep: "start",
+      rollback: { outcome: "completed" },
+    });
+  });
+  try {
+    await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
+      jobId,
+      "extension.enable",
+      { id: "demo-ext" },
+      {},
+      structuredClone(initialProtocol),
+      new AbortController().signal,
+    );
+  } finally {
+    stop();
+  }
+  expect(store.writes.at(-1)?.values).toMatchObject({
+    status: "failed",
+    error: "Enable failed after diagnostics",
+  });
+  expect(events.at(-1)).toMatchObject({
+    type: "status",
+    status: "failed",
+    result: { failedStep: "start", rollback: { outcome: "completed" } },
+  });
+});
+
+it("closes an expired never-admitted entry and settles a failed job without recovery_required", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-06T12:00:00.000Z"));
+  const expiredDeadline = Date.now() - 60_000;
+  const operationKey = createControlRootOperationKey({
+    notAfter: expiredDeadline,
+    nonce: Buffer.alloc(16, 1),
+  });
+  const initialProtocol = {
+    execution,
+    operations: {
+      version: 1,
+      steps: {},
+      eventTotal: 0,
+      byteTotal: 0,
+      truncated: false,
+      operations: {
+        [operationKey]: {
+          kind: "service.start",
+          operationKey,
+          operation: {
+            kind: "service.start",
+            serviceId: "svc-one",
+            expectedConfigurationRevisionId: `cfg1_${"r".repeat(43)}`,
+          },
+          phase: "admitting",
+          outcome: "unknown",
+          cursor: 0,
+          events: 0,
+          bytes: 0,
+          truncated: false,
+          terminal: false,
+        },
+      },
+    },
+  };
+  store.txRow = {
+    status: "running",
+    type: "extension.enable",
+    result: {},
+    protocol: structuredClone(initialProtocol),
+  };
+  const lookup = vi.fn().mockRejectedValue(new OpsClientError("not_found", 404));
+  const execute = vi.fn();
+  store.opsClient = {
+    execute,
+    lookup,
+    cancel: vi.fn(),
+    events: vi.fn(),
+    status: vi.fn(),
+  };
+  const events: Array<{ type: string; status?: string; result?: Record<string, unknown> | null }> =
+    [];
+  const stop = jobEventBus.subscribe(jobId, ({ event }) => {
+    if (event.type === "status") events.push(event);
+  });
+  jobRunner.register("extension.enable", async () => {
+    throw new AdminJobFailure('Install failed at step "start"', {
+      failedStep: "start",
+      rollback: { outcome: "completed" },
+    });
+  });
+  try {
+    const running = (
+      jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }
+    ).executeJob(
+      jobId,
+      "extension.enable",
+      { id: "demo-ext" },
+      {},
+      structuredClone(initialProtocol),
+      new AbortController().signal,
+    );
+    await vi.advanceTimersByTimeAsync(40_000);
+    await running;
+  } finally {
+    stop();
+  }
+  expect(execute).not.toHaveBeenCalled();
+  expect(lookup.mock.calls.length).toBeGreaterThan(1);
+  expect(store.writes.at(-1)?.values).toMatchObject({
+    status: "failed",
+    error: 'Install failed at step "start"',
+  });
+  expect(events.at(-1)).toMatchObject({
+    type: "status",
+    status: "failed",
+    result: { failedStep: "start", rollback: { outcome: "completed" } },
+  });
+});
+
+it("leaves an unexpired never-admitted entry for reconciliation after a read-only lookup", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-06T12:00:00.000Z"));
+  const futureDeadline = Date.now() + 60_000;
+  const operationKey = createControlRootOperationKey({
+    notAfter: futureDeadline,
+    nonce: Buffer.alloc(16, 2),
+  });
+  const initialProtocol = {
+    execution,
+    operations: {
+      version: 1,
+      steps: {},
+      eventTotal: 0,
+      byteTotal: 0,
+      truncated: false,
+      operations: {
+        [operationKey]: {
+          kind: "service.start",
+          operationKey,
+          operation: {
+            kind: "service.start",
+            serviceId: "svc-one",
+            expectedConfigurationRevisionId: `cfg1_${"r".repeat(43)}`,
+          },
+          phase: "admitting",
+          outcome: "unknown",
+          cursor: 0,
+          events: 0,
+          bytes: 0,
+          truncated: false,
+          terminal: false,
+        },
+      },
+    },
+  };
+  store.txRow = {
+    status: "running",
+    type: "extension.enable",
+    result: {},
+    protocol: structuredClone(initialProtocol),
+  };
+  const lookup = vi.fn().mockRejectedValue(new OpsClientError("not_found", 404));
+  const execute = vi.fn();
+  store.opsClient = {
+    execute,
+    lookup,
+    cancel: vi.fn(),
+    events: vi.fn(),
+    status: vi.fn(),
+  };
+  jobRunner.register("extension.enable", async () => {
+    throw new AdminJobFailure('Install failed at step "start"', {
+      failedStep: "start",
+      rollback: { outcome: "completed" },
+    });
+  });
+  await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
+    jobId,
+    "extension.enable",
+    { id: "demo-ext" },
+    {},
+    structuredClone(initialProtocol),
+    new AbortController().signal,
+  );
+  expect(execute).not.toHaveBeenCalled();
+  expect(lookup).toHaveBeenCalledTimes(1);
+  expect(store.writes.some((write) => write.values.status === "failed")).toBe(false);
+  const observationPatch = new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL);
+  expect(firstJsonParam(observationPatch)).toMatchObject({
+    observation: { state: "unknown", reason: "recovery_required" },
+  });
+});
+
+it("does not let JobOwnershipLost escape executeJob when settle loses ownership", async () => {
+  const operationKey = "opk1_settleOwnerLost0001";
+  const operationId = "job1_settleOwnerLost0001";
+  const fingerprint = "b".repeat(64);
+  const deadlineAt = Date.now() + 60_000;
+  const initialProtocol = {
+    execution,
+    operations: {
+      version: 1,
+      steps: {},
+      eventTotal: 0,
+      byteTotal: 0,
+      truncated: false,
+      operations: {
+        [operationKey]: {
+          kind: "system.diagnostics",
+          operationKey,
+          operationId,
+          fingerprint,
+          deadlineAt,
+          phase: "observing",
+          cursor: 0,
+          events: 0,
+          bytes: 0,
+          truncated: false,
+          terminal: false,
+        },
+      },
+    },
+  };
+  // Setting txRow to undefined simulates losing ownership on the checkpoint row lock.
+  store.txRow = undefined;
+  store.opsClient = {
+    execute: vi.fn(),
+    lookup: vi.fn(),
+    cancel: vi.fn(),
+    events: vi.fn().mockResolvedValue({
+      version: 1,
+      operationId,
+      nextCursor: 0,
+      terminal: true,
+      truncated: false,
+      events: [],
+    }),
+    status: vi.fn().mockResolvedValue({
+      version: 1,
+      operationId,
+      operationKey,
+      kind: "system.diagnostics",
+      resourceId: "system",
+      state: "succeeded",
+      admittedAt: "2026-08-25T00:00:00.000Z",
+      submittedAt: "2026-08-25T00:00:00.000Z",
+      updatedAt: "2026-08-25T00:00:01.000Z",
+      fingerprint,
+      deadlineAt,
+      result: { ok: true, checks: [] },
+    }),
+  };
+  jobRunner.register("extension.enable", async () => {
+    throw new AdminJobFailure("Enable failed", { failedStep: "start" });
+  });
+  await expect(
+    (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
+      jobId,
+      "extension.enable",
+      { id: "demo-ext" },
+      {},
+      structuredClone(initialProtocol),
+      new AbortController().signal,
+    ),
+  ).resolves.toBeUndefined();
 });

@@ -25,7 +25,11 @@ import {
   JobObservationPending,
   publicAdminJobResult,
 } from "./admin-job-failure";
-import { cancelAdminJobOperations, resumeAdminJobObservation } from "./admin-job-ops";
+import {
+  cancelAdminJobOperations,
+  resumeAdminJobObservation,
+  settleRemainingAdminJobOperations,
+} from "./admin-job-ops";
 import { type OpsProjection, readProjection } from "./admin-job-projection";
 import {
   type AdminJobProtocol,
@@ -1459,6 +1463,18 @@ class AdminJobRunner {
       if (error !== undefined) error = durableLine(error);
       try {
         await checkpointTail;
+        if (
+          (status === "succeeded" || knownFailure) &&
+          hasUnsettledManagedOperation(ctx.checkpointResult, ctx.protocol)
+        ) {
+          try {
+            await settleRemainingAdminJobOperations(ctx);
+          } catch (error) {
+            if (error instanceof JobOwnershipLost) throw error;
+            // Observation failure leaves the entry unsettled so the job parks for reconciliation.
+          }
+          await checkpointTail;
+        }
         const merged: Record<string, unknown> = { ...ctx.checkpointResult, ...result };
         delete merged.observation;
         const safeMerged = durableRecord(merged);
@@ -1506,7 +1522,8 @@ class AdminJobRunner {
           await pending("transport");
         }
       } catch (error) {
-        if (error instanceof JobObservationPending) throw error;
+        if (error instanceof JobObservationPending || error instanceof JobOwnershipLost)
+          throw error;
         throw new JobPersistenceUnavailable("Administrative job persistence unavailable");
       }
     };
@@ -1618,6 +1635,7 @@ class AdminJobRunner {
       try {
         await settle("succeeded", result ?? null);
       } catch (error) {
+        if (error instanceof JobOwnershipLost) return;
         await pending(error instanceof JobObservationPending ? error.reason : "transport");
       }
     } catch (err) {
@@ -1641,6 +1659,7 @@ class AdminJobRunner {
             err instanceof AdminJobFailure || err instanceof ApiOpsError,
           );
         } catch (error) {
+          if (error instanceof JobOwnershipLost) return;
           if (error instanceof JobObservationPending) await pending(error.reason);
           else if (!(error instanceof JobPersistenceUnavailable)) throw error;
         }

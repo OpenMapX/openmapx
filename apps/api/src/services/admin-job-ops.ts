@@ -21,6 +21,7 @@ import {
   type OpsSubmitResult,
   opsKindRequiresControlAuthority,
   opsOperationSchema,
+  parseControlRootOperationKey,
   parseOpsJobStatus,
   type TrustedConfigurationPayload,
 } from "@openmapx/core/ops";
@@ -45,7 +46,9 @@ import {
   ApiOpsError,
   createApiOpsClient,
   createDurableOpsKey,
+  DEFAULT_ADMISSION_RECOVERY_TIMEOUT_MS,
   followOpsEvents,
+  lookupOpsOperationWithRecovery,
   OpsObservationPending,
   OpsSettledByOtherRelease,
   submitOpsOperationWithRecovery,
@@ -611,6 +614,195 @@ function endsWithRecoveryRequired(context: JobContext, projected: ProjectedOpera
     !projected.kind.startsWith("configuration") &&
     !isTrustedConfigurationApplyOperation({ kind: projected.kind } as OpsOperation)
   );
+}
+
+export interface SettleRemainingAdminJobOperationsOptions {
+  recoveryTimeoutMs?: number;
+  pollIntervalMs?: number;
+  now?: () => number;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+function entryRequestedDeadlineAt(entry: ProjectedOperation): number | undefined {
+  if (entry.attempt?.requestedDeadlineAt !== undefined) return entry.attempt.requestedDeadlineAt;
+  try {
+    return parseControlRootOperationKey(entry.operationKey).notAfter;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Observe any remaining non-terminal projection entries before a job settles.
+ * Entries with an `operationId` are observed read-only onto the live context.
+ * Entries without one are looked up read-only concurrently (never resubmitted)
+ * and closed as `refused`/`expired` only after their original request deadline
+ * has passed and lookup confirms `not_found` across the full submit-recovery
+ * window; otherwise they remain non-terminal for reconciliation.
+ */
+export async function settleRemainingAdminJobOperations(
+  ctx: JobContext,
+  client?: ApiOpsClient,
+  options: SettleRemainingAdminJobOperationsOptions = {},
+): Promise<void> {
+  const initial = readProjection(ctx.protocol, ctx.checkpointResult);
+  const unsettled = Object.values(initial.operations).filter((entry) => !entry.terminal);
+  if (unsettled.length === 0) return;
+  const resolvedClient = client ?? createApiOpsClient();
+  const now = options.now ?? Date.now;
+  const recoveryTimeoutMs = options.recoveryTimeoutMs ?? DEFAULT_ADMISSION_RECOVERY_TIMEOUT_MS;
+  const previousObservationOnly = ctx.observationOnly;
+  ctx.observationOnly = true;
+  try {
+    const withOperationId = unsettled.filter((entry) => entry.operationId !== undefined);
+    const withoutOperationId = unsettled.filter(
+      (entry): entry is ProjectedOperation & { operation: OpsOperation } =>
+        entry.operationId === undefined && entry.operation !== undefined,
+    );
+
+    for (const candidate of withOperationId) {
+      const projection = readProjection(ctx.protocol, ctx.checkpointResult);
+      const entry = projection.operations[candidate.operationKey];
+      if (!entry || entry.terminal || !entry.operationId) continue;
+      try {
+        await observeOperation(ctx, projection, entry, resolvedClient, {}, false);
+      } catch (error) {
+        if (error instanceof JobOwnershipLost) throw error;
+      }
+    }
+
+    if (withoutOperationId.length === 0) return;
+
+    type LookupProbe =
+      | {
+          operationKey: string;
+          expired: boolean;
+          deadlineAt: number | undefined;
+          result: Awaited<ReturnType<typeof lookupOpsOperationWithRecovery>>;
+        }
+      | {
+          operationKey: string;
+          expired: boolean;
+          deadlineAt: number | undefined;
+          error: unknown;
+        };
+
+    // Poll every entry without an operationId concurrently so multiple expired
+    // never-admitted entries share one recovery window instead of n × window.
+    const probes: LookupProbe[] = await Promise.all(
+      withoutOperationId.map(async (entry): Promise<LookupProbe> => {
+        const operation = entry.operation;
+        const deadlineAt = entryRequestedDeadlineAt(entry);
+        const expired = deadlineAt !== undefined && now() >= deadlineAt;
+        const execution = entry.attempt
+          ? { requestedDeadlineAt: entry.attempt.requestedDeadlineAt }
+          : undefined;
+        try {
+          if (!expired) {
+            const status = await resolvedClient.lookup(operation, entry.operationKey, {
+              signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(2_000)]),
+              ...(execution ? { execution } : {}),
+            });
+            if (status.kind !== entry.kind || status.operationKey !== entry.operationKey) {
+              return {
+                operationKey: entry.operationKey,
+                expired,
+                deadlineAt,
+                result: { outcome: "pending" },
+              };
+            }
+            return {
+              operationKey: entry.operationKey,
+              expired,
+              deadlineAt,
+              result: {
+                outcome: "found",
+                admission: {
+                  execution: "async",
+                  version: status.version,
+                  operationId: status.operationId,
+                  operationKey: status.operationKey,
+                  kind: entry.kind,
+                  state: status.state,
+                  admittedAt: status.admittedAt,
+                  deadlineAt: status.deadlineAt,
+                  fingerprint: status.fingerprint,
+                },
+              },
+            };
+          }
+          const result = await lookupOpsOperationWithRecovery(
+            resolvedClient,
+            operation,
+            entry.operationKey,
+            {
+              signal: ctx.signal,
+              recoveryTimeoutMs,
+              pollIntervalMs: options.pollIntervalMs,
+              sleep: options.sleep,
+              ...(execution ? { execution } : {}),
+            },
+          );
+          return { operationKey: entry.operationKey, expired, deadlineAt, result };
+        } catch (error) {
+          return { operationKey: entry.operationKey, expired, deadlineAt, error };
+        }
+      }),
+    );
+
+    for (const probe of probes) {
+      const projection = readProjection(ctx.protocol, ctx.checkpointResult);
+      const entry = projection.operations[probe.operationKey];
+      if (!entry || entry.terminal || entry.operationId) continue;
+      if ("error" in probe) {
+        if (probe.error instanceof JobOwnershipLost) throw probe.error;
+        if (
+          (probe.error instanceof OpsClientError ||
+            probe.error instanceof OpsSettledByOtherRelease) &&
+          probe.error.settlement &&
+          !opsKindRequiresControlAuthority(entry.kind)
+        ) {
+          entry.settlement = probe.error.settlement;
+          entry.terminal = true;
+          entry.phase = "terminal";
+          delete entry.outcome;
+          await persistProjection(ctx, projection);
+        }
+        continue;
+      }
+      if (probe.result.outcome === "found") {
+        entry.operationId = probe.result.admission.operationId;
+        entry.fingerprint = probe.result.admission.fingerprint;
+        entry.deadlineAt = probe.result.admission.deadlineAt;
+        entry.phase = "observing";
+        await persistProjection(ctx, projection);
+        const refreshed = readProjection(ctx.protocol, ctx.checkpointResult);
+        const observing = refreshed.operations[probe.operationKey];
+        if (!observing || observing.terminal) continue;
+        try {
+          await observeOperation(ctx, refreshed, observing, resolvedClient, {}, false);
+        } catch (error) {
+          if (error instanceof JobOwnershipLost) throw error;
+        }
+        continue;
+      }
+      if (
+        probe.expired &&
+        probe.deadlineAt !== undefined &&
+        probe.result.outcome === "not_found" &&
+        now() >= probe.deadlineAt &&
+        !ctx.signal.aborted
+      ) {
+        entry.phase = "refused";
+        entry.terminal = true;
+        entry.errorClass = "expired";
+        delete entry.outcome;
+        await persistProjection(ctx, projection);
+      }
+    }
+  } finally {
+    ctx.observationOnly = previousObservationOnly;
+  }
 }
 
 /** Reconciliation observes retained attempts only. It never invokes the original handler. */
