@@ -365,9 +365,423 @@ describe("extension cases behind their switches", () => {
     const install = readFileSync(resolve(root, "scripts/ci/install-smoke.sh"), "utf8");
     const update = readFileSync(resolve(root, "scripts/ci/update-smoke.sh"), "utf8");
     expect(install).toContain('extension_job extensions remove "$extension_id" --keep-data');
+    expect(install).toContain(
+      'extension_job extensions remove "$extension_id" --remove-data --yes',
+    );
     expect(install).toContain('extension_job extensions purge "$extension_id" --yes');
     expect(update).toContain('extension_job extensions remove "$extension_id" --remove-data --yes');
     expect(install).toContain('install_extension "$ext" --confirmation "$confirmation"');
+  });
+
+  it("skips optional disabled services when listing extension services", () => {
+    const installed = JSON.stringify({
+      extensions: [
+        {
+          id: "demo",
+          enabled: true,
+          disabledReason: null,
+          components: [
+            { kind: "service", componentId: "demo-main", enabled: true },
+            { kind: "service", componentId: "demo-optional", enabled: false },
+            { kind: "integration", componentId: "demo-overlay" },
+          ],
+        },
+      ],
+    });
+    const out = sourced(
+      `admin_api() { cat <<'JSON'\n${installed}\nJSON\n}; extension_service_ids demo`,
+    );
+    expect(out.status, out.stderr).toBe(0);
+    expect(out.stdout.trim().split("\n")).toEqual(["demo-main"]);
+  });
+});
+
+describe("store extension smoke case", () => {
+  const scratch: string[] = [];
+  afterEach(() => {
+    for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const evaluateWorkflowExpr = (value: string, context: unknown) =>
+    value.replace(/\$\{\{(.*?)\}\}/g, (_, expression) =>
+      String(runInNewContext(expression, context as object)),
+    );
+
+  it("declares workflow inputs, raises timeout by 30 minutes, and routes env vars by event", () => {
+    const dispatch = workflow.on.workflow_dispatch as {
+      inputs?: Record<string, { type?: string; required?: boolean; default?: string }>;
+    };
+    expect(dispatch?.inputs?.store_extension).toMatchObject({
+      type: "string",
+      required: false,
+      default: "",
+    });
+    expect(dispatch?.inputs?.store_extension_settings).toMatchObject({
+      type: "string",
+      required: false,
+      default: "",
+    });
+    expect(workflow.jobs["install-smoke"]?.["timeout-minutes"]).toBe(105);
+
+    const runStep = workflow.jobs["install-smoke"]?.steps.find(
+      (step) => step.run === "bash scripts/ci/install-smoke.sh",
+    ) as (Step & { env?: Record<string, string> }) | undefined;
+    expect(runStep?.env).toBeDefined();
+    const extExpr = runStep?.env?.INSTALL_SMOKE_STORE_EXTENSION ?? "";
+    const settingsExpr = runStep?.env?.INSTALL_SMOKE_STORE_EXTENSION_SETTINGS ?? "";
+
+    expect(evaluateWorkflowExpr(extExpr, { github: { event_name: "schedule" }, inputs: {} })).toBe(
+      "openconditions",
+    );
+    expect(
+      evaluateWorkflowExpr(extExpr, {
+        github: { event_name: "workflow_dispatch" },
+        inputs: { store_extension: "https://example.org/extension.json" },
+      }),
+    ).toBe("https://example.org/extension.json");
+    expect(
+      evaluateWorkflowExpr(extExpr, {
+        github: { event_name: "workflow_dispatch" },
+        inputs: { store_extension: "" },
+      }),
+    ).toBe("");
+    for (const event of ["push", "pull_request"]) {
+      expect(evaluateWorkflowExpr(extExpr, { github: { event_name: event }, inputs: {} })).toBe("");
+    }
+
+    expect(
+      evaluateWorkflowExpr(settingsExpr, { github: { event_name: "schedule" }, inputs: {} }),
+    ).toBe("instanceId=smoke.example.org");
+    expect(
+      evaluateWorkflowExpr(settingsExpr, {
+        github: { event_name: "workflow_dispatch" },
+        inputs: { store_extension_settings: "" },
+      }),
+    ).toBe("instanceId=smoke.example.org");
+    expect(
+      evaluateWorkflowExpr(settingsExpr, {
+        github: { event_name: "workflow_dispatch" },
+        inputs: { store_extension_settings: "instanceId=custom.example.org" },
+      }),
+    ).toBe("instanceId=custom.example.org");
+  });
+
+  it("calls case_store_extension only behind INSTALL_SMOKE_STORE_EXTENSION right after case_install", () => {
+    expect(script).toContain("case_store_extension() {");
+    const lines = script.split("\n");
+    const calls = lines
+      .map((line, index) => ({ line, index }))
+      .filter(({ line }) => /(^|[^a-z_"$])case_store_extension\b/.test(line))
+      .filter(
+        ({ line }) =>
+          !line.includes("case_store_extension() {") && !line.trimStart().startsWith("#"),
+      );
+    expect(calls).toHaveLength(1);
+    const at = calls[0]?.index ?? -1;
+    const variable = "INSTALL_SMOKE_STORE_EXTENSION";
+    expect(lines[at - 1]?.trim()).toBe(`if [[ -n "\${${variable}:-}" ]]; then`);
+    expect(lines[at + 1]?.trim()).toBe("fi");
+
+    const stubs = `case_install() { echo install; }; case_store_extension() { echo store; };
+       case_extension_lifecycle() { echo lifecycle; }; case_retry_after_failed_start() { echo retry; };
+       build_images() { :; }; pull_third_party_images() { :; };
+       docker() { :; }; trap() { :; }; env_file=/nonexistent/.env; main; rm -rf "$work"`;
+    const skipped = sourced(stubs, {
+      INSTALL_SMOKE_STORE_EXTENSION: "",
+      INSTALL_SMOKE_LIFECYCLE_EXTENSION: "",
+    });
+    expect(skipped.stdout).toContain("Install smoke check passed");
+    expect(skipped.stdout).not.toContain("store");
+
+    const enabled = sourced(stubs, {
+      INSTALL_SMOKE_STORE_EXTENSION: "demo",
+      INSTALL_SMOKE_LIFECYCLE_EXTENSION: "other",
+    });
+    expect(enabled.stdout.match(/^(install|store|lifecycle|retry)$/gm)).toEqual([
+      "install",
+      "store",
+      "lifecycle",
+      "retry",
+    ]);
+
+    const directEmpty = sourced("case_store_extension", { INSTALL_SMOKE_STORE_EXTENSION: "" });
+    expect(directEmpty.status, directEmpty.stderr).toBe(0);
+    expect(directEmpty.stdout).toBe("");
+  });
+
+  /** Sets up a stubbed environment to exercise case_store_extension end to end without Docker. */
+  function setupStoreExtensionHarness(options: {
+    ext: string;
+    settings?: string;
+    curlFail?: boolean;
+    leakedRoleAfterRemoval?: boolean;
+  }) {
+    const dir = mkdtempSync(join(tmpdir(), "store-ext-smoke-test-"));
+    scratch.push(dir);
+    const bin = join(dir, "bin");
+    const work = join(dir, "work");
+    const currentConfig = join(dir, "infra/docker/state/ops-agent/configuration/current");
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(work, { recursive: true });
+    mkdirSync(currentConfig, { recursive: true });
+    writeFileSync(join(currentConfig, "docker-compose.generated.yml"), "services:\n  api: {}\n", {
+      mode: 0o600,
+    });
+    const cookiePath = join(work, "session-cookie");
+    writeFileSync(cookiePath, "better-auth.session_token=stub-token\n", { mode: 0o600 });
+
+    const acceptanceSource = join(dir, "fixture-acceptance.mjs");
+    const phasesLog = join(dir, "phases.log");
+    writeFileSync(
+      acceptanceSource,
+      `import { appendFileSync, readFileSync, statSync } from "node:fs";
+import { parseArgs } from "node:util";
+const { values } = parseArgs({
+  options: {
+    settings: { type: "boolean" },
+    api: { type: "string" },
+    "admin-cookie-file": { type: "string" },
+    "compose-file": { type: "string" },
+    phase: { type: "string" },
+  },
+  strict: true,
+});
+if (values.settings) {
+  process.stdout.write("programSetting=alpha,beta\\n");
+  process.exit(0);
+}
+if (process.env.NODE_TLS_REJECT_UNAUTHORIZED !== "0") {
+  console.error("NODE_TLS_REJECT_UNAUTHORIZED must be 0");
+  process.exit(1);
+}
+if (values.api !== "https://localhost") {
+  console.error("unexpected api: " + values.api);
+  process.exit(1);
+}
+const cookieStat = statSync(values["admin-cookie-file"]).mode & 0o777;
+const composeStat = statSync(values["compose-file"]).mode & 0o777;
+const cookie = readFileSync(values["admin-cookie-file"], "utf8").trim();
+const compose = readFileSync(values["compose-file"], "utf8");
+if (cookieStat !== 0o600 || cookie !== "better-auth.session_token=stub-token") {
+  console.error("invalid cookie file");
+  process.exit(1);
+}
+if (composeStat !== 0o600 || !compose.includes("services:")) {
+  console.error("invalid compose file");
+  process.exit(1);
+}
+appendFileSync(${JSON.stringify(phasesLog)}, values.phase + "\\n");
+`,
+    );
+
+    const curlLog = join(dir, "curl.log");
+    writeFileSync(
+      join(bin, "curl"),
+      `#!/bin/bash
+printf '%s\\n' "$*" >> ${JSON.stringify(curlLog)}
+${options.curlFail ? "exit 22\n" : ""}
+out=""
+prev=""
+for arg in "$@"; do
+  if [[ "$prev" == "--output" ]]; then out="$arg"; fi
+  prev="$arg"
+done
+if [[ -n "$out" ]]; then
+  cp ${JSON.stringify(acceptanceSource)} "$out"
+fi
+exit 0
+`,
+      { mode: 0o755 },
+    );
+
+    const dockerLog = join(dir, "docker.log");
+    const stateFile = join(dir, "state");
+    writeFileSync(stateFile, "baseline");
+    writeFileSync(
+      join(bin, "docker"),
+      `#!/bin/bash
+printf '%s\\n' "$*" >> ${JSON.stringify(dockerLog)}
+state="$(cat ${JSON.stringify(stateFile)})"
+case "$1" in
+  ps)
+    if [[ "$*" == *"service=postgis"* ]]; then
+      echo "postgis-ctr"
+    elif [[ "$*" == *"service=demo-svc"* ]]; then
+      [[ "$state" == "installed" ]] && echo "demo-svc-ctr"
+    fi
+    ;;
+  inspect)
+    echo "running healthy"
+    ;;
+  volume)
+    if [[ "$*" == *"org.openmapx.extension="* ]]; then
+      [[ "$state" == "installed" || "$state" == "kept" ]] && echo "openmapx_demo-vol"
+    else
+      echo "openmapx_pgdata"
+      [[ "$state" == "installed" || "$state" == "kept" ]] && echo "openmapx_demo-vol"
+    fi
+    ;;
+  network)
+    echo "openmapx_default"
+    [[ "$state" == "installed" ]] && echo "openmapx-community-demo-svc"
+    ;;
+  exec)
+    if [[ "$*" == *"pg_roles"* ]]; then
+      echo "openmapx_api"
+      echo "postgres"
+      if [[ "$state" == "installed" || "$state" == "kept" ]] || [[ "$state" == "removed" && ${options.leakedRoleAfterRemoval ? "1" : "0"} == "1" ]]; then
+        echo "demo_role"
+      fi
+    elif [[ "$*" == *"pg_namespace"* ]]; then
+      echo "extensions"
+      echo "public"
+      [[ "$state" == "installed" || "$state" == "kept" ]] && echo "demo_schema"
+    fi
+    ;;
+esac
+exit 0
+`,
+      { mode: 0o755 },
+    );
+
+    const cliLog = join(dir, "cli.log");
+    const setFilesLog = join(dir, "set-files.log");
+    const body = `
+root=${JSON.stringify(dir)}
+work=${JSON.stringify(work)}
+cookie_file=${JSON.stringify(cookiePath)}
+sleep() { :; }
+wait_for_job() { :; }
+admin_api() {
+  local method="$1" path="$2" state
+  state="$(cat ${JSON.stringify(stateFile)})"
+  case "$path" in
+    /api/admin/extensions/catalog/demo-ext)
+      echo '{"id":"demo-ext","manifest":"https://releases.example.org/v1.0.0/extension.json"}'
+      ;;
+    /api/admin/extensions/installed)
+      if [[ "$state" == "installed" ]]; then
+        echo '{"extensions":[{"id":"demo-ext","enabled":true,"components":[{"kind":"service","componentId":"demo-svc","enabled":true},{"kind":"service","componentId":"demo-opt","enabled":false}]}]}'
+      else
+        echo '{"extensions":[]}'
+      fi
+      ;;
+    /api/admin/extensions/retained)
+      if [[ "$state" == "kept" ]]; then
+        echo '{"retained":[{"extensionId":"demo-ext"}]}'
+      else
+        echo '{"retained":[]}'
+      fi
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+admin_cli() {
+  printf '%s\\n' "$*" >> ${JSON.stringify(cliLog)}
+  case "$1 $2" in
+    "ext preview")
+      echo "Confirmation: ${"a".repeat(64)}"
+      ;;
+    "ext install")
+      local prev=""
+      for arg in "$@"; do
+        if [[ "$prev" == "--set-file" ]]; then
+          local k="\${arg%%=*}" f="\${arg#*=}"
+          printf '%s=%s (mode %s)\\n' "$k" "$(cat "$f")" "$(stat -f %Lp "$f" 2>/dev/null || stat -c %a "$f")" >> ${JSON.stringify(setFilesLog)}
+        fi
+        prev="$arg"
+      done
+      echo "installed" > ${JSON.stringify(stateFile)}
+      echo "Install queued (job j-install)."
+      ;;
+    "extensions remove")
+      if [[ "$*" == *"--keep-data"* ]]; then
+        echo "kept" > ${JSON.stringify(stateFile)}
+      else
+        echo "removed" > ${JSON.stringify(stateFile)}
+      fi
+      echo "Remove queued (job j-remove)."
+      ;;
+  esac
+}
+case_store_extension
+`;
+
+    const result = sourced(body, {
+      PATH: `${bin}:${process.env.PATH}`,
+      INSTALL_SMOKE_STORE_EXTENSION: options.ext,
+      INSTALL_SMOKE_STORE_EXTENSION_SETTINGS: options.settings ?? "",
+    });
+    const readIf = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
+    return {
+      result,
+      phases: readIf(phasesLog).trim().split("\n").filter(Boolean),
+      curl: readIf(curlLog),
+      docker: readIf(dockerLog),
+      cli: readIf(cliLog),
+      setFiles: readIf(setFilesLog),
+    };
+  }
+
+  it("runs install, keep-data reinstall, remove-data, acceptance phases and baseline checks for a catalogue id", () => {
+    const run = setupStoreExtensionHarness({
+      ext: "demo-ext",
+      settings: "instanceId=smoke.example.org secretToken=s3cr3tValue",
+    });
+    expect(run.result.status, run.result.stderr).toBe(0);
+    expect(run.phases).toEqual(["install", "reinstall", "removed"]);
+    expect(run.curl).toContain("--fail --location --proto =https --proto-redir =https");
+    expect(run.curl).toContain("--max-filesize 5000000");
+    expect(run.curl).toContain("https://releases.example.org/v1.0.0/openmapx-acceptance.mjs");
+    expect(run.cli).not.toContain("--set ");
+    expect(run.cli).not.toContain("s3cr3tValue");
+    expect(run.cli).toContain("extensions remove demo-ext --keep-data");
+    expect(run.cli).toContain("extensions remove demo-ext --remove-data --yes");
+    expect(run.setFiles).toContain("instanceId=smoke.example.org (mode 600)");
+    expect(run.setFiles).toContain("secretToken=s3cr3tValue (mode 600)");
+    expect(run.setFiles).toContain("programSetting=alpha,beta (mode 600)");
+    expect(run.docker).toContain("PGOPTIONS=-c search_path=pg_catalog,pg_temp");
+    expect(run.docker).toContain("network ls --format {{.Name}}");
+    expect(run.docker).toContain("volume ls --format {{.Name}}");
+  });
+
+  it("resolves a direct manifest HTTPS URL without calling the catalogue", () => {
+    const run = setupStoreExtensionHarness({
+      ext: "https://custom.example.org/releases/v2/extension.json",
+      settings: "instanceId=rehearsal.example.org",
+    });
+    expect(run.result.status, run.result.stderr).toBe(0);
+    expect(run.phases).toEqual(["install", "reinstall", "removed"]);
+    expect(run.curl).toContain("https://custom.example.org/releases/v2/openmapx-acceptance.mjs");
+  });
+
+  it("fails when a database role remains after --remove-data removal", () => {
+    const run = setupStoreExtensionHarness({
+      ext: "demo-ext",
+      leakedRoleAfterRemoval: true,
+    });
+    expect(run.result.status).not.toBe(0);
+    expect(run.result.stderr).toContain("database roles did not return to baseline");
+    expect(run.result.stderr).toContain("demo_role");
+  });
+
+  it("fails when the acceptance program cannot be downloaded", () => {
+    const run = setupStoreExtensionHarness({
+      ext: "demo-ext",
+      curlFail: true,
+    });
+    expect(run.result.status).not.toBe(0);
+    expect(run.result.stderr).toContain("could not download acceptance program");
+  });
+
+  it("refuses a non-HTTPS manifest URL", () => {
+    const run = setupStoreExtensionHarness({
+      ext: "http://insecure.example.org/extension.json",
+    });
+    expect(run.result.status).not.toBe(0);
+    expect(run.result.stderr).toContain("must use https://");
   });
 });
 

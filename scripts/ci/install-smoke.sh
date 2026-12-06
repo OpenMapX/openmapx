@@ -16,6 +16,12 @@
 #
 # INSTALL_SMOKE_SKIP_BUILD=1 reuses images already tagged as the manifests name
 # them. INSTALL_SMOKE_TIMEOUT_SECONDS bounds each wait (default 600).
+# INSTALL_SMOKE_STORE_EXTENSION names a catalogue id or extension.json HTTPS
+# URL to install, verify through the openmapx-acceptance.mjs asset beside its
+# manifest across install, keep-data reinstall and full removal, and verify
+# baseline restoration; empty or unset skips that case.
+# INSTALL_SMOKE_STORE_EXTENSION_SETTINGS holds space-separated key=value
+# settings passed ahead of the acceptance program's --settings output.
 # INSTALL_SMOKE_LIFECYCLE_EXTENSION names an extension to install on the first
 # project and take through disable, enable, uninstall and data removal; empty
 # or unset skips that case.
@@ -378,7 +384,7 @@ installed_extension_ids() {
   '
 }
 
-# Prints the ids of an installed extension's services, one per line.
+# Prints the ids of an installed extension's enabled services, one per line.
 extension_service_ids() {
   local body
   body="$(admin_api GET /api/admin/extensions/installed)" ||
@@ -386,7 +392,7 @@ extension_service_ids() {
   BODY="$body" node -e '
     const found = JSON.parse(process.env.BODY).extensions.find((entry) => entry.id === process.argv[1]);
     for (const component of found?.components ?? [])
-      if (component.kind === "service") console.log(component.componentId);
+      if (component.kind === "service" && component.enabled !== false) console.log(component.componentId);
   ' "$1"
 }
 
@@ -445,18 +451,32 @@ assert_services_removed() {
 
 # Installs the extension a case names, with the confirmation of a preview, and
 # sets extension_id, extension_services and extension_volumes_installed.
-#   install_case_extension <catalogue id or manifest URL>
+#   install_case_extension [--allow-stateless] <catalogue id or manifest URL> [<install option>...]
 extension_id=""
 extension_services=()
 extension_volumes_installed=""
+last_extension_preview_at=""
 install_case_extension() {
-  local ext="$1" confirmation ids service
+  local allow_stateless=0 ext confirmation ids service elapsed
+  if [[ "${1:-}" == "--allow-stateless" ]]; then
+    allow_stateless=1
+    shift
+  fi
+  ext="$1"
+  shift
   step "Install the extension"
+  if [[ -n "$last_extension_preview_at" ]]; then
+    elapsed=$((SECONDS - last_extension_preview_at))
+    if ((elapsed < 31)); then
+      sleep $((31 - elapsed))
+    fi
+  fi
   confirmation="$(extension_confirmation "$ext")" || fail "the extension has no confirmation"
   # The install reviews the extension again, and the API admits one review in
   # 30 seconds.
   sleep 31
-  install_extension "$ext" --confirmation "$confirmation"
+  install_extension "$ext" --confirmation "$confirmation" "$@"
+  last_extension_preview_at="$SECONDS"
   ids="$(installed_extension_ids)"
   [[ -n "$ids" && "$ids" != *$'\n'* ]] || fail "expected exactly one installed extension, got: ${ids:-none}"
   extension_id="$ids"
@@ -464,10 +484,131 @@ install_case_extension() {
   while IFS= read -r service; do
     [[ -z "$service" ]] || extension_services+=("$service")
   done < <(extension_service_ids "$extension_id")
-  ((${#extension_services[@]} > 0)) || fail "extension $extension_id has no service"
-  assert_services_healthy "${extension_services[@]}"
+  if ((${#extension_services[@]} > 0)); then
+    assert_services_healthy "${extension_services[@]}"
+  elif ((allow_stateless == 0)); then
+    fail "extension $extension_id has no service"
+  fi
   extension_volumes_installed="$(extension_volumes "$extension_id")"
-  [[ -n "$extension_volumes_installed" ]] || fail "extension $extension_id has no volume"
+  if [[ -z "$extension_volumes_installed" ]] && ((allow_stateless == 0)); then
+    fail "extension $extension_id has no volume"
+  fi
+}
+
+# Runs a read-only SQL query as the superuser over the local socket inside the
+# smoke stack's postgis container, searching only pg_catalog and pg_temp.
+postgis_query() {
+  local postgis
+  postgis="$(service_containers postgis | head -1)"
+  [[ -n "$postgis" ]] || fail "no postgis container is running"
+  docker exec --env "PGOPTIONS=-c search_path=pg_catalog,pg_temp" "$postgis" \
+    psql -U postgres -d openmapx -h /var/run/postgresql \
+    -v ON_ERROR_STOP=1 --no-psqlrc --tuples-only --no-align -c "$1"
+}
+
+snapshot_database_roles() {
+  postgis_query "SELECT rolname FROM pg_catalog.pg_roles ORDER BY rolname" | LC_ALL=C sort
+}
+
+snapshot_database_schemas() {
+  postgis_query "SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname NOT LIKE 'pg_temp_%' AND nspname NOT LIKE 'pg_toast_temp_%' ORDER BY nspname" | LC_ALL=C sort
+}
+
+snapshot_project_volumes() {
+  docker volume ls --format '{{.Name}}' --filter "label=com.docker.compose.project=$project" | LC_ALL=C sort
+}
+
+snapshot_project_networks() {
+  docker network ls --format '{{.Name}}' --filter "label=com.docker.compose.project=$project" | LC_ALL=C sort
+}
+
+assert_snapshot_matches() {
+  local label="$1" expected="$2" actual="$3"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "--- $label baseline ---" >&2
+    printf '%s\n' "$expected" >&2
+    echo "--- $label after removal ---" >&2
+    printf '%s\n' "$actual" >&2
+    fail "$label did not return to baseline"
+  fi
+}
+
+# Resolves an extension selector (HTTPS manifest URL or catalogue id) to the
+# extension's manifest HTTPS URL.
+resolve_store_extension_manifest_url() {
+  local ext="$1" body
+  if [[ "$ext" == https://* ]]; then
+    printf '%s\n' "$ext"
+    return 0
+  fi
+  if [[ "$ext" == *://* ]]; then
+    fail "store extension manifest URL must use https://"
+  fi
+  body="$(admin_api GET "/api/admin/extensions/catalog/$ext")" ||
+    fail "could not read catalogue entry for $ext"
+  BODY="$body" node -e '
+    const entry = JSON.parse(process.env.BODY);
+    if (typeof entry.manifest !== "string" || !entry.manifest.startsWith("https://")) {
+      console.error("catalogue entry has no HTTPS manifest URL");
+      process.exit(1);
+    }
+    console.log(entry.manifest);
+  ' || fail "catalogue entry for $ext has no HTTPS manifest URL"
+}
+
+# Derives the sibling openmapx-acceptance.mjs asset URL from a manifest URL.
+acceptance_url_for_manifest() {
+  node -e '
+    const target = new URL("openmapx-acceptance.mjs", process.argv[1]);
+    if (target.protocol !== "https:") {
+      console.error("acceptance program URL must use https:");
+      process.exit(1);
+    }
+    console.log(target.toString());
+  ' "$1" || fail "could not derive acceptance program URL from $1"
+}
+
+# Copies the active generation's compose file (mode 0600, owned by the
+# operations agent's user) into $1 (mode 0600) so the acceptance program can
+# read it. Falls back to sudo or the running ops-agent container if another
+# user owns the file.
+copy_active_compose_file() {
+  local destination="$1"
+  local relative="state/ops-agent/configuration/current/docker-compose.generated.yml"
+  local source="$root/$infra/$relative"
+  local agent
+  (
+    umask 077
+    {
+      if [[ -r "$source" ]] && cat -- "$source" 2>/dev/null; then
+        exit 0
+      fi
+      if sudo -n cat -- "$source" 2>/dev/null; then
+        exit 0
+      fi
+      agent="$(service_containers ops-agent | head -1)"
+      if [[ -n "$agent" ]] && docker exec "$agent" cat -- "$source" 2>/dev/null; then
+        exit 0
+      fi
+      exit 1
+    } >"$destination"
+  ) || fail "could not read active compose file $source"
+  [[ -s "$destination" ]] || fail "active compose file $source is empty"
+}
+
+# Runs the downloaded acceptance program for one phase against the smoke
+# stack's self-signed HTTPS endpoint.
+run_acceptance_phase() {
+  local script_path="$1" phase="$2"
+  local compose_copy="$work/compose-$phase.yml"
+  [[ -s "$cookie_file" ]] || fail "administrator session cookie file is missing"
+  step "Run acceptance program (--phase $phase)"
+  copy_active_compose_file "$compose_copy"
+  NODE_TLS_REJECT_UNAUTHORIZED=0 node "$script_path" \
+    --api https://localhost \
+    --admin-cookie-file "$cookie_file" \
+    --compose-file "$compose_copy" \
+    --phase "$phase" || fail "acceptance program failed during phase $phase"
 }
 
 # Fails unless the extension's volumes are the ones it had after its install.
@@ -744,6 +885,117 @@ case_retry_after_failed_start() {
   assert_check_clean
 }
 
+# Installs the store extension named by INSTALL_SMOKE_STORE_EXTENSION (a
+# catalogue id or HTTPS extension.json URL), verifies it with the
+# openmapx-acceptance.mjs asset shipped beside its manifest across install,
+# keep-data reinstall and full removal, and requires database roles, schemas,
+# volumes and networks to return to baseline.
+case_store_extension() {
+  local ext="${INSTALL_SMOKE_STORE_EXTENSION:-}"
+  [[ -n "$ext" ]] || return 0
+  step "Case: store extension"
+
+  step "Record database and Docker baseline"
+  local baseline_roles baseline_schemas baseline_volumes baseline_networks
+  baseline_roles="$(snapshot_database_roles)" || fail "could not list baseline database roles"
+  [[ -n "$baseline_roles" ]] || fail "baseline database roles list is empty"
+  baseline_schemas="$(snapshot_database_schemas)" || fail "could not list baseline database schemas"
+  [[ -n "$baseline_schemas" ]] || fail "baseline database schemas list is empty"
+  baseline_volumes="$(snapshot_project_volumes)" || fail "could not list baseline project volumes"
+  baseline_networks="$(snapshot_project_networks)" || fail "could not list baseline project networks"
+
+  [[ -s "$cookie_file" ]] || create_admin_session
+
+  step "Download the extension acceptance program"
+  local manifest_url acceptance_url acceptance_dir acceptance_script acceptance_bytes
+  manifest_url="$(resolve_store_extension_manifest_url "$ext")"
+  acceptance_url="$(acceptance_url_for_manifest "$manifest_url")"
+  acceptance_dir="$work/acceptance"
+  mkdir -p "$acceptance_dir"
+  acceptance_script="$acceptance_dir/openmapx-acceptance.mjs"
+  curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
+    --max-filesize 5000000 --max-time 120 \
+    --output "$acceptance_script" "$acceptance_url" ||
+    fail "could not download acceptance program from $acceptance_url"
+  [[ -s "$acceptance_script" ]] || fail "downloaded acceptance program is empty"
+  acceptance_bytes="$(wc -c <"$acceptance_script" | tr -d '[:space:]')"
+  ((acceptance_bytes <= 5000000)) || fail "downloaded acceptance program exceeds 5000000 bytes"
+
+  step "Collect store extension settings"
+  local settings_pairs=() input_pairs=() program_settings line
+  if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION_SETTINGS:-}" ]]; then
+    read -r -a input_pairs <<<"$INSTALL_SMOKE_STORE_EXTENSION_SETTINGS"
+    for line in ${input_pairs[@]+"${input_pairs[@]}"}; do
+      [[ -n "$line" ]] || continue
+      settings_pairs+=("$line")
+    done
+  fi
+  program_settings="$(node "$acceptance_script" --settings)" ||
+    fail "acceptance program --settings failed"
+  while IFS= read -r line; do
+    line="${line%$'\r'}"
+    [[ -n "$line" ]] || continue
+    settings_pairs+=("$line")
+  done <<<"$program_settings"
+
+  # Pass every setting via a mode-0600 file so secret settings stay off the
+  # command line without depending on preview text formatting.
+  local settings_dir="$work/store-extension-settings"
+  local setting_args=()
+  local setting_index=0 pair key value setting_file
+  (umask 077 && mkdir -p "$settings_dir")
+  for pair in ${settings_pairs[@]+"${settings_pairs[@]}"}; do
+    [[ "$pair" == *=* && -n "${pair%%=*}" ]] ||
+      fail "invalid store-extension setting (expected key=value)"
+    key="${pair%%=*}"
+    value="${pair#*=}"
+    setting_index=$((setting_index + 1))
+    setting_file="$settings_dir/setting-$setting_index"
+    (umask 077 && printf '%s\n' "$value" >"$setting_file")
+    setting_args+=(--set-file "$key=$setting_file")
+  done
+
+  install_case_extension --allow-stateless "$ext" ${setting_args[@]+"${setting_args[@]}"}
+  run_acceptance_phase "$acceptance_script" install
+
+  step "Uninstall the store extension and keep its data"
+  extension_job extensions remove "$extension_id" --keep-data
+  [[ "$(installed_extension_field "$extension_id" enabled)" == absent ]] ||
+    fail "$extension_id is still installed after --keep-data removal"
+  if ((${#extension_services[@]} > 0)); then
+    assert_services_removed "${extension_services[@]}"
+  fi
+
+  step "Reinstall the store extension"
+  install_case_extension --allow-stateless "$ext" ${setting_args[@]+"${setting_args[@]}"}
+  run_acceptance_phase "$acceptance_script" reinstall
+
+  step "Uninstall the store extension and remove its data"
+  extension_job extensions remove "$extension_id" --remove-data --yes
+  [[ "$(installed_extension_field "$extension_id" enabled)" == absent ]] ||
+    fail "$extension_id is still installed after --remove-data removal"
+  if ((${#extension_services[@]} > 0)); then
+    assert_services_removed "${extension_services[@]}"
+  fi
+  ! retains_extension_data "$extension_id" || fail "data of $extension_id is still listed as kept"
+
+  run_acceptance_phase "$acceptance_script" removed
+
+  step "Verify database and Docker state match the baseline"
+  local after_roles after_schemas after_volumes after_networks
+  after_roles="$(snapshot_database_roles)" || fail "could not list database roles after removal"
+  after_schemas="$(snapshot_database_schemas)" ||
+    fail "could not list database schemas after removal"
+  after_volumes="$(snapshot_project_volumes)" ||
+    fail "could not list project volumes after removal"
+  after_networks="$(snapshot_project_networks)" ||
+    fail "could not list project networks after removal"
+  assert_snapshot_matches "database roles" "$baseline_roles" "$after_roles"
+  assert_snapshot_matches "database schemas" "$baseline_schemas" "$after_schemas"
+  assert_snapshot_matches "project volumes" "$baseline_volumes" "$after_volumes"
+  assert_snapshot_matches "project networks" "$baseline_networks" "$after_networks"
+}
+
 # An installed extension is disabled, enabled, uninstalled with its data kept
 # and its kept data removed, on the stack case_install left running. The
 # extension is the one INSTALL_SMOKE_LIFECYCLE_EXTENSION names: a catalogue id
@@ -805,6 +1057,9 @@ main() {
   build_images
   pull_third_party_images
   case_install
+  if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
+    case_store_extension
+  fi
   if [[ -n "${INSTALL_SMOKE_LIFECYCLE_EXTENSION:-}" ]]; then
     case_extension_lifecycle
   fi
