@@ -49,6 +49,8 @@ cleared.
 3. Install OpenConditions `0.9.0` from the extension store (Admin ->
    Extensions, or via the CLI preview and `--confirmation` flow in
    [Installing OpenConditions](../docs/docs/administration/community-extensions.md#installing-openconditions)),
-   review and confirm its requested grants, and provide optional feed
-   credentials or enable the optional heavy-ingest and federation services from
-   Admin -> Services as needed.
+   review and confirm its requested grants, and enter only the required
+   `instanceId`. After the install, enter feed credentials as settings of the
+   `openconditions-ingest` service in Admin -> Services (they are not install
+   settings), and enable the optional heavy-ingest and federation services
+   there as needed.

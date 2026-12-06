@@ -1009,9 +1009,10 @@ self-contained extension installed from the extension store. It ships:
    database roles and schema it requests), the full-access notice for installed
    extension code, and the extension's settings.
 2. Provide the required `instanceId` (once recorded in the database, an
-   instance id must never change) and any optional feed credentials you have.
-   Shared secrets the extension marks as generated (`operatorToken`,
-   `relayToken`, `secretsKey`) are generated once by the platform, shared
+   instance id must never change). Feed credentials are not install settings;
+   step 5 covers them. Shared secrets the extension marks as generated
+   (`secretsKey`, `grantSecret`, `reviewerToken`, `relayToken`,
+   `operatorToken`) are generated once by the platform, shared
    between its services and integrations, and preserved across updates and
    keep-data reinstalls.
 3. Confirm the review acknowledgement and start the install. From the host CLI:
@@ -1026,16 +1027,21 @@ self-contained extension installed from the extension store. It ships:
      --session-file "$SESSION"
    ```
 
-   Use `--set-file <secretKey>=<path>` for optional secret feed credentials so
-   values do not appear in shell arguments.
-
 4. Follow the job in **Activity**. Installation provisions the requested
    database roles and Docker secrets, renders the network isolation, starts the
    required services, waits for them to report healthy, and loads both
    integrations. Do not create database roles or set `DATABASE_URL` by hand.
-5. To enable the optional heavy-ingest worker (`openconditions-ingest-heavy`)
-   or peer federation (`openconditions-federation`), open **Admin → Services**,
-   configure any required settings for that service, and enable it.
+5. Feed credentials (for example `DE_TANKERKOENIG_FUEL_API_KEY`) are settings
+   of the `openconditions-ingest` service: enter them in **Admin → Services**
+   after the install, or set them as `SERVICE_OPENCONDITIONS_INGEST_<KEY>` in
+   `infra/docker/.env`. To enable the optional heavy-ingest worker
+   (`openconditions-ingest-heavy`) or peer federation
+   (`openconditions-federation`), open **Admin → Services**, configure any
+   required settings for that service, and enable it.
+6. Traffic-flow tiles are served by the core `martin` service. If the traffic
+   flow overlay stays empty, enable `martin` in **Admin → Services**; it needs
+   `MARTIN_DB_PASSWORD` set before PostGIS starts (see
+   [Configuration](../install/configuration.md)).
 
 ### How OpenMapX connects to OpenConditions
 
