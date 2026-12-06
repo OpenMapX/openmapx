@@ -13,8 +13,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { type OpsOperation, opsFailureResultSchema } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
+import ts from "typescript";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { testExecution } from "./__fixtures__/execution";
@@ -346,19 +348,19 @@ describe("fixed Docker runtime adapters", () => {
     { kind: "stack.start", expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}` },
     {
       kind: "service.start",
-      serviceId: "postgis",
+      serviceId: "motis",
       expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
     },
     { kind: "service.stop", serviceId: "motis" },
     { kind: "service.restart", serviceId: "postgis" },
     {
       kind: "service.recreate",
-      serviceId: "postgis",
+      serviceId: "motis",
       expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
     },
     {
       kind: "service.recreateIsolated",
-      serviceId: "postgis",
+      serviceId: "motis",
       expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}`,
     },
     { kind: "service.remove", serviceId: "postgis" },
@@ -460,12 +462,142 @@ describe("fixed Docker runtime adapters", () => {
     );
     const stack = services.stackComposeArgs(prepared.stack, () => true);
     expect(calls.filter((call) => call.args.includes("up"))).toEqual([
-      { file: "docker", args: [...stack, "up", "-d", "--force-recreate", "motis"] },
+      { file: "docker", args: [...stack, "up", "-d", "--no-recreate", "motis"] },
+      { file: "docker", args: [...stack, "up", "-d", "--force-recreate", "--no-deps", "motis"] },
       { file: "docker", args: [...stack, "up", "-d", "--force-recreate", "--no-deps", "motis"] },
     ]);
     expect(calls.filter((call) => call.args.includes("config"))).toEqual([
       { file: "docker", args: [...stack, "config", "--format", "json"] },
     ]);
+  });
+
+  const creationKinds = ["service.start", "service.recreate", "service.recreateIsolated"] as const;
+  /** The `up` argv, from `up` on, that one per-service operation sends. */
+  async function serviceUps(operation: (typeof creationKinds)[number], serviceId: string) {
+    const prepared = await preparedStack(["motis", "postgis", "data-manager"]),
+      calls: string[][] = [];
+    const runtime = createDockerRuntime({
+      stack: prepared.stack,
+      fileExists: existsSync,
+      ownedServices,
+      execFile: async (file, args) => {
+        calls.push([...args]);
+        if (args.includes("config")) return readPreparedDockerConfig(prepared.stack, file, args);
+        return { stdout: "", stderr: "" };
+      },
+    });
+    await dispatchOpsOperation(
+      runtime,
+      { kind: operation, serviceId, expectedConfigurationRevisionId: prepared.revisionId },
+      context(serviceId),
+    );
+    return calls
+      .filter((args) => args.includes("up"))
+      .map((args) => args.slice(args.indexOf("up")));
+  }
+
+  it("starts one service after starting its dependencies as they are", async () => {
+    expect(await serviceUps("service.start", "motis")).toEqual([
+      ["up", "-d", "--no-recreate", "motis"],
+      ["up", "-d", "--no-deps", "motis"],
+    ]);
+  });
+
+  it("starts Data Manager and its dependencies without replacing any of them", async () => {
+    expect(await serviceUps("service.start", "data-manager")).toEqual([
+      ["up", "-d", "--no-recreate", "data-manager"],
+    ]);
+  });
+
+  it("recreates Data Manager without replacing its dependencies, the agent among them", async () => {
+    expect(await serviceUps("service.recreate", "data-manager")).toEqual([
+      ["up", "-d", "--no-recreate", "data-manager"],
+      ["up", "-d", "--force-recreate", "--no-deps", "data-manager"],
+    ]);
+    expect(await serviceUps("service.recreateIsolated", "data-manager")).toEqual([
+      ["up", "-d", "--force-recreate", "--no-deps", "data-manager"],
+    ]);
+  });
+
+  describe.each(creationKinds)("%s", (kind) => {
+    it.each(["motis", "data-manager"])("can replace no service but %s", async (serviceId) => {
+      const ups = await serviceUps(kind, serviceId);
+      expect(ups.length).toBeGreaterThan(0);
+      for (const args of ups) {
+        // Compose replaces a diverged dependency unless the command excludes
+        // dependencies or forbids every replacement.
+        expect(
+          args.includes("--no-deps") ||
+            (args.includes("--no-recreate") && !args.includes("--force-recreate")),
+          args.join(" "),
+        ).toBe(true);
+        expect(args.filter((arg) => !arg.startsWith("-"))).toEqual(["up", serviceId]);
+      }
+    });
+
+    it.each(["ops-agent", "api", "traefik", "postgis", "redis"])(
+      "refuses %s as its target before any Docker effect",
+      async (serviceId) => {
+        const calls: string[][] = [];
+        const runtime = createDockerRuntime({
+          stack: { infraDir: "/nonexistent", composePath: "/nonexistent/compose.yml" },
+          fileExists: () => false,
+          ownedServices,
+          execFile: async (_file, args) => {
+            calls.push([...args]);
+            return { stdout: "", stderr: "" };
+          },
+        });
+        await expect(
+          dispatchOpsOperation(
+            runtime,
+            { kind, serviceId, expectedConfigurationRevisionId: `cfg1_${"a".repeat(43)}` },
+            context(serviceId),
+          ),
+        ).rejects.toThrow("Service action denied");
+        expect(calls).toEqual([]);
+      },
+    );
+  });
+
+  it("sends every Compose up of the agent with --no-deps or --no-recreate as a fixed argument", () => {
+    const sourceDir = fileURLToPath(new URL(".", import.meta.url));
+    const files = readdirSync(sourceDir, { recursive: true, encoding: "utf8" }).filter(
+      (path) =>
+        path.endsWith(".ts") &&
+        !path.endsWith(".test.ts") &&
+        !path.split(/[\\/]/).some((part) => part === "__fixtures__" || part === "test-fixtures"),
+    );
+    const ups: { at: string; flags: string[] }[] = [];
+    for (const path of files) {
+      const source = ts.createSourceFile(
+        path,
+        readFileSync(join(sourceDir, path), "utf8"),
+        ts.ScriptTarget.Latest,
+        true,
+      );
+      const visit = (node: ts.Node) => {
+        if (ts.isArrayLiteralExpression(node)) {
+          // Only the array's own literals count: a flag inside a nested or
+          // conditional spread may be left out at run time.
+          const literals = node.elements.flatMap((element) =>
+            ts.isStringLiteral(element) ? [element.text] : [],
+          );
+          if (literals.includes("up"))
+            ups.push({
+              at: `${path}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`,
+              flags: literals,
+            });
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+    }
+    expect(ups.some((up) => up.at.startsWith("docker-runtime.ts:"))).toBe(true);
+    for (const { at, flags } of ups) {
+      expect(flags.includes("--no-deps") || flags.includes("--no-recreate"), at).toBe(true);
+      if (flags.includes("--force-recreate")) expect(flags, at).toContain("--no-deps");
+    }
   });
 
   it("uses fixed container identities for MOTIS effects", async () => {

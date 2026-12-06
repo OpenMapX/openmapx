@@ -508,11 +508,22 @@ export async function runCliServiceLifecycle(options: {
           );
       }
       await beforeDockerEffect(revisionId, conflict, signal);
+      // Only the selected services are replaced. Compose would also replace
+      // each dependency whose configuration diverged, and when the operations
+      // agent runs this command, stopping the agent kills it halfway. The
+      // dependencies are started as they are first, which also waits for
+      // their conditions.
+      if (!noDeps) {
+        const started = await dockerComposeStream(["up", "-d", "--no-recreate", ...selected]);
+        if (started !== 0)
+          throw new ServiceLifecycleCommandError(started, "Service recreation failed");
+        await beforeDockerEffect(revisionId, conflict, signal);
+      }
       const code = await dockerComposeStream([
         "up",
         "-d",
         "--force-recreate",
-        ...(noDeps ? ["--no-deps"] : []),
+        "--no-deps",
         ...selected,
       ]);
       if (code !== 0) throw new ServiceLifecycleCommandError(code, "Service recreation failed");

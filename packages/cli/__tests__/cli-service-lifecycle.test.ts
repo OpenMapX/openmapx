@@ -253,7 +253,7 @@ describe("actual CLI service lifecycle preparation", () => {
       return 0;
     });
     await expect(command("update", [], "api")).rejects.toThrow("exit:0");
-    expect(order).toEqual(["pull", "migrate", "up"]);
+    expect(order).toEqual(["pull", "migrate", "up", "up"]);
     expect(await retainedReceipt()).toMatchObject({ phase: "complete", followUp: "complete" });
   });
   it("refuses to commit or recreate when another writer moves the generation during pull", async () => {
@@ -361,7 +361,8 @@ describe("actual CLI service lifecycle preparation", () => {
     await expect(command("update")).rejects.toThrow("exit:0");
     expect(calls).toEqual([
       ["pull", "alpha"],
-      ["up", "-d", "--force-recreate", "alpha"],
+      ["up", "-d", "--no-recreate", "alpha"],
+      ["up", "-d", "--force-recreate", "--no-deps", "alpha"],
     ]);
   });
   it("applies no-deps only to recreation while retaining the full selected generation", async () => {

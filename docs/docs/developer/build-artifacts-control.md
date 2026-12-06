@@ -308,6 +308,20 @@ timeout while the daemon still answers, releases the lease; a crash, timeout,
 killed process or lost daemon connection leaves the outcome unknown and the lease
 held.
 
+An agent start, recreate or update of one service replaces no other service. The
+Compose command runs inside the agent's container, and Compose would also replace
+each dependency whose configuration diverged: stopping a dependency that is the
+agent kills the command halfway and leaves its lease held. So the agent first
+starts the target's dependencies as they are (`up -d --no-recreate <id>`, which
+also waits for their conditions), then creates or replaces only the target
+(`up -d --no-deps <id>`, or `up -d --force-recreate --no-deps <id>`). A direct Data
+Manager start stops after the first command, and an isolated recreate runs only
+the second. The agent refuses to start or replace `ops-agent`, `api`, `traefik`,
+`postgis` and `redis` this way; a configuration change replaces them through the
+self-update handoff. A dependency whose configuration diverged keeps its running
+container until something replaces that service itself: its own recreate, the
+self-update handoff or a host `compose up`.
+
 Host ordering is target lease, nonblocking transit reservation, then
 configuration writer. No writer is held while awaiting a child that needs that
 same writer.

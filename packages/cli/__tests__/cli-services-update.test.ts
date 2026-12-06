@@ -106,7 +106,17 @@ describe("services update pull failures", () => {
     await expect(update("ops-agent")).rejects.toThrow("exit:0");
     expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([
       [["pull", "ops-agent"]],
-      [["up", "-d", "--force-recreate", "ops-agent"]],
+      [["up", "-d", "--no-recreate", "ops-agent"]],
+      [["up", "-d", "--force-recreate", "--no-deps", "ops-agent"]],
+    ]);
+  });
+
+  it("replaces no dependency and stops when starting the dependencies fails", async () => {
+    vi.mocked(dockerComposeStream).mockResolvedValueOnce(0).mockResolvedValueOnce(5);
+    await expect(update("web", "transitous-runner")).rejects.toThrow("exit:5");
+    expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([
+      [["pull", "transitous-runner", "web"]],
+      [["up", "-d", "--no-recreate", "transitous-runner", "web"]],
     ]);
   });
 
@@ -162,7 +172,7 @@ describe("services update pull failures", () => {
       return 0;
     });
     await expect(update("ops-agent")).rejects.toThrow("exit:0");
-    expect(events).toEqual(["pull", "recreate"]);
+    expect(events).toEqual(["pull", "recreate", "recreate"]);
   });
 });
 

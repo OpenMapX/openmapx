@@ -246,11 +246,13 @@ describe("ops-agent request boundary", () => {
 });
 
 describe("ops-agent lifecycle deadlines", () => {
+  // The work each Docker command of the operation takes, in order.
   it.each([
-    ["service.restart", [240_000]],
-    ["service.stop", [299_999]],
-    ["service.recreate", [240_000, 220_000]],
-  ] as const)("allows bounded shutdown and dependency work for %s", async (kind, durations) => {
+    ["service.restart", [[240_000]]],
+    ["service.stop", [[299_999]]],
+    // Starting the dependencies, then replacing the target with its shutdown.
+    ["service.recreate", [[220_000], [240_000]]],
+  ] as const)("allows bounded shutdown and dependency work for %s", async (kind, commands) => {
     const host = await ownedServiceHost();
     const installation = openControlInstallation({
       infraDir: host.infraDir,
@@ -260,7 +262,7 @@ describe("ops-agent lifecycle deadlines", () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     vi.setSystemTime(new Date(nowIso));
     let aborted = false;
-    let started = false;
+    let started = 0;
     const completed: number[] = [];
     const runtime = createDockerRuntime({
       stack: host.stack,
@@ -269,7 +271,7 @@ describe("ops-agent lifecycle deadlines", () => {
       execFile: async (file, args, options) => {
         if (args[0] !== "stop" && !args.includes("restart") && !args.includes("up"))
           return host.execFile(file, args, options);
-        started = true;
+        const durations = commands[started++] ?? [];
         return new Promise((resolve, reject) => {
           const timers: ReturnType<typeof setTimeout>[] = [];
           const cleanup = () => {
@@ -283,13 +285,14 @@ describe("ops-agent lifecycle deadlines", () => {
           };
           options.signal.addEventListener("abort", abort, { once: true });
           timers.push(setTimeout(abort, options.timeout));
-          let elapsed = 0;
+          let elapsed = 0,
+            remaining = durations.length;
           for (const duration of durations) {
             elapsed += duration;
             timers.push(
               setTimeout(() => {
                 completed.push(duration);
-                if (completed.length === durations.length) {
+                if (--remaining === 0) {
                   cleanup();
                   resolve({ stdout: "", stderr: "" });
                 }
@@ -321,8 +324,10 @@ describe("ops-agent lifecycle deadlines", () => {
       });
       expect(response.statusCode, response.body).toBe(202);
       const { operationId } = response.json().result;
-      await vi.waitFor(() => expect(started).toBe(true));
-      await vi.advanceTimersByTimeAsync(durations.reduce((sum, duration) => sum + duration, 0));
+      for (const [index, durations] of commands.entries()) {
+        await vi.waitFor(() => expect(started).toBe(index + 1));
+        await vi.advanceTimersByTimeAsync(durations.reduce((sum, duration) => sum + duration, 0));
+      }
       await vi.waitFor(async () => {
         const terminal = (
           await app.inject({
@@ -334,7 +339,8 @@ describe("ops-agent lifecycle deadlines", () => {
         expect(terminal).toMatchObject({ state: "succeeded", result: { changed: true } });
       });
       expect(aborted).toBe(false);
-      expect(completed).toEqual([...durations]);
+      expect(started).toBe(commands.length);
+      expect(completed).toEqual(commands.flat());
     } finally {
       await app.close();
       vi.clearAllTimers();

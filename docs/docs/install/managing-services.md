@@ -269,11 +269,11 @@ describes how to resolve one whose outcome is unknown.
   won't pick up a changed manifest, `.env`, or selection; use it to bounce a
   service whose image and config are unchanged.
 - **`start`** re-renders first, so it picks up compose-file changes.
-- **`update`** re-renders, pulls the selected images, and force-recreates the
-  target containers. The applied release pins stay. Select a newer
+- **`update`** re-renders, pulls the selected images, starts their dependencies
+  as they are, and then force-recreates only the target containers. The applied
+  release pins stay. Select a newer
   application release through System → Updates or authenticated `system update` after `compose release --check`; see [Upgrading](./upgrading.md).
-  Use `--no-deps` to replace only the named containers when dependencies are already
-  healthy.
+  Use `--no-deps` to skip starting the dependencies when they are already healthy.
 - **`compose rotate-redis-password`** rotates Redis credentials after clients
   (`api`, `data-manager`, and any extension clients) are stopped. Follow the
   [Redis rotation procedure](../guides/supporting-infrastructure.md#valkey--the-cache)

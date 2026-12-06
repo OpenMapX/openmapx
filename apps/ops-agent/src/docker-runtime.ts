@@ -32,7 +32,7 @@ import {
   OpsExecutionFailure,
   type OpsRuntime,
 } from "./runtime";
-import { decideServiceAction } from "./service-action-policy";
+import { decideServiceAction, refusesServiceCreation } from "./service-action-policy";
 
 const containedProcessFailures = new WeakSet<object>();
 /** Only actual contained-process adapters mint this observation; it is not request authority. */
@@ -758,6 +758,10 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
     args: () => string[],
     continuation?: () => string[] | undefined,
   ) => {
+    // The executing agent cannot outlive replacing itself; the self-update
+    // handoff replaces these services from a helper container instead.
+    if (operation.serviceId && refusesServiceCreation(operation.serviceId))
+      throw new Error("Service action denied");
     if (context.artifactLease) await assertArtifactTargetLeaseForward(context.artifactLease);
     if (context.controlAuthority) await assertControlExecutionForward(context.controlAuthority);
     try {
@@ -873,14 +877,29 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
       },
     );
   };
+  // One service's start or recreate replaces no other service. Compose would
+  // otherwise also replace each dependency whose configuration diverged, and
+  // stopping one that is this agent kills the command halfway. So the target's
+  // dependencies are started as they are first, which also waits for their
+  // conditions, and only the target is then created or replaced.
+  const startDependencies = (serviceId: string) => [
+    ...composePrefix(),
+    "up",
+    "-d",
+    "--no-recreate",
+    serviceId,
+  ];
   runtime["service.start"] = (operation, context) =>
-    preparedCreation(operation, context, () => [
-      ...composePrefix(),
-      "up",
-      "-d",
-      ...(operation.serviceId === "data-manager" ? ["--no-recreate"] : []),
-      operation.serviceId,
-    ]);
+    preparedCreation(
+      operation,
+      context,
+      () => startDependencies(operation.serviceId),
+      // A direct Data Manager start never replaces the running coordinator.
+      () =>
+        operation.serviceId === "data-manager"
+          ? undefined
+          : [...composePrefix(), "up", "-d", "--no-deps", operation.serviceId],
+    );
   runtime["service.stop"] = async (operation, context) => {
     const target = await ownedTarget(operation.serviceId, context, "stop");
     return changed(["stop", target.containerId], context, LIFECYCLE_TIMEOUT_MS);
@@ -888,13 +907,12 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
   runtime["service.restart"] = (operation, context) =>
     changed([...composePrefix(), "restart", operation.serviceId], context, LIFECYCLE_TIMEOUT_MS);
   runtime["service.recreate"] = (operation, context) =>
-    preparedCreation(operation, context, () => [
-      ...composePrefix(),
-      "up",
-      "-d",
-      "--force-recreate",
-      operation.serviceId,
-    ]);
+    preparedCreation(
+      operation,
+      context,
+      () => startDependencies(operation.serviceId),
+      () => [...composePrefix(), "up", "-d", "--force-recreate", "--no-deps", operation.serviceId],
+    );
   runtime["service.recreateIsolated"] = (operation, context) =>
     preparedCreation(operation, context, () => [
       ...composePrefix(),

@@ -34,6 +34,16 @@ const controlPlane = new Set<string>(CONTROL_PLANE_SERVICE_IDS);
 const coreRestart = new Set<string>(CORE_RESTART_SERVICE_IDS);
 const dependencies = new Set<string>([CORE_SERVICE_ID.postgis, CORE_SERVICE_ID.redis]);
 
+/**
+ * Whether no ordinary action of the agent may start or replace `serviceId`:
+ * the control plane runs the management itself, and the database and cache
+ * are left to the host. A configuration change replaces them through the
+ * self-update handoff instead.
+ */
+export function refusesServiceCreation(serviceId: string): boolean {
+  return controlPlane.has(serviceId) || dependencies.has(serviceId);
+}
+
 /** With no container, callers scope services to the single target being decided. */
 export function decideServiceAction(
   authority: ServiceAuthority,
