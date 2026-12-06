@@ -244,7 +244,7 @@
     "@openmapx/extension-contracts": "workspace:^",
     "@openmapx/mobility-formats": "workspace:^",
     "@openmapx/transitous-core": "workspace:^",
-    "lru-cache": "11.5.3",
+    "lru-cache": "11.5.4",
     "p-map": "7.1.1",
     "spdx-expression-parse": "5.0.0"
   },
