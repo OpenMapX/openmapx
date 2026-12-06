@@ -118,7 +118,7 @@ describe.each(["install-smoke", "update-smoke"])("%s concurrency", (name) => {
 
 describe("install smoke script", () => {
   it("generates every secret at random and never prints the environment", () => {
-    for (const key of ["POSTGRES_PASSWORD", "BETTER_AUTH_SECRET"])
+    for (const key of ["POSTGRES_PASSWORD", "BETTER_AUTH_SECRET", "MARTIN_DB_PASSWORD"])
       expect(script).toContain(`set_env_secret ${key}\n`);
     // Render generates the data-manager tokens, database role passwords and
     // the API's secrets key file.
@@ -409,7 +409,10 @@ describe("store extension smoke case", () => {
 
   it("declares workflow inputs, raises timeout by 30 minutes, and routes env vars by event", () => {
     const dispatch = workflow.on.workflow_dispatch as {
-      inputs?: Record<string, { type?: string; required?: boolean; default?: string }>;
+      inputs?: Record<
+        string,
+        { description?: string; type?: string; required?: boolean; default?: string }
+      >;
     };
     expect(dispatch?.inputs?.store_extension).toMatchObject({
       type: "string",
@@ -421,6 +424,12 @@ describe("store extension smoke case", () => {
       required: false,
       default: "",
     });
+    expect(dispatch?.inputs?.store_extension_settings?.description).toContain(
+      "instanceId=smoke.example.org",
+    );
+    expect(dispatch?.inputs?.store_extension_settings?.description).toMatch(
+      /instanceId.*other extensions/i,
+    );
     expect(workflow.jobs["install-smoke"]?.["timeout-minutes"]).toBe(105);
 
     const runStep = workflow.jobs["install-smoke"]?.steps.find(
@@ -509,12 +518,69 @@ describe("store extension smoke case", () => {
     expect(directEmpty.stdout).toBe("");
   });
 
+  it("enables martin with a generated password and expects it running only when INSTALL_SMOKE_STORE_EXTENSION is set", () => {
+    const dir = mkdtempSync(join(tmpdir(), "store-ext-martin-test-"));
+    scratch.push(dir);
+    mkdirSync(join(dir, "infra/docker/secrets"), { recursive: true });
+    copyFileSync(
+      resolve(root, "infra/docker/.env.example"),
+      join(dir, "infra/docker/.env.example"),
+    );
+    const runCase = (storeExt: string) => {
+      const envPath = join(dir, "infra/docker/.env");
+      rmSync(envPath, { force: true });
+      const openmapxLog = join(dir, `openmapx-${storeExt ? "on" : "off"}.log`);
+      const pullLog = join(dir, `pull-${storeExt ? "on" : "off"}.log`);
+      const result = sourced(
+        `
+root=${JSON.stringify(dir)}
+cd "$root"
+pnpm() { :; }
+docker_socket_gid() { echo 999; }
+openmapx() { printf '%s\\n' "$*" >> ${JSON.stringify(openmapxLog)}; }
+manifest_image() { printf 'img/%s:1\\n' "$1"; }
+docker() { printf '%s\\n' "$*" >> ${JSON.stringify(pullLog)}; }
+printf 'expected:%s\\n' "\${expected_services[*]}"
+pull_third_party_images
+configure_environment
+`,
+        { INSTALL_SMOKE_STORE_EXTENSION: storeExt, GITHUB_ACTIONS: "1" },
+      );
+      const readIf = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
+      return {
+        result,
+        env: readIf(envPath),
+        openmapx: readIf(openmapxLog),
+        pull: readIf(pullLog),
+      };
+    };
+
+    const off = runCase("");
+    expect(off.result.status, off.result.stderr).toBe(0);
+    expect(off.result.stdout).not.toMatch(/^expected:.*\bmartin\b/m);
+    expect(off.pull).not.toContain("img/martin:1");
+    expect(off.openmapx).not.toContain("services enable martin");
+    expect(off.env).not.toMatch(/^MARTIN_DB_PASSWORD=/m);
+
+    const on = runCase("demo-ext");
+    expect(on.result.status, on.result.stderr).toBe(0);
+    expect(on.result.stdout).toMatch(/^expected:.*\bmartin\b/m);
+    expect(on.pull).toContain("pull --quiet img/martin:1");
+    expect(on.openmapx).toContain("services enable martin");
+    const martinPassword = on.env.match(/^MARTIN_DB_PASSWORD=(.*)$/m)?.[1];
+    expect(martinPassword).toMatch(/^[0-9a-f]{64}$/);
+    expect(on.result.stdout).toContain(`::add-mask::${martinPassword}`);
+  });
+
   /** Sets up a stubbed environment to exercise case_store_extension end to end without Docker. */
   function setupStoreExtensionHarness(options: {
     ext: string;
     settings?: string;
     curlFail?: boolean;
+    missingRetainedAfterKeepData?: boolean;
     leakedRoleAfterRemoval?: boolean;
+    leakedDatabaseAfterRemoval?: boolean;
+    leakedExtensionVolumeAfterRemoval?: boolean;
   }) {
     const dir = mkdtempSync(join(tmpdir(), "store-ext-smoke-test-"));
     scratch.push(dir);
@@ -615,7 +681,11 @@ case "$1" in
     ;;
   volume)
     if [[ "$*" == *"org.openmapx.extension="* ]]; then
-      [[ "$state" == "installed" || "$state" == "kept" ]] && echo "openmapx_demo-vol"
+      if [[ "$state" == "installed" || "$state" == "kept" ]]; then
+        echo "openmapx_demo-vol"
+      elif [[ "$state" == "removed" && ${options.leakedExtensionVolumeAfterRemoval ? "1" : "0"} == "1" ]]; then
+        echo "stray_demo_vol"
+      fi
     else
       echo "openmapx_pgdata"
       [[ "$state" == "installed" || "$state" == "kept" ]] && echo "openmapx_demo-vol"
@@ -631,6 +701,14 @@ case "$1" in
       echo "postgres"
       if [[ "$state" == "installed" || "$state" == "kept" ]] || [[ "$state" == "removed" && ${options.leakedRoleAfterRemoval ? "1" : "0"} == "1" ]]; then
         echo "demo_role"
+      fi
+    elif [[ "$*" == *"pg_database"* ]]; then
+      echo "openmapx"
+      echo "postgres"
+      echo "template0"
+      echo "template1"
+      if [[ "$state" == "installed" || "$state" == "kept" ]] || [[ "$state" == "removed" && ${options.leakedDatabaseAfterRemoval ? "1" : "0"} == "1" ]]; then
+        echo "demo_db"
       fi
     elif [[ "$*" == *"pg_namespace"* ]]; then
       echo "extensions"
@@ -667,7 +745,7 @@ admin_api() {
       fi
       ;;
     /api/admin/extensions/retained)
-      if [[ "$state" == "kept" ]]; then
+      if [[ "$state" == "kept" && ${options.missingRetainedAfterKeepData ? "0" : "1"} == "1" ]]; then
         echo '{"retained":[{"extensionId":"demo-ext"}]}'
       else
         echo '{"retained":[]}'
@@ -743,8 +821,35 @@ case_store_extension
     expect(run.setFiles).toContain("secretToken=s3cr3tValue (mode 600)");
     expect(run.setFiles).toContain("programSetting=alpha,beta (mode 600)");
     expect(run.docker).toContain("PGOPTIONS=-c search_path=pg_catalog,pg_temp");
+    expect(run.docker).toContain("pg_catalog.pg_database");
     expect(run.docker).toContain("network ls --format {{.Name}}");
     expect(run.docker).toContain("volume ls --format {{.Name}}");
+  });
+
+  it("deduplicates settings by key so dispatcher settings override --settings lines", () => {
+    const run = setupStoreExtensionHarness({
+      ext: "demo-ext",
+      settings: "instanceId=smoke.example.org programSetting=dispatcherValue",
+    });
+    expect(run.result.status, run.result.stderr).toBe(0);
+    const setLines = run.setFiles.trim().split("\n");
+    const programLines = setLines.filter((line) => line.startsWith("programSetting="));
+    // Two installs (initial + reinstall), each receiving programSetting once.
+    expect(programLines).toEqual([
+      "programSetting=dispatcherValue (mode 600)",
+      "programSetting=dispatcherValue (mode 600)",
+    ]);
+    expect(run.setFiles).not.toContain("alpha,beta");
+  });
+
+  it("fails after --keep-data removal when retained data is not listed", () => {
+    const run = setupStoreExtensionHarness({
+      ext: "demo-ext",
+      missingRetainedAfterKeepData: true,
+    });
+    expect(run.result.status).not.toBe(0);
+    expect(run.result.stderr).toContain("the kept data of demo-ext is not listed");
+    expect(run.phases).toEqual(["install"]);
   });
 
   it("resolves a direct manifest HTTPS URL without calling the catalogue", () => {
@@ -765,6 +870,61 @@ case_store_extension
     expect(run.result.status).not.toBe(0);
     expect(run.result.stderr).toContain("database roles did not return to baseline");
     expect(run.result.stderr).toContain("demo_role");
+  });
+
+  it("fails when a database remains after --remove-data removal", () => {
+    const run = setupStoreExtensionHarness({
+      ext: "demo-ext",
+      leakedDatabaseAfterRemoval: true,
+    });
+    expect(run.result.status).not.toBe(0);
+    expect(run.result.stderr).toContain("databases did not return to baseline");
+    expect(run.result.stderr).toContain("demo_db");
+  });
+
+  it("fails when an extension-labelled volume remains without the project label", () => {
+    const run = setupStoreExtensionHarness({
+      ext: "demo-ext",
+      leakedExtensionVolumeAfterRemoval: true,
+    });
+    expect(run.result.status).not.toBe(0);
+    expect(run.result.stderr).toContain("a volume of demo-ext is left");
+  });
+
+  it("truncates partial output before retrying fallback compose file readers", () => {
+    const dir = mkdtempSync(join(tmpdir(), "store-ext-compose-copy-test-"));
+    scratch.push(dir);
+    const bin = join(dir, "bin");
+    const currentConfig = join(dir, "infra/docker/state/ops-agent/configuration/current");
+    const destination = join(dir, "compose-copy.yml");
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(currentConfig, { recursive: true });
+    writeFileSync(join(currentConfig, "docker-compose.generated.yml"), "placeholder\n", {
+      mode: 0o600,
+    });
+    writeFileSync(
+      join(bin, "cat"),
+      `#!/bin/sh
+printf 'partial-garbage\\n'
+exit 1
+`,
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      join(bin, "sudo"),
+      `#!/bin/sh
+printf 'services:\\n  api: {}\\n'
+exit 0
+`,
+      { mode: 0o755 },
+    );
+    const result = sourced(
+      `root=${JSON.stringify(dir)}; copy_active_compose_file ${JSON.stringify(destination)}`,
+      { PATH: `${bin}:${process.env.PATH}` },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(destination, "utf8")).toBe("services:\n  api: {}\n");
+    expect(statSync(destination).mode & 0o777).toBe(0o600);
   });
 
   it("fails when the acceptance program cannot be downloaded", () => {

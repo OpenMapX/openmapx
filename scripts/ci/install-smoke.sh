@@ -19,9 +19,12 @@
 # INSTALL_SMOKE_STORE_EXTENSION names a catalogue id or extension.json HTTPS
 # URL to install, verify through the openmapx-acceptance.mjs asset beside its
 # manifest across install, keep-data reinstall and full removal, and verify
-# baseline restoration; empty or unset skips that case.
+# baseline restoration; empty or unset skips that case. When set, the stack
+# also enables Martin with a generated MARTIN_DB_PASSWORD before the first
+# render.
 # INSTALL_SMOKE_STORE_EXTENSION_SETTINGS holds space-separated key=value
-# settings passed ahead of the acceptance program's --settings output.
+# settings passed ahead of the acceptance program's --settings output
+# (dispatcher keys override matching keys printed by --settings).
 # INSTALL_SMOKE_LIFECYCLE_EXTENSION names an extension to install on the first
 # project and take through disable, enable, uninstall and data removal; empty
 # or unset skips that case.
@@ -44,8 +47,12 @@ current_step="starting"
 # First-party image of each service, as the manifests name it; the five
 # services whose images this checkout builds.
 built_services=(api web ops-agent data-manager transitous-runner)
-# The default selection and its dependencies.
+# The default selection and its dependencies; store-extension runs also enable
+# Martin so flow-tile providers are exercised against the live tile server.
 expected_services=(traefik well-known api web postgis redis data-manager ops-agent transitous-runner)
+if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
+  expected_services+=(martin)
+fi
 # Phrases of messages earlier releases printed while they converted or worked
 # around an older installation's files. A fresh install has nothing to
 # convert, so render and check must print none of them.
@@ -510,6 +517,10 @@ snapshot_database_roles() {
   postgis_query "SELECT rolname FROM pg_catalog.pg_roles ORDER BY rolname" | LC_ALL=C sort
 }
 
+snapshot_databases() {
+  postgis_query "SELECT datname FROM pg_catalog.pg_database ORDER BY datname" | LC_ALL=C sort
+}
+
 snapshot_database_schemas() {
   postgis_query "SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname NOT LIKE 'pg_temp_%' AND nspname NOT LIKE 'pg_toast_temp_%' ORDER BY nspname" | LC_ALL=C sort
 }
@@ -579,19 +590,19 @@ copy_active_compose_file() {
   local agent
   (
     umask 077
-    {
-      if [[ -r "$source" ]] && cat -- "$source" 2>/dev/null; then
-        exit 0
-      fi
-      if sudo -n cat -- "$source" 2>/dev/null; then
-        exit 0
-      fi
-      agent="$(service_containers ops-agent | head -1)"
-      if [[ -n "$agent" ]] && docker exec "$agent" cat -- "$source" 2>/dev/null; then
-        exit 0
-      fi
-      exit 1
-    } >"$destination"
+    rm -f -- "$destination"
+    if [[ -r "$source" ]] && cat -- "$source" >"$destination" 2>/dev/null; then
+      exit 0
+    fi
+    if { sudo -n cat -- "$source"; } >"$destination" 2>/dev/null; then
+      exit 0
+    fi
+    agent="$(service_containers ops-agent | head -1)"
+    if [[ -n "$agent" ]] && docker exec "$agent" cat -- "$source" >"$destination" 2>/dev/null; then
+      exit 0
+    fi
+    rm -f -- "$destination"
+    exit 1
   ) || fail "could not read active compose file $source"
   [[ -s "$destination" ]] || fail "active compose file $source is empty"
 }
@@ -668,8 +679,11 @@ docker_socket_gid() {
 # count against their waits.
 pull_third_party_images() {
   step "Pull the third-party images"
-  local service
-  for service in postgis redis traefik well-known; do
+  local services=(postgis redis traefik well-known) service
+  if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
+    services+=(martin)
+  fi
+  for service in "${services[@]}"; do
     docker pull --quiet "$(manifest_image "$service")" >/dev/null
   done
 }
@@ -705,6 +719,10 @@ configure_environment() {
   set_env TRANSITOUS_SYNC_CRON disabled
   set_env NOTABLE_PLACES_REFRESH_CRON off
   set_env OPENMAPX_RELEASE local
+  if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
+    set_env_secret MARTIN_DB_PASSWORD
+    openmapx services enable martin || fail "could not enable martin"
+  fi
 }
 
 # Fails when $work/$1.log holds a message about converting an older
@@ -888,17 +906,19 @@ case_retry_after_failed_start() {
 # Installs the store extension named by INSTALL_SMOKE_STORE_EXTENSION (a
 # catalogue id or HTTPS extension.json URL), verifies it with the
 # openmapx-acceptance.mjs asset shipped beside its manifest across install,
-# keep-data reinstall and full removal, and requires database roles, schemas,
-# volumes and networks to return to baseline.
+# keep-data reinstall and full removal, and requires database roles, databases,
+# schemas, volumes and networks to return to baseline.
 case_store_extension() {
   local ext="${INSTALL_SMOKE_STORE_EXTENSION:-}"
   [[ -n "$ext" ]] || return 0
   step "Case: store extension"
 
   step "Record database and Docker baseline"
-  local baseline_roles baseline_schemas baseline_volumes baseline_networks
+  local baseline_roles baseline_databases baseline_schemas baseline_volumes baseline_networks
   baseline_roles="$(snapshot_database_roles)" || fail "could not list baseline database roles"
   [[ -n "$baseline_roles" ]] || fail "baseline database roles list is empty"
+  baseline_databases="$(snapshot_databases)" || fail "could not list baseline databases"
+  [[ -n "$baseline_databases" ]] || fail "baseline databases list is empty"
   baseline_schemas="$(snapshot_database_schemas)" || fail "could not list baseline database schemas"
   [[ -n "$baseline_schemas" ]] || fail "baseline database schemas list is empty"
   baseline_volumes="$(snapshot_project_volumes)" || fail "could not list baseline project volumes"
@@ -939,16 +959,26 @@ case_store_extension() {
   done <<<"$program_settings"
 
   # Pass every setting via a mode-0600 file so secret settings stay off the
-  # command line without depending on preview text formatting.
+  # command line without depending on preview text formatting. Deduplicate by
+  # key so dispatcher-provided settings override same-key lines from --settings.
   local settings_dir="$work/store-extension-settings"
-  local setting_args=()
-  local setting_index=0 pair key value setting_file
+  local setting_args=() seen_keys=()
+  local setting_index=0 pair key value setting_file seen existing
   (umask 077 && mkdir -p "$settings_dir")
   for pair in ${settings_pairs[@]+"${settings_pairs[@]}"}; do
     [[ "$pair" == *=* && -n "${pair%%=*}" ]] ||
       fail "invalid store-extension setting (expected key=value)"
     key="${pair%%=*}"
     value="${pair#*=}"
+    seen=0
+    for existing in ${seen_keys[@]+"${seen_keys[@]}"}; do
+      if [[ "$existing" == "$key" ]]; then
+        seen=1
+        break
+      fi
+    done
+    ((seen == 0)) || continue
+    seen_keys+=("$key")
     setting_index=$((setting_index + 1))
     setting_file="$settings_dir/setting-$setting_index"
     (umask 077 && printf '%s\n' "$value" >"$setting_file")
@@ -965,6 +995,7 @@ case_store_extension() {
   if ((${#extension_services[@]} > 0)); then
     assert_services_removed "${extension_services[@]}"
   fi
+  retains_extension_data "$extension_id" || fail "the kept data of $extension_id is not listed"
 
   step "Reinstall the store extension"
   install_case_extension --allow-stateless "$ext" ${setting_args[@]+"${setting_args[@]}"}
@@ -982,8 +1013,9 @@ case_store_extension() {
   run_acceptance_phase "$acceptance_script" removed
 
   step "Verify database and Docker state match the baseline"
-  local after_roles after_schemas after_volumes after_networks
+  local after_roles after_databases after_schemas after_volumes after_networks
   after_roles="$(snapshot_database_roles)" || fail "could not list database roles after removal"
+  after_databases="$(snapshot_databases)" || fail "could not list databases after removal"
   after_schemas="$(snapshot_database_schemas)" ||
     fail "could not list database schemas after removal"
   after_volumes="$(snapshot_project_volumes)" ||
@@ -991,8 +1023,10 @@ case_store_extension() {
   after_networks="$(snapshot_project_networks)" ||
     fail "could not list project networks after removal"
   assert_snapshot_matches "database roles" "$baseline_roles" "$after_roles"
+  assert_snapshot_matches "databases" "$baseline_databases" "$after_databases"
   assert_snapshot_matches "database schemas" "$baseline_schemas" "$after_schemas"
   assert_snapshot_matches "project volumes" "$baseline_volumes" "$after_volumes"
+  [[ -z "$(extension_volumes "$extension_id")" ]] || fail "a volume of $extension_id is left"
   assert_snapshot_matches "project networks" "$baseline_networks" "$after_networks"
 }
 
