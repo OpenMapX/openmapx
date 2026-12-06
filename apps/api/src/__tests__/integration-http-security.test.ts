@@ -125,8 +125,8 @@ describe("integration HTTP destinations", () => {
   });
 
   it.each([
-    ["openconditions", "openconditions-ingest"],
-    ["crowd-reports", "openconditions-contributions-api"],
+    ["example-provider", "example-ingest"],
+    ["example-reports", "example-reports-api"],
   ])(
     "lets the built-in %s reach the private %s service the registry resolved, and nothing else",
     async (id, serviceId) => {
