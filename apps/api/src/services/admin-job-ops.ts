@@ -21,6 +21,7 @@ import {
   type OpsSubmitResult,
   opsKindRequiresControlAuthority,
   opsOperationSchema,
+  parseControlRootOperationKey,
   parseOpsJobStatus,
   type TrustedConfigurationPayload,
 } from "@openmapx/core/ops";
@@ -45,7 +46,9 @@ import {
   ApiOpsError,
   createApiOpsClient,
   createDurableOpsKey,
+  DEFAULT_ADMISSION_RECOVERY_TIMEOUT_MS,
   followOpsEvents,
+  lookupOpsOperationWithRecovery,
   OpsObservationPending,
   OpsSettledByOtherRelease,
   submitOpsOperationWithRecovery,
@@ -55,6 +58,7 @@ import {
 const ADMIN_EVENT_LIMIT = ADMIN_JOB_LOG_LIMITS.events;
 const ADMIN_EVENT_BYTE_LIMIT = ADMIN_JOB_LOG_LIMITS.bytes;
 const CANCEL_POLL_ATTEMPTS = 8;
+const MAX_SETTLE_LOOKUP_CONCURRENCY = 8;
 const ADMISSION_REFUSALS = new Set([
   "authentication",
   "authorization",
@@ -291,6 +295,7 @@ async function observeOperation(
   client: ApiOpsClient,
   options: ExecuteAdminJobOperationOptions,
   fresh = false,
+  preserveCheckpointResult = false,
 ): Promise<unknown> {
   if (projected.terminal) await checkpointTerminalCopy(context, projection, projected);
   if (!projected.terminal) context.signal.throwIfAborted();
@@ -337,7 +342,12 @@ async function observeOperation(
   const settledByOtherRelease = (error: OpsSettledByOtherRelease): never => {
     if (opsKindRequiresControlAuthority(projected.kind))
       throw new OpsObservationPending(error.identity, "recovery_required");
-    context.checkpointResult = { ...context.checkpointResult, configuration: error.configuration };
+    if (!preserveCheckpointResult) {
+      context.checkpointResult = {
+        ...context.checkpointResult,
+        configuration: error.configuration,
+      };
+    }
     projected.settlement = error.settlement;
     projected.terminal = true;
     projected.phase = "terminal";
@@ -524,7 +534,7 @@ async function observeOperation(
     const result = observed.result;
     projected.result = result;
     const configuration = configurationApplyResultSchema.safeParse(result);
-    if (configuration.success)
+    if (configuration.success && !preserveCheckpointResult)
       context.checkpointResult = {
         ...context.checkpointResult,
         configuration: configuration.data,
@@ -551,7 +561,17 @@ async function observeOperation(
         throw new JobObservationPending("recovery_required");
       }
       if (!terminalStatus) {
-        if (!projected.operationId && fresh && ADMISSION_REFUSALS.has(error.errorClass)) {
+        const deadlineAt = entryRequestedDeadlineAt(projected);
+        const expiredResubmitRefusal =
+          !fresh &&
+          error.errorClass === "expired" &&
+          deadlineAt !== undefined &&
+          Date.now() >= deadlineAt;
+        if (
+          !projected.operationId &&
+          (fresh || expiredResubmitRefusal) &&
+          ADMISSION_REFUSALS.has(error.errorClass)
+        ) {
           projected.phase = "refused";
           projected.terminal = true;
           projected.errorClass = error.errorClass;
@@ -566,15 +586,17 @@ async function observeOperation(
       projected.errorClass = error.errorClass;
       projected.terminal = true;
       projected.phase = "terminal";
-      context.checkpointResult = {
-        ...context.checkpointResult,
-        ...error.failureResult,
-        ...(error.errorClass === "host_update_required"
-          ? { errorCode: "HOST_UPDATE_REQUIRED" }
-          : error.errorClass === "recovery_required"
-            ? { errorCode: "RECOVERY_REQUIRED" }
-            : {}),
-      };
+      if (!preserveCheckpointResult) {
+        context.checkpointResult = {
+          ...context.checkpointResult,
+          ...error.failureResult,
+          ...(error.errorClass === "host_update_required"
+            ? { errorCode: "HOST_UPDATE_REQUIRED" }
+            : error.errorClass === "recovery_required"
+              ? { errorCode: "RECOVERY_REQUIRED" }
+              : {}),
+        };
+      }
       await checkpointTerminalCopy(context, projection, projected, terminalStatus);
     } else if (
       !(error instanceof JobObservationPending) &&
@@ -584,16 +606,18 @@ async function observeOperation(
     }
     throw error;
   } finally {
-    context.checkpointResult = {
-      ...context.checkpointResult,
-      ...projected.failureResult,
-      ...(projection.truncated ? { logTruncated: true } : {}),
-    };
-    if (projected.diagnostics)
+    if (!preserveCheckpointResult) {
       context.checkpointResult = {
         ...context.checkpointResult,
-        diagnostics: projected.diagnostics,
+        ...projected.failureResult,
+        ...(projection.truncated ? { logTruncated: true } : {}),
       };
+      if (projected.diagnostics)
+        context.checkpointResult = {
+          ...context.checkpointResult,
+          diagnostics: projected.diagnostics,
+        };
+    }
     if (!ownershipLost) await safeCheckpoint();
   }
 }
@@ -613,6 +637,187 @@ function endsWithRecoveryRequired(context: JobContext, projected: ProjectedOpera
   );
 }
 
+export interface SettleRemainingAdminJobOperationsOptions {
+  recoveryTimeoutMs?: number;
+  pollIntervalMs?: number;
+  now?: () => number;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+function entryRequestedDeadlineAt(entry: ProjectedOperation): number | undefined {
+  if (entry.attempt?.requestedDeadlineAt !== undefined) return entry.attempt.requestedDeadlineAt;
+  try {
+    return parseControlRootOperationKey(entry.operationKey).notAfter;
+  } catch {
+    return undefined;
+  }
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let nextIndex = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await worker(items[index] as T);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
+/**
+ * Observe any remaining non-terminal projection entries before a job settles.
+ * Entries with an `operationId` are observed read-only onto the live context.
+ * Entries without one are looked up read-only with bounded concurrency (never
+ * resubmitted) and closed as `refused`/`expired` only after their original
+ * request deadline has passed and lookup confirms `not_found` across the full
+ * submit-recovery window; otherwise they remain non-terminal for reconciliation.
+ */
+export async function settleRemainingAdminJobOperations(
+  ctx: JobContext,
+  client?: ApiOpsClient,
+  options: SettleRemainingAdminJobOperationsOptions = {},
+): Promise<void> {
+  const initial = readProjection(ctx.protocol, ctx.checkpointResult);
+  const unsettled = Object.values(initial.operations).filter((entry) => !entry.terminal);
+  if (unsettled.length === 0) return;
+  const resolvedClient = client ?? createApiOpsClient();
+  const now = options.now ?? Date.now;
+  const recoveryTimeoutMs = options.recoveryTimeoutMs ?? DEFAULT_ADMISSION_RECOVERY_TIMEOUT_MS;
+  const previousObservationOnly = ctx.observationOnly;
+  const savedCheckpointResult = ctx.checkpointResult
+    ? structuredClone(ctx.checkpointResult)
+    : ctx.checkpointResult;
+  ctx.observationOnly = true;
+  try {
+    const withOperationId = unsettled.filter((entry) => entry.operationId !== undefined);
+    const withoutOperationId = unsettled.filter(
+      (entry): entry is ProjectedOperation & { operation: OpsOperation } =>
+        entry.operationId === undefined && entry.operation !== undefined,
+    );
+
+    for (const candidate of withOperationId) {
+      const projection = readProjection(ctx.protocol, ctx.checkpointResult);
+      const entry = projection.operations[candidate.operationKey];
+      if (!entry || entry.terminal || !entry.operationId) continue;
+      try {
+        await observeOperation(ctx, projection, entry, resolvedClient, {}, false, true);
+      } catch (error) {
+        if (error instanceof JobOwnershipLost) throw error;
+      }
+    }
+
+    if (withoutOperationId.length === 0) return;
+
+    type LookupProbe =
+      | {
+          operationKey: string;
+          expired: boolean;
+          deadlineAt: number | undefined;
+          result: Awaited<ReturnType<typeof lookupOpsOperationWithRecovery>>;
+        }
+      | {
+          operationKey: string;
+          expired: boolean;
+          deadlineAt: number | undefined;
+          error: unknown;
+        };
+
+    // Poll entries without an operationId with bounded concurrency so multiple
+    // expired never-admitted entries share one window without bursting lookups.
+    const probes: LookupProbe[] = await mapWithConcurrency(
+      withoutOperationId,
+      MAX_SETTLE_LOOKUP_CONCURRENCY,
+      async (entry): Promise<LookupProbe> => {
+        const operation = entry.operation;
+        const deadlineAt = entryRequestedDeadlineAt(entry);
+        const expired = deadlineAt !== undefined && now() >= deadlineAt;
+        const execution = entry.attempt
+          ? { requestedDeadlineAt: entry.attempt.requestedDeadlineAt }
+          : undefined;
+        try {
+          const result = await lookupOpsOperationWithRecovery(
+            resolvedClient,
+            operation,
+            entry.operationKey,
+            {
+              signal: ctx.signal,
+              recoveryTimeoutMs: expired ? recoveryTimeoutMs : Math.min(2_000, recoveryTimeoutMs),
+              pollIntervalMs: options.pollIntervalMs,
+              sleep: options.sleep,
+              ...(expired ? {} : { maxAttempts: 1 }),
+              ...(execution ? { execution } : {}),
+            },
+          );
+          return { operationKey: entry.operationKey, expired, deadlineAt, result };
+        } catch (error) {
+          return { operationKey: entry.operationKey, expired, deadlineAt, error };
+        }
+      },
+    );
+
+    for (const probe of probes) {
+      const projection = readProjection(ctx.protocol, ctx.checkpointResult);
+      const entry = projection.operations[probe.operationKey];
+      if (!entry || entry.terminal || entry.operationId) continue;
+      if ("error" in probe) {
+        if (probe.error instanceof JobOwnershipLost) throw probe.error;
+        if (
+          (probe.error instanceof OpsClientError ||
+            probe.error instanceof OpsSettledByOtherRelease) &&
+          probe.error.settlement &&
+          !opsKindRequiresControlAuthority(entry.kind)
+        ) {
+          entry.settlement = probe.error.settlement;
+          entry.terminal = true;
+          entry.phase = "terminal";
+          delete entry.outcome;
+          await persistProjection(ctx, projection);
+        }
+        continue;
+      }
+      if (probe.result.outcome === "found") {
+        entry.operationId = probe.result.admission.operationId;
+        entry.fingerprint = probe.result.admission.fingerprint;
+        entry.deadlineAt = probe.result.admission.deadlineAt;
+        entry.phase = "observing";
+        await persistProjection(ctx, projection);
+        const refreshed = readProjection(ctx.protocol, ctx.checkpointResult);
+        const observing = refreshed.operations[probe.operationKey];
+        if (!observing || observing.terminal) continue;
+        try {
+          await observeOperation(ctx, refreshed, observing, resolvedClient, {}, false, true);
+        } catch (error) {
+          if (error instanceof JobOwnershipLost) throw error;
+        }
+        continue;
+      }
+      if (
+        probe.expired &&
+        probe.deadlineAt !== undefined &&
+        probe.result.outcome === "not_found" &&
+        now() >= probe.deadlineAt &&
+        !ctx.signal.aborted
+      ) {
+        entry.phase = "refused";
+        entry.terminal = true;
+        entry.errorClass = "expired";
+        delete entry.outcome;
+        await persistProjection(ctx, projection);
+      }
+    }
+  } finally {
+    ctx.checkpointResult = savedCheckpointResult;
+    ctx.observationOnly = previousObservationOnly;
+  }
+}
+
 /** Reconciliation observes retained attempts only. It never invokes the original handler. */
 export async function resumeAdminJobObservation(
   ctx: JobContext,
@@ -627,8 +832,14 @@ export async function resumeAdminJobObservation(
   } catch {
     throw new JobObservationPending("transport");
   }
+  const settledBefore = ctx.checkpointResult?._settled as
+    | { status?: string; result?: Record<string, unknown>; error?: string }
+    | undefined;
+  const hasSettledOutcome =
+    settledBefore?.status === "succeeded" || settledBefore?.status === "failed";
   let failure: ApiOpsError | undefined;
   for (const operation of entries) {
+    if (hasSettledOutcome && operation.phase === "refused" && operation.terminal) continue;
     try {
       await observeOperation(ctx, projection, operation, client, {});
     } catch (error) {

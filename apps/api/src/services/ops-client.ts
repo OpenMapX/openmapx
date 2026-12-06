@@ -6,6 +6,7 @@ import {
   type ConfigurationApplyResult,
   configurationApplyOfSettlement,
   configurationApplyResultSchema,
+  isOpsBusyHolderMessage,
   OPS_KIND_POLICIES,
   OPS_MAX_EVENT_BATCH,
   OPS_MAX_EVENT_MESSAGE_BYTES,
@@ -16,6 +17,7 @@ import {
   type OpsErrorClass,
   type OpsEventBatch,
   type OpsFailureResult,
+  type OpsJobStatus,
   type OpsJobStatusFor,
   type OpsOperation,
   type OpsOperationKind,
@@ -39,12 +41,15 @@ const MAX_STREAM_EVENTS = 2_000;
 const MAX_STREAM_BYTES = 1024 * 1024;
 const MAX_TRANSIENT_STATUS_ATTEMPTS = 3;
 const AMBIGUOUS_ADMISSION_RECOVERY_MS = 2_000;
+export const DEFAULT_ADMISSION_RECOVERY_TIMEOUT_MS = 35_000;
 
 export type ApiOpsClient = Pick<OpsClient, "execute" | "status" | "events" | "cancel" | "lookup">;
 
+export type ApiOpsErrorClass = OpsErrorClass | "expired";
+
 export class ApiOpsError extends Error {
   constructor(
-    readonly errorClass: OpsErrorClass,
+    readonly errorClass: ApiOpsErrorClass,
     readonly failureResult?: OpsFailureResult,
   ) {
     super(
@@ -69,7 +74,9 @@ export class OpsObservationPending extends Error {
       | "observer_deadline"
       | "recovery_required"
       | "unavailable"
-      | "invalid_identity",
+      | "invalid_identity"
+      | "busy",
+    readonly detail?: string,
   ) {
     super("Operations observation is pending");
     this.name = "OpsObservationPending";
@@ -216,7 +223,7 @@ function translateError(error: unknown): never {
   throw error;
 }
 
-function errorClass(error: unknown): OpsErrorClass | undefined {
+function errorClass(error: unknown): ApiOpsErrorClass | undefined {
   if (error instanceof ApiOpsError || error instanceof OpsClientError) return error.errorClass;
   return undefined;
 }
@@ -229,6 +236,14 @@ function isAbortError(error: unknown): boolean {
 
 function isTransientTransportError(error: unknown): boolean {
   return isAbortError(error) || ["runtime", "timeout", "busy"].includes(errorClass(error) ?? "");
+}
+
+function busyHolderDetail(error: unknown): string | undefined {
+  return error instanceof OpsClientError &&
+    error.errorClass === "busy" &&
+    isOpsBusyHolderMessage(error.message)
+    ? error.message
+    : undefined;
 }
 
 function validatePositiveBounded(value: number, maximum: number, label: string): void {
@@ -507,6 +522,116 @@ export async function executeAndWait<K extends OpsOperationKind>(
   }
 }
 
+export interface LookupOpsOperationOptions {
+  signal?: AbortSignal;
+  recoveryTimeoutMs?: number;
+  pollIntervalMs?: number;
+  maxAttempts?: number;
+  execution?: { requestedDeadlineAt: number };
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+export type OpsLookupRecoveryResult<K extends OpsOperationKind> =
+  | { outcome: "found"; admission: Extract<OpsSubmitResult<K>, { execution: "async" }> }
+  | { outcome: "not_found" }
+  | { outcome: "pending" };
+
+function asyncAdmissionFromStatus<K extends OpsOperationKind>(
+  kind: K,
+  status: OpsJobStatus,
+): Extract<OpsSubmitResult<K>, { execution: "async" }> {
+  return {
+    execution: "async",
+    version: status.version,
+    operationId: status.operationId,
+    operationKey: status.operationKey,
+    kind,
+    state: status.state,
+    admittedAt: status.admittedAt,
+    deadlineAt: status.deadlineAt,
+    fingerprint: status.fingerprint,
+  } as Extract<OpsSubmitResult<K>, { execution: "async" }>;
+}
+
+/**
+ * Poll `client.lookup` across the full admission recovery window before
+ * trusting `not_found`. Returns `"not_found"` only when the full window
+ * elapsed without caller cancellation and the final answer was `not_found`.
+ */
+export async function lookupOpsOperationWithRecovery<K extends OpsOperationKind>(
+  client: ApiOpsClient,
+  operation: Extract<OpsOperation, { kind: K }>,
+  operationKey: string,
+  options: LookupOpsOperationOptions = {},
+): Promise<OpsLookupRecoveryResult<K>> {
+  const recoveryTimeoutMs = options.recoveryTimeoutMs ?? DEFAULT_ADMISSION_RECOVERY_TIMEOUT_MS;
+  validatePositiveBounded(
+    recoveryTimeoutMs,
+    DEFAULT_ADMISSION_RECOVERY_TIMEOUT_MS,
+    "admission recovery timeout",
+  );
+  const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+  validatePositiveBounded(pollIntervalMs, 10_000, "operations poll interval");
+  const sleep = options.sleep ?? defaultSleep;
+  const windowController = new AbortController();
+  const windowTimer = setTimeout(() => windowController.abort(), recoveryTimeoutMs);
+  windowTimer.unref?.();
+  const recoverySignal = options.signal
+    ? AbortSignal.any([windowController.signal, options.signal])
+    : windowController.signal;
+  let unknownToAgent = false;
+  let attempts = 0;
+  try {
+    for (;;) {
+      attempts += 1;
+      try {
+        const status = await client.lookup(operation, operationKey, {
+          signal: recoverySignal,
+          execution: options.execution,
+        });
+        if (status.kind !== operation.kind || status.operationKey !== operationKey)
+          throw new OpsObservationPending(
+            { kind: operation.kind, operationKey },
+            "invalid_identity",
+          );
+        return {
+          outcome: "found",
+          admission: asyncAdmissionFromStatus(operation.kind, status),
+        };
+      } catch (lookupError) {
+        if (lookupError instanceof OpsObservationPending) throw lookupError;
+        // Another release's agent finished it: its row states what it settled.
+        if (lookupError instanceof OpsClientError && lookupError.settlement)
+          throw new OpsSettledByOtherRelease(
+            { kind: operation.kind, operationKey },
+            lookupError.settlement,
+          );
+        const lookupClass = errorClass(lookupError);
+        if (lookupClass !== "not_found" && !isTransientTransportError(lookupError)) {
+          throw new OpsObservationPending({ kind: operation.kind, operationKey }, "unavailable");
+        }
+        unknownToAgent = lookupClass === "not_found";
+        if (
+          recoverySignal.aborted ||
+          (options.maxAttempts !== undefined && attempts >= options.maxAttempts)
+        )
+          break;
+        try {
+          await sleep(pollIntervalMs, recoverySignal);
+        } catch {
+          break;
+        }
+      }
+    }
+    if (unknownToAgent && windowController.signal.aborted && !options.signal?.aborted) {
+      return { outcome: "not_found" };
+    }
+    return { outcome: "pending" };
+  } finally {
+    clearTimeout(windowTimer);
+  }
+}
+
 export async function submitOpsOperationWithRecovery<K extends OpsOperationKind>(
   client: ApiOpsClient,
   operation: Extract<OpsOperation, { kind: K }>,
@@ -547,64 +672,27 @@ export async function submitOpsOperationWithRecovery<K extends OpsOperationKind>
       OPS_KIND_POLICIES[operation.kind].execution === "sync"
     )
       translateError(error);
-    const recoveryTimeoutMs = options.recoveryTimeoutMs ?? 35_000;
-    validatePositiveBounded(recoveryTimeoutMs, 35_000, "admission recovery timeout");
-    const recoverySignal = options.signal
-      ? AbortSignal.any([AbortSignal.timeout(recoveryTimeoutMs), options.signal])
-      : AbortSignal.timeout(recoveryTimeoutMs);
-    let unknownToAgent = false;
-    for (;;) {
-      try {
-        const status = await client.lookup(operation, operationKey, {
-          signal: recoverySignal,
-          execution: options.execution,
-        });
-        if (status.kind !== operation.kind || status.operationKey !== operationKey)
-          throw new OpsObservationPending(
-            { kind: operation.kind, operationKey },
-            "invalid_identity",
-          );
-        return {
-          execution: "async",
-          version: status.version,
-          operationId: status.operationId,
-          operationKey: status.operationKey,
-          kind: operation.kind,
-          state: status.state,
-          admittedAt: status.admittedAt,
-          deadlineAt: status.deadlineAt,
-          fingerprint: status.fingerprint,
-        } as OpsSubmitResult<K>;
-      } catch (lookupError) {
-        if (lookupError instanceof OpsObservationPending) throw lookupError;
-        // Another release's agent finished it: its row states what it settled.
-        if (lookupError instanceof OpsClientError && lookupError.settlement)
-          throw new OpsSettledByOtherRelease(
-            { kind: operation.kind, operationKey },
-            lookupError.settlement,
-          );
-        const lookupClass = errorClass(lookupError);
-        if (lookupClass !== "not_found" && !isTransientTransportError(lookupError)) {
-          throw new OpsObservationPending({ kind: operation.kind, operationKey }, "unavailable");
-        }
-        unknownToAgent = lookupClass === "not_found";
-        if (recoverySignal.aborted) break;
-        try {
-          await defaultSleep(250, recoverySignal);
-        } catch {
-          break;
-        }
-      }
-    }
+    const lookedUp = await lookupOpsOperationWithRecovery(client, operation, operationKey, {
+      signal: options.signal,
+      recoveryTimeoutMs: options.recoveryTimeoutMs,
+      execution: options.execution,
+    });
+    if (lookedUp.outcome === "found") return lookedUp.admission;
     // A request recorded as attempted that the agent still does not know never
     // reached it. Send it again under its original key; the agent admits one
     // operation per key and refuses the key with any other body.
     if (
       !options.admissionAlreadyAttempted ||
-      !unknownToAgent ||
+      lookedUp.outcome !== "not_found" ||
       OPS_KIND_POLICIES[operation.kind].execution !== "async"
-    )
-      throw new OpsObservationPending({ kind: operation.kind, operationKey }, "transport");
+    ) {
+      const busy = errorClass(firstError) === "busy";
+      throw new OpsObservationPending(
+        { kind: operation.kind, operationKey },
+        busy ? "busy" : "transport",
+        busyHolderDetail(firstError),
+      );
+    }
     throwIfAborted(options.signal);
     try {
       return await client.execute(operation, {
@@ -615,8 +703,58 @@ export async function submitOpsOperationWithRecovery<K extends OpsOperationKind>
         payload: options.payload,
       });
     } catch (error) {
-      if (isTransientTransportError(error))
-        throw new OpsObservationPending({ kind: operation.kind, operationKey }, "transport");
+      if (isTransientTransportError(error)) {
+        const busy = errorClass(error) === "busy";
+        throw new OpsObservationPending(
+          { kind: operation.kind, operationKey },
+          busy ? "busy" : "transport",
+          busyHolderDetail(error),
+        );
+      }
+      const requestedDeadlineAt = options.execution?.requestedDeadlineAt;
+      if (
+        error instanceof OpsClientError &&
+        error.errorClass === "recovery_required" &&
+        error.status === 409 &&
+        requestedDeadlineAt !== undefined &&
+        Date.now() >= requestedDeadlineAt
+      ) {
+        const confirmSignal = options.signal
+          ? AbortSignal.any([options.signal, AbortSignal.timeout(AMBIGUOUS_ADMISSION_RECOVERY_MS)])
+          : AbortSignal.timeout(AMBIGUOUS_ADMISSION_RECOVERY_MS);
+        try {
+          const status = await client.lookup(operation, operationKey, {
+            signal: confirmSignal,
+            execution: options.execution,
+          });
+          if (status.kind !== operation.kind || status.operationKey !== operationKey) {
+            throw new OpsObservationPending(
+              { kind: operation.kind, operationKey },
+              "invalid_identity",
+            );
+          }
+          return asyncAdmissionFromStatus(operation.kind, status);
+        } catch (lookupError) {
+          if (lookupError instanceof OpsObservationPending) throw lookupError;
+          if (lookupError instanceof OpsClientError && lookupError.settlement) {
+            throw new OpsSettledByOtherRelease(
+              { kind: operation.kind, operationKey },
+              lookupError.settlement,
+            );
+          }
+          if (
+            errorClass(lookupError) === "not_found" &&
+            Date.now() >= requestedDeadlineAt &&
+            !options.signal?.aborted
+          ) {
+            throw new ApiOpsError("expired");
+          }
+          throw new OpsObservationPending(
+            { kind: operation.kind, operationKey },
+            "recovery_required",
+          );
+        }
+      }
       translateError(error);
     }
   }

@@ -1,4 +1,5 @@
 import { approvedGrantsSchema } from "@openmapx/core/api-contracts";
+import { isOpsBusyHolderMessage } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { and, eq, exists, inArray, sql } from "drizzle-orm";
 import { db } from "../db";
@@ -130,9 +131,47 @@ function safeDiagnostic(error: unknown): string {
   return sanitizeExtensionOutputString(error instanceof Error ? error.message : String(error));
 }
 
-/** The most specific message a failure allows: an operation's error class rides along. */
-function failureMessage(error: unknown): string {
-  if (error instanceof ApiOpsError) return `${error.message} (${error.errorClass})`;
+function lastRecordedBusyHolder(ctx?: JobContext): string | undefined {
+  const observation = ctx?.checkpointResult?.observation as
+    | { reason?: unknown; detail?: unknown }
+    | undefined;
+  if (
+    observation?.reason === "busy" &&
+    typeof observation.detail === "string" &&
+    isOpsBusyHolderMessage(observation.detail)
+  ) {
+    return observation.detail;
+  }
+  const logged = ctx?.checkpointResult?._busyLoggedHolders;
+  if (Array.isArray(logged)) {
+    for (let index = logged.length - 1; index >= 0; index -= 1) {
+      const candidate = logged[index];
+      if (typeof candidate === "string" && isOpsBusyHolderMessage(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** The most specific message a failure allows: an operation's error class and first diagnostic line ride along. */
+function failureMessage(error: unknown, ctx?: JobContext): string {
+  if (error instanceof ApiOpsError) {
+    if (error.errorClass === "expired") {
+      const holder = lastRecordedBusyHolder(ctx);
+      return holder
+        ? `Target stayed busy past the request deadline (${sanitizeExtensionOutputString(holder)})`
+        : "The operation was not admitted before its request deadline";
+    }
+    const base = `${sanitizeExtensionOutputString(error.message)} (${error.errorClass})`;
+    const detail =
+      error.failureResult?.diagnostics?.tail.find(
+        (entry) => entry.stream === "stderr" && entry.message.trim().length > 0,
+      )?.message ??
+      error.failureResult?.diagnostics?.tail.find((entry) => entry.message.trim().length > 0)
+        ?.message;
+    return detail ? `${base}: ${sanitizeExtensionOutputString(detail)}` : base;
+  }
   return safeDiagnostic(error);
 }
 
@@ -142,6 +181,83 @@ function isPending(error: unknown): boolean {
     error instanceof OpsObservationPending ||
     error instanceof JobOwnershipLost
   );
+}
+
+function committedEnabledServiceIds(value: unknown): string[] | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const entry = value as { outcome?: unknown; enabledServiceIds?: unknown };
+  if (
+    entry.outcome === "committed" &&
+    Array.isArray(entry.enabledServiceIds) &&
+    entry.enabledServiceIds.every((id): id is string => typeof id === "string")
+  ) {
+    return entry.enabledServiceIds;
+  }
+  return null;
+}
+
+/**
+ * Restores only the missing started service IDs on top of the current registry
+ * set from this job's newest committed configuration outcome when a re-run
+ * after an API restart replays selection/render against a stale boot-time env.
+ */
+export function restoreAppliedSelectionFromJob(
+  ctx: JobContext,
+  operationKeys: readonly string[],
+  expectedEnabledIds: readonly string[],
+): void {
+  const registry = getServiceRegistry();
+  const missing = expectedEnabledIds.filter((id) => registry.get(id)?.enabled !== true);
+  if (missing.length === 0) return;
+
+  const outcomes = ctx.checkpointResult?._configurationOutcomes as
+    | Record<string, unknown>
+    | undefined;
+  const candidates: unknown[] = [ctx.checkpointResult?.configuration];
+  for (let index = expectedEnabledIds.length - 1; index >= 0; index -= 1) {
+    const serviceId = expectedEnabledIds[index];
+    if (!serviceId) continue;
+    candidates.push(
+      outcomes?.[
+        createDurableOpsKey("admin-job.config.prepare", `${ctx.jobId}:start:${serviceId}`)
+      ],
+    );
+  }
+  for (const key of operationKeys) {
+    candidates.push(outcomes?.[key]);
+  }
+
+  let newestCommitted: string[] | null = null;
+  for (const candidate of candidates) {
+    const enabled = committedEnabledServiceIds(candidate);
+    if (enabled) {
+      newestCommitted = enabled;
+      break;
+    }
+  }
+  if (!newestCommitted) return;
+
+  const toEnable = missing.filter((id) => newestCommitted.includes(id));
+  if (toEnable.length === 0) return;
+
+  const currentEnabled = new Set(
+    registry
+      .list()
+      .filter((service) => service.enabled)
+      .map((service) => service.manifest.id),
+  );
+  for (const id of toEnable) currentEnabled.add(id);
+
+  if (
+    "applyInitialEnabledIds" in registry &&
+    typeof (registry as { applyInitialEnabledIds?: unknown }).applyInitialEnabledIds === "function"
+  ) {
+    (registry as { applyInitialEnabledIds(ids: Set<string>): void }).applyInitialEnabledIds(
+      currentEnabled,
+    );
+  } else {
+    registry.applyEnabledIds(currentEnabled);
+  }
 }
 
 /**
@@ -839,6 +955,10 @@ async function installExtensionNow(
           );
         }
       }
+      const selectionEnableKey = createDurableOpsKey(
+        "extension.selection.enable",
+        `${ctx.jobId}:${manifest.id}`,
+      );
       const newlyEnabled = await extensionStep(workflow, "selection.enable", started, async () => {
         const roots = ledger.selectedRootsBefore;
         // Recorded above whenever the extension brings services.
@@ -849,7 +969,7 @@ async function installExtensionNow(
             ctx,
             [...roots, ...added],
             false,
-            createDurableOpsKey("extension.selection.enable", `${ctx.jobId}:${manifest.id}`),
+            selectionEnableKey,
             ctx.signal,
           );
         return added;
@@ -858,15 +978,22 @@ async function installExtensionNow(
 
       step = "render";
       await ctx.log("Rendering compose...");
+      const renderOperationKey = createDurableOpsKey(
+        "extension.config.render",
+        `${ctx.jobId}:${manifest.id}`,
+      );
       const rendered = await renderAndPersistCompose({
         ctx,
-        operationKey: createDurableOpsKey("extension.config.render", `${ctx.jobId}:${manifest.id}`),
+        operationKey: renderOperationKey,
         signal: ctx.signal,
       });
+      restoreAppliedSelectionFromJob(ctx, [renderOperationKey, selectionEnableKey], started);
+      // Pull every started service against the rendered revision before
+      // starting any: starting a service publishes a new configuration
+      // generation, which would make later pulls against `rendered` stale.
+      // Pull failure is fatal: starting a cached image would make the recorded
+      // extension version claim an artifact that was never acquired.
       for (const serviceId of started) {
-        // The rendered reference includes the mandatory digest. Pull failure is
-        // fatal: starting a cached image would make the recorded extension
-        // version claim an artifact that was never acquired.
         step = "pull";
         const pulled = await dockerComposeAction(serviceId, "pull", {
           expectedConfigurationRevisionId: rendered.revisionId,
@@ -880,6 +1007,8 @@ async function installExtensionNow(
         if (pulled.exitCode !== 0) {
           throw new Error(`Failed to pull community service image ${serviceId}`);
         }
+      }
+      for (const serviceId of started) {
         step = "start";
         await serviceStart(serviceId, ctx);
       }
@@ -1166,7 +1295,7 @@ async function installExtensionNow(
       throw err;
     if (bookkeepingCommitted) throw err;
     if (!rollbackRequired) throw err;
-    const failure: InstallFailure = { step, message: failureMessage(err) };
+    const failure: InstallFailure = { step, message: failureMessage(err, ctx) };
     await ctx.log(`${failureSentence(ledger, failure)}. Rolling back...`, "stderr").catch(() => {});
     await extensionStep(workflow, "rollback.intent", {}, async () => ({ ledger, ...failure }));
     return finishRollback(ctx, workflow, ledger, failure);

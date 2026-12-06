@@ -14,6 +14,7 @@ import {
   canonicalJson,
   coordinatorLifecycleMetadataSchema,
   type PreparedConfigurationRecord,
+  type ProcessDiagnostics,
   servicePullResultSchema,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
@@ -28,7 +29,7 @@ import {
   runContainedStreamingProcess,
 } from "./docker-runtime";
 import type { OwnedServiceResolver } from "./owned-services";
-import { safeProcessDiagnostic } from "./process-output";
+import { createBoundedProcessOutput, safeProcessDiagnostic } from "./process-output";
 import type { OpsRuntime } from "./runtime";
 import { OpsExecutionFailure } from "./runtime";
 import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
@@ -91,30 +92,74 @@ interface ServicePullSource {
   ownedServices: OwnedServiceResolver;
   execFile?: DockerRuntimeOptions["execFile"];
 }
+function pullDiagnostics(
+  message: string,
+  onLine?: (stream: "stdout" | "stderr", line: string) => void,
+): { diagnostics: ProcessDiagnostics } {
+  const output = createBoundedProcessOutput({
+    onLine: onLine ?? (() => undefined),
+    redact: safeProcessDiagnostic,
+  });
+  output.write("stderr", Buffer.from(message, "utf8"));
+  return { diagnostics: output.end() };
+}
+
+function errorStderrText(error: unknown): string {
+  if (error && typeof error === "object" && "stderr" in error) {
+    const stderr = (error as { stderr?: unknown }).stderr;
+    if (typeof stderr === "string" && stderr.trim().length > 0) return stderr;
+    if (Buffer.isBuffer(stderr) && stderr.length > 0) {
+      const text = stderr.toString("utf8");
+      if (text.trim().length > 0) return text;
+    }
+  }
+  return "";
+}
+
+function isProcessTimeout(error: unknown, signal: AbortSignal): boolean {
+  if (signal.aborted) return false;
+  if (!error || typeof error !== "object") return false;
+  const record = error as { killed?: unknown; code?: unknown };
+  return record.killed === true || record.code === "ETIMEDOUT";
+}
+
 export function installServicePullRuntime(runtime: OpsRuntime, options: ServicePullSource) {
   runtime["service.pull"] = async (operation, context) => {
     if (operation.serviceId === "data-manager" && !operation.candidateId)
-      throw new OpsExecutionFailure("configuration_prerequisite", {});
+      throw new OpsExecutionFailure(
+        "configuration_prerequisite",
+        pullDiagnostics("Coordinator pull requires an update candidate"),
+      );
     try {
       return await services.withConfigurationGenerationWriter(
         options.infraDir,
         async () => {
           const authority = context.controlAuthority;
           if (!authority || !context.execution || context.artifactLease || context.ownedTargetLease)
-            throw Error("Normal pull admission without a target lease required");
+            throw new OpsExecutionFailure(
+              "configuration_prerequisite",
+              pullDiagnostics("Normal pull admission without a target lease required"),
+            );
           await assertControlExecutionForward(authority);
           const admitted = authority;
           if (
             services.currentConfigurationGeneration(options.infraDir) !==
             operation.expectedConfigurationRevisionId
           )
-            throw Error("Pull configuration revision changed");
+            throw new OpsExecutionFailure(
+              "conflict",
+              pullDiagnostics("Pull configuration revision changed"),
+            );
           const registry = await options.loadAuthority();
           let imageReference: string, releaseSelectionDigest: string | null;
           if (operation.candidateId) {
             // The image the coordinator update's candidate renders, pulled only
             // as that update's own first step while the old coordinator runs.
-            if (!options.candidateSource) throw Error("Original pull candidate unavailable");
+            if (!options.candidateSource)
+              throw new OpsExecutionFailure(
+                "configuration_prerequisite",
+                pullDiagnostics("Original pull candidate unavailable"),
+              );
             const candidate = await readConfigurationCandidate(
                 options.candidateSource,
                 operation.candidateId,
@@ -127,7 +172,10 @@ export function installServicePullRuntime(runtime: OpsRuntime, options: ServiceP
               candidate.operation.expectedCurrentRevisionId !==
                 operation.expectedConfigurationRevisionId
             )
-              throw Error("Coordinator update candidate required");
+              throw new OpsExecutionFailure(
+                "conflict",
+                pullDiagnostics("Coordinator update candidate required"),
+              );
             verifyConfigurationSourceWitness({
               installation: admitted.installation.installation,
               infraDir: options.infraDir,
@@ -141,7 +189,10 @@ export function installServicePullRuntime(runtime: OpsRuntime, options: ServiceP
                 (s) => s.serviceId === "data-manager",
               )?.state !== "running"
             )
-              throw Error("Ready old coordinator required before image pull");
+              throw new OpsExecutionFailure(
+                "configuration_prerequisite",
+                pullDiagnostics("Ready old coordinator required before image pull"),
+              );
             await assertConfigurationCoordinatorReady(context.signal);
           } else {
             const selected = services.readServiceReleaseImageSelection(
@@ -179,19 +230,28 @@ export function installServicePullRuntime(runtime: OpsRuntime, options: ServiceP
             await beginControlEffect(authority);
           }
           const pullArgs = ["image", "pull", imageReference];
-          if (options.execFile)
-            await options.execFile("docker", pullArgs, {
-              signal: context.signal,
-              timeout: Math.min(15 * 60000, remaining()),
-              maxBuffer: 1024 * 1024,
-            });
-          else
+          if (options.execFile) {
+            try {
+              await options.execFile("docker", pullArgs, {
+                signal: context.signal,
+                timeout: Math.min(15 * 60000, remaining()),
+                maxBuffer: 1024 * 1024,
+              });
+            } catch (error) {
+              if (error instanceof OpsExecutionFailure) throw error;
+              throw new OpsExecutionFailure(
+                isProcessTimeout(error, context.signal) ? "timeout" : "runtime",
+                pullDiagnostics(errorStderrText(error), context.emitLog),
+              );
+            }
+          } else {
             await runContainedStreamingProcess("docker", pullArgs, {
               signal: context.signal,
               timeout: Math.min(15 * 60000, remaining()),
               onLine: context.emitLog,
               redact: safeProcessDiagnostic,
             });
+          }
           const imageId = (
             await (options.execFile ?? runContainedProcess)(
               "docker",
@@ -206,7 +266,7 @@ export function installServicePullRuntime(runtime: OpsRuntime, options: ServiceP
             services.currentConfigurationGeneration(options.infraDir) !==
               operation.expectedConfigurationRevisionId
           )
-            throw Error("Pull source changed");
+            throw new OpsExecutionFailure("conflict", pullDiagnostics("Pull source changed"));
           return servicePullResultSchema.parse({
             changed: true,
             revisionId: operation.expectedConfigurationRevisionId,

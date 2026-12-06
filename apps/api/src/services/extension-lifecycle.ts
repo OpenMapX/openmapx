@@ -34,6 +34,7 @@ import {
   applySelectionRoots,
   extensionEffects,
   recoverBeforeExtensionChange,
+  restoreAppliedSelectionFromJob,
 } from "./extension-installer";
 import { claimedExtensionIds } from "./extension-name-claims";
 import { withExtensionChangeLock } from "./extension-recovery";
@@ -413,25 +414,34 @@ async function enableExtensionNow(
       );
       thisRun.selectionBefore = summary;
       const added = serviceIds.filter((svc) => !summary.roots.includes(svc));
+      const selectionEnableKey = createDurableOpsKey(
+        "extension.selection.enable",
+        `${ctx.jobId}:${id}`,
+      );
       if (added.length > 0)
         await extensionStep(workflow, "enable.selection", [...summary.roots, ...added], () =>
           applySelectionRoots(
             ctx,
             [...summary.roots, ...added],
             false,
-            createDurableOpsKey("extension.selection.enable", `${ctx.jobId}:${id}`),
+            selectionEnableKey,
             ctx.signal,
           ),
         );
       await initServiceRegistry({ strict: true });
+      const renderOperationKey = createDurableOpsKey(
+        "extension.enable.render",
+        `${ctx.jobId}:${id}`,
+      );
       const rendered = await renderAndPersistCompose({
         ctx,
-        operationKey: createDurableOpsKey("extension.enable.render", `${ctx.jobId}:${id}`),
+        operationKey: renderOperationKey,
         signal: ctx.signal,
       });
+      restoreAppliedSelectionFromJob(ctx, [renderOperationKey, selectionEnableKey], serviceIds);
       for (const svc of serviceIds) {
-        // As at install: starting a cached image would run an artifact this
-        // release never acquired for the recorded version.
+        // As at install: pull every service against this rendered revision
+        // before starting any, since starting publishes a new generation.
         const pulled = await dockerComposeAction(svc, "pull", {
           expectedConfigurationRevisionId: rendered.revisionId,
           ctx,
@@ -439,6 +449,8 @@ async function enableExtensionNow(
           signal: ctx.signal,
         });
         if (pulled.exitCode !== 0) throw new Error(`Failed to pull community service image ${svc}`);
+      }
+      for (const svc of serviceIds) {
         // Kept with the job, so an undo after a restart knows what to remove
         // before the forward path has replayed this far.
         await extensionStep(workflow, startedStep(svc), svc, async () => null);

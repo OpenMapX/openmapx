@@ -1,10 +1,15 @@
-import { OpsClientError, type OpsOperation } from "@openmapx/core/ops";
+import {
+  createControlRootOperationKey,
+  OpsClientError,
+  type OpsOperation,
+} from "@openmapx/core/ops";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   cancelAdminJobOperations,
   executeAdminJobOperation,
   readProjection,
   resumeAdminJobObservation,
+  settleRemainingAdminJobOperations,
 } from "../admin-job-ops";
 import type { AdminJobProtocol } from "../admin-job-state";
 import type { JobContext } from "../job-runner";
@@ -1258,3 +1263,235 @@ it.each(["log", "checkpoint", "output"])(
     expect(client.execute).not.toHaveBeenCalled();
   },
 );
+
+describe("settleRemainingAdminJobOperations", () => {
+  it("polls multiple expired never-admitted entries concurrently under one recovery window", async () => {
+    vi.useFakeTimers();
+    try {
+      const baseTime = Date.parse("2026-12-06T12:00:00.000Z");
+      vi.setSystemTime(baseTime);
+      const expired = baseTime - 30_000;
+      const revision = `cfg1_${"r".repeat(43)}`;
+      const keys = [1, 2, 3].map((index) =>
+        createControlRootOperationKey({ notAfter: expired, nonce: Buffer.alloc(16, index) }),
+      );
+      const ctx = context();
+      ctx.protocol = {
+        operations: {
+          version: 1,
+          steps: {},
+          eventTotal: 0,
+          byteTotal: 0,
+          truncated: false,
+          operations: Object.fromEntries(
+            keys.map((key, index) => [
+              key,
+              {
+                kind: "service.start",
+                operationKey: key,
+                operation: {
+                  kind: "service.start",
+                  serviceId: `svc-${index + 1}`,
+                  expectedConfigurationRevisionId: revision,
+                },
+                phase: "admitting",
+                outcome: "unknown",
+                cursor: 0,
+                events: 0,
+                bytes: 0,
+                truncated: false,
+                terminal: false,
+              },
+            ]),
+          ),
+        },
+      };
+      const execute = vi.fn();
+      const lookup = vi.fn().mockRejectedValue(new OpsClientError("not_found", 404));
+      const client = { execute, lookup, status: vi.fn(), events: vi.fn(), cancel: vi.fn() };
+      let settled = false;
+      const run = settleRemainingAdminJobOperations(ctx, client as never, {
+        recoveryTimeoutMs: 500,
+        pollIntervalMs: 100,
+      }).then(() => {
+        settled = true;
+      });
+      // Advance just past one recovery window (not 3 x 500ms = 1500ms).
+      await vi.advanceTimersByTimeAsync(600);
+      await run;
+      expect(settled).toBe(true);
+      expect(execute).not.toHaveBeenCalled();
+      const projection = readProjection(ctx.protocol, ctx.checkpointResult);
+      for (const key of keys) {
+        expect(projection.operations[key]).toMatchObject({
+          phase: "refused",
+          terminal: true,
+          errorClass: "expired",
+        });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("observes an expired admitting entry when lookup discovers it mid-window", async () => {
+    vi.useFakeTimers();
+    try {
+      const baseTime = Date.parse("2026-12-06T12:00:00.000Z");
+      vi.setSystemTime(baseTime);
+      const expired = baseTime - 30_000;
+      const key = createControlRootOperationKey({ notAfter: expired, nonce: Buffer.alloc(16, 4) });
+      const operationId = "job1_discoveredMidWindow01";
+      const fingerprint = "c".repeat(64);
+      const ctx = context();
+      ctx.protocol = {
+        operations: {
+          version: 1,
+          steps: {},
+          eventTotal: 0,
+          byteTotal: 0,
+          truncated: false,
+          operations: {
+            [key]: {
+              kind: "system.diagnostics",
+              operationKey: key,
+              operation: { kind: "system.diagnostics" },
+              phase: "admitting",
+              outcome: "unknown",
+              cursor: 0,
+              events: 0,
+              bytes: 0,
+              truncated: false,
+              terminal: false,
+            },
+          },
+        },
+      };
+      const statusResponse = {
+        version: 1,
+        operationId,
+        operationKey: key,
+        kind: "system.diagnostics",
+        resourceId: "system",
+        state: "succeeded",
+        admittedAt: "2026-12-06T11:59:00.000Z",
+        submittedAt: "2026-12-06T11:59:00.000Z",
+        updatedAt: "2026-12-06T11:59:05.000Z",
+        fingerprint,
+        deadlineAt: expired,
+        result: { ok: true, checks: [] },
+      };
+      const lookup = vi
+        .fn()
+        .mockRejectedValueOnce(new OpsClientError("not_found", 404))
+        .mockResolvedValueOnce(statusResponse);
+      const client = {
+        execute: vi.fn(),
+        lookup,
+        status: vi.fn().mockResolvedValue(statusResponse),
+        events: vi.fn().mockResolvedValue({
+          version: 1,
+          operationId,
+          nextCursor: 0,
+          terminal: true,
+          truncated: false,
+          events: [],
+        }),
+        cancel: vi.fn(),
+      };
+      const run = settleRemainingAdminJobOperations(ctx, client as never, {
+        recoveryTimeoutMs: 500,
+        pollIntervalMs: 50,
+      });
+      await vi.advanceTimersByTimeAsync(150);
+      await run;
+      const entry = readProjection(ctx.protocol, ctx.checkpointResult).operations[key];
+      expect(entry).toMatchObject({
+        operationId,
+        phase: "terminal",
+        terminal: true,
+      });
+      expect(client.execute).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("caps concurrent closer lookups at 8 when many never-admitted entries are unsettled", async () => {
+    vi.useFakeTimers();
+    try {
+      const baseTime = Date.parse("2026-12-06T12:00:00.000Z");
+      vi.setSystemTime(baseTime);
+      const expired = baseTime - 30_000;
+      const revision = `cfg1_${"r".repeat(43)}`;
+      const keys = Array.from({ length: 12 }, (_, index) =>
+        createControlRootOperationKey({ notAfter: expired, nonce: Buffer.alloc(16, index + 10) }),
+      );
+      const ctx = context();
+      ctx.protocol = {
+        operations: {
+          version: 1,
+          steps: {},
+          eventTotal: 0,
+          byteTotal: 0,
+          truncated: false,
+          operations: Object.fromEntries(
+            keys.map((key, index) => [
+              key,
+              {
+                kind: "service.start",
+                operationKey: key,
+                operation: {
+                  kind: "service.start",
+                  serviceId: `svc-${index + 1}`,
+                  expectedConfigurationRevisionId: revision,
+                },
+                phase: "admitting",
+                outcome: "unknown",
+                cursor: 0,
+                events: 0,
+                bytes: 0,
+                truncated: false,
+                terminal: false,
+              },
+            ]),
+          ),
+        },
+      };
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const lookup = vi.fn(async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        inFlight -= 1;
+        throw new OpsClientError("not_found", 404);
+      });
+      const client = {
+        execute: vi.fn(),
+        lookup,
+        status: vi.fn(),
+        events: vi.fn(),
+        cancel: vi.fn(),
+      };
+      const run = settleRemainingAdminJobOperations(ctx, client as never, {
+        recoveryTimeoutMs: 120,
+        pollIntervalMs: 40,
+      });
+      await vi.advanceTimersByTimeAsync(500);
+      await run;
+      expect(maxInFlight).toBeGreaterThan(1);
+      expect(maxInFlight).toBeLessThanOrEqual(8);
+      const projection = readProjection(ctx.protocol, ctx.checkpointResult);
+      for (const key of keys) {
+        expect(projection.operations[key]).toMatchObject({
+          phase: "refused",
+          terminal: true,
+          errorClass: "expired",
+        });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

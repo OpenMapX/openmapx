@@ -108,11 +108,38 @@ print_diagnostics() {
   echo "--- container states ---" >&2
   docker ps --all --filter "label=com.docker.compose.project=$project" \
     --format 'table {{.Names}}\t{{.State}}\t{{.Status}}' >&2 || true
-  local container
+  echo "--- extension containers ---" >&2
+  docker ps --all --filter "label=org.openmapx.extension" \
+    --format 'table {{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}' >&2 || true
+  if [[ -n "${INSTALL_SMOKE_LIFECYCLE_EXTENSION:-}" ]]; then
+    echo "--- extension images ---" >&2
+    local ext_filter="${extension_id:-$INSTALL_SMOKE_LIFECYCLE_EXTENSION}"
+    if [[ "$ext_filter" == *"://"* ]]; then
+      ext_filter="$(printf '%s\n' "$ext_filter" |
+        sed -E 's#^[a-zA-Z0-9+.-]+://[^/]+/##; s#/extension\.json([?#].*)?$##; s#/refs/(heads|tags)/[^/]+$##; s#/(main|master|HEAD|[0-9a-fA-F]{7,40})$##' |
+        awk -F/ '{print $NF}')"
+    fi
+    if [[ -n "$ext_filter" ]]; then
+      docker images --digests --format 'table {{.Repository}}\t{{.Tag}}\t{{.Digest}}\t{{.ID}}' 2>/dev/null |
+        awk -v pat="$ext_filter" 'NR == 1 || index(tolower($0), tolower(pat)) > 0' >&2 || true
+    fi
+  fi
+  if [[ -f "$env_file" ]] && command -v pnpm >/dev/null 2>&1; then
+    echo "--- control status ---" >&2
+    timeout 30 pnpm --silent openmapx control status >&2 2>&1 || true
+  fi
+  local container name service
   while IFS= read -r container; do
     [[ -n "$container" ]] || continue
-    echo "--- last log lines of $(docker inspect --format '{{.Name}}' "$container") ---" >&2
-    docker logs --tail 40 "$container" >&2 2>&1 || true
+    name="$(docker inspect --format '{{.Name}}' "$container" 2>/dev/null || echo "$container")"
+    service="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$container" 2>/dev/null || true)"
+    if [[ "$service" == "ops-agent" || "$service" == "api" ]]; then
+      echo "--- last 200 log lines of $name ---" >&2
+      docker logs --timestamps --tail 200 "$container" >&2 2>&1 || true
+    else
+      echo "--- last 40 log lines of $name ---" >&2
+      docker logs --tail 40 "$container" >&2 2>&1 || true
+    fi
   done < <(project_containers)
 }
 
@@ -190,15 +217,55 @@ admin_api() {
     ${data[@]+"${data[@]}"} "https://localhost$path" <<<"${3-}"
 }
 
+# Prints non-secret state fields and the last 50 log lines of an application
+# job when wait_for_job observes failure, cancellation or timeout. The job JSON
+# travels over stdin so large logs never exceed Linux's environment-string limit.
+print_job_diagnostics() {
+  local id="$1" body="${2:-}"
+  [[ -n "$body" ]] || return 0
+  echo "--- job $id state ---" >&2
+  node -e '
+    const fs = require("node:fs");
+    const job = JSON.parse(fs.readFileSync(0, "utf8"));
+    const result = job.result && typeof job.result === "object" ? job.result : {};
+    const obs = result.observation && typeof result.observation === "object" ? result.observation : null;
+    const summary = {
+      id: job.id ?? null,
+      type: job.type ?? null,
+      status: job.status ?? null,
+      progress: job.progress ?? null,
+      error: typeof job.error === "string" ? job.error : null,
+      failedStep: result.failedStep ?? null,
+      rollback: result.rollback ?? null,
+      observation: obs
+        ? {
+            state: obs.state ?? null,
+            reason: obs.reason ?? null,
+            detail: obs.detail ?? null,
+            nextCheckAt: obs.nextCheckAt ?? null,
+          }
+        : null,
+    };
+    console.log(JSON.stringify(summary, null, 2));
+    console.log(`--- last 50 job log lines (${job.id ?? ""}) ---`);
+    if (Array.isArray(job.logs)) {
+      for (const entry of job.logs.slice(-50)) {
+        if (!entry || typeof entry !== "object") continue;
+        console.log(`[${entry.seq ?? ""}] [${entry.stream ?? "stdout"}] ${String(entry.line ?? "")}`);
+      }
+    }
+  ' <<<"$body" >&2 2>/dev/null || true
+}
+
 # Waits until an application job has succeeded and fails when it failed, was
 # cancelled or is still unfinished after the timeout (default $timeout_seconds):
 #   wait_for_job <job id> [<timeout seconds>]
 # A request that fails counts as not finished yet, since installing an
 # extension can restart the API that answers it. The timeout message ends with
 # what the last poll got: its HTTP status and the job status, if one was read.
-# A response body is never printed; only the job's status and error are.
+# A response body is never printed; only non-secret job state and logs are.
 wait_for_job() {
-  local id="$1" deadline=$((SECONDS + ${2:-$timeout_seconds})) body state errors code http
+  local id="$1" deadline=$((SECONDS + ${2:-$timeout_seconds})) body="" last_body="" state errors code http
   local type="unknown" status="unanswered" error="" last="" admin_api_status_line=1
   errors="$(mktemp)"
   while true; do
@@ -209,12 +276,14 @@ wait_for_job() {
       last="no HTTP answer (curl exit $code)"
     else
       last="${http:+HTTP $http, }"
-      if ((code == 0)) && state="$(BODY="$body" node -e '
-        const job = JSON.parse(process.env.BODY);
+      if ((code == 0)) && state="$(node -e '
+        const fs = require("node:fs");
+        const job = JSON.parse(fs.readFileSync(0, "utf8"));
         if (typeof job.status !== "string") process.exit(1);
         const error = typeof job.error === "string" ? job.error.replace(/\s+/g, " ").slice(0, 300) : "";
         console.log(`${job.type ?? "unknown"}\t${job.status}\t${error}`);
-      ' 2>/dev/null)"; then
+      ' <<<"$body" 2>/dev/null)"; then
+        last_body="$body"
         IFS=$'\t' read -r type status error <<<"$state"
         last+="job status $status"
       else
@@ -228,11 +297,13 @@ wait_for_job() {
         ;;
       failed | cancelled)
         rm -f "$errors"
+        print_job_diagnostics "$id" "$last_body"
         fail "job $id ($type): $status${error:+ (error: $error)}"
         ;;
     esac
     if ((SECONDS >= deadline)); then
       rm -f "$errors"
+      print_job_diagnostics "$id" "$last_body"
       fail "job $id ($type): $status (last poll: $last)"
     fi
     sleep $((deadline - SECONDS < 5 ? deadline - SECONDS : 5))
@@ -491,6 +562,7 @@ configure_environment() {
   set_env DOCKER_GID "$(docker_socket_gid)"
   set_env TRANSITOUS_COUNTRIES de
   set_env TRANSITOUS_SYNC_CRON disabled
+  set_env NOTABLE_PLACES_REFRESH_CRON off
   set_env OPENMAPX_RELEASE local
 }
 

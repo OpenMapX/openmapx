@@ -34,7 +34,10 @@ export function publicAdminJobResult<T>(result: T): T {
 }
 
 export class JobObservationPending extends Error {
-  constructor(readonly reason: "transport" | "recovery_required" | "invalid_identity") {
+  constructor(
+    readonly reason: "transport" | "recovery_required" | "invalid_identity" | "busy",
+    readonly detail?: string,
+  ) {
     super("Administrative job observation is pending");
   }
 }

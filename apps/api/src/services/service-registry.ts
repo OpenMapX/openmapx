@@ -121,17 +121,23 @@ async function readAgentCommunityServices(strict: boolean): Promise<CommunitySer
 
 /** The enabled set last applied to the registry, including ids it has not loaded yet. */
 let appliedIds: ReadonlySet<string> = new Set();
+/** Whether a configuration apply updated the enabled set in this process. */
+let hasAppliedSelection = false;
 
 class ApiServiceRegistry extends ServiceRegistry {
   override applyEnabledIds(enabledIds: Set<string>): void {
+    appliedIds = new Set(enabledIds);
+    hasAppliedSelection = true;
+    super.applyEnabledIds(enabledIds);
+  }
+
+  applyInitialEnabledIds(enabledIds: Set<string>): void {
     appliedIds = new Set(enabledIds);
     super.applyEnabledIds(enabledIds);
   }
 }
 
-async function loadRegistry(
-  community: CommunityServices | null,
-): Promise<InstanceType<typeof ServiceRegistry>> {
+async function loadRegistry(community: CommunityServices | null): Promise<ApiServiceRegistry> {
   const next = new ApiServiceRegistry({
     rootDir: findRepoRoot(),
     warnings,
@@ -151,7 +157,16 @@ export async function initServiceRegistry(options: { strict?: boolean } = {}): P
   // Reset warnings on each init so a hot-reload path doesn't accumulate stale entries.
   warnings.length = 0;
   const next = await loadRegistry(await readAgentCommunityServices(options.strict === true));
-  next.applyEnabledIds(new Set(appliedServiceIds(findRepoRoot(), next.list())));
+  // In a container deployment, OPENMAPX_APPLIED_SERVICES is baked at boot and
+  // does not change in-process. Keep the enabled set last applied at runtime
+  // so reloading community manifests does not revert it; when no boot-time env
+  // is set, keep reading the on-disk selection as before.
+  const baked = parseServiceIdList(process.env[APPLIED_SERVICES_ENV]);
+  if (hasAppliedSelection && baked !== null) {
+    next.applyInitialEnabledIds(new Set(appliedIds));
+  } else {
+    next.applyInitialEnabledIds(new Set(appliedServiceIds(findRepoRoot(), next.list())));
+  }
   registry = next;
 }
 
@@ -163,7 +178,7 @@ export async function initServiceRegistry(options: { strict?: boolean } = {}): P
 async function refreshCommunityServices(): Promise<void> {
   const next = await loadRegistry(await readAgentCommunityServices(false));
   if (!registry) return;
-  next.applyEnabledIds(new Set(appliedIds));
+  next.applyInitialEnabledIds(new Set(appliedIds));
   registry = next;
 }
 

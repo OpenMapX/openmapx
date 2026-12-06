@@ -14,7 +14,9 @@ export const adminJobObservationSchema = z.strictObject({
     "recovery_required",
     "unavailable",
     "invalid_identity",
+    "busy",
   ]),
+  detail: z.string().min(1).max(512).optional(),
   nextCheckAt: z.iso.datetime(),
 });
 export const adminJobEvidenceSchema = opsFailureResultSchema.safeExtend({

@@ -531,6 +531,32 @@ it("serializes retained failure and observation evidence through the actual SDK 
     ).toMatchObject({
       data: { result: evidence },
     });
+    const busyEvidence = {
+      observation: {
+        state: "unknown",
+        reason: "busy",
+        detail:
+          "Target data-manager is busy: held by data-manager operation opk1_hhhhhhhhhhhhhhhhhhhhhhhh (notable-places-build, held). See `openmapx control status`.",
+        nextCheckAt: "2026-10-23T20:05:00.000Z",
+      },
+    };
+    detail.mockResolvedValue({ ...activityDetail(), status: "running", result: busyEvidence });
+    const busyResponse = await app.inject("/admin/jobs/0193e4a0-0000-7000-8001-000000000001");
+    expect(busyResponse.statusCode).toBe(200);
+    expect(busyResponse.json().result).toEqual(busyEvidence);
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(busyResponse.body, {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    expect(
+      await getAdminActivityJob("0193e4a0-0000-7000-8001-000000000001", {}, { client }),
+    ).toMatchObject({
+      data: { result: busyEvidence },
+    });
     detail.mockResolvedValue({
       ...activityDetail(),
       result: { _execution: { owner: "private", version: 1 } },

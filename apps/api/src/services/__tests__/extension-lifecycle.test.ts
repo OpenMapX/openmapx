@@ -163,6 +163,7 @@ vi.mock("../extension-installer", async () => {
     recoverBeforeExtensionChange: vi.fn(async () => {
       state.order.push("recover");
     }),
+    restoreAppliedSelectionFromJob: vi.fn(),
   };
 });
 vi.mock("../../utils/docker-compose", () => ({
@@ -760,6 +761,44 @@ describe("enableExtension", () => {
     expect(waitForExtensionServicesHealthy).toHaveBeenCalledTimes(1);
   });
 
+  it("pulls every enabled service before starting any even when a start advances the configuration revision", async () => {
+    let currentRevision = RENDERED_REVISION;
+    let startCount = 0;
+    const calls: string[] = [];
+    const originalCompose = vi.mocked(dockerComposeAction).getMockImplementation();
+    const originalStart = vi.mocked(serviceStart).getMockImplementation();
+    vi.mocked(dockerComposeAction).mockImplementation(async (svc, action, options) => {
+      calls.push(`${action}:${svc}`);
+      if (action === "pull" && options?.expectedConfigurationRevisionId !== currentRevision) {
+        throw new ApiOpsError("conflict", {
+          diagnostics: {
+            tail: [{ stream: "stderr", message: "Pull configuration revision changed" }],
+            truncated: false,
+          },
+        });
+      }
+      return { exitCode: 0, stdout: "", stderr: "" };
+    });
+    vi.mocked(serviceStart).mockImplementation(async (svc) => {
+      calls.push(`start:${svc}`);
+      startCount += 1;
+      currentRevision = `cfg1_${String(startCount).repeat(43)}`;
+    });
+
+    try {
+      await enableExtension(ctx, { id: "maps", actorId: "u1" });
+    } finally {
+      if (originalCompose) vi.mocked(dockerComposeAction).mockImplementation(originalCompose);
+      if (originalStart) vi.mocked(serviceStart).mockImplementation(originalStart);
+    }
+    expect(calls).toEqual([
+      "pull:maps-tiles",
+      "pull:maps-geocoder",
+      "start:maps-tiles",
+      "start:maps-geocoder",
+    ]);
+  });
+
   it("leaves an optional service unselected", async () => {
     const service = storedManifest("maps").services[1];
     if (service) service.optional = true; // maps-geocoder
@@ -936,7 +975,10 @@ describe("enableExtension", () => {
       JobObservationPending,
     );
     expect(state.enabled.get("maps")).toBe(true);
-    expect(vi.mocked(dockerComposeAction).mock.calls.map(([, action]) => action)).toEqual(["pull"]);
+    expect(vi.mocked(dockerComposeAction).mock.calls.map(([, action]) => action)).toEqual([
+      "pull",
+      "pull",
+    ]);
   });
 
   it("passes whether each service has a health check to the wait", async () => {
@@ -981,8 +1023,8 @@ describe("enableExtension", () => {
       "applySelectionRoots",
       "renderAndPersistCompose",
       "dockerComposeAction",
-      "serviceStart:maps-tiles",
       "dockerComposeAction",
+      "serviceStart:maps-tiles",
       "serviceStart:maps-geocoder",
       "waitForExtensionServicesHealthy",
       "reloadIntegrations",

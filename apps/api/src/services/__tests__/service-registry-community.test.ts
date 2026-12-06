@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeRecordedRepository } from "../../../../../packages/core/src/services/__tests__/__fixtures__/recorded-repository";
 
@@ -141,6 +142,59 @@ describe("community services in the API registry", () => {
     expect(registry.getServiceRegistryWarnings()).not.toEqual(
       expect.arrayContaining([expect.stringContaining("unreachable")]),
     );
+  });
+
+  it("keeps the enabled set applied since startup when strict init reloads in a container", async () => {
+    process.env.OPS_AGENT_URL = "http://ops-agent:8787";
+    process.env.OPENMAPX_APPLIED_SERVICES = "api,postgis";
+    readMock.mockResolvedValueOnce(snapshot([communityService("svc-one", "1".repeat(16))]));
+    const registry = await loadRegistry();
+    await registry.initServiceRegistry();
+    expect(registry.getServiceRegistry().get("svc-one")).toMatchObject({ enabled: false });
+
+    // A configuration apply enables svc-one in memory while the container's
+    // baked OPENMAPX_APPLIED_SERVICES still holds the boot-time selection.
+    registry.getServiceRegistry().applyEnabledIds(new Set(["api", "postgis", "svc-one"]));
+    expect(registry.getServiceRegistry().get("svc-one")).toMatchObject({ enabled: true });
+
+    readMock.mockResolvedValueOnce(snapshot([communityService("svc-one", "1".repeat(16))]));
+    await registry.initServiceRegistry({ strict: true });
+
+    expect(registry.getServiceRegistry().get("svc-one")).toMatchObject({ enabled: true });
+  });
+
+  it("reads the updated on-disk selection on strict init when OPENMAPX_APPLIED_SERVICES is unset", async () => {
+    process.env.OPS_AGENT_URL = "http://ops-agent:8787";
+    delete process.env.OPENMAPX_APPLIED_SERVICES;
+    const selectionPath = services.serviceSelectionPath(join(tmp, "infra", "docker"));
+    mkdirSync(dirname(selectionPath), { recursive: true, mode: 0o700 });
+    writeFileSync(selectionPath, JSON.stringify({ selected: ["svc-one"] }), {
+      encoding: "utf-8",
+      mode: 0o600,
+    });
+
+    const both = [
+      communityService("svc-one", "1".repeat(16)),
+      communityService("svc-two", "1".repeat(16)),
+    ];
+    readMock.mockResolvedValueOnce(snapshot(both));
+    const registry = await loadRegistry();
+    await registry.initServiceRegistry();
+    expect(registry.getServiceRegistry().get("svc-one")).toMatchObject({ enabled: true });
+    expect(registry.getServiceRegistry().get("svc-two")).toMatchObject({ enabled: false });
+
+    // An in-process apply happens, then the host CLI updates the on-disk selection.
+    registry.getServiceRegistry().applyEnabledIds(new Set(["svc-one"]));
+    writeFileSync(selectionPath, JSON.stringify({ selected: ["svc-one", "svc-two"] }), {
+      encoding: "utf-8",
+      mode: 0o600,
+    });
+
+    readMock.mockResolvedValueOnce(snapshot(both));
+    await registry.initServiceRegistry({ strict: true });
+
+    expect(registry.getServiceRegistry().get("svc-one")).toMatchObject({ enabled: true });
+    expect(registry.getServiceRegistry().get("svc-two")).toMatchObject({ enabled: true });
   });
 
   it("reads the agent's community records itself when no operations agent is configured", async () => {
