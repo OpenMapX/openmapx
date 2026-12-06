@@ -154,6 +154,34 @@ function isPending(error: unknown): boolean {
 }
 
 /**
+ * Restores the enabled service set from a committed configuration apply
+ * recorded on the job when a re-run after an API restart replays the selection
+ * and render steps against a stale container-baked OPENMAPX_APPLIED_SERVICES.
+ */
+export function restoreAppliedSelectionFromJob(
+  ctx: JobContext,
+  operationKeys: readonly string[],
+  expectedEnabledIds: readonly string[],
+): void {
+  const registry = getServiceRegistry();
+  if (!expectedEnabledIds.some((id) => registry.get(id)?.enabled !== true)) return;
+  const outcomes = ctx.checkpointResult?._configurationOutcomes as
+    | Record<string, { outcome?: unknown; enabledServiceIds?: unknown }>
+    | undefined;
+  for (const key of operationKeys) {
+    const entry = outcomes?.[key];
+    if (
+      entry?.outcome === "committed" &&
+      Array.isArray(entry.enabledServiceIds) &&
+      entry.enabledServiceIds.every((id): id is string => typeof id === "string")
+    ) {
+      registry.applyEnabledIds(new Set(entry.enabledServiceIds));
+      return;
+    }
+  }
+}
+
+/**
  * Make `roots` the operator's selection and apply it: the ops-agent writes
  * `service-selection.json`, which the CLI renders too, and the registry of the
  * running API follows the applied generation without a restart. With
@@ -848,6 +876,10 @@ async function installExtensionNow(
           );
         }
       }
+      const selectionEnableKey = createDurableOpsKey(
+        "extension.selection.enable",
+        `${ctx.jobId}:${manifest.id}`,
+      );
       const newlyEnabled = await extensionStep(workflow, "selection.enable", started, async () => {
         const roots = ledger.selectedRootsBefore;
         // Recorded above whenever the extension brings services.
@@ -858,7 +890,7 @@ async function installExtensionNow(
             ctx,
             [...roots, ...added],
             false,
-            createDurableOpsKey("extension.selection.enable", `${ctx.jobId}:${manifest.id}`),
+            selectionEnableKey,
             ctx.signal,
           );
         return added;
@@ -867,11 +899,16 @@ async function installExtensionNow(
 
       step = "render";
       await ctx.log("Rendering compose...");
+      const renderOperationKey = createDurableOpsKey(
+        "extension.config.render",
+        `${ctx.jobId}:${manifest.id}`,
+      );
       const rendered = await renderAndPersistCompose({
         ctx,
-        operationKey: createDurableOpsKey("extension.config.render", `${ctx.jobId}:${manifest.id}`),
+        operationKey: renderOperationKey,
         signal: ctx.signal,
       });
+      restoreAppliedSelectionFromJob(ctx, [renderOperationKey, selectionEnableKey], started);
       // Pull every started service against the rendered revision before
       // starting any: starting a service publishes a new configuration
       // generation, which would make later pulls against `rendered` stale.

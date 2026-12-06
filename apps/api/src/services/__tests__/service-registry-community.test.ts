@@ -143,6 +143,25 @@ describe("community services in the API registry", () => {
     );
   });
 
+  it("keeps the enabled set applied since startup when strict init reloads in a container", async () => {
+    process.env.OPS_AGENT_URL = "http://ops-agent:8787";
+    process.env.OPENMAPX_APPLIED_SERVICES = "api,postgis";
+    readMock.mockResolvedValueOnce(snapshot([communityService("svc-one", "1".repeat(16))]));
+    const registry = await loadRegistry();
+    await registry.initServiceRegistry();
+    expect(registry.getServiceRegistry().get("svc-one")).toMatchObject({ enabled: false });
+
+    // A configuration apply enables svc-one in memory while the container's
+    // baked OPENMAPX_APPLIED_SERVICES still holds the boot-time selection.
+    registry.getServiceRegistry().applyEnabledIds(new Set(["api", "postgis", "svc-one"]));
+    expect(registry.getServiceRegistry().get("svc-one")).toMatchObject({ enabled: true });
+
+    readMock.mockResolvedValueOnce(snapshot([communityService("svc-one", "1".repeat(16))]));
+    await registry.initServiceRegistry({ strict: true });
+
+    expect(registry.getServiceRegistry().get("svc-one")).toMatchObject({ enabled: true });
+  });
+
   it("reads the agent's community records itself when no operations agent is configured", async () => {
     delete process.env.OPS_AGENT_URL;
     writeRecordedRepository(tmp, {

@@ -163,6 +163,7 @@ vi.mock("../extension-installer", async () => {
     recoverBeforeExtensionChange: vi.fn(async () => {
       state.order.push("recover");
     }),
+    restoreAppliedSelectionFromJob: vi.fn(),
   };
 });
 vi.mock("../../utils/docker-compose", () => ({
