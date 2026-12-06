@@ -476,8 +476,6 @@ describe("extension install busy start resubmission", () => {
             admittedAt: now,
             submittedAt: nowIso,
             updatedAt: nowIso,
-            startedAt: nowIso,
-            finishedAt: nowIso,
             deadlineAt,
             fingerprint,
             result: { changed: true },
@@ -529,7 +527,7 @@ describe("extension install busy start resubmission", () => {
       new Map(),
       await readReviewState(TWO_SERVICE_MANIFEST),
     );
-    const installOpts = { ...opts, confirmation: review.confirmation };
+    const installOpts = { ...opts, confirmation: review.confirmation ?? undefined };
 
     // First attempt: svc-one service.start is refused 409 busy and parks pending.
     const ctx1 = makeCtx();
@@ -632,8 +630,6 @@ describe("extension install busy start resubmission", () => {
             admittedAt: now,
             submittedAt: nowIso,
             updatedAt: nowIso,
-            startedAt: nowIso,
-            finishedAt: nowIso,
             deadlineAt,
             fingerprint,
             result: { changed: true },
@@ -685,7 +681,7 @@ describe("extension install busy start resubmission", () => {
       new Map(),
       await readReviewState(TWO_SERVICE_MANIFEST),
     );
-    const installOpts = { ...opts, confirmation: review.confirmation };
+    const installOpts = { ...opts, confirmation: review.confirmation ?? undefined };
 
     const ctx1 = makeCtx();
     await expect(installExtension(ctx1, installOpts)).rejects.toBeInstanceOf(OpsObservationPending);
