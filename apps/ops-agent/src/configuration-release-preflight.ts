@@ -22,7 +22,7 @@ import type { DockerRuntimeOptions } from "./docker-runtime";
 export async function assertReleaseApplicable(
   infraDir: string,
   selection: { releaseId: string; manifestDigest: string },
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal; fingerprintRetryForMs?: number } = {},
 ): Promise<services.CheckedConfigurationRelease> {
   options.signal?.throwIfAborted();
   // A cached manifest is named by its digest, so it cannot change under this read.
@@ -42,8 +42,14 @@ export async function assertReleaseApplicable(
   if (services.releaseRelation(applied, checked) === "same") return checked;
   let fingerprint: services.DatabaseFingerprint;
   try {
-    // Core's default retry rides out a database that is restarting.
-    fingerprint = await services.readDatabaseFingerprint(infraDir, { signal: options.signal });
+    // Core's default retry rides out a database that is restarting; a short
+    // synchronous preview passes zero so it refuses at once instead of timing out.
+    fingerprint = await services.readDatabaseFingerprint(infraDir, {
+      signal: options.signal,
+      ...(options.fingerprintRetryForMs === undefined
+        ? {}
+        : { retryForMs: options.fingerprintRetryForMs }),
+    });
   } catch {
     options.signal?.throwIfAborted();
     throw new services.ReleaseRefusedError({
@@ -65,12 +71,14 @@ export async function preflightConfigurationRelease(input: {
   selection: { releaseId: string; manifestDigest: string };
   execFile: NonNullable<DockerRuntimeOptions["execFile"]>;
   signal: AbortSignal;
+  fingerprintRetryForMs?: number;
 }) {
   input.signal.throwIfAborted();
   const channel = services.releaseSelection();
   if (channel.kind === "local") throw new services.ReleaseChannelDisabledError();
   const release = await assertReleaseApplicable(input.infraDir, input.selection, {
       signal: input.signal,
+      fingerprintRetryForMs: input.fingerprintRetryForMs,
     }),
     downloads = await inspectConfigurationReleaseDownloads({
       release,

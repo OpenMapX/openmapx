@@ -81,6 +81,17 @@ it("refuses a candidate when the database cannot be read, after core's default r
   expect(readDatabaseFingerprint.mock.calls[0]?.[1]).not.toHaveProperty("retryForMs");
 });
 
+it("refuses at once without retrying when the caller asks for no retry", async () => {
+  const selection = await newerCandidate();
+  readDatabaseFingerprint.mockRejectedValue(new Error("Database fingerprint unavailable"));
+  const refused = await assertReleaseApplicable(infraDir, selection, {
+    signal: new AbortController().signal,
+    fingerprintRetryForMs: 0,
+  }).catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(services.ReleaseRefusedError);
+  expect(readDatabaseFingerprint.mock.calls[0]?.[1]).toMatchObject({ retryForMs: 0 });
+});
+
 it("checks the candidate against the database's schema", async () => {
   const selection = await newerCandidate();
   readDatabaseFingerprint.mockResolvedValue({

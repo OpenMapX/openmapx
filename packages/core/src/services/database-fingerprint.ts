@@ -4,8 +4,6 @@ import { DATABASE_SESSION_TIME_ZONE } from "../database-session";
 import { currentConfigurationFile, GENERATED_COMPOSE_FILE, stackComposeArgs } from "./deployment";
 import type { ReleaseDatabaseMigrationHead } from "./release-manifest";
 
-const execFileAsync = promisify(execFile);
-
 const DEFAULT_RETRY_FOR_MS = 300_000;
 const RETRY_INTERVAL_MS = 5_000;
 
@@ -141,7 +139,7 @@ export async function readDatabaseFingerprint(
         infraDir,
         composePath: currentConfigurationFile(infraDir, GENERATED_COMPOSE_FILE),
       });
-      const { stdout } = await execFileAsync("docker", [...composePrefix, ...args], {
+      const { stdout } = await promisify(execFile)("docker", [...composePrefix, ...args], {
         cwd: infraDir,
         signal: runOptions.signal,
         env: runOptions.env,

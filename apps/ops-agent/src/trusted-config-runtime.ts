@@ -533,6 +533,7 @@ export function installTrustedConfigurationRuntime(
           selection: releaseSelection,
           execFile: options.execFile ?? runContainedProcess,
           signal: context.signal,
+          fingerprintRetryForMs: 0,
         });
     }
     if (plan.length > 256) throw Error("Configuration preview budget exceeded");
