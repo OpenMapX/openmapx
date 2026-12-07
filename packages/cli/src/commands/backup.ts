@@ -30,9 +30,7 @@ import {
   configuredBackupRetentionDays,
   ctxFromRepo,
   dockerCompose,
-  filterManifestServices,
   isValidBackupName,
-  listRunningServices,
   readBackupManifest,
   resolveBackupDir,
   sha256File,
@@ -63,16 +61,6 @@ const {
 } = coreServices;
 
 type BackupScope = coreServices.BackupScope;
-
-export {
-  assertValidBackupName,
-  type BackupManifest,
-  filterManifestServices,
-  isValidBackupName,
-  listRunningServices,
-  readBackupManifest,
-  resolveBackupDir,
-};
 
 /** Default backup name = ISO timestamp with `:` replaced by `-`. */
 export function defaultBackupName(now: Date = new Date()): string {

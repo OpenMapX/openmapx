@@ -24,25 +24,27 @@ import { Command } from "commander";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  assertValidBackupName,
-  type BackupManifest,
   createBackup,
   defaultBackupName,
   deleteBackup,
   discoverBackupableServices,
-  filterManifestServices,
   formatBackupsTable,
-  isValidBackupName,
   listBackups,
-  listRunningServices,
   pruneExpiredBackups,
-  readBackupManifest,
   registerBackupCommands,
-  resolveBackupDir,
   writeBackupManifestAtomically,
 } from "../src/commands/backup";
 import { pgDumpToFile, tarVolumeToFile } from "../src/commands/backup-processes";
 import { runsInAgent } from "../src/lib/agent-integrations";
+import {
+  assertValidBackupName,
+  type BackupManifest,
+  filterManifestServices,
+  isValidBackupName,
+  listRunningServices,
+  readBackupManifest,
+  resolveBackupDir,
+} from "../src/lib/backup-common";
 import {
   preflightRestore,
   replayErasureRequests,

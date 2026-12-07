@@ -11,12 +11,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execa } from "execa";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createBackup, readBackupManifest } from "../src/commands/backup";
+import { createBackup } from "../src/commands/backup";
 import {
   BackupWriterUnresolvedError,
   pgDumpToFile,
   tarVolumeToFile,
 } from "../src/commands/backup-processes";
+import { readBackupManifest } from "../src/lib/backup-common";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 vi.mock("../src/commands/backup-processes", async (original) => ({

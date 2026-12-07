@@ -560,7 +560,9 @@ export async function restoreBackup(
     }
     protectedDatabaseSafe = true;
 
-    const leaveClientsStopped = new Set(input.leaveStopped ? dependentStops : []);
+    const leaveClientsStopped = new Set(
+      input.leaveStopped ? dependentStops.filter((id) => !runningTarTargets.includes(id)) : [],
+    );
     for (const id of [...stopped].reverse()) {
       if (active.has(id) || leaveClientsStopped.has(id)) continue;
       log.dim(`  starting ${id}…`);

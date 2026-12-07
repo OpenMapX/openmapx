@@ -1,12 +1,17 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  LEASE_STORE_FILE,
+  LEASE_STORE_LOCK,
+  leaseStoreDirectory,
+} from "@openmapx/core/build-artifacts";
 import { initializeErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BackupManifest } from "../src/commands/backup";
+import type { BackupManifest } from "../src/lib/backup-common";
 import { restoreBackup } from "../src/lib/backup-restore";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
@@ -18,7 +23,7 @@ let infraDir: string;
 let runningServices: string[];
 let pgRestoreFails: boolean;
 let sawStoreLockDuringRun: boolean;
-let sawLeaseDirDuringRun: boolean;
+let sawLeaseStoreDuringRun: boolean;
 
 function writeBackup(
   backupId: string,
@@ -62,6 +67,19 @@ function failPgRestore(): void {
   pgRestoreFails = true;
 }
 
+function composeStops(): string[] {
+  const calls = vi.mocked(execa).mock.calls as unknown as Array<[string, string[]]>;
+  const stopped: string[] = [];
+  for (const [command, args] of calls) {
+    if (command !== "docker") continue;
+    const stopIndex = args.indexOf("stop");
+    if (stopIndex >= 0 && typeof args[stopIndex + 1] === "string") {
+      stopped.push(args[stopIndex + 1] as string);
+    }
+  }
+  return stopped;
+}
+
 function composeStarts(): string[] {
   const calls = vi.mocked(execa).mock.calls as unknown as Array<[string, string[]]>;
   const started: string[] = [];
@@ -91,10 +109,13 @@ function sqlRun(): string[] {
   return statements;
 }
 
-function leaseStoreEntries(): string[] {
-  const leaseDir = join(infraDir, "state", "ops-agent", "leases");
-  if (!existsSync(leaseDir)) return [];
-  return readdirSync(leaseDir);
+function leaseStorePaths(): [string, string] {
+  const leaseDir = leaseStoreDirectory(infraDir);
+  return [join(leaseDir, LEASE_STORE_FILE), join(leaseDir, LEASE_STORE_LOCK)];
+}
+
+function hasLeaseStoreArtifact(): boolean {
+  return leaseStorePaths().some((path) => existsSync(path));
 }
 
 beforeEach(() => {
@@ -143,11 +164,11 @@ beforeEach(() => {
   runningServices = ["postgis"];
   pgRestoreFails = false;
   sawStoreLockDuringRun = false;
-  sawLeaseDirDuringRun = false;
+  sawLeaseStoreDuringRun = false;
 
   vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
     if (existsSync(coreServices.backupStoreLockPath(infraDir))) sawStoreLockDuringRun = true;
-    if (leaseStoreEntries().length > 0) sawLeaseDirDuringRun = true;
+    if (hasLeaseStoreArtifact()) sawLeaseStoreDuringRun = true;
 
     if (command === "docker" && args.includes("ps")) {
       return Promise.resolve({
@@ -265,6 +286,57 @@ describe("restoreBackup core", () => {
     expect(composeStarts()).toEqual(["timeline"]);
   });
 
+  it("restarts a service that is both a dependent client and a tar target with leaveStopped", async () => {
+    writeBackup(
+      "pre-update-client-tar",
+      [
+        {
+          id: "postgis",
+          version: "1.0.0",
+          volumes: [
+            {
+              name: "openmapx-pgdata",
+              mode: "pg_dump",
+              file: "postgis__openmapx-pgdata.dump",
+              sizeBytes: 0,
+              sha256: "0".repeat(64),
+              postgresUser: "postgres",
+              postgresDb: "openmapx",
+            },
+          ],
+        },
+        {
+          id: "api",
+          version: "1.0.0",
+          volumes: [
+            {
+              name: "openmapx-api-files",
+              mode: "tar",
+              resolvedName: "openmapx_openmapx-api-files",
+              file: "api__openmapx-api-files.tar.gz",
+              sizeBytes: 0,
+              sha256: "0".repeat(64),
+            },
+          ],
+        },
+      ],
+      {
+        "postgis__openmapx-pgdata.dump": "dump",
+        "api__openmapx-api-files.tar.gz": "tar",
+      },
+    );
+    running(["postgis", "api", "data-manager", "martin"]);
+
+    await expect(
+      restoreBackup(infraDir, {
+        backupId: "pre-update-client-tar",
+        stopRunning: true,
+        leaveStopped: true,
+      }),
+    ).resolves.toEqual({ stopped: ["data-manager", "martin"] });
+    expect(composeStarts()).toEqual(["api"]);
+  });
+
   it("restarts nothing when the load fails with leaveStopped", async () => {
     running(["postgis", "api"]);
     failPgRestore();
@@ -281,7 +353,28 @@ describe("restoreBackup core", () => {
     } finally {
       errorSpy.mockRestore();
     }
+    expect(composeStops()).toEqual(["api"]);
     expect(composeStarts()).toEqual([]);
+  });
+
+  it("restarts stopped clients when the load fails without leaveStopped", async () => {
+    running(["postgis", "api"]);
+    failPgRestore();
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(
+        restoreBackup(infraDir, {
+          backupId: "pre-update-1",
+          serviceIds: ["postgis"],
+          stopRunning: true,
+          leaveStopped: false,
+        }),
+      ).rejects.toThrow();
+    } finally {
+      errorSpy.mockRestore();
+    }
+    expect(composeStops()).toEqual(["api"]);
+    expect(composeStarts()).toEqual(["api"]);
   });
 
   it("acquires no lease and no store lock", async () => {
@@ -292,15 +385,24 @@ describe("restoreBackup core", () => {
       stopRunning: true,
       leaveStopped: true,
     });
-    expect(sawLeaseDirDuringRun).toBe(false);
+    expect(sawLeaseStoreDuringRun).toBe(false);
     expect(sawStoreLockDuringRun).toBe(false);
-    expect(leaseStoreEntries()).toEqual([]);
+    for (const path of leaseStorePaths()) {
+      expect(existsSync(path)).toBe(false);
+    }
     expect(existsSync(coreServices.backupStoreLockPath(infraDir))).toBe(false);
   });
 
   it("refuses an infra directory that is not the instance's", async () => {
     await expect(
       restoreBackup("/tmp/elsewhere", {
+        backupId: "x",
+        stopRunning: true,
+        leaveStopped: false,
+      }),
+    ).rejects.toThrow("Restore needs the instance's infra/docker directory");
+    await expect(
+      restoreBackup(join(rootDir, "infra", "docker", "backups"), {
         backupId: "x",
         stopRunning: true,
         leaveStopped: false,
