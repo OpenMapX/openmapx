@@ -97,6 +97,7 @@ function fixture(volumes = 3, secrets = 1, configs = 1) {
     serviceId: "api",
     containerId: id,
     state: "running" as const,
+    configHash: null,
     provenance: {
       project: "openmapx",
       composeWorkingDirectory: generation,

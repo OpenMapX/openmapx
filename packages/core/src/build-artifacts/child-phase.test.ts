@@ -10,7 +10,10 @@ import {
   normalizeExecutionAdmission,
 } from "../ops/execution-identity";
 import { canonicalJson, opsOperationFingerprint } from "../ops/fingerprint";
-import { inspectControlChildPublication } from "./execution-record";
+import {
+  inspectControlChildPublication,
+  validateControlChildReservations,
+} from "./execution-record";
 import * as control from "./index";
 import { installationState } from "./private-records";
 
@@ -206,6 +209,7 @@ async function fixture(exact = false, services = ["motis", "motis-staging"]) {
   const plan = exact
     ? reservations.map(({ version: _v, operationFingerprint: body, ...slot }) => ({
         ...slot,
+        recipient: "ops-agent" as const,
         execution: {
           ...slot.execution,
           operationFingerprint: body,
@@ -248,6 +252,30 @@ async function fixture(exact = false, services = ["motis", "motis-staging"]) {
     },
   };
 }
+it("refuses a release helper reservation at admission and never binds one", async () => {
+  const f = await fixture();
+  try {
+    const [slot] = f.authority.reservations;
+    assert.isDefined(slot);
+    expect(() =>
+      validateControlChildReservations({
+        role: "data-manager",
+        kind: f.input.kind,
+        execution: f.execution,
+        serviceIds: f.input.serviceIds,
+        plan: [],
+        reservations: [{ ...slot, recipient: "release-helper" }],
+      }),
+    ).toThrow("Unauthorized finite control edge");
+    // A reservation that names one anyway is still never bound: the child lives in the lease store only.
+    (slot as { recipient: string }).recipient = "release-helper";
+    await expect(
+      control.bindControlChildPhase(f.authority, { phase: slot.phase, ordinal: slot.ordinal }),
+    ).rejects.toThrow("A release helper child is never bound");
+  } finally {
+    f.close();
+  }
+});
 it("returns the original binding after cancel/expiry and cannot bind another phase", async () => {
   const f = await fixture();
   try {

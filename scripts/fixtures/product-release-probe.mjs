@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import {
   inspectPublication,
   prepareProductRelease,
+  promoteProductRelease,
   publishProductRelease,
 } from "../product-release.mjs";
 import { assert } from "../product-release-config.mjs";
@@ -23,6 +24,9 @@ switch (operation) {
     break;
   case "publish":
     result = await publishProductRelease(inputs, ports);
+    break;
+  case "promote":
+    result = await promoteProductRelease(inputs, ports);
     break;
   case "verify-tag-target":
     assert(["check", "require", "create"].includes(inputs.mode), "Invalid tag operation");

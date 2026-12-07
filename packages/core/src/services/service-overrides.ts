@@ -179,6 +179,39 @@ export function readServiceOverrides(
   return { active, ignored };
 }
 
+/**
+ * The names of the files in Traefik's dynamic directory that `overrides`
+ * supply: an operator's `auth.yml`, or one in place of a release file such as
+ * `middlewares.yml`. The operator edits them by hand, outside any commit.
+ */
+export function traefikDynamicOverrideNames(overrides: ServiceOverrides): Set<string> {
+  const names = new Set<string>();
+  for (const entry of overrides.active) {
+    const name = entry.serviceId === "traefik" ? TRAEFIK_DYNAMIC.exec(entry.path)?.[1] : undefined;
+    if (name) names.add(name);
+  }
+  return names;
+}
+
+const NO_RELEASE_FILES: ReleaseServiceFiles = {
+  origin: "release",
+  files: new Map(),
+  manifests: new Map(),
+  missing: [],
+};
+
+/**
+ * The names of the Traefik dynamic files the operator's overrides supply now,
+ * read without the release's files: every YAML or TOML file of Traefik's
+ * dynamic overrides is one. Throws for one render would refuse.
+ */
+export function readTraefikDynamicOverrideNames(
+  infraDir: string,
+  uid: number = process.geteuid?.() ?? 0,
+): Set<string> {
+  return traefikDynamicOverrideNames(readServiceOverrides(infraDir, NO_RELEASE_FILES, uid));
+}
+
 /** The bytes render uses in place of the release's. */
 export function overrideOverlay(overrides: ServiceOverrides): ServiceFileOverlay {
   return {

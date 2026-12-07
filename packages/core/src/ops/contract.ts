@@ -23,9 +23,15 @@ import {
 import { catalogRuntimeInputsSchema } from "../catalog-pins/review-schemas";
 import { catalogPinSetSchema } from "../catalog-pins/schemas";
 import { BACKUP_FORMAT_VERSION } from "../services/backup-format";
+import { backupLabelsSchema } from "../services/backup-labels";
 import { CORE_RESTART_SERVICE_IDS, RELEASE_PINNED_SERVICE_IDS } from "../services/core-service-ids";
 import { MAX_RECORDED_FILES } from "../services/integration-records";
 import { platformConfigurationSchema } from "../services/platform-configuration";
+import {
+  RELEASE_REFUSAL_CODES,
+  RELEASE_RELATIONS,
+  STABLE_RELEASE_UNPUBLISHED_MESSAGE,
+} from "../services/release-selection";
 import { MAX_STACK_SERVICES } from "../services/service-limits";
 import { storageStatusSchema } from "../storage/storage-schema";
 import {
@@ -64,6 +70,7 @@ import { ignoringUnknownKeys } from "./ignore-unknown-keys";
 import { dataWorkflowReceiptSchema } from "./job-evidence";
 import { type OpsSettlement, opsSettlementSchema } from "./journal-settlement";
 import { leaseOperationSchemas, leaseResultSchemas } from "./lease-records";
+import { RELEASE_MAINTENANCE_BUDGET_MS, releasePlanRecordSchema } from "./release-helper-records";
 import {
   standaloneIntegrationOperationSchemas,
   standaloneIntegrationResultSchemas,
@@ -294,7 +301,10 @@ export const OPS_KIND_POLICIES = {
   "configuration.sources.inspect": sync("api", 15_000, 128 * 1024),
   "configuration.hardlinks.preview": sync("api", 15_000, 32 * 1024),
   "configuration.hardlinks.apply": asyncEffect("api", 10 * 60_000),
-  "configurationMaintenance.prepare": asyncEffect("api", 3600_000, 65536),
+  // A release root runs under this maintenance for up to 26 hours; a
+  // configuration-mode maintenance requests one hour. Never lowered: every
+  // later agent re-validates a root an earlier agent admitted against it.
+  "configurationMaintenance.prepare": asyncEffect("api", RELEASE_MAINTENANCE_BUDGET_MS, 65536),
   "configurationMaintenance.inspect": sync("api", 15_000, 65536),
   "configurationMaintenance.apply": asyncEffect("api", 3600_000, 65536),
   "configurationMaintenance.settle": asyncEffect("api", 60_000, 65536),
@@ -321,7 +331,9 @@ export const OPS_KIND_POLICIES = {
   "service.logs.follow": asyncEffect("api", 15 * 60_000, 64 * 1024),
   "dawarich.provisioning.inspect": sync("api", 30_000),
   "release.resolve": asyncEffect("api", 2 * 60_000),
-  "release.images.pull": asyncEffect("api", 30 * 60_000),
+  // Half an hour for the release's five images, up to eleven minutes for the
+  // plan and stopping its helper, and the rest for the images the plan names.
+  "release.images.pull": asyncEffect("api", 60 * 60_000),
   "release.inspect": sync("api", 30_000, 256 * 1024),
   "release.clear": asyncEffect("api", 30_000),
   "backup.list": sync("api", 30_000, 256 * 1024),
@@ -625,12 +637,18 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   kindOnly("release.inspect"),
   z.strictObject({ kind: z.literal("release.clear"), releaseId: stableIdSchema }),
   kindOnly("backup.list"),
-  z.strictObject({ kind: z.literal("backup.create"), backupId: backupIdSchema }),
+  z.strictObject({
+    kind: z.literal("backup.create"),
+    backupId: backupIdSchema,
+    scope: z.strictObject({ serviceIds: z.array(serviceIdSchema).min(1).max(64) }).optional(),
+    labels: backupLabelsSchema.optional(),
+  }),
   z.strictObject({
     kind: z.literal("backup.restore"),
     backupId: backupIdSchema,
     serviceIds: z.array(serviceIdSchema).max(64).optional(),
     stopRunning: z.boolean().optional(),
+    leaveStopped: z.boolean().optional(),
   }),
   z.strictObject({ kind: z.literal("backup.delete"), backupId: backupIdSchema }),
   z.strictObject({ kind: z.literal("backup.prune.preview") }),
@@ -877,6 +895,8 @@ export type OpsErrorClass =
   | "unsupported_peer"
   | "other_release"
   | "release_state_epoch"
+  | "release_refused"
+  | "release_unpublished"
   | "runtime";
 export const OPS_PUBLIC_ERROR_MESSAGES: Record<OpsErrorClass, string> = {
   authentication: "Request authentication failed",
@@ -901,6 +921,9 @@ export const OPS_PUBLIC_ERROR_MESSAGES: Record<OpsErrorClass, string> = {
     "Another release recorded this operation in a form this release cannot read. Its outcome is unknown here; inspect the host before retrying with a new operation.",
   release_state_epoch:
     "This release uses another installation state epoch and cannot be applied in place. Follow its release notes to install it fresh.",
+  release_refused:
+    "This release cannot be applied to the instance. The Updates page names the reason.",
+  release_unpublished: STABLE_RELEASE_UNPUBLISHED_MESSAGE,
   runtime: "Operation failed",
 };
 export class OpsContractError extends Error {
@@ -990,8 +1013,19 @@ export async function authorizeOpsResources(
       )
         return false;
   }
+  if (operation.kind === "backup.create") {
+    for (const serviceId of operation.scope?.serviceIds ?? [])
+      if (
+        NEVER_MANAGE.has(serviceId) ||
+        !(await allowed(policy.allowService?.(operation.kind, serviceId)))
+      )
+        return false;
+  }
   switch (operation.kind) {
     case "backup.create":
+      return allowed(
+        policy.allowBackup?.(operation.kind, operation.backupId, operation.scope?.serviceIds),
+      );
     case "backup.delete":
       return allowed(policy.allowBackup?.(operation.kind, operation.backupId));
     case "backup.restore":
@@ -1427,6 +1461,17 @@ export const OPS_RESULT_SCHEMAS = {
         }),
       )
       .max(CONFIGURATION_RELEASE_IMAGE_NAMES.length),
+    /**
+     * What the candidate's release helper planned: the images it pinned and
+     * the services the update will recreate. An agent that ran no plan leaves
+     * it out.
+     */
+    plan: z
+      .strictObject({
+        images: releasePlanRecordSchema.shape.images,
+        recreate: releasePlanRecordSchema.shape.recreate,
+      })
+      .optional(),
   }),
   "release.inspect": z.strictObject({
     /** The release the applied configuration pins: what runs, and what an update replaces. */
@@ -1439,6 +1484,33 @@ export const OPS_RESULT_SCHEMAS = {
       .string()
       .regex(/^[a-f0-9]{64}$/)
       .optional(),
+    checkedSelector: z.string().max(128).optional(),
+    checkedAt: timestampSchema.optional(),
+    currentSequence: z.number().int().positive().safe().optional(),
+    availableSequence: z.number().int().positive().safe().optional(),
+    relation: z.enum(RELEASE_RELATIONS).optional(),
+    /**
+     * Information for the Updates page only; enforcement is the agent's
+     * `release_refused` at `release.images.pull` and at prepare.
+     */
+    refusal: z
+      .strictObject({
+        code: z.enum(RELEASE_REFUSAL_CODES),
+        message: z.string().min(1).max(512),
+      })
+      .optional(),
+    migratesDatabase: z.boolean().optional(),
+    availableImpacts: z
+      .array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/))
+      .max(16)
+      .optional(),
+    availableReleases: z.array(z.string().max(128)).max(64).optional(),
+    availableCreatedAt: timestampSchema.optional(),
+    availableSourceRevision: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/)
+      .optional(),
+    currentImagesBytes: z.number().int().nonnegative().safe().optional(),
     ...availableExtensionCompatibilityShape,
   }),
   "release.clear": z.strictObject({ releaseId: stableIdSchema, cleared: z.literal(true) }),
@@ -1471,6 +1543,33 @@ export const OPS_RESULT_SCHEMAS = {
         .string()
         .regex(/^[a-f0-9]{64}$/)
         .optional(),
+      checkedSelector: z.string().max(128).optional(),
+      checkedAt: timestampSchema.optional(),
+      currentSequence: z.number().int().positive().safe().optional(),
+      availableSequence: z.number().int().positive().safe().optional(),
+      relation: z.enum(RELEASE_RELATIONS).optional(),
+      /**
+       * Information for the Updates page only; enforcement is the agent's
+       * `release_refused` at `release.images.pull` and at prepare.
+       */
+      refusal: z
+        .strictObject({
+          code: z.enum(RELEASE_REFUSAL_CODES),
+          message: z.string().min(1).max(512),
+        })
+        .optional(),
+      migratesDatabase: z.boolean().optional(),
+      availableImpacts: z
+        .array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/))
+        .max(16)
+        .optional(),
+      availableReleases: z.array(z.string().max(128)).max(64).optional(),
+      availableCreatedAt: timestampSchema.optional(),
+      availableSourceRevision: z
+        .string()
+        .regex(/^[a-f0-9]{40}$/)
+        .optional(),
+      currentImagesBytes: z.number().int().nonnegative().safe().optional(),
       ...availableExtensionCompatibilityShape,
     }),
     services: z

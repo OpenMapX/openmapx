@@ -12,6 +12,8 @@ export async function dockerCompose(
   const result = await execa("docker", [...coreServices.stackComposeArgs(paths), ...args], {
     ...cliProcessOptions(),
     cwd: paths.infraDir,
+    env: coreServices.composeEnvironment(),
+    extendEnv: false,
     reject: false,
   });
   return {
@@ -43,6 +45,8 @@ export async function dockerComposeStream(args: string[]): Promise<number> {
   const sub = execa("docker", [...coreServices.stackComposeArgs(paths), ...args], {
     ...cliProcessOptions(),
     cwd: paths.infraDir,
+    env: coreServices.composeEnvironment(),
+    extendEnv: false,
     stdio: "inherit",
     reject: false,
   });

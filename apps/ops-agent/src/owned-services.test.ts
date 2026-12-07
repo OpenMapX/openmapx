@@ -7,7 +7,7 @@ import { ownedComposePathRuntime } from "./__fixtures__/owned-compose-path-runti
 import { ownedServiceHost } from "./__fixtures__/owned-service-host";
 import { readProductionFixtureCompose } from "./__fixtures__/production-compose-config";
 import { createDockerRuntime } from "./docker-runtime";
-import { createOwnedServiceResolver } from "./owned-services";
+import { createOwnedServiceResolver, ownedServiceRevisionId } from "./owned-services";
 import { dispatchOpsOperation } from "./runtime";
 import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
 
@@ -155,6 +155,36 @@ describe("owned service health", () => {
       expect(snapshot?.state).toBe("running");
     },
   );
+  it.each([
+    ["the container's Compose config hash", "e".repeat(64), "e".repeat(64)],
+    ["no hash for a value that is not one", "not-a-hash", null],
+    ["no hash without the label", undefined, null],
+  ])("reports %s", async (_label, label, expected) => {
+    const host = await fixture();
+    if (label !== undefined)
+      Object.assign(host.row.Labels, { "com.docker.compose.config-hash": label });
+    const [snapshot] = await host.owned.inspectOwnedServices(signal());
+    expect(snapshot?.serviceId).toBe("motis");
+    expect(snapshot?.configHash).toBe(expected);
+  });
+  it("names the generation that created the container, and none for other provenance", async () => {
+    const host = await fixture();
+    const [snapshot] = await host.owned.inspectOwnedServices(signal());
+    if (!snapshot) throw new Error("no snapshot");
+    expect(ownedServiceRevisionId(snapshot)).toBe(dirname(host.firstCompose).split("/").at(-1));
+    const withFiles = (composeConfigFiles: string[]) => ({
+      ...snapshot,
+      provenance: { ...snapshot.provenance, composeConfigFiles },
+    });
+    expect(ownedServiceRevisionId(withFiles([]))).toBeNull();
+    expect(ownedServiceRevisionId(withFiles([host.firstCompose, host.firstCompose]))).toBeNull();
+    expect(
+      ownedServiceRevisionId(withFiles(["/x/current/docker-compose.generated.yml"])),
+    ).toBeNull();
+    expect(
+      ownedServiceRevisionId(withFiles([join(dirname(host.firstCompose), "x.yml")])),
+    ).toBeNull();
+  });
   it("reads a row without either field, as older fakes and Docker versions send it", async () => {
     const host = await fixture();
     const { RestartCount: _count, StartedAt: _started, ...older } = host.row;
@@ -296,6 +326,17 @@ describe("owned service cleanup", () => {
       host.claimer.claim({ kind: "service.stop", serviceId: "motis" }, "a".repeat(64), signal()),
     ).resolves.toBeNull();
     expect(host.calls.some((args) => args[0] === "stop")).toBe(false);
+  });
+
+  it("ignores a one-off container that carries a service's Compose labels", async () => {
+    const host = await fixture();
+    const labels: Record<string, string> = {
+      ...host.row.Labels,
+      "com.docker.compose.oneoff": "True",
+    };
+    host.setRows([host.row, { ...host.row, Id: "c".repeat(64), Labels: labels as never }]);
+    const owned = await host.owned.inspectOwnedServices(signal());
+    expect(owned.map((row) => row.containerId)).toEqual([host.row.Id]);
   });
 
   it("rejects image mismatch and ambiguous duplicate claims", async () => {

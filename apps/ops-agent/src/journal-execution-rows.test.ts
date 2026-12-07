@@ -341,7 +341,15 @@ it("offers no row another process cannot read, so its readers find it missing", 
   expect(rows.owns(job.operationKey)).toBe(false);
   await expect(rows.read(job.operationKey)).resolves.toBeUndefined();
   delete row.parent;
-  row.execution = { ...row.execution, epoch: 2 };
+  // A field a later release added is read; a phase it added is not.
+  const execution = row.execution ?? {};
+  row.execution = { ...execution, epoch: 2 };
+  writeFileSync(journalPath, JSON.stringify(file));
+  await expect(journalFileRows(root).read(job.operationKey)).resolves.toBeDefined();
+  row.execution = {
+    ...execution,
+    progress: { ...(execution.progress as object), phase: "draining" },
+  };
   writeFileSync(journalPath, JSON.stringify(file));
   await expect(journalFileRows(root).read(job.operationKey)).resolves.toBeUndefined();
   // The envelope is still read strictly.

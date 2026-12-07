@@ -11,5 +11,6 @@
   "limitations": [
     "Experimental prerelease; no stable support commitment.",
     "Only linux/amd64 images are currently qualified. Native mobile/store and ARM acceptance are separate."
-  ]
+  ],
+  "impacts": []
 }

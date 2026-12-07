@@ -211,7 +211,10 @@ export function writeHandoffProgress(installation: ControlInstallation, progress
 export function createMaintenance(
   installation: ControlInstallation,
   input: Omit<MaintenanceFile, "version" | "record" | "originalContainers"> & {
-    originalContainers: readonly OwnedServiceSnapshot[];
+    originalContainers: readonly Pick<
+      OwnedServiceSnapshot,
+      "serviceId" | "containerId" | "state" | "provenance"
+    >[];
     apiJobId: string;
     leaseId: string;
     now: Date;

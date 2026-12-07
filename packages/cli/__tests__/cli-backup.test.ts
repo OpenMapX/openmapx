@@ -20,31 +20,38 @@ import { Readable } from "node:stream";
 import { gzipSync } from "node:zlib";
 import { appendErasureRequest, initializeErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
+import { Command } from "commander";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  assertValidBackupName,
-  type BackupManifest,
   createBackup,
   defaultBackupName,
   deleteBackup,
   discoverBackupableServices,
-  filterManifestServices,
   formatBackupsTable,
-  isValidBackupName,
   listBackups,
-  listRunningServices,
-  preflightRestore,
   pruneExpiredBackups,
-  readBackupManifest,
-  replayErasureRequests,
-  requiredDependentStops,
-  resolveBackupDir,
-  restoreBackup,
-  validateRestoreDataProtection,
+  registerBackupCommands,
   writeBackupManifestAtomically,
 } from "../src/commands/backup";
 import { pgDumpToFile, tarVolumeToFile } from "../src/commands/backup-processes";
+import { runsInAgent } from "../src/lib/agent-integrations";
+import {
+  assertValidBackupName,
+  type BackupManifest,
+  filterManifestServices,
+  isValidBackupName,
+  listRunningServices,
+  readBackupManifest,
+  resolveBackupDir,
+} from "../src/lib/backup-common";
+import {
+  preflightRestore,
+  replayErasureRequests,
+  requiredDependentStops,
+  restoreBackup,
+  validateRestoreDataProtection,
+} from "../src/lib/backup-restore";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 vi.mock("../src/commands/backup-processes", async (original) => ({
@@ -52,6 +59,23 @@ vi.mock("../src/commands/backup-processes", async (original) => ({
   pgDumpToFile: vi.fn(),
   tarVolumeToFile: vi.fn(),
 }));
+vi.mock("../src/lib/agent-integrations", async (original) => ({
+  ...(await original<typeof import("../src/lib/agent-integrations")>()),
+  runsInAgent: vi.fn(() => false),
+}));
+const restoreBackupMock = vi.hoisted(() => ({
+  actual: undefined as typeof import("../src/lib/backup-restore").restoreBackup | undefined,
+}));
+vi.mock("../src/lib/backup-restore", async (original) => {
+  const actual = await original<typeof import("../src/lib/backup-restore")>();
+  restoreBackupMock.actual = actual.restoreBackup;
+  return {
+    ...actual,
+    restoreBackup: vi.fn((...args: Parameters<typeof actual.restoreBackup>) =>
+      actual.restoreBackup(...args),
+    ),
+  };
+});
 
 let tmp: string;
 const ERASURE_KEY = Buffer.from("0123456789abcdef0123456789abcdef");
@@ -97,6 +121,8 @@ function writeBackup(name: string, manifest: unknown): string {
     : raw.services;
   const normalized = {
     formatVersion: 1,
+    scope: "instance",
+    labels: {},
     release: null,
     databaseMigration: null,
     ...raw,
@@ -149,9 +175,16 @@ beforeEach(() => {
 
 afterEach(() => {
   delete process.env.RETENTION_BACKUP_DAYS;
+  delete process.env.OPENMAPX_CONTROL_EXECUTION;
+  vi.mocked(runsInAgent).mockReturnValue(false);
   vi.mocked(execa).mockReset();
   vi.mocked(pgDumpToFile).mockReset();
   vi.mocked(tarVolumeToFile).mockReset();
+  vi.mocked(restoreBackup).mockReset();
+  if (restoreBackupMock.actual) {
+    const actualRestore = restoreBackupMock.actual;
+    vi.mocked(restoreBackup).mockImplementation((...args) => actualRestore(...args));
+  }
   rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -528,6 +561,8 @@ describe("readBackupManifest", () => {
       formatVersion: 1,
       name: "atomic",
       createdAt: "2026-04-19T00:00:00.000Z",
+      scope: "instance",
+      labels: {},
       release: null,
       databaseMigration: null,
       services: [],
@@ -765,6 +800,8 @@ describe("readBackupManifest", () => {
       formatVersion: 1,
       name: "complete",
       createdAt: "2026-04-19T00:00:00Z",
+      scope: "instance",
+      labels: {},
       release: null,
       databaseMigration: null,
       services: [
@@ -847,6 +884,8 @@ describe("readBackupManifest", () => {
         formatVersion: 1,
         name: "x",
         createdAt: "now",
+        scope: "instance",
+        labels: {},
         release: null,
         databaseMigration: null,
         services: [{ id: "no-volumes", version: "1.0.0" }],
@@ -862,6 +901,8 @@ describe("filterManifestServices", () => {
     formatVersion: 1,
     name: "t",
     createdAt: "now",
+    scope: "instance",
+    labels: {},
     release: null,
     databaseMigration: null,
     services: [
@@ -1211,7 +1252,7 @@ describe("backup volume modes", () => {
     const docker = vi.mocked(execa).getMockImplementation();
     vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) =>
       command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
-        ? Promise.resolve({ exitCode: 0, stdout: "2000\n", stderr: "" })
+        ? Promise.resolve({ exitCode: 0, stdout: "2000|0|\n", stderr: "" })
         : (docker as (...values: unknown[]) => unknown)(command, args, options)) as never);
 
     const result = await createBackup({ rootDir: tmp, name: "with-schema" });
@@ -1261,7 +1302,11 @@ describe("backup volume modes", () => {
     });
     mockSuccessfulDocker();
 
-    await restoreBackup({ rootDir: tmp, name: "mixed-restore", stopRunning: true });
+    await restoreBackup(join(tmp, "infra", "docker"), {
+      backupId: "mixed-restore",
+      stopRunning: true,
+      leaveStopped: false,
+    });
 
     const calls = mockedCommandCalls();
     const psql = calls.findIndex(([, args]) => args.includes(" psql "));
@@ -1330,7 +1375,11 @@ describe("backup volume modes", () => {
       return Promise.resolve({ exitCode: 0, stdout: "", stderr: "" });
     }) as never);
 
-    await restoreBackup({ rootDir: tmp, name: "protected-restore", stopRunning: true });
+    await restoreBackup(join(tmp, "infra", "docker"), {
+      backupId: "protected-restore",
+      stopRunning: true,
+      leaveStopped: false,
+    });
 
     const calls = mockedCommandCalls();
     const planned = calls.findIndex(([, args]) => args.includes("rolcanlogin"));
@@ -1400,7 +1449,11 @@ describe("backup volume modes", () => {
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
       await expect(
-        restoreBackup({ rootDir: tmp, name: "refused-owner", stopRunning: true }),
+        restoreBackup(join(tmp, "infra", "docker"), {
+          backupId: "refused-owner",
+          stopRunning: true,
+          leaveStopped: false,
+        }),
       ).rejects.toThrow(error);
       errorSpy.mockRestore();
       const calls = mockedCommandCalls().map(([, args]) => args);
@@ -1461,7 +1514,11 @@ describe("backup volume modes", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(
-      restoreBackup({ rootDir: tmp, name: "failed-pass", stopRunning: true }),
+      restoreBackup(join(tmp, "infra", "docker"), {
+        backupId: "failed-pass",
+        stopRunning: true,
+        leaveStopped: false,
+      }),
     ).rejects.toThrow("permission denied");
     errorSpy.mockRestore();
     const calls = mockedCommandCalls().map(([, args]) => args);
@@ -1514,7 +1571,11 @@ describe("backup volume modes", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(
-      restoreBackup({ rootDir: tmp, name: "plain-platform", stopRunning: true }),
+      restoreBackup(join(tmp, "infra", "docker"), {
+        backupId: "plain-platform",
+        stopRunning: true,
+        leaveStopped: false,
+      }),
     ).rejects.toThrow("predates the platform database's roles");
     errorSpy.mockRestore();
     // Refused before anything was stopped: the API keeps serving.
@@ -1567,7 +1628,11 @@ describe("backup volume modes", () => {
       return Promise.resolve({ exitCode: 0, stdout: "", stderr: "" });
     }) as never);
 
-    await restoreBackup({ rootDir: tmp, name: "mixed-protected-restore", stopRunning: true });
+    await restoreBackup(join(tmp, "infra", "docker"), {
+      backupId: "mixed-protected-restore",
+      stopRunning: true,
+      leaveStopped: false,
+    });
 
     const calls = mockedCommandCalls();
     const tar = calls.findIndex(([, args]) => args.includes("openmapx_postgis-files:/target"));
@@ -1662,7 +1727,11 @@ describe("backup volume modes", () => {
       loggedErrors.push(String(value));
     });
     await expect(
-      restoreBackup({ rootDir: tmp, name: "stdin-erasure-replay", stopRunning: true }),
+      restoreBackup(join(tmp, "infra", "docker"), {
+        backupId: "stdin-erasure-replay",
+        stopRunning: true,
+        leaveStopped: false,
+      }),
     ).rejects.toThrow("Unable to replay user erasure (psql exit 23)");
     errorSpy.mockRestore();
 
@@ -1735,7 +1804,11 @@ describe("backup volume modes", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(
-      restoreBackup({ rootDir: tmp, name: "swapped-journal-key", stopRunning: true }),
+      restoreBackup(join(tmp, "infra", "docker"), {
+        backupId: "swapped-journal-key",
+        stopRunning: true,
+        leaveStopped: false,
+      }),
     ).rejects.toThrow(/key.*does not match/i);
     errorSpy.mockRestore();
     expect(mockedCommandCalls().some(([, args]) => args.includes(" dropdb "))).toBe(false);
@@ -1848,9 +1921,8 @@ describe("preflightRestore", () => {
         { id: "tileserver", volumes: [] },
       ],
     });
-    const pre = preflightRestore({
-      rootDir: tmp,
-      name: "snap1",
+    const pre = preflightRestore(join(tmp, "infra", "docker"), {
+      backupId: "snap1",
       serviceIds: ["postgis"],
     });
     expect(pre.targets.map((s) => s.id)).toEqual(["postgis"]);
@@ -1871,7 +1943,7 @@ describe("preflightRestore", () => {
       databaseMigration: { tag: "0001_next", when: 2000 },
       services: [{ id: "postgis", volumes: [] }],
     });
-    const pre = preflightRestore({ rootDir: tmp, name: "snap2" });
+    const pre = preflightRestore(join(tmp, "infra", "docker"), { backupId: "snap2" });
     expect(pre.versionError).toMatch(/newer than the running checkout.*0001_next.*0000_baseline/);
   });
 
@@ -1886,7 +1958,9 @@ describe("preflightRestore", () => {
       databaseMigration: { tag: "0000_baseline", when: 1000 },
       services: [{ id: "postgis", volumes: [] }],
     });
-    expect(preflightRestore({ rootDir: tmp, name: "snap3" }).versionError).toBeUndefined();
+    expect(
+      preflightRestore(join(tmp, "infra", "docker"), { backupId: "snap3" }).versionError,
+    ).toBeUndefined();
   });
 
   it("does not compare schemas when the restore leaves the API database alone", () => {
@@ -1899,7 +1973,10 @@ describe("preflightRestore", () => {
         { id: "tileserver", volumes: [] },
       ],
     });
-    const pre = preflightRestore({ rootDir: tmp, name: "snap4", serviceIds: ["tileserver"] });
+    const pre = preflightRestore(join(tmp, "infra", "docker"), {
+      backupId: "snap4",
+      serviceIds: ["tileserver"],
+    });
     expect(pre.versionError).toBeUndefined();
   });
 
@@ -1911,9 +1988,9 @@ describe("preflightRestore", () => {
       databaseMigration: { tag: null, when: Number.MAX_SAFE_INTEGER },
       services: [{ id: "postgis", volumes: [] }],
     });
-    expect(preflightRestore({ rootDir: tmp, name: "snap6" }).versionError).toMatch(
-      new RegExp(`created_at ${Number.MAX_SAFE_INTEGER}`),
-    );
+    expect(
+      preflightRestore(join(tmp, "infra", "docker"), { backupId: "snap6" }).versionError,
+    ).toMatch(new RegExp(`created_at ${Number.MAX_SAFE_INTEGER}`));
   });
 
   it("rejects an unknown service id in --services", () => {
@@ -1922,18 +1999,22 @@ describe("preflightRestore", () => {
       createdAt: "now",
       services: [{ id: "postgis", volumes: [] }],
     });
-    expect(() => preflightRestore({ rootDir: tmp, name: "snap5", serviceIds: ["ghost"] })).toThrow(
-      /does not contain/,
-    );
+    expect(() =>
+      preflightRestore(join(tmp, "infra", "docker"), { backupId: "snap5", serviceIds: ["ghost"] }),
+    ).toThrow(/does not contain/);
   });
 
   it("rejects an invalid backup name", () => {
-    expect(() => preflightRestore({ rootDir: tmp, name: "../etc" })).toThrow(/Invalid backup name/);
+    expect(() => preflightRestore(join(tmp, "infra", "docker"), { backupId: "../etc" })).toThrow(
+      /Invalid backup name/,
+    );
   });
 
   it("rejects when manifest.json is missing", () => {
     mkdirSync(join(tmp, "infra", "docker", "backups", "empty"), { recursive: true });
-    expect(() => preflightRestore({ rootDir: tmp, name: "empty" })).toThrow(/not found/);
+    expect(() => preflightRestore(join(tmp, "infra", "docker"), { backupId: "empty" })).toThrow(
+      /not found/,
+    );
   });
 });
 
@@ -1943,6 +2024,8 @@ describe("restore data-protection preflight", () => {
       formatVersion: 1,
       name: "protected",
       createdAt,
+      scope: "instance",
+      labels: {},
       release: null,
       databaseMigration: null,
       services: [
@@ -2130,5 +2213,218 @@ describe("deleteBackup", () => {
     expect(() => deleteBackup({ rootDir: tmp, name: "." })).toThrow(/Invalid backup name/);
     expect(existsSync(backupsRoot)).toBe(true);
     expect(existsSync(join(backupsRoot, "keep"))).toBe(true);
+  });
+});
+
+describe("backup create command", () => {
+  class CliExit extends Error {
+    constructor(readonly code: number) {
+      super(`exit ${code}`);
+    }
+  }
+
+  function embeddedManifests(inAgent: boolean): void {
+    vi.mocked(runsInAgent).mockReturnValue(inAgent);
+  }
+
+  async function runCli(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const program = new Command();
+    program.exitOverride();
+    program.configureOutput({
+      writeOut: (str) => {
+        stdout.push(str);
+      },
+      writeErr: (str) => {
+        stderr.push(str);
+      },
+    });
+    registerBackupCommands(program);
+    const logSpy = vi.spyOn(console, "log").mockImplementation((...parts: unknown[]) => {
+      stdout.push(`${parts.map(String).join(" ")}\n`);
+    });
+    const errSpy = vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => {
+      stderr.push(`${parts.map(String).join(" ")}\n`);
+    });
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new CliExit(code ?? 0);
+    }) as never);
+    try {
+      await program.parseAsync(["node", "openmapx", ...args]);
+      return { code: 0, stdout: stdout.join(""), stderr: stderr.join("") };
+    } catch (error) {
+      if (error instanceof CliExit) {
+        return { code: error.code, stdout: stdout.join(""), stderr: stderr.join("") };
+      }
+      if (error && typeof error === "object" && "exitCode" in error) {
+        return {
+          code: Number((error as { exitCode: number }).exitCode),
+          stdout: stdout.join(""),
+          stderr: stderr.join(""),
+        };
+      }
+      throw error;
+    } finally {
+      logSpy.mockRestore();
+      errSpy.mockRestore();
+      exitSpy.mockRestore();
+    }
+  }
+
+  it("refuses --labels-json without the agent's control execution, also inside the agent image", async () => {
+    embeddedManifests(true);
+    expect(
+      await runCli(["backup", "create", "--labels-json", '{"openmapx.purpose":"manual"}']),
+    ).toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining("Labels are set by the operations agent"),
+    });
+  });
+
+  it("refuses --labels-json outside the agent image even when control execution is set", async () => {
+    embeddedManifests(false);
+    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "{}");
+    try {
+      expect(
+        await runCli(["backup", "create", "--labels-json", '{"openmapx.purpose":"manual"}']),
+      ).toMatchObject({
+        code: 1,
+        stderr: expect.stringContaining("Labels are set by the operations agent"),
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("forwards --services and --labels-json to createBackup inside an agent control execution", async () => {
+    writeManifest("postgis", {
+      ...baseService,
+      id: "postgis",
+      container: {
+        ...baseService.container,
+        environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
+      },
+      volumes: [
+        {
+          name: "openmapx-pgdata",
+          mountAt: "/var/lib/postgresql",
+          backup: true,
+          backupMode: "pg_dump",
+        },
+      ],
+    });
+    writeManifest("redis", {
+      ...baseService,
+      id: "redis",
+      volumes: [{ name: "openmapx-redis", mountAt: "/data", backup: true, backupMode: "tar" }],
+    });
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,redis");
+    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "{}");
+    embeddedManifests(true);
+    vi.mocked(pgDumpToFile).mockImplementation(async (_ctx, _service, _user, _db, output) => {
+      writeFileSync(output, gzipSync("dump"));
+    });
+    vi.mocked(execa).mockImplementation(((command: string, args: string[]) =>
+      command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
+        ? Promise.resolve({ exitCode: 0, stdout: "1000|0|\n", stderr: "" })
+        : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" })) as never);
+    try {
+      const result = await runCli([
+        "backup",
+        "create",
+        "--name",
+        "pre-update-1",
+        "--services",
+        "postgis",
+        "--labels-json",
+        '{"openmapx.purpose":"pre-update"}',
+      ]);
+      expect(result.code).toBe(0);
+      const manifest = readBackupManifest(
+        join(tmp, "infra", "docker", "backups", "pre-update-1", "manifest.json"),
+      );
+      expect(manifest.scope).toBe("services");
+      expect(manifest.labels).toEqual({ "openmapx.purpose": "pre-update" });
+      expect(manifest.services.map((service) => service.id)).toEqual(["postgis"]);
+      expect(pgDumpToFile).toHaveBeenCalledTimes(1);
+      expect(tarVolumeToFile).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("reports a concise error when --labels-json is valid JSON but not a map of backup labels", async () => {
+    embeddedManifests(true);
+    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "{}");
+    try {
+      const result = await runCli(["backup", "create", "--labels-json", '{"purpose":"x"}']);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("Invalid --labels-json: expected a map of backup labels");
+      expect(result.stderr).not.toContain("invalid_format");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("the host backup restore command holds the store lock across restoreBackup", async () => {
+    writeManifest("postgis", { ...baseService, id: "postgis" });
+    const infraDir = join(tmp, "infra", "docker");
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    let sawLock = false;
+    vi.mocked(restoreBackup).mockImplementationOnce(async (calledInfraDir, input) => {
+      expect(calledInfraDir).toBe(infraDir);
+      expect(input).toEqual({
+        backupId: "pre-update-1",
+        serviceIds: undefined,
+        stopRunning: false,
+        leaveStopped: false,
+      });
+      sawLock = existsSync(coreServices.backupStoreLockPath(infraDir));
+      return { stopped: [] };
+    });
+    try {
+      const result = await runCli(["backup", "restore", "pre-update-1"]);
+      expect(result).toEqual({ code: 0, stdout: "", stderr: "" });
+      expect(sawLock).toBe(true);
+      expect(existsSync(coreServices.backupStoreLockPath(infraDir))).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("the agent-invoked backup restore command forwards --leave-stopped without taking a second store lock", async () => {
+    const infraDir = join(tmp, "infra", "docker");
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    embeddedManifests(true);
+    process.env.OPENMAPX_CONTROL_EXECUTION = "{}";
+    let sawLock = false;
+    vi.mocked(restoreBackup).mockImplementationOnce(async (calledInfraDir, input) => {
+      expect(calledInfraDir).toBe(infraDir);
+      expect(input).toEqual({
+        backupId: "pre-update-1",
+        serviceIds: ["postgis"],
+        stopRunning: true,
+        leaveStopped: true,
+      });
+      sawLock = existsSync(coreServices.backupStoreLockPath(infraDir));
+      return { stopped: ["api"] };
+    });
+    try {
+      const result = await runCli([
+        "backup",
+        "restore",
+        "pre-update-1",
+        "--services",
+        "postgis",
+        "--stop-running",
+        "--leave-stopped",
+      ]);
+      expect(result).toEqual({ code: 0, stdout: "", stderr: "" });
+      expect(sawLock).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

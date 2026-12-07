@@ -1,5 +1,7 @@
 export const productVersionPattern =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-(alpha|beta|rc)\.(0|[1-9]\d*)$/;
+export const stableVersionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+export const productImpacts = ["breaking", "migration", "security", "operator-action"];
 export function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
@@ -16,7 +18,15 @@ export function readProductReleaseConfig(bytes) {
   const config = JSON.parse(bytes);
   exactObject(
     config,
-    ["schemaVersion", "version", "notesPath", "compatibility", "upgradeOrigins", "limitations"],
+    [
+      "schemaVersion",
+      "version",
+      "notesPath",
+      "compatibility",
+      "upgradeOrigins",
+      "limitations",
+      "impacts",
+    ],
     "product release configuration",
   );
   assert(
@@ -48,5 +58,11 @@ export function readProductReleaseConfig(bytes) {
         ),
       `Invalid ${field}`,
     );
+  assert(
+    Array.isArray(config.impacts) &&
+      new Set(config.impacts).size === config.impacts.length &&
+      config.impacts.every((item) => productImpacts.includes(item)),
+    "Invalid impacts",
+  );
   return config;
 }

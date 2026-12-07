@@ -4,13 +4,13 @@
 import { createHash } from "node:crypto";
 import {
   type ControlInstallation,
-  type LeaseChild,
-  type LeaseRecord,
   type LeaseStore,
   leaseRules,
   localLeaseBackend,
+  type StoredLeaseChild,
+  type StoredLeaseRecord,
 } from "@openmapx/core/build-artifacts";
-import type { HandoffProgress } from "@openmapx/core/ops";
+import { executionRefSchema, type HandoffProgress } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { type MaintenanceFile, readMaintenance, writeHandoffProgress } from "./maintenance";
 
@@ -41,7 +41,7 @@ const digest = (value: unknown) =>
     .update(`openmapx-configuration-helper-v1\0${JSON.stringify(value)}`)
     .digest("hex");
 
-function childOf(lease: LeaseRecord | undefined, key: string): LeaseChild {
+function childOf(lease: StoredLeaseRecord | undefined, key: string): StoredLeaseChild {
   const child = lease?.children.find((value) => value.key === key);
   if (!lease || !child || child.recipient !== "configuration-helper")
     throw Error("Configuration helper lease child required");
@@ -88,7 +88,11 @@ export async function runConfigurationHandoff(input: {
       throw Error("Configuration helper already started");
     leaseRules.adopt(
       records,
-      { leaseId: input.leaseId, key: input.leaseChild, execution: child.execution },
+      {
+        leaseId: input.leaseId,
+        key: input.leaseChild,
+        execution: executionRefSchema.parse(child.execution),
+      },
       Date.now(),
     );
     return structuredClone(child);
@@ -125,7 +129,7 @@ export async function runConfigurationHandoff(input: {
       leaseId: input.leaseId,
       key: input.leaseChild,
       settlement: {
-        identity: initial.execution,
+        identity: executionRefSchema.parse(initial.execution),
         outcome,
         publication: "committed",
         terminalReceiptDigest: digest({ handoffId: input.handoffId, progress }),

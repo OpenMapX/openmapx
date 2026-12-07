@@ -13,6 +13,7 @@ export function fixture() {
     },
     upgradeOrigins: [] as string[],
     limitations: ["Experimental, no stable support"],
+    impacts: [] as string[],
   };
   const producer = {
     repository: "OpenMapX/openmapx",
@@ -22,7 +23,29 @@ export function fixture() {
     runAttempt: 2,
     event: "push",
   };
-  const producerManifest = {
+  const producerManifest: {
+    schemaVersion: number;
+    release: string;
+    producer: typeof producer;
+    images: Record<string, string>;
+    buildMetadata: {
+      version: number;
+      images: Record<
+        string,
+        {
+          sourceRevision: string;
+          inputHash: string;
+          builtAt: string;
+          coldRefreshedAt: string;
+        }
+      >;
+    };
+    databaseMigrationHead: { tag: string; when: number };
+    stateEpoch: number;
+    sourceSequence: number;
+    createdAt: string;
+    upgradeFloor?: Record<string, unknown>;
+  } = {
     schemaVersion: 1,
     release: `${revision}-123-2`,
     producer,
@@ -41,6 +64,10 @@ export function fixture() {
         ]),
       ),
     },
+    databaseMigrationHead: { tag: "0001_database_objects", when: 1794754360788 },
+    stateEpoch: 1,
+    sourceSequence: 4211,
+    createdAt: "2026-10-18T10:00:00.000Z",
   };
   const jobs = [
     "lint / types / test",

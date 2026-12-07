@@ -4,8 +4,9 @@ import { matchesGlob, posix, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { parseAllDocuments, parseDocument } from "yaml";
 import { canonicalPackageVersion } from "./canonical-package-version.mjs";
+import { productImpacts } from "./product-release-config.mjs";
 
-export const importantImpacts = ["breaking", "migration", "security", "operator-action"];
+export const importantImpacts = productImpacts;
 const globalInputs = new Set([
   "package.json",
   "pnpm-lock.yaml",
@@ -264,6 +265,19 @@ function frontmatter(contents, path) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(contents);
   if (!match) throw new Error(`${path}: expected YAML frontmatter and a non-empty explanation`);
   return { data: yaml(match[1], path), body: match[2] };
+}
+export function parseReleaseNoteFragment(contents, path) {
+  const { data, body } = frontmatter(contents, path);
+  if (
+    !data ||
+    !Array.isArray(data.impacts) ||
+    !data.impacts.length ||
+    Object.keys(data).some((k) => k !== "impacts") ||
+    new Set(data.impacts).size !== data.impacts.length ||
+    data.impacts.some((x) => !importantImpacts.includes(x))
+  )
+    throw new Error(`${path}: impacts must list breaking, migration, security or operator-action`);
+  return { impacts: data.impacts, body };
 }
 function prose(body) {
   const lines = body.replace(/<!--[\s\S]*?(?:-->|$)/g, "").split(/\r?\n/);
@@ -527,22 +541,11 @@ export function contributionCheck({ before, after, changed, body }) {
   for (const path of changed.filter(fragmentPath)) {
     const contents = after.read(path);
     if (!contents) continue;
-    const { data, body: details } = frontmatter(contents.toString(), path);
-    if (
-      !data ||
-      !Array.isArray(data.impacts) ||
-      !data.impacts.length ||
-      Object.keys(data).some((k) => k !== "impacts") ||
-      new Set(data.impacts).size !== data.impacts.length ||
-      data.impacts.some((x) => !importantImpacts.includes(x))
-    )
-      throw new Error(
-        `${path}: impacts must list breaking, migration, security or operator-action`,
-      );
+    const { impacts, body: details } = parseReleaseNoteFragment(contents.toString(), path);
     for (const title of ["What changes", "Who is affected", "Required action"])
       if (!meaningful(section(details, title)))
         throw new Error(`${path}: missing meaningful ${title} section`);
-    for (const impact of data.impacts) covered.add(impact);
+    for (const impact of impacts) covered.add(impact);
   }
   if (covered.size && disposition.impacts.some((x) => ["none", "ordinary"].includes(x)))
     errors.push("Product impact declaration contradicts the committed important product fragment");

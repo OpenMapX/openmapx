@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
+import {
+  parseReleaseManifest,
+  releaseExtensionProtocols,
+  releaseManifestDigest,
+} from "../packages/core/src/services/release-manifest";
+import { releaseRelation } from "../packages/core/src/services/release-order";
 import { fixture } from "./product-release.fixtures";
 import {
   inspectPublication,
   prepareProductRelease,
+  promoteProductRelease,
   publishProductRelease,
 } from "./product-release.mjs";
 import {
@@ -350,4 +357,233 @@ it("requires every published version alias without repairing missing or changed 
       );
     }
   }
+});
+
+describe("prerelease promotion to stable", () => {
+  function promotionSetup() {
+    const input = fixture();
+    input.configuration.version = "1.4.0-rc.2";
+    input.configuration.notesPath = "docs/docs/releases/1.4.0-rc.2.md";
+    input.configuration.impacts = ["security"];
+    input.producerManifest.upgradeFloor = {
+      sourceSequence: 4000,
+      release: "v1.3.0",
+      reason: "Requires the 1.3.0 migration baseline.",
+    };
+    const candidate = planProductRelease(input);
+    const sourceDigest = `sha256:${"a".repeat(64)}`;
+    const releases = new Map<string, Draft>();
+    const manifests = new Map<string, Record<string, unknown>>();
+    const tags = new Map<string, string>();
+    const aliases: Record<"stable" | "preview", { version: string; digest: string } | null> = {
+      stable: null,
+      preview: { version: "v1.4.0-rc.2", digest: sourceDigest },
+    };
+    const publishedOptions: Array<{ prerelease?: boolean; makeLatest?: string }> = [];
+    let nextId = 100;
+
+    manifests.set(sourceDigest, structuredClone(candidate.manifest));
+    tags.set("ghcr.io/openmapx/release-manifest:v1.4.0-rc.2", sourceDigest);
+    releases.set("v1.4.0-rc.2", {
+      id: 50,
+      version: "v1.4.0-rc.2",
+      target: candidate.sourceRevision,
+      name: "v1.4.0-rc.2",
+      body: input.notes,
+      draft: false,
+      prerelease: true,
+      immutable: true,
+      assets: {
+        "release-manifest.json": `${JSON.stringify(candidate.manifest)}\n`,
+        "notes.md": input.notes,
+      },
+    });
+
+    const ports = {
+      repository: input.repository,
+      ref: "refs/heads/main",
+      async verifyEnvironment() {},
+      async resolveManifestDigest(tag: string) {
+        return tags.get(`ghcr.io/openmapx/release-manifest:${tag}`) ?? null;
+      },
+      async extractManifest(digest: string) {
+        const found = manifests.get(digest);
+        if (!found) throw new Error(`missing manifest ${digest}`);
+        return structuredClone(found);
+      },
+      async packageManifest(manifest: Record<string, unknown>) {
+        const digest = `sha256:${sha256(JSON.stringify(manifest))}`;
+        manifests.set(digest, structuredClone(manifest));
+        return digest;
+      },
+      async draft(version: string) {
+        const found = releases.get(version);
+        return found ? structuredClone(found) : null;
+      },
+      async writeDraft(value: Draft) {
+        const id = value.id ?? ++nextId;
+        const stored: Draft = {
+          ...structuredClone(value),
+          id,
+          name: value.version,
+          body: value.assets["notes.md"],
+        };
+        releases.set(value.version, stored);
+        return structuredClone(stored);
+      },
+      async mutationAuthority() {
+        return { automated: true };
+      },
+      async verifyTagTarget() {},
+      async tag(reference: string, digest: string) {
+        const previous = tags.get(reference);
+        if (previous && previous !== digest) throw new Error(`conflict ${reference}`);
+        tags.set(reference, digest);
+      },
+      async requireAlias(reference: string, digest: string) {
+        if (tags.get(reference) !== digest) throw new Error(`missing alias ${reference}`);
+      },
+      async publish(
+        value: Draft,
+        _candidate: unknown,
+        options?: { prerelease?: boolean; makeLatest?: string },
+      ) {
+        publishedOptions.push(options ?? {});
+        const stored = releases.get(value.version);
+        if (!stored) throw new Error("missing draft");
+        stored.draft = false;
+        stored.prerelease = options?.prerelease ?? true;
+        stored.immutable = true;
+      },
+      async verifyPublished(version: string, _candidate: unknown, expected: Draft) {
+        const stored = releases.get(version);
+        expect(stored?.draft).toBe(false);
+        expect(stored?.immutable).toBe(true);
+        expect(stored?.prerelease).toBe(expected.prerelease);
+        expect(stored?.assets).toEqual(expected.assets);
+      },
+      async stable() {
+        return aliases.stable ? structuredClone(aliases.stable) : null;
+      },
+      async advanceStable(value: { version: string; digest: string }) {
+        aliases.stable = structuredClone(value);
+        tags.set("ghcr.io/openmapx/release-manifest:stable", value.digest);
+      },
+      async preview() {
+        return aliases.preview ? structuredClone(aliases.preview) : null;
+      },
+      async advancePreview(value: { version: string; digest: string }) {
+        aliases.preview = structuredClone(value);
+        tags.set("ghcr.io/openmapx/release-manifest:preview", value.digest);
+      },
+      manifest(tag: string) {
+        const digest = tags.get(`ghcr.io/openmapx/release-manifest:${tag}`);
+        if (!digest) throw new Error(`missing tag ${tag}`);
+        const found = manifests.get(digest);
+        if (!found) throw new Error(`missing manifest for ${tag}`);
+        return found;
+      },
+      tags() {
+        return [...tags.keys()].map((ref) => ref.replace("ghcr.io/openmapx/", ""));
+      },
+      setAlias(channel: "stable" | "preview", version: string) {
+        aliases[channel] = {
+          version: version.startsWith("v") ? version : `v${version}`,
+          digest: `sha256:${"f".repeat(64)}`,
+        };
+      },
+    };
+    return { ports, releases, publishedOptions };
+  }
+
+  it("promotes a published prerelease without rebuilding", async () => {
+    const { ports, publishedOptions } = promotionSetup();
+    const result = await promoteProductRelease({ from: "1.4.0-rc.2", version: "1.4.0" }, ports);
+    const prerelease = ports.manifest("v1.4.0-rc.2");
+    const promoted = ports.manifest("v1.4.0");
+    expect(promoted.images).toEqual(prerelease.images);
+    expect(promoted).toMatchObject({
+      release: "v1.4.0",
+      sourceSequence: 4211,
+      databaseMigrationHead: prerelease.databaseMigrationHead,
+      stateEpoch: prerelease.stateEpoch,
+      upgradeFloor: prerelease.upgradeFloor,
+      buildMetadata: prerelease.buildMetadata,
+      producer: prerelease.producer,
+      product: {
+        ...(prerelease.product as Record<string, unknown>),
+        version: "1.4.0",
+        impacts: ["security"],
+      },
+    });
+    expect(promoted.createdAt).not.toBe(prerelease.createdAt);
+    expect(ports.tags()).toEqual(
+      expect.arrayContaining([
+        "release-manifest:v1.4.0",
+        "api:v1.4.0",
+        "web:v1.4.0",
+        "data-manager:v1.4.0",
+        "ops-agent:v1.4.0",
+        "transitous-runner:v1.4.0",
+        "release-manifest:stable",
+        "release-manifest:preview",
+      ]),
+    );
+    expect(result.stableAdvanced).toBe(true);
+    expect(result.previewAdvanced).toBe(true);
+    expect(publishedOptions).toEqual([{ prerelease: false, makeLatest: "true" }]);
+
+    const parsedPrerelease = parseReleaseManifest(JSON.stringify(prerelease), "ghcr.io/openmapx");
+    const parsedPromoted = parseReleaseManifest(JSON.stringify(promoted), "ghcr.io/openmapx");
+    expect(releaseExtensionProtocols(parsedPromoted)).toEqual(
+      releaseExtensionProtocols(parsedPrerelease),
+    );
+    expect(
+      releaseRelation(
+        {
+          manifest: parsedPrerelease,
+          manifestDigest: releaseManifestDigest(parsedPrerelease),
+        },
+        {
+          manifest: parsedPromoted,
+          manifestDigest: releaseManifestDigest(parsedPromoted),
+        },
+      ),
+    ).toBe("promoted");
+  });
+
+  it("never moves stable or preview backwards", async () => {
+    const { ports } = promotionSetup();
+    ports.setAlias("stable", "1.5.0");
+    ports.setAlias("preview", "1.5.0-alpha.1");
+    const result = await promoteProductRelease({ from: "1.4.0-rc.2", version: "1.4.0" }, ports);
+    expect(result.stableAdvanced).toBe(false);
+    expect(result.previewAdvanced).toBe(false);
+    expect((await ports.stable())?.version).toBe("v1.5.0");
+    expect((await ports.preview())?.version).toBe("v1.5.0-alpha.1");
+  });
+
+  it("refuses a from that is not a published prerelease", async () => {
+    const { ports } = promotionSetup();
+    await expect(promoteProductRelease({ from: "1.4.0", version: "1.4.0" }, ports)).rejects.toThrow(
+      "not a published prerelease",
+    );
+    await expect(
+      promoteProductRelease({ from: "1.4.0-rc.9", version: "1.4.0" }, ports),
+    ).rejects.toThrow("not a published prerelease");
+  });
+
+  it("promotes only to the prerelease's own release version", async () => {
+    for (const version of ["2.0.0", "1.3.0", "1.4.1"]) {
+      const { ports } = promotionSetup();
+      await expect(promoteProductRelease({ from: "1.4.0-rc.2", version }, ports)).rejects.toThrow(
+        "Promotion target must be the prerelease's release version",
+      );
+      expect(ports.tags()).not.toContain(`release-manifest:v${version}`);
+    }
+    const { ports } = promotionSetup();
+    await expect(
+      promoteProductRelease({ from: "v1.4.0-rc.2", version: "v1.4.0" }, ports),
+    ).resolves.toMatchObject({ stableAdvanced: true });
+  });
 });

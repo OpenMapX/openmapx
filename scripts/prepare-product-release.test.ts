@@ -47,7 +47,7 @@ it("prepares only local metadata and deliberately selected notes without publica
     );
     writeFileSync(
       join(root, "release-notes/migration.md"),
-      "---\nimpact: migration\n---\n\nExplicit synthetic migration instruction.\n",
+      "---\nimpacts: [migration]\n---\n\nExplicit synthetic migration instruction.\n",
     );
     const next = prepareReleaseRecord(root, "0.1.0-alpha.2", ["release-notes/migration.md"]);
     expect(readFileSync(join(root, next.notesPath), "utf8")).toContain(
@@ -92,7 +92,10 @@ it.each([false, true])(
       const configPath = join(root, "scripts/product-release.json");
       const original = JSON.stringify(fixture().configuration);
       writeFileSync(configPath, original);
-      writeFileSync(join(root, "release-notes/migration.md"), "Explicit selected fragment.\n");
+      writeFileSync(
+        join(root, "release-notes/migration.md"),
+        "---\nimpacts: [migration]\n---\n\nExplicit selected fragment.\n",
+      );
       const notesPath = join(root, "docs/docs/releases/0.1.0-alpha.2.md");
       const authored = "Concurrent authored notes must survive.\n";
       let collided = false;
@@ -123,3 +126,43 @@ it.each([false, true])(
     }
   },
 );
+
+it("writes the sorted union of the fragments' impacts and refuses unknown values", () => {
+  const root = mkdtempSync(join(tmpdir(), "openmapx-prepare-impacts-"));
+  try {
+    execFileSync("git", ["init", "--quiet", root]);
+    execFileSync("git", ["remote", "add", "origin", root], { cwd: root });
+    writeMigrations(root);
+    mkdirSync(join(root, "scripts"));
+    mkdirSync(join(root, "release-notes"));
+    writeFileSync(
+      join(root, "scripts/product-release.json"),
+      JSON.stringify(fixture().configuration),
+    );
+    writeFileSync(
+      join(root, "release-notes/first.md"),
+      "---\nimpacts: [migration]\n---\n\nFirst fragment.\n",
+    );
+    writeFileSync(
+      join(root, "release-notes/second.md"),
+      "---\nimpacts: [security, migration]\n---\n\nSecond fragment.\n",
+    );
+    writeFileSync(
+      join(root, "release-notes/unknown.md"),
+      "---\nimpacts: [unsupported]\n---\n\nUnknown impact fragment.\n",
+    );
+    expect(() => prepareReleaseRecord(root, "0.1.0-alpha.2", ["release-notes/unknown.md"])).toThrow(
+      /impacts/i,
+    );
+    const next = prepareReleaseRecord(root, "0.1.0-alpha.2", [
+      "release-notes/first.md",
+      "release-notes/second.md",
+    ]);
+    expect(next.impacts).toEqual(["migration", "security"]);
+    expect(
+      JSON.parse(readFileSync(join(root, "scripts/product-release.json"), "utf8")).impacts,
+    ).toEqual(["migration", "security"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

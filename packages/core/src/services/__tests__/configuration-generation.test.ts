@@ -1,12 +1,16 @@
+import { createHash } from "node:crypto";
 import {
+  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,13 +23,21 @@ import { agentStatePaths } from "../agent-state";
 import { capabilitySecretKey } from "../capability-endpoints";
 import { GENERATED_SECRETS_DIRNAME } from "../compose-renderer";
 import {
+  ConfigurationGenerationConflictError,
   type ConfigurationInput,
   commitConfigurationGeneration,
+  currentConfigurationGeneration,
+  environmentDifference,
+  GENERATION_CLI_IMAGE_FILE,
+  GENERATION_ENV_RECORD_FILE,
   initializeConfigurationGenerations,
+  makeGenerationCurrent,
   readAppliedConfiguration,
   readAppliedRelease,
   readAppliedServiceIds,
+  readGenerationCliImage,
   readGenerationConfiguration,
+  readGenerationEnvironmentRecord,
   readGenerationRelease,
   readPreviousReleaseGeneration,
   renderConfiguration,
@@ -38,16 +50,24 @@ import {
   GENERATED_COMPOSE_FILE,
   readDesiredSelection,
   readServiceSelectionFile,
+  SERVICE_SELECTION_FILE,
   serviceSelectionPath,
   stackComposeArgs,
   writeServiceSelectionFile,
 } from "../deployment";
+import {
+  cacheReleaseManifest,
+  readCachedReleaseOciDigest,
+  releaseCacheDirectory,
+} from "../release-cache";
 import {
   canonicalReleaseManifest,
   RELEASE_IMAGE_NAMES,
   type ReleaseManifest,
   releaseManifestDigest,
 } from "../release-manifest";
+import { releaseUpdateDirectory, writeReleaseRecordAtomically } from "../release-updates";
+import { TRAEFIK_ROUTES_FILE } from "../traefik-files";
 import type { LoadedService } from "../types";
 
 const roots: string[] = [];
@@ -363,6 +383,247 @@ describe("desired selection", () => {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(path, '{"selected":"valhalla"}', { mode: 0o600 });
     expect(() => readDesiredSelection(infraDir, {})).toThrow(/expected "selected" array/);
+  });
+});
+
+describe("making a retained generation current", () => {
+  const generationDir = (infraDir: string, revisionId: string) =>
+    join(infraDir, CONFIGURATION_GENERATIONS, revisionId);
+  function hashTree(path: string): string {
+    const digest = createHash("sha256");
+    const visit = (directory: string) => {
+      for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      )) {
+        const child = join(directory, entry.name);
+        digest.update(`${child.slice(path.length)}\0`);
+        if (entry.isDirectory()) visit(child);
+        else digest.update(readFileSync(child));
+      }
+    };
+    visit(path);
+    return digest.digest("hex");
+  }
+  const rootsOf = (infraDir: string, revisionId: string) =>
+    (
+      JSON.parse(
+        readFileSync(join(generationDir(infraDir, revisionId), SERVICE_SELECTION_FILE), "utf8"),
+      ) as { selected: string[] }
+    ).selected;
+  // Beta is routed, so a generation that enables it publishes other routes.
+  const routed: LoadedService[] = [
+    service("alpha"),
+    (() => {
+      const beta = service("beta");
+      beta.manifest.container.expose = [3000];
+      beta.manifest.exposure = { proxy: { enabled: true, pathPrefix: "/beta" } };
+      return beta;
+    })(),
+  ];
+  const dynamicFiles = (infraDir: string) => {
+    const directory = agentStatePaths(infraDir).traefikDynamic;
+    return Object.fromEntries(
+      readdirSync(directory)
+        .sort()
+        .map((name) => [name, readFileSync(join(directory, name)).toString("base64")]),
+    );
+  };
+  async function twoGenerations() {
+    const { infraDir } = checkout();
+    const g0 = (await commitConfigurationGeneration({ infraDir, services: routed, input: input() }))
+      .revisionId;
+    const g0Dynamic = dynamicFiles(infraDir);
+    const g1 = (
+      await commitConfigurationGeneration({
+        infraDir,
+        services: routed,
+        input: input({ selectedRoots: ["alpha", "beta"] }),
+      })
+    ).revisionId;
+    writeServiceSelectionFile(infraDir, ["alpha", "beta"]);
+    return { infraDir, g0, g1, g0Dynamic };
+  }
+
+  it("moves the pointer back without changing the target generation's bytes", async () => {
+    const { infraDir, g0, g1 } = await twoGenerations();
+    const before = hashTree(generationDir(infraDir, g0));
+    await expect(makeGenerationCurrent(infraDir, g0)).resolves.toEqual({
+      previousRevisionId: g1,
+      routesRestored: true,
+    });
+    expect(currentConfigurationGeneration(infraDir)).toBe(g0);
+    expect(hashTree(generationDir(infraDir, g0))).toBe(before);
+    expect(rootsOf(infraDir, g0)).toEqual(["alpha"]);
+    expect(readServiceSelectionFile(infraDir)).toEqual(rootsOf(infraDir, g0));
+    expect(readAppliedServiceIds(infraDir, routed)).toEqual(new Set(["alpha"]));
+  });
+
+  it("republishes the Traefik dynamic files the generation published", async () => {
+    const { infraDir, g0, g0Dynamic } = await twoGenerations();
+    const g1Dynamic = dynamicFiles(infraDir);
+    expect(g1Dynamic).not.toEqual(g0Dynamic);
+    expect(Object.keys(g0Dynamic)).toContain(TRAEFIK_ROUTES_FILE);
+    await makeGenerationCurrent(infraDir, g0);
+    expect(dynamicFiles(infraDir)).toEqual(g0Dynamic);
+  });
+
+  it("leaves the dynamic directory alone and says so for a generation without stored dynamic files", async () => {
+    const { infraDir, g0, g1 } = await twoGenerations();
+    rmSync(join(generationDir(infraDir, g0), "traefik"), { recursive: true });
+    const g1Dynamic = dynamicFiles(infraDir);
+    await expect(makeGenerationCurrent(infraDir, g0)).resolves.toEqual({
+      previousRevisionId: g1,
+      routesRestored: false,
+    });
+    expect(currentConfigurationGeneration(infraDir)).toBe(g0);
+    expect(dynamicFiles(infraDir)).toEqual(g1Dynamic);
+  });
+
+  it("reaches the same end state when run again after an interruption", async () => {
+    const { infraDir, g0, g1, g0Dynamic } = await twoGenerations();
+    await expect(makeGenerationCurrent(infraDir, g0)).resolves.toEqual({
+      previousRevisionId: g1,
+      routesRestored: true,
+    });
+    // As if the first run stopped after moving the pointer.
+    writeServiceSelectionFile(infraDir, ["alpha", "beta"]);
+    await expect(makeGenerationCurrent(infraDir, g0)).resolves.toEqual({
+      previousRevisionId: g0,
+      routesRestored: true,
+    });
+    expect(currentConfigurationGeneration(infraDir)).toBe(g0);
+    expect(readServiceSelectionFile(infraDir)).toEqual(rootsOf(infraDir, g0));
+    expect(dynamicFiles(infraDir)).toEqual(g0Dynamic);
+  });
+
+  it("leaves service-selection.json alone when OPENMAPX_ENABLED_SERVICES sets the selection", async () => {
+    const { infraDir, g0 } = await twoGenerations();
+    const selection = readFileSync(serviceSelectionPath(infraDir));
+    vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "beta");
+    try {
+      await makeGenerationCurrent(infraDir, g0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(currentConfigurationGeneration(infraDir)).toBe(g0);
+    expect(readFileSync(serviceSelectionPath(infraDir))).toEqual(selection);
+  });
+
+  it("follows the deployment settings it is given, not this process's environment", async () => {
+    const { infraDir, g0 } = await twoGenerations();
+    const selection = readFileSync(serviceSelectionPath(infraDir));
+    vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "beta");
+    try {
+      await makeGenerationCurrent(infraDir, g0, {
+        env: { OPENMAPX_ENABLED_SERVICES: "alpha,beta" },
+      });
+      expect(readFileSync(serviceSelectionPath(infraDir))).toEqual(selection);
+      await makeGenerationCurrent(infraDir, g0, { env: {} });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(readServiceSelectionFile(infraDir)).toEqual(rootsOf(infraDir, g0));
+  });
+
+  it("refuses a revision that was pruned and changes nothing", async () => {
+    const { infraDir, g0 } = await twoGenerations();
+    const g2 = (
+      await commitConfigurationGeneration({
+        infraDir,
+        services: routed,
+        input: input({ selectedRoots: ["beta"] }),
+      })
+    ).revisionId;
+    writeServiceSelectionFile(infraDir, ["beta"]);
+    const g2Dynamic = dynamicFiles(infraDir);
+    rmSync(generationDir(infraDir, g0), { recursive: true });
+    await expect(makeGenerationCurrent(infraDir, g0)).rejects.toThrow();
+    expect(currentConfigurationGeneration(infraDir)).toBe(g2);
+    expect(readServiceSelectionFile(infraDir)).toEqual(["beta"]);
+    expect(dynamicFiles(infraDir)).toEqual(g2Dynamic);
+  });
+
+  const AUTH_A =
+    "http:\n  middlewares:\n    basic-auth:\n      basicAuth:\n        users: ['op:a']\n";
+  const AUTH_B =
+    "http:\n  middlewares:\n    basic-auth:\n      basicAuth:\n        users: ['op:b']\n";
+  /** An operator's `auth.yml`, edited by hand outside any commit. */
+  function writeOperatorAuth(infraDir: string, text: string) {
+    const directory = join(infraDir, "overrides", "services", "traefik", "config", "dynamic");
+    mkdirSync(directory, { recursive: true, mode: 0o755 });
+    writeFileSync(join(directory, "auth.yml"), text, { mode: 0o600 });
+    chmodSync(join(directory, "auth.yml"), 0o600);
+  }
+  const liveAuth = (infraDir: string) =>
+    readFileSync(join(agentStatePaths(infraDir).traefikDynamic, "auth.yml"), "utf8");
+
+  it("keeps an operator's auth.yml as it is now, never the one an older generation published", async () => {
+    const { infraDir } = checkout();
+    writeOperatorAuth(infraDir, AUTH_A);
+    const g0 = (await commitConfigurationGeneration({ infraDir, services: routed, input: input() }))
+      .revisionId;
+    const g0Routes = readFileSync(
+      join(agentStatePaths(infraDir).traefikDynamic, TRAEFIK_ROUTES_FILE),
+    );
+    expect(liveAuth(infraDir)).toBe(AUTH_A);
+    // The generation keeps only what the product publishes.
+    expect(existsSync(join(generationDir(infraDir, g0), "traefik", "dynamic", "auth.yml"))).toBe(
+      false,
+    );
+    writeOperatorAuth(infraDir, AUTH_B);
+    await commitConfigurationGeneration({
+      infraDir,
+      services: routed,
+      input: input({ selectedRoots: ["alpha", "beta"] }),
+    });
+    expect(liveAuth(infraDir)).toBe(AUTH_B);
+    await expect(makeGenerationCurrent(infraDir, g0)).resolves.toMatchObject({
+      routesRestored: true,
+    });
+    expect(liveAuth(infraDir)).toBe(AUTH_B);
+    expect(
+      readFileSync(join(agentStatePaths(infraDir).traefikDynamic, TRAEFIK_ROUTES_FILE)),
+    ).toEqual(g0Routes);
+  });
+
+  it("keeps an operator's auth.yml added after the generation it makes current", async () => {
+    const { infraDir, g0, g0Dynamic } = await twoGenerations();
+    expect(Object.keys(g0Dynamic)).not.toContain("auth.yml");
+    writeOperatorAuth(infraDir, AUTH_B);
+    await commitConfigurationGeneration({
+      infraDir,
+      services: routed,
+      input: input({ selectedRoots: ["alpha", "beta"] }),
+    });
+    await makeGenerationCurrent(infraDir, g0);
+    expect(liveAuth(infraDir)).toBe(AUTH_B);
+    expect(dynamicFiles(infraDir)).toEqual({
+      ...g0Dynamic,
+      "auth.yml": Buffer.from(AUTH_B).toString("base64"),
+    });
+  });
+
+  it("moves the pointer only while it names the expected generation", async () => {
+    const { infraDir, g0, g1 } = await twoGenerations();
+    const before = dynamicFiles(infraDir);
+    const refused = makeGenerationCurrent(infraDir, g0, { expectedCurrentRevisionId: g0 });
+    await expect(refused).rejects.toBeInstanceOf(ConfigurationGenerationConflictError);
+    await expect(refused).rejects.toMatchObject({ currentRevisionId: g1 });
+    expect(currentConfigurationGeneration(infraDir)).toBe(g1);
+    expect(readServiceSelectionFile(infraDir)).toEqual(["alpha", "beta"]);
+    expect(dynamicFiles(infraDir)).toEqual(before);
+    await expect(
+      makeGenerationCurrent(infraDir, g0, { expectedCurrentRevisionId: g1 }),
+    ).resolves.toEqual({ previousRevisionId: g1, routesRestored: true });
+    expect(currentConfigurationGeneration(infraDir)).toBe(g0);
+  });
+
+  it("refuses a revision id that names no generation", async () => {
+    const { infraDir, g1 } = await twoGenerations();
+    await expect(makeGenerationCurrent(infraDir, `cfg1_${"z".repeat(43)}`)).rejects.toThrow();
+    await expect(makeGenerationCurrent(infraDir, "../generations")).rejects.toThrow();
+    expect(currentConfigurationGeneration(infraDir)).toBe(g1);
+    expect(readServiceSelectionFile(infraDir)).toEqual(["alpha", "beta"]);
   });
 });
 
@@ -833,6 +1094,7 @@ describe("release pins in the generation", () => {
     expect(readAppliedRelease(infraDir)).toEqual({
       manifest: first,
       manifestDigest: releaseManifestDigest(first),
+      ociDigest: null,
     });
     expect(
       readFileSync(join(infraDir, CURRENT_CONFIGURATION, "release-manifest.json"), "utf8"),
@@ -903,5 +1165,334 @@ describe("release pins in the generation", () => {
     await commit(infraDir, manifest("release-1", "1"));
     const again = await commit(infraDir);
     expect(readPreviousReleaseGeneration(infraDir, again.revisionId)).toBeNull();
+  });
+
+  it("reads the registry digest of the applied release from the cache", async () => {
+    const { infraDir } = checkout();
+    const appliedManifest = manifest("release-1", "1");
+    cacheReleaseManifest(infraDir, appliedManifest, { ociDigest: `sha256:${"e".repeat(64)}` });
+    const { revisionId } = await commit(infraDir, appliedManifest);
+    expect(readGenerationRelease(infraDir, revisionId)).toMatchObject({
+      manifestDigest: releaseManifestDigest(appliedManifest),
+      ociDigest: "e".repeat(64),
+    });
+  });
+
+  it("keeps the release's registry digest in the generation after the cache evicted it", async () => {
+    const { infraDir } = checkout();
+    const appliedManifest = manifest("release-1", "1");
+    const digest = releaseManifestDigest(appliedManifest);
+    cacheReleaseManifest(infraDir, appliedManifest, { ociDigest: `sha256:${"e".repeat(64)}` });
+    const { revisionId } = await commit(infraDir, appliedManifest);
+    utimesSync(join(releaseCacheDirectory(infraDir), `${digest}.json`), 0, 0);
+    for (let index = 0; index < 64; index += 1)
+      cacheReleaseManifest(infraDir, manifest(`release-later-${index}`, "2"), {
+        ociDigest: null,
+      });
+    expect(readCachedReleaseOciDigest(infraDir, digest)).toBeNull();
+    expect(readGenerationRelease(infraDir, revisionId)?.ociDigest).toBe("e".repeat(64));
+  });
+
+  it("records the registry digest a committer names, over the cache's", async () => {
+    const { infraDir } = checkout();
+    const appliedManifest = manifest("release-1", "1");
+    cacheReleaseManifest(infraDir, appliedManifest, { ociDigest: `sha256:${"e".repeat(64)}` });
+    const { revisionId } = await commitConfigurationGeneration({
+      infraDir,
+      services: pinned,
+      input: input({ selectedRoots: ["api", "data-manager", "alpha"] }),
+      release: appliedManifest,
+      releaseOciDigest: `sha256:${"d".repeat(64)}`,
+    });
+    expect(readGenerationRelease(infraDir, revisionId)?.ociDigest).toBe("d".repeat(64));
+  });
+
+  it("writes cli-image and env.json into every generation", async () => {
+    const { infraDir } = checkout();
+    const envBytes = "DOMAIN=example.org\nPOSTGRES_PASSWORD=secret\n";
+    writeFileSync(join(infraDir, ".env"), envBytes, { mode: 0o600 });
+    const release = manifest("release-1", "1");
+    const { revisionId } = await commit(infraDir, release);
+    const generationDir = join(infraDir, CONFIGURATION_GENERATIONS, revisionId);
+    expect(readFileSync(join(generationDir, GENERATION_CLI_IMAGE_FILE), "utf8")).toBe(
+      `${release.images["ops-agent"]}\n`,
+    );
+    expect(readGenerationCliImage(infraDir, revisionId)).toMatch(
+      /^[a-z0-9./-]+\/ops-agent@sha256:[a-f0-9]{64}$/,
+    );
+    expect(readGenerationEnvironmentRecord(infraDir, revisionId)).toEqual({
+      version: 1,
+      sha256: createHash("sha256").update(envBytes).digest("hex"),
+      names: ["DOMAIN", "POSTGRES_PASSWORD"],
+    });
+    expect(readFileSync(join(generationDir, GENERATION_ENV_RECORD_FILE), "utf8")).not.toContain(
+      "secret",
+    );
+  });
+
+  it("writes local without a release and records a missing .env cleanly", async () => {
+    const { infraDir } = checkout();
+    const { revisionId } = await commit(infraDir, null);
+    const generationDir = join(infraDir, CONFIGURATION_GENERATIONS, revisionId);
+    expect(readFileSync(join(generationDir, GENERATION_CLI_IMAGE_FILE), "utf8")).toBe("local\n");
+    expect(readGenerationCliImage(infraDir, revisionId)).toBe("local");
+    expect(readGenerationEnvironmentRecord(infraDir, revisionId)).toEqual({
+      version: 1,
+      sha256: null,
+      names: [],
+    });
+  });
+
+  it("a second commit after a generation with cli-image and env.json passes the tree validation", async () => {
+    const { infraDir } = checkout();
+    const release = manifest("release-1", "1");
+    await commit(infraDir, release);
+    await expect(commit(infraDir, release)).resolves.toBeTruthy();
+  });
+
+  it("reports added, removed and modified variables since a generation and ignores unknown env.json fields", async () => {
+    const { infraDir } = checkout();
+    writeFileSync(join(infraDir, ".env"), "DOMAIN=example.org\nOLD_VAR=1\n", { mode: 0o600 });
+    const release = manifest("release-1", "1");
+    const { revisionId } = await commit(infraDir, release);
+    expect(environmentDifference(infraDir, revisionId)).toEqual({
+      changed: false,
+      added: [],
+      removed: [],
+    });
+
+    appendFileSync(join(infraDir, ".env"), "NEW_VAR=1\n");
+    expect(environmentDifference(infraDir, revisionId)).toEqual({
+      changed: true,
+      added: ["NEW_VAR"],
+      removed: [],
+    });
+
+    writeFileSync(join(infraDir, ".env"), "DOMAIN=other.example.org\nNEW_VAR=1\n", { mode: 0o600 });
+    expect(environmentDifference(infraDir, revisionId)).toEqual({
+      changed: true,
+      added: ["NEW_VAR"],
+      removed: ["OLD_VAR"],
+    });
+
+    const envRecordPath = join(
+      infraDir,
+      CONFIGURATION_GENERATIONS,
+      revisionId,
+      GENERATION_ENV_RECORD_FILE,
+    );
+    const existing = JSON.parse(readFileSync(envRecordPath, "utf8")) as Record<string, unknown>;
+    chmodSync(envRecordPath, 0o600);
+    writeFileSync(envRecordPath, `${JSON.stringify({ ...existing, laterField: true })}\n`, {
+      mode: 0o400,
+    });
+    expect(readGenerationEnvironmentRecord(infraDir, revisionId)).toEqual({
+      version: 1,
+      sha256: existing.sha256,
+      names: ["DOMAIN", "OLD_VAR"],
+    });
+  });
+
+  describe("version-1 generation file fixtures", () => {
+    // Frozen once released: a change here is a generation file format change.
+    const fixture = (name: string) =>
+      readFileSync(new URL(`../__fixtures__/${name}`, import.meta.url), "utf8");
+    const fixtureEnvBytes = "DOMAIN=example.org\nPOSTGRES_PASSWORD=secret\n";
+    const pinnedRecord = {
+      version: 1,
+      sha256: "8cb9e052cd66b6f1658b84251c3d9cb5a749bdd651343c097c675f3a4b0dc540",
+      names: ["DOMAIN", "POSTGRES_PASSWORD"],
+    };
+    const replaceGenerationFile = (
+      infraDir: string,
+      revisionId: string,
+      name: string,
+      contents: string,
+    ) => {
+      const path = join(infraDir, CONFIGURATION_GENERATIONS, revisionId, name);
+      chmodSync(path, 0o600);
+      writeFileSync(path, contents);
+      chmodSync(path, 0o400);
+    };
+
+    it("writes env.json byte for byte as the version-1 fixture", async () => {
+      const { infraDir } = checkout();
+      writeFileSync(join(infraDir, ".env"), fixtureEnvBytes, { mode: 0o600 });
+      const { revisionId } = await commit(infraDir, manifest("release-1", "1"));
+      expect(
+        readFileSync(
+          join(infraDir, CONFIGURATION_GENERATIONS, revisionId, GENERATION_ENV_RECORD_FILE),
+          "utf8",
+        ),
+      ).toBe(fixture("generation-env-record-v1.json"));
+    });
+
+    it("reads the version-1 env.json fixtures and ignores an unknown field", async () => {
+      const { infraDir } = checkout();
+      const { revisionId } = await commit(infraDir, manifest("release-1", "1"));
+      for (const name of [
+        "generation-env-record-v1.json",
+        "generation-env-record-v1-unknown-field.json",
+      ]) {
+        replaceGenerationFile(infraDir, revisionId, GENERATION_ENV_RECORD_FILE, fixture(name));
+        expect(readGenerationEnvironmentRecord(infraDir, revisionId)).toEqual(pinnedRecord);
+      }
+    });
+
+    it("refuses a malformed env.json as an unsafe generation file", async () => {
+      const { infraDir } = checkout();
+      const { revisionId } = await commit(infraDir, manifest("release-1", "1"));
+      for (const contents of ['{"version":1,', "", '{"version":2,"sha256":null,"names":[]}\n']) {
+        replaceGenerationFile(infraDir, revisionId, GENERATION_ENV_RECORD_FILE, contents);
+        expect(() => readGenerationEnvironmentRecord(infraDir, revisionId)).toThrow(
+          "Configuration generation is not owned by this user or has unsafe permissions",
+        );
+      }
+    });
+
+    it("reads the version-1 cli-image fixtures", async () => {
+      const { infraDir } = checkout();
+      const { revisionId } = await commit(infraDir, manifest("release-1", "1"));
+      const pinnedValues = {
+        "generation-cli-image-v1-digest": `ghcr.io/openmapx/ops-agent@sha256:${"a1".repeat(32)}`,
+        "generation-cli-image-v1-local": "local",
+      };
+      for (const [name, value] of Object.entries(pinnedValues)) {
+        expect(fixture(name)).toBe(`${value}\n`);
+        replaceGenerationFile(infraDir, revisionId, GENERATION_CLI_IMAGE_FILE, fixture(name));
+        expect(readGenerationCliImage(infraDir, revisionId)).toBe(value);
+      }
+    });
+
+    it("pins the cli-image grammar to one reference and one trailing newline", async () => {
+      const { infraDir } = checkout();
+      const { revisionId } = await commit(infraDir, manifest("release-1", "1"));
+      const digest = `ghcr.io/openmapx/ops-agent@sha256:${"a1".repeat(32)}`;
+      for (const contents of [
+        "local",
+        digest,
+        "local\n\n",
+        "local\r\n",
+        " local\n",
+        "LOCAL\n",
+        "ghcr.io/openmapx/ops-agent:v1.4.0\n",
+        `${digest.slice(0, -1)}\n`,
+        `${digest}\nlocal\n`,
+      ]) {
+        replaceGenerationFile(infraDir, revisionId, GENERATION_CLI_IMAGE_FILE, contents);
+        expect(() => readGenerationCliImage(infraDir, revisionId)).toThrow(
+          "Configuration generation is not owned by this user or has unsafe permissions",
+        );
+      }
+    });
+  });
+});
+
+describe("generations an open update names", () => {
+  const updateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
+  const attemptId = "1c8e9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f70";
+  const helperFixture = (name: string) =>
+    JSON.parse(
+      readFileSync(
+        new URL(`../../ops/__fixtures__/release-helper-v1/${name}`, import.meta.url),
+        "utf8",
+      ),
+    );
+
+  /** Commits without container ownership, so only retention evidence keeps old generations. */
+  const commitUnowned = (infraDir: string) =>
+    commitConfigurationGeneration({
+      infraDir,
+      services,
+      input: input(),
+      ownedServiceGenerations: [],
+      observedServiceContainerIds: [],
+    });
+
+  function writeOpenUpdate(infraDir: string, fromRevisionId: string, committedRevisionId: string) {
+    const directory = releaseUpdateDirectory(infraDir, updateId);
+    const update = helperFixture("update.json");
+    writeReleaseRecordAtomically(join(directory, "update.json"), {
+      ...update,
+      updateId,
+      from: { ...update.from, revisionId: fromRevisionId },
+    });
+    writeReleaseRecordAtomically(join(directory, "attempt-1.json"), {
+      ...helperFixture("attempt-apply.json"),
+      updateId,
+      attemptId,
+    });
+    writeReleaseRecordAtomically(join(directory, "progress.json"), {
+      ...helperFixture("progress-committed.json"),
+      updateId,
+      attemptId,
+      outcome: "partial",
+      committedRevisionId,
+    });
+  }
+
+  const exists = (infraDir: string, revisionId: string) =>
+    existsSync(join(infraDir, CONFIGURATION_GENERATIONS, revisionId));
+
+  it("never prunes the generations an open update names", async () => {
+    const { infraDir } = checkout();
+    const first = await commitUnowned(infraDir);
+    const second = await commitUnowned(infraDir);
+    const third = await commitUnowned(infraDir);
+    writeOpenUpdate(infraDir, first.revisionId, second.revisionId);
+    for (let index = 0; index < 15; index += 1) await commitUnowned(infraDir);
+    expect(exists(infraDir, first.revisionId)).toBe(true);
+    expect(exists(infraDir, second.revisionId)).toBe(true);
+    expect(exists(infraDir, third.revisionId)).toBe(false);
+  });
+
+  it("prunes nothing while an update's record cannot be read", async () => {
+    const { infraDir } = checkout();
+    const first = await commitUnowned(infraDir);
+    const second = await commitUnowned(infraDir);
+    writeOpenUpdate(infraDir, first.revisionId, second.revisionId);
+    const other = releaseUpdateDirectory(infraDir, "9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a");
+    writeReleaseRecordAtomically(join(other, "update.json"), helperFixture("update.json"));
+    writeFileSync(join(other, "update.json"), "{", { mode: 0o600 });
+    const committed = [first.revisionId, second.revisionId];
+    for (let index = 0; index < 16; index += 1)
+      committed.push((await commitUnowned(infraDir)).revisionId);
+    expect(committed.filter((revisionId) => !exists(infraDir, revisionId))).toEqual([]);
+  }, 30_000);
+
+  it("prunes as before when the update is closed or absent", async () => {
+    for (const record of ["closed", "absent"] as const) {
+      const { infraDir } = checkout();
+      const first = await commitUnowned(infraDir);
+      const second = await commitUnowned(infraDir);
+      if (record !== "absent") writeOpenUpdate(infraDir, first.revisionId, second.revisionId);
+      const directory = releaseUpdateDirectory(infraDir, updateId);
+      if (record === "closed")
+        writeReleaseRecordAtomically(join(directory, "progress.json"), {
+          ...helperFixture("progress-committed.json"),
+          updateId,
+          attemptId,
+          committedRevisionId: second.revisionId,
+        });
+      for (let index = 0; index < 16; index += 1) await commitUnowned(infraDir);
+      expect(exists(infraDir, first.revisionId)).toBe(false);
+      expect(exists(infraDir, second.revisionId)).toBe(false);
+    }
+  }, 30_000);
+
+  it("keeps the generations of an update whose open state cannot be read", async () => {
+    for (const unreadable of ["attempt-1.json", "progress.json"] as const) {
+      const { infraDir } = checkout();
+      const first = await commitUnowned(infraDir);
+      const second = await commitUnowned(infraDir);
+      writeOpenUpdate(infraDir, first.revisionId, second.revisionId);
+      writeFileSync(join(releaseUpdateDirectory(infraDir, updateId), unreadable), "{", {
+        mode: 0o600,
+      });
+      for (let index = 0; index < 16; index += 1) await commitUnowned(infraDir);
+      expect(exists(infraDir, first.revisionId)).toBe(true);
+      // The committed generation is named only by a readable progress file.
+      expect(exists(infraDir, second.revisionId)).toBe(unreadable === "attempt-1.json");
+    }
   });
 });

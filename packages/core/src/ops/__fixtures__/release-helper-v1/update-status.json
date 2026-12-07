@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "state": "failed",
+  "fromRelease": "v1.0.0",
+  "toRelease": "v1.0.1",
+  "outcome": "partial",
+  "updatedAt": "2026-12-01T05:31:03.000Z"
+}

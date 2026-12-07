@@ -1020,3 +1020,16 @@ it("translates an expired resubmission 409 recovery_required confirmed not_found
     operationKey,
   });
 });
+
+it("keeps the public message for release_refused errors", async () => {
+  const { OPS_PUBLIC_ERROR_MESSAGES } = await import("@openmapx/core/ops");
+  const error = new ApiOpsError("release_refused");
+  expect(error.message).toBe(OPS_PUBLIC_ERROR_MESSAGES.release_refused);
+});
+
+it("tells the operator that no stable release has been published", async () => {
+  const { services } = await import("@openmapx/core/server");
+  expect(new ApiOpsError("release_unpublished").message).toBe(
+    services.STABLE_RELEASE_UNPUBLISHED_MESSAGE,
+  );
+});

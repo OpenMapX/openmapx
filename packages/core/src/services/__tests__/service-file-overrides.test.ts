@@ -20,6 +20,7 @@ import { agentStatePaths } from "../agent-state";
 import {
   type ConfigurationInput,
   commitConfigurationGeneration,
+  makeGenerationCurrent,
 } from "../configuration-generation";
 import { CURRENT_CONFIGURATION } from "../deployment";
 import { findServiceManifestDirs } from "../manifest-discovery";
@@ -258,5 +259,34 @@ describe("service file overrides", () => {
     // Editing the override acknowledges the release's change.
     writeFileSync(path, "listen_addresses: 0.0.0.0:3001\nworker_processes: 4\n");
     expect((await commit(newer)).serviceFileReport).not.toContainEqual(flag);
+  });
+
+  it("keep a Traefik override of a shipped dynamic file when an older generation is made current", async () => {
+    const f = checkout();
+    const commit = () =>
+      commitConfigurationGeneration({
+        infraDir: f.infraDir,
+        services: f.services,
+        input: input(SELECTED),
+        releaseServiceFiles: f.release(),
+      });
+    const dynamic = agentStatePaths(f.infraDir).traefikDynamic;
+    const shipped = readFileSync(
+      join(f.root, "services", "traefik", "config", "dynamic", "middlewares.yml"),
+    );
+    const older = (await commit()).revisionId;
+    expect(readFileSync(join(dynamic, "middlewares.yml"))).toEqual(shipped);
+    const MIDDLEWARES = "http:\n  middlewares: {}\n";
+    f.override("traefik/config/dynamic/middlewares.yml", MIDDLEWARES, 0o600);
+    await commit();
+    expect(readFileSync(join(dynamic, "middlewares.yml"), "utf8")).toBe(MIDDLEWARES);
+    await makeGenerationCurrent(f.infraDir, older);
+    expect(readFileSync(join(dynamic, "middlewares.yml"), "utf8")).toBe(MIDDLEWARES);
+    // Once the override is gone, the older generation's release file comes back.
+    rmSync(
+      join(f.infraDir, "overrides", "services", "traefik", "config", "dynamic", "middlewares.yml"),
+    );
+    await makeGenerationCurrent(f.infraDir, older);
+    expect(readFileSync(join(dynamic, "middlewares.yml"))).toEqual(shipped);
   });
 });

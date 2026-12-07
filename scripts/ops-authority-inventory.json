@@ -291,7 +291,12 @@
     {
       "id": "api.release-system-maintenance",
       "callSiteIds": [],
-      "semanticSources": ["apps/api/src/services/system-maintenance.ts"],
+      "semanticSources": [
+        "apps/api/src/services/system-maintenance.ts",
+        "apps/ops-agent/src/configuration-release-images-pull.ts#planPulledRelease",
+        "apps/ops-agent/src/release-helper-plan.ts#planCandidateRelease",
+        "packages/cli/src/release-helper/plan.ts#runPlanMode"
+      ],
       "typedKinds": [
         "stack.render",
         "release.resolve",

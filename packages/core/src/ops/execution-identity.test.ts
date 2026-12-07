@@ -3,9 +3,14 @@ import { OPS_KIND_POLICIES } from "./contract";
 import {
   normalizeExecutionAdmission,
   opsExecutionBudget,
+  opsExecutionMaximumMs,
   verifiedApiJobParentBinding,
   verifyApiJobParentExecution,
 } from "./execution-identity";
+import {
+  CONFIGURATION_MAINTENANCE_BUDGET_MS,
+  RELEASE_MAINTENANCE_BUDGET_MS,
+} from "./release-helper-records";
 
 const admittedAt = 1_000_000;
 const base = {
@@ -95,5 +100,29 @@ describe("immutable execution admission", () => {
         requestedDeadlineAt: fields.requestedDeadlineAt + 1,
       }),
     ).toThrow();
+  });
+  it("admits a 26-hour release root and pins the kind maximum", () => {
+    const h = 3_600_000;
+    // A lower value makes every later agent refuse a root an earlier agent admitted.
+    expect(opsExecutionMaximumMs("configurationMaintenance.prepare")).toBe(
+      RELEASE_MAINTENANCE_BUDGET_MS,
+    );
+    expect(
+      normalizeExecutionAdmission({
+        ...base,
+        kind: "configurationMaintenance.prepare",
+        admittedAt: 0,
+        requestedDeadlineAt: 26 * h,
+        deploymentBudgetMs: OPS_KIND_POLICIES["configurationMaintenance.prepare"].timeoutMs,
+      }).deadlineAt,
+    ).toBe(26 * h);
+    expect(
+      normalizeExecutionAdmission({
+        ...base,
+        kind: "configurationMaintenance.prepare",
+        admittedAt: 0,
+        requestedDeadlineAt: CONFIGURATION_MAINTENANCE_BUDGET_MS,
+      }).deadlineAt,
+    ).toBe(h);
   });
 });

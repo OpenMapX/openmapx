@@ -29,7 +29,7 @@ async function fixture(mode = "success") {
     ) as services.ReleaseManifest["images"],
     ...releaseProvenance(),
   };
-  const checked = services.cacheReleaseManifest(root, manifest);
+  const checked = services.cacheReleaseManifest(root, manifest, { ociDigest: null });
   const sessionFile = join(root, "session");
   writeFileSync(sessionFile, "better-auth.session_token=synthetic.signed", { mode: 0o600 });
   const requests: Array<{
@@ -56,7 +56,11 @@ async function fixture(mode = "success") {
     currentRevisionId: null,
     expectedCurrentRevisionId: null,
     changes: { version: 1 },
-    env: { DOMAIN: "maps.example.test", ACME_EMAIL: "admin@example.test" },
+    env: {
+      DOMAIN: "maps.example.test",
+      ACME_EMAIL: "admin@example.test",
+      OPENMAPX_RELEASE: "main",
+    },
     services: [],
   });
   const detail = (id: string, type: string, result: unknown) => ({
@@ -193,7 +197,7 @@ async function fixture(mode = "success") {
         return send({ error: "session expired" }, 401);
       preview = {
         ...preview,
-        release: checked,
+        release: { releaseId: checked.releaseId, manifestDigest: checked.manifestDigest },
         affectedServiceIds: ["api", "data-manager", "ops-agent", "transitous-runner", "web"],
         oldOrigin: origin,
         newOrigin: origin,

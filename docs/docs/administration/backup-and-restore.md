@@ -55,7 +55,9 @@ the snapshot holds no `postgis` dump; `tag` is `null` when neither the applied
 release nor the API migration journal names that migration, for example after
 an update that migrated the database and was then rolled back), service
 versions, archive sizes, SHA-256
-digests and mode-specific metadata. Tar entries retain the resolved Docker
+digests and mode-specific metadata. It also records `scope` (`"instance"` for a
+full backup or `"services"` for a service subset) and `labels` (a map of
+namespaced metadata tags, empty when none were attached). Tar entries retain the resolved Docker
 volume name; database entries retain the database/user target. On another host
 or Compose project, verify that these targets match the deployment you intend to
 restore. A recorded volume name is not an automatic migration to a newly named

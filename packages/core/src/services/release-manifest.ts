@@ -10,11 +10,14 @@ import {
 
 export {
   DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+  isMissingReleaseManifestOutput,
   normalizeReleaseSelection,
   PRODUCT_VERSION_PATTERN,
   RELEASE_REPOSITORY_ENV,
   RELEASE_SELECTOR_ENV,
   type ReleaseSelection,
+  STABLE_RELEASE_UNPUBLISHED_MESSAGE,
+  StableReleaseUnpublishedError,
 } from "./release-selection";
 
 /**
@@ -43,7 +46,7 @@ export const RELEASE_IMAGE_NAMES = [
   "transitous-runner",
 ] as const;
 const DIGEST = "sha256:[a-f0-9]{64}";
-const RELEASE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+export const RELEASE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 export type ReleaseChannel =
   | { kind: "disabled" }
@@ -96,6 +99,8 @@ export function releaseDigestFromPull(output: string): string {
     throw new Error("Docker pull did not return one unambiguous release manifest digest");
   return digest;
 }
+const STABLE_PRODUCT_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
 export function validateResolvedSelection(
   selection: ReleaseSelection,
   manifest: ReleaseManifest,
@@ -112,6 +117,13 @@ export function validateResolvedSelection(
     throw new Error("Resolved manifest version does not match selection");
   if (selection.kind === "preview" && !manifest.product)
     throw new Error("Preview is not a named product release");
+  if (
+    selection.kind === "stable" &&
+    (!manifest.product ||
+      !STABLE_PRODUCT_VERSION_PATTERN.test(manifest.product.version) ||
+      manifest.release !== `v${manifest.product.version}`)
+  )
+    throw new Error("Stable channel requires a stable named product release");
 }
 
 /**
@@ -152,6 +164,17 @@ export interface ReleaseDatabaseMigrationHead {
   /** The journal entry's `when`, which the migrator records as `created_at`. */
   when: number;
 }
+/**
+ * Minimum running source sequence required to apply a release in place.
+ * Writers emit this shape; readers use {@link releaseUpgradeFloor} so unknown
+ * fields stay in the canonical digest and malformed fields fail closed.
+ */
+export interface ReleaseUpgradeFloor {
+  readonly sourceSequence: number;
+  readonly release: string;
+  readonly reason: string;
+  readonly [field: string]: unknown;
+}
 export interface ReleaseManifest {
   schemaVersion: 1;
   release: string;
@@ -162,6 +185,9 @@ export interface ReleaseManifest {
   databaseMigrationHead: ReleaseDatabaseMigrationHead;
   /** The release's installation state epoch; see {@link RELEASE_STATE_EPOCH}. */
   stateEpoch: number;
+  readonly sourceSequence: number;
+  readonly createdAt: string;
+  readonly upgradeFloor?: Readonly<Record<string, unknown>>;
 }
 
 const displayMetadataSchema = z.looseObject({});
@@ -173,6 +199,12 @@ const databaseMigrationHeadSchema = z.strictObject({
   when: z.number().int().positive().safe(),
 });
 const stateEpochSchema = z.number().int().positive().safe();
+const sourceSequenceSchema = z.number().int().positive().safe();
+const createdAtSchema = z.iso.datetime();
+const upgradeFloorSchema = z.looseObject({});
+const IMPACT_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+const MAX_RELEASE_IMPACTS = 16;
+const MAX_UPGRADE_FLOOR_REASON_LENGTH = 500;
 /** Keys in UTF-16 code-unit order, which no locale or runtime changes. */
 function stableObject(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stableObject);
@@ -223,6 +255,9 @@ export function parseReleaseManifest(
     product?: unknown;
     databaseMigrationHead?: unknown;
     stateEpoch?: unknown;
+    sourceSequence?: unknown;
+    createdAt?: unknown;
+    upgradeFloor?: unknown;
   };
   if (candidate.schemaVersion !== 1) throw new Error("Unsupported release lockfile schemaVersion");
   if (typeof candidate.release !== "string" || !RELEASE_ID_PATTERN.test(candidate.release)) {
@@ -253,6 +288,18 @@ export function parseReleaseManifest(
     throw new Error("Release lockfile stateEpoch is missing or invalid");
   if (candidate.stateEpoch !== RELEASE_STATE_EPOCH)
     throw new ReleaseStateEpochError(candidate.release, candidate.stateEpoch as number);
+  if (candidate.sourceSequence === undefined)
+    throw new Error("Release manifest lacks sourceSequence");
+  if (!sourceSequenceSchema.safeParse(candidate.sourceSequence).success)
+    throw new Error("Release manifest sourceSequence is invalid");
+  if (candidate.createdAt === undefined) throw new Error("Release manifest lacks createdAt");
+  if (!createdAtSchema.safeParse(candidate.createdAt).success)
+    throw new Error("Release manifest createdAt is invalid");
+  if (
+    candidate.upgradeFloor !== undefined &&
+    !upgradeFloorSchema.safeParse(candidate.upgradeFloor).success
+  )
+    throw new Error("Release manifest upgradeFloor must be an object");
   const product = candidate.product as ProductReleaseMetadata | undefined;
   if (product && candidate.release !== `v${product.version}`)
     throw new Error("Release product version does not match the release id");
@@ -275,6 +322,42 @@ export function releaseExtensionProtocols(manifest: ReleaseManifest): HostPlatfo
   const webPlatform = platformVersionSchema.safeParse(webExtensionProtocol);
   if (!platform.success || !webPlatform.success) return null;
   return { platform: platform.data, webPlatform: webPlatform.data };
+}
+
+/** Valid impact labels from `product.impacts`, ignoring unknown shapes and capping at 16. */
+export function releaseImpacts(manifest: ReleaseManifest): string[] {
+  const raw = manifest.product?.impacts;
+  if (!Array.isArray(raw)) return [];
+  const impacts: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry === "string" && IMPACT_PATTERN.test(entry)) {
+      impacts.push(entry);
+      if (impacts.length >= MAX_RELEASE_IMPACTS) break;
+    }
+  }
+  return impacts;
+}
+
+/** Reads `upgradeFloor` tolerantly; invalid fields read as null (reason truncated to 500 chars). */
+export function releaseUpgradeFloor(manifest: ReleaseManifest): {
+  sourceSequence: number | null;
+  release: string | null;
+  reason: string;
+} | null {
+  const floor = manifest.upgradeFloor;
+  if (!floor) return null;
+  const sequence = sourceSequenceSchema.safeParse(floor.sourceSequence);
+  const release =
+    typeof floor.release === "string" && PRODUCT_VERSION_PATTERN.test(floor.release)
+      ? floor.release
+      : null;
+  const reason =
+    typeof floor.reason === "string" ? floor.reason.slice(0, MAX_UPGRADE_FLOOR_REASON_LENGTH) : "";
+  return {
+    sourceSequence: sequence.success ? sequence.data : null,
+    release,
+    reason,
+  };
 }
 
 /**

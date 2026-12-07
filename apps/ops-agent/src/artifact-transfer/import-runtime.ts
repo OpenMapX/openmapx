@@ -99,6 +99,7 @@ async function snapshot(
             signal,
             timeout: 30000,
             maxBuffer: 1024 * 1024,
+            env: services.composeEnvironment(),
           })
         ).stdout,
       ),
@@ -305,7 +306,12 @@ export function installPreparedImportRuntime(
                         "--format",
                         "json",
                       ],
-                      { signal: context.signal, timeout: 30000, maxBuffer: 1024 * 1024 },
+                      {
+                        signal: context.signal,
+                        timeout: 30000,
+                        maxBuffer: 1024 * 1024,
+                        env: services.composeEnvironment(),
+                      },
                     )
                   ).stdout,
                 ),

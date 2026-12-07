@@ -135,6 +135,8 @@ describe("administrative backup runtime", () => {
         formatVersion: 1,
         name: "nightly-20260823",
         createdAt: "2026-08-23T18:00:00.000Z",
+        scope: "instance",
+        labels: {},
         release: null,
         databaseMigration: null,
         services: [
@@ -198,6 +200,95 @@ describe("administrative backup runtime", () => {
     ]);
   });
 
+  it("passes scope and labels to the fixed CLI", async () => {
+    const rootDir = temporaryRoot();
+    const fixedCli = vi.fn(async () => {});
+    const runtime = createUnavailableRuntime();
+    createAdministrativeRuntime(runtime, {
+      rootDir,
+      runFixedCli: fixedCli,
+    });
+
+    await dispatchOpsOperation(
+      runtime,
+      {
+        kind: "backup.create",
+        backupId: "pre-update-1",
+        scope: { serviceIds: ["postgis"] },
+        labels: { "openmapx.purpose": "pre-update" },
+      },
+      context("backup.create"),
+    );
+
+    expect(fixedCli).toHaveBeenCalledWith(
+      [
+        "backup",
+        "create",
+        "--name",
+        "pre-update-1",
+        "--services",
+        "postgis",
+        "--labels-json",
+        '{"openmapx.purpose":"pre-update"}',
+      ],
+      expect.anything(),
+    );
+  });
+
+  it.runIf(process.platform === "linux")(
+    "passes --leave-stopped to the fixed CLI when backup.restore sets leaveStopped",
+    async () => {
+      const rootDir = temporaryRoot();
+      const backup = join(rootDir, "infra", "docker", "backups", "pre-update-1");
+      mkdirSync(backup, { mode: 0o700, recursive: true });
+      writeFileSync(
+        join(backup, "manifest.json"),
+        JSON.stringify({
+          formatVersion: 1,
+          name: "pre-update-1",
+          createdAt: "2026-08-23T18:00:00.000Z",
+          scope: "services",
+          labels: { "openmapx.purpose": "pre-update" },
+          release: null,
+          databaseMigration: null,
+          services: [{ id: "postgis", version: "1.0.0", volumes: [] }],
+        }),
+        { mode: 0o600 },
+      );
+      const fixedCli = vi.fn(async () => {});
+      const runtime = createUnavailableRuntime();
+      createAdministrativeRuntime(runtime, {
+        rootDir,
+        runFixedCli: fixedCli,
+      });
+
+      await dispatchOpsOperation(
+        runtime,
+        {
+          kind: "backup.restore",
+          backupId: "pre-update-1",
+          serviceIds: ["postgis"],
+          stopRunning: true,
+          leaveStopped: true,
+        },
+        context("backup.restore"),
+      );
+
+      expect(fixedCli).toHaveBeenCalledWith(
+        [
+          "backup",
+          "restore",
+          "pre-update-1",
+          "--services",
+          "postgis",
+          "--stop-running",
+          "--leave-stopped",
+        ],
+        expect.anything(),
+      );
+    },
+  );
+
   it.runIf(process.platform === "linux")(
     "lists backups in a checkout whose own directories a umask of 002 left group-writable",
     async () => {
@@ -216,6 +307,8 @@ describe("administrative backup runtime", () => {
           formatVersion: 1,
           name: "nightly-20260823",
           createdAt: "2026-08-23T18:00:00.000Z",
+          scope: "instance",
+          labels: {},
           release: null,
           databaseMigration: null,
           services: [],
@@ -253,6 +346,8 @@ describe("administrative backup runtime", () => {
           formatVersion: 1,
           name: "nightly-20260823",
           createdAt: "2026-08-23T18:00:00.000Z",
+          scope: "instance",
+          labels: {},
           release: { release: "2026.11.0", manifestDigest: "b".repeat(64) },
           databaseMigration: { tag: "0001_database_objects", when: 1795494877369 },
           services: [
@@ -283,6 +378,8 @@ describe("administrative backup runtime", () => {
           formatVersion: 1,
           name: "nightly-20260822",
           createdAt: "2026-08-22T18:00:00.000Z",
+          scope: "instance",
+          labels: {},
           release: null,
           // A migration neither the release nor the journal names keeps only its time.
           databaseMigration: { tag: null, when: 1795494877369 },
@@ -343,6 +440,8 @@ describe("administrative backup runtime", () => {
           formatVersion: 1,
           name: "present",
           createdAt: "2026-08-23T18:00:00.000Z",
+          scope: "instance",
+          labels: {},
           release: null,
           databaseMigration: null,
           services: [],
@@ -379,6 +478,8 @@ describe("administrative backup runtime", () => {
             ...(formatVersion === undefined ? {} : { formatVersion }),
             name: backupId,
             createdAt: "2026-08-23T18:00:00.000Z",
+            scope: "instance",
+            labels: {},
             release: null,
             databaseMigration: null,
             services: [],
@@ -865,6 +966,7 @@ async function appliedInspectionFixture(rootDir: string) {
 
 describe("administrative release runtime", () => {
   it("caches each resolved manifest by its digest and reports the one checked last", async () => {
+    vi.stubEnv("OPENMAPX_RELEASE", "main");
     const rootDir = temporaryRoot();
     const infraDir = join(rootDir, "infra", "docker");
     const release = "immutable-release";
@@ -911,8 +1013,9 @@ describe("administrative release runtime", () => {
     expect(
       services.cachedReleases(infraDir, "ghcr.io/openmapx").map((entry) => entry.manifestDigest),
     ).toEqual([services.releaseManifestDigest(second), services.releaseManifestDigest(first)]);
-    await expect(effects.inspect()).resolves.toEqual({
+    await expect(effects.inspect()).resolves.toMatchObject({
       configuredSelector: "main",
+      checkedSelector: "main",
       availableReleaseId: release,
       availableDigest: services.releaseManifestDigest(second),
     });
@@ -941,7 +1044,349 @@ describe("administrative release runtime", () => {
     expect(inspectReleaseAuthority(rootDir, "next-epoch")).toBe(false);
   });
 
+  it("says no stable release exists when the stable tag is missing", async () => {
+    const rootDir = temporaryRoot();
+    const effects = createDefaultReleaseEffects(rootDir, {
+      runDocker: async (args) => {
+        if (args[0] === "pull") {
+          // As the contained runner fails: the daemon's answer is only in its stderr.
+          throw Object.assign(new Error("Contained process failed"), {
+            stderr:
+              "Error response from daemon: manifest for ghcr.io/openmapx/release-manifest:stable not found: manifest unknown",
+          });
+        }
+        return "";
+      },
+    });
+    const ctx = {
+      execution: testExecution(),
+      signal: new AbortController().signal,
+      emitLog: vi.fn(),
+    };
+    const refused = await effects.resolve(ctx).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(services.StableReleaseUnpublishedError);
+    expect((refused as Error).message).toBe(services.STABLE_RELEASE_UNPUBLISHED_MESSAGE);
+    expect(classify(refused)).toEqual({ errorClass: "release_unpublished", statusCode: 409 });
+    expect(ctx.emitLog).toHaveBeenCalledWith("stderr", services.STABLE_RELEASE_UNPUBLISHED_MESSAGE);
+  });
+
+  it("reads the daemon's missing stable manifest from the default runner's stderr", async () => {
+    const rootDir = temporaryRoot();
+    const bin = join(rootDir, "bin");
+    mkdirSync(bin, { mode: 0o700 });
+    writeFileSync(
+      join(bin, "docker"),
+      [
+        "#!/bin/sh",
+        'echo "Error response from daemon: manifest for ghcr.io/openmapx/release-manifest:stable not found: manifest unknown: manifest unknown" >&2',
+        "exit 1",
+        "",
+      ].join("\n"),
+      { mode: 0o700 },
+    );
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
+    vi.stubEnv("OPENMAPX_RELEASE", "stable");
+    const effects = createDefaultReleaseEffects(rootDir);
+    const ctx = {
+      execution: testExecution(),
+      signal: new AbortController().signal,
+      emitLog: vi.fn(),
+    };
+    const refused = await effects.resolve(ctx).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(services.StableReleaseUnpublishedError);
+    expect(classify(refused)).toEqual({ errorClass: "release_unpublished", statusCode: 409 });
+    expect(ctx.emitLog).toHaveBeenCalledWith("stderr", services.STABLE_RELEASE_UNPUBLISHED_MESSAGE);
+  });
+
+  it("keeps the generic failure of a missing manifest on another channel", async () => {
+    vi.stubEnv("OPENMAPX_RELEASE", "main");
+    const rootDir = temporaryRoot();
+    const effects = createDefaultReleaseEffects(rootDir, {
+      runDocker: async () => {
+        throw Object.assign(new Error("Contained process failed"), {
+          stderr: "Error response from daemon: manifest unknown",
+        });
+      },
+    });
+    const ctx = {
+      execution: testExecution(),
+      signal: new AbortController().signal,
+      emitLog: vi.fn(),
+    };
+    const refused = await effects.resolve(ctx).catch((error: unknown) => error);
+    expect(refused).not.toBeInstanceOf(services.StableReleaseUnpublishedError);
+    expect(ctx.emitLog).not.toHaveBeenCalledWith(
+      "stderr",
+      services.STABLE_RELEASE_UNPUBLISHED_MESSAGE,
+    );
+  });
+
+  it("records the canonical and the registry digest of a check", async () => {
+    const rootDir = temporaryRoot();
+    const infraDir = join(rootDir, "infra", "docker");
+    const manifestObj = {
+      schemaVersion: 1 as const,
+      release: "v1.0.0",
+      images: Object.fromEntries(
+        services.RELEASE_IMAGE_NAMES.map((name) => [
+          name,
+          `ghcr.io/openmapx/${name}@sha256:${"4".repeat(64)}`,
+        ]),
+      ),
+      ...releaseProvenance(),
+      product: { version: "1.0.0" },
+    };
+    const manifestText = JSON.stringify(manifestObj);
+    const ociDigest = `sha256:${"e".repeat(64)}`;
+    const effects = createDefaultReleaseEffects(rootDir, {
+      runDocker: async (args) => {
+        if (args[0] === "pull") return `Digest: ${ociDigest}`;
+        if (args[0] === "image") return `sha256:${"2".repeat(64)}`;
+        if (args[0] === "create") return "a".repeat(64);
+        if (args[0] === "cp") {
+          writeFileSync(itemAt(args, args.length - 1), manifestText, { mode: 0o600 });
+        }
+        return "";
+      },
+    });
+    const ctx = {
+      execution: testExecution(),
+      signal: new AbortController().signal,
+      emitLog: vi.fn(),
+    };
+    await expect(effects.resolve(ctx)).resolves.toBe("v1.0.0");
+    expect(services.checkedRelease(infraDir, "stable")).toMatchObject({
+      selector: "stable",
+      ociDigest,
+      manifestDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
+    const canonicalDigest = services.checkedRelease(infraDir, "stable")?.manifestDigest;
+    assert.isDefined(canonicalDigest);
+    expect(services.readCachedReleaseOciDigest(infraDir, canonicalDigest)).toBe(ociDigest);
+  });
+
+  it("hides the candidate of another selector after a channel change", async () => {
+    const rootDir = temporaryRoot();
+    const infraDir = join(rootDir, "infra", "docker");
+    const manifestObj = services.parseReleaseManifest(
+      JSON.stringify({
+        schemaVersion: 1,
+        release: "main-build-1",
+        images: Object.fromEntries(
+          services.RELEASE_IMAGE_NAMES.map((name) => [
+            name,
+            `ghcr.io/openmapx/${name}@sha256:${"5".repeat(64)}`,
+          ]),
+        ),
+        ...releaseProvenance(),
+      }),
+    );
+    const cached = services.cacheReleaseManifest(infraDir, manifestObj, {
+      ociDigest: `sha256:${"f".repeat(64)}`,
+    });
+    services.recordReleaseCheck(infraDir, {
+      selector: "main",
+      manifestDigest: cached.manifestDigest,
+      ociDigest: cached.ociDigest,
+      checkedAt: "2026-12-01T00:00:00.000Z",
+    });
+    vi.stubEnv("OPENMAPX_RELEASE", "stable");
+    const effects = createDefaultReleaseEffects(rootDir);
+    const inspected = await effects.inspect();
+    expect(inspected.configuredSelector).toBe("stable");
+    expect(inspected.availableDigest).toBeUndefined();
+    expect(inspected.availableReleaseId).toBeUndefined();
+  });
+
+  it("reports relation, refusal, sequences, migratesDatabase, impacts, releases and image bytes", async () => {
+    const rootDir = temporaryRoot();
+    const infraDir = join(rootDir, "infra", "docker");
+    const makeRelease = (opts: {
+      version: string;
+      digit: string;
+      sourceSequence: number;
+      createdAt: string;
+      migrationWhen: number;
+      impacts?: string[];
+    }) =>
+      services.parseReleaseManifest(
+        JSON.stringify({
+          schemaVersion: 1,
+          release: `v${opts.version}`,
+          images: Object.fromEntries(
+            services.RELEASE_IMAGE_NAMES.map((name) => [
+              name,
+              `ghcr.io/openmapx/${name}@sha256:${opts.digit.repeat(64)}`,
+            ]),
+          ),
+          ...releaseProvenance(),
+          sourceSequence: opts.sourceSequence,
+          createdAt: opts.createdAt,
+          databaseMigrationHead: { tag: "0001_init", when: opts.migrationWhen },
+          product: {
+            version: opts.version,
+            ...(opts.impacts ? { impacts: opts.impacts } : {}),
+          },
+        }),
+      );
+
+    const running = makeRelease({
+      version: "1.2.0",
+      digit: "1",
+      sourceSequence: 12,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      migrationWhen: 1_700_000_000_000,
+    });
+    await coreServices.commitConfigurationGeneration({
+      infraDir,
+      services: [],
+      input: {
+        domain: "localhost",
+        selectedRoots: [],
+        serviceConfigs: [],
+        integrationConfigs: [],
+        serviceSecrets: [],
+      },
+      release: running,
+    });
+
+    const older = makeRelease({
+      version: "1.1.0",
+      digit: "2",
+      sourceSequence: 11,
+      createdAt: "2026-11-20T00:00:00.000Z",
+      migrationWhen: 1_700_000_000_000,
+    });
+    const olderCached = services.cacheReleaseManifest(infraDir, older, {
+      ociDigest: `sha256:${"a".repeat(64)}`,
+    });
+    services.recordReleaseCheck(infraDir, {
+      selector: "stable",
+      manifestDigest: olderCached.manifestDigest,
+      ociDigest: olderCached.ociDigest,
+      checkedAt: "2026-12-02T00:00:00.000Z",
+    });
+
+    const effects = createDefaultReleaseEffects(rootDir, {
+      runDocker: async (args) => {
+        if (args.includes("psql")) return "1700000000000|0|\n";
+        if (args[0] === "image" && args[1] === "inspect" && args.includes("{{.Size}}")) {
+          return "100\n200\n300\n400\n500\n";
+        }
+        throw new Error(`Unexpected docker: ${args.join(" ")}`);
+      },
+    });
+    const olderInspect = await effects.inspect();
+    expect(olderInspect).toMatchObject({
+      relation: "older",
+      refusal: { code: "older" },
+      currentSequence: 12,
+      availableSequence: 11,
+      migratesDatabase: false,
+      currentImagesBytes: 1500,
+    });
+    expect(() => parseOpsResult("release.inspect", olderInspect)).not.toThrow();
+
+    const middle = makeRelease({
+      version: "1.3.0",
+      digit: "3",
+      sourceSequence: 13,
+      createdAt: "2026-12-03T00:00:00.000Z",
+      migrationWhen: 1_700_000_001_000,
+    });
+    services.cacheReleaseManifest(infraDir, middle, { ociDigest: null });
+    const newer = makeRelease({
+      version: "1.4.0",
+      digit: "4",
+      sourceSequence: 14,
+      createdAt: "2026-12-04T00:00:00.000Z",
+      migrationWhen: 1_700_000_002_000,
+      impacts: ["migration", "security"],
+    });
+    const newerCached = services.cacheReleaseManifest(infraDir, newer, {
+      ociDigest: `sha256:${"b".repeat(64)}`,
+    });
+    services.recordReleaseCheck(infraDir, {
+      selector: "stable",
+      manifestDigest: newerCached.manifestDigest,
+      ociDigest: newerCached.ociDigest,
+      checkedAt: "2026-12-05T00:00:00.000Z",
+    });
+    const newerInspect = await effects.inspect();
+    expect(newerInspect).toMatchObject({
+      relation: "newer",
+      currentSequence: 12,
+      availableSequence: 14,
+      migratesDatabase: true,
+      availableImpacts: ["migration", "security"],
+      availableReleases: ["1.3.0", "1.4.0"],
+      availableCreatedAt: "2026-12-04T00:00:00.000Z",
+      availableSourceRevision: "a".repeat(40),
+      currentImagesBytes: 1500,
+    });
+    expect(newerInspect.refusal).toBeUndefined();
+    expect(() => parseOpsResult("release.inspect", newerInspect)).not.toThrow();
+  });
+
+  it("lists a promoted candidate's own version", async () => {
+    const rootDir = temporaryRoot();
+    const infraDir = join(rootDir, "infra", "docker");
+    const makeRelease = (version: string, createdAt: string) =>
+      services.parseReleaseManifest(
+        JSON.stringify({
+          schemaVersion: 1,
+          release: `v${version}`,
+          images: Object.fromEntries(
+            services.RELEASE_IMAGE_NAMES.map((name) => [
+              name,
+              `ghcr.io/openmapx/${name}@sha256:${"1".repeat(64)}`,
+            ]),
+          ),
+          ...releaseProvenance(),
+          sourceSequence: 12,
+          createdAt,
+          databaseMigrationHead: { tag: "0001_init", when: 1_700_000_000_000 },
+          product: { version },
+        }),
+      );
+    await coreServices.commitConfigurationGeneration({
+      infraDir,
+      services: [],
+      input: {
+        domain: "localhost",
+        selectedRoots: [],
+        serviceConfigs: [],
+        integrationConfigs: [],
+        serviceSecrets: [],
+      },
+      release: makeRelease("1.4.0-rc.2", "2026-12-01T00:00:00.000Z"),
+    });
+    const promoted = services.cacheReleaseManifest(
+      infraDir,
+      makeRelease("1.4.0", "2026-12-02T00:00:00.000Z"),
+      { ociDigest: `sha256:${"a".repeat(64)}` },
+    );
+    services.recordReleaseCheck(infraDir, {
+      selector: "stable",
+      manifestDigest: promoted.manifestDigest,
+      ociDigest: promoted.ociDigest,
+      checkedAt: "2026-12-02T00:00:00.000Z",
+    });
+    const effects = createDefaultReleaseEffects(rootDir, {
+      runDocker: async (args) => {
+        if (args[0] === "image" && args[1] === "inspect" && args.includes("{{.Size}}")) {
+          return "100\n200\n300\n400\n500\n";
+        }
+        throw new Error(`Unexpected docker: ${args.join(" ")}`);
+      },
+    });
+    const inspected = await effects.inspect();
+    expect(inspected).toMatchObject({ relation: "promoted", availableReleases: ["1.4.0"] });
+    expect(() => parseOpsResult("release.inspect", inspected)).not.toThrow();
+  });
+
   it("names the installed extensions a checked named release cannot run, and nothing for a channel build", async () => {
+    vi.stubEnv("OPENMAPX_RELEASE", "main");
     const rootDir = temporaryRoot();
     const infraDir = join(rootDir, "infra", "docker");
     const effects = createDefaultReleaseEffects(rootDir);
@@ -985,13 +1430,22 @@ describe("administrative release runtime", () => {
     expect(none).not.toHaveProperty("availableExtensionProtocols");
     expect(none).not.toHaveProperty("availableIncompatibleExtensions");
 
-    services.cacheReleaseManifest(infraDir, manifest("3"));
+    const channelManifest = manifest("3");
+    const channelCached = services.cacheReleaseManifest(infraDir, channelManifest, {
+      ociDigest: null,
+    });
+    services.recordReleaseCheck(infraDir, {
+      selector: "main",
+      manifestDigest: channelCached.manifestDigest,
+      ociDigest: null,
+      checkedAt: "2026-12-01T00:00:00.000Z",
+    });
     const channel = await effects.inspect();
     expect(channel.availableReleaseId).toBe("channel-build");
     expect(channel).not.toHaveProperty("availableExtensionProtocols");
     expect(channel).not.toHaveProperty("availableIncompatibleExtensions");
 
-    services.cacheReleaseManifest(
+    const namedCached = services.cacheReleaseManifest(
       infraDir,
       manifest("4", {
         version: "2.0.0",
@@ -1001,7 +1455,14 @@ describe("administrative release runtime", () => {
           platforms: ["linux/amd64"],
         },
       }),
+      { ociDigest: null },
     );
+    services.recordReleaseCheck(infraDir, {
+      selector: "main",
+      manifestDigest: namedCached.manifestDigest,
+      ociDigest: null,
+      checkedAt: "2026-12-01T01:00:00.000Z",
+    });
     await expect(effects.inspect()).resolves.toMatchObject({
       availableReleaseId: "v2.0.0",
       availableExtensionProtocols: { platform: "2.0", webPlatform: "1.0" },
@@ -1042,7 +1503,15 @@ describe("administrative release runtime", () => {
       ["5", "12345678901234.56"],
       ["6", longest],
     ] as const) {
-      services.cacheReleaseManifest(infraDir, named(digit, protocol));
+      const cached = services.cacheReleaseManifest(infraDir, named(digit, protocol), {
+        ociDigest: null,
+      });
+      services.recordReleaseCheck(infraDir, {
+        selector: "stable",
+        manifestDigest: cached.manifestDigest,
+        ociDigest: null,
+        checkedAt: "2026-12-01T00:00:00.000Z",
+      });
       const inspected = await effects.inspect();
       expect(inspected.availableExtensionProtocols).toEqual({
         platform: protocol,
@@ -1056,7 +1525,15 @@ describe("administrative release runtime", () => {
       ["7", `1.${"9".repeat(17)}`],
       ["9", `1.${"0".repeat(40)}`],
     ] as const) {
-      services.cacheReleaseManifest(infraDir, named(digit, protocol));
+      const cached = services.cacheReleaseManifest(infraDir, named(digit, protocol), {
+        ociDigest: null,
+      });
+      services.recordReleaseCheck(infraDir, {
+        selector: "stable",
+        manifestDigest: cached.manifestDigest,
+        ociDigest: null,
+        checkedAt: "2026-12-01T00:00:00.000Z",
+      });
     }
     const unusable = await effects.inspect();
     expect(unusable.availableReleaseId).toBe("v2.0.9");
@@ -1115,10 +1592,17 @@ describe("administrative release runtime", () => {
       ),
       ...releaseProvenance(),
     };
-    services.cacheReleaseManifest(
+    const cached = services.cacheReleaseManifest(
       join(rootDir, "infra", "docker"),
       services.parseReleaseManifest(JSON.stringify(manifest)),
+      { ociDigest: null },
     );
+    services.recordReleaseCheck(join(rootDir, "infra", "docker"), {
+      selector: "stable",
+      manifestDigest: cached.manifestDigest,
+      ociDigest: null,
+      checkedAt: "2026-12-01T00:00:00.000Z",
+    });
     const calls: string[][] = [];
     const effects = createDefaultReleaseEffects(rootDir, {
       runDocker: async (args) => {
@@ -1181,7 +1665,7 @@ describe("administrative release runtime", () => {
       if (compose === "file") writeFileSync(composePath, "services:{}\n", { mode: 0o600 });
       if (compose === "directory") mkdirSync(composePath, { mode: 0o700 });
       const releaseId = "release-123";
-      services.cacheReleaseManifest(
+      const cached = services.cacheReleaseManifest(
         join(rootDir, "infra", "docker"),
         services.parseReleaseManifest(
           JSON.stringify({
@@ -1198,7 +1682,14 @@ describe("administrative release runtime", () => {
             ...releaseProvenance(),
           }),
         ),
+        { ociDigest: null },
       );
+      services.recordReleaseCheck(join(rootDir, "infra", "docker"), {
+        selector: "stable",
+        manifestDigest: cached.manifestDigest,
+        ociDigest: null,
+        checkedAt: "2026-12-01T00:00:00.000Z",
+      });
       return createDefaultReleaseEffects(rootDir, { runDocker });
     }
 

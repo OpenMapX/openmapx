@@ -6,6 +6,7 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -197,6 +198,7 @@ describe("assembled production service authority", () => {
       fileURLToPath(new URL("./__fixtures__/production-docker-io.mjs", import.meta.url)),
       docker,
     );
+    writeFileSync(join(bin, "docker-fixture.json"), JSON.stringify({ trace }));
     for (const [key, value] of Object.entries({
       PATH: `${bin}:${process.env.PATH}`,
       OMX_PRODUCTION_TEST_DOCKER_TRACE: trace,
@@ -465,6 +467,123 @@ describe("assembled production service authority", () => {
       leasedUntil: "2026-11-25T12:00:00.000Z",
     });
     expect(motis).not.toHaveProperty("drift");
+  });
+  describe("drift in services.inspect", () => {
+    const genHash = "c".repeat(64);
+    async function driftHost(hashes: (args: readonly string[]) => Promise<string>) {
+      const hashCalls: string[][] = [];
+      const host = await ownedServiceHost({
+        composeConfigIO: async (_file, args) => {
+          if (args.includes("--hash")) {
+            hashCalls.push([...args]);
+            return { stdout: await hashes(args), stderr: "" };
+          }
+          return { stdout: JSON.stringify(readProductionFixtureCompose(args)), stderr: "" };
+        },
+      });
+      roots.push(host.root);
+      const inspect = async () => {
+        const operation = { kind: "services.inspect" } as const;
+        return dispatchOpsOperation(host.runtime, operation, await host.context(operation));
+      };
+      const setConfigHash = (value: string) =>
+        Object.assign(host.row.Labels, { "com.docker.compose.config-hash": value });
+      return { host, hashCalls, inspect, setConfigHash };
+    }
+    const answer = async (args: readonly string[]) =>
+      (args.at(-1) ?? "")
+        .split(",")
+        .map((id) => `${id} ${genHash}\n`)
+        .join("");
+
+    it("reports drift per service in services.inspect", async () => {
+      const { host, hashCalls, inspect, setConfigHash } = await driftHost(answer);
+      const otherImage = `sha256:${"f".repeat(64)}`;
+      setConfigHash(genHash);
+      host.row.Image = otherImage;
+      host.setImageIdentity(host.row.ConfigImage, otherImage);
+      const result = await inspect();
+      expect(result.services.find((s) => s.serviceId === "motis")?.drift).toBe("image");
+      const revision = currentRevision(host.infraDir);
+      expect(hashCalls).toHaveLength(1);
+      expect(hashCalls[0]).toEqual(
+        expect.arrayContaining([
+          "--project-directory",
+          services.configurationGenerationBasePath(realpathSync(host.infraDir), revision),
+        ]),
+      );
+      expect(hashCalls[0]?.slice(-3)).toEqual(["config", "--hash", "motis"]);
+      const enabled = services.readAppliedComposeServiceIds(host.infraDir, revision);
+      for (const service of result.services) {
+        if (service.serviceId === "motis") continue;
+        if (enabled.includes(service.serviceId)) expect(service.drift).toBe("missing");
+        else expect(service).not.toHaveProperty("drift");
+      }
+    });
+
+    it("hashes a container a previous generation created with that generation's project directory", async () => {
+      const { host, hashCalls, inspect, setConfigHash } = await driftHost(answer);
+      setConfigHash(genHash);
+      const creating = basename(dirname(host.firstCompose));
+      await services.commitConfigurationGeneration({
+        infraDir: host.infraDir,
+        services: host.loaded,
+        input: {
+          ...services.readAppliedConfiguration(host.infraDir),
+          domain: "example.test",
+          selectedRoots: ["motis"],
+        },
+      });
+      const current = currentRevision(host.infraDir);
+      expect(current).not.toBe(creating);
+      const result = await inspect();
+      expect(result.services.find((s) => s.serviceId === "motis")?.drift).toBe("current");
+      expect(hashCalls).toHaveLength(1);
+      const infra = realpathSync(host.infraDir);
+      expect(hashCalls[0]).toEqual(
+        expect.arrayContaining([
+          "--project-directory",
+          services.configurationGenerationBasePath(infra, creating),
+          "-f",
+          services.configurationGenerationComposeFile(infra, current),
+        ]),
+      );
+    });
+
+    it("reports a definition drift when the container's config hash differs", async () => {
+      const { inspect, setConfigHash } = await driftHost(answer);
+      setConfigHash("d".repeat(64));
+      const result = await inspect();
+      expect(result.services.find((s) => s.serviceId === "motis")?.drift).toBe("definition");
+    });
+
+    it("leaves drift out and still answers when the hash read fails", async () => {
+      const { host, hashCalls, inspect, setConfigHash } = await driftHost(async () => {
+        throw new Error("compose config --hash failed");
+      });
+      setConfigHash(genHash);
+      const result = await inspect();
+      expect(hashCalls).toHaveLength(1);
+      expect(result.services.find((s) => s.serviceId === "motis")).toMatchObject({
+        state: "running",
+        containerId: host.row.Id,
+      });
+      for (const service of result.services) expect(service).not.toHaveProperty("drift");
+    });
+
+    it("reads the hashes once while the generation's compose file is unchanged", async () => {
+      const { host, hashCalls, inspect, setConfigHash } = await driftHost(answer);
+      setConfigHash(genHash);
+      const first = await inspect();
+      const second = await inspect();
+      expect(hashCalls).toHaveLength(1);
+      for (const result of [first, second])
+        expect(result.services.find((s) => s.serviceId === "motis")?.drift).toBe("current");
+      const later = new Date(Date.now() + 60_000);
+      utimesSync(host.firstCompose, later, later);
+      await inspect();
+      expect(hashCalls).toHaveLength(2);
+    });
   });
   it("omits the start time of a container that never started", async () => {
     const host = await fixture();

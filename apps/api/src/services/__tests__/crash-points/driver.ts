@@ -38,12 +38,12 @@ import { createControlRootOperationKey, OPS_PROTOCOL_VERSION } from "@openmapx/c
 import { services } from "@openmapx/core/server";
 import postgres from "postgres";
 import { type RuntimeBundles, runtimeBundles } from "./support/bundles";
+import { changesStack } from "./support/effects";
 import {
   type ContainerRecord,
   FakeDockerEngine,
   type FaultRule,
   type Invocation,
-  isEffect,
 } from "./support/engine";
 import {
   FaultProxy,
@@ -237,7 +237,11 @@ interface RoleProcess {
   killedByTest: boolean;
 }
 
-function matches(match: DockerMatch, invocation: Invocation): boolean {
+function matches(
+  match: DockerMatch,
+  invocation: Invocation,
+  changes: (args: readonly string[]) => boolean,
+): boolean {
   if (match.caller && invocation.caller !== match.caller) return false;
   const words = invocation.args;
   const has = (word: string) => words.includes(word);
@@ -271,13 +275,13 @@ function matches(match: DockerMatch, invocation: Invocation): boolean {
       if (!(words[0] === "manifest" && words[1] === "inspect")) return false;
       break;
     case "compose":
-      if (words[0] !== "compose" || !isEffect(words)) return false;
+      if (words[0] !== "compose" || !changes(words)) return false;
       break;
     case "info":
       if (words[0] !== "info") return false;
       break;
     case "effect":
-      if (!isEffect(words)) return false;
+      if (!changes(words)) return false;
       break;
     case "any":
       break;
@@ -337,6 +341,7 @@ export class CrashHost {
       stopRole: async (service) => this.stopRoleProcess(roleOf(service)),
       roleState: (service) => this.roleState(roleOf(service)),
       runContainer: (container, request) => this.runContainer(container, request.env),
+      queryDatabase: (sql, options) => this.queryDatabase(sql, options),
     });
     this.proxies = {
       "api->agent": new FaultProxy(`http://127.0.0.1:${ports.agent}`),
@@ -367,11 +372,6 @@ export class CrashHost {
   private async provision(options: HostOptions) {
     mkdirSync(this.binDir, { recursive: true, mode: 0o755 });
     mkdirSync(this.workDir, { recursive: true, mode: 0o700 });
-    writeFileSync(
-      join(this.binDir, "docker"),
-      `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(SHIM)} "$@"\n`,
-      { mode: 0o755 },
-    );
     this.step("build the runtime bundles");
     this.bundles = await runtimeBundles(REPO);
     this.copyCheckout();
@@ -379,6 +379,7 @@ export class CrashHost {
     this.engine.traceFile = join(this.workDir, "docker-trace.jsonl");
     this.engine.volumeRoot = join(this.root, "volumes");
     await this.engine.listen();
+    this.writeDockerShims();
     for (const proxy of Object.values(this.proxies)) await proxy.listen();
     await this.createDatabase();
     this.publishReleases();
@@ -588,8 +589,35 @@ export class CrashHost {
     }
   }
 
+  /** `psql -c` in the PostgreSQL service: this host's database, as its owner,
+   * in a read-only transaction, so a statement there can change nothing. */
+  private async queryDatabase(
+    sql: string,
+    options: { timeZone?: string },
+  ): Promise<(string | null)[][]> {
+    const database = postgres(this.databaseUrl, {
+      max: 1,
+      onnotice: () => {},
+      ...(options.timeZone ? { connection: { TimeZone: options.timeZone } } : {}),
+    });
+    try {
+      return await database.begin("read only", async (transaction) => {
+        const rows = await transaction.unsafe(sql).raw();
+        return rows.map((row) => row.map((value) => (value === null ? null : value.toString())));
+      });
+    } finally {
+      await database.end({ timeout: 2 });
+    }
+  }
+
+  private releaseSequence = 1000;
+
   private releaseManifest(release: string, images: Record<string, string>) {
-    const builtAt = "2026-11-01T12:00:00.000Z";
+    this.releaseSequence += 1;
+    const sourceSequence = this.releaseSequence;
+    const builtAt = new Date(
+      Date.parse("2026-11-01T12:00:00.000Z") + (sourceSequence - 1000) * 1000,
+    ).toISOString();
     const sourceRevision = createHash("sha1").update(release).digest("hex");
     return `${JSON.stringify({
       buildMetadata: {
@@ -603,6 +631,7 @@ export class CrashHost {
         ),
         version: 1,
       },
+      createdAt: builtAt,
       databaseMigrationHead: (({ tag, when }) => ({ tag, when }))(
         JSON.parse(
           readFileSync(join(REPO, "apps/api/src/db/migrations/meta/_journal.json"), "utf8"),
@@ -619,6 +648,7 @@ export class CrashHost {
       },
       release,
       schemaVersion: 1,
+      sourceSequence,
       stateEpoch: services.RELEASE_STATE_EPOCH,
     })}`;
   }
@@ -632,6 +662,7 @@ export class CrashHost {
           labels: {
             "org.opencontainers.image.version": release,
             "openmapx.configuration-handoff.version": "1",
+            "openmapx.release-helper.versions": "1",
           },
         });
         this.imageNames.set(imageId, name);
@@ -711,9 +742,36 @@ export class CrashHost {
     );
   }
 
+  /**
+   * Writes one `docker` shim wrapper per caller so Compose invocations that
+   * strip the caller's environment to `composeEnvironment()` still reach the
+   * fake engine with their caller role intact.
+   */
+  private writeDockerShims() {
+    const writeShim = (dir: string, role?: string) => {
+      mkdirSync(dir, { recursive: true, mode: 0o755 });
+      const configPath = join(dir, "shim.json");
+      writeFileSync(
+        configPath,
+        JSON.stringify({ engine: this.engine.url, ...(role ? { role } : {}) }),
+        { mode: 0o644 },
+      );
+      writeFileSync(
+        join(dir, "docker"),
+        `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(SHIM)} --openmapx-crash-config ${JSON.stringify(configPath)} "$@"\n`,
+        { mode: 0o755 },
+      );
+    };
+    writeShim(this.binDir);
+    for (const caller of ["api", "dm", "agent", "helper", "container", "host-cli"]) {
+      writeShim(join(this.binDir, caller), caller);
+    }
+  }
+
   /** The PATH every process of this host sees: the Docker shim first. */
-  private path(): string {
+  private path(caller?: string): string {
     return [
+      ...(caller ? [join(this.binDir, caller)] : []),
       this.binDir,
       dirname(process.execPath),
       "/usr/local/sbin",
@@ -736,7 +794,7 @@ export class CrashHost {
     delete env.NODE_OPTIONS;
     Object.assign(env, this.roleOverrides[role] ?? {});
     Object.assign(env, {
-      PATH: this.path(),
+      PATH: this.path(role),
       NODE_ENV: "production",
       HOST: "127.0.0.1",
       PORT: String(this.ports[role]),
@@ -884,11 +942,14 @@ export class CrashHost {
       const value = eq > 0 ? entry.slice(eq + 1) : callerEnv[entry];
       if (value !== undefined) env[eq > 0 ? entry.slice(0, eq) : entry] = value;
     }
-    const helper = container.Config.Cmd.some((value) => value.includes("configuration-handoff"));
+    const helper = container.Config.Cmd.some(
+      (value) => value.includes("configuration-handoff") || value.includes("release-helper"),
+    );
+    const caller = helper ? "helper" : "container";
     Object.assign(env, {
-      PATH: this.path(),
+      PATH: this.path(caller),
       OPENMAPX_CRASH_DOCKER_ENGINE: this.engine.url,
-      OPENMAPX_CRASH_ROLE: helper ? "helper" : "container",
+      OPENMAPX_CRASH_ROLE: caller,
     });
     const image = this.imageNames.get(container.Image);
     const command = [...(container.Config.Entrypoint ?? []), ...container.Config.Cmd];
@@ -961,7 +1022,7 @@ export class CrashHost {
           cwd: this.hostDir,
           env: {
             HOME: process.env.HOME ?? this.root,
-            PATH: this.path(),
+            PATH: this.path("host-cli"),
             OPENMAPX_ROOT_DIR: this.hostDir,
             OPENMAPX_CRASH_DOCKER_ENGINE: this.engine.url,
             OPENMAPX_CRASH_ROLE: "host-cli",
@@ -1015,7 +1076,10 @@ export class CrashHost {
 
   /** Holds the first matching Docker invocation until released. */
   blockDocker(match: DockerMatch, options: { skip?: number } = {}): HeldEffect {
-    const rule: FaultRule = this.engine.hold((invocation) => matches(match, invocation), options);
+    const rule: FaultRule = this.engine.hold(
+      (invocation) => matches(match, invocation, (args) => this.changes(args)),
+      options,
+    );
     // A run that never reaches the effect fails with what the engine saw last,
     // instead of hanging until the suite's own timeout.
     const entered = Promise.race([
@@ -1156,24 +1220,31 @@ export class CrashHost {
     return this.proxies[link].requests;
   }
 
-  /** Invocations that change containers or images. */
+  /** Whether an invocation changes the stack's containers, images or database. */
+  private changes(args: readonly string[]): boolean {
+    return changesStack(args, this.engine.trace);
+  }
+
+  /** Invocations that change the stack's containers, images or database. */
   dockerEffects(filter: Partial<DockerMatch> & { since?: number } = {}): Invocation[] {
     const { since = 0, ...match } = filter;
+    const changes = (args: readonly string[]) => this.changes(args);
     return this.engine.trace.filter(
       (invocation) =>
         invocation.seq > since &&
-        isEffect(invocation.args) &&
-        matches({ command: match.command ?? "any", ...match } as DockerMatch, invocation),
+        changes(invocation.args) &&
+        matches({ command: match.command ?? "any", ...match } as DockerMatch, invocation, changes),
     );
   }
 
   /** Every Docker invocation of a caller, read-only ones included. */
   dockerCalls(filter: Partial<DockerMatch> & { since?: number } = {}): Invocation[] {
     const { since = 0, ...match } = filter;
+    const changes = (args: readonly string[]) => this.changes(args);
     return this.engine.trace.filter(
       (invocation) =>
         invocation.seq > since &&
-        matches({ command: match.command ?? "any", ...match } as DockerMatch, invocation),
+        matches({ command: match.command ?? "any", ...match } as DockerMatch, invocation, changes),
     );
   }
 

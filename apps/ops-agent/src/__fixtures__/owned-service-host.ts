@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  RELEASE_HELPER_IMAGE_LABEL,
   opsOperationFingerprint,
   prepareConfigurationCandidate,
   type TrustedConfigurationPayload,
@@ -171,10 +172,33 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
     return arg(values, at + 1);
   };
   const releaseMetadata = options.configurationReleaseMetadata;
+  // Release helpers that ran a plan and have not been removed, by container name.
+  const releaseHelpers = new Set<string>();
   const execFile: NonNullable<DockerRuntimeOptions["execFile"]> = async (_file, args, options) => {
     calls.push([...args]);
     let stdout = "";
-    if (configurationHelperVersion !== undefined && args[0] === "run") {
+    if (releaseMetadata && args[0] === "run" && args.includes("--name") && valueAfter(args, "--name").startsWith("openmapx-release-helper-")) {
+      // The candidate's release helper in plan mode: it changes nothing but
+      // its plan, which names the candidate's pinned images and the
+      // release-pinned services the host runs.
+      const attemptFile = args.find((value) => value.startsWith("OPENMAPX_RELEASE_HELPER_ATTEMPT="))?.slice("OPENMAPX_RELEASE_HELPER_ATTEMPT=".length);
+      if (!attemptFile) throw Error("Release helper launch lacks its attempt");
+      const attempt = JSON.parse(readFileSync(attemptFile, "utf8")) as { version: number; mode: string; to: { manifest: string; imagePrefix: string } };
+      if (attempt.mode !== "plan") throw Error("Unexpected release helper mode");
+      const running = new Set(rows.map((value) => value.Labels["com.docker.compose.service"]));
+      const pinned = services.RELEASE_PINNED_SERVICE_IDS.filter((id) => running.has(id));
+      services.writeReleaseRecordAtomically(join(dirname(attemptFile), "plan.json"), {
+        version: attempt.version,
+        images: Object.values(services.parseReleaseManifest(attempt.to.manifest, attempt.to.imagePrefix).images),
+        recreate: pinned.length > 0 ? services.selfUpdateServiceOrder(pinned) : [],
+      });
+      releaseHelpers.add(valueAfter(args, "--name"));
+      stdout = "f".repeat(64);
+    } else if (args[0] === "container" && args[1] === "wait" && releaseHelpers.has(arg(args, 2))) {
+      stdout = "0\n";
+    } else if (args[0] === "container" && args[1] === "rm" && releaseHelpers.has(arg(args, -1))) {
+      releaseHelpers.delete(arg(args, -1));
+    } else if (configurationHelperVersion !== undefined && args[0] === "run") {
       const name = valueAfter(args, "--name"), label = valueAfter(args, "--label");
       if (!name.startsWith("openmapx-configuration-handoff-") || !label.startsWith("openmapx.configuration-handoff=")) throw Error("Unexpected helper launch");
       if (helperContainers.has(name)) throw Error("Duplicate helper launch");
@@ -202,19 +226,24 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       for (const [name, value] of helperContainers) if (value.Id === args[1]) helperContainers.delete(name);
     } else if (args[0] === "container" && args[1] === "inspect" && helperContainers.has(arg(args, -1))) {
       stdout = JSON.stringify(helperContainers.get(arg(args, -1)));
-    } else if(configurationHelperVersion!==undefined && args[0]==="container" && args[1]==="inspect" && args[2]==="--format" && (["{{.Image}}","{{.Config.User}}","{{json .HostConfig.GroupAdd}}","{{json .Mounts}}"].includes(args[3]??"") || args[3]?.includes("range .Config.Env"))) {
+    } else if(configurationHelperVersion!==undefined && args[0]==="container" && args[1]==="inspect" && args[2]==="--format" && (["{{.Image}}","{{.Config.User}}","{{json .HostConfig.GroupAdd}}","{{json .Mounts}}"].includes(args[3]??""))) {
       const selected=rows.find(row=>row.Id===args[4]);
       if(!selected)throw Error("Named helper prerequisite container unavailable");
       const format=args[3];
       if(format==="{{.Image}}")stdout=selected.Image;
       else if(format==="{{.Config.User}}")stdout=`${process.getuid?.()??0}:${process.getgid?.()??0}`;
       else if(format==="{{json .HostConfig.GroupAdd}}")stdout="[]";
-      else if(format?.includes("range .Config.Env"))stdout="HOME\nPATH\n";
       else if(format==="{{json .Mounts}}")stdout=JSON.stringify([{Type:"bind",RW:true,Destination:"/var/run/docker.sock",Source:"/var/run/docker.sock"},{Type:"bind",RW:true,Destination:root,Source:root}]);
       else throw Error("Unexpected fixed helper prerequisite format");
     } else if(configurationHelperVersion!==undefined && args[0]==="image" && args[1]==="inspect" && args[3]?.includes("openmapx.configuration-handoff.version")) {
       if(args.at(-1)!==imageId)throw Error("Unexpected old helper image");
       stdout=configurationHelperVersion;
+    } else if (releaseMetadata && args[0] === "image" && args[1] === "inspect" && args[3]?.includes(RELEASE_HELPER_IMAGE_LABEL)) {
+      // Every candidate image speaks release-helper interface version 1.
+      stdout = "1\n";
+    } else if (args[0] === "container" && args[1] === "ls" && args.includes("label=com.docker.compose.service=ops-agent")) {
+      // The agent looks up its own running service container.
+      stdout = rows.filter((value) => value.Labels["com.docker.compose.service"] === "ops-agent" && value.State === "running").map((value) => value.Id).join("\n");
     } else if (args[0] === "container" && args[1] === "ls") {
       stdout = rawListing ?? rows.map((r) => r.Id).join("\n");
       const pending = inventoryProcess;

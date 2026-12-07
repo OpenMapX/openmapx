@@ -12,21 +12,74 @@ import { inspectConfigurationReleaseDownloads } from "./configuration-release-do
 import { inspectConfigurationReleaseImages } from "./configuration-release-images";
 import type { DockerRuntimeOptions } from "./docker-runtime";
 
+/**
+ * Enforces the release ordering, upgrade floor and database schema guards
+ * before pulling images or preparing a release update. Raises
+ * `ReleaseRefusedError` (`release_refused`) on any refusal, including a
+ * database whose schema could not be read: this is the authoritative check, so
+ * it never lets a candidate through unchecked.
+ */
+export async function assertReleaseApplicable(
+  infraDir: string,
+  selection: { releaseId: string; manifestDigest: string },
+  options: { signal?: AbortSignal; fingerprintRetryForMs?: number } = {},
+): Promise<services.CheckedConfigurationRelease> {
+  options.signal?.throwIfAborted();
+  // A cached manifest is named by its digest, so it cannot change under this read.
+  const checked = services.readCheckedConfigurationRelease(
+    infraDir,
+    selection,
+    services.readAppliedReleaseSelection(infraDir),
+  );
+  const applied = services.readAppliedRelease(infraDir);
+  if (!applied) return checked;
+  const staticRefusal = services.releaseRefusal({
+    current: applied,
+    candidate: checked,
+    fingerprint: null,
+  });
+  if (staticRefusal) throw new services.ReleaseRefusedError(staticRefusal);
+  if (services.releaseRelation(applied, checked) === "same") return checked;
+  let fingerprint: services.DatabaseFingerprint;
+  try {
+    // Core's default retry rides out a database that is restarting; a short
+    // synchronous preview passes zero so it refuses at once instead of timing out.
+    fingerprint = await services.readDatabaseFingerprint(infraDir, {
+      signal: options.signal,
+      ...(options.fingerprintRetryForMs === undefined
+        ? {}
+        : { retryForMs: options.fingerprintRetryForMs }),
+    });
+  } catch {
+    options.signal?.throwIfAborted();
+    throw new services.ReleaseRefusedError({
+      code: "schema_older",
+      message: `The database could not be read, so ${services.releaseLabel(checked.manifest)} cannot be checked against its schema. Make sure PostgreSQL is running, then try again.`,
+    });
+  }
+  const refusal = services.releaseRefusal({
+    current: applied,
+    candidate: checked,
+    fingerprint,
+  });
+  if (refusal) throw new services.ReleaseRefusedError(refusal);
+  return checked;
+}
+
 export async function preflightConfigurationRelease(input: {
   infraDir: string;
   selection: { releaseId: string; manifestDigest: string };
   execFile: NonNullable<DockerRuntimeOptions["execFile"]>;
   signal: AbortSignal;
+  fingerprintRetryForMs?: number;
 }) {
   input.signal.throwIfAborted();
   const channel = services.releaseSelection();
   if (channel.kind === "local") throw new services.ReleaseChannelDisabledError();
-  // A cached manifest is named by its digest, so it cannot change under this read.
-  const release = services.readCheckedConfigurationRelease(
-      input.infraDir,
-      input.selection,
-      services.readAppliedReleaseSelection(input.infraDir),
-    ),
+  const release = await assertReleaseApplicable(input.infraDir, input.selection, {
+      signal: input.signal,
+      fingerprintRetryForMs: input.fingerprintRetryForMs,
+    }),
     downloads = await inspectConfigurationReleaseDownloads({
       release,
       execFile: input.execFile,

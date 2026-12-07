@@ -104,6 +104,7 @@ export async function inspectMaintenanceDockerRuntime(options: {
         signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
         timeout: 15000,
         maxBuffer: 1024 * 1024,
+        ...(args[0] === "compose" ? { env: services.composeEnvironment() } : {}),
       });
       if (Buffer.byteLength(response.stdout) > 1024 * 1024)
         throw Error("Maintenance Docker observation capacity");

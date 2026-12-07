@@ -1,6 +1,6 @@
 import { services } from "@openmapx/core/server";
-import { databaseClientExec } from "./database-session";
 import { dockerCompose } from "./docker";
+import { repoPaths } from "./paths";
 
 export interface RollbackPlan {
   currentRevisionId: string;
@@ -39,10 +39,10 @@ export function planRollback(infraDir: string): RollbackPlan {
  */
 export function assertDatabaseAllowsRollback(
   plan: RollbackPlan,
-  newestAppliedMigration: number | null,
+  fingerprint: services.DatabaseFingerprint,
 ): void {
   const head = plan.target.manifest.databaseMigrationHead;
-  if (hasMigrationsNewerThan(newestAppliedMigration, head))
+  if (hasMigrationsNewerThan(fingerprint.newestMigrationAt, head))
     throw new Error(
       `The database has migrations newer than release ${plan.target.manifest.release} (its newest is ${head.tag}). Its images would run against a newer schema. Restore a backup taken before the update, or fix forward.`,
     );
@@ -60,29 +60,24 @@ export function hasMigrationsNewerThan(
   return newestAppliedMigration !== null && newestAppliedMigration > head.when;
 }
 
+/** Adapts the CLI's `dockerCompose` wrapper to core's `ComposeRunner` contract. */
+export function cliComposeRunner(rootDir?: string): services.ComposeRunner {
+  return async (args) => {
+    const result = await dockerCompose([...args], rootDir);
+    if (result.exitCode !== 0) {
+      const detail = result.stderr.trim().split("\n").slice(-1)[0];
+      throw new Error(detail ? `exit ${result.exitCode}: ${detail}` : `exit ${result.exitCode}`);
+    }
+    return { stdout: result.stdout };
+  };
+}
+
 /** `created_at` of the newest migration the database recorded, or null when it has none. */
 export async function readNewestAppliedMigration(rootDir?: string): Promise<number | null> {
-  const result = await dockerCompose(
-    [
-      ...databaseClientExec("postgis"),
-      "psql",
-      "-U",
-      "postgres",
-      "-d",
-      "openmapx",
-      "-v",
-      "ON_ERROR_STOP=1",
-      "-At",
-      "-c",
-      "SELECT coalesce(max(created_at), 0) FROM drizzle.__drizzle_migrations",
-    ],
-    rootDir,
-  );
-  const value = result.stdout.trim();
-  if (result.exitCode !== 0 || !/^\d+$/.test(value))
-    throw new Error(
-      `The database's migrations could not be read (exit ${result.exitCode}${result.stderr.trim() ? `: ${result.stderr.trim().split("\n").slice(-1)[0]}` : ""}); postgis must be running`,
-    );
-  const newest = Number(value);
-  return newest === 0 ? null : newest;
+  const { infraDir } = repoPaths(rootDir);
+  const fingerprint = await services.readDatabaseFingerprint(infraDir, {
+    run: cliComposeRunner(rootDir),
+    retryForMs: 0,
+  });
+  return fingerprint.newestMigrationAt;
 }

@@ -264,11 +264,12 @@ export function prepareAdminJobOperationRoot(
   ctx: JobContext,
   kind: OpsOperationKind,
   stepAddress: string,
+  options?: { budgetMs?: number },
 ): ApiPreparedRoot {
   const p = readProjection(ctx.protocol, ctx.checkpointResult);
   if (p.operations[p.steps[stepAddress]?.operationKey ?? stepAddress])
     throw new JobObservationPending("recovery_required");
-  return prepareApiJobRoot(ctx, kind, stepAddress);
+  return prepareApiJobRoot(ctx, kind, stepAddress, options);
 }
 export function retainedAdminJobOperation(ctx: JobContext, key: string): OpsOperation | undefined {
   const p = readProjection(ctx.protocol, ctx.checkpointResult);

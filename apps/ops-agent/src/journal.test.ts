@@ -91,7 +91,7 @@ describe("durable ops job journal", () => {
     await expect(openOpsJobJournal(path)).rejects.toThrow("Ops job journal is unavailable");
     writeJournal(path, [{ ...job(), operationId: "not-an-operation-id" }]);
     await expect(openOpsJobJournal(path)).rejects.toThrow("Ops job journal is unavailable");
-    writeJournal(path, [{ ...job(), state: "parked" }]);
+    writeJournal(path, [{ ...job(), state: "Parked state" }]);
     await expect(openOpsJobJournal(path)).rejects.toThrow("Ops job journal is unavailable");
     writeJournal(path, [{ ...job({ state: "succeeded", result: pullResult }) }]);
     await expect(openOpsJobJournal(path)).rejects.toThrow("Ops job journal is unavailable");
@@ -414,7 +414,7 @@ describe("rows another release wrote", () => {
     expect((await openOpsJobJournal(path)).foreignRecords()[0]?.row).toEqual(foreign);
   });
 
-  it("keeps a row whose result, execution or extra field the current schemas refuse", async () => {
+  it("keeps a row whose result, execution or field names the current schemas refuse", async () => {
     const path = join(root(), "journal", "jobs.json");
     const valid = job({
       state: "succeeded",
@@ -436,9 +436,9 @@ describe("rows another release wrote", () => {
       },
       {
         ...valid,
-        operationId: "job1_addedRowField000",
-        operationKey: "opk1_addedRowField000",
-        priority: "high",
+        operationId: "job1_badRowFieldName0",
+        operationKey: "opk1_badRowFieldName0",
+        "later-field": "high",
       },
       {
         ...valid,
@@ -447,9 +447,16 @@ describe("rows another release wrote", () => {
         executionVersion: 2,
       },
     ];
-    writeJournal(path, rows);
+    const added = {
+      ...valid,
+      operationId: "job1_addedRowField000",
+      operationKey: "opk1_addedRowField000",
+      priority: "high",
+    };
+    writeJournal(path, [...rows, added]);
     const journal = await openOpsJobJournal(path);
-    expect(journal.records()).toEqual([]);
+    // A field a later release added is kept on a row this release reads.
+    expect(journal.records()).toEqual([expect.objectContaining({ priority: "high" })]);
     expect(journal.foreignRecords().map((entry) => entry.row)).toEqual(rows);
   });
 

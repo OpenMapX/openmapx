@@ -5,21 +5,54 @@ export const DEFAULT_RELEASE_MANIFEST_REPOSITORY = "ghcr.io/openmapx/release-man
 /** A product version: stable semver, or a numbered alpha, beta or release candidate. */
 export const PRODUCT_VERSION_PATTERN =
   /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?$/;
+export const RELEASE_RELATIONS = ["same", "promoted", "rebuild", "newer", "older"] as const;
+export type ReleaseRelation = (typeof RELEASE_RELATIONS)[number];
+export const RELEASE_REFUSAL_CODES = [
+  "older",
+  "schema_older",
+  "below_floor",
+  "state_epoch",
+  "helper_interface",
+] as const;
+export type ReleaseRefusalCode = (typeof RELEASE_REFUSAL_CODES)[number];
+export interface ReleaseRefusal {
+  readonly code: ReleaseRefusalCode;
+  readonly message: string;
+}
 export type ReleaseSelection =
   | { kind: "local" }
   | {
-      kind: "main" | "preview" | "version" | "digest";
+      kind: "stable" | "main" | "preview" | "version" | "digest";
       selector: string;
       manifestImage: string;
       manifestRepository: string;
       imagePrefix: string;
       expectedVersion?: string;
     };
+/** What a check on `stable` says while no stable release has been published. */
+export const STABLE_RELEASE_UNPUBLISHED_MESSAGE =
+  "No stable release has been published yet. Choose `preview` to follow named prereleases or `main` for development builds.";
+const MISSING_MANIFEST_PATTERN = /manifest\b.*\b(?:unknown|not found)|manifest unknown/i;
+
+/** Whether a failed `docker pull`'s output says the registry has no such manifest. */
+export function isMissingReleaseManifestOutput(output: string): boolean {
+  return MISSING_MANIFEST_PATTERN.test(output);
+}
+
+/** A check on `stable` before any stable release exists; it never falls back to another channel. */
+export class StableReleaseUnpublishedError extends Error {
+  readonly errorClass = "release_unpublished" as const;
+  constructor(options?: ErrorOptions) {
+    super(STABLE_RELEASE_UNPUBLISHED_MESSAGE, options);
+    this.name = "StableReleaseUnpublishedError";
+  }
+}
+
 export function imagePrefixOf(image: string): string {
   return image.slice(0, image.lastIndexOf("/"));
 }
 export function normalizeReleaseSelection(
-  selector: string = "main",
+  selector: string = "stable",
   manifestRepository: string = DEFAULT_RELEASE_MANIFEST_REPOSITORY,
 ): ReleaseSelection {
   if (
@@ -33,7 +66,7 @@ export function normalizeReleaseSelection(
     );
   if (selector === "local") return { kind: "local" };
   const kind =
-    selector === "main" || selector === "preview"
+    selector === "stable" || selector === "main" || selector === "preview"
       ? selector
       : PRODUCT_VERSION_PATTERN.test(selector)
         ? "version"
@@ -42,7 +75,7 @@ export function normalizeReleaseSelection(
           : undefined;
   if (!kind)
     throw new Error(
-      `Unsupported ${RELEASE_SELECTOR_ENV}: ${selector}. Choose main, preview, an exact version or digest, or local.`,
+      `Unsupported ${RELEASE_SELECTOR_ENV}: ${selector}. Choose stable, preview, main, an exact version or digest, or local.`,
     );
   return {
     kind,

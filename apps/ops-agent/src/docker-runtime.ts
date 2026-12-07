@@ -81,7 +81,7 @@ function truncateUtf8(value: string, maxBytes = OPS_MAX_EVENT_MESSAGE_BYTES): st
 type ExecFile = (
   file: string,
   args: readonly string[],
-  options: { signal: AbortSignal; timeout: number; maxBuffer: number },
+  options: { signal: AbortSignal; timeout: number; maxBuffer: number; env?: NodeJS.ProcessEnv },
 ) => Promise<{ stdout: string; stderr: string }>;
 
 interface FollowLogsOptions {
@@ -274,6 +274,32 @@ export function runContainedProcess(
   args: readonly string[],
   options: ContainedProcessOptions,
 ): Promise<{ stdout: string; stderr: string }> {
+  return containedProcess(file, args, options, false).then(({ stdout, stderr }) => ({
+    stdout,
+    stderr,
+  }));
+}
+
+/**
+ * Like `runContainedProcess`, but a child that exits normally with a non-zero
+ * status resolves with that status and its bounded output, so a caller can
+ * read why it failed. A timeout, abort, signal, output overflow or containment
+ * failure still rejects.
+ */
+export function runContainedProcessWithExit(
+  file: string,
+  args: readonly string[],
+  options: ContainedProcessOptions,
+): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+  return containedProcess(file, args, options, true);
+}
+
+function containedProcess(
+  file: string,
+  args: readonly string[],
+  options: ContainedProcessOptions,
+  acceptExitCode: boolean,
+): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   assertPosixProcessGroupsSupported();
   if (options.signal.aborted || options.timeout <= 0)
     return Promise.reject(new Error("Contained process failed"));
@@ -281,7 +307,7 @@ export function runContainedProcess(
     const child = spawn(file, [...args], {
       detached: true,
       stdio: [options.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-      env: { ...childEnvironment(), ...options.env },
+      env: options.env ?? childEnvironment(),
     });
     const group = monitorPosixProcessGroup(child, {
       killGraceMs: options.killGraceMs ?? KILL_GRACE_MS,
@@ -328,8 +354,9 @@ export function runContainedProcess(
         exit.spawnFailed ||
         exit.residualDescendants ||
         exit.containmentFailed ||
-        exit.code !== 0 ||
-        exit.signal !== null
+        exit.signal !== null ||
+        typeof exit.code !== "number" ||
+        (exit.code !== 0 && !acceptExitCode)
       ) {
         const error = new Error("Contained process failed");
         if (!exit.residualDescendants && !exit.containmentFailed)
@@ -338,6 +365,7 @@ export function runContainedProcess(
         return;
       }
       resolve({
+        exitCode: exit.code,
         stdout: Buffer.concat(stdout).toString("utf8"),
         stderr: Buffer.concat(stderr).toString("utf8"),
       });
@@ -652,7 +680,12 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
   const composePrefix = (): string[] =>
     services.stackComposeArgs(options.stack, options.fileExists);
   const run = (args: readonly string[], signal: AbortSignal, timeout = DEFAULT_TIMEOUT_MS) =>
-    execFile("docker", args, { signal, timeout, maxBuffer: MAX_OUTPUT_BYTES });
+    execFile("docker", args, {
+      signal,
+      timeout,
+      maxBuffer: MAX_OUTPUT_BYTES,
+      ...(args[0] === "compose" ? { env: services.composeEnvironment() } : {}),
+    });
   const changed = async (
     args: readonly string[],
     context: OpsExecutionContext,
@@ -667,6 +700,7 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
         timeout: Math.min(timeout, remaining),
         onLine: context.emitLog,
         redact: safeProcessDiagnostic,
+        ...(args[0] === "compose" ? { env: services.composeEnvironment() } : {}),
       });
     return { changed: true } as const;
   };

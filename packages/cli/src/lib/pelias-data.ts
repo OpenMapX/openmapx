@@ -66,6 +66,9 @@ async function defaultRunner(
   await execa(command, args, {
     ...cliProcessOptions(),
     cwd: opts.cwd,
+    ...(command === "docker" && args[0] === "compose"
+      ? { env: coreServices.composeEnvironment(), extendEnv: false }
+      : {}),
     stdio: opts.stdio ?? "inherit",
   });
 }

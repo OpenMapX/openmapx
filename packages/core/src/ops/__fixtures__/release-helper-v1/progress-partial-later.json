@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "updateId": "c3b53fe4-ec04-4669-af04-3480b1831d83",
+  "attemptId": "b4f534f3-78d8-4522-9bad-6487e10d8a0b",
+  "outcome": "partial",
+  "phase": "draining-queues",
+  "fingerprintBefore": {
+    "newestMigrationAt": 1794600000000,
+    "extensionMigrations": {
+      "count": 3,
+      "newestAppliedAt": 1794650000000,
+      "checksum": "e3b0c442"
+    }
+  },
+  "committedRevisionId": "cfg1_kmzNClTz7fPYwP3h44VdRMtk756CRzx7RyH2yyI5SGA",
+  "failedService": "api",
+  "message": "api did not become healthy within 300 seconds",
+  "services": [
+    {
+      "id": "postgis",
+      "phase": "verified",
+      "imageId": "sha256:aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111",
+      "restartCount": 0
+    },
+    {
+      "id": "api",
+      "phase": "health-timeout",
+      "imageId": "sha256:cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333"
+    }
+  ],
+  "queueDrain": {
+    "pending": 4
+  },
+  "updatedAt": "2026-12-01T05:31:02.000Z"
+}

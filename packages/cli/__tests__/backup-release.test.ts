@@ -11,8 +11,8 @@ vi.mock("../src/lib/backup-release", async (original) => ({
   readAppliedRelease: () => applied.release,
 }));
 
-import { preflightRestore } from "../src/commands/backup";
 import { nameAppliedMigration, runningMigrationHead } from "../src/lib/backup-release";
+import { preflightRestore } from "../src/lib/backup-restore";
 
 const builtJournal = (
   JSON.parse(
@@ -35,6 +35,7 @@ function pinned(head: { tag: string; when: number }): services.GenerationRelease
       databaseMigrationHead: head,
     },
     manifestDigest: "d".repeat(64),
+    ociDigest: null,
   };
 }
 
@@ -53,6 +54,8 @@ function writeBackup(name: string, databaseMigration: { tag: string | null; when
       formatVersion: 1,
       name,
       createdAt: "now",
+      scope: "instance",
+      labels: {},
       release: { release: "release-1", manifestDigest: "c".repeat(64) },
       databaseMigration,
       services: [{ id: "postgis", version: "1.0.0", volumes: [] }],
@@ -102,7 +105,9 @@ describe("restoring onto a pinned release", () => {
     applied.release = pinned({ tag: "0002_head", when: 2000 });
     expect(runningMigrationHead(applied.release, root)).toEqual({ tag: "0002_head", when: 2000 });
     writeBackup("newer", { tag: null, when: 3000 });
-    expect(preflightRestore({ rootDir: root, name: "newer" }).versionError).toMatch(
+    expect(
+      preflightRestore(join(root, "infra/docker"), { backupId: "newer" }).versionError,
+    ).toMatch(
       /newer than the running release release-2 \(backup created_at 3000, running 0002_head\)\. Apply the backup's release \(release-1\) first/,
     );
   });
@@ -111,7 +116,11 @@ describe("restoring onto a pinned release", () => {
     applied.release = pinned({ tag: "0002_head", when: 2000 });
     writeBackup("same", { tag: "0002_head", when: 2000 });
     writeBackup("older", { tag: "0001_next", when: 1500 });
-    expect(preflightRestore({ rootDir: root, name: "same" }).versionError).toBeUndefined();
-    expect(preflightRestore({ rootDir: root, name: "older" }).versionError).toBeUndefined();
+    expect(
+      preflightRestore(join(root, "infra/docker"), { backupId: "same" }).versionError,
+    ).toBeUndefined();
+    expect(
+      preflightRestore(join(root, "infra/docker"), { backupId: "older" }).versionError,
+    ).toBeUndefined();
   });
 });

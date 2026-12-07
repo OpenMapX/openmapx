@@ -234,11 +234,12 @@ lifecycle commands keep the applied pins; a Data Manager update needs
 the coordinated producer above. Updating other services individually does not
 complete an application release and API migrations move forward only.
 
-For bootstrap, the CLI validates all five image pins before selecting. `main` is
-the development pointer; `preview` is the latest deliberately published named
-prerelease. Exact versions or metadata
-image digests pin a particular selection. A missing preview or pin fails without
-choosing main. See [Product releases](../developer/product-releases.md).
+For bootstrap, the CLI validates all five image pins before selecting. `stable`,
+the default, is the latest promoted stable release; `preview` follows named
+prereleases; `main` is the development pointer, and an instance that tracks it sets
+`OPENMAPX_RELEASE=main` in `infra/docker/.env`. Exact versions or metadata image digests pin a particular
+selection. A missing stable release, preview or pin fails without falling back to a
+faster channel. See [Product releases](../developer/product-releases.md).
 
 An unfinished update or unconsumed handoff must finish or recover before a new
 update. Preserve those records and inspect Activity and diagnostics; do not
@@ -333,7 +334,7 @@ Docker observations. `--clear` cannot be combined with `--status` or `--check`.
 
 Clearing does not change your environment. If automatic resolution remains
 enabled, the next `compose up` pins a release again. To use local images,
-separately set `OPENMAPX_RELEASE=local` in your deployment environment. With no
+separately set `OPENMAPX_RELEASE=local` in `infra/docker/.env`. With no
 pins and resolution disabled, service updates pull the manifest tags and may
 continue after pull failures to allow local images. This is not an offline mode;
 Compose can still pull application images. `compose up` and `compose pull` pin

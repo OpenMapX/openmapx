@@ -7,12 +7,25 @@ import { canonicalJson } from "../ops/canonical-json";
 import { opsBusyHolderMessage } from "../ops/contract";
 import { type ExecutionRef, executionRefSchema } from "../ops/execution-ref";
 import {
+  LEASE_NODE_STATES,
+  LEASE_RECIPIENTS,
   type LeaseChild,
+  type LeaseRecipient,
   type LeaseRecord,
   type LeaseSettlement,
-  leaseRecordSchema,
+  leaseChildIntentSchema,
+  leaseSettlementSchema,
+  leaseStoreRecordSchema,
   leaseTargetsSchema,
+  recognisedLeaseOrigin,
+  type StoredExecutionRef,
+  type StoredLeaseChild,
+  type StoredLeaseRecord,
+  type StoredLeaseSettlement,
+  UNREADABLE_LEASE_STATE,
+  unreadableLeaseRecordSchema,
 } from "../ops/lease-records";
+import { RELEASE_ROOT_KINDS } from "../ops/release-helper-records";
 import { atomicWrite } from "../release-files";
 import { assertOwnDirectory } from "../services/configuration-ownership";
 import { type ContainerRunning, withRecoverableLock } from "../services/recoverable-lock";
@@ -34,17 +47,29 @@ export const LEASE_STORE_FILE = "leases.json";
 export const LEASE_STORE_LOCK = "leases.lock";
 const MAX_LEASES = 256;
 
-export type { LeaseChild, LeaseRecord, LeaseSettlement };
+export type {
+  LeaseChild,
+  LeaseRecord,
+  LeaseSettlement,
+  StoredExecutionRef,
+  StoredLeaseChild,
+  StoredLeaseRecord,
+  StoredLeaseSettlement,
+};
 
-const storeSchema = z.strictObject({
+/**
+ * The store file; unknown fields at any level are kept when it is rewritten.
+ * Each lease is read on its own (see {@link readStore}).
+ */
+const storeSchema = z.looseObject({
   version: z.literal(1),
-  leases: z.array(leaseRecordSchema).max(MAX_LEASES),
+  leases: z.array(z.unknown()).max(MAX_LEASES),
 });
 
 export class TargetBusyError extends Error {
   constructor(
     readonly target: string,
-    readonly holder: Pick<LeaseRecord, "leaseId" | "owner" | "ownerKind" | "state">,
+    readonly holder: Pick<StoredLeaseRecord, "leaseId" | "owner" | "ownerKind" | "state">,
   ) {
     super(
       opsBusyHolderMessage({
@@ -58,28 +83,73 @@ export class TargetBusyError extends Error {
   }
 }
 
-export function knownSettlement(settlement: LeaseSettlement | undefined): boolean {
+/** A settlement that lets its node's targets go: only these exact combinations, never a value this release does not know. */
+export function knownSettlement(settlement: StoredLeaseSettlement | undefined): boolean {
+  if (!settlement) return false;
+  const { outcome, publication } = settlement;
   return (
-    !!settlement &&
-    settlement.outcome !== "unknown" &&
-    settlement.publication !== "unknown" &&
-    !(settlement.outcome === "failed_without_effect" && settlement.publication !== "not_started")
+    ((outcome === "committed" || outcome === "contained") &&
+      (publication === "committed" || publication === "not_started")) ||
+    (outcome === "failed_without_effect" && publication === "not_started")
   );
 }
 
-export function sameExecution(a: ExecutionRef, b: ExecutionRef): boolean {
+export function sameExecution(a: StoredExecutionRef, b: StoredExecutionRef): boolean {
   return canonicalJson(a) === canonicalJson(b);
 }
 
 export interface LeaseStore {
   readonly directory: string;
   /** Runs `change` on the current leases under the store lock and saves the result. */
-  update<T>(change: (leases: LeaseRecord[]) => T): Promise<T>;
-  list(): LeaseRecord[];
-  get(leaseId: string): LeaseRecord | undefined;
+  update<T>(change: (leases: StoredLeaseRecord[]) => T): Promise<T>;
+  list(): StoredLeaseRecord[];
+  get(leaseId: string): StoredLeaseRecord | undefined;
 }
 
-function readStore(path: string): LeaseRecord[] {
+interface StoreFile {
+  /** The fields of the store this release does not know, kept as read. */
+  unknown: Record<string, unknown>;
+  leases: StoredLeaseRecord[];
+  /** The record as read, for each lease that stands in for one this release cannot read. */
+  unreadable: WeakMap<StoredLeaseRecord, unknown>;
+}
+
+/**
+ * A lease in a state this release does not know, standing in for a record it
+ * cannot read: no rule holds, adopts, settles or releases it, and its targets
+ * stay leased until the owner's deadline and beyond. Its owner never equals a
+ * real execution's, so no acquire takes it for its own.
+ */
+function unreadableLease(raw: z.infer<typeof unreadableLeaseRecordSchema>): StoredLeaseRecord {
+  const text = (value: unknown) =>
+    typeof value === "string" && value.length > 0 && value.length <= 128 ? value : "unknown";
+  const owner = raw.owner as Record<string, unknown>;
+  return {
+    leaseId: raw.leaseId,
+    owner: {
+      executor: text(owner.executor),
+      principal: text(owner.principal),
+      executionId: "",
+      operationKey: text(owner.operationKey),
+      operationFingerprint: "",
+      fingerprint: "",
+      deadlineAt: raw.owner.deadlineAt,
+    },
+    ownerKind: text((raw as Record<string, unknown>).ownerKind),
+    targets: raw.targets,
+    state: UNREADABLE_LEASE_STATE,
+    children: [],
+    createdAt: 0,
+  } as StoredLeaseRecord;
+}
+
+/**
+ * Reads the store. A lease record this release cannot read does not make the
+ * store unreadable: while its id, targets and owner's deadline can be read,
+ * it is kept fenced ({@link unreadableLease}) and written back as read. Only
+ * a record without them fails the whole store.
+ */
+function readStore(path: string): StoreFile {
   let text: string;
   let fd: number | undefined;
   try {
@@ -89,13 +159,22 @@ function readStore(path: string): LeaseRecord[] {
     text = readFileSync(fd, "utf8");
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return [];
+    if (code === "ENOENT") return { unknown: {}, leases: [], unreadable: new WeakMap() };
     if (code === "ELOOP") throw new Error("Unsafe lease store file");
     throw error;
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
-  return storeSchema.parse(JSON.parse(text)).leases;
+  const { version: _version, leases: records, ...unknown } = storeSchema.parse(JSON.parse(text));
+  const unreadable = new WeakMap<StoredLeaseRecord, unknown>();
+  const leases = records.map((record) => {
+    const parsed = leaseStoreRecordSchema.safeParse(record);
+    if (parsed.success) return parsed.data;
+    const lease = unreadableLease(unreadableLeaseRecordSchema.parse(record));
+    unreadable.set(lease, record);
+    return lease;
+  });
+  return { unknown, leases, unreadable };
 }
 
 export function openLeaseStore(options: {
@@ -109,7 +188,7 @@ export function openLeaseStore(options: {
   let queue: Promise<unknown> = Promise.resolve();
   return {
     directory: options.directory,
-    update<T>(change: (leases: LeaseRecord[]) => T): Promise<T> {
+    update<T>(change: (leases: StoredLeaseRecord[]) => T): Promise<T> {
       const run = queue.then(() => {
         mkdirSync(options.directory, { recursive: true, mode: 0o700 });
         // Another user, such as a CLI run with sudo, would leave a store the agent cannot read.
@@ -118,15 +197,19 @@ export function openLeaseStore(options: {
           lock,
           { purpose: options.purpose, containerRunning: options.containerRunning },
           () => {
-            const leases = readStore(file);
+            const { unknown, leases, unreadable } = readStore(file);
             const before = canonicalJson(leases);
             const result = change(leases);
             if (leases.length > MAX_LEASES) throw new Error("Lease store is full");
-            if (canonicalJson(leases) !== before)
+            if (canonicalJson(leases) !== before) {
+              const records = leases.map((lease) =>
+                unreadable.has(lease) ? unreadable.get(lease) : leaseStoreRecordSchema.parse(lease),
+              );
               atomicWrite(
                 file,
-                `${JSON.stringify(storeSchema.parse({ version: 1, leases }), null, 2)}\n`,
+                `${JSON.stringify(storeSchema.parse({ ...unknown, version: 1, leases: records }), null, 2)}\n`,
               );
+            }
             return result;
           },
         );
@@ -134,8 +217,8 @@ export function openLeaseStore(options: {
       queue = run.catch(() => undefined);
       return run;
     },
-    list: () => readStore(file),
-    get: (leaseId) => readStore(file).find((lease) => lease.leaseId === leaseId),
+    list: () => readStore(file).leases,
+    get: (leaseId) => readStore(file).leases.find((lease) => lease.leaseId === leaseId),
   };
 }
 
@@ -143,11 +226,21 @@ export function leaseStoreDirectory(infraDir: string): string {
   return join(infraDir, "state", "ops-agent");
 }
 
-/** Latest owner deadline of any non-settled lease naming each target service. */
-export function leasedUntilByService(leases: readonly LeaseRecord[]): Map<string, string> {
+/**
+ * Latest owner deadline of any non-settled lease naming each target service. A
+ * lease in a state, or with a child whose state, origin, phase or recipient,
+ * this release does not recognise counts as leased even when settled, so such
+ * a service is never judged.
+ */
+export function leasedUntilByService(leases: readonly StoredLeaseRecord[]): Map<string, string> {
   const latest = new Map<string, number>();
+  const recognised = (child: StoredLeaseChild) =>
+    LEASE_NODE_STATES.includes(child.state) &&
+    recognisedLeaseOrigin(child) &&
+    Object.hasOwn(childPhaseKinds, child.phase) &&
+    (LEASE_RECIPIENTS as readonly string[]).includes(child.recipient);
   for (const lease of leases) {
-    if (lease.state === "settled") continue;
+    if (lease.state === "settled" && lease.children.every(recognised)) continue;
     for (const target of lease.targets) {
       const current = latest.get(target);
       if (current === undefined || lease.owner.deadlineAt > current) {
@@ -165,7 +258,8 @@ export function leasedUntilByService(leases: readonly LeaseRecord[]): Map<string
 
 /**
  * Drops a lease whose owner never recorded its attempt, so nothing ran under
- * it. A lease that already has children is left for its owner.
+ * it. A lease that already has children, or is in a state this release does
+ * not know, is left for its owner.
  */
 export async function abandonUnstartedLease(
   store: LeaseStore,
@@ -175,13 +269,22 @@ export async function abandonUnstartedLease(
   await store.update((leases) => {
     const index = leases.findIndex((lease) => lease.leaseId === leaseId);
     const lease = leases[index];
-    if (lease && sameExecution(lease.owner, owner) && lease.children.length === 0)
+    if (
+      lease &&
+      LEASE_NODE_STATES.includes(lease.state) &&
+      sameExecution(lease.owner, owner) &&
+      lease.children.length === 0
+    )
       leases.splice(index, 1);
   });
 }
 
 /** Whether the owner, or the child `key`, and every ancestor may still begin effects. */
-export function leaseNodeForward(lease: LeaseRecord, key: string | null, now: number): boolean {
+export function leaseNodeForward(
+  lease: StoredLeaseRecord,
+  key: string | null,
+  now: number,
+): boolean {
   if (lease.state !== "held" || now >= lease.owner.deadlineAt) return false;
   while (key !== null) {
     const child = lease.children.find((entry) => entry.key === key);
@@ -192,12 +295,12 @@ export function leaseNodeForward(lease: LeaseRecord, key: string | null, now: nu
 }
 
 /** Children issued directly by the owner (`null`) or by the child `key`. */
-export function leaseChildrenOf(lease: LeaseRecord, key: string | null): LeaseChild[] {
+export function leaseChildrenOf(lease: StoredLeaseRecord, key: string | null): StoredLeaseChild[] {
   return lease.children.filter((child) => child.parentKey === key);
 }
 
 /** The phases a child may run in, the kinds each admits, and the child keys they derive. */
-export type ControlRecipient = "fixed-cli" | "data-manager" | "ops-agent" | "configuration-helper";
+export type ControlRecipient = LeaseRecipient;
 export type ControlChildPhase =
   | "lifecycle"
   | "build"
@@ -223,7 +326,9 @@ export type ControlChildPhase =
   | "transit"
   | "fonts"
   | "data-step"
-  | "configuration-handoff";
+  | "configuration-handoff"
+  | "release-handoff"
+  | "release-helper";
 export const childPhaseKinds: Readonly<Record<ControlChildPhase, readonly string[]>> = {
   lifecycle: ["service.start", "service.update"],
   build: ["service.build", "services.buildAll"],
@@ -279,6 +384,8 @@ export const childPhaseKinds: Readonly<Record<ControlChildPhase, readonly string
     "notable-places-build",
   ],
   "configuration-handoff": ["configuration-helper"],
+  "release-handoff": ["release-helper"],
+  "release-helper": ["release-helper"],
 };
 export function controlChildOperationKey(
   parentKey: string,
@@ -323,7 +430,7 @@ export const controlChildReservationSchema: z.ZodType<ControlChildReservation> =
     phase: z.enum(Object.keys(childPhaseKinds) as [ControlChildPhase, ...ControlChildPhase[]]),
     ordinal: z.number().int().min(0).max(63),
     kind: z.string().min(1).max(128),
-    recipient: z.enum(["fixed-cli", "data-manager", "ops-agent", "configuration-helper"]),
+    recipient: z.enum(LEASE_RECIPIENTS),
     serviceIds: z
       .array(z.string().regex(COMPONENT_ID_PATTERN))
       .min(1)
@@ -344,25 +451,29 @@ export interface LeaseBackend {
     owner: ExecutionRef;
     ownerKind: string;
     targets: readonly string[];
-  }): Promise<LeaseRecord>;
-  read(leaseId: string): Promise<LeaseRecord | undefined>;
+  }): Promise<StoredLeaseRecord>;
+  read(leaseId: string): Promise<StoredLeaseRecord | undefined>;
   delegate(input: {
     leaseId: string;
     child: Omit<LeaseChild, "state" | "adopted" | "settlement">;
-  }): Promise<LeaseRecord>;
+  }): Promise<StoredLeaseRecord>;
   settle(input: {
     leaseId: string;
     key: string | null;
     settlement: LeaseSettlement;
-  }): Promise<LeaseRecord>;
-  cancel(input: { leaseId: string; key: string | null }): Promise<LeaseRecord | undefined>;
+  }): Promise<StoredLeaseRecord>;
+  cancel(input: { leaseId: string; key: string | null }): Promise<StoredLeaseRecord | undefined>;
   release(input: { leaseId: string }): Promise<void>;
 }
 /** A role that reads the store itself also reads it without waiting and adopts children. */
 export interface LocalLeaseBackend extends LeaseBackend {
-  readSync(leaseId: string): LeaseRecord | undefined;
-  listSync(): LeaseRecord[];
-  adopt(input: { leaseId: string; key: string; execution: ExecutionRef }): Promise<LeaseRecord>;
+  readSync(leaseId: string): StoredLeaseRecord | undefined;
+  listSync(): StoredLeaseRecord[];
+  adopt(input: {
+    leaseId: string;
+    key: string;
+    execution: ExecutionRef;
+  }): Promise<StoredLeaseRecord>;
 }
 /** The store-reading backend of a local role, or undefined for data-manager. */
 export function localLeases(backend: LeaseBackend): LocalLeaseBackend | undefined {
@@ -375,15 +486,15 @@ export function requireLocalLeases(backend: LeaseBackend): LocalLeaseBackend {
 }
 
 const MAX_DESCENDANTS = 64;
-function nodeOf(lease: LeaseRecord, key: string | null) {
+function nodeOf(lease: StoredLeaseRecord, key: string | null) {
   if (key === null) return lease;
   const child = lease.children.find((entry) => entry.key === key);
   if (!child) throw Error("Missing retained child node");
   return child;
 }
-export function descendantsOf(lease: LeaseRecord, key: string | null): LeaseChild[] {
+export function descendantsOf(lease: StoredLeaseRecord, key: string | null): StoredLeaseChild[] {
   if (key === null) return lease.children;
-  const result: LeaseChild[] = [];
+  const result: StoredLeaseChild[] = [];
   for (const child of lease.children) {
     let parent = child.parentKey;
     while (parent !== null) {
@@ -396,26 +507,40 @@ export function descendantsOf(lease: LeaseRecord, key: string | null): LeaseChil
   }
   return result;
 }
-export function settledKnown(node: { state: string; settlement?: LeaseSettlement }): boolean {
-  return node.state === "settled" && knownSettlement(node.settlement);
+/** Settled with a known settlement; a child whose origin this release cannot verify never is. */
+export function settledKnown(node: {
+  state: string;
+  settlement?: StoredLeaseSettlement;
+  origin?: unknown;
+}): boolean {
+  return (
+    node.state === "settled" && knownSettlement(node.settlement) && recognisedLeaseOrigin(node)
+  );
 }
 
-/** Who issues under `parentKey`, and the kind it runs: that child, or the lease's owner. */
-function issuerOf(lease: LeaseRecord, parentKey: string | null) {
+/**
+ * Who issues under `parentKey`, and the kind it runs: that child, or the
+ * lease's owner. A role this release does not know matches no edge.
+ */
+function issuerOf(lease: StoredLeaseRecord, parentKey: string | null) {
   if (parentKey === null)
-    return { role: lease.owner.executor, kind: lease.ownerKind, parent: undefined };
+    return {
+      role: lease.owner.executor as ControlRecipient | "host-cli",
+      kind: lease.ownerKind,
+      parent: undefined,
+    };
   const parent = lease.children.find((entry) => entry.key === parentKey);
   if (!parent) throw Error("Missing retained child node");
-  return { role: parent.recipient, kind: parent.kind, parent };
+  return { role: parent.recipient as ControlRecipient, kind: parent.kind, parent };
 }
 /** The phase a child may issue under itself, if any; a grandchild issues none. */
-export function furtherEdges(lease: LeaseRecord, child: LeaseChild): string[] {
+export function furtherEdges(lease: StoredLeaseRecord, child: StoredLeaseChild): string[] {
   if (child.parentKey !== null) return [];
   return verifyFiniteControlEdge(
-    lease.owner.executor,
+    lease.owner.executor as ControlRecipient | "host-cli",
     lease.ownerKind,
     child.phase as ControlChildPhase,
-    child.recipient,
+    child.recipient as ControlRecipient,
   );
 }
 
@@ -434,7 +559,11 @@ export function rootLeaseId(owner: Pick<ExecutionRef, "operationKey">): string {
 
 /** The lease rules, applied under the store lock by every writer; the edge grammar is checked here. */
 export const leaseRules = {
-  acquire(leases: LeaseRecord[], input: Parameters<LeaseBackend["acquire"]>[0], now: number) {
+  acquire(
+    leases: StoredLeaseRecord[],
+    input: Parameters<LeaseBackend["acquire"]>[0],
+    now: number,
+  ): StoredLeaseRecord {
     const existing = leases.find((lease) => sameExecution(lease.owner, input.owner));
     if (existing) {
       if (
@@ -453,10 +582,11 @@ export const leaseRules = {
       const holder = leases.find((lease) => lease.targets.includes(target));
       if (holder) throw new TargetBusyError(target, holder);
     }
+    const owner = executionRefSchema.parse(input.owner);
     const record: LeaseRecord = {
-      leaseId: rootLeaseId(input.owner),
-      owner: input.owner,
-      ownerKind: input.ownerKind,
+      leaseId: rootLeaseId(owner),
+      owner,
+      ownerKind: z.string().min(1).max(128).parse(input.ownerKind),
       targets,
       state: "held",
       children: [],
@@ -465,80 +595,101 @@ export const leaseRules = {
     leases.push(record);
     return record;
   },
-  delegate(leases: LeaseRecord[], input: Parameters<LeaseBackend["delegate"]>[0], now: number) {
+  delegate(
+    leases: StoredLeaseRecord[],
+    input: Parameters<LeaseBackend["delegate"]>[0],
+    now: number,
+  ): StoredLeaseRecord {
+    const child = leaseChildIntentSchema.parse(input.child);
     const lease = leases.find((value) => value.leaseId === input.leaseId);
     if (!lease) throw Error("Target lease is not held");
-    const existing = lease.children.find((child) => child.key === input.child.key);
+    const existing = lease.children.find((entry) => entry.key === child.key);
     if (existing) {
-      if (!sameExecution(existing.execution, input.child.execution))
+      if (!sameExecution(existing.execution, child.execution))
         throw Error("Attempted child cannot be replayed");
       return lease;
     }
-    if (
-      !leaseNodeForward(lease, input.child.parentKey, now) ||
-      now >= input.child.execution.deadlineAt
-    )
+    if (!leaseNodeForward(lease, child.parentKey, now) || now >= child.execution.deadlineAt)
       throw Error("Lease does not permit forward delegation");
     if (lease.children.length >= MAX_DESCENDANTS) throw Error("Child intent capacity exhausted");
     if (
-      lease.children.some(
-        (child) => child.execution.operationKey === input.child.execution.operationKey,
-      )
+      lease.children.some((entry) => entry.execution.operationKey === child.execution.operationKey)
     )
       throw Error("Attempted child cannot be replayed");
-    const issuer = issuerOf(lease, input.child.parentKey);
+    const issuer = issuerOf(lease, child.parentKey);
     const scope = issuer.parent?.targets ?? lease.targets;
-    if (input.child.targets.some((id) => !scope.includes(id))) throw Error("Widened target subset");
-    if (issuer.parent && !furtherEdges(lease, issuer.parent).includes(input.child.phase))
+    if (child.targets.some((id) => !scope.includes(id))) throw Error("Widened target subset");
+    if (issuer.parent && !furtherEdges(lease, issuer.parent).includes(child.phase))
       throw Error("Unauthorized descendant edge");
     verifyFiniteControlEdge(
       issuer.role,
       issuer.kind,
-      input.child.phase as ControlChildPhase,
-      input.child.recipient,
+      child.phase as ControlChildPhase,
+      child.recipient,
     );
-    lease.children.push({ ...input.child, adopted: false, state: "held" });
+    lease.children.push({ ...child, adopted: false, state: "held" });
     return lease;
   },
-  adopt(leases: LeaseRecord[], input: Parameters<LocalLeaseBackend["adopt"]>[0], now: number) {
+  adopt(
+    leases: StoredLeaseRecord[],
+    input: Parameters<LocalLeaseBackend["adopt"]>[0],
+    now: number,
+  ): StoredLeaseRecord {
     const lease = leases.find((value) => value.leaseId === input.leaseId);
     const child = lease?.children.find((value) => value.key === input.key);
     if (!lease || !child || !sameExecution(child.execution, input.execution))
       throw Error("Wrong peer principal, kind, key, fingerprint, or subset");
+    if (!recognisedLeaseOrigin(child)) throw Error("The child's origin cannot be verified");
     if (!child.adopted) {
-      if (!leaseNodeForward(lease, child.parentKey, now) || now >= child.execution.deadlineAt)
+      if (
+        child.state !== "held" ||
+        !leaseNodeForward(lease, child.parentKey, now) ||
+        now >= child.execution.deadlineAt
+      )
         throw Error("Stale or canceled delegation");
       child.adopted = true;
     }
     return lease;
   },
-  settle(leases: LeaseRecord[], input: Parameters<LeaseBackend["settle"]>[0]) {
+  settle(
+    leases: StoredLeaseRecord[],
+    input: Parameters<LeaseBackend["settle"]>[0],
+  ): StoredLeaseRecord {
+    const settlement = leaseSettlementSchema.parse(input.settlement);
     const lease = leases.find((value) => value.leaseId === input.leaseId);
     if (!lease) throw Error("Target lease is not held");
     const node = nodeOf(lease, input.key);
     if (
-      !sameExecution(input.settlement.identity, "execution" in node ? node.execution : lease.owner)
+      !sameExecution(
+        settlement.identity,
+        input.key === null ? lease.owner : (node as StoredLeaseChild).execution,
+      )
     )
       throw Error("Foreign settlement identity");
     for (const child of leaseChildrenOf(lease, input.key))
       if (!settledKnown(child)) throw Error("Unsettled attempted child retains target fence");
     if (node.state === "settled") {
-      if (canonicalJson(node.settlement) !== canonicalJson(input.settlement))
+      if (canonicalJson(node.settlement) !== canonicalJson(settlement))
         throw Error("Original settlement changed");
       return lease;
     }
-    node.settlement = input.settlement;
-    node.state = knownSettlement(input.settlement) ? "settled" : "recovery_required";
+    // A state a later release wrote is left for that release to settle.
+    if (!LEASE_NODE_STATES.includes(node.state)) throw Error("Lease node state is not known");
+    node.settlement = settlement;
+    node.state = knownSettlement(settlement) ? "settled" : "recovery_required";
     return lease;
   },
-  cancel(leases: LeaseRecord[], input: Parameters<LeaseBackend["cancel"]>[0]) {
+  cancel(
+    leases: StoredLeaseRecord[],
+    input: Parameters<LeaseBackend["cancel"]>[0],
+  ): StoredLeaseRecord | undefined {
     const lease = leases.find((value) => value.leaseId === input.leaseId);
     if (!lease) return undefined;
     const node = nodeOf(lease, input.key);
     if (node.state === "held") node.state = "cancel_pending";
     return lease;
   },
-  release(leases: LeaseRecord[], input: Parameters<LeaseBackend["release"]>[0]) {
+  release(leases: StoredLeaseRecord[], input: Parameters<LeaseBackend["release"]>[0]): void {
     const index = leases.findIndex((value) => value.leaseId === input.leaseId);
     const lease = leases[index];
     if (!lease) return;
@@ -574,6 +725,23 @@ export function verifyFiniteControlEdge(
   phase: ControlChildPhase,
   recipient: ControlRecipient,
 ): string[] {
+  if (phase === "release-handoff" || phase === "release-helper" || recipient === "release-helper") {
+    if (
+      role === "ops-agent" &&
+      phase === "release-handoff" &&
+      recipient === "ops-agent" &&
+      (RELEASE_ROOT_KINDS as readonly string[]).includes(kind)
+    )
+      return ["release-helper"];
+    if (
+      role === "ops-agent" &&
+      kind === "release-helper" &&
+      phase === "release-helper" &&
+      recipient === "release-helper"
+    )
+      return [];
+    throw Error("Unauthorized finite control edge");
+  }
   if (role === "data-manager") {
     if (kind === "catalog.validate") {
       if (
@@ -641,7 +809,7 @@ export async function admitRootLease(
   backend: Pick<LeaseBackend, "acquire">,
   input: Parameters<LeaseBackend["acquire"]>[0],
   signal?: AbortSignal,
-): Promise<LeaseRecord> {
+): Promise<StoredLeaseRecord> {
   const until = Math.min(Date.now() + 5000, input.owner.deadlineAt);
   for (;;) {
     try {

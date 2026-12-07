@@ -176,9 +176,12 @@ publish_release() {
     refs+=("$name=$(push_image "openmapx-update-smoke/$name:$release" "$name" "$release")")
   done
   mkdir -p "$work/manifest-$release"
-  RELEASE="$release" REFS="${refs[*]}" SOURCE_REVISION="$(git rev-parse HEAD)" node -e '
+  sleep 1
+  RELEASE="$release" REFS="${refs[*]}" SOURCE_REVISION="$(git rev-parse HEAD)" \
+    SOURCE_SEQUENCE="$((1000 + release_counter))" \
+    CREATED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" node -e '
     const images = Object.fromEntries(process.env.REFS.split(" ").map((entry) => entry.split("=")));
-    const builtAt = new Date().toISOString();
+    const builtAt = process.env.CREATED_AT;
     const revision = process.env.SOURCE_REVISION;
     const manifest = {
       schemaVersion: 1,
@@ -191,6 +194,8 @@ publish_release() {
       databaseMigrationHead: (({ tag, when }) => ({ tag, when }))(JSON.parse(require("node:fs")
         .readFileSync("apps/api/src/db/migrations/meta/_journal.json", "utf8")).entries.at(-1)),
       stateEpoch: 1,
+      sourceSequence: Number(process.env.SOURCE_SEQUENCE),
+      createdAt: process.env.CREATED_AT,
     };
     process.stdout.write(`${JSON.stringify(manifest, null, 2)}\n`);
   ' >"$work/manifest-$release/release-manifest.json"

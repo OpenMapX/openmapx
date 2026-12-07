@@ -50,9 +50,9 @@ import {
   buildSearchIndexIndexesDDL,
   buildSearchIndexSchemaDDL,
 } from "../../../services/data-manager/src/jobs/search-index/schema";
-import { restoreBackup } from "../src/commands/backup";
 import { pgDumpToFile } from "../src/commands/backup-processes";
 import { execPsql } from "../src/commands/users";
+import { restoreBackup } from "../src/lib/backup-restore";
 import { databaseClientExec } from "../src/lib/database-session";
 
 const runIntegration = process.env.OPENMAPX_RUN_RESTORE_DATABASE_TESTS === "1";
@@ -448,6 +448,8 @@ async function createDatabaseBackup(name: string, includeScratch = false): Promi
     formatVersion: 1,
     name,
     createdAt: new Date().toISOString(),
+    scope: "instance",
+    labels: {},
     release: null,
     databaseMigration: null,
     services: [
@@ -728,7 +730,11 @@ describe.skipIf(!runIntegration)("backup restore erasure replay with real Postgr
     await createDatabaseBackup("erasure-replay");
     await resetJournal(GOOD_KEY, DELETED_USER_ID);
 
-    await restoreBackup({ rootDir: fixture.root, name: "erasure-replay", stopRunning: true });
+    await restoreBackup(fixture.infra, {
+      backupId: "erasure-replay",
+      stopRunning: true,
+      leaveStopped: false,
+    });
 
     expect(await isServiceRunning("api")).toBe(true);
     expect(await psql(`SELECT count(*) FROM "user" WHERE id = '${DELETED_USER_ID}';`)).toBe("0");
@@ -849,7 +855,11 @@ describe.skipIf(!runIntegration)("backup restore erasure replay with real Postgr
     await createDatabaseBackup("roles");
     await resetJournal(GOOD_KEY);
 
-    await restoreBackup({ rootDir: fixture.root, name: "roles", stopRunning: true });
+    await restoreBackup(fixture.infra, {
+      backupId: "roles",
+      stopRunning: true,
+      leaveStopped: false,
+    });
 
     expect(
       await psql(`SELECT concat_ws(' ',
@@ -913,7 +923,11 @@ describe.skipIf(!runIntegration)("backup restore erasure replay with real Postgr
     chmodSync(join(fixture.infra, "secrets", "erasure-journal-key"), 0o444);
 
     await expect(
-      restoreBackup({ rootDir: fixture.root, name: "wrong-key", stopRunning: true }),
+      restoreBackup(fixture.infra, {
+        backupId: "wrong-key",
+        stopRunning: true,
+        leaveStopped: false,
+      }),
     ).rejects.toThrow(/journal key|key.*journal|binding/i);
     expect(await psql("SELECT value FROM restore_marker;")).toBe("live");
     expect(await isServiceRunning("api")).toBe(true);
@@ -944,10 +958,10 @@ VALUES (
     await createDatabaseBackup("adversarial-identifiers");
     await resetJournal(GOOD_KEY, COPY_TERMINATOR_USER_ID);
 
-    await restoreBackup({
-      rootDir: fixture.root,
-      name: "adversarial-identifiers",
+    await restoreBackup(fixture.infra, {
+      backupId: "adversarial-identifiers",
       stopRunning: true,
+      leaveStopped: false,
     });
 
     expect(await psql('SELECT count(*) FROM "user";')).toBe("0");
@@ -985,10 +999,10 @@ VALUES ('${DELETED_USER_ID}', 'Mixed Restore User', '${DELETED_EMAIL}', true, no
     rmSync(join(fixture.sentinelRoot, "events"), { force: true });
     await resetJournal(GOOD_KEY, DELETED_USER_ID);
 
-    await restoreBackup({
-      rootDir: fixture.root,
-      name: "mixed-mode-erasure",
+    await restoreBackup(fixture.infra, {
+      backupId: "mixed-mode-erasure",
       stopRunning: true,
+      leaveStopped: false,
     });
 
     expect(await psql(`SELECT count(*) FROM "user" WHERE id = '${DELETED_USER_ID}';`)).toBe("0");
@@ -1053,7 +1067,11 @@ VALUES
     await createDatabaseBackup("in-progress-jobs");
     await resetJournal(GOOD_KEY);
 
-    await restoreBackup({ rootDir: fixture.root, name: "in-progress-jobs", stopRunning: true });
+    await restoreBackup(fixture.infra, {
+      backupId: "in-progress-jobs",
+      stopRunning: true,
+      leaveStopped: false,
+    });
 
     expect(
       await psql(
@@ -1191,7 +1209,11 @@ VALUES ('warn', 'unsupported-schema-fixture', 'event for ${DELETED_EMAIL}', json
     await resetJournal(GOOD_KEY, DELETED_USER_ID);
 
     await expect(
-      restoreBackup({ rootDir: fixture.root, name: "unsupported-schema", stopRunning: true }),
+      restoreBackup(fixture.infra, {
+        backupId: "unsupported-schema",
+        stopRunning: true,
+        leaveStopped: false,
+      }),
     ).rejects.toThrow(/replay|erasure/i);
 
     expect(await psql(`SELECT count(*) FROM "user" WHERE id = '${DELETED_USER_ID}';`)).toBe("1");
@@ -1226,7 +1248,11 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
     await compose(["start", "api"]);
 
     await expect(
-      restoreBackup({ rootDir: fixture.root, name: "replay-failure", stopRunning: true }),
+      restoreBackup(fixture.infra, {
+        backupId: "replay-failure",
+        stopRunning: true,
+        leaveStopped: false,
+      }),
     ).rejects.toThrow(/replay|erasure|fixture rejects user deletion/i);
     expect(await isServiceRunning("api")).toBe(false);
     await compose(["start", "api"]);
@@ -1271,7 +1297,11 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
       await psql("DELETE FROM system_secret;");
       await resetJournal();
 
-      await restoreBackup({ rootDir: fixture.root, name: "secret-settings", stopRunning: true });
+      await restoreBackup(fixture.infra, {
+        backupId: "secret-settings",
+        stopRunning: true,
+        leaveStopped: false,
+      });
 
       const [ciphertext = "", iv = "", tag = "", keyVersion = ""] = (
         await psql(
@@ -1463,7 +1493,11 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
       await Promise.all([dataManager, superuser, api].map((client) => client.end({ timeout: 2 })));
     }
 
-    await restoreBackup({ rootDir: fixture.root, name: "late", stopRunning: true });
+    await restoreBackup(fixture.infra, {
+      backupId: "late",
+      stopRunning: true,
+      leaveStopped: false,
+    });
 
     // Published data stays.
     expect(

@@ -401,6 +401,11 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
       expect(rendered, `${rendered.stdout}${rendered.stderr}`).not.toHaveProperty("failed");
       expect(rendered.stdout).toContain("Rendered");
 
+      // The release helper a later release launches from this image is
+      // bundled at its fixed entry; without an attempt it exits 2.
+      const releaseHelper = await agent.exec("node", "dist/release-helper.mjs");
+      expect(releaseHelper).toMatchObject({ failed: 2 });
+
       // The stack as Compose sees it from the agent.
       await expect(operate(agent, { kind: "stack.status" })).resolves.toHaveProperty("services");
 
@@ -416,13 +421,24 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
         [...mounts].sort((left, right) => left.target.localeCompare(right.target));
       expect(byTarget(facts.rootMounts)).toEqual(byTarget(agentMounts(root)));
       expect(facts.rootMounts[0]).toEqual(agentMounts(root)[0]);
-      const helper = configurationHandoffRunArgs(facts, root, {
+      const helperArgs = configurationHandoffRunArgs(facts, root, {
         handoffId: "11111111-1111-4111-8111-111111111111",
         maintenanceId: "22222222-2222-4222-8222-222222222222",
         leaseId: "33333333-3333-4333-8333-333333333333",
         leaseChild: "44444444-4444-4444-8444-444444444444",
-      }).join("\n");
+      });
+      const helper = helperArgs.join("\n");
       expect(helper).not.toContain(`target=${root}\n`);
+      expect(
+        helperArgs.flatMap((arg, index) => (helperArgs[index - 1] === "--env" ? [arg] : [])),
+      ).toEqual([
+        "DOCKER_CONFIG=/tmp/docker",
+        `OPENMAPX_ROOT_DIR=${root}`,
+        "OPS_CONFIGURATION_HANDOFF_ID=11111111-1111-4111-8111-111111111111",
+        "OPENMAPX_MAINTENANCE_ID=22222222-2222-4222-8222-222222222222",
+        "OPENMAPX_LEASE_ID=33333333-3333-4333-8333-333333333333",
+        "OPENMAPX_LEASE_CHILD=44444444-4444-4444-8444-444444444444",
+      ]);
 
       // The agent read .env and never wrote it.
       expect(readFileSync(join(infra, ".env")).equals(env)).toBe(true);

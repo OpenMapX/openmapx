@@ -2,7 +2,7 @@
 import { appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assert, productVersionPattern } from "./product-release-config.mjs";
+import { assert, productVersionPattern, stableVersionPattern } from "./product-release-config.mjs";
 import {
   candidateHash,
   canonicalCandidate,
@@ -15,6 +15,7 @@ import {
 } from "./product-release-plan.mjs";
 
 const fixedAssets = ["candidate.json", "release-manifest.json", "INSTALL.md", "notes.md"];
+const promotedFixedAssets = ["release-manifest.json", "notes.md"];
 function main(ports) {
   assert(ports.ref === "refs/heads/main", "Named release orchestration must run on main");
 }
@@ -32,6 +33,51 @@ function assetsFor(candidate, digest, notes) {
   };
   assets.SHA256SUMS = fixedAssets.map((name) => `${sha256(assets[name])}  ${name}\n`).join("");
   return assets;
+}
+function promotedAssetsFor(manifest, notes) {
+  const assets = {
+    "release-manifest.json": `${canonicalCandidate(manifest)}\n`,
+    "notes.md": notes,
+  };
+  assets.SHA256SUMS = promotedFixedAssets
+    .map((name) => `${sha256(assets[name])}  ${name}\n`)
+    .join("");
+  return assets;
+}
+function buildPromotedManifest(sourceManifest, targetTag, targetVersion, createdAt) {
+  return {
+    ...structuredClone(sourceManifest),
+    release: targetTag,
+    createdAt,
+    product: {
+      ...structuredClone(sourceManifest.product),
+      version: targetVersion,
+    },
+  };
+}
+async function advanceChannel(label, read, advance, targetTag, manifestDigest) {
+  const current = await read();
+  if (current) {
+    assert(
+      digestPattern.test(current.digest) && typeof current.version === "string",
+      `Invalid ${label} identity`,
+    );
+    const cmp = compareProductVersions(current.version, targetTag);
+    if (cmp > 0) return false;
+    if (cmp === 0) {
+      assert(current.digest === manifestDigest, `Conflicting existing ${label}`);
+      return false;
+    }
+  }
+  await advance({ version: targetTag, digest: manifestDigest });
+  const readback = await read();
+  assert(
+    readback &&
+      compareProductVersions(readback.version, targetTag) === 0 &&
+      readback.digest === manifestDigest,
+    `${label} readback mismatch`,
+  );
+  return true;
 }
 export async function prepareProductRelease({ sourceRunId }, ports) {
   main(ports);
@@ -270,12 +316,211 @@ export async function publishProductRelease(
   assert(readback?.version === version && readback.digest === digest, "Preview readback mismatch");
   return { published: true, previewAdvanced: true };
 }
+export async function promoteProductRelease({ from, version }, ports) {
+  main(ports);
+  await ports.verifyEnvironment();
+  const fromVersion = typeof from === "string" ? from.replace(/^v/, "") : "";
+  assert(
+    productVersionPattern.test(fromVersion),
+    `Source release ${String(from)} is not a published prerelease`,
+  );
+  const targetVersion = typeof version === "string" ? version.replace(/^v/, "") : "";
+  assert(
+    stableVersionPattern.test(targetVersion),
+    `Promotion target ${String(version)} must be a stable semver version`,
+  );
+  assert(
+    fromVersion.split("-")[0] === targetVersion,
+    "Promotion target must be the prerelease's release version",
+  );
+  const fromTag = `v${fromVersion}`;
+  const targetTag = `v${targetVersion}`;
+  const sourceRelease = await ports.draft(fromTag);
+  assert(
+    sourceRelease &&
+      !sourceRelease.draft &&
+      sourceRelease.prerelease === true &&
+      sourceRelease.immutable === true,
+    `Source release ${fromTag} is not a published prerelease`,
+  );
+  const sourceManifestDigest = await ports.resolveManifestDigest(fromTag);
+  assert(
+    digestPattern.test(sourceManifestDigest ?? ""),
+    `Source release ${fromTag} is not a published prerelease`,
+  );
+  const sourceManifest = await ports.extractManifest(sourceManifestDigest);
+  assert(
+    sourceManifest?.schemaVersion === 1 &&
+      sourceManifest.release === fromTag &&
+      sourceManifest.product?.version === fromVersion,
+    `Source release ${fromTag} is not a published prerelease`,
+  );
+  const namespace = `ghcr.io/${ports.repository.toLowerCase().split("/")[0]}`;
+  for (const name of productImageNames) {
+    const prefix = `${namespace}/${name}@`;
+    const image = sourceManifest.images?.[name];
+    assert(
+      typeof image === "string" &&
+        image.startsWith(prefix) &&
+        digestPattern.test(image.slice(prefix.length)),
+      `Unapproved ${name} image`,
+    );
+  }
+  const sourceRevision =
+    sourceManifest.product.sourceRevision ?? sourceManifest.producer?.sourceRevision;
+  assert(
+    typeof sourceRevision === "string" &&
+      /^[a-f0-9]{40}$/.test(sourceRevision) &&
+      sourceRelease.target === sourceRevision,
+    "Source release target mismatch",
+  );
+  if (sourceRelease.assets["release-manifest.json"] !== undefined) {
+    assert(
+      canonicalCandidate(JSON.parse(sourceRelease.assets["release-manifest.json"])) ===
+        canonicalCandidate(sourceManifest),
+      "Source release manifest asset mismatch",
+    );
+  }
+  const notes = sourceRelease.assets["notes.md"] ?? sourceRelease.body;
+  assert(typeof notes === "string" && notes.length > 0, "Missing source release notes");
+  if (sourceManifest.product.notesSha256 !== undefined) {
+    assert(sha256(notes) === sourceManifest.product.notesSha256, "Source release notes mismatch");
+  }
+
+  const existingTarget = await ports.draft(targetTag);
+  let promotedManifest;
+  if (existingTarget) {
+    assert(
+      existingTarget.target === sourceRevision && existingTarget.prerelease === false,
+      "Existing target release conflicts with promotion source",
+    );
+    const existingManifest = JSON.parse(existingTarget.assets["release-manifest.json"] ?? "null");
+    assert(
+      existingManifest &&
+        typeof existingManifest.createdAt === "string" &&
+        existingManifest.createdAt !== sourceManifest.createdAt &&
+        canonicalCandidate(existingManifest) ===
+          canonicalCandidate(
+            buildPromotedManifest(
+              sourceManifest,
+              targetTag,
+              targetVersion,
+              existingManifest.createdAt,
+            ),
+          ),
+      "Existing target release manifest conflicts with promotion source",
+    );
+    promotedManifest = existingManifest;
+  } else {
+    let createdAt = ports.now ? ports.now() : new Date().toISOString();
+    if (createdAt === sourceManifest.createdAt) {
+      createdAt = new Date(Date.parse(createdAt) + 1).toISOString();
+    }
+    promotedManifest = buildPromotedManifest(sourceManifest, targetTag, targetVersion, createdAt);
+  }
+
+  const expectedAssets = promotedAssetsFor(promotedManifest, notes);
+  let manifestDigest;
+  if (existingTarget && !existingTarget.draft) {
+    manifestDigest = await ports.resolveManifestDigest(targetTag);
+    assert(digestPattern.test(manifestDigest ?? ""), "Published promotion manifest alias missing");
+    assert(
+      canonicalCandidate(await ports.extractManifest(manifestDigest)) ===
+        canonicalCandidate(promotedManifest),
+      "Published promotion manifest differs from expected",
+    );
+  } else {
+    manifestDigest = await ports.packageManifest(
+      promotedManifest,
+      sha256(canonicalCandidate(promotedManifest)),
+    );
+    assert(digestPattern.test(manifestDigest), "Missing promoted manifest digest");
+    assert(
+      canonicalCandidate(await ports.extractManifest(manifestDigest)) ===
+        canonicalCandidate(promotedManifest),
+      "Promoted manifest artifact differs from expected",
+    );
+  }
+
+  const aliases = productImageNames.map((name) => {
+    const [image, imageDigest] = promotedManifest.images[name].split("@");
+    return [`${image}:${targetTag}`, imageDigest];
+  });
+  aliases.push([`${namespace}/release-manifest:${targetTag}`, manifestDigest]);
+  for (const [reference, imageDigest] of aliases) {
+    if (existingTarget && !existingTarget.draft) await ports.requireAlias(reference, imageDigest);
+    else await ports.tag(reference, imageDigest);
+  }
+
+  let releaseRecord = existingTarget;
+  if (!releaseRecord || releaseRecord.draft) {
+    const staged = await ports.writeDraft({
+      ...(releaseRecord ? { id: releaseRecord.id } : {}),
+      version: targetTag,
+      target: sourceRevision,
+      draft: true,
+      prerelease: false,
+      assets: expectedAssets,
+    });
+    if (staged.status === "owner-action-required") return staged;
+    const authority = await ports.mutationAuthority(sourceRevision);
+    if (authority.automated) await ports.verifyTagTarget(targetTag, sourceRevision, "create");
+    const final = await ports.draft(targetTag, staged.id);
+    assert(
+      final?.draft === true && publicationHash(final) === publicationHash(staged),
+      "Promotion draft changed before publication",
+    );
+    await ports.verifyTagTarget(targetTag, sourceRevision, "check");
+    if (!authority.automated)
+      return ports.ownerHandoff({
+        operation: "promote",
+        target: sourceRevision,
+        version: targetTag,
+        id: staged.id,
+        authority,
+        snapshot: {
+          id: final.id,
+          name: final.name,
+          body: final.body,
+          prerelease: final.prerelease,
+          target: final.target,
+          assets: final.assets,
+        },
+        candidateManifestDigest: manifestDigest,
+      });
+    await ports.publish(final, { sourceRevision }, { prerelease: false, makeLatest: "true" });
+    releaseRecord = { ...final, draft: false, prerelease: false };
+  }
+
+  await ports.verifyPublished(
+    targetTag,
+    { sourceRevision },
+    { ...releaseRecord, prerelease: false, assets: expectedAssets },
+  );
+
+  const stableAdvanced = await advanceChannel(
+    "stable",
+    () => ports.stable(),
+    (value) => ports.advanceStable(value),
+    targetTag,
+    manifestDigest,
+  );
+  const previewAdvanced = await advanceChannel(
+    "preview",
+    () => ports.preview(),
+    (value) => ports.advancePreview(value),
+    targetTag,
+    manifestDigest,
+  );
+  return { manifestDigest, stableAdvanced, previewAdvanced };
+}
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { createReleasePorts } = await import("./product-release-io.mjs");
   const ports = createReleasePorts();
   const operation = process.argv[2];
   const inputs = {
     sourceRunId: Number(process.env.SOURCE_RUN_ID),
+    from: process.env.PROMOTE_FROM,
     version: process.env.PRODUCT_VERSION,
     expectedCandidateHash: process.env.EXPECTED_CANDIDATE_HASH,
     approvalHash: process.env.EXPECTED_APPROVAL_HASH,
@@ -287,9 +532,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         ? await inspectPublication(inputs, ports)
         : operation === "publish"
           ? await publishProductRelease(inputs, ports)
-          : (() => {
-              throw new Error("Choose prepare, inspect or publish");
-            })();
+          : operation === "promote"
+            ? await promoteProductRelease(inputs, ports)
+            : (() => {
+                throw new Error("Choose prepare, inspect, publish or promote");
+              })();
   console.log(JSON.stringify(result, null, 2));
   if (process.env.GITHUB_OUTPUT)
     for (const [key, value] of Object.entries(result)) {

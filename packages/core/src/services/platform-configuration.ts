@@ -64,7 +64,7 @@ export function resolvePlatformConfiguration({
   const host: PlatformValues = {
     domain: env.DOMAIN || "localhost",
     acmeEmail: env.ACME_EMAIL || "admin@example.com",
-    releaseSelector: env.OPENMAPX_RELEASE || "main",
+    releaseSelector: env.OPENMAPX_RELEASE || "stable",
     defaultRegion: env.OPENMAPX_REGION || null,
     backupRetentionDays: Number(env.RETENTION_BACKUP_DAYS || 30),
   };

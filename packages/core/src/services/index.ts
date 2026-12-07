@@ -15,6 +15,19 @@ export {
 } from "./agent-state";
 export { prepareAgentStores } from "./agent-stores";
 export { BACKUP_FORMAT_VERSION } from "./backup-format";
+export {
+  BACKUP_LABEL_KEY_MAX_LENGTH,
+  BACKUP_LABEL_KEY_PATTERN,
+  BACKUP_LABEL_VALUE_PATTERN,
+  BACKUP_MAX_LABELS,
+  BACKUP_PURPOSES,
+  BACKUP_RESERVED_LABELS,
+  BACKUP_SCOPES,
+  type BackupPurpose,
+  type BackupScope,
+  backupLabelsSchema,
+  backupPurposeOf,
+} from "./backup-labels";
 export { type BackupPruneCandidate, backupPruneInventory } from "./backup-prune-plan";
 export { backupRetentionExpiry } from "./backup-retention";
 export {
@@ -101,6 +114,7 @@ export {
   assertConfigurationGenerationWriter,
   type CommitConfigurationOptions,
   type CommittedConfiguration,
+  ConfigurationGenerationConflictError,
   ConfigurationGenerationError,
   type ConfigurationGenerationWriter,
   type ConfigurationInput,
@@ -108,11 +122,17 @@ export {
   configurationGenerationComposeFile,
   configurationGenerationWriterCommit,
   currentConfigurationGeneration,
+  type EnvironmentDifference,
+  environmentDifference,
+  GENERATION_CLI_IMAGE_FILE,
+  GENERATION_ENV_RECORD_FILE,
+  type GenerationEnvironmentRecord,
   type GenerationRelease,
   initializeConfigurationGenerations,
   inspectAppliedConfiguration,
   inspectLocalImageIds,
   type MissingServiceSettings,
+  makeGenerationCurrent,
   type RenderConfigurationOptions,
   RequiredServiceSettingsError,
   readAppliedComposeServiceIds,
@@ -124,7 +144,9 @@ export {
   readAppliedServiceIds,
   readAppliedServiceSelection,
   readAppliedTransitCredentialsRevision,
+  readGenerationCliImage,
   readGenerationConfiguration,
+  readGenerationEnvironmentRecord,
   readGenerationImageIds,
   readGenerationRelease,
   readPreviousReleaseGeneration,
@@ -179,6 +201,13 @@ export {
   DataManagerHttpError,
   validateDataManagerBaseUrl,
 } from "./data-manager/transport";
+export {
+  type ComposeRunner,
+  type DatabaseFingerprint,
+  fingerprintAtHead,
+  readDatabaseFingerprint,
+  sameFingerprint,
+} from "./database-fingerprint";
 export type { RestorePass, RestoreSection } from "./database-roles";
 export {
   API_DATABASE_ROLE,
@@ -201,6 +230,7 @@ export {
   CONFIGURATION_DIRECTORY,
   CONFIGURATION_GENERATIONS,
   CURRENT_CONFIGURATION,
+  composeEnvironment,
   configurationGenerationBasePath,
   currentConfigurationFile,
   type DesiredSelection,
@@ -210,6 +240,8 @@ export {
   GENERATED_COMPOSE_FILE,
   GENERATED_HARDLINK_PLAN_FILE,
   loadIntegrationSchemas,
+  PLAN_COMPOSE_PROJECT_DIRECTORY,
+  planComposeArgs,
   readDeploymentSetting,
   readDesiredSelection,
   readOwnedStateFile,
@@ -286,6 +318,7 @@ export {
   validateExtensionManifest,
   verifiedCatalogEntrySchema,
 } from "./extension-schema";
+export { readExternalProxyNetwork } from "./external-proxy";
 export {
   type ImageStagePlatform,
   imageStagePlatform,
@@ -360,9 +393,15 @@ export {
   cachedReleases,
   cacheReleaseManifest,
   readCachedReleaseManifest,
+  readCachedReleaseOciDigest,
   readCheckedConfigurationRelease,
   releaseCacheDirectory,
 } from "./release-cache";
+export {
+  checkedRelease,
+  type ReleaseCheck,
+  recordReleaseCheck,
+} from "./release-check-record";
 export {
   configurationImageReference,
   readServiceReleaseImageSelection,
@@ -370,6 +409,7 @@ export {
 export {
   canonicalReleaseManifest,
   DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+  isMissingReleaseManifestOutput,
   normalizeReleaseSelection,
   type ProductReleaseMetadata,
   parseReleaseManifest,
@@ -385,15 +425,33 @@ export {
   type ReleaseProducer,
   type ReleaseSelection,
   ReleaseStateEpochError,
+  type ReleaseUpgradeFloor,
   releaseChannel,
   releaseDigestFromPull,
   releaseExtensionProtocols,
+  releaseImpacts,
   releaseManifestDigest,
   releaseManifestImage,
   releaseSelection,
   releaseServiceImages,
+  releaseUpgradeFloor,
+  STABLE_RELEASE_UNPUBLISHED_MESSAGE,
+  StableReleaseUnpublishedError,
   validateResolvedSelection,
 } from "./release-manifest";
+export {
+  helperInterfaceRefusal,
+  type OrderedRelease,
+  RELEASE_REFUSAL_CODES,
+  RELEASE_RELATIONS,
+  type ReleaseRefusal,
+  type ReleaseRefusalCode,
+  ReleaseRefusedError,
+  type ReleaseRelation,
+  releaseLabel,
+  releaseRefusal,
+  releaseRelation,
+} from "./release-order";
 export {
   parseReleaseServiceFiles,
   type ReleaseServiceFile,
@@ -405,6 +463,26 @@ export {
   serializeReleaseServiceFiles,
   serviceFileReferences,
 } from "./release-service-files";
+export {
+  listReleaseUpdates,
+  newestReleaseAttempt,
+  nextAttemptNumber,
+  type OpenReleaseUpdate,
+  openReleaseUpdate,
+  pruneReleaseUpdates,
+  ReleaseUpdateUnreadableError,
+  readLastReleaseUpdate,
+  readReleaseProgress,
+  readReleaseRecord,
+  readReleaseUpdate,
+  releasePlanDirectory,
+  releaseUpdateDirectory,
+  releaseUpdateGenerations,
+  releaseUpdatesDirectory,
+  type UpdateSummary,
+  writeLauncherOutcome,
+  writeReleaseRecordAtomically,
+} from "./release-updates";
 export {
   detectConsumesCycle,
   findByCapability,
@@ -439,6 +517,18 @@ export {
   SERVICE_SELECTION_ENV,
 } from "./selection";
 export { selfUpdateServiceOrder } from "./self-update-order";
+export {
+  type ComposeConfigHashReader,
+  type ConfigHashReader,
+  composeConfigHashReader,
+  type DockerComposeRun,
+  type DriftContainer,
+  generationComposeArgs,
+  readComposeConfigHashes,
+  type ServiceDrift,
+  type ServiceDriftSource,
+  serviceDrift,
+} from "./service-drift";
 export { describeServiceFiles, type ServiceFileReportLine } from "./service-file-report";
 export { serviceFileStore } from "./service-file-store";
 export * from "./service-lifecycle-receipt";

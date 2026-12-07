@@ -4,6 +4,7 @@ import {
   exactObject,
   productVersionPattern,
   readProductReleaseConfig,
+  stableVersionPattern,
 } from "./product-release-config.mjs";
 export const productImageNames = ["api", "web", "data-manager", "ops-agent", "transitous-runner"];
 export const digestPattern = /^sha256:[a-f0-9]{64}$/;
@@ -35,13 +36,18 @@ export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex"
 export const candidateHash = (payload) => sha256(canonicalCandidate(payload));
 export function compareProductVersions(a, b) {
   const parse = (value) => {
-    const match = productVersionPattern.exec(value.replace(/^v/, ""));
-    assert(match, "Invalid product version");
-    return [
-      ...match.slice(1, 4).map(BigInt),
-      BigInt({ alpha: 0, beta: 1, rc: 2 }[match[4]]),
-      BigInt(match[5]),
-    ];
+    const stripped = value.replace(/^v/, "");
+    const prerelease = productVersionPattern.exec(stripped);
+    if (prerelease) {
+      return [
+        ...prerelease.slice(1, 4).map(BigInt),
+        BigInt({ alpha: 0, beta: 1, rc: 2 }[prerelease[4]]),
+        BigInt(prerelease[5]),
+      ];
+    }
+    const release = stableVersionPattern.exec(stripped);
+    assert(release, "Invalid product version");
+    return [...release.slice(1, 4).map(BigInt), 3n, 0n];
   };
   const left = parse(a),
     right = parse(b);
@@ -171,6 +177,7 @@ export function planProductRelease({
     compatibility: config.compatibility,
     upgradeOrigins: config.upgradeOrigins,
     limitations: config.limitations,
+    impacts: [...config.impacts].sort(),
   };
   const manifest = { ...producerManifest, release: `v${config.version}`, product };
   return {

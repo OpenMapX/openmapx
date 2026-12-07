@@ -4,15 +4,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExecutionRef } from "../ops/execution-ref";
-import { heldTargets } from "./__fixtures__/held-targets";
 import {
+  releaseLeaseSettlement,
+  releaseLeaseTree,
+  releaseStepKey,
+} from "../ops/release-helper-launch";
+import { heldTargets } from "./__fixtures__/held-targets";
+import { controlDigest } from "./control-records";
+import { fixedChildAddress } from "./fixed-configuration-maintenance";
+import {
+  abandonUnstartedLease,
   type LeaseRecord,
   type LeaseSettlement,
   leasedUntilByService,
+  leaseNodeForward,
+  leaseRules,
   leaseStoreDirectory,
   localLeaseBackend,
   openLeaseStore,
+  rootLeaseId,
   TargetBusyError,
+  verifyFiniteControlEdge,
 } from "./lease-store";
 
 const roots: string[] = [];
@@ -202,5 +214,345 @@ describe("the agent's lease store", () => {
       web: new Date(1_800_000_000_000).toISOString(),
       motis: new Date(1_700_000_000_000).toISOString(),
     });
+  });
+
+  it("counts a settled lease with a child this release does not recognise as leased", () => {
+    const owner = { ...execution("ops-agent"), deadlineAt: 1_800_000_000_000 };
+    const child = (phase: string, recipient: string) => ({
+      key: randomUUID(),
+      parentKey: null,
+      parent: owner,
+      execution: execution("ops-agent"),
+      kind: "later-kind",
+      phase,
+      recipient,
+      targets: ["api"],
+      adopted: true,
+      state: "settled",
+      settlement: settled(owner),
+    });
+    const lease = (children: unknown[]): LeaseRecord =>
+      ({
+        leaseId: randomUUID(),
+        owner,
+        ownerKind: "release.finish",
+        targets: ["api"],
+        state: "settled",
+        settlement: settled(owner),
+        children,
+        createdAt: 0,
+      }) as LeaseRecord;
+    expect(leasedUntilByService([lease([child("release-handoff", "ops-agent")])]).size).toBe(0);
+    expect(
+      Object.fromEntries(leasedUntilByService([lease([child("later-phase", "ops-agent")])])),
+    ).toEqual({ api: new Date(owner.deadlineAt).toISOString() });
+    expect(
+      Object.fromEntries(leasedUntilByService([lease([child("release-helper", "later-helper")])])),
+    ).toEqual({ api: new Date(owner.deadlineAt).toISOString() });
+  });
+
+  it("counts a lease, or a child, in a state this release does not know as leased", () => {
+    const owner = { ...execution("ops-agent"), deadlineAt: 1_800_000_000_000 };
+    const leased = { api: new Date(owner.deadlineAt).toISOString() };
+    const parked = {
+      leaseId: randomUUID(),
+      owner,
+      ownerKind: "release.revert",
+      targets: ["api"],
+      state: "parked",
+      children: [],
+      createdAt: 0,
+    };
+    expect(Object.fromEntries(leasedUntilByService([parked]))).toEqual(leased);
+    const settledWithParkedChild = {
+      ...parked,
+      state: "settled",
+      settlement: settled(owner),
+      children: [
+        {
+          key: randomUUID(),
+          parentKey: null,
+          parent: owner,
+          execution: execution("ops-agent"),
+          kind: "release-helper",
+          phase: "release-handoff",
+          recipient: "ops-agent",
+          targets: ["api"],
+          adopted: true,
+          state: "parked",
+        },
+      ],
+    };
+    expect(Object.fromEntries(leasedUntilByService([settledWithParkedChild]))).toEqual(leased);
+  });
+
+  it("never abandons a lease in a state this release does not know", async () => {
+    const { store } = backend(),
+      owner = execution(),
+      held = execution();
+    const record = (by: ExecutionRef, state: string) => ({
+      leaseId: rootLeaseId(by),
+      owner: by,
+      ownerKind: "service.restart",
+      targets: [state === "held" ? "alpha" : "beta"],
+      state,
+      children: [],
+      createdAt: 0,
+    });
+    await store.update((leases) => {
+      leases.push(record(owner, "parked"), record(held, "held"));
+    });
+    await abandonUnstartedLease(store, rootLeaseId(owner), owner);
+    await abandonUnstartedLease(store, rootLeaseId(held), held);
+    expect(store.list().map((lease) => lease.state)).toEqual(["parked"]);
+  });
+});
+
+describe("the release lease tree", () => {
+  const T0 = 1_800_000_000_000;
+  const h = 3_600_000;
+  const U = "6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b";
+  const everyService = ["api", "data-manager", "ops-agent", "postgis", "web"];
+  const owner: ExecutionRef = { ...execution("ops-agent"), deadlineAt: T0 + 26 * h };
+  const leaseId = rootLeaseId(owner);
+  const stepAddress = fixedChildAddress(owner.operationKey, "release-handoff", 0, "ops-agent");
+  const stepExecution: ExecutionRef = {
+    ...stepAddress,
+    operationFingerprint: "d".repeat(64),
+    deadlineAt: owner.deadlineAt,
+    fingerprint: "e".repeat(64),
+  };
+  const attempts = [randomUUID(), randomUUID()];
+  const attempt = (number: number) => ({
+    updateId: U,
+    attemptId: attempts[number - 1] ?? randomUUID(),
+    mode: number === 1 ? ("apply" as const) : ("resolve" as const),
+    number,
+  });
+  const treeInput = {
+    root: {
+      owner,
+      ownerKind: "configurationMaintenance.prepare" as const,
+      targets: everyService,
+    },
+    step: { execution: stepExecution },
+  };
+  const tree = (number: number, childDeadlineAt: number) =>
+    releaseLeaseTree({ ...treeInput, attempt: attempt(number), childDeadlineAt });
+  const releaseRoot = (): LeaseRecord => ({
+    leaseId,
+    owner,
+    ownerKind: "configurationMaintenance.prepare",
+    targets: everyService,
+    state: "held",
+    children: [],
+    createdAt: T0,
+  });
+  const settledBy = (identity: ExecutionRef, outcome: "unknown" | "committed", number = 1) =>
+    releaseLeaseSettlement(identity, {
+      updateId: U,
+      attemptId: attempt(number).attemptId,
+      outcome,
+    });
+  function treeWithAdoptedHelper() {
+    const leases = [releaseRoot()];
+    const { step, helper } = tree(1, T0 + 24 * h + 5 * 60_000);
+    leaseRules.delegate(leases, { leaseId, child: step }, T0 + 5 * 60_000);
+    leaseRules.delegate(leases, { leaseId, child: helper }, T0 + 5 * 60_000);
+    leaseRules.adopt(
+      leases,
+      { leaseId, key: helper.key, execution: helper.execution },
+      T0 + 6 * 60_000,
+    );
+    return { leases, step, helper };
+  }
+
+  it("admits the release edges and nothing else for that recipient", () => {
+    for (const kind of ["configurationMaintenance.prepare", "release.finish", "release.revert"])
+      expect(verifyFiniteControlEdge("ops-agent", kind, "release-handoff", "ops-agent")).toEqual([
+        "release-helper",
+      ]);
+    expect(
+      verifyFiniteControlEdge("ops-agent", "release-helper", "release-helper", "release-helper"),
+    ).toEqual([]);
+    for (const [role, kind, phase, recipient] of [
+      ["ops-agent", "configurationMaintenance.prepare", "release-helper", "release-helper"],
+      ["ops-agent", "release-helper", "configuration-handoff", "release-helper"],
+      ["ops-agent", "service.update", "release-handoff", "ops-agent"],
+      ["data-manager", "release.finish", "release-handoff", "ops-agent"],
+      ["host-cli", "release.revert", "release-handoff", "ops-agent"],
+      ["ops-agent", "release.finish", "release-handoff", "release-helper"],
+      ["ops-agent", "release-helper", "release-helper", "ops-agent"],
+      ["ops-agent", "configurationMaintenance.prepare", "lifecycle", "release-helper"],
+    ] as const)
+      expect(() => verifyFiniteControlEdge(role, kind, phase, recipient)).toThrow(
+        "Unauthorized finite control edge",
+      );
+  });
+
+  it("records the step and helper children the tree derives", () => {
+    const { step, helper } = tree(1, T0 + 24 * h);
+    expect(step).toMatchObject({
+      key: releaseStepKey(owner.operationKey),
+      parentKey: null,
+      parent: owner,
+      execution: stepExecution,
+      kind: "release-helper",
+      phase: "release-handoff",
+      recipient: "ops-agent",
+      targets: everyService,
+    });
+    expect(helper).toMatchObject({
+      key: attempt(1).attemptId,
+      parentKey: step.key,
+      parent: stepExecution,
+      kind: "release-helper",
+      phase: "release-helper",
+      recipient: "release-helper",
+      targets: everyService,
+    });
+    const operationFingerprint = controlDigest({
+      kind: "release-helper",
+      updateId: U,
+      attemptId: attempt(1).attemptId,
+      mode: "apply",
+    });
+    expect(helper.execution).toEqual({
+      ...fixedChildAddress(stepExecution.operationKey, "release-helper", 0, "host-cli"),
+      operationFingerprint,
+      deadlineAt: T0 + 24 * h,
+      fingerprint: controlDigest({
+        kind: "release-helper",
+        operationFingerprint,
+        deadlineAt: T0 + 24 * h,
+      }),
+    });
+    expect(tree(2, T0 + 25 * h).helper.execution.operationKey).toBe(
+      fixedChildAddress(stepExecution.operationKey, "release-helper", 1, "host-cli").operationKey,
+    );
+    const finishOwner: ExecutionRef = { ...execution("ops-agent"), deadlineAt: T0 + 26 * h };
+    const finish = releaseLeaseTree({
+      root: { owner: finishOwner, ownerKind: "release.finish", targets: everyService },
+      step: null,
+      attempt: { updateId: U, attemptId: randomUUID(), mode: "finish", number: 1 },
+      childDeadlineAt: T0 + 24 * h,
+    });
+    const stepFingerprint = controlDigest({ kind: "release-helper", updateId: U });
+    expect(finish.step.execution).toEqual({
+      ...fixedChildAddress(finishOwner.operationKey, "release-handoff", 0, "ops-agent"),
+      operationFingerprint: stepFingerprint,
+      deadlineAt: finishOwner.deadlineAt,
+      fingerprint: controlDigest({
+        kind: "release-helper",
+        operationFingerprint: stepFingerprint,
+        deadlineAt: finishOwner.deadlineAt,
+      }),
+    });
+    expect(() => tree(1, T0 + 25 * h + 1)).toThrow();
+    expect(() =>
+      releaseLeaseTree({ ...treeInput, step: null, attempt: attempt(1), childDeadlineAt: T0 + h }),
+    ).toThrow();
+  });
+
+  it.each(["cancel_pending", "parked"])(
+    "refuses to adopt a child whose own state is %s",
+    (state) => {
+      const leases = [releaseRoot()];
+      const { step, helper } = tree(1, T0 + 24 * h + 5 * 60_000);
+      leaseRules.delegate(leases, { leaseId, child: step }, T0 + 5 * 60_000);
+      leaseRules.delegate(leases, { leaseId, child: helper }, T0 + 5 * 60_000);
+      const child = leases[0]?.children.find((c) => c.key === helper.key);
+      if (!child) throw Error("Delegated child missing");
+      child.state = state as never;
+      expect(() =>
+        leaseRules.adopt(
+          leases,
+          { leaseId, key: helper.key, execution: helper.execution },
+          T0 + 6 * 60_000,
+        ),
+      ).toThrow("Stale or canceled delegation");
+      expect(child.adopted).toBe(false);
+    },
+  );
+
+  it("a release-mode root admitted for 26 hours lets a release-helper grandchild be delegated and adopted 20 hours after prepare", () => {
+    const { leases, helper: first } = treeWithAdoptedHelper();
+    leaseRules.settle(leases, {
+      leaseId,
+      key: first.key,
+      settlement: settledBy(first.execution, "unknown"),
+    });
+    const { helper } = tree(2, T0 + 25 * h);
+    expect(() =>
+      leaseRules.delegate(leases, { leaseId, child: helper }, T0 + 20 * h),
+    ).not.toThrow();
+    expect(() =>
+      leaseRules.adopt(
+        leases,
+        { leaseId, key: helper.key, execution: helper.execution },
+        T0 + 20 * h,
+      ),
+    ).not.toThrow();
+    expect(leases[0]?.children.find((c) => c.key === helper.key)?.adopted).toBe(true);
+  });
+
+  it("a release-helper child settled after an unknown release outcome lets its parents settle and the root release", () => {
+    const { leases, step, helper } = treeWithAdoptedHelper();
+    leaseRules.settle(leases, {
+      leaseId,
+      key: helper.key,
+      settlement: settledBy(helper.execution, "unknown"),
+    });
+    leaseRules.settle(leases, {
+      leaseId,
+      key: step.key,
+      settlement: settledBy(step.execution, "unknown"),
+    });
+    leaseRules.settle(leases, { leaseId, key: null, settlement: settled(owner) });
+    leaseRules.release(leases, { leaseId });
+    expect(leases).toEqual([]);
+  });
+
+  it("a dead host-CLI release root settled by the next attempt is released, and a new root on every service is then acquired", () => {
+    const now = T0 + h;
+    const hostRoot = (): LeaseRecord => {
+      const hostOwner: ExecutionRef = { ...execution("host-cli"), deadlineAt: T0 + 24 * h };
+      return {
+        leaseId: rootLeaseId(hostOwner),
+        owner: hostOwner,
+        ownerKind: "release.revert",
+        targets: everyService,
+        state: "held",
+        children: [],
+        createdAt: T0,
+      };
+    };
+    const leases = [hostRoot()];
+    const dead = leases[0] as LeaseRecord;
+    leaseRules.settle(leases, {
+      leaseId: dead.leaseId,
+      key: null,
+      settlement: settledBy(dead.owner, "unknown"),
+    });
+    leaseRules.release(leases, { leaseId: dead.leaseId });
+    const nextHostOwner: ExecutionRef = { ...execution("host-cli"), deadlineAt: T0 + 25 * h };
+    expect(
+      leaseRules.acquire(
+        leases,
+        { owner: nextHostOwner, ownerKind: "release.revert", targets: everyService },
+        now,
+      ).state,
+    ).toBe("held");
+  });
+
+  it("never releases a held release-helper child at its deadline", () => {
+    const { leases, helper } = treeWithAdoptedHelper();
+    expect(
+      leaseNodeForward(leases[0] as LeaseRecord, helper.key, helper.execution.deadlineAt),
+    ).toBe(false);
+    expect(leases[0]?.children.find((c) => c.key === helper.key)?.state).toBe("held");
+    expect(() => leaseRules.release(leases, { leaseId })).toThrow(
+      "Durable own-effect settlement is required",
+    );
   });
 });

@@ -1,11 +1,11 @@
 import {
   AnchoredDirectory,
   controlPrivateRoot,
-  type LeaseRecord,
   MAINTENANCE_NAMESPACE,
   maintenanceFileName,
   maintenanceFileSchema,
   parseMaintenanceFile,
+  type StoredLeaseRecord,
 } from "@openmapx/core/build-artifacts";
 import {
   createDataManagerTransport,
@@ -84,7 +84,7 @@ function maintenanceRecord(infraDir: string, maintenanceId: string) {
  */
 export async function settleMaintenanceFence(
   infraDir: string,
-  lease: LeaseRecord,
+  lease: StoredLeaseRecord,
   as: "committed" | "failed",
 ): Promise<void> {
   const fence = lease.children.find((child) => child.phase === "configuration-fence");

@@ -32,7 +32,8 @@ both. A CDN in front of the API can serve cacheable responses such as tiles.
 
 Install the locked workspace dependencies with `pnpm install --frozen-lockfile`.
 Run the CLI as `pnpm openmapx <command>` from the repository root. It loads
-`infra/docker/.env`; existing shell variables take precedence.
+`infra/docker/.env`; existing shell variables take precedence for the CLI, but
+Compose reads stack settings only from `infra/docker/.env`.
 
 Docker helper images provide the OSM conversion and engine build tools. You do
 not need to install `osmium` on the host. Artifact export and import use host

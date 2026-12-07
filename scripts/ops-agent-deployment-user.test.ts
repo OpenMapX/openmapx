@@ -105,6 +105,7 @@ describe.skipIf(process.platform !== "linux" || !EXPECTED_UID)(
         join(ROOT, "apps/ops-agent/src/__fixtures__/production-docker-io.mjs"),
         join(bin, "docker"),
       );
+      writeFileSync(join(bin, "docker-fixture.json"), JSON.stringify({ readOnly: true }));
       writeFileSync(join(target, "infra", "docker", ".env"), envWithoutUser(target), {
         mode: 0o600,
       });

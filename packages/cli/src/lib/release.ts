@@ -158,6 +158,13 @@ export async function resolveReleaseCandidate(
   }
   const manifestImage = channel.manifestImage;
   const pulled = await docker(["pull", manifestImage]);
+  if (
+    pulled.exitCode !== 0 &&
+    channel.selection.kind === "stable" &&
+    coreServices.isMissingReleaseManifestOutput(`${pulled.stdout}\n${pulled.stderr}`)
+  ) {
+    throw new coreServices.StableReleaseUnpublishedError();
+  }
   expectOk(pulled, `docker pull ${manifestImage}`);
   const digest = coreServices.releaseDigestFromPull(`${pulled.stdout}\n${pulled.stderr}`);
   const inspected = await docker([
@@ -196,22 +203,23 @@ export async function resolveReleaseCandidate(
   }
 }
 
-/** The release manifest the configured selection resolves to. */
-export async function resolveReleaseManifest(
-  docker: ReleaseDockerRunner = defaultDocker,
-  infraDir = repoPaths().infraDir,
-): Promise<ReleaseManifest> {
-  const { manifest } = await resolveReleaseCandidate(docker, infraDir);
-  return manifest;
-}
-
 /** Check a candidate and cache its manifest; the pins and running services stay as they are. */
 export async function checkRelease(opts: { docker?: ReleaseDockerRunner; infraDir?: string } = {}) {
   const infraDir = opts.infraDir ?? repoPaths().infraDir;
   const selection = coreServices.readAppliedReleaseSelection(infraDir);
   if (selection.kind === "local") throw new coreServices.ReleaseChannelDisabledError();
   const candidate = await resolveReleaseCandidate(opts.docker, infraDir);
-  const cached = coreServices.cacheReleaseManifest(infraDir, candidate.manifest);
+  const appliedDigest = coreServices.readAppliedRelease(infraDir)?.manifestDigest;
+  const cached = coreServices.cacheReleaseManifest(infraDir, candidate.manifest, {
+    ociDigest: candidate.ociDigest,
+    retain: appliedDigest ? [appliedDigest] : [],
+  });
+  coreServices.recordReleaseCheck(infraDir, {
+    selector: selection.selector,
+    manifestDigest: cached.manifestDigest,
+    ociDigest: candidate.ociDigest,
+    checkedAt: new Date().toISOString(),
+  });
   return { ...candidate, ...cached, configuredSelector: selection.selector };
 }
 
@@ -233,15 +241,18 @@ export async function releaseForStart(
   if (applied) return { manifest: applied.manifest, resolved: false };
   if (appliedReleaseChannel(infraDir).kind === "disabled")
     return { manifest: null, resolved: false };
-  let manifest: ReleaseManifest;
+  let candidate: { manifest: ReleaseManifest; ociDigest: string };
   try {
-    manifest = await resolveReleaseManifest(opts.docker, infraDir);
+    candidate = await resolveReleaseCandidate(opts.docker, infraDir);
   } catch (error) {
     throw new Error(unpinnedReleaseWarning((error as Error).message));
   }
-  await assertCoordinatorSelection(manifest, opts.docker ?? defaultDocker);
-  coreServices.cacheReleaseManifest(infraDir, manifest);
-  return { manifest, resolved: true };
+  await assertCoordinatorSelection(candidate.manifest, opts.docker ?? defaultDocker);
+  coreServices.cacheReleaseManifest(infraDir, candidate.manifest, {
+    ociDigest: candidate.ociDigest,
+    retain: [],
+  });
+  return { manifest: candidate.manifest, resolved: true };
 }
 
 export function unpinnedReleaseWarning(reason: string): string {
@@ -264,7 +275,7 @@ export function releaseStatusLines(infraDir = repoPaths().infraDir): string[] {
         : "The applied configuration pins no release. Run `pnpm openmapx compose release`.",
     ];
   return [
-    `Configured selection: ${process.env.OPENMAPX_RELEASE ?? "main"}; the pins stay until a release is selected or cleared.`,
+    `Configured selection: ${process.env.OPENMAPX_RELEASE ?? "stable"}; the pins stay until a release is selected or cleared.`,
     ...(disabled ? ["Release resolution disabled; the applied pins still apply."] : []),
     `Pinned release: ${applied.manifest.release} (manifest ${applied.manifestDigest})`,
     ...coreServices.RELEASE_IMAGE_NAMES.map((name) => `${name}: ${applied.manifest.images[name]}`),
@@ -282,12 +293,16 @@ export async function selectRelease(
   } = {},
 ): Promise<ReleaseManifest> {
   const infraDir = opts.infraDir ?? repoPaths().infraDir;
-  const previous = coreServices.readAppliedRelease(infraDir)?.manifest;
-  const manifest = await (
-    opts.resolve ?? (() => resolveReleaseManifest(defaultDocker, infraDir))
-  )();
+  const applied = coreServices.readAppliedRelease(infraDir);
+  const previous = applied?.manifest;
+  const { manifest, ociDigest } = opts.resolve
+    ? { manifest: await opts.resolve(), ociDigest: null }
+    : await resolveReleaseCandidate(opts.docker ?? defaultDocker, infraDir);
   await assertCoordinatorSelection(manifest, opts.docker ?? defaultDocker);
-  coreServices.cacheReleaseManifest(infraDir, manifest);
+  coreServices.cacheReleaseManifest(infraDir, manifest, {
+    ociDigest,
+    retain: applied ? [applied.manifestDigest] : [],
+  });
   const report = opts.report ?? (() => undefined);
   report(`Previous release: ${previous?.release ?? "none"}`);
   report(`Candidate release: ${manifest.release}`);

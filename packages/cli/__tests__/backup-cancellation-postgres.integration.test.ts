@@ -175,13 +175,18 @@ volumes:
     }
     // Namespace the fixed production project, then exec Docker in place. There
     // is no spawnSync child layer to obscure real client/group signals.
+    // Compose runs with a reduced environment, so the wrapper reads its
+    // settings from beside itself rather than from variables.
+    writeFileSync(join(root, "real-docker"), realDocker);
+    writeFileSync(join(root, "project"), project);
     writeFileSync(
       join(root, "bin/docker"),
       `#!/bin/sh
+fixture=$(dirname "$(dirname "$0")")
 previous=
 for argument do
   case "$previous" in
-    --name) printf '%s' "$argument" > "$OPENMAPX_TEST_TAR_NAME" ;;
+    --name) printf '%s' "$argument" > "$fixture/tar-name" ;;
   esac
   previous=$argument
 done
@@ -198,9 +203,9 @@ if [ "$1" = compose ]; then
         exit 78 ;;
     esac
   done
-  set -- compose --project-name "$OPENMAPX_TEST_PROJECT" "$@"
+  set -- compose --project-name "$(cat "$fixture/project")" "$@"
 fi
-exec "$OPENMAPX_TEST_REAL_DOCKER" "$@"
+exec "$(cat "$fixture/real-docker")" "$@"
 `,
       { mode: 0o700 },
     );
@@ -208,9 +213,6 @@ exec "$OPENMAPX_TEST_REAL_DOCKER" "$@"
     vi.stubEnv("OPENMAPX_ROOT_DIR", root);
     vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis");
     vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
-    vi.stubEnv("OPENMAPX_TEST_REAL_DOCKER", realDocker);
-    vi.stubEnv("OPENMAPX_TEST_PROJECT", project);
-    vi.stubEnv("OPENMAPX_TEST_TAR_NAME", join(root, "tar-name"));
     await docker([
       "run",
       "--rm",

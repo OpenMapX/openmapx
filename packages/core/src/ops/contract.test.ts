@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type z from "zod/v4";
 import { createCatalogPinSet } from "../catalog-pins/generation";
 import {
@@ -9,6 +9,7 @@ import {
 import { prepareConfigurationCandidate } from "./configuration-preparation";
 import {
   authorizeOpsOperation,
+  authorizeOpsResources,
   isTrustedConfigurationApplyOperation,
   MAX_PROTOCOL_NUMBER_LENGTH,
   OPS_ENVELOPE_SCHEMAS,
@@ -1604,6 +1605,77 @@ describe("ops contract", () => {
         ).toThrow();
     });
 
+    it("the agent's own result check refuses an unknown field, while received results drop unknown keys and refuse unknown enums", () => {
+      const inspected = {
+        configuredSelector: "stable",
+        checkedSelector: "stable",
+        checkedAt: "2026-12-01T00:00:00.000Z",
+        currentSequence: 12,
+        availableSequence: 13,
+        relation: "newer" as const,
+        refusal: { code: "below_floor" as const, message: "Update to 1.2.0 first." },
+        migratesDatabase: true,
+        availableImpacts: ["migration", "operator-action"],
+        availableReleases: ["1.2.0", "1.3.0"],
+        availableCreatedAt: "2026-12-01T00:00:00.000Z",
+        availableSourceRevision: "a".repeat(40),
+        currentImagesBytes: 123_456,
+      };
+      expect(parseOpsResult("release.inspect", inspected)).toEqual(inspected);
+      expect(
+        parseOpsResult("system.inspect", {
+          dockerReachable: true,
+          composeReady: true,
+          maintenanceReady: true,
+          release: inspected,
+          services: [],
+        }).release,
+      ).toEqual(inspected);
+      expect(() =>
+        parseOpsResult("release.inspect", { configuredSelector: "stable", laterField: 1 }),
+      ).toThrow();
+      const received = parseReceivedOpsResult("release.inspect", {
+        ...inspected,
+        laterField: 1,
+      });
+      expect(received).toEqual(inspected);
+      expect("laterField" in received).toBe(false);
+      expect(() =>
+        parseReceivedOpsResult("release.inspect", {
+          configuredSelector: "stable",
+          relation: "sideways",
+        }),
+      ).toThrow();
+      expect(() =>
+        parseReceivedOpsResult("release.inspect", {
+          configuredSelector: "stable",
+          refusal: { code: "unknown_reason", message: "Refused" },
+        }),
+      ).toThrow();
+    });
+
+    it("reads a pull result with or without the helper's plan, and refuses an unpinned plan image", () => {
+      const images = [{ image: "api" as const, imageId: `sha256:${"a".repeat(64)}` }];
+      const plan = {
+        images: [`ghcr.io/baosystems/postgis:18-3.6@sha256:${"b".repeat(64)}`],
+        recreate: ["postgis", "api", "ops-agent"],
+      };
+      expect(parseOpsResult("release.images.pull", { images, plan })).toEqual({ images, plan });
+      expect(parseReceivedOpsResult("release.images.pull", { images })).toEqual({ images });
+      expect(
+        parseReceivedOpsResult("release.images.pull", {
+          images,
+          plan: { ...plan, laterField: 1 },
+        }),
+      ).toEqual({ images, plan });
+      expect(() =>
+        parseOpsResult("release.images.pull", {
+          images,
+          plan: { ...plan, images: ["busybox:latest"] },
+        }),
+      ).toThrow();
+    });
+
     it("reads service state without the container details added later", () => {
       expect(parseReceivedOpsResult("services.inspect", previousServices)).toEqual(
         previousServices,
@@ -2140,4 +2212,66 @@ it("refuses a request body of another protocol version", () => {
   expect(() =>
     parseOpsRequest(request({ kind: "docker.status" }, { version: 2 }), { role: "api" }),
   ).toThrow(OpsContractError);
+});
+
+it("accepts backup.create with scope and labels and authorizes each scope service", async () => {
+  const op = parseOpsRequest(
+    request({
+      kind: "backup.create",
+      backupId: "pre-update-1",
+      scope: { serviceIds: ["postgis"] },
+      labels: { "openmapx.purpose": "pre-update" },
+    }),
+    { role: "api" },
+  ).operation;
+  const allowBackup = vi.fn(() => true);
+  expect(
+    await authorizeOpsResources(op, {
+      allowBackup,
+      allowService: (_k, id) => id === "postgis",
+    }),
+  ).toBe(true);
+  expect(allowBackup).toHaveBeenCalledWith("backup.create", "pre-update-1", ["postgis"]);
+  expect(
+    await authorizeOpsResources(
+      {
+        kind: "backup.create",
+        backupId: "pre-update-1",
+        scope: { serviceIds: ["postgis", "other"] },
+        labels: { "openmapx.purpose": "pre-update" },
+      },
+      { allowBackup: () => true, allowService: (_k, id) => id === "postgis" },
+    ),
+  ).toBe(false);
+  expect(
+    await authorizeOpsResources(
+      {
+        kind: "backup.create",
+        backupId: "pre-update-1",
+        scope: { serviceIds: ["traefik"] },
+        labels: { "openmapx.purpose": "pre-update" },
+      },
+      { allowBackup: () => true, allowService: () => true },
+    ),
+  ).toBe(false);
+});
+
+it("accepts backup.restore with optional leaveStopped", () => {
+  const parsed = parseOpsRequest(
+    request({
+      kind: "backup.restore",
+      backupId: "pre-update-1",
+      serviceIds: ["postgis"],
+      stopRunning: true,
+      leaveStopped: true,
+    }),
+    { role: "api" },
+  );
+  expect(parsed.operation).toEqual({
+    kind: "backup.restore",
+    backupId: "pre-update-1",
+    serviceIds: ["postgis"],
+    stopRunning: true,
+    leaveStopped: true,
+  });
 });

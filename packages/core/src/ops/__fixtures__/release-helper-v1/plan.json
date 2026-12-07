@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "images": [
+    "ghcr.io/baosystems/postgis:18@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "docker.io/library/redis:8.2-alpine@sha256:9999999999999999999999999999999999999999999999999999999999999999"
+  ],
+  "recreate": [
+    "postgis",
+    "web",
+    "api",
+    "ops-agent"
+  ]
+}

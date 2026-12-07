@@ -2,7 +2,9 @@ export { CONTROL_PRUNE_AFTER_MS, pruneControlRecords, startControlPrune } from "
 export { DataExecutionPartialResult } from "./data-execution-outcome";
 // Server-only surface: intentionally absent from core's browser barrels.
 
+export * from "../ops/release-helper-launch";
 export * from "./archive";
+export type { ConfigurationReleaseSnapshot } from "./configuration-release-snapshot";
 export {
   configurationHostFields,
   observeConfigurationSources,
@@ -89,8 +91,10 @@ export {
   assertExecutionRowCapacity,
   type ExecutionRow,
   executionProgressSchema,
+  executionRowAdmitSchema,
   type JournalExecution,
   journalExecution,
+  journalExecutionAdmitSchema,
   journalExecutionRow,
   journalExecutionSchema,
   type OwningExecutionRows,
@@ -106,6 +110,7 @@ export {
   assertFixedConfigurationMaintenancePlan,
   buildFixedConfigurationMaintenancePlan,
   type FixedConfigurationMaintenancePlan,
+  fixedChildAddress,
   fixedConfigurationMaintenancePlanSchema,
 } from "./fixed-configuration-maintenance";
 export {

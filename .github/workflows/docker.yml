@@ -304,14 +304,17 @@ jobs:
           path: digests
       # Rollback compares the database with the release's newest migration;
       # tag verification waits out registry read-after-write lag.
-      - name: Check out the release's migration journal and registry wait script
+      - name: Check out the release's migration journal, floor file and registry wait script
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.gate.outputs.sha }}
           path: source
+          fetch-depth: 0
+          filter: tree:0
           persist-credentials: false
           sparse-checkout: |
             apps/api/src/db/migrations/meta/_journal.json
+            release-floor.json
             scripts/ci/await-registry-digest.sh
           sparse-checkout-cone-mode: false
 
@@ -376,6 +379,7 @@ jobs:
             printf '}\n'
           } > release-manifest/release-manifest.json
 
+          SOURCE_SEQUENCE="$(git -C source rev-list --count --first-parent "$RELEASE_SHA")" \
           node --input-type=module <<'NODE'
           import { readFileSync, writeFileSync } from "node:fs";
           const path = "release-manifest/release-manifest.json";
@@ -410,6 +414,35 @@ jobs:
           manifest.databaseMigrationHead = {tag: head.tag, when: head.when};
           // RELEASE_STATE_EPOCH in packages/core/src/services/release-manifest.ts.
           manifest.stateEpoch = 1;
+          const sourceSequence = Number(process.env.SOURCE_SEQUENCE);
+          if (!Number.isSafeInteger(sourceSequence) || sourceSequence < 1)
+            throw new Error("Could not determine first-parent sourceSequence");
+          manifest.sourceSequence = sourceSequence;
+          manifest.createdAt = new Date().toISOString();
+          const floor = JSON.parse(readFileSync("source/release-floor.json", "utf8"));
+          if (
+            !floor ||
+            typeof floor !== "object" ||
+            floor.version !== 1 ||
+            (floor.upgradeFloor !== null &&
+              (typeof floor.upgradeFloor !== "object" || Array.isArray(floor.upgradeFloor)))
+          )
+            throw new Error("Invalid release-floor.json");
+          if (floor.upgradeFloor !== null) {
+            const uf = floor.upgradeFloor;
+            const productVersion = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?$/;
+            if (
+              !Number.isSafeInteger(uf.sourceSequence) ||
+              uf.sourceSequence < 1 ||
+              uf.sourceSequence > sourceSequence
+            )
+              throw new Error("Invalid release-floor.json upgradeFloor.sourceSequence");
+            if (typeof uf.release !== "string" || !productVersion.test(uf.release))
+              throw new Error("Invalid release-floor.json upgradeFloor.release");
+            if (uf.reason !== undefined && (typeof uf.reason !== "string" || uf.reason.length > 500))
+              throw new Error("Invalid release-floor.json upgradeFloor.reason");
+            manifest.upgradeFloor = uf;
+          }
           writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
           NODE
 

@@ -17,6 +17,7 @@
       "!**/*.svg",
       "!**/db/migrations",
       "!**/__fixtures__/**/*.json",
+      "!packages/cli/__tests__/fixtures/generation-v1",
       "!infra/docker/data",
       "!docs",
       "!apps/api/openapi.json",

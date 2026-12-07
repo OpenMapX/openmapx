@@ -37,6 +37,7 @@ import {
 } from "./maintenance";
 import { applyFailure, maintenanceFailure } from "./maintenance-runtime";
 import type { MaintenancePlanning } from "./maintenance-source";
+import type { OwnedServiceSnapshot } from "./owned-services";
 import { OpsExecutionFailure } from "./runtime";
 
 vi.mock("@openmapx/core/data-manager-sdk", async (original) => ({
@@ -1116,11 +1117,16 @@ describe("maintenance records the agent keeps", () => {
         imageId: `sha256:${"d".repeat(64)}`,
       },
     };
+    const live: OwnedServiceSnapshot = {
+      ...snapshot,
+      health: "healthy",
+      startedAt: "2026-12-01T10:00:00.000Z",
+      restartCount: 2,
+      configHash: "e".repeat(64),
+    };
     const file = createMaintenance(installation, {
       plan: plan(),
-      originalContainers: [
-        { ...snapshot, health: "healthy", startedAt: "2026-12-01T10:00:00.000Z", restartCount: 2 },
-      ],
+      originalContainers: [live],
       apiJobId,
       leaseId: "88888888-8888-4888-8888-888888888888",
       now: new Date(),

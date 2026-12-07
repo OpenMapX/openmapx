@@ -99,6 +99,25 @@ describe("named product candidate", () => {
     expect(release.compareProductVersions("v0.1.0-alpha.10", "v0.1.0-alpha.9")).toBeGreaterThan(0);
     expect(release.compareProductVersions("v0.1.0-beta.1", "v0.1.0-alpha.99")).toBeGreaterThan(0);
   });
+  it("orders a stable version above its prereleases", () => {
+    expect(release.compareProductVersions("1.4.0", "1.4.0-rc.2")).toBeGreaterThan(0);
+    expect(release.compareProductVersions("1.4.0", "1.5.0-alpha.1")).toBeLessThan(0);
+    expect(release.compareProductVersions("v1.4.0", "1.4.0")).toBe(0);
+  });
+  it("carries sorted impacts into the planned manifest and rejects unknown impacts", () => {
+    const input = fixture();
+    input.configuration.impacts = ["security", "migration"];
+    const candidate = release.planProductRelease(input);
+    expect(candidate.manifest.product.impacts).toEqual(["migration", "security"]);
+    expect(() =>
+      readProductReleaseConfig(JSON.stringify({ ...input.configuration, impacts: ["unknown"] })),
+    ).toThrow(/impacts/i);
+    expect(() =>
+      readProductReleaseConfig(
+        JSON.stringify({ ...input.configuration, impacts: ["security", "security"] }),
+      ),
+    ).toThrow(/impacts/i);
+  });
   it("requires both extension protocol versions and refuses another value", () => {
     const { configuration } = fixture();
     expect(readProductReleaseConfig(JSON.stringify(configuration)).compatibility).toEqual({

@@ -10,7 +10,7 @@ describe("platform ownership", () => {
       values: {
         domain: "localhost",
         acmeEmail: "admin@example.com",
-        releaseSelector: "main",
+        releaseSelector: "stable",
         defaultRegion: null,
         backupRetentionDays: 30,
       },

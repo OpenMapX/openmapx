@@ -80,6 +80,9 @@ type Mode =
 
 const IDS = ["motis", "ops-agent", "api", "traefik", "postgis", "redis", "data-manager"];
 const RELEASE_IMAGE = `sha256:${"e".repeat(64)}`;
+/** The launch of a candidate's release helper in plan mode. */
+const planRun = (args: readonly string[]) =>
+  args[0] === "run" && args.some((value) => value.startsWith("openmapx-release-helper-"));
 
 describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
   "platform and release changes through the configuration helper",
@@ -172,7 +175,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
               .update(services.canonicalReleaseManifest(manifest))
               .digest("hex"),
           };
-          services.cacheReleaseManifest(host.infraDir, manifest);
+          services.cacheReleaseManifest(host.infraDir, manifest, { ociDigest: null });
           releaseReferences = Object.values(manifest.images) as string[];
           // The images reach the host only through the pull before maintenance.
           host.setUnpulledImages(releaseReferences);
@@ -490,10 +493,11 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             expect(services.currentConfigurationGeneration(host.infraDir)).toBe(
               host.initial.revisionId,
             );
+            // A release plan's helper writes only its plan, so it is no effect.
             expect(
               host.calls.some(
                 (args) =>
-                  args[0] === "run" ||
+                  (args[0] === "run" && !planRun(args)) ||
                   args.includes("up") ||
                   args.includes("stop") ||
                   args.includes("--force-recreate"),
@@ -592,7 +596,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           await dm.assertDataAdmission();
           expect(heldTargets(host.infraDir)).toEqual([]);
           // One helper, recorded before it started, removed once it exited.
-          expect(host.calls.filter((args) => args[0] === "run")).toHaveLength(1);
+          expect(host.calls.filter((args) => args[0] === "run" && !planRun(args))).toHaveLength(1);
+          // A release is planned by the candidate's helper before any maintenance.
+          expect(host.calls.some(planRun)).toBe(release);
           expect(host.helperContainers()).toEqual([]);
           // Each target once, the agent last.
           expect(

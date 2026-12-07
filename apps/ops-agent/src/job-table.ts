@@ -26,6 +26,7 @@ import {
 import {
   type ForeignOpsJob,
   JOURNAL_EXECUTION_VERSION,
+  laterRowFields,
   type OpsJobJournal,
   type PersistedOpsJob,
 } from "./journal";
@@ -60,6 +61,8 @@ export interface JobRecord extends Omit<PersistedOpsJob, "terminalAt"> {
   events: OpsEventBatch["events"];
   eventBytes: number;
   eventsTruncated: boolean;
+  /** Fields a later release added to the row as read, rewritten unchanged. */
+  laterFields?: Readonly<Record<string, unknown>>;
 }
 
 export type TransitionUpdates = Partial<
@@ -168,6 +171,7 @@ export class JobTable<Observation = unknown> {
         events: [],
         eventBytes: 0,
         eventsTruncated: true,
+        laterFields: laterRowFields(persisted),
       };
       this.byId.set(restored.operationId, restored);
       this.byKey.set(`${restored.role}:${restored.operationKey}`, restored);
@@ -627,6 +631,8 @@ function identityFor(job: JobRecord) {
 
 function persisted(job: JobRecord): PersistedOpsJob {
   return {
+    // Known fields follow, so this release's values always win.
+    ...job.laterFields,
     ...(job.leaseChild ? { leaseChild: job.leaseChild } : {}),
     executionVersion: JOURNAL_EXECUTION_VERSION,
     requestVersion: job.requestVersion,

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "laterSetting": { "retainedBy": "a later release" },
+  "checks": {
+    "stable": {
+      "selector": "stable",
+      "manifestDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ociDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "checkedAt": "2026-12-01T00:00:00.000Z",
+      "laterField": "kept"
+    },
+    "preview": {
+      "selector": "preview",
+      "manifestDigest": "a later digest format",
+      "checkedAt": "2026-12-02T00:00:00.000Z"
+    }
+  }
+}

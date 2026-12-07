@@ -31,9 +31,18 @@ export interface ControlPlannedChild {
   kind: string;
   execution: ExecutionRef;
   serviceIds: readonly string[];
-  recipient: ControlRecipient;
+  recipient: Exclude<ControlRecipient, "release-helper">;
 }
-export const plannedChildSchema = z.strictObject({
+
+/*
+ * Each row schema comes in two forms. What a writer adds is checked with the
+ * strict admit form. A row is read and rewritten with the loose form, which
+ * keeps the fields a later release added at every level; a closed value it does
+ * not know (a phase, a recipient, a settlement's outcome or publication) still
+ * fails the row. The row types name the fields this release knows; the
+ * unknown ones travel along on the objects read.
+ */
+export const plannedChildAdmitSchema = z.strictObject({
   phase: phaseSchema,
   ordinal: z.number().int().min(0).max(63),
   kind: z.string().min(1).max(128),
@@ -41,9 +50,10 @@ export const plannedChildSchema = z.strictObject({
   serviceIds: leaseTargetsSchema,
   recipient: recipientSchema,
 });
+export const plannedChildSchema = plannedChildAdmitSchema.loose();
 
 /** What a role admitted: fixed at admission and never rewritten. */
-export const executionAdmissionSchema = z.strictObject({
+const executionAdmissionAdmitSchema = z.strictObject({
   execution: executionRefSchema,
   kind: z.string().min(1).max(128),
   operation: z.unknown(),
@@ -53,12 +63,15 @@ export const executionAdmissionSchema = z.strictObject({
   /** The child row this execution runs as, under another holder's lease. */
   leaseChild: z.strictObject({ leaseId: z.uuid(), childKey: z.uuid() }).optional(),
   serviceIds: leaseTargetsSchema,
-  plan: z.array(plannedChildSchema).max(64),
+  plan: z.array(plannedChildAdmitSchema).max(64),
   reservations: z.array(controlChildReservationSchema).max(64),
   origin: controlOriginSchema,
 });
+export const executionAdmissionSchema = executionAdmissionAdmitSchema
+  .extend({ plan: z.array(plannedChildSchema).max(64) })
+  .loose();
 export type ExecutionAdmission = Omit<
-  z.infer<typeof executionAdmissionSchema>,
+  z.infer<typeof executionAdmissionAdmitSchema>,
   "plan" | "reservations" | "origin" | "serviceIds"
 > & {
   serviceIds: readonly string[];
@@ -67,21 +80,20 @@ export type ExecutionAdmission = Omit<
   origin: ControlExecutionOrigin;
 };
 
+const boundChildAdmitSchema = z.strictObject({
+  child: plannedChildAdmitSchema,
+  boundAt: z.number().int().nonnegative().safe(),
+  requestedDeadlineAt: z.number().int().nonnegative().safe(),
+});
 /** A reserved child: its exact identity once bound, and its grant once attempted. */
-export const childCellSchema = z.strictObject({
+const childCellAdmitSchema = z.strictObject({
   ordinal: z.number().int().min(0).max(63),
   /** What the child acts on, recorded before it is bound; its grant carries it to the recipient. */
   evidence: z
     .record(z.string(), z.unknown())
     .refine((value) => JSON.stringify(value).length <= 16384, "Child evidence too large")
     .nullable(),
-  binding: z
-    .strictObject({
-      child: plannedChildSchema,
-      boundAt: z.number().int().nonnegative().safe(),
-      requestedDeadlineAt: z.number().int().nonnegative().safe(),
-    })
-    .nullable(),
+  binding: boundChildAdmitSchema.nullable(),
   /** Recorded before the child is sent: an attempted child is never sent again. */
   delegation: dataControlDelegationSchema.nullable(),
   /**
@@ -94,10 +106,15 @@ export const childCellSchema = z.strictObject({
     .refine((value) => JSON.stringify(value).length <= 16384, "Child record too large")
     .nullable(),
 });
-export type ChildCell = z.infer<typeof childCellSchema>;
+export const childCellSchema = childCellAdmitSchema
+  .extend({
+    binding: boundChildAdmitSchema.extend({ child: plannedChildSchema }).loose().nullable(),
+  })
+  .loose();
+export type ChildCell = z.infer<typeof childCellAdmitSchema>;
 
 /** The owner's own terminal record of its effect; the receipt is checked by its kind. */
-export const executionSettlementSchema = z.strictObject({
+const executionSettlementAdmitSchema = z.strictObject({
   identity: executionRefSchema,
   outcome: z.enum(["contained", "committed", "failed_without_effect", "unknown"]),
   publication: z.enum(["not_started", "committed", "unknown"]),
@@ -106,25 +123,36 @@ export const executionSettlementSchema = z.strictObject({
     .record(z.string(), z.unknown())
     .refine((value) => typeof value.kind === "string", "Receipt kind required"),
 });
-export type ExecutionSettlement = z.infer<typeof executionSettlementSchema>;
+export const executionSettlementSchema = executionSettlementAdmitSchema.loose();
+export type ExecutionSettlement = z.infer<typeof executionSettlementAdmitSchema>;
 
 /** How far an execution got. Unknown is a settlement too, and never releases. */
-export const executionProgressSchema = z.strictObject({
+const executionProgressAdmitSchema = z.strictObject({
   phase: z.enum(["held", "cancel_pending", "settled"]),
   /** Recorded before the first effect; absent means nothing ran. */
   effectStartedAt: z.number().int().nonnegative().safe().nullable(),
-  settlement: executionSettlementSchema.nullable(),
+  settlement: executionSettlementAdmitSchema.nullable(),
   /** When the settlement was last recorded; the prune counts from it. */
   settledAt: z.number().int().nonnegative().safe().nullable(),
-  children: z.array(childCellSchema).max(64),
+  children: z.array(childCellAdmitSchema).max(64),
 });
-export type ExecutionProgress = z.infer<typeof executionProgressSchema>;
+export const executionProgressSchema = executionProgressAdmitSchema
+  .extend({
+    settlement: executionSettlementSchema.nullable(),
+    children: z.array(childCellSchema).max(64),
+  })
+  .loose();
+export type ExecutionProgress = z.infer<typeof executionProgressAdmitSchema>;
 
 export interface ExecutionRow {
   admission: ExecutionAdmission;
   progress: ExecutionProgress;
 }
-export const executionRowSchema = z.strictObject({
+export const executionRowAdmitSchema = z.strictObject({
+  admission: executionAdmissionAdmitSchema,
+  progress: executionProgressAdmitSchema,
+});
+export const executionRowSchema = z.looseObject({
   admission: executionAdmissionSchema,
   progress: executionProgressSchema,
 });
@@ -238,7 +266,8 @@ export function fileExecutionRows(privateRoot: AnchoredDirectory): ExecutionRows
   };
   return {
     read: async (key) => read(key),
-    async admit(row) {
+    async admit(input) {
+      const row = executionRowAdmitSchema.parse(input) as ExecutionRow;
       return guarded(row.admission.execution.operationKey, () => {
         const existing = read(row.admission.execution.operationKey);
         if (existing) {
@@ -301,14 +330,17 @@ export function fileExecutionRows(privateRoot: AnchoredDirectory): ExecutionRows
 }
 
 /** The parts of an admission that a role's own record of the operation does not already carry. */
-const admissionExtrasSchema = z.strictObject({
+const admissionExtrasAdmitSchema = z.strictObject({
   serviceIds: leaseTargetsSchema,
-  plan: z.array(plannedChildSchema).max(64),
+  plan: z.array(plannedChildAdmitSchema).max(64),
   reservations: z.array(controlChildReservationSchema).max(64),
   origin: controlOriginSchema,
 });
+const admissionExtrasSchema = admissionExtrasAdmitSchema
+  .extend({ plan: z.array(plannedChildSchema).max(64) })
+  .loose();
 function admissionExtras(admission: ExecutionAdmission) {
-  return admissionExtrasSchema.parse({
+  return admissionExtrasAdmitSchema.parse({
     serviceIds: admission.serviceIds,
     plan: admission.plan,
     reservations: admission.reservations,
@@ -322,7 +354,10 @@ function admissionExtras(admission: ExecutionAdmission) {
 export const journalExecutionSchema = admissionExtrasSchema.extend({
   progress: executionProgressSchema,
 });
-export type JournalExecution = z.infer<typeof journalExecutionSchema>;
+export const journalExecutionAdmitSchema = admissionExtrasAdmitSchema.extend({
+  progress: executionProgressAdmitSchema,
+});
+export type JournalExecution = z.infer<typeof journalExecutionAdmitSchema>;
 /** The fields of an agent journal row an execution row is made from. */
 export interface JournalOperation {
   operationId: string;
@@ -371,7 +406,7 @@ export function journalExecutionRow(job: JournalOperation): ExecutionRow | undef
  * operation; the same key with any other admission is a conflict.
  */
 export function journalExecution(job: JournalOperation, row: ExecutionRow): JournalExecution {
-  const execution = journalExecutionSchema.parse({
+  const execution = journalExecutionAdmitSchema.parse({
     ...admissionExtras(row.admission),
     progress: row.progress,
   });
@@ -463,7 +498,7 @@ const DROP_EXECUTION_ROW =
 export function dataJobRowColumns(row: ExecutionRow): { admission: string; progress: string } {
   return {
     admission: canonicalJson(admissionExtras(row.admission)),
-    progress: canonicalJson(executionProgressSchema.parse(row.progress)),
+    progress: canonicalJson(executionProgressAdmitSchema.parse(row.progress)),
   };
 }
 /** The admission a job row records, with the parts only the execution row adds. */

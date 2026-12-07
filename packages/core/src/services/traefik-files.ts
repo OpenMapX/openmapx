@@ -38,6 +38,14 @@ import { ensureTraefikDynamicDirectory } from "./agent-state";
 export const TRAEFIK_ROUTES_FILE = "generated-routes.yml";
 /** `traefik.yml`'s place in a configuration generation. */
 export const TRAEFIK_STATIC_GENERATION_FILE = "traefik/traefik.yml";
+/**
+ * Where a configuration generation keeps a copy of the dynamic files its
+ * commit published from the release, and its routes, so making it current
+ * again republishes the same bytes. An operator's overrides are never kept.
+ */
+export const TRAEFIK_DYNAMIC_GENERATION_DIRECTORY = "traefik/dynamic";
+/** A dynamic file's name: one YAML or TOML file directly in the directory. */
+export const TRAEFIK_DYNAMIC_FILE_NAME = /^[^/\0]+\.(?:ya?ml|toml)$/;
 const DYNAMIC_FILE = /\.(?:ya?ml|toml)$/;
 /** The temporaries `replaceFile` writes; one a stopped render left is removed by the next. */
 const TEMPORARY_FILE = /^\..+\.[0-9a-f]{12}\.tmp$/;
@@ -104,20 +112,29 @@ function replaceFile(directory: string, name: string, bytes: Buffer): void {
 /**
  * Brings the agent's Traefik dynamic directory to `files` (by name) and the
  * rendered routes, each replaced atomically. A file no longer among them is
- * removed, and so is a temporary a stopped render left.
+ * removed, and so is a temporary a stopped render left. A file named in
+ * `keep` stays exactly as it is, neither written nor removed.
  */
 export function writeTraefikDynamicDirectory(
   infraDir: string,
   files: ReadonlyMap<string, Buffer>,
-  routes: string,
+  routes: string | Buffer,
+  keep: ReadonlySet<string> = new Set(),
 ): void {
   const target = ensureTraefikDynamicDirectory(infraDir);
-  for (const [name, bytes] of files) replaceFile(target, name, bytes);
-  replaceFile(target, TRAEFIK_ROUTES_FILE, Buffer.from(routes));
+  for (const [name, bytes] of files) if (!keep.has(name)) replaceFile(target, name, bytes);
+  replaceFile(
+    target,
+    TRAEFIK_ROUTES_FILE,
+    typeof routes === "string" ? Buffer.from(routes) : routes,
+  );
   for (const name of readdirSync(target)) {
     const stale =
       TEMPORARY_FILE.test(name) ||
-      (DYNAMIC_FILE.test(name) && name !== TRAEFIK_ROUTES_FILE && !files.has(name));
+      (DYNAMIC_FILE.test(name) &&
+        name !== TRAEFIK_ROUTES_FILE &&
+        !files.has(name) &&
+        !keep.has(name));
     if (stale) rmSync(join(target, name), { recursive: true, force: true });
   }
   fsyncDirectory(target);

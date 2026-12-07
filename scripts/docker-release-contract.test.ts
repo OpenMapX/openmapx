@@ -344,6 +344,16 @@ describe("Docker release trust gate", () => {
         resolve(import.meta.dirname, "ci/await-registry-digest.sh"),
         join(temp, "source/scripts/ci/await-registry-digest.sh"),
       );
+      writeFileSync(
+        join(temp, "source/release-floor.json"),
+        JSON.stringify({ version: 1, upgradeFloor: null }),
+      );
+      const git = join(bin, "git");
+      writeFileSync(
+        git,
+        '#!/usr/bin/env sh\nif [ "$3" = "rev-list" ]; then echo "4211"; exit 0; fi\nexit 1\n',
+      );
+      chmodSync(git, 0o755);
       mkdirSync(join(temp, "release-plan"));
       writeFileSync(
         join(temp, "release-plan/release-plan.json"),
@@ -390,6 +400,8 @@ describe("Docker release trust gate", () => {
         buildMetadata,
         databaseMigrationHead: { tag: "0001_newest_change", when: 1794754360788 },
         stateEpoch: RELEASE_STATE_EPOCH,
+        sourceSequence: 4211,
+        createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
         producer: {
           repository: "OpenMapX/openmapx",
           workflowPath: ".github/workflows/ci.yml",
@@ -488,5 +500,188 @@ describe("Docker release trust gate", () => {
       "RELEASE_ID: $" + "{{ github.sha }}-$" + "{{ github.run_id }}-$" + "{{ github.run_attempt }}",
     );
     expect(release).toContain("runAttempt = Number(process.env.GITHUB_RUN_ATTEMPT)");
+  });
+
+  it("writes sourceSequence from the first-parent count and copies the floor file", () => {
+    expect(release).toContain("fetch-depth: 0");
+    expect(release).toContain("filter: tree:0");
+    expect(release).toContain("rev-list --count --first-parent");
+    expect(release).toContain("release-floor.json");
+  });
+
+  describe("release-floor.json validation in the promotion step", () => {
+    function runPromoteWithFloor(floorFile: unknown) {
+      const promotionStart = release.indexOf(
+        "- name: Promote every scanned digest to SHA and assemble the release manifest",
+      );
+      const promotionEnd = release.indexOf(
+        "- name: Publish the immutable release manifest",
+        promotionStart,
+      );
+      const promotionStep = release.slice(promotionStart, promotionEnd);
+      const run = promotionStep.match(/ {8}run: \|\n([\s\S]*)/)?.[1];
+      if (run === undefined) throw new Error("promotion step is missing its shell script");
+      const script = run
+        .split("\n")
+        .map((line) => (line.startsWith("          ") ? line.slice(10) : line))
+        .join("\n");
+
+      const temp = mkdtempSync(join(tmpdir(), "openmapx-floor-contract-"));
+      try {
+        const bin = join(temp, "bin");
+        mkdirSync(bin);
+        const apps = ["api", "web", "data-manager", "ops-agent", "transitous-runner"];
+        for (const app of apps) {
+          const digestDir = join(temp, "digests", `docker-digest-${app}-1`);
+          mkdirSync(digestDir, { recursive: true });
+          writeFileSync(join(digestDir, "a".repeat(64)), "");
+        }
+        const buildMetadata = {
+          version: 1,
+          images: Object.fromEntries(
+            apps.map((app) => [
+              app,
+              {
+                inputHash: "c".repeat(64),
+                sourceRevision: "a".repeat(40),
+                builtAt: "2026-09-05T12:00:00.000Z",
+              },
+            ]),
+          ),
+        };
+        mkdirSync(join(temp, "source/apps/api/src/db/migrations/meta"), { recursive: true });
+        writeFileSync(
+          join(temp, "source/apps/api/src/db/migrations/meta/_journal.json"),
+          JSON.stringify({
+            entries: [{ idx: 0, tag: "0000_initial", when: 1 }],
+          }),
+        );
+        mkdirSync(join(temp, "source/scripts/ci"), { recursive: true });
+        copyFileSync(
+          resolve(import.meta.dirname, "ci/await-registry-digest.sh"),
+          join(temp, "source/scripts/ci/await-registry-digest.sh"),
+        );
+        writeFileSync(join(temp, "source/release-floor.json"), JSON.stringify(floorFile));
+        const git = join(bin, "git");
+        writeFileSync(
+          git,
+          '#!/usr/bin/env sh\nif [ "$3" = "rev-list" ]; then echo "4211"; exit 0; fi\nexit 1\n',
+        );
+        chmodSync(git, 0o755);
+        mkdirSync(join(temp, "release-plan"));
+        writeFileSync(
+          join(temp, "release-plan/release-plan.json"),
+          JSON.stringify({
+            version: 1,
+            release: `${"a".repeat(40)}-1-1`,
+            sourceRevision: "a".repeat(40),
+            images: apps.map((app) => ({ app, rebuild: true })),
+            buildMetadata,
+          }),
+        );
+        const docker = join(bin, "docker");
+        writeFileSync(
+          docker,
+          '#!/usr/bin/env sh\nif [ "$3" = "inspect" ]; then echo "sha256:' +
+            "a".repeat(64) +
+            '"; fi\n',
+        );
+        chmodSync(docker, 0o755);
+        const scriptPath = join(temp, "promote.sh");
+        writeFileSync(scriptPath, script);
+
+        execFileSync("bash", ["-eu", scriptPath], {
+          cwd: temp,
+          stdio: "pipe",
+          env: {
+            ...process.env,
+            PATH: `${bin}:${process.env.PATH}`,
+            GITHUB_RUN_ID: "1",
+            GITHUB_RUN_ATTEMPT: "1",
+            GITHUB_REPOSITORY: "OpenMapX/openmapx",
+            GITHUB_EVENT_NAME: "push",
+            IMAGE_PREFIX: "example.invalid/openmapx",
+            RELEASE_MANIFEST_IMAGE: "example.invalid/openmapx/release-manifest",
+            RELEASE_SHA: "a".repeat(40),
+            RELEASE_ID: `${"a".repeat(40)}-1-1`,
+          },
+        });
+        return JSON.parse(
+          readFileSync(join(temp, "release-manifest", "release-manifest.json"), "utf8"),
+        );
+      } finally {
+        rmSync(temp, { recursive: true, force: true });
+      }
+    }
+
+    it("copies a valid upgradeFloor with or without a reason", () => {
+      const withReason = runPromoteWithFloor({
+        version: 1,
+        upgradeFloor: {
+          sourceSequence: 4211,
+          release: "v1.2.0-rc.1",
+          reason: "r".repeat(500),
+        },
+      });
+      expect(withReason.upgradeFloor).toEqual({
+        sourceSequence: 4211,
+        release: "v1.2.0-rc.1",
+        reason: "r".repeat(500),
+      });
+
+      const withoutReason = runPromoteWithFloor({
+        version: 1,
+        upgradeFloor: {
+          sourceSequence: 4000,
+          release: "v1.0.0",
+        },
+      });
+      expect(withoutReason.upgradeFloor).toEqual({
+        sourceSequence: 4000,
+        release: "v1.0.0",
+      });
+    });
+
+    it.each([
+      ["non-integer sourceSequence", { sourceSequence: "4000", release: "v1.0.0", reason: "x" }],
+      ["non-positive sourceSequence", { sourceSequence: 0, release: "v1.0.0", reason: "x" }],
+      [
+        "sourceSequence greater than computed sequence",
+        { sourceSequence: 4212, release: "v1.0.0", reason: "x" },
+      ],
+      ["release without v prefix", { sourceSequence: 4000, release: "1.0.0", reason: "x" }],
+      ["non-semver release", { sourceSequence: 4000, release: "v1.0", reason: "x" }],
+      [
+        "reason longer than 500 characters",
+        { sourceSequence: 4000, release: "v1.0.0", reason: "r".repeat(501) },
+      ],
+      ["non-string reason", { sourceSequence: 4000, release: "v1.0.0", reason: 42 }],
+    ])("rejects an invalid upgradeFloor: %s", (_label, upgradeFloor) => {
+      expect(() => runPromoteWithFloor({ version: 1, upgradeFloor })).toThrow();
+    });
+  });
+});
+
+describe("the operations agent image labels", () => {
+  it("labels the agent image with the release-helper interface versions", () => {
+    const dockerfile = read("apps/ops-agent/Dockerfile");
+    const runner = dockerfile.slice(dockerfile.lastIndexOf("\nFROM "));
+    expect(runner).toContain(" AS runner\n");
+    expect(runner).toContain('LABEL openmapx.release-helper.versions="1"\n');
+    expect(runner).toContain('LABEL openmapx.configuration-handoff.version="1"\n');
+  });
+
+  it("bundles the release helper at the entry the launch runs, and copies it into the image", async () => {
+    const { RUNTIME_BUNDLES } = await import("./build-runtime-bundles.mjs");
+    const { RELEASE_HELPER_ENTRY } = await import(
+      "../packages/core/src/ops/release-helper-records"
+    );
+    const agent = RUNTIME_BUNDLES["ops-agent"];
+    expect(RELEASE_HELPER_ENTRY).toBe("dist/release-helper.mjs");
+    expect(agent.outdir).toBe("apps/ops-agent/dist");
+    expect(agent.entries["release-helper"]).toBe("packages/cli/src/release-helper/main.ts");
+    expect(read("apps/ops-agent/Dockerfile")).toContain(
+      "COPY --chown=node:node --from=bundle /app/apps/ops-agent/dist ./apps/ops-agent/dist\n",
+    );
   });
 });

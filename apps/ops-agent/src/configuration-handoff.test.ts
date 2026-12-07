@@ -16,13 +16,6 @@ const facts = {
   imageId: image,
   user: "1000:1000",
   groups: ["10"],
-  envNames: [
-    "HOME",
-    "OPS_CONFIGURATION_HANDOFF_ID",
-    "OPENMAPX_LEASE_ID",
-    "OPENMAPX_LEASE_CHILD",
-    "DOCKER_CONFIG",
-  ],
   dockerSocketSource: "/var/run/docker.sock",
   rootMounts: [{ source: "/synthetic/host", target: "/synthetic/host", readOnly: false }],
 };
@@ -57,7 +50,6 @@ describe("configuration helper container", () => {
     imageId: image,
     user: "1000:1000",
     groups: ["999"],
-    envNames: ["PATH", "HOSTNAME", "DOCKER_CONFIG", "OPENMAPX_ROOT_DIR"],
     dockerSocketSource: "/var/run/docker.sock",
     rootMounts: [{ source: "/srv/openmapx", target: "/srv/openmapx", readOnly: false }],
   };
@@ -92,14 +84,11 @@ describe("configuration helper container", () => {
         "type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock",
         "type=bind,source=/srv/openmapx,target=/srv/openmapx",
         `openmapx.configuration-handoff=${handoffId}`,
-        "PATH",
       ]),
     );
     expect(args.filter((arg) => arg === "--mount")).toHaveLength(2);
-    // Only names: Docker copies each value from the agent's own environment.
     const env = args.flatMap((arg, index) => (args[index - 1] === "--env" ? [arg] : []));
     expect(env).toEqual([
-      "PATH",
       "DOCKER_CONFIG=/tmp/docker",
       "OPENMAPX_ROOT_DIR=/srv/openmapx",
       `OPS_CONFIGURATION_HANDOFF_ID=${handoffId}`,
@@ -117,6 +106,15 @@ describe("configuration helper container", () => {
       "node",
       "dist/configuration-handoff-main.mjs",
     ]);
+  });
+
+  it("passes no inherited environment to the helper", () => {
+    const args = launch(agent);
+    const environment = args.flatMap((arg, index) => (args[index - 1] === "--env" ? [arg] : []));
+    expect(environment.length).toBeGreaterThan(0);
+    expect(environment.every((entry) => entry.includes("="))).toBe(true);
+    expect(args).not.toContain("DOMAIN");
+    expect(args).not.toContain("POSTGRES_PASSWORD");
   });
 
   it("gives the helper an agent's narrow mounts as they are, read-only where the agent's are", () => {
@@ -183,7 +181,7 @@ describe("configuration helper container", () => {
       if (format === "{{.Image}}") return image;
       if (format === "{{.Config.User}}") return "1000:1000";
       if (format === "{{json .HostConfig.GroupAdd}}") return '["999"]';
-      if (format?.includes(".Config.Env")) return "OPENMAPX_ROOT_DIR\nPATH\n";
+      if (format?.includes(".Config.Env")) throw new Error("the agent's environment is not read");
       return JSON.stringify(mounts);
     });
   const socket = {
@@ -211,7 +209,6 @@ describe("configuration helper container", () => {
       imageId: image,
       user: "1000:1000",
       groups: ["999"],
-      envNames: ["OPENMAPX_ROOT_DIR", "PATH"],
       dockerSocketSource: "/run/docker.sock",
       rootMounts: [{ source: "/srv/openmapx", target: "/srv/openmapx", readOnly: false }],
     });
@@ -304,7 +301,6 @@ it("requires the actual old image's helper version before any launch", async () 
     if (format === "{{.Image}}") return image;
     if (format === "{{.Config.User}}") return "1000:1000";
     if (format === "{{json .HostConfig.GroupAdd}}") return "[]";
-    if (format?.includes("range .Config.Env")) return "HOME\n";
     if (format === "{{json .Mounts}}")
       return JSON.stringify([
         { Destination: "/var/run/docker.sock", Source: "/var/run/docker.sock" },

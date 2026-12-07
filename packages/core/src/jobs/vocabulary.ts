@@ -73,8 +73,11 @@ export const ADMIN_JOB_TYPES = [
   "artifact.export",
   "artifact.import",
   "artifact.validate",
+  "backup.copy.run",
   "backup.operation.run",
   "backup.prune",
+  "backup.schedule.run",
+  "backup.verify.run",
   "compose.render",
   "compose.start",
   "configuration.apply",
@@ -112,11 +115,20 @@ export const SYSTEM_MAINTENANCE_JOB_TYPES = [
   "system.diagnostics.collect",
 ] as const satisfies readonly AdminJobType[];
 
+/** Administrative job types for backup operations and maintenance. */
+export const BACKUP_JOB_TYPES = [
+  "backup.operation.run",
+  "backup.prune",
+  "backup.schedule.run",
+  "backup.copy.run",
+  "backup.verify.run",
+] as const satisfies readonly AdminJobType[];
+export type BackupJobType = (typeof BACKUP_JOB_TYPES)[number];
+
 /** Administrative job types that maintain their own attention items. */
 export const JOB_TYPES_WITH_OWN_ATTENTION = [
   "system.update",
-  "backup.operation.run",
-  "backup.prune",
+  ...BACKUP_JOB_TYPES,
 ] as const satisfies readonly AdminJobType[];
 
 /** Administrative job types that pause host monitoring while active. */

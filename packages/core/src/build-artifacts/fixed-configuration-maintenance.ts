@@ -88,7 +88,8 @@ type GenerationOperation = Extract<
       | "vault.apply";
   }
 >;
-function address(
+/** The fixed execution address of the child `phase`/`ordinal` under the operation key `root`. */
+export function fixedChildAddress(
   root: string,
   phase: string,
   ordinal: number,
@@ -282,7 +283,7 @@ export function buildFixedConfigurationMaintenancePlan(input: {
       intent.phase === "configuration-commit"
         ? intent.operation
         : { ...intent.operation, planDigest };
-    const execution = address(prepare.operationKey, intent.phase, ordinal, "ops-agent"),
+    const execution = fixedChildAddress(prepare.operationKey, intent.phase, ordinal, "ops-agent"),
       operationFingerprint = configurationMaintenanceEffectFingerprint(body);
     reservations.push({
       version: 1,
@@ -321,7 +322,12 @@ export function buildFixedConfigurationMaintenancePlan(input: {
     kind: "configuration-maintenance.prepare",
     recipient: "data-manager",
     serviceIds,
-    execution: address(prepare.operationKey, "configuration-fence", steps.length, "data-manager"),
+    execution: fixedChildAddress(
+      prepare.operationKey,
+      "configuration-fence",
+      steps.length,
+      "data-manager",
+    ),
     operationFingerprint: controlDigest({
       kind: "configuration-maintenance.prepare",
       ...dmPrepare,
@@ -337,7 +343,12 @@ export function buildFixedConfigurationMaintenancePlan(input: {
           kind: "configuration-helper",
           recipient: "configuration-helper" as const,
           serviceIds: handoff.serviceIds,
-          execution: address(handoffStep.operationKey, "configuration-handoff", 0, "host-cli"),
+          execution: fixedChildAddress(
+            handoffStep.operationKey,
+            "configuration-handoff",
+            0,
+            "host-cli",
+          ),
           operationFingerprint: controlDigest({
             kind: "configuration-helper",
             handoffId: handoff.handoffId,

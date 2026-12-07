@@ -14,6 +14,7 @@ describe("operation-specific authority policy", () => {
       serviceId: "old-svc",
       containerId: "c".repeat(64),
       state: "running" as const,
+      configHash: null,
       provenance: {
         project: "openmapx",
         composeWorkingDirectory: "/trusted",
@@ -92,6 +93,7 @@ describe("operation-specific authority policy", () => {
             serviceId,
             containerId: "a".repeat(64),
             state: "running",
+            configHash: null,
             provenance: {
               project: "openmapx",
               composeWorkingDirectory: "/trusted",

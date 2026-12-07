@@ -1,7 +1,21 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFile } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { releaseHelperRunArgs } from "@openmapx/core/build-artifacts";
+import { services } from "@openmapx/core/server";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import {
+  changesStack,
+  isDatabaseFingerprintRead,
+} from "../apps/api/src/services/__tests__/crash-points/support/effects";
+import {
+  type ContainerRecord,
+  FakeDockerEngine,
+} from "../apps/api/src/services/__tests__/crash-points/support/engine";
 import {
   parseGoTemplate,
   renderGoTemplate,
@@ -132,5 +146,235 @@ describe("crash-point engine templates", () => {
       '"healthy"',
     );
     expect(renderGoTemplate(template, { State: { Status: "running" } })).toBe('"none"');
+  });
+});
+
+describe("crash-point docker-shim", () => {
+  it("reaches the engine with the caller role from its config file even under composeEnvironment()", async () => {
+    const shim = resolve(root, suite, "support/docker-shim.mjs");
+    const received: Array<{ args: string[]; caller: string; env: Record<string, string> }> = [];
+    const server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        received.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ code: 0, stdout: "ok\n", stderr: "" }));
+      });
+    });
+    await new Promise<void>((resolveListen) =>
+      server.listen(0, "127.0.0.1", () => resolveListen()),
+    );
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Server address unavailable");
+    const temp = mkdtempSync(join(tmpdir(), "openmapx-docker-shim-"));
+    const configPath = join(temp, "shim.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({ engine: `http://127.0.0.1:${address.port}/`, role: "helper" }),
+    );
+    try {
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        [shim, "--openmapx-crash-config", configPath, "compose", "config", "-q"],
+        {
+          env: services.composeEnvironment({
+            PATH: process.env.PATH,
+            HOME: temp,
+            DOMAIN: "leaked.invalid",
+            OPENMAPX_CRASH_DOCKER_ENGINE: "http://127.0.0.1:1/",
+            OPENMAPX_CRASH_ROLE: "wrong",
+          }),
+          encoding: "utf8",
+        },
+      );
+      expect(stdout).toBe("ok\n");
+      expect(received).toHaveLength(1);
+      expect(received[0]).toMatchObject({
+        args: ["compose", "config", "-q"],
+        caller: "helper",
+      });
+      expect(received[0]?.env).not.toHaveProperty("DOMAIN");
+      expect(received[0]?.env).not.toHaveProperty("OPENMAPX_CRASH_DOCKER_ENGINE");
+      expect(received[0]?.env).not.toHaveProperty("OPENMAPX_CRASH_ROLE");
+    } finally {
+      await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+});
+
+// The agent reads the database fingerprint with `docker compose exec` before
+// every update. The engine must answer it, or each update retries it for five
+// minutes and then refuses the release; and scenarios must not count it, or a
+// release plan, as an effect of the update.
+describe("crash-point engine database reads and release plans", () => {
+  const infraDir = "/srv/openmapx/infra/docker";
+  const stack = [
+    "compose",
+    "--project-name",
+    "openmapx",
+    "--project-directory",
+    `${infraDir}/state/ops-agent/configuration/.base-cfg1_${"a".repeat(43)}`,
+    "--env-file",
+    `${infraDir}/.env`,
+    "-f",
+    `${infraDir}/state/ops-agent/configuration/generations/cfg1_${"a".repeat(43)}/docker-compose.generated.yml`,
+  ];
+  const postgis = (running: boolean): ContainerRecord => ({
+    Id: "c".repeat(64),
+    Name: "/openmapx-postgis-1",
+    Created: "2026-12-01T00:00:00.000Z",
+    Image: `sha256:${"d".repeat(64)}`,
+    RestartCount: 0,
+    Config: {
+      Image: "postgis/postgis",
+      Labels: {
+        "com.docker.compose.project": "openmapx",
+        "com.docker.compose.service": "postgis",
+        "com.docker.compose.oneoff": "False",
+      },
+      Env: [],
+      User: "",
+      Hostname: "cccccccccccc",
+      Cmd: [],
+      Entrypoint: null,
+    },
+    State: {
+      Status: running ? "running" : "exited",
+      Running: running,
+      Pid: running ? 100 : 0,
+      ExitCode: 0,
+      StartedAt: "2026-12-01T00:00:00.000Z",
+      FinishedAt: "0001-01-01T00:00:00Z",
+    },
+    HostConfig: { Memory: 0, NanoCpus: 0, GroupAdd: null, RestartPolicy: { Name: "always" } },
+    Mounts: [],
+    service: "postgis",
+  });
+
+  async function withEngine(
+    running: boolean,
+    test: (input: {
+      invoke(args: string[]): Promise<{ code: number; stdout?: string; stderr?: string }>;
+      queries: { sql: string; timeZone?: string }[];
+    }) => Promise<void>,
+  ) {
+    const queries: { sql: string; timeZone?: string }[] = [];
+    const engine = new FakeDockerEngine({
+      realDocker: "/nonexistent/docker",
+      startRole: async () => {},
+      stopRole: async () => {},
+      roleState: () => "running",
+      runContainer: () => {
+        throw new Error("No container runs here");
+      },
+      queryDatabase: async (sql, options) => {
+        queries.push({ sql, ...options });
+        return [["1764000000000", "2|1765000000000"]];
+      },
+    });
+    const container = postgis(running);
+    engine.containers.set(container.Id, container);
+    const url = await engine.listen();
+    try {
+      await test({
+        queries,
+        invoke: async (args) => {
+          const response = await fetch(new URL("invoke", url), {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ args, cwd: "/", pid: 1, caller: "agent", env: {}, stdin: "" }),
+          });
+          return (await response.json()) as { code: number; stdout?: string; stderr?: string };
+        },
+      });
+    } finally {
+      await engine.close();
+    }
+  }
+
+  it("answers the agent's fingerprint read from the database, in UTC", async () => {
+    await withEngine(true, async ({ invoke, queries }) => {
+      const fingerprint = await services.readDatabaseFingerprint(infraDir, {
+        retryForMs: 0,
+        run: async (args) => {
+          const answer = await invoke([...stack, ...args]);
+          if (answer.code !== 0) throw new Error(answer.stderr);
+          return { stdout: answer.stdout ?? "" };
+        },
+      });
+      expect(fingerprint).toEqual({
+        newestMigrationAt: 1764000000000,
+        extensionMigrations: { count: 2, newestAppliedAt: 1765000000000 },
+      });
+      expect(queries).toHaveLength(1);
+      expect(queries[0]?.sql).toContain("drizzle.__drizzle_migrations");
+      expect(queries[0]?.timeZone).toBe("UTC");
+    });
+  });
+
+  it("refuses a stopped database and any exec it does not model", async () => {
+    await withEngine(false, async ({ invoke }) => {
+      const answer = await invoke([...stack, "exec", "-T", "postgis", "psql", "-At", "-c", "1"]);
+      expect(answer).toMatchObject({ code: 1, stderr: 'service "postgis" is not running\n' });
+    });
+    await withEngine(true, async ({ invoke, queries }) => {
+      for (const command of [
+        ["exec", "-T", "postgis", "psql", "-At", "-f", "/tmp/script.sql"],
+        ["exec", "-T", "postgis", "psql", "-c", "SELECT 1"],
+        ["exec", "-T", "postgis", "pg_dump", "openmapx"],
+        ["exec", "-T", "api", "psql", "-At", "-c", "SELECT 1"],
+      ])
+        expect((await invoke([...stack, ...command])).code).toBe(125);
+      expect(queries).toEqual([]);
+    });
+  });
+
+  it("counts neither the fingerprint read nor a release plan as an effect", async () => {
+    let read: string[] = [];
+    await services.readDatabaseFingerprint(infraDir, {
+      retryForMs: 0,
+      run: async (args) => {
+        read = [...args];
+        return { stdout: "0|0|" };
+      },
+    });
+    expect(isDatabaseFingerprintRead([...stack, ...read])).toBe(true);
+    expect(changesStack([...stack, ...read], [])).toBe(false);
+    const write = [...read.slice(0, -1), "DELETE FROM drizzle.__drizzle_migrations"];
+    expect(isDatabaseFingerprintRead([...stack, ...write])).toBe(false);
+    expect(changesStack([...stack, ...write], [])).toBe(true);
+    expect(changesStack([...stack, "up", "-d", "api"], [])).toBe(true);
+
+    const digest = "e".repeat(64);
+    const attemptId = "0b3c6d2e-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
+    const launch = (attemptFile: string) =>
+      releaseHelperRunArgs(
+        {
+          user: "1000:1000",
+          groups: ["999"],
+          dockerSocketSource: "/var/run/docker.sock",
+          rootMounts: [{ source: infraDir, target: infraDir, readOnly: true }],
+        },
+        {
+          rootDir: "/srv/openmapx",
+          attemptId,
+          attemptFile,
+          helperImageId: `sha256:${"f".repeat(64)}`,
+        },
+      );
+    const plan = launch(join(services.releasePlanDirectory(infraDir, digest), "attempt.json"));
+    const name = `openmapx-release-helper-${attemptId}`;
+    expect(changesStack(plan, [])).toBe(false);
+    expect(changesStack(["container", "rm", "--force", name], [{ args: plan }])).toBe(false);
+    expect(changesStack(["container", "stop", "-t", "60", name], [{ args: plan }])).toBe(false);
+    expect(changesStack(["container", "rm", "--force", name], [])).toBe(true);
+    const other = ["container", "rm", "--force", "openmapx-api-1"];
+    expect(changesStack(other, [{ args: plan }])).toBe(true);
+    const update = launch(
+      join(services.releaseUpdateDirectory(infraDir, attemptId), "attempt-1.json"),
+    );
+    expect(changesStack(update, [])).toBe(true);
   });
 });

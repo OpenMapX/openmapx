@@ -46,6 +46,8 @@ export const RUNTIME_BUNDLES = {
       agent: "apps/ops-agent/src/index.ts",
       "configuration-handoff-main": "apps/ops-agent/src/configuration-handoff-main.ts",
       cli: "packages/cli/src/index.ts",
+      // A candidate's release helper, which an installed release runs from this image.
+      "release-helper": "packages/cli/src/release-helper/main.ts",
     },
     // The agent and its fixed CLI take built-in service manifests, and the
     // files those services mount, from copies this bundle embeds, not from

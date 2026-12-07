@@ -11,6 +11,7 @@ import {
   parseOpsJobStatusForKind,
   parseOpsResult,
 } from "./contract";
+import { RELEASE_MAINTENANCE_BUDGET_MS } from "./release-helper-records";
 
 const requiredKinds = [
   "service.logs.follow",
@@ -51,11 +52,13 @@ describe("reviewed ops foundation contract", () => {
   it("covers every discovered API authority effect with an owner and execution budget", () => {
     for (const kind of requiredKinds) expect(OPS_OPERATION_KINDS).toContain(kind);
     expect(Object.keys(OPS_KIND_POLICIES).sort()).toEqual([...OPS_OPERATION_KINDS].sort());
-    // Exact existing long-running owners, plus the approved ownership-only
-    // maintenance hour and bounded artifact transfer days. Every other kind
-    // retains the original 30 minute cap.
+    // Exact existing long-running owners, plus the release root's maintenance,
+    // the approved ownership-only maintenance hour, the release download with
+    // its plan and bounded artifact transfer days. Every other kind retains
+    // the original 30 minute cap.
     const extendedBudgets: Record<string, number> = {
-      "configurationMaintenance.prepare": 3600_000,
+      "release.images.pull": 3600_000,
+      "configurationMaintenance.prepare": RELEASE_MAINTENANCE_BUDGET_MS,
       "configurationMaintenance.apply": 3600_000,
       "artifactTransfer.validate": 72 * 3600_000,
       "artifactTransfer.import": 72 * 3600_000,
@@ -87,8 +90,9 @@ describe("reviewed ops foundation contract", () => {
     expect(OPS_KIND_POLICIES["configurationMaintenance.prepare"]).toMatchObject({
       role: "api",
       execution: "async",
-      timeoutMs: 60 * 60_000,
+      timeoutMs: RELEASE_MAINTENANCE_BUDGET_MS,
     });
+    expect(OPS_KIND_POLICIES["configurationMaintenance.apply"].timeoutMs).toBe(60 * 60_000);
     for (const kind of [
       "service.logs.follow",
       "service.pull",

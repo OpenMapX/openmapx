@@ -18,7 +18,9 @@ import {
 } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
+import { parseEnv } from "node:util";
 import { JSON_SCHEMA, load as loadYaml } from "js-yaml";
+import z from "zod/v4";
 import { isComponentId } from "../component-id";
 import { canonicalJson, configurationProjectionFingerprint, type OpsResultFor } from "../ops";
 import type { ConfigurationApplyResult } from "../ops/contract";
@@ -61,9 +63,12 @@ import {
   GENERATED_HARDLINK_PLAN_FILE,
   readConfigurationGenerationBase,
   readDeploymentSetting,
+  readOwnedStateFile,
   SERVICE_SELECTION_FILE,
+  writeServiceSelectionFile,
 } from "./deployment";
 import { EXTENSIONS_SUBNET_ENV } from "./extension-networks";
+import { readExternalProxyNetwork } from "./external-proxy";
 import {
   type PlatformConfiguration,
   platformConfigurationSchema,
@@ -75,6 +80,7 @@ import {
   readProvisionedDatabaseSecrets,
   type UnreadableRoleState,
 } from "./provisioned-secrets";
+import { readCachedReleaseOciDigest } from "./release-cache";
 import {
   canonicalReleaseManifest,
   parseReleaseManifest,
@@ -88,7 +94,13 @@ import {
   releaseServiceFiles,
   ServiceFileError,
 } from "./release-service-files";
-import { buildApiServiceEnv, expandServiceSelection } from "./selection";
+import { releaseUpdateGenerations } from "./release-updates";
+import {
+  buildApiServiceEnv,
+  expandServiceSelection,
+  parseServiceIdList,
+  SERVICE_SELECTION_ENV,
+} from "./selection";
 import { describeServiceFiles, type ServiceFileReportLine } from "./service-file-report";
 import {
   appliedServiceFilePath,
@@ -102,8 +114,20 @@ import {
   serviceFileTreePath,
   writeServiceFileTrees,
 } from "./service-file-store";
-import { overrideOverlay, readServiceOverrides, staleOverrides } from "./service-overrides";
-import { TRAEFIK_STATIC_GENERATION_FILE, writeTraefikDynamicDirectory } from "./traefik-files";
+import {
+  overrideOverlay,
+  readServiceOverrides,
+  readTraefikDynamicOverrideNames,
+  staleOverrides,
+  traefikDynamicOverrideNames,
+} from "./service-overrides";
+import {
+  TRAEFIK_DYNAMIC_FILE_NAME,
+  TRAEFIK_DYNAMIC_GENERATION_DIRECTORY,
+  TRAEFIK_ROUTES_FILE,
+  TRAEFIK_STATIC_GENERATION_FILE,
+  writeTraefikDynamicDirectory,
+} from "./traefik-files";
 import { renderTraefikDynamicConfiguration, renderTraefikDynamicYaml } from "./traefik-renderer";
 import type { LoadedService } from "./types";
 import { seedMissingWritableCopies, seedWritableCopies } from "./writable-copies";
@@ -115,8 +139,48 @@ const RESOLVED_CONFIG_FILE = "resolved-config.generated.json";
 const RESOLVED_CONFIG_VERSION = 1;
 /** The release whose images the generation pins, as its canonical manifest. */
 const RELEASE_MANIFEST_FILE = "release-manifest.json";
+/** The registry OCI digest (`sha256:…`) of the release the generation pins, when it was known at commit. */
+const RELEASE_OCI_DIGEST_FILE = "release-oci-digest";
+const OCI_DIGEST = /^sha256:[a-f0-9]{64}$/;
 const GENERATION_IMAGES_FILE = "images.json";
+/** The pinned `ops-agent` image whose bundled CLI belongs to the generation, or `local`. */
+export const GENERATION_CLI_IMAGE_FILE = "cli-image";
+/** Hash and sorted variable names of `infra/docker/.env` at the time the generation was committed. */
+export const GENERATION_ENV_RECORD_FILE = "env.json";
 const REVISION = /^cfg1_[A-Za-z0-9_-]{43}$/;
+const CLI_IMAGE_REFERENCE = /^(?:local|[a-z0-9._:/-]+@sha256:[a-f0-9]{64})$/;
+
+export interface GenerationEnvironmentRecord {
+  version: 1;
+  sha256: string | null;
+  names: string[];
+}
+
+export interface EnvironmentDifference {
+  changed: boolean;
+  added: string[];
+  removed: string[];
+}
+
+const generationEnvironmentRecordSchema = z.object({
+  version: z.literal(1),
+  sha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .nullable(),
+  names: z.array(z.string().min(1)),
+});
+
+function measureDeploymentEnvironment(infraDir: string): GenerationEnvironmentRecord {
+  const bytes = readOwnedStateFile(join(infraDir, ".env"), 1024 * 1024);
+  if (bytes === null) {
+    return { version: 1, sha256: null, names: [] };
+  }
+  const parsed = parseEnv(bytes.toString("utf8"));
+  const names = Object.keys(parsed).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  return { version: 1, sha256, names };
+}
 
 /**
  * One configuration generation: everything a render needs that is not in the
@@ -174,6 +238,19 @@ export interface CommitConfigurationOptions {
    * removed.
    */
   containerBindMounts?: readonly ContainerBindMounts[];
+  /**
+   * The deployment's settings as `infra/docker/.env` holds them
+   * (`OPENMAPX_PROXY_NETWORK`, `RETENTION_BACKUP_DAYS`), for a process whose
+   * own environment is not the deployment's, such as the release helper.
+   * Omitted, they are read from this process's environment.
+   */
+  env?: Readonly<Record<string, string | undefined>>;
+  /**
+   * The registry OCI digest (`sha256:…`) of the release the generation pins,
+   * recorded in the generation. Omitted, the release cache's digest for that
+   * release is recorded, if it has one.
+   */
+  releaseOciDigest?: string | null;
 }
 
 export interface CommittedConfiguration {
@@ -199,6 +276,14 @@ export class ConfigurationGenerationError extends Error {
   ) {
     super(cause instanceof Error ? cause.message : "Configuration generation failed", { cause });
     this.name = "ConfigurationGenerationError";
+  }
+}
+
+/** `current` no longer names the generation a caller expected; nothing was changed. */
+export class ConfigurationGenerationConflictError extends Error {
+  constructor(readonly currentRevisionId: string | null) {
+    super("Another configuration generation is current");
+    this.name = "ConfigurationGenerationConflictError";
   }
 }
 
@@ -448,10 +533,12 @@ function resolveInput(
   integrationSchemas: ReadonlyMap<string, Record<string, unknown>> | undefined,
   input: ConfigurationInput,
   allowMissingSelected: boolean,
+  externalProxyNetwork: string | null | undefined,
 ) {
   const serviceById = new Map(services.map((service) => [service.manifest.id, service]));
   const expanded = expandServiceSelection([...services], input.selectedRoots, {
     allowMissingSelected,
+    ...(externalProxyNetwork === undefined ? {} : { externalProxyNetwork }),
   });
   if (expanded.missingIds.length > 0) {
     throw new Error(`Selected service(s) are not installed: ${expanded.missingIds.join(", ")}`);
@@ -845,7 +932,19 @@ export function readAppliedServiceSelection(
     }
     return null;
   }
-  const path = join(infraDir, CONFIGURATION_GENERATIONS, active, SERVICE_SELECTION_FILE);
+  const selected = readGenerationSelectedRoots(infraDir, active);
+  const ignored = options.ignoredIds;
+  const expanded = expandServiceSelection(
+    [...services],
+    ignored ? selected.filter((id) => !ignored.has(id)) : selected,
+    { allowMissingSelected: false },
+  );
+  return { enabledIds: new Set(expanded.enabledIds), missingIds: [...expanded.missingIds] };
+}
+
+/** The selection roots a generation was rendered with. */
+function readGenerationSelectedRoots(infraDir: string, revisionId: string): string[] {
+  const path = join(infraDir, CONFIGURATION_GENERATIONS, revisionId, SERVICE_SELECTION_FILE);
   const metadata = lstatSync(path, { bigint: true });
   const { contents } = readGenerationFile(path, metadata, 64 * 1024, [0o400n, 0o600n]);
   const raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(contents)) as unknown;
@@ -856,13 +955,7 @@ export function readAppliedServiceSelection(
   if (!Array.isArray(selected) || selected.some((id) => typeof id !== "string")) {
     throw new Error(`Malformed applied service selection at ${path}`);
   }
-  const ignored = options.ignoredIds;
-  const expanded = expandServiceSelection(
-    [...services],
-    ignored ? (selected as string[]).filter((id) => !ignored.has(id)) : selected,
-    { allowMissingSelected: false },
-  );
-  return { enabledIds: new Set(expanded.enabledIds), missingIds: [...expanded.missingIds] };
+  return selected as string[];
 }
 
 /** Exact service closure of the frozen generated base. */
@@ -1018,6 +1111,20 @@ export function readAppliedReleaseSelection(
 export interface GenerationRelease {
   manifest: ReleaseManifest;
   manifestDigest: string;
+  /**
+   * Registry OCI digest without `sha256:` prefix, as the generation recorded it
+   * at commit, else from the release cache; null when neither has it.
+   */
+  ociDigest: string | null;
+}
+
+/** The release cache's registry digest of a release (`sha256:…`), or null. */
+function cachedOciDigest(infraDir: string, manifestDigest: string): string | null {
+  try {
+    return readCachedReleaseOciDigest(infraDir, manifestDigest);
+  } catch {
+    return null;
+  }
 }
 
 /** The release a retained generation pins, or null when it runs the manifests' own tags. */
@@ -1041,7 +1148,16 @@ export function readGenerationRelease(
     typeof api === "string" ? api.slice(0, Math.max(0, api.lastIndexOf("/api@"))) : "",
   );
   if (canonicalReleaseManifest(manifest) !== raw) throw new Error(UNSAFE);
-  return { manifest, manifestDigest: releaseManifestDigest(manifest) };
+  const manifestDigest = releaseManifestDigest(manifest);
+  let recorded: string | null;
+  try {
+    recorded = readOwnGenerationFile(join(directory, RELEASE_OCI_DIGEST_FILE), [0o400n]).trim();
+    if (!OCI_DIGEST.test(recorded)) throw new Error(UNSAFE);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    recorded = cachedOciDigest(infraDir, manifestDigest);
+  }
+  return { manifest, manifestDigest, ociDigest: recorded?.slice("sha256:".length) ?? null };
 }
 
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
@@ -1104,6 +1220,50 @@ export async function inspectLocalImageIds(
 export function readAppliedRelease(infraDir: string): GenerationRelease | null {
   const active = currentConfigurationGeneration(infraDir);
   return active ? readGenerationRelease(infraDir, active) : null;
+}
+
+/** The `ops-agent` CLI image recorded for a retained generation, or `"local"`. */
+export function readGenerationCliImage(infraDir: string, revisionId: string): string {
+  const directory = dirname(configurationGenerationComposeFile(infraDir, revisionId));
+  const raw = readOwnGenerationFile(join(directory, GENERATION_CLI_IMAGE_FILE), [0o400n, 0o600n]);
+  if (!raw.endsWith("\n")) throw new Error(UNSAFE);
+  const value = raw.slice(0, -1);
+  if (!CLI_IMAGE_REFERENCE.test(value)) throw new Error(UNSAFE);
+  return value;
+}
+
+/**
+ * The `.env` hash and sorted variable names recorded for a retained generation.
+ * Unknown fields written by a later release are ignored.
+ */
+export function readGenerationEnvironmentRecord(
+  infraDir: string,
+  revisionId: string,
+): GenerationEnvironmentRecord {
+  const directory = dirname(configurationGenerationComposeFile(infraDir, revisionId));
+  const raw = readOwnGenerationFile(join(directory, GENERATION_ENV_RECORD_FILE), [0o400n, 0o600n]);
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new Error(UNSAFE);
+  }
+  const parsed = generationEnvironmentRecordSchema.safeParse(value);
+  if (!parsed.success) throw new Error(UNSAFE);
+  return parsed.data;
+}
+
+/** Reports whether `infra/docker/.env` changed since a generation and which variable names were added or removed. */
+export function environmentDifference(infraDir: string, revisionId: string): EnvironmentDifference {
+  const recorded = readGenerationEnvironmentRecord(infraDir, revisionId);
+  const current = measureDeploymentEnvironment(infraDir);
+  const recordedNames = new Set(recorded.names);
+  const currentNames = new Set(current.names);
+  return {
+    changed: recorded.sha256 !== current.sha256,
+    added: current.names.filter((name) => !recordedNames.has(name)),
+    removed: recorded.names.filter((name) => !currentNames.has(name)),
+  };
 }
 
 /**
@@ -1261,9 +1421,16 @@ function readGenerationRetention(infraDir: string): GenerationRetention {
     throw error;
   }
 }
-function retainedConfigurationGenerations(infraDir: string): Set<string> {
+/** The generations retention keeps, or null when every generation must be kept. */
+function retainedConfigurationGenerations(infraDir: string): Set<string> | null {
   const retained = readGenerationRetention(infraDir);
-  return new Set([...retained.conservative, ...Object.values(retained.containers).flat()]);
+  const updates = releaseUpdateGenerations(infraDir);
+  if (updates === null) return null;
+  return new Set([
+    ...retained.conservative,
+    ...Object.values(retained.containers).flat(),
+    ...updates,
+  ]);
 }
 
 async function retainConfigurationGenerations(
@@ -1439,9 +1606,10 @@ async function initializeOwnedConfigurationGenerations(infraDir: string): Promis
   if (pointerTemporaries.length > 0) await syncDirectory(pointerDirectory);
   // Keep space for the next generation and prune only after every existing
   // entry has passed validation.
+  // An update record that cannot be read may name any generation: nothing is pruned.
   const retained = retainedConfigurationGenerations(infraDir);
   const removable = complete
-    .filter((entry) => entry.name !== active && !retained.has(entry.name))
+    .filter((entry) => retained !== null && entry.name !== active && !retained.has(entry.name))
     .sort((a, b) => a.mtimeMs - b.mtimeMs || a.name.localeCompare(b.name));
   let retainedCount = complete.length;
   while (retainedCount > MAX_GENERATIONS - 1) {
@@ -1494,20 +1662,8 @@ function recordedServiceFileTrees(infraDir: string): Set<string> {
   return recorded;
 }
 
-/**
- * Files outside the generation that follow it: Traefik's dynamic directory,
- * with the routes for the enabled first-party services, the writable copies
- * of files their containers rewrite, and the writable data directories
- * Compose would otherwise create as root. Returns what render reports about
- * them.
- */
-function writeStackFiles(
-  infraDir: string,
-  enabled: readonly LoadedService[],
-  context: RenderContext,
-  serviceFiles: ResolvedServiceFiles,
-  writableBindDirs: readonly string[],
-): string[] {
+/** Traefik's routes for the enabled first-party services. */
+function renderStackRoutes(enabled: readonly LoadedService[], context: RenderContext): string {
   const traefik = renderTraefikDynamicConfiguration(
     enabled.filter((service) => service.isBuiltIn).map((service) => service.manifest),
     {
@@ -1515,7 +1671,22 @@ function writeStackFiles(
       resolveProxyHost: (manifest) => resolveProxyHost(manifest, context),
     },
   );
-  const routes = renderTraefikDynamicYaml(traefik);
+  return renderTraefikDynamicYaml(traefik);
+}
+
+/**
+ * Files outside the generation that follow it: Traefik's dynamic directory,
+ * with `routes`, the writable copies of files their containers rewrite, and
+ * the writable data directories Compose would otherwise create as root.
+ * Returns what render reports about them.
+ */
+function writeStackFiles(
+  infraDir: string,
+  enabled: readonly LoadedService[],
+  routes: string,
+  serviceFiles: ResolvedServiceFiles,
+  writableBindDirs: readonly string[],
+): string[] {
   // Traefik watches its dynamic directory, so every file there is replaced,
   // never rewritten in place.
   writeTraefikDynamicDirectory(infraDir, serviceFiles.traefik.dynamic, routes);
@@ -1536,6 +1707,7 @@ export type RenderConfigurationOptions = Pick<
   | "allowMissingSelected"
   | "releaseServiceFiles"
   | "release"
+  | "env"
 > & {
   /** The host's path of `infraDir`, when the caller sees it elsewhere (`RenderContext.checkoutInfraDir`). */
   checkoutInfraDir?: string;
@@ -1617,11 +1789,15 @@ function renderedSecretKeys(
  */
 export function renderConfiguration(options: RenderConfigurationOptions) {
   const { infraDir, input } = options;
+  // Null renders the bundled Traefik; undefined leaves the renderer to read this process's environment.
+  const externalProxyNetwork =
+    options.env === undefined ? undefined : (readExternalProxyNetwork(options.env) ?? null);
   const resolved = resolveInput(
     options.services,
     options.integrationSchemas,
     input,
     options.allowMissingSelected ?? false,
+    externalProxyNetwork,
   );
   const files = options.releaseServiceFiles ?? releaseServiceFiles(options.services);
   const overrides = readServiceOverrides(infraDir, files);
@@ -1660,6 +1836,7 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
     infraDir,
     ...(options.checkoutInfraDir ? { checkoutInfraDir: options.checkoutInfraDir } : {}),
     ...(extensionsSubnet === undefined ? {} : { extensionsSubnet }),
+    ...(externalProxyNetwork === undefined ? {} : { externalProxyNetwork }),
     allServices: resolved.allServices,
     resolvedServiceConfigs: resolved.serviceConfigs,
     serviceConfigEnvKeys: resolved.serviceConfigEnvKeys,
@@ -1696,6 +1873,105 @@ export async function commitConfigurationGeneration(
   );
 }
 
+/**
+ * The Traefik dynamic files a generation's commit published, by name, and its
+ * routes; null for a generation committed before they were kept.
+ */
+function readGenerationTraefikDynamic(
+  infraDir: string,
+  revisionId: string,
+): { files: Map<string, Buffer>; routes: Buffer } | null {
+  // Validates the generation tree: owned, private, no links.
+  const directory = join(
+    dirname(configurationGenerationComposeFile(infraDir, revisionId)),
+    TRAEFIK_DYNAMIC_GENERATION_DIRECTORY,
+  );
+  let names: string[];
+  try {
+    names = readdirSync(directory);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  const files = new Map<string, Buffer>();
+  let routes: Buffer | undefined;
+  for (const name of names) {
+    if (!TRAEFIK_DYNAMIC_FILE_NAME.test(name)) throw new Error(UNSAFE);
+    const path = join(directory, name);
+    const { contents } = readGenerationFile(
+      path,
+      lstatSync(path, { bigint: true }),
+      MAX_GENERATION_BYTES,
+      [0o400n, 0o600n],
+    );
+    if (name === TRAEFIK_ROUTES_FILE) routes = contents;
+    else files.set(name, contents);
+  }
+  if (!routes)
+    throw new Error(`Generation ${revisionId} keeps Traefik dynamic files without routes`);
+  return { files, routes };
+}
+
+/**
+ * Moves `current` to a retained generation, writes its applied roots back to
+ * service-selection.json unless OPENMAPX_ENABLED_SERVICES sets the selection,
+ * and republishes the Traefik dynamic files its commit published from the
+ * release, and its routes, byte for byte. The files the operator's overrides
+ * supply now (`auth.yml`) stay exactly as they are: neither replaced by an
+ * older copy nor removed because the generation lacks them. Renders nothing,
+ * so every recreate afterwards uses the bytes that generation ran with. A
+ * generation committed before its dynamic files were kept leaves the dynamic
+ * directory as it is: `routesRestored` is false. Running it again after an
+ * interruption reaches the same state. With `expectedCurrentRevisionId`, it
+ * changes nothing and throws {@link ConfigurationGenerationConflictError}
+ * unless `current` names that generation, checked under the writer lock.
+ */
+export async function makeGenerationCurrent(
+  infraDir: string,
+  revisionId: string,
+  options: {
+    expectedCurrentRevisionId?: string | null;
+    /** The deployment's settings, for a process whose own environment is not the deployment's; omitted, this process's. */
+    env?: Readonly<Record<string, string | undefined>>;
+  } = {},
+): Promise<{ previousRevisionId: string | null; routesRestored: boolean }> {
+  const result = await withConfigurationGenerationWriter(infraDir, async () => {
+    // Validates the name and that the generation is still retained under generations/.
+    configurationGenerationComposeFile(infraDir, revisionId);
+    if (options.expectedCurrentRevisionId !== undefined) {
+      const current = currentConfigurationGeneration(infraDir);
+      // Thrown once the writer is released, so the caller sees the conflict itself.
+      if (current !== options.expectedCurrentRevisionId) return { conflict: current };
+    }
+    const roots = readGenerationSelectedRoots(infraDir, revisionId);
+    const dynamic = readGenerationTraefikDynamic(infraDir, revisionId);
+    const operatorDynamic = dynamic ? readTraefikDynamicOverrideNames(infraDir) : new Set<string>();
+    if (ensureConfigurationGenerationBase(infraDir, revisionId))
+      await syncDirectory(dirname(configurationGenerationBasePath(infraDir, revisionId)));
+    const previousRevisionId = currentConfigurationGeneration(infraDir);
+    if (previousRevisionId !== revisionId) {
+      const pointer = join(infraDir, CURRENT_CONFIGURATION);
+      const nonce = randomUUID().replaceAll("-", "");
+      const pointerTemporary = join(dirname(pointer), `.${basename(pointer)}.${nonce}.tmp`);
+      symlinkSync(pointerTarget(revisionId), pointerTemporary);
+      try {
+        renameSync(pointerTemporary, pointer);
+      } catch (error) {
+        rmSync(pointerTemporary, { force: true });
+        throw error;
+      }
+      await syncDirectory(dirname(pointer));
+    }
+    if (!parseServiceIdList((options.env ?? process.env)[SERVICE_SELECTION_ENV]))
+      writeServiceSelectionFile(infraDir, roots);
+    if (dynamic)
+      writeTraefikDynamicDirectory(infraDir, dynamic.files, dynamic.routes, operatorDynamic);
+    return { previousRevisionId, routesRestored: dynamic !== null };
+  });
+  if ("conflict" in result) throw new ConfigurationGenerationConflictError(result.conflict ?? null);
+  return result;
+}
+
 async function commitOwnedConfigurationGeneration(
   options: CommitConfigurationOptions,
 ): Promise<CommittedConfiguration> {
@@ -1713,7 +1989,9 @@ async function commitOwnedConfigurationGeneration(
   // This store lock concerns retention only. An invocation-level domain
   // override has already been validated by renderConfiguration above; parsing
   // unrelated host fields again would incorrectly discard that override.
-  const retentionEnv = { RETENTION_BACKUP_DAYS: process.env.RETENTION_BACKUP_DAYS };
+  const retentionEnv = {
+    RETENTION_BACKUP_DAYS: (options.env ?? process.env).RETENTION_BACKUP_DAYS,
+  };
   const oldDays = resolvePlatformConfiguration({
     saved: readAppliedPlatformConfiguration(options.infraDir),
     env: retentionEnv,
@@ -1788,12 +2066,30 @@ async function commitOwnedConfigurationFiles(
       })}\n`,
       0o600,
     );
-    if (pinned)
+    if (pinned) {
       await writeDurable(
         join(temporary, RELEASE_MANIFEST_FILE),
         canonicalReleaseManifest(pinned),
         0o600,
       );
+      // Kept with the generation: the release cache drops older releases' digests.
+      const ociDigest =
+        options.releaseOciDigest === undefined
+          ? cachedOciDigest(infraDir, releaseManifestDigest(pinned))
+          : options.releaseOciDigest;
+      if (ociDigest !== null) {
+        if (!OCI_DIGEST.test(ociDigest)) throw new Error("Bad release OCI digest");
+        await writeDurable(join(temporary, RELEASE_OCI_DIGEST_FILE), `${ociDigest}\n`, 0o400);
+      }
+    }
+    const cliImage = pinned ? releaseServiceImages(pinned)[CORE_SERVICE_ID.opsAgent] : "local";
+    await writeDurable(join(temporary, GENERATION_CLI_IMAGE_FILE), `${cliImage}\n`, 0o400);
+    const environmentRecord = measureDeploymentEnvironment(infraDir);
+    await writeDurable(
+      join(temporary, GENERATION_ENV_RECORD_FILE),
+      `${JSON.stringify(environmentRecord, null, 2)}\n`,
+      0o400,
+    );
     if (options.imageIds) {
       const composed =
         (
@@ -1854,6 +2150,28 @@ async function commitOwnedConfigurationFiles(
       );
       await syncDirectory(join(temporary, dirname(TRAEFIK_STATIC_GENERATION_FILE)));
     }
+    // The dynamic files this commit publishes from the release, and the
+    // routes, kept so that making the generation current again republishes
+    // the same bytes. An operator's overrides are edited by hand outside any
+    // commit, so a generation never keeps them: restoring one could bring
+    // back a password the operator has since changed.
+    const routes = renderStackRoutes(resolved.enabled, context);
+    const operatorDynamic = traefikDynamicOverrideNames(overrides);
+    const dynamicDirectory = join(temporary, TRAEFIK_DYNAMIC_GENERATION_DIRECTORY);
+    if (!existsSync(dirname(dynamicDirectory)))
+      mkdirSync(dirname(dynamicDirectory), { mode: 0o700 });
+    mkdirSync(dynamicDirectory, { mode: 0o700 });
+    for (const [name, bytes] of [
+      ...serviceFiles.traefik.dynamic,
+      [TRAEFIK_ROUTES_FILE, Buffer.from(routes)] as const,
+    ]) {
+      if (!TRAEFIK_DYNAMIC_FILE_NAME.test(name))
+        throw new ServiceFileError(`Unsupported Traefik dynamic file name ${name}`);
+      if (operatorDynamic.has(name)) continue;
+      await writeDurable(join(dynamicDirectory, name), bytes, 0o400);
+    }
+    await syncDirectory(dynamicDirectory);
+    await syncDirectory(dirname(dynamicDirectory));
     const populatedSecrets = [...secrets].filter(([, values]) => Object.keys(values).length > 0);
     if (populatedSecrets.length > 0) {
       const secretsRoot = join(temporary, GENERATED_SECRETS_DIRNAME);
@@ -1940,7 +2258,7 @@ async function commitOwnedConfigurationFiles(
       ...writeStackFiles(
         infraDir,
         resolved.enabled,
-        context,
+        routes,
         serviceFiles,
         rendered.writableBindDirs ?? [],
       ),

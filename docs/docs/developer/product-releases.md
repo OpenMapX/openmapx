@@ -48,6 +48,30 @@ After approval, publication re-reads the same assets and rejects any paused-appr
 
 Preview advances last. Failures before that write leave discovery unchanged. If the registry acknowledgement or readback fails after the write, preview may already point at the fully published candidate; retry inspects and reconciles that exact selection. Retry identical content to finish missing work; do not delete/rewrite published artifacts. A published GitHub release with a failed preview update can resume without uploading or rebuilding. All six immutable version aliases (one per product image and the release-metadata alias) must still exist at the expected digests; a published retry never recreates or overwrites them. An older retry never downgrades a newer preview. Named runs serialize, but GitHub concurrency is not a FIFO queue and does not retain every pending run. Corrected image bytes need another version.
 
+## Promoting a prerelease to stable
+
+A stable release is always the promotion of a published prerelease, without rebuilding any application image. Because readiness rehearsal attaches to the prerelease, every stable release has already been published on `preview` with recorded evidence. A security fix ships as `X.Y.Z-rc.1` and is promoted the same day.
+
+Dispatch operation `promote` on **main** with inputs `from` (a published prerelease, for example `1.4.0-rc.2`) and `version` (the target stable semver, for example `1.4.0`). The `promote` job uses the same `named-release` environment approval as `publish`.
+
+Promotion reads `release-manifest:v<from>` and writes a new manifest that copies the prerelease manifest whole — keeping the five image digests, `buildMetadata`, `producer`, `databaseMigrationHead`, `stateEpoch`, `sourceSequence`, `upgradeFloor`, and every `product` field (`compatibility`, `upgradeOrigins`, `limitations`, `sourceRelease`, `sourceRevision`, `notesSha256`, `impacts`) — changing only `release` (`v<version>`), `createdAt` and `product.version`. It tags the five product images and `release-manifest` at `:v<version>`, publishes the GitHub release with `prerelease: false` and `make_latest: "true"`, verifies asset bytes and attestations, and then moves `stable` and `preview`, each never backwards.
+
+## Ordering fields and the upgrade floor
+
+Every release manifest the Docker producer publishes carries `sourceSequence`, `createdAt` and, when a floor is set, `upgradeFloor`. An installed release orders a candidate by them before it applies it.
+
+- `sourceSequence` is the number of first-parent commits up to and including the release commit (`git rev-list --count --first-parent <sha>`, computed in `.github/workflows/docker.yml`). A higher value is `newer`, a lower one `older`.
+- `createdAt` is the time the manifest was produced. Two manifests with the same `sourceSequence` are a rebuild of one commit: the later `createdAt` is `rebuild`, the earlier one `older`. Promotion copies `sourceSequence` and sets a new `createdAt`.
+- `upgradeFloor` comes from `release-floor.json` at the repository root, read from the release commit:
+
+  ```json
+  { "version": 1, "upgradeFloor": null }
+  ```
+
+  To require an intermediate release, set `upgradeFloor` to `{ "sourceSequence": <n>, "release": "v1.4.0", "reason": "<at most 500 characters>" }`. CI refuses the file unless `version` is 1, `sourceSequence` is a positive integer no greater than the release's own, and `release` is a product version (`vX.Y.Z` or `vX.Y.Z-alpha|beta|rc.N`). An installed release whose `sourceSequence` is below the floor's refuses the candidate as `below_floor` and names `release` as the version to update to first. Raise the floor in a normal PR before the release that needs it.
+
+These manifest fields, and `databaseMigrationHead` and `stateEpoch`, are frozen once a release that reads them is published: installed releases parse and compare them, so a later release may add fields but never rename, remove or reinterpret these.
+
 ## When GitHub requires maintainer workflow authority
 
 GitHub's [Create and Update release endpoints](https://docs.github.com/en/rest/releases/releases?apiVersion=latest) require Workflows write permission when the target's workflow files differ from the default branch. `GITHUB_TOKEN` cannot receive that permission. An existing exact-source tag is not a documented exemption. Eligible older candidates remain supported without rebuilding or changing their source.
@@ -62,15 +86,16 @@ GitHub authorization errors remain errors. They are never treated as a missing d
 
 ## Select updates
 
-| Selection                         | Meaning                                                                                    |
-| --------------------------------- | ------------------------------------------------------------------------------------------ |
-| `OPENMAPX_RELEASE=main`           | Automatic complete development builds; bootstrap default and current test-instance choice. |
-| `OPENMAPX_RELEASE=preview`        | Most recent deliberately published named prerelease. Missing preview fails.                |
-| `OPENMAPX_RELEASE=v0.1.0-alpha.1` | Exact named prerelease; content must match the version.                                    |
-| `OPENMAPX_RELEASE=sha256:<64hex>` | Exact metadata image digest, including an authorized staged candidate.                     |
-| `OPENMAPX_RELEASE=local`          | Explicit local workflow; the applied release pins still apply until cleared.               |
+| Selection                         | Meaning                                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `OPENMAPX_RELEASE=stable`         | Most recent promoted stable named release; default channel. Missing stable fails.                |
+| `OPENMAPX_RELEASE=preview`        | Most recent deliberately published named release. Missing preview fails.                         |
+| `OPENMAPX_RELEASE=main`           | Automatic complete development builds; an instance tracking `main` sets `OPENMAPX_RELEASE=main`. |
+| `OPENMAPX_RELEASE=v0.1.0-alpha.1` | Exact named prerelease; content must match the version.                                          |
+| `OPENMAPX_RELEASE=sha256:<64hex>` | Exact metadata image digest, including an authorized staged candidate.                           |
+| `OPENMAPX_RELEASE=local`          | Explicit local workflow; the applied release pins still apply until cleared.                     |
 
-An exact version may also be stable semver such as `v1.0.0`; installations accept one although none is published yet. The optional trusted repository setting is `OPENMAPX_RELEASE_MANIFEST_REPOSITORY`, default `ghcr.io/openmapx/release-manifest`. No stable/latest channel or main fallback exists. After the first real publication, explicitly choose preview for named prereleases; installation never guesses whether it exists. See [configuration migration](../install/configuration.md#changing-release-selection).
+An exact version may also be stable semver such as `v1.0.0`. The optional trusted repository setting is `OPENMAPX_RELEASE_MANIFEST_REPOSITORY`, default `ghcr.io/openmapx/release-manifest`. The default channel is `stable` with no automatic fallback to a faster channel; set `OPENMAPX_RELEASE=preview` for named prereleases or `OPENMAPX_RELEASE=main` for development builds. See [configuration migration](../install/configuration.md#changing-release-selection).
 
 Use `pnpm openmapx compose release --status` to inspect deliberate pins. For existing installations, `compose release --check` caches a candidate without changing selected pins; System → Updates or authenticated `system update` applies the exact checked ID/digest through the coordinated producer. Bare `compose release` refuses to change a running Data Manager's pin and is limited to bootstrap or exact-match recovery. Normal service commands keep the applied configuration's release pins. A configuration change requires a new check. See [Upgrading](../install/upgrading.md).
 

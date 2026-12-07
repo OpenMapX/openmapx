@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import {
   closeSync,
   constants,
+  fchmodSync,
   fsyncSync,
   openSync,
   renameSync,
@@ -39,9 +40,11 @@ export function fsyncDirectory(path: string): void {
  * The temporary has a random name and is created without following a symlink,
  * so nothing planted beside `path` can redirect the write.
  * A failure after rename may leave the new contents visible with durability
- * unconfirmed; do not infer rollback from a thrown error.
+ * unconfirmed; do not infer rollback from a thrown error. A `mode` given is
+ * set on the temporary before the rename, whatever the umask; without one the
+ * file is created 0600 narrowed by the umask.
  */
-export function atomicWrite(path: string, contents: string, mode = 0o600): void {
+export function atomicWrite(path: string, contents: string, mode?: number): void {
   const temporary = `${path}.tmp-${process.pid}-${randomUUID()}`;
   // Open before entering cleanup: if exclusive creation fails, this path is not ours.
   const descriptor = openSync(
@@ -51,10 +54,11 @@ export function atomicWrite(path: string, contents: string, mode = 0o600): void 
       constants.O_WRONLY |
       constants.O_NOFOLLOW |
       constants.O_NONBLOCK,
-    mode,
+    mode ?? 0o600,
   );
   let failure: { error: unknown } | undefined;
   try {
+    if (mode !== undefined) fchmodSync(descriptor, mode);
     writeFileSync(descriptor, contents, "utf8");
     fsyncSync(descriptor);
   } catch (error) {
