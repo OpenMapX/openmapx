@@ -1,10 +1,11 @@
 /**
  * `apply` mode: verify the candidate's images and the original generation,
  * read the database fingerprint, render and commit the candidate's
- * generation, and migrate. A failure before the first service is replaced
- * ends by the fingerprint: `contained` restores, `partial` keeps the
- * committed generation and leaves the API stopped, `unknown` does nothing
- * more.
+ * generation, migrate, replace the affected services and soak them. Success
+ * is `committed`. A failure ends by the fingerprint: `contained` restores,
+ * `rolled_back` restores and recreates the replaced services from the
+ * original generation, `partial` keeps the committed generation (and brings
+ * back a working agent), `unknown` does nothing more.
  */
 import { join } from "node:path";
 import {
@@ -18,12 +19,30 @@ import {
 import { services as coreServices } from "@openmapx/core/server";
 import { adoptAttemptLease, type HelperClock, systemClock } from "./attempt";
 import { migrateDatabase } from "./migrate";
-import { candidateHead, failureOutcome, readDecidingFingerprint, restoreOriginal } from "./outcome";
+import {
+  candidateHead,
+  failureOutcome,
+  type RestoreResult,
+  readDecidingFingerprint,
+  restoreOriginal,
+} from "./outcome";
 import { ProgressWriter } from "./progress";
 import { helperDocker, renderCandidate } from "./render";
+import {
+  affectedServices,
+  agentHealthy,
+  recreateAgentFromGeneration,
+  replaceServices,
+  rollbackServices,
+  soakServices,
+} from "./replace";
 import { terminalUpdateState, writeUpdateStatus } from "./status-file";
 
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
+const API = coreServices.CORE_SERVICE_ID.api;
+const AGENT = coreServices.CORE_SERVICE_ID.opsAgent;
+/** The service phases of a replacement that a rollback undoes. */
+const REPLACEMENT_PHASES = new Set(["recreate_attempted", "verified"]);
 
 function messageOf(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
@@ -181,37 +200,113 @@ export async function runApplyMode(input: {
       decided = { outcome: "contained", message: "The database migration did not complete" };
     else {
       forward();
-      throw Error("This release helper does not replace services");
+      const affected = await affectedServices(infraDir, revisionId);
+      observed = [...new Set([...observed, ...affected])];
+      const replacement = await replaceServices({
+        infraDir,
+        revisionId,
+        serviceIds: affected,
+        lease,
+        progress,
+        signal,
+        clock,
+      });
+      if (replacement.failed !== null) {
+        progress.record({ failedService: replacement.failed });
+        throw Error(replacement.message ?? `${replacement.failed} failed`);
+      }
+      forward();
+      const soak = await soakServices({
+        infraDir,
+        serviceIds: replacement.replaced,
+        verifiedAt: replacement.verifiedAt,
+        restartCounts: replacement.restartCounts,
+        progress,
+        signal,
+        clock,
+      });
+      if (soak.failed !== null) {
+        progress.record({ failedService: soak.failed });
+        throw Error(soak.message ?? `${soak.failed} failed`);
+      }
+      decided = { outcome: "committed", message: null };
     }
   } catch (error) {
     failure = error;
   }
 
+  const touched = progress.current.services
+    .filter((service) => REPLACEMENT_PHASES.has(service.phase))
+    .map((service) => service.id);
   if (!decided) {
     const after = await readDecidingFingerprint(infraDir, update, clock);
     decided = {
       outcome: failureOutcome({
         before,
         after,
-        replacedAny: false,
+        replacedAny: touched.length > 0,
         candidateHead: candidateHead(update),
       }),
       message: messageOf(failure),
     };
   }
-  if (decided.outcome === "contained") {
+  const { outcome, message } = decided;
+  if (outcome === "contained" || outcome === "rolled_back") {
     progress.record({ phase: "restoring" });
+    let restore: RestoreResult;
     try {
-      await restoreOriginal({
+      restore = await restoreOriginal({
         infraDir,
         update,
-        stoppedApiContainerId,
+        // A replaced API container is recreated from the original generation instead.
+        stoppedApiContainerId: touched.includes(API) ? null : stoppedApiContainerId,
         committedRevisionId,
         lease,
       });
     } catch (error) {
       return end("unknown", messageOf(`The restore failed: ${messageOf(error)}`));
     }
+    const routes =
+      restore.routesRestored === false
+        ? "the original generation recorded no Traefik routes to restore"
+        : null;
+    const noted = (text: string | null) =>
+      routes === null ? text : messageOf(text === null ? routes : `${text}; ${routes}`);
+    if (outcome === "contained") return end(outcome, noted(message));
+    if (restore.conflict)
+      return end(
+        "unknown",
+        messageOf(
+          `${message}; another configuration generation became current, so nothing was rolled back`,
+        ),
+      );
+    const rolledBack = await rollbackServices({
+      infraDir,
+      fromRevisionId: update.from.revisionId,
+      serviceIds: touched,
+      lease,
+      progress,
+      signal,
+      clock,
+    });
+    if (!rolledBack)
+      return end("unknown", noted(messageOf(`${message}; a service could not be rolled back`)));
+    return end(outcome, noted(message));
   }
-  return end(decided.outcome, decided.message);
+  if (outcome === "partial" && touched.includes(AGENT) && !(await agentHealthy())) {
+    try {
+      await recreateAgentFromGeneration({
+        infraDir,
+        revisionId: update.from.revisionId,
+        lease,
+        clock,
+      });
+    } catch (error) {
+      return end(
+        "unknown",
+        messageOf(`${message}; the agent could not be recreated: ${messageOf(error)}`),
+      );
+    }
+  }
+  return end(outcome, message);
 }

@@ -75,9 +75,9 @@ export function candidateHead(
 /**
  * Restore: makes the original generation current again while the pointer
  * still names this attempt's commit, checked under the generation writer's
- * lock (a generation someone else made current is left alone), then starts
- * the API container stopped for the migration. Both are restoring effects,
- * permitted past every deadline while the lease holds.
+ * lock (a generation someone else made current is left alone and reported as
+ * a conflict), then starts the API container stopped for the migration. Both
+ * are restoring effects, permitted past every deadline while the lease holds.
  */
 export async function restoreOriginal(input: {
   infraDir: string;
@@ -85,20 +85,34 @@ export async function restoreOriginal(input: {
   stoppedApiContainerId: string | null;
   committedRevisionId: string | null;
   lease: AttemptLease;
-}): Promise<void> {
+}): Promise<RestoreResult> {
   const { infraDir, update, committedRevisionId } = input;
+  const result: RestoreResult = { conflict: false, routesRestored: null };
   if (committedRevisionId !== null) {
     input.lease.restoring();
     try {
-      await coreServices.makeGenerationCurrent(infraDir, update.from.revisionId, {
+      const made = await coreServices.makeGenerationCurrent(infraDir, update.from.revisionId, {
         expectedCurrentRevisionId: committedRevisionId,
       });
+      result.routesRestored = made.routesRestored;
     } catch (error) {
       if (!(error instanceof coreServices.ConfigurationGenerationConflictError)) throw error;
+      result.conflict = true;
     }
   }
   if (input.stoppedApiContainerId !== null) {
     input.lease.restoring();
     await helperDocker(["start", input.stoppedApiContainerId]);
   }
+  return result;
+}
+
+/**
+ * What a restore did with the pointer: `conflict` when another generation was
+ * current and was left alone, `routesRestored` as `makeGenerationCurrent`
+ * reported it (null when the pointer did not have to move back).
+ */
+export interface RestoreResult {
+  conflict: boolean;
+  routesRestored: boolean | null;
 }

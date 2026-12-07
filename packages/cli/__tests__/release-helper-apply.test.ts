@@ -1,9 +1,20 @@
-import { readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs";
-import { dirname, join } from "node:path";
 import {
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
+import {
+  LEASE_STORE_FILE,
   type LeaseStore,
   leaseRules,
   leaseStoreDirectory,
+  MAINTENANCE_NAMESPACE,
+  maintenanceFileSchema,
   openLeaseStore,
   releaseLeaseTree,
   rootLeaseId,
@@ -12,17 +23,23 @@ import {
   type ExecutionRef,
   type ReleaseAttemptRecord,
   type ReleaseUpdateRecord,
+  releaseAttemptRecordSchema,
   releasePlanRecordSchema,
+  releaseProgressSchema,
+  releaseUpdateRecordSchema,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { leaseStoreRecordSchema } from "../../core/src/ops/lease-records";
 import { runApplyMode } from "../src/release-helper/apply";
 import { HELPER_FORWARD_MARGIN_MS } from "../src/release-helper/attempt";
+import { ProgressWriter } from "../src/release-helper/progress";
 import { renderCandidate } from "../src/release-helper/render";
 import {
   clock,
   containerIdOf,
   docker,
+  generationContainers,
   serviceContainer,
   testClock,
 } from "./helpers/release-helper-docker";
@@ -505,3 +522,231 @@ it("a host-CLI attempt checks its root and leaves the root to its launcher", asy
   expect(store.get(leaseId)?.settlement).toBeUndefined();
   expect(dirname(statusFile())).toBe(join(infraDir, "state", "web"));
 });
+
+/** Every service of G0 runs in a container G0 created, as after its own update. */
+function installed(): void {
+  docker.containers = generationContainers(
+    realpathSync(coreServices.configurationGenerationComposeFile(infraDir, G0)),
+  );
+}
+
+/** Changes a service's definition in the candidate, so the update replaces it. */
+function definitionChanges(serviceId: string): void {
+  editService(rootDir, serviceId, (manifest) => {
+    manifest.container.environment = {
+      ...(manifest.container.environment as Record<string, string>),
+      OPENMAPX_CHANGED_BY_CANDIDATE: "1",
+    };
+  });
+}
+
+/** The candidate's selection adds a service G0 does not define. */
+function g1Adds(serviceId: string): void {
+  coreServices.writeServiceSelectionFile(infraDir, [
+    ...coreServices.DEFAULT_SELECTED_SERVICE_IDS,
+    serviceId,
+  ]);
+}
+
+/**
+ * Every file under `state/ops-agent`, relative to it, but what a generation
+ * renders: the generations, their content-addressed service files and the
+ * Traefik routes making a generation current restores.
+ */
+function filesUnder(directory: string): string[] {
+  const rendered = [
+    join(infraDir, coreServices.CONFIGURATION_DIRECTORY),
+    join(directory, "service-files"),
+    join(directory, "traefik"),
+  ];
+  return readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+    .filter((path) => rendered.every((root) => relative(root, path).startsWith("..")))
+    .map((path) => relative(directory, path));
+}
+
+/** Parses an agent state file with the schema the release that wrote it before the update reads it with. */
+function parseWithPreviousReleaseSchema(path: string): void {
+  const name = basename(path);
+  if (name.endsWith(".lock")) return;
+  const raw = () => JSON.parse(readFileSync(path, "utf8"));
+  if (name === LEASE_STORE_FILE) {
+    const store = raw();
+    expect(store.version).toBe(1);
+    for (const lease of store.leases) leaseStoreRecordSchema.parse(lease);
+  } else if (path.split("/").includes(MAINTENANCE_NAMESPACE)) maintenanceFileSchema.parse(raw());
+  else if (name === "plan.json") releasePlanRecordSchema.parse(raw());
+  else if (name === "update.json") releaseUpdateRecordSchema.parse(raw());
+  else if (name === "progress.json") releaseProgressSchema.parse(raw());
+  else if (/^attempt-[0-9]+\.json$/.test(name)) releaseAttemptRecordSchema.parse(raw());
+  else if (path === coreServices.serviceSelectionPath(infraDir))
+    expect(coreServices.readServiceSelectionFile(infraDir)).not.toBeNull();
+  else throw Error(`No schema reads ${path}`);
+}
+
+it("records the committed revision before touching any service", async () => {
+  installed();
+  docker.failOnFirstRecreate();
+  const changes: Parameters<ProgressWriter["record"]>[0][] = [];
+  const record = ProgressWriter.prototype.record;
+  vi.spyOn(ProgressWriter.prototype, "record").mockImplementation(function (
+    this: ProgressWriter,
+    change,
+  ) {
+    changes.push(change);
+    record.call(this, change);
+  });
+  await runApply({ migrates: false });
+  const committedAt = changes.findIndex((change) => typeof change.committedRevisionId === "string");
+  const attemptedAt = changes.findIndex((change) =>
+    change.services?.some((service) => service.phase === "recreate_attempted"),
+  );
+  expect(committedAt).toBeGreaterThanOrEqual(0);
+  expect(attemptedAt).toBeGreaterThan(committedAt);
+});
+
+it("rolls back in reverse order when a service fails and the fingerprint is unchanged", async () => {
+  installed();
+  definitionChanges("postgis");
+  docker.unhealthyAfterRecreate("web");
+  await expect(runApply({ migrates: false })).resolves.toBe("rolled_back");
+  // data-manager and transitous-runner are release-pinned and not protected, so
+  // they are replaced first and rolled back last.
+  expect(docker.recreatedFrom(G0)).toEqual(["web", "postgis", "transitous-runner", "data-manager"]);
+  expect(currentGeneration()).toBe(G0);
+  expect(readUpdateStatus()).toMatchObject({ state: "none", outcome: "rolled_back" });
+  expect(readProgress()).toMatchObject({ outcome: "rolled_back", failedService: "web" });
+  expect(leaseChild()).toMatchObject({
+    state: "settled",
+    settlement: { outcome: "contained", publication: "committed" },
+  });
+});
+
+it("rollback stops and removes a service G0 does not define instead of recreating it", async () => {
+  installed();
+  g1Adds("martin");
+  docker.unhealthyAfterRecreate("web");
+  await expect(runApply({ migrates: false })).resolves.toBe("rolled_back");
+  expect(docker.recreatedFrom(committedGeneration() ?? "")).toContain("martin");
+  expect(docker.removed()).toContain("martin");
+  expect(docker.recreatedFrom(G0)).not.toContain("martin");
+});
+
+it("ends partial without rollback when the migration committed, keeping G1", async () => {
+  installed();
+  docker.unhealthyAfterRecreate("api");
+  await expect(runApply({ migrates: true })).resolves.toBe("partial");
+  expect(currentGeneration()).toBe(committedGeneration());
+  expect(docker.recreatedFrom(G0)).toEqual([]);
+  expect(readProgress()).toMatchObject({ outcome: "partial", failedService: "api" });
+  expect(readUpdateStatus()).toMatchObject({ state: "failed", outcome: "partial" });
+});
+
+it("recreates the agent from G0 when it was attempted and is unhealthy in a partial update", async () => {
+  installed();
+  docker.unhealthyAfterRecreate("ops-agent");
+  await expect(runApply({ migrates: true })).resolves.toBe("partial");
+  expect(docker.composeCalls().at(-1)).toEqual(
+    expect.arrayContaining([
+      "-f",
+      expect.stringContaining(`generations/${G0}/docker-compose.generated.yml`),
+      "up",
+      "-d",
+      "--force-recreate",
+      "--no-deps",
+      "ops-agent",
+    ]),
+  );
+  expect(docker.recreatedFrom(G0)).toEqual(["ops-agent"]);
+});
+
+it("ends unknown when a rollback recreate fails", async () => {
+  installed();
+  definitionChanges("postgis");
+  docker.unhealthyAfterRecreate("web");
+  docker.failRecreateFrom(G0, "postgis");
+  await expect(runApply({ migrates: false })).resolves.toBe("unknown");
+  expect(docker.recreatedFrom(G0)).toEqual(["web", "postgis", "transitous-runner", "data-manager"]);
+});
+
+it("ends unknown when a newer generation became current before the rollback", async () => {
+  const G2 = await commitGeneration(rootDir, current);
+  await coreServices.makeGenerationCurrent(infraDir, G0);
+  installed();
+  docker.unhealthyAfterRecreate("web");
+  docker.onCall = (args) => {
+    if (args[0] === "compose" && args.includes("exec") && docker.recreates.length > 0) {
+      const pointer = join(infraDir, coreServices.CONFIGURATION_DIRECTORY, "current");
+      symlinkSync(`generations/${G2}`, `${pointer}.swap`);
+      renameSync(`${pointer}.swap`, pointer);
+    }
+  };
+  await expect(runApply({ migrates: false })).resolves.toBe("unknown");
+  expect(currentGeneration()).toBe(G2);
+  expect(docker.recreatedFrom(G0)).toEqual([]);
+});
+
+it("ends unknown when the stopped API container does not start again", async () => {
+  docker.failStart.add(apiContainerOfG0);
+  await expect(runApply({ migrationExit: 1 })).resolves.toBe("unknown");
+});
+
+it("rolls back past the child's deadline, because restoring is never refused by a deadline", async () => {
+  installed();
+  docker.unhealthyAfterRecreate("web");
+  docker.onCall = (args) => {
+    if (args[0] === "compose" && args.includes("exec") && docker.recreates.length > 0)
+      clock.t = childDeadline + HOUR;
+  };
+  await expect(runApply({ migrates: false })).resolves.toBe("rolled_back");
+  expect(docker.recreatedFrom(G0)).toContain("web");
+});
+
+it("commits, settles the child and exits 0 when everything is healthy", async () => {
+  installed();
+  await expect(runApply()).resolves.toBe("committed");
+  expect(leaseChild()).toMatchObject({
+    state: "settled",
+    settlement: { outcome: "committed", publication: "committed" },
+  });
+  expect(readUpdateStatus()).toMatchObject({ state: "none", outcome: "committed" });
+  expect(readProgress()).toMatchObject({ outcome: "committed", failedService: null });
+  expect(currentGeneration()).toBe(committedGeneration());
+  expect(docker.recreated().at(-1)).toBe("ops-agent");
+  expect(clock.t - T0).toBeGreaterThanOrEqual(60_000);
+});
+
+it("fails the soak and rolls back when a replaced service restarts", async () => {
+  installed();
+  docker.onCall = () => {
+    const api = docker.containers.find(
+      (container) =>
+        container.serviceId === "api" && container.labels["com.docker.compose.oneoff"] === "False",
+    );
+    if (readProgressIfAny()?.phase === "soaking" && api) api.restartCount = 1;
+  };
+  await expect(runApply()).resolves.toBe("rolled_back");
+  expect(readProgress()).toMatchObject({ failedService: "api" });
+  expect(docker.recreatedFrom(G0).at(0)).toBe("ops-agent");
+});
+
+it("writes no agent state file in a form the previous release cannot read before it commits", async () => {
+  installed();
+  docker.unhealthyAfterRecreate("web");
+  const agentState = join(infraDir, "state", "ops-agent");
+  const before = filesUnder(agentState);
+  expect(before).toContain(LEASE_STORE_FILE);
+  await expect(runApply({ migrates: false })).resolves.toBe("rolled_back");
+  for (const file of before)
+    expect(() => parseWithPreviousReleaseSchema(join(agentState, file))).not.toThrow();
+  expect(() => coreServices.readGenerationRelease(infraDir, G0)).not.toThrow();
+});
+
+function readProgressIfAny(): Record<string, unknown> | undefined {
+  try {
+    return readProgress();
+  } catch {
+    return undefined;
+  }
+}

@@ -41,10 +41,11 @@ export function emptyInstance(): string {
   return rootDir;
 }
 
-/** Commits a generation of the default selection pinned to `release`, as an installed release would, and returns its id. */
+/** Commits a generation of the default selection (or of `roots`) pinned to `release`, as an installed release would, and returns its id. */
 export async function commitGeneration(
   rootDir: string,
   release: coreServices.ReleaseManifest,
+  roots: readonly string[] = coreServices.DEFAULT_SELECTED_SERVICE_IDS,
 ): Promise<string> {
   const authority = await coreServices.captureReleaseServiceAuthority(rootDir);
   const committed = await coreServices.commitConfigurationGeneration({
@@ -52,7 +53,7 @@ export async function commitGeneration(
     services: authority.services,
     input: {
       domain: "maps.example.org",
-      selectedRoots: [...coreServices.DEFAULT_SELECTED_SERVICE_IDS],
+      selectedRoots: [...roots],
       serviceConfigs: [],
       integrationConfigs: [],
       serviceSecrets: [],

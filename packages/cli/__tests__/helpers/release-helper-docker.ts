@@ -2,9 +2,16 @@
  * an in-memory set of images, containers and one database fingerprint, on a
  * clock the test moves. */
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { services as coreServices } from "@openmapx/core/server";
+import { parse as parseYaml } from "yaml";
 import type { HelperClock } from "../../src/release-helper/attempt";
 import { imageIdOf } from "./release-helper-instance";
+
+export interface HealthProbe {
+  Start: string;
+  ExitCode: number;
+}
 
 export interface FakeContainer {
   id: string;
@@ -14,6 +21,9 @@ export interface FakeContainer {
   labels: Record<string, string>;
   /** Docker's health status; absent without a healthcheck. */
   health?: string;
+  healthLog?: HealthProbe[];
+  restartCount?: number;
+  startedAt?: string;
 }
 
 type Fingerprint = coreServices.DatabaseFingerprint;
@@ -49,6 +59,18 @@ function matches(container: FakeContainer, filter: string): boolean {
     : container.labels[label.slice(0, at)] === label.slice(at + 1);
 }
 
+/** A service's definition in a compose file, or undefined when the file does not define it. */
+function definitionOf(composeFile: string, serviceId: string): Record<string, unknown> | undefined {
+  return parseYaml(readFileSync(composeFile, "utf8")).services?.[serviceId];
+}
+
+/** `docker compose config --hash` stand-in: a digest of the service's rendered definition. */
+export function serviceHash(composeFile: string, serviceId: string): string {
+  const definition = definitionOf(composeFile, serviceId);
+  if (!definition) throw Error(`no such service: ${serviceId}`);
+  return createHash("sha256").update(JSON.stringify(definition)).digest("hex");
+}
+
 export interface MigrationBehaviour {
   /** The exit code; "hang" waits until the container is stopped and exits 143. */
   exit: number | "hang";
@@ -73,6 +95,12 @@ export const docker = {
   failStart: new Set<string>(),
   onCall: undefined as ((args: readonly string[]) => void) | undefined,
   pendingStop: undefined as (() => void) | undefined,
+  /** Services whose first recreate ends unhealthy, or stopped without a healthcheck. */
+  unhealthy: new Set<string>(),
+  /** Recreates that fail: a service, from one generation or from any. */
+  failingRecreates: [] as { revisionId: string | null; serviceId: string }[],
+  failFirstRecreate: false,
+  recreates: [] as { serviceId: string; composeFile: string }[],
   reset() {
     this.calls = [];
     this.missing = new Set();
@@ -84,6 +112,22 @@ export const docker = {
     this.failStart = new Set();
     this.onCall = undefined;
     this.pendingStop = undefined;
+    this.unhealthy = new Set();
+    this.failingRecreates = [];
+    this.failFirstRecreate = false;
+    this.recreates = [];
+  },
+  unhealthyAfterRecreate(serviceId: string) {
+    this.unhealthy.add(serviceId);
+  },
+  failRecreateFrom(revisionId: string, serviceId: string) {
+    this.failingRecreates.push({ revisionId, serviceId });
+  },
+  failOnFirstRecreate() {
+    this.failFirstRecreate = true;
+  },
+  composeCalls(): string[][] {
+    return this.calls.filter((args) => args[0] === "compose");
   },
   composeRuns(): string[][] {
     return this.calls.filter((args) => args[0] === "compose" && subcommand(args) === "run");
@@ -91,6 +135,22 @@ export const docker = {
   composeFileOf(index: number): string {
     const args = this.composeRuns()[index] ?? [];
     return args[args.indexOf("-f") + 1] ?? "";
+  },
+  /** The services `compose up --force-recreate` was asked for, in order. */
+  recreated(): string[] {
+    return this.recreates.map((entry) => entry.serviceId);
+  },
+  /** The services recreated from this generation's compose file, in order. */
+  recreatedFrom(revisionId: string): string[] {
+    return this.recreates
+      .filter((entry) => entry.composeFile.includes(`/generations/${revisionId}/`))
+      .map((entry) => entry.serviceId);
+  },
+  /** The services `compose rm -sf` stopped and removed. */
+  removed(): string[] {
+    return this.composeCalls()
+      .filter((args) => subcommand(args) === "rm")
+      .map((args) => args.at(-1) ?? "");
   },
   stopCalls(): string[][] {
     return this.calls.filter((args) => args[0] === "stop");
@@ -152,6 +212,81 @@ async function composeRun(args: string[]): Promise<{ exitCode: number; stdout: s
   return { exitCode, stdout: "" };
 }
 
+const serviceContainers = (serviceId: string) =>
+  docker.containers.filter(
+    (container) =>
+      container.serviceId === serviceId && container.labels["com.docker.compose.oneoff"] !== "True",
+  );
+
+/** `compose up -d --force-recreate --no-deps <id>`: a new container from the compose file's definition. */
+function composeRecreate(args: string[]): { stdout: string } {
+  const serviceId = args.at(-1) ?? "";
+  const composeFile = args[args.indexOf("-f") + 1] ?? "";
+  const first = docker.failFirstRecreate && docker.recreates.length === 0;
+  docker.recreates.push({ serviceId, composeFile });
+  if (
+    first ||
+    docker.failingRecreates.some(
+      (entry) =>
+        entry.serviceId === serviceId &&
+        (entry.revisionId === null || composeFile.includes(`/generations/${entry.revisionId}/`)),
+    )
+  )
+    throw Error(`Recreating ${serviceId} failed`);
+  const definition = definitionOf(composeFile, serviceId);
+  if (!definition) throw Error(`no such service: ${serviceId}`);
+  const unhealthy = docker.unhealthy.delete(serviceId);
+  const healthcheck = definition.healthcheck !== undefined;
+  docker.containers = docker.containers.filter(
+    (container) => !serviceContainers(serviceId).includes(container),
+  );
+  docker.containers.push({
+    id: containerIdOf(`${serviceId}#${docker.recreates.length}`),
+    serviceId,
+    image: imageIdOf(String(definition.image)),
+    running: !(unhealthy && !healthcheck),
+    labels: {
+      "com.docker.compose.project": "openmapx",
+      "com.docker.compose.service": serviceId,
+      "com.docker.compose.oneoff": "False",
+      "com.docker.compose.project.config_files": composeFile,
+      "com.docker.compose.config-hash": serviceHash(composeFile, serviceId),
+    },
+    ...(healthcheck ? { health: unhealthy ? "unhealthy" : "healthy" } : {}),
+    restartCount: 0,
+    startedAt: new Date(clock.t).toISOString(),
+  });
+  return { stdout: "" };
+}
+
+function inspected(container: FakeContainer, format: string): string {
+  if (format.includes(".RestartCount"))
+    return JSON.stringify({
+      id: container.id,
+      image: container.image,
+      restartCount: container.restartCount ?? 0,
+      state: {
+        Status: container.running ? "running" : "exited",
+        Running: container.running,
+        StartedAt: container.startedAt ?? new Date(0).toISOString(),
+        ...(container.health
+          ? { Health: { Status: container.health, Log: container.healthLog ?? [] } }
+          : {}),
+      },
+    });
+  if (format.includes(".Config.Labels}}"))
+    return JSON.stringify({ id: container.id, image: container.image, labels: container.labels });
+  return JSON.stringify({
+    id: container.id,
+    image: container.image,
+    service: container.labels["com.docker.compose.service"],
+    oneoff: container.labels["com.docker.compose.oneoff"],
+    configFiles: container.labels["com.docker.compose.project.config_files"],
+    state: container.running ? "running" : "exited",
+    health: container.health ?? null,
+  });
+}
+
 /** The `execa` stand-in: answers every Docker call a release helper makes. */
 export async function fakeExeca(
   name: string,
@@ -169,6 +304,20 @@ export async function fakeExeca(
     const command = subcommand(args);
     if (command === "exec") return { stdout: `${readFingerprint()}\n` };
     if (command === "run") return composeRun(args);
+    if (command === "up") return composeRecreate(args);
+    if (command === "rm") {
+      const serviceId = args.at(-1) ?? "";
+      docker.containers = docker.containers.filter(
+        (container) => !serviceContainers(serviceId).includes(container),
+      );
+      return { stdout: "" };
+    }
+    const hashAt = args.indexOf("--hash");
+    if (command === "config" && hashAt > 0) {
+      const file = args[args.indexOf("-f") + 1] ?? "";
+      const ids = (args[hashAt + 1] ?? "").split(",");
+      return { stdout: ids.map((id) => `${id} ${serviceHash(file, id)}`).join("\n") };
+    }
     throw Error(`Unexpected docker ${args.join(" ")}`);
   }
   if (args[0] === "container" && args[1] === "ls") {
@@ -180,23 +329,15 @@ export async function fakeExeca(
         .join("\n"),
     };
   }
-  if (args[0] === "container" && args[1] === "inspect")
+  if (args[0] === "container" && args[1] === "inspect") {
+    const format = args[args.indexOf("--format") + 1] ?? "";
     return {
       stdout: docker.containers
         .filter((container) => args.includes(container.id))
-        .map((container) =>
-          JSON.stringify({
-            id: container.id,
-            image: container.image,
-            service: container.labels["com.docker.compose.service"],
-            oneoff: container.labels["com.docker.compose.oneoff"],
-            configFiles: container.labels["com.docker.compose.project.config_files"],
-            state: container.running ? "running" : "exited",
-            health: container.health ?? null,
-          }),
-        )
+        .map((container) => inspected(container, format))
         .join("\n"),
     };
+  }
   if (args[0] === "stop") {
     for (const container of docker.containers)
       if (args.includes(container.id)) container.running = false;
@@ -243,4 +384,28 @@ export function serviceContainer(serviceId: string, revisionFile: string): FakeC
       "com.docker.compose.project.config_files": revisionFile,
     },
   };
+}
+
+/**
+ * One running container for every service a generation's compose file
+ * defines, as `compose up` of that file creates them: its image, its config
+ * hash, and healthy when the definition has a healthcheck.
+ */
+export function generationContainers(composeFile: string): FakeContainer[] {
+  return Object.entries(
+    parseYaml(readFileSync(composeFile, "utf8")).services as Record<
+      string,
+      Record<string, unknown>
+    >,
+  ).map(([serviceId, definition]) => ({
+    ...serviceContainer(serviceId, composeFile),
+    image: imageIdOf(String(definition.image)),
+    labels: {
+      ...serviceContainer(serviceId, composeFile).labels,
+      "com.docker.compose.config-hash": serviceHash(composeFile, serviceId),
+    },
+    ...(definition.healthcheck !== undefined ? { health: "healthy" } : {}),
+    restartCount: 0,
+    startedAt: new Date(clock.t).toISOString(),
+  }));
 }

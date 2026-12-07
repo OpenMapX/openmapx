@@ -21,7 +21,7 @@ const CONTAINER_FORMAT =
   '{"id":{{json .Id}},"image":{{json .Image}},"labels":{{json .Config.Labels}}}';
 
 /** The stack's service containers, as `serviceDrift` compares them. */
-async function stackContainers(): Promise<coreServices.DriftContainer[]> {
+export async function stackContainers(): Promise<coreServices.DriftContainer[]> {
   const ids = (
     await helperDocker([
       "container",
