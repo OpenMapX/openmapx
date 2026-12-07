@@ -114,6 +114,7 @@ const SERVER = [
   "./services/configuration-schema",
   "./services/secret-key",
   "./services/trusted-integration-schemas",
+  "./storage",
   "./transitous-runner",
   "./types/address",
   "./types/category",
