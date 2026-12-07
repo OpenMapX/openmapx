@@ -333,10 +333,6 @@ export function createPeriodicTaskRunner(deps: {
             finish({ outcome: "stopped" });
           };
 
-          if (controller.signal.aborted) {
-            finish({ outcome: "stopped" });
-            return;
-          }
           controller.signal.addEventListener("abort", onStopAbort, { once: true });
 
           deadlineTimer = setTimeout(() => {
@@ -372,9 +368,10 @@ export function createPeriodicTaskRunner(deps: {
         } catch (err) {
           unlockPromise = Promise.reject(err);
         }
-        // A hung unlock stays queued on the session ahead of any later query, and
-        // a failed one ends the session and its lock, so the connection is
-        // returned either way instead of holding the task back.
+        // A hung unlock stays queued on the session ahead of any later query,
+        // and a lost connection ends the session and its lock, so the connection
+        // is returned either way instead of holding the task back. An unlock the
+        // server answers with an error leaves the lock to the session's end.
         await awaitWithTimeout(
           unlockPromise,
           connectTimeoutMs,
