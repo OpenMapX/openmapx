@@ -15,6 +15,18 @@ export {
 } from "./agent-state";
 export { prepareAgentStores } from "./agent-stores";
 export { BACKUP_FORMAT_VERSION } from "./backup-format";
+export {
+  BACKUP_LABEL_KEY_PATTERN,
+  BACKUP_LABEL_VALUE_PATTERN,
+  BACKUP_MAX_LABELS,
+  BACKUP_PURPOSES,
+  BACKUP_RESERVED_LABELS,
+  BACKUP_SCOPES,
+  type BackupPurpose,
+  type BackupScope,
+  backupLabelsSchema,
+  backupPurposeOf,
+} from "./backup-labels";
 export { type BackupPruneCandidate, backupPruneInventory } from "./backup-prune-plan";
 export { backupRetentionExpiry } from "./backup-retention";
 export {

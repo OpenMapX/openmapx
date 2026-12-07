@@ -9,6 +9,7 @@ import {
 import { prepareConfigurationCandidate } from "./configuration-preparation";
 import {
   authorizeOpsOperation,
+  authorizeOpsResources,
   isTrustedConfigurationApplyOperation,
   MAX_PROTOCOL_NUMBER_LENGTH,
   OPS_ENVELOPE_SCHEMAS,
@@ -2140,4 +2141,33 @@ it("refuses a request body of another protocol version", () => {
   expect(() =>
     parseOpsRequest(request({ kind: "docker.status" }, { version: 2 }), { role: "api" }),
   ).toThrow(OpsContractError);
+});
+
+it("accepts backup.create with scope and labels and authorizes each scope service", async () => {
+  const op = parseOpsRequest(
+    request({
+      kind: "backup.create",
+      backupId: "pre-update-1",
+      scope: { serviceIds: ["postgis"] },
+      labels: { "openmapx.purpose": "pre-update" },
+    }),
+    { role: "api" },
+  ).operation;
+  expect(
+    await authorizeOpsResources(op, {
+      allowBackup: () => true,
+      allowService: (_k, id) => id === "postgis",
+    }),
+  ).toBe(true);
+  expect(
+    await authorizeOpsResources(
+      {
+        kind: "backup.create",
+        backupId: "pre-update-1",
+        scope: { serviceIds: ["traefik"] },
+        labels: { "openmapx.purpose": "pre-update" },
+      },
+      { allowBackup: () => true, allowService: () => true },
+    ),
+  ).toBe(false);
 });

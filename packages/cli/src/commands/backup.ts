@@ -29,9 +29,10 @@ import {
   readErasureJournalKeyFile,
 } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
-import type { Command } from "commander";
+import { type Command, Option } from "commander";
 import { execa } from "execa";
 import kleur from "kleur";
+import { runsInAgent } from "../lib/agent-integrations";
 import {
   nameAppliedMigration,
   readAppliedRelease,
@@ -57,10 +58,14 @@ import {
 const {
   API_DATABASE_ROLE,
   BACKUP_FORMAT_VERSION,
+  BACKUP_SCOPES,
   CORE_SERVICE_ID,
   ServiceRegistry,
+  backupLabelsSchema,
   isSafePostgresIdentifier,
 } = coreServices;
+
+type BackupScope = coreServices.BackupScope;
 
 // ─── Public types ───────────────────────────────────────────────────────────
 
@@ -117,6 +122,8 @@ export interface BackupManifest {
   formatVersion: typeof BACKUP_FORMAT_VERSION;
   name: string;
   createdAt: string;
+  scope: BackupScope;
+  labels: Record<string, string>;
   /** Latest allowed expiry, portable and never extended by a longer policy. */
   expiresAt?: string;
   /** The applied release when the backup was taken; null when the configuration pinned none. */
@@ -285,6 +292,12 @@ export function readBackupManifest(filePath: string): BackupManifest {
   }
   if (raw.formatVersion !== BACKUP_FORMAT_VERSION) {
     throw new Error(`Malformed backup format version in ${filePath}`);
+  }
+  if (typeof raw.scope !== "string" || !(BACKUP_SCOPES as readonly string[]).includes(raw.scope)) {
+    throw new Error(`Malformed backup scope in ${filePath}`);
+  }
+  if (!backupLabelsSchema.safeParse(raw.labels).success) {
+    throw new Error(`Malformed backup labels in ${filePath}`);
   }
   if (raw.release !== null && !isBackupRelease(raw.release)) {
     throw new Error(`Malformed backup release in ${filePath}`);
@@ -648,6 +661,8 @@ export function writeBackupManifestAtomically(filePath: string, manifest: Backup
 export interface CreateBackupOptions {
   rootDir?: string;
   name?: string;
+  serviceIds?: string[];
+  labels?: Record<string, string>;
 }
 
 export interface CreateBackupResult {
@@ -661,6 +676,8 @@ class BackupInterruptedError extends Error {}
 export async function createBackup(opts: CreateBackupOptions = {}): Promise<CreateBackupResult> {
   const name = opts.name ?? defaultBackupName();
   assertValidBackupName(name);
+  const labels = opts.labels === undefined ? {} : backupLabelsSchema.parse(opts.labels);
+  const scope: BackupScope = opts.serviceIds ? "services" : "instance";
   // Validate policy before creating files or stopping services.
   const retentionDays = configuredBackupRetentionDays(opts.rootDir);
 
@@ -670,7 +687,18 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     throw new Error(`Backup directory already exists: ${backupDir}`);
   }
 
-  const targets = await discoverBackupableServices({ rootDir: opts.rootDir });
+  const targets = await discoverBackupableServices({
+    rootDir: opts.rootDir,
+    serviceIds: opts.serviceIds,
+  });
+  if (opts.serviceIds) {
+    const discoveredIds = new Set(targets.map((service) => service.id));
+    for (const serviceId of opts.serviceIds) {
+      if (!discoveredIds.has(serviceId)) {
+        throw new Error(`Service ${serviceId} has no backup volume`);
+      }
+    }
+  }
   if (targets.length === 0) {
     throw new Error(
       "No services with backup-enabled volumes were found (none have volumes[].backup = true).",
@@ -769,6 +797,8 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     formatVersion: BACKUP_FORMAT_VERSION,
     name,
     createdAt: new Date().toISOString(),
+    scope,
+    labels,
     release: appliedRelease
       ? { release: appliedRelease.manifest.release, manifestDigest: appliedRelease.manifestDigest }
       : null,
@@ -1744,8 +1774,23 @@ export function registerBackupCommands(program: Command): void {
     .command("create")
     .description("Create a new backup of all backup-enabled service volumes")
     .option("--name <name>", "Backup name (default: ISO timestamp)")
-    .action(async (options: { name?: string }) => {
+    .option("--services <ids...>", "Restrict backup to a subset of service ids")
+    .addOption(new Option("--labels-json <json>", "JSON object of backup labels").hideHelp())
+    .action(async (options: { name?: string; services?: string[]; labelsJson?: string }) => {
       try {
+        let labels: Record<string, string> | undefined;
+        if (options.labelsJson !== undefined) {
+          if (!runsInAgent() || !process.env.OPENMAPX_CONTROL_EXECUTION) {
+            throw new Error("Labels are set by the operations agent");
+          }
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(options.labelsJson);
+          } catch {
+            throw new Error("Invalid --labels-json: expected a JSON object");
+          }
+          labels = backupLabelsSchema.parse(parsed);
+        }
         // Backups stop the services they copy, so every service is claimed.
         await withHostTargets(
           {
@@ -1754,7 +1799,12 @@ export function registerBackupCommands(program: Command): void {
             // An interrupted backup has stopped its dump and removed its partial archive.
             contained: (error) => error instanceof BackupInterruptedError,
           },
-          () => createBackup({ name: options.name }),
+          () =>
+            createBackup({
+              name: options.name,
+              serviceIds: options.services,
+              labels,
+            }),
         );
       } catch (err) {
         log.err((err as Error).message);

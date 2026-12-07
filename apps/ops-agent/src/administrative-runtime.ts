@@ -981,10 +981,24 @@ export function createAdministrativeRuntime(
   runtime["backup.list"] = async () => inspectBackupInventory(options.rootDir);
   runtime["backup.create"] = async (operation, context) => {
     await withBackupStoreLock(options.rootDir, () =>
-      runFixedCli(["backup", "create", "--name", operation.backupId], {
-        ...context,
-        operationKind: context.claim.operation.kind,
-      }),
+      runFixedCli(
+        [
+          "backup",
+          "create",
+          "--name",
+          operation.backupId,
+          ...(operation.scope?.serviceIds.length
+            ? ["--services", ...operation.scope.serviceIds]
+            : []),
+          ...(operation.labels && Object.keys(operation.labels).length > 0
+            ? ["--labels-json", JSON.stringify(operation.labels)]
+            : []),
+        ],
+        {
+          ...context,
+          operationKind: context.claim.operation.kind,
+        },
+      ),
     );
     return { backupId: operation.backupId };
   };

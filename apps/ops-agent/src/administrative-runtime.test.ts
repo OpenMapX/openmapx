@@ -198,6 +198,41 @@ describe("administrative backup runtime", () => {
     ]);
   });
 
+  it("passes scope and labels to the fixed CLI", async () => {
+    const rootDir = temporaryRoot();
+    const fixedCli = vi.fn(async () => {});
+    const runtime = createUnavailableRuntime();
+    createAdministrativeRuntime(runtime, {
+      rootDir,
+      runFixedCli: fixedCli,
+    });
+
+    await dispatchOpsOperation(
+      runtime,
+      {
+        kind: "backup.create",
+        backupId: "pre-update-1",
+        scope: { serviceIds: ["postgis"] },
+        labels: { "openmapx.purpose": "pre-update" },
+      },
+      context("backup.create"),
+    );
+
+    expect(fixedCli).toHaveBeenCalledWith(
+      [
+        "backup",
+        "create",
+        "--name",
+        "pre-update-1",
+        "--services",
+        "postgis",
+        "--labels-json",
+        '{"openmapx.purpose":"pre-update"}',
+      ],
+      expect.anything(),
+    );
+  });
+
   it.runIf(process.platform === "linux")(
     "lists backups in a checkout whose own directories a umask of 002 left group-writable",
     async () => {

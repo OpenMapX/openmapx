@@ -23,6 +23,7 @@ import {
 import { catalogRuntimeInputsSchema } from "../catalog-pins/review-schemas";
 import { catalogPinSetSchema } from "../catalog-pins/schemas";
 import { BACKUP_FORMAT_VERSION } from "../services/backup-format";
+import { backupLabelsSchema } from "../services/backup-labels";
 import { CORE_RESTART_SERVICE_IDS, RELEASE_PINNED_SERVICE_IDS } from "../services/core-service-ids";
 import { MAX_RECORDED_FILES } from "../services/integration-records";
 import { platformConfigurationSchema } from "../services/platform-configuration";
@@ -625,7 +626,12 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   kindOnly("release.inspect"),
   z.strictObject({ kind: z.literal("release.clear"), releaseId: stableIdSchema }),
   kindOnly("backup.list"),
-  z.strictObject({ kind: z.literal("backup.create"), backupId: backupIdSchema }),
+  z.strictObject({
+    kind: z.literal("backup.create"),
+    backupId: backupIdSchema,
+    scope: z.strictObject({ serviceIds: z.array(serviceIdSchema).min(1).max(64) }).optional(),
+    labels: backupLabelsSchema.optional(),
+  }),
   z.strictObject({
     kind: z.literal("backup.restore"),
     backupId: backupIdSchema,
@@ -990,8 +996,19 @@ export async function authorizeOpsResources(
       )
         return false;
   }
+  if (operation.kind === "backup.create") {
+    for (const serviceId of operation.scope?.serviceIds ?? [])
+      if (
+        NEVER_MANAGE.has(serviceId) ||
+        !(await allowed(policy.allowService?.(operation.kind, serviceId)))
+      )
+        return false;
+  }
   switch (operation.kind) {
     case "backup.create":
+      return allowed(
+        policy.allowBackup?.(operation.kind, operation.backupId, operation.scope?.serviceIds),
+      );
     case "backup.delete":
       return allowed(policy.allowBackup?.(operation.kind, operation.backupId));
     case "backup.restore":

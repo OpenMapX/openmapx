@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execa } from "execa";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createBackup } from "../src/commands/backup";
+import { createBackup, readBackupManifest } from "../src/commands/backup";
 import {
   BackupWriterUnresolvedError,
   pgDumpToFile,
@@ -30,7 +30,14 @@ let events: string[];
 let failedStops: Set<string>;
 let failedStarts: Map<string, number>;
 
-function service(id: string) {
+function service(
+  id: string,
+  options: {
+    backup?: boolean;
+    backupMode?: "tar" | "pg_dump";
+    environment?: Record<string, string>;
+  } = {},
+) {
   mkdirSync(join(root, "services", id), { recursive: true });
   writeFileSync(
     join(root, "services", id, "service.json"),
@@ -39,10 +46,78 @@ function service(id: string) {
       name: id,
       version: "1.0.0",
       quality: "built-in",
-      container: { image: "synthetic/service", tag: "fixture" },
-      volumes: [{ name: `openmapx-${id}-data`, mountAt: "/data", backup: true, backupMode: "tar" }],
+      container: {
+        image: "synthetic/service",
+        tag: "fixture",
+        ...(options.environment ? { environment: options.environment } : {}),
+      },
+      volumes:
+        options.backup === false
+          ? []
+          : [
+              {
+                name: `openmapx-${id}-data`,
+                mountAt: "/data",
+                backup: true,
+                backupMode: options.backupMode ?? "tar",
+              },
+            ],
     }),
   );
+}
+
+function composeCalls(): string[][] {
+  return vi
+    .mocked(execa)
+    .mock.calls.filter(([command]) => command === "docker")
+    .map(([, args]) => {
+      const list = (args ?? []) as string[];
+      const composeIndex = list.indexOf("compose");
+      if (composeIndex === -1) return list;
+      let cursor = composeIndex + 1;
+      while (cursor < list.length) {
+        const token = list[cursor];
+        if (token === "-f" || token === "-p" || token === "--project-directory") {
+          cursor += 2;
+        } else {
+          break;
+        }
+      }
+      return list.slice(cursor);
+    });
+}
+
+function writeManifestFixture(name: string, body: Record<string, unknown>): string {
+  const dir = join(root, "infra/docker/backups", name);
+  mkdirSync(dir, { recursive: true });
+  const filePath = join(dir, "manifest.json");
+  writeFileSync(filePath, JSON.stringify(body, null, 2), "utf8");
+  return filePath;
+}
+
+function withLabel(labels: Record<string, string>): string {
+  return writeManifestFixture(`labelled-${Math.random().toString(16).slice(2)}`, {
+    formatVersion: 1,
+    name: "labelled",
+    createdAt: "2026-12-01T04:23:00.000Z",
+    scope: "instance",
+    labels,
+    release: null,
+    databaseMigration: null,
+    services: [],
+  });
+}
+
+function withoutScope(): string {
+  return writeManifestFixture("without-scope", {
+    formatVersion: 1,
+    name: "without-scope",
+    createdAt: "2026-12-01T04:23:00.000Z",
+    labels: {},
+    release: null,
+    databaseMigration: null,
+    services: [],
+  });
 }
 
 beforeEach(() => {
@@ -237,3 +312,62 @@ it.each([false, true])(
     expect(forcedExit).not.toHaveBeenCalled();
   },
 );
+
+it("writes scope services and the labels, and dumps only the named service", async () => {
+  service("postgis", {
+    backupMode: "pg_dump",
+    environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
+  });
+  service("tileserver");
+  vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,tileserver");
+  const normal = vi.mocked(execa).getMockImplementation();
+  if (!normal) throw Error("Missing Docker fixture");
+  vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) => {
+    if (command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))) {
+      return Promise.resolve({ exitCode: 0, stdout: "2000\n", stderr: "" });
+    }
+    return Reflect.apply(normal, undefined, [command, args, options]);
+  }) as never);
+
+  const result = await createBackup({
+    rootDir: root,
+    name: "pre-update-job1",
+    serviceIds: ["postgis"],
+    labels: { "openmapx.purpose": "pre-update", "openmapx.job": "job1" },
+  });
+  expect(result.manifest.scope).toBe("services");
+  expect(result.manifest.labels).toEqual({
+    "openmapx.purpose": "pre-update",
+    "openmapx.job": "job1",
+  });
+  expect(result.manifest.services.map((s) => s.id)).toEqual(["postgis"]);
+  expect(composeCalls().filter((args) => args[0] === "stop")).toEqual([]);
+});
+
+it("writes scope instance and empty labels without options", async () => {
+  const result = await createBackup({ rootDir: root, name: "2026-12-01T04-23-00Z" });
+  expect(result.manifest.scope).toBe("instance");
+  expect(result.manifest.labels).toEqual({});
+});
+
+it("refuses a scope service without a backup volume before anything is written", async () => {
+  service("web", { backup: false });
+  vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,web");
+  await expect(createBackup({ rootDir: root, name: "x", serviceIds: ["web"] })).rejects.toThrow(
+    "Service web has no backup volume",
+  );
+  expect(existsSync(join(root, "infra/docker/backups/x"))).toBe(false);
+});
+
+it("reads a manifest labelled openmapx.targetRelease", () => {
+  expect(
+    readBackupManifest(withLabel({ "openmapx.targetRelease": "v1.4.0" })).labels[
+      "openmapx.targetRelease"
+    ],
+  ).toBe("v1.4.0");
+});
+
+it("refuses a manifest without scope and one with a malformed label", () => {
+  expect(() => readBackupManifest(withoutScope())).toThrow("Malformed backup scope");
+  expect(() => readBackupManifest(withLabel({ purpose: "x" }))).toThrow("Malformed backup labels");
+});

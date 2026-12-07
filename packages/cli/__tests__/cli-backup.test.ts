@@ -20,6 +20,7 @@ import { Readable } from "node:stream";
 import { gzipSync } from "node:zlib";
 import { appendErasureRequest, initializeErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
+import { Command } from "commander";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -37,6 +38,7 @@ import {
   preflightRestore,
   pruneExpiredBackups,
   readBackupManifest,
+  registerBackupCommands,
   replayErasureRequests,
   requiredDependentStops,
   resolveBackupDir,
@@ -45,12 +47,17 @@ import {
   writeBackupManifestAtomically,
 } from "../src/commands/backup";
 import { pgDumpToFile, tarVolumeToFile } from "../src/commands/backup-processes";
+import { runsInAgent } from "../src/lib/agent-integrations";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 vi.mock("../src/commands/backup-processes", async (original) => ({
   ...(await original<typeof import("../src/commands/backup-processes")>()),
   pgDumpToFile: vi.fn(),
   tarVolumeToFile: vi.fn(),
+}));
+vi.mock("../src/lib/agent-integrations", async (original) => ({
+  ...(await original<typeof import("../src/lib/agent-integrations")>()),
+  runsInAgent: vi.fn(() => false),
 }));
 
 let tmp: string;
@@ -97,6 +104,8 @@ function writeBackup(name: string, manifest: unknown): string {
     : raw.services;
   const normalized = {
     formatVersion: 1,
+    scope: "instance",
+    labels: {},
     release: null,
     databaseMigration: null,
     ...raw,
@@ -149,6 +158,8 @@ beforeEach(() => {
 
 afterEach(() => {
   delete process.env.RETENTION_BACKUP_DAYS;
+  delete process.env.OPENMAPX_CONTROL_EXECUTION;
+  vi.mocked(runsInAgent).mockReturnValue(false);
   vi.mocked(execa).mockReset();
   vi.mocked(pgDumpToFile).mockReset();
   vi.mocked(tarVolumeToFile).mockReset();
@@ -528,6 +539,8 @@ describe("readBackupManifest", () => {
       formatVersion: 1,
       name: "atomic",
       createdAt: "2026-04-19T00:00:00.000Z",
+      scope: "instance",
+      labels: {},
       release: null,
       databaseMigration: null,
       services: [],
@@ -765,6 +778,8 @@ describe("readBackupManifest", () => {
       formatVersion: 1,
       name: "complete",
       createdAt: "2026-04-19T00:00:00Z",
+      scope: "instance",
+      labels: {},
       release: null,
       databaseMigration: null,
       services: [
@@ -847,6 +862,8 @@ describe("readBackupManifest", () => {
         formatVersion: 1,
         name: "x",
         createdAt: "now",
+        scope: "instance",
+        labels: {},
         release: null,
         databaseMigration: null,
         services: [{ id: "no-volumes", version: "1.0.0" }],
@@ -862,6 +879,8 @@ describe("filterManifestServices", () => {
     formatVersion: 1,
     name: "t",
     createdAt: "now",
+    scope: "instance",
+    labels: {},
     release: null,
     databaseMigration: null,
     services: [
@@ -1943,6 +1962,8 @@ describe("restore data-protection preflight", () => {
       formatVersion: 1,
       name: "protected",
       createdAt,
+      scope: "instance",
+      labels: {},
       release: null,
       databaseMigration: null,
       services: [
@@ -2130,5 +2151,72 @@ describe("deleteBackup", () => {
     expect(() => deleteBackup({ rootDir: tmp, name: "." })).toThrow(/Invalid backup name/);
     expect(existsSync(backupsRoot)).toBe(true);
     expect(existsSync(join(backupsRoot, "keep"))).toBe(true);
+  });
+});
+
+describe("backup create command", () => {
+  class CliExit extends Error {
+    constructor(readonly code: number) {
+      super(`exit ${code}`);
+    }
+  }
+
+  function embeddedManifests(inAgent: boolean): void {
+    vi.mocked(runsInAgent).mockReturnValue(inAgent);
+  }
+
+  async function runCli(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const program = new Command();
+    program.exitOverride();
+    program.configureOutput({
+      writeOut: (str) => {
+        stdout.push(str);
+      },
+      writeErr: (str) => {
+        stderr.push(str);
+      },
+    });
+    registerBackupCommands(program);
+    const logSpy = vi.spyOn(console, "log").mockImplementation((...parts: unknown[]) => {
+      stdout.push(`${parts.map(String).join(" ")}\n`);
+    });
+    const errSpy = vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => {
+      stderr.push(`${parts.map(String).join(" ")}\n`);
+    });
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new CliExit(code ?? 0);
+    }) as never);
+    try {
+      await program.parseAsync(["node", "openmapx", ...args]);
+      return { code: 0, stdout: stdout.join(""), stderr: stderr.join("") };
+    } catch (error) {
+      if (error instanceof CliExit) {
+        return { code: error.code, stdout: stdout.join(""), stderr: stderr.join("") };
+      }
+      if (error && typeof error === "object" && "exitCode" in error) {
+        return {
+          code: Number((error as { exitCode: number }).exitCode),
+          stdout: stdout.join(""),
+          stderr: stderr.join(""),
+        };
+      }
+      throw error;
+    } finally {
+      logSpy.mockRestore();
+      errSpy.mockRestore();
+      exitSpy.mockRestore();
+    }
+  }
+
+  it("refuses --labels-json without the agent's control execution, also inside the agent image", async () => {
+    embeddedManifests(true);
+    expect(
+      await runCli(["backup", "create", "--labels-json", '{"openmapx.purpose":"manual"}']),
+    ).toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining("Labels are set by the operations agent"),
+    });
   });
 });
