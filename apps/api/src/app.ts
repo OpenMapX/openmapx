@@ -721,6 +721,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // process is running the exact image pulled by the update job.
     await jobRunner.initialize();
     startAdminJobReconciliation();
+    if (stopping) return;
     registerExtensionRevocationCheck();
     startPeriodicTasks();
     // Extensions this release cannot run are disabled once no system update is

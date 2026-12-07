@@ -554,6 +554,15 @@ describe("the daily revocation check", () => {
     expect(runCheck).toHaveBeenCalledTimes(1);
   });
 
+  it("still runs when the time of the last read cannot be determined", async () => {
+    let now = 0;
+    registerExtensionRevocationCheck({ nowMs: () => now, random: () => 0, runCheck });
+    readRevocations.mockRejectedValue(new Error("store unreadable"));
+    now = 86_400_000;
+    await registered()?.run({ signal });
+    expect(runCheck).toHaveBeenCalledTimes(1);
+  });
+
   it("counts a failed check as a run, so the next try is a day later", async () => {
     feed({}, { fetchedAtMs: null });
     runCheck.mockRejectedValueOnce(new Error("feed down"));

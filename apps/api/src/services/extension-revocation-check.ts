@@ -243,7 +243,12 @@ export function registerExtensionRevocationCheck(
     intervalMs: REVOCATION_CHECK_INTERVAL_MS,
     async run() {
       const now = nowMs();
-      const lastAttempt = await lastAttemptAtMs(now, lastRunAtMs);
+      let lastAttempt = lastRunAtMs;
+      try {
+        lastAttempt = await lastAttemptAtMs(now, lastRunAtMs);
+      } catch (err) {
+        logFailure("The time of the last revocation read could not be determined", err);
+      }
       if (now < revocationCheckDueAtMs({ startedAtMs, lastAttemptAtMs: lastAttempt, random })) {
         return;
       }
