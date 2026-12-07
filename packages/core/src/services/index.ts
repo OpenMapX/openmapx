@@ -398,13 +398,16 @@ export {
   type ReleaseProducer,
   type ReleaseSelection,
   ReleaseStateEpochError,
+  type ReleaseUpgradeFloor,
   releaseChannel,
   releaseDigestFromPull,
   releaseExtensionProtocols,
+  releaseImpacts,
   releaseManifestDigest,
   releaseManifestImage,
   releaseSelection,
   releaseServiceImages,
+  releaseUpgradeFloor,
   validateResolvedSelection,
 } from "./release-manifest";
 export {

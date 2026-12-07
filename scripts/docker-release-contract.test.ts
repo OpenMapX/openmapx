@@ -344,6 +344,16 @@ describe("Docker release trust gate", () => {
         resolve(import.meta.dirname, "ci/await-registry-digest.sh"),
         join(temp, "source/scripts/ci/await-registry-digest.sh"),
       );
+      writeFileSync(
+        join(temp, "source/release-floor.json"),
+        JSON.stringify({ version: 1, upgradeFloor: null }),
+      );
+      const git = join(bin, "git");
+      writeFileSync(
+        git,
+        '#!/usr/bin/env sh\nif [ "$3" = "rev-list" ]; then echo "4211"; exit 0; fi\nexit 1\n',
+      );
+      chmodSync(git, 0o755);
       mkdirSync(join(temp, "release-plan"));
       writeFileSync(
         join(temp, "release-plan/release-plan.json"),
@@ -390,6 +400,8 @@ describe("Docker release trust gate", () => {
         buildMetadata,
         databaseMigrationHead: { tag: "0001_newest_change", when: 1794754360788 },
         stateEpoch: RELEASE_STATE_EPOCH,
+        sourceSequence: 4211,
+        createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
         producer: {
           repository: "OpenMapX/openmapx",
           workflowPath: ".github/workflows/ci.yml",
@@ -488,5 +500,12 @@ describe("Docker release trust gate", () => {
       "RELEASE_ID: $" + "{{ github.sha }}-$" + "{{ github.run_id }}-$" + "{{ github.run_attempt }}",
     );
     expect(release).toContain("runAttempt = Number(process.env.GITHUB_RUN_ATTEMPT)");
+  });
+
+  it("writes sourceSequence from the first-parent count and copies the floor file", () => {
+    expect(release).toContain("fetch-depth: 0");
+    expect(release).toContain("filter: tree:0");
+    expect(release).toContain("rev-list --count --first-parent");
+    expect(release).toContain("release-floor.json");
   });
 });

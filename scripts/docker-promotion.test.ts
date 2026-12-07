@@ -43,6 +43,7 @@ function promote(
   reusedApps: string[] = [],
   planOverrides: Record<string, unknown> = {},
   journalEntries: unknown[] = [{ idx: 0, tag: "0000_initial", when: 1794754360788 }],
+  upgradeFloor: Record<string, unknown> | null = null,
 ) {
   const temp = mkdtempSync(join(tmpdir(), "openmapx-promotion-"));
   try {
@@ -64,6 +65,22 @@ function promote(
     // The registry wait script, as the workflow checks it out beside the journal.
     mkdirSync(join(temp, "source/scripts/ci"), { recursive: true });
     copyFileSync(awaitDigestScript, join(temp, "source/scripts/ci/await-registry-digest.sh"));
+    writeFileSync(
+      join(temp, "source/release-floor.json"),
+      JSON.stringify({ version: 1, upgradeFloor }),
+    );
+    const git = join(bin, "git");
+    writeFileSync(
+      git,
+      `#!/usr/bin/env sh
+if [ "$1" = "-C" ] && [ "$2" = "source" ] && [ "$3" = "rev-list" ] && [ "$4" = "--count" ] && [ "$5" = "--first-parent" ] && [ "$6" = "${sha}" ]; then
+  echo "4211"
+  exit 0
+fi
+exit 1
+`,
+    );
+    chmodSync(git, 0o755);
     mkdirSync(join(temp, "release-plan"));
     writeFileSync(
       join(temp, "release-plan/release-plan.json"),
@@ -175,6 +192,9 @@ describe("aggregate Docker promotion", () => {
     );
     expect(Object.keys(manifest.images)).toEqual(apps);
     expect(manifest.databaseMigrationHead).toEqual({ tag: "0000_initial", when: 1794754360788 });
+    expect(manifest.sourceSequence).toBe(4211);
+    expect(manifest.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    expect(manifest.upgradeFloor).toBeUndefined();
     expect(manifest.producer).toEqual({
       repository: "OpenMapX/openmapx",
       workflowPath: ".github/workflows/ci.yml",
@@ -253,6 +273,25 @@ describe("aggregate Docker promotion", () => {
       expect(stderr).toContain("The migration journal has no valid newest entry");
     },
   );
+
+  it("copies a non-null upgradeFloor from release-floor.json into the manifest", () => {
+    const floor = {
+      sourceSequence: 4000,
+      release: "v1.0.0",
+      reason: "Migration baseline squashed",
+    };
+    const { manifest, status, stderr } = promote(
+      "",
+      false,
+      [],
+      {},
+      [{ idx: 0, tag: "0000_initial", when: 1794754360788 }],
+      floor,
+    );
+    expect(stderr).toBe("");
+    expect(status).toBe(0);
+    expect(manifest.upgradeFloor).toEqual(floor);
+  });
 
   it("rejects a main tag that does not resolve to the approved digest", () => {
     const { calls, status, stderr } = promote("", true);

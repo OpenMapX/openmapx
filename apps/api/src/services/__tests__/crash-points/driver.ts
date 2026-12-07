@@ -588,8 +588,14 @@ export class CrashHost {
     }
   }
 
+  private releaseSequence = 1000;
+
   private releaseManifest(release: string, images: Record<string, string>) {
-    const builtAt = "2026-11-01T12:00:00.000Z";
+    this.releaseSequence += 1;
+    const sourceSequence = this.releaseSequence;
+    const builtAt = new Date(
+      Date.parse("2026-11-01T12:00:00.000Z") + (sourceSequence - 1000) * 1000,
+    ).toISOString();
     const sourceRevision = createHash("sha1").update(release).digest("hex");
     return `${JSON.stringify({
       buildMetadata: {
@@ -603,6 +609,7 @@ export class CrashHost {
         ),
         version: 1,
       },
+      createdAt: builtAt,
       databaseMigrationHead: (({ tag, when }) => ({ tag, when }))(
         JSON.parse(
           readFileSync(join(REPO, "apps/api/src/db/migrations/meta/_journal.json"), "utf8"),
@@ -619,6 +626,7 @@ export class CrashHost {
       },
       release,
       schemaVersion: 1,
+      sourceSequence,
       stateEpoch: services.RELEASE_STATE_EPOCH,
     })}`;
   }

@@ -104,7 +104,13 @@ describe("shared release manifest", () => {
     // A later release that added `b`, then a still later one that added `a` and `Z`.
     const added = later({ b: 2, a: 1, Z: 0 });
     expect(added).toBe(later({ Z: 0, a: 1, b: 2 }));
-    expect(Object.keys(JSON.parse(added)).slice(-3)).toEqual(["Z", "a", "b"]);
+    expect(Object.keys(JSON.parse(added)).slice(-5)).toEqual([
+      "Z",
+      "a",
+      "b",
+      "createdAt",
+      "sourceSequence",
+    ]);
     expect(releaseManifestDigest(JSON.parse(added) as ReleaseManifest)).toBe(
       releaseManifestDigest(parseReleaseManifest(added)),
     );
