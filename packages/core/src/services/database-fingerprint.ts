@@ -1,7 +1,12 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { DATABASE_SESSION_TIME_ZONE } from "../database-session";
-import { currentConfigurationFile, GENERATED_COMPOSE_FILE, stackComposeArgs } from "./deployment";
+import {
+  composeEnvironment,
+  currentConfigurationFile,
+  GENERATED_COMPOSE_FILE,
+  stackComposeArgs,
+} from "./deployment";
 import type { ReleaseDatabaseMigrationHead } from "./release-manifest";
 
 const DEFAULT_RETRY_FOR_MS = 300_000;
@@ -160,7 +165,7 @@ export async function readDatabaseFingerprint(
     try {
       const { stdout } = await runner(DATABASE_FINGERPRINT_EXEC_ARGS, {
         signal,
-        env: process.env,
+        env: composeEnvironment(),
       });
       return parseDatabaseFingerprint(stdout);
     } catch (error) {

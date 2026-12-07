@@ -328,6 +328,8 @@ export async function dockerCompose(
     ...(cancelSignal ? { cancelSignal } : {}),
     ...(control.killGraceMs === undefined ? {} : { forceKillAfterDelay: control.killGraceMs }),
     cwd: ctx.cwd,
+    env: coreServices.composeEnvironment(),
+    extendEnv: false,
     reject: false,
   });
   // Keep a normal acknowledgement even if cancellation arrived while waiting.

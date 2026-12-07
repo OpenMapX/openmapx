@@ -97,6 +97,7 @@ export async function migrateBeforeApiUpdate(options: { deps: boolean }): Promis
   const stopOnSignal = () => {
     spawn("sh", stopMigrationArgs(labels, coreServices.stackComposeArgs(paths)), {
       cwd: paths.infraDir,
+      env: coreServices.composeEnvironment(),
       detached: true,
       stdio: "ignore",
     }).unref();

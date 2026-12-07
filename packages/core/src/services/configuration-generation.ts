@@ -18,7 +18,9 @@ import {
 } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
+import { parseEnv } from "node:util";
 import { JSON_SCHEMA, load as loadYaml } from "js-yaml";
+import z from "zod/v4";
 import { isComponentId } from "../component-id";
 import { canonicalJson, configurationProjectionFingerprint, type OpsResultFor } from "../ops";
 import type { ConfigurationApplyResult } from "../ops/contract";
@@ -61,6 +63,7 @@ import {
   GENERATED_HARDLINK_PLAN_FILE,
   readConfigurationGenerationBase,
   readDeploymentSetting,
+  readOwnedStateFile,
   SERVICE_SELECTION_FILE,
 } from "./deployment";
 import { EXTENSIONS_SUBNET_ENV } from "./extension-networks";
@@ -117,7 +120,44 @@ const RESOLVED_CONFIG_VERSION = 1;
 /** The release whose images the generation pins, as its canonical manifest. */
 const RELEASE_MANIFEST_FILE = "release-manifest.json";
 const GENERATION_IMAGES_FILE = "images.json";
+/** The pinned `ops-agent` image whose bundled CLI belongs to the generation, or `local`. */
+export const GENERATION_CLI_IMAGE_FILE = "cli-image";
+/** Hash and sorted variable names of `infra/docker/.env` at the time the generation was committed. */
+export const GENERATION_ENV_RECORD_FILE = "env.json";
 const REVISION = /^cfg1_[A-Za-z0-9_-]{43}$/;
+const CLI_IMAGE_REFERENCE = /^(?:local|[a-z0-9._:/-]+@sha256:[a-f0-9]{64})$/;
+
+export interface GenerationEnvironmentRecord {
+  version: 1;
+  sha256: string | null;
+  names: string[];
+}
+
+export interface EnvironmentDifference {
+  changed: boolean;
+  added: string[];
+  removed: string[];
+}
+
+const generationEnvironmentRecordSchema = z.object({
+  version: z.literal(1),
+  sha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .nullable(),
+  names: z.array(z.string().min(1)),
+});
+
+function measureDeploymentEnvironment(infraDir: string): GenerationEnvironmentRecord {
+  const bytes = readOwnedStateFile(join(infraDir, ".env"), 1024 * 1024);
+  if (bytes === null) {
+    return { version: 1, sha256: null, names: [] };
+  }
+  const parsed = parseEnv(bytes.toString("utf8"));
+  const names = Object.keys(parsed).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  return { version: 1, sha256, names };
+}
 
 /**
  * One configuration generation: everything a render needs that is not in the
@@ -1117,6 +1157,44 @@ export function readAppliedRelease(infraDir: string): GenerationRelease | null {
   return active ? readGenerationRelease(infraDir, active) : null;
 }
 
+/** The `ops-agent` CLI image recorded for a retained generation, or `"local"`. */
+export function readGenerationCliImage(infraDir: string, revisionId: string): string {
+  const directory = dirname(configurationGenerationComposeFile(infraDir, revisionId));
+  const raw = readOwnGenerationFile(join(directory, GENERATION_CLI_IMAGE_FILE), [0o400n, 0o600n]);
+  if (!raw.endsWith("\n")) throw new Error(UNSAFE);
+  const value = raw.slice(0, -1);
+  if (!CLI_IMAGE_REFERENCE.test(value)) throw new Error(UNSAFE);
+  return value;
+}
+
+/**
+ * The `.env` hash and sorted variable names recorded for a retained generation.
+ * Unknown fields written by a later release are ignored.
+ */
+export function readGenerationEnvironmentRecord(
+  infraDir: string,
+  revisionId: string,
+): GenerationEnvironmentRecord {
+  const directory = dirname(configurationGenerationComposeFile(infraDir, revisionId));
+  const raw = readOwnGenerationFile(join(directory, GENERATION_ENV_RECORD_FILE), [0o400n, 0o600n]);
+  const parsed = generationEnvironmentRecordSchema.safeParse(JSON.parse(raw));
+  if (!parsed.success) throw new Error(UNSAFE);
+  return parsed.data;
+}
+
+/** Reports whether `infra/docker/.env` changed since a generation and which variable names were added or removed. */
+export function environmentDifference(infraDir: string, revisionId: string): EnvironmentDifference {
+  const recorded = readGenerationEnvironmentRecord(infraDir, revisionId);
+  const current = measureDeploymentEnvironment(infraDir);
+  const recordedNames = new Set(recorded.names);
+  const currentNames = new Set(current.names);
+  return {
+    changed: recorded.sha256 !== current.sha256,
+    added: current.names.filter((name) => !recordedNames.has(name)),
+    removed: recorded.names.filter((name) => !currentNames.has(name)),
+  };
+}
+
 /**
  * The newest retained generation, other than `revisionId`, that pins another
  * release than it does, or null when none is retained or `revisionId` pins
@@ -1805,6 +1883,14 @@ async function commitOwnedConfigurationFiles(
         canonicalReleaseManifest(pinned),
         0o600,
       );
+    const cliImage = pinned ? releaseServiceImages(pinned)[CORE_SERVICE_ID.opsAgent] : "local";
+    await writeDurable(join(temporary, GENERATION_CLI_IMAGE_FILE), `${cliImage}\n`, 0o400);
+    const environmentRecord = measureDeploymentEnvironment(infraDir);
+    await writeDurable(
+      join(temporary, GENERATION_ENV_RECORD_FILE),
+      `${JSON.stringify(environmentRecord, null, 2)}\n`,
+      0o400,
+    );
     if (options.imageIds) {
       const composed =
         (

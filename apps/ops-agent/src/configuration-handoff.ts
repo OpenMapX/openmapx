@@ -13,24 +13,15 @@ const CONFIGURATION_HANDOFF_IMAGE_LABEL = "openmapx.configuration-handoff.versio
 const MOUNT_PATH = /^\/[^,\n\r]*$/;
 /** More would be no layout this release mounts. */
 const MAX_ROOT_MOUNTS = 16;
-/** Variables the helper never inherits from the agent: container identity,
- * Docker client state and the control references the helper receives itself. */
-const NOT_INHERITED = new Set([
-  "HOSTNAME",
-  "DOCKER_CONFIG",
-  "OPS_CONFIGURATION_HANDOFF_ID",
-  "OPENMAPX_MAINTENANCE_ID",
-  "OPENMAPX_LEASE_ID",
-  "OPENMAPX_LEASE_CHILD",
-  "OPENMAPX_ROOT_DIR",
-]);
-
 /** What the helper container needs to act with exactly the agent's authority. */
 export interface AgentContainerFacts {
   imageId: string;
   user: string;
   groups: string[];
-  /** Variable names only: `docker run --env NAME` copies each value from the agent. */
+  /**
+   * The agent's variable names, checked but not passed on: the helper runs
+   * Compose with the image's own environment and `.env`, never the agent's.
+   */
   envNames: string[];
   dockerSocketSource: string;
   /**
@@ -135,21 +126,6 @@ export async function inspectAgentContainer(
   };
 }
 
-/** Only original inherited environment values participate in the private source
- * copy. Container identity and fixed helper transport necessarily differ. */
-function configurationHandoffEnvironmentNames(facts: AgentContainerFacts): string[] {
-  return z
-    .array(
-      z
-        .string()
-        .min(1)
-        .max(256)
-        .regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
-    )
-    .max(256)
-    .refine((names) => Buffer.byteLength(JSON.stringify(names)) <= 8192)
-    .parse([...new Set(facts.envNames.filter((name) => !NOT_INHERITED.has(name)))].sort());
-}
 /** Runs the running agent's image with its identity and mounts, no network and
  * confined resources. The container is kept after it exits, so the agent reads
  * its exit code; the agent removes it once it recorded the outcome. */
@@ -174,11 +150,6 @@ export function configurationHandoffRunArgs(
   ) {
     throw Error("Configuration helper launch rejected");
   }
-  // The helper runs Compose with the agent's environment, like the agent's own
-  // service updates, so variable interpolation matches.
-  const inherited = facts.envNames.filter(
-    (name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !NOT_INHERITED.has(name),
-  );
   const mounts = [
     { source: facts.dockerSocketSource, target: "/var/run/docker.sock", readOnly: false },
     ...facts.rootMounts,
@@ -212,7 +183,6 @@ export function configurationHandoffRunArgs(
       "--mount",
       `type=bind,source=${mount.source},target=${mount.target}${mount.readOnly ? ",readonly" : ""}`,
     ]),
-    ...inherited.flatMap((name) => ["--env", name]),
     "--env",
     "DOCKER_CONFIG=/tmp/docker",
     "--env",
@@ -255,7 +225,6 @@ export async function inspectConfigurationHandoffPrerequisite(input: {
       input.signal,
     );
     if (facts.imageId !== input.imageId) throw new OpsHostUpdateRequiredError();
-    configurationHandoffEnvironmentNames(facts);
     const version = (
       await input.runDocker(
         [

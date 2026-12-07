@@ -37,7 +37,12 @@ export function installCatalogValidationInputsRuntime(
           await docker(
             "docker",
             [...services.stackComposeArgs(options.stack), "config", "--format", "json"],
-            { signal: context.signal, timeout: 30000, maxBuffer: 1024 * 1024 },
+            {
+              signal: context.signal,
+              timeout: 30000,
+              maxBuffer: 1024 * 1024,
+              env: services.composeEnvironment(),
+            },
           )
         ).stdout,
       );

@@ -98,7 +98,12 @@ async function readExportSource(
         await source.execFile(
           "docker",
           [...services.stackComposeArgs(source.stack, existsSync), "config", "--format", "json"],
-          { signal, timeout: 30000, maxBuffer: 1024 * 1024 },
+          {
+            signal,
+            timeout: 30000,
+            maxBuffer: 1024 * 1024,
+            env: services.composeEnvironment(),
+          },
         )
       ).stdout,
     ),

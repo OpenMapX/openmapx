@@ -1,5 +1,10 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFile } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { services } from "@openmapx/core/server";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
@@ -132,5 +137,60 @@ describe("crash-point engine templates", () => {
       '"healthy"',
     );
     expect(renderGoTemplate(template, { State: { Status: "running" } })).toBe('"none"');
+  });
+});
+
+describe("crash-point docker-shim", () => {
+  it("reaches the engine with the caller role from its config file even under composeEnvironment()", async () => {
+    const shim = resolve(root, suite, "support/docker-shim.mjs");
+    const received: Array<{ args: string[]; caller: string; env: Record<string, string> }> = [];
+    const server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        received.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ code: 0, stdout: "ok\n", stderr: "" }));
+      });
+    });
+    await new Promise<void>((resolveListen) =>
+      server.listen(0, "127.0.0.1", () => resolveListen()),
+    );
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Server address unavailable");
+    const temp = mkdtempSync(join(tmpdir(), "openmapx-docker-shim-"));
+    const configPath = join(temp, "shim.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({ engine: `http://127.0.0.1:${address.port}/`, role: "helper" }),
+    );
+    try {
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        [shim, "--openmapx-crash-config", configPath, "compose", "config", "-q"],
+        {
+          env: services.composeEnvironment({
+            PATH: process.env.PATH,
+            HOME: temp,
+            DOMAIN: "leaked.invalid",
+            OPENMAPX_CRASH_DOCKER_ENGINE: "http://127.0.0.1:1/",
+            OPENMAPX_CRASH_ROLE: "wrong",
+          }),
+          encoding: "utf8",
+        },
+      );
+      expect(stdout).toBe("ok\n");
+      expect(received).toHaveLength(1);
+      expect(received[0]).toMatchObject({
+        args: ["compose", "config", "-q"],
+        caller: "helper",
+      });
+      expect(received[0]?.env).not.toHaveProperty("DOMAIN");
+      expect(received[0]?.env).not.toHaveProperty("OPENMAPX_CRASH_DOCKER_ENGINE");
+      expect(received[0]?.env).not.toHaveProperty("OPENMAPX_CRASH_ROLE");
+    } finally {
+      await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+      rmSync(temp, { recursive: true, force: true });
+    }
   });
 });

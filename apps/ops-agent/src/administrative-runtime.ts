@@ -681,6 +681,7 @@ export function createDefaultReleaseEffects(
         signal: context.signal,
         timeout: remainingCliTime(context),
         maxBuffer: MAX_CLI_OUTPUT_BYTES,
+        ...(args[0] === "compose" ? { env: coreServices.composeEnvironment() } : {}),
       };
       if (args[0] === "pull") {
         // A failed pull's stderr says whether the tag exists at all, which

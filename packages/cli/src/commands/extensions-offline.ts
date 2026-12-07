@@ -71,7 +71,14 @@ COMMIT;
       "-At",
       "-q",
     ],
-    { ...cliProcessOptions(), cwd: paths.infraDir, reject: false, input: statement },
+    {
+      ...cliProcessOptions(),
+      cwd: paths.infraDir,
+      env: coreServices.composeEnvironment(),
+      extendEnv: false,
+      reject: false,
+      input: statement,
+    },
   );
   if (result.exitCode !== 0) {
     log.err(

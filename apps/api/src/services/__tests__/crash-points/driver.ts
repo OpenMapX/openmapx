@@ -367,11 +367,6 @@ export class CrashHost {
   private async provision(options: HostOptions) {
     mkdirSync(this.binDir, { recursive: true, mode: 0o755 });
     mkdirSync(this.workDir, { recursive: true, mode: 0o700 });
-    writeFileSync(
-      join(this.binDir, "docker"),
-      `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(SHIM)} "$@"\n`,
-      { mode: 0o755 },
-    );
     this.step("build the runtime bundles");
     this.bundles = await runtimeBundles(REPO);
     this.copyCheckout();
@@ -379,6 +374,7 @@ export class CrashHost {
     this.engine.traceFile = join(this.workDir, "docker-trace.jsonl");
     this.engine.volumeRoot = join(this.root, "volumes");
     await this.engine.listen();
+    this.writeDockerShims();
     for (const proxy of Object.values(this.proxies)) await proxy.listen();
     await this.createDatabase();
     this.publishReleases();
@@ -719,9 +715,36 @@ export class CrashHost {
     );
   }
 
+  /**
+   * Writes one `docker` shim wrapper per caller so Compose invocations that
+   * strip the caller's environment to `composeEnvironment()` still reach the
+   * fake engine with their caller role intact.
+   */
+  private writeDockerShims() {
+    const writeShim = (dir: string, role?: string) => {
+      mkdirSync(dir, { recursive: true, mode: 0o755 });
+      const configPath = join(dir, "shim.json");
+      writeFileSync(
+        configPath,
+        JSON.stringify({ engine: this.engine.url, ...(role ? { role } : {}) }),
+        { mode: 0o644 },
+      );
+      writeFileSync(
+        join(dir, "docker"),
+        `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(SHIM)} --openmapx-crash-config ${JSON.stringify(configPath)} "$@"\n`,
+        { mode: 0o755 },
+      );
+    };
+    writeShim(this.binDir);
+    for (const caller of ["api", "dm", "agent", "helper", "container", "host-cli"]) {
+      writeShim(join(this.binDir, caller), caller);
+    }
+  }
+
   /** The PATH every process of this host sees: the Docker shim first. */
-  private path(): string {
+  private path(caller?: string): string {
     return [
+      ...(caller ? [join(this.binDir, caller)] : []),
       this.binDir,
       dirname(process.execPath),
       "/usr/local/sbin",
@@ -744,7 +767,7 @@ export class CrashHost {
     delete env.NODE_OPTIONS;
     Object.assign(env, this.roleOverrides[role] ?? {});
     Object.assign(env, {
-      PATH: this.path(),
+      PATH: this.path(role),
       NODE_ENV: "production",
       HOST: "127.0.0.1",
       PORT: String(this.ports[role]),
@@ -893,10 +916,11 @@ export class CrashHost {
       if (value !== undefined) env[eq > 0 ? entry.slice(0, eq) : entry] = value;
     }
     const helper = container.Config.Cmd.some((value) => value.includes("configuration-handoff"));
+    const caller = helper ? "helper" : "container";
     Object.assign(env, {
-      PATH: this.path(),
+      PATH: this.path(caller),
       OPENMAPX_CRASH_DOCKER_ENGINE: this.engine.url,
-      OPENMAPX_CRASH_ROLE: helper ? "helper" : "container",
+      OPENMAPX_CRASH_ROLE: caller,
     });
     const image = this.imageNames.get(container.Image);
     const command = [...(container.Config.Entrypoint ?? []), ...container.Config.Cmd];
@@ -969,7 +993,7 @@ export class CrashHost {
           cwd: this.hostDir,
           env: {
             HOME: process.env.HOME ?? this.root,
-            PATH: this.path(),
+            PATH: this.path("host-cli"),
             OPENMAPX_ROOT_DIR: this.hostDir,
             OPENMAPX_CRASH_DOCKER_ENGINE: this.engine.url,
             OPENMAPX_CRASH_ROLE: "host-cli",

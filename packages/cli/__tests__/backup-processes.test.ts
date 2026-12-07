@@ -21,6 +21,11 @@ import { withCliExecutionDeadline } from "../src/lib/execution-deadline";
 
 let root: string;
 
+/** The fixture's behaviour, read by its `docker` from beside itself. */
+function fixtureMode(mode: string) {
+  writeFileSync(join(root, "mode"), mode);
+}
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "openmapx-backup-transport-"));
   mkdirSync(join(root, "services/postgis"), { recursive: true });
@@ -54,8 +59,10 @@ beforeEach(() => {
 const args = process.argv.slice(2);
 const fs = require('node:fs');
 const path = require('node:path');
-const file = name => path.join(process.env.BACKUP_FIXTURE_ROOT, name);
-const mode = process.env.BACKUP_FIXTURE_MODE;
+// Compose runs with a reduced environment, so the fixture finds its state
+// beside itself rather than in variables.
+const file = name => path.join(path.dirname(__dirname), name);
+const mode = fs.readFileSync(file('mode'), 'utf8');
 fs.appendFileSync(file('commands'), JSON.stringify(args) + '\\n');
 if (args[0] === 'compose' && args.includes('config')) {
   process.stdout.write(JSON.stringify({name:'fixture',volumes:{'openmapx-pgdata':{name:'fixture_pgdata'}}}));
@@ -157,38 +164,37 @@ if (mode.startsWith('hold')) {
   vi.stubEnv("OPENMAPX_ROOT_DIR", root);
   vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis");
   vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
-  vi.stubEnv("BACKUP_FIXTURE_MODE", "complete");
-  vi.stubEnv("BACKUP_FIXTURE_ROOT", root);
+  fixtureMode("complete");
 });
 
 it.each(["wrong-token", "duplicate"])("refuses a %s completion record", async (mode) => {
-  vi.stubEnv("BACKUP_FIXTURE_MODE", mode);
+  fixtureMode(mode);
   await expect(createBackup({ rootDir: root, name: "malformed" })).rejects.toThrow(
     /dump completion.*unconfirmed/i,
   );
 });
 
 it("refuses a failed dump even when its Docker client exits zero", async () => {
-  vi.stubEnv("BACKUP_FIXTURE_MODE", "failed-dump");
+  fixtureMode("failed-dump");
   await expect(createBackup({ rootDir: root, name: "failed" })).rejects.toThrow(/pg_dump failed/);
 });
 
 it("recovers a completion line after oversized diagnostics and a missing newline", async () => {
-  vi.stubEnv("BACKUP_FIXTURE_MODE", "diagnostics");
+  fixtureMode("diagnostics");
   await expect(createBackup({ rootDir: root, name: "diagnostics" })).resolves.toMatchObject({
     name: "diagnostics",
   });
 });
 
 it("reports a missing Bash prerequisite distinctly", async () => {
-  vi.stubEnv("BACKUP_FIXTURE_MODE", "bash-missing");
+  fixtureMode("bash-missing");
   await expect(createBackup({ rootDir: root, name: "missing" })).rejects.toThrow(
     "Bash unavailable in postgis image",
   );
 });
 
 it("keeps Docker diagnostics and exit status when the dump has no completion record", async () => {
-  vi.stubEnv("BACKUP_FIXTURE_MODE", "docker-refused");
+  fixtureMode("docker-refused");
   await expect(createBackup({ rootDir: root, name: "refused" })).rejects.toThrow(
     "pg_dump completion is unconfirmed for postgis (exit 1): service postgis is not running",
   );
@@ -197,7 +203,7 @@ it("keeps Docker diagnostics and exit status when the dump has no completion rec
 it.each(["hold", "hold-ignore"])(
   "drains the %s client before cancellation returns",
   async (mode) => {
-    vi.stubEnv("BACKUP_FIXTURE_MODE", mode);
+    fixtureMode(mode);
     const controller = new AbortController();
     const run = pgDumpToFile(
       { cwd: root, composeArgs: ["compose"] },
@@ -223,7 +229,7 @@ it.each(["hold", "hold-ignore"])(
 );
 
 it("waits for the client when the output file fails", async () => {
-  vi.stubEnv("BACKUP_FIXTURE_MODE", "hold");
+  fixtureMode("hold");
   await expect(
     pgDumpToFile({ cwd: root, composeArgs: ["compose"] }, "postgis", "postgres", "synthetic", root),
   ).rejects.toMatchObject({ code: "EISDIR" });
@@ -247,7 +253,7 @@ it("does not launch an already cancelled dump", async () => {
 });
 
 it("spends the existing CLI deadline and drains the client before refusing completion", async () => {
-  vi.stubEnv("BACKUP_FIXTURE_MODE", "hold");
+  fixtureMode("hold");
   vi.stubEnv("OPENMAPX_CLI_DEADLINE_AT", String(Date.now() + 1000));
   await expect(
     withCliExecutionDeadline(["backup", "create"], () =>
@@ -271,7 +277,7 @@ afterEach(() => {
 });
 
 it("refuses a clean Docker exit without a dump completion record", async () => {
-  vi.stubEnv("BACKUP_FIXTURE_MODE", "unconfirmed");
+  fixtureMode("unconfirmed");
   await expect(createBackup({ rootDir: root, name: "incomplete" })).rejects.toThrow(
     /dump completion.*unconfirmed/i,
   );
@@ -357,7 +363,7 @@ it("gives the tar writer an init process and a non-recreating backup bind", asyn
 });
 
 it("drains chatty archive output without terminating a successful writer", async () => {
-  vi.stubEnv("BACKUP_FIXTURE_MODE", "tar-chatty");
+  fixtureMode("tar-chatty");
   await expect(tarVolumeToFile("fixture_volume", root, "archive.gz")).resolves.toBeUndefined();
   expect(readFileSync(join(root, "archive.gz"), "utf8")).toBe("synthetic archive");
 });
@@ -367,7 +373,6 @@ it("refuses a comma in the tar bind path before stopping services", async () => 
   root = `${root},comma`;
   renameSync(oldRoot, root);
   vi.stubEnv("OPENMAPX_ROOT_DIR", root);
-  vi.stubEnv("BACKUP_FIXTURE_ROOT", root);
   vi.stubEnv("PATH", `${join(root, "bin")}${delimiter}${process.env.PATH ?? ""}`);
   const manifestPath = join(root, "services/postgis/service.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
@@ -380,7 +385,7 @@ it("refuses a comma in the tar bind path before stopping services", async () => 
 });
 
 it("reaps the tar client before removing only its named and labelled helper", async () => {
-  vi.stubEnv("BACKUP_FIXTURE_MODE", "tar-hold");
+  fixtureMode("tar-hold");
   const controller = new AbortController();
   const observed = tarVolumeToFile("fixture_volume", root, "archive.gz", controller.signal).catch(
     (error: unknown) => error,
@@ -413,7 +418,7 @@ it("reaps the tar client before removing only its named and labelled helper", as
 });
 
 it("reports an unresolved archive writer instead of assuming a failed removal succeeded", async () => {
-  vi.stubEnv("BACKUP_FIXTURE_MODE", "tar-unresolved");
+  fixtureMode("tar-unresolved");
   const controller = new AbortController();
   const observed = tarVolumeToFile("fixture_volume", root, "archive.gz", controller.signal).catch(
     (error: unknown) => error,
@@ -431,7 +436,7 @@ it("reports an unresolved archive writer instead of assuming a failed removal su
 });
 
 it("can quiesce its owned helper after the existing CLI deadline expires", async () => {
-  vi.stubEnv("BACKUP_FIXTURE_MODE", "tar-hold");
+  fixtureMode("tar-hold");
   vi.stubEnv("OPENMAPX_CLI_DEADLINE_AT", String(Date.now() + 1000));
   await expect(
     withCliExecutionDeadline(["backup", "create"], () =>
@@ -442,7 +447,7 @@ it("can quiesce its owned helper after the existing CLI deadline expires", async
 });
 
 it("reports the engine init prerequisite clearly", async () => {
-  vi.stubEnv("BACKUP_FIXTURE_MODE", "tar-init-missing");
+  fixtureMode("tar-init-missing");
   await expect(tarVolumeToFile("fixture_volume", root, "archive.gz")).rejects.toThrow(
     "Docker init is unavailable",
   );
@@ -456,7 +461,7 @@ it.each([
   { signal: "SIGTERM" as const, group: true },
   { signal: "SIGINT" as const, group: true },
 ])("actual CLI drains its writer on $signal (group=$group)", async ({ signal, group }) => {
-  vi.stubEnv("BACKUP_FIXTURE_MODE", "hold-ignore");
+  fixtureMode("hold-ignore");
   const child = fork(
     resolve(import.meta.dirname, "../src/index.ts"),
     ["backup", "create", "--name", "interrupted"],

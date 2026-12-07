@@ -79,6 +79,7 @@ export function createOwnedServiceResolver(options: {
         signal,
         timeout: 15_000,
         maxBuffer: 1024 * 1024,
+        ...(args[0] === "compose" ? { env: services.composeEnvironment() } : {}),
       });
       signal.throwIfAborted();
       if (Buffer.byteLength(result.stdout) > 1024 * 1024) throw new Error(FAILED);

@@ -92,14 +92,11 @@ describe("configuration helper container", () => {
         "type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock",
         "type=bind,source=/srv/openmapx,target=/srv/openmapx",
         `openmapx.configuration-handoff=${handoffId}`,
-        "PATH",
       ]),
     );
     expect(args.filter((arg) => arg === "--mount")).toHaveLength(2);
-    // Only names: Docker copies each value from the agent's own environment.
     const env = args.flatMap((arg, index) => (args[index - 1] === "--env" ? [arg] : []));
     expect(env).toEqual([
-      "PATH",
       "DOCKER_CONFIG=/tmp/docker",
       "OPENMAPX_ROOT_DIR=/srv/openmapx",
       `OPS_CONFIGURATION_HANDOFF_ID=${handoffId}`,
@@ -117,6 +114,12 @@ describe("configuration helper container", () => {
       "node",
       "dist/configuration-handoff-main.mjs",
     ]);
+  });
+
+  it("passes no inherited environment names to the helper", () => {
+    const args = launch({ ...agent, envNames: ["DOMAIN", "POSTGRES_PASSWORD"] });
+    expect(args).not.toContain("DOMAIN");
+    expect(args).not.toContain("POSTGRES_PASSWORD");
   });
 
   it("gives the helper an agent's narrow mounts as they are, read-only where the agent's are", () => {

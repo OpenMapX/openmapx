@@ -115,7 +115,13 @@ async function waitForPostgres(
         "-t",
         "1",
       ],
-      { ...cliProcessOptions(5_000), cwd: ctx.cwd, reject: false },
+      {
+        ...cliProcessOptions(5_000),
+        cwd: ctx.cwd,
+        env: coreServices.composeEnvironment(),
+        extendEnv: false,
+        reject: false,
+      },
     );
     if (result.exitCode === 0) return;
     if (attempt < 30) await new Promise((resolve) => setTimeout(resolve, 1_000));
@@ -235,7 +241,14 @@ async function listRestoredUsers(
       "-c",
       `SELECT json_build_object('id', id)::text FROM "user"`,
     ],
-    { ...cliProcessOptions(), cwd: ctx.cwd, reject: false, maxBuffer: 16 * 1024 * 1024 },
+    {
+      ...cliProcessOptions(),
+      cwd: ctx.cwd,
+      env: coreServices.composeEnvironment(),
+      extendEnv: false,
+      reject: false,
+      maxBuffer: 16 * 1024 * 1024,
+    },
   );
   if (result.exitCode !== 0)
     throw new Error(`Unable to enumerate restored users: ${result.stderr}`);
@@ -285,7 +298,14 @@ COMMIT;
       "-v",
       "ON_ERROR_STOP=1",
     ],
-    { ...cliProcessOptions(), cwd: ctx.cwd, reject: false, input: statement },
+    {
+      ...cliProcessOptions(),
+      cwd: ctx.cwd,
+      env: coreServices.composeEnvironment(),
+      extendEnv: false,
+      reject: false,
+      input: statement,
+    },
   );
   if (result.exitCode !== 0) {
     throw new Error(`Unable to replay user erasure (psql exit ${result.exitCode})`);
@@ -311,7 +331,14 @@ async function failRestoredJobs(
       "-v",
       "ON_ERROR_STOP=1",
     ],
-    { ...cliProcessOptions(), cwd: ctx.cwd, reject: false, input: failRestoredJobsSql() },
+    {
+      ...cliProcessOptions(),
+      cwd: ctx.cwd,
+      env: coreServices.composeEnvironment(),
+      extendEnv: false,
+      reject: false,
+      input: failRestoredJobsSql(),
+    },
   );
   if (result.exitCode !== 0) {
     throw new Error(`Unable to close jobs restored as in progress (psql exit ${result.exitCode})`);
@@ -647,6 +674,8 @@ function databaseContainer(
               {
                 ...cliProcessOptions(),
                 cwd: ctx.cwd,
+                env: coreServices.composeEnvironment(),
+                extendEnv: false,
                 reject: false,
                 ...(stdin ? { input: stdin.input } : {}),
               },
@@ -720,7 +749,14 @@ async function loadPlainDump(
       "ON_ERROR_STOP=1",
       db,
     ],
-    { ...cliProcessOptions(), cwd: ctx.cwd, reject: false, input: gunzip.stdout ?? undefined },
+    {
+      ...cliProcessOptions(),
+      cwd: ctx.cwd,
+      env: coreServices.composeEnvironment(),
+      extendEnv: false,
+      reject: false,
+      input: gunzip.stdout ?? undefined,
+    },
   );
 
   const [gunzipRes, psqlRes] = await Promise.all([gunzip, psql]);
@@ -743,6 +779,8 @@ async function execWithArchive(
   const sub = execa("docker", [...ctx.composeArgs, ...databaseClientExec(serviceId), ...command], {
     ...cliProcessOptions(),
     cwd: ctx.cwd,
+    env: coreServices.composeEnvironment(),
+    extendEnv: false,
     reject: false,
     stdin: "pipe",
   });

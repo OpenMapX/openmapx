@@ -125,6 +125,26 @@ export function stackComposeArgs(
   ];
 }
 
+const COMPOSE_ENVIRONMENT_NAMES = ["PATH", "HOME", "DOCKER_CONFIG", "DOCKER_HOST"] as const;
+
+/**
+ * The reduced environment passed to every Compose invocation: only the four
+ * process variables Compose needs (`PATH`, `HOME`, `DOCKER_CONFIG`,
+ * `DOCKER_HOST`) plus any explicit extra names allowed by a caller. Variable
+ * interpolation then depends on `infra/docker/.env` alone.
+ */
+export function composeEnvironment(
+  env: NodeJS.ProcessEnv = process.env,
+  extraNames: readonly string[] = [],
+): NodeJS.ProcessEnv {
+  const result: NodeJS.ProcessEnv = {};
+  for (const name of [...COMPOSE_ENVIRONMENT_NAMES, ...extraNames]) {
+    const value = env[name];
+    if (value !== undefined) result[name] = value;
+  }
+  return result;
+}
+
 const DEPLOYMENT_USER_ASSIGNMENT = /^\s*(?:export\s+)?(UID|GID)\s*=\s*(.*?)\s*$/;
 
 function parseDeploymentId(name: "UID" | "GID", raw: string, source: string): number {

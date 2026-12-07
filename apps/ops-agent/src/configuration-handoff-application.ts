@@ -194,6 +194,7 @@ export async function createConfigurationHandoffHost(input: {
         signal,
         timeout: Math.max(1, deadlineAt - Date.now()),
         maxBuffer: 1024 * 1024,
+        env: services.composeEnvironment(),
       });
       // A recreated service with a healthcheck reports `starting` at first;
       // the readiness check below refuses it until it is healthy.

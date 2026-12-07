@@ -3,6 +3,7 @@ import { createWriteStream, existsSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { StringDecoder } from "node:string_decoder";
+import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { databaseClientExec } from "../lib/database-session";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
@@ -137,7 +138,15 @@ export async function pgDumpToFile(
       token,
       ...pgDumpCommand(serviceId, user, database),
     ],
-    { ...options, cwd: ctx.cwd, reject: false, buffer: false, stdin: "pipe" },
+    {
+      ...options,
+      cwd: ctx.cwd,
+      env: coreServices.composeEnvironment(),
+      extendEnv: false,
+      reject: false,
+      buffer: false,
+      stdin: "pipe",
+    },
   );
   let tail = Buffer.alloc(0);
   let line = "";

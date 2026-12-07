@@ -81,7 +81,7 @@ function truncateUtf8(value: string, maxBytes = OPS_MAX_EVENT_MESSAGE_BYTES): st
 type ExecFile = (
   file: string,
   args: readonly string[],
-  options: { signal: AbortSignal; timeout: number; maxBuffer: number },
+  options: { signal: AbortSignal; timeout: number; maxBuffer: number; env?: NodeJS.ProcessEnv },
 ) => Promise<{ stdout: string; stderr: string }>;
 
 interface FollowLogsOptions {
@@ -307,7 +307,7 @@ function containedProcess(
     const child = spawn(file, [...args], {
       detached: true,
       stdio: [options.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
-      env: { ...childEnvironment(), ...options.env },
+      env: options.env ?? childEnvironment(),
     });
     const group = monitorPosixProcessGroup(child, {
       killGraceMs: options.killGraceMs ?? KILL_GRACE_MS,
@@ -680,7 +680,12 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
   const composePrefix = (): string[] =>
     services.stackComposeArgs(options.stack, options.fileExists);
   const run = (args: readonly string[], signal: AbortSignal, timeout = DEFAULT_TIMEOUT_MS) =>
-    execFile("docker", args, { signal, timeout, maxBuffer: MAX_OUTPUT_BYTES });
+    execFile("docker", args, {
+      signal,
+      timeout,
+      maxBuffer: MAX_OUTPUT_BYTES,
+      ...(args[0] === "compose" ? { env: services.composeEnvironment() } : {}),
+    });
   const changed = async (
     args: readonly string[],
     context: OpsExecutionContext,
@@ -695,6 +700,7 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
         timeout: Math.min(timeout, remaining),
         onLine: context.emitLog,
         redact: safeProcessDiagnostic,
+        ...(args[0] === "compose" ? { env: services.composeEnvironment() } : {}),
       });
     return { changed: true } as const;
   };

@@ -31,6 +31,7 @@ import { dispatchOpsOperation, OpsExecutionFailure } from "./runtime";
 
 const preparedRoots: string[] = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of preparedRoots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 async function preparedStack(
@@ -1684,7 +1685,9 @@ describe("fixed Docker runtime adapters", () => {
   });
 
   it("inspects only the fixed Dawarich services and provisioning marker", async () => {
+    vi.stubEnv("DOMAIN", "inherited.example");
     const calls: string[][] = [];
+    const environments: Array<NodeJS.ProcessEnv | undefined> = [];
     const runtime = createDockerRuntime({
       stack: {
         infraDir: "/trusted",
@@ -1692,8 +1695,9 @@ describe("fixed Docker runtime adapters", () => {
       },
       fileExists: () => false,
       ownedServices,
-      execFile: async (_file, args) => {
+      execFile: async (_file, args, options) => {
         calls.push([...args]);
+        environments.push(options.env);
         if (args.includes("ps")) {
           // One object per line, as Compose 2.21 and later print it.
           return {
@@ -1754,6 +1758,9 @@ describe("fixed Docker runtime adapters", () => {
         "OPENMAPX_PROVISIONING_GENERATION",
       ],
     ]);
+    // Compose runs with only the variables it needs; interpolation reads `.env`.
+    expect(environments).toEqual(calls.map(() => services.composeEnvironment()));
+    expect(environments[0]).not.toHaveProperty("DOMAIN");
   });
 
   it("follows one fixed service with a bounded duration and typed event emitter", async () => {

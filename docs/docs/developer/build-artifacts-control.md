@@ -487,6 +487,22 @@ the service, the applied generation's record counts instead. A pull that moves a
 tag therefore leaves the running containers the agent's own until they are
 recreated, and a later generation records the newer image.
 
+Each generation also records, in `cli-image`, the pinned `ops-agent` image whose
+bundled CLI belongs to it (`<repository>@sha256:<digest>`, or `local` without a
+release), and, in `env.json`, the SHA-256 of `infra/docker/.env` with its sorted
+variable names. Values are never recorded. Comparing `env.json` with the current
+`.env` shows whether it changed since the generation and which names were added
+or removed.
+
+### Compose environment
+
+The agent, the configuration helper and the CLI run every Compose command with
+only `PATH`, `HOME`, `DOCKER_CONFIG` and `DOCKER_HOST` from their own environment
+and `--env-file infra/docker/.env`. Compose interpolation therefore reads
+`.env` alone: a variable exported in a shell or set on the agent's container does
+not reach the stack. The helper receives none of the agent's variables; it runs
+with its image's environment and its own control references.
+
 ### Data Manager updates
 
 The pull comes first. A Data Manager update sends `service.pull` for

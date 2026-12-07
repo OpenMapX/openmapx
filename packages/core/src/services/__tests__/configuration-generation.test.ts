@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import {
+  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
@@ -21,11 +23,16 @@ import { GENERATED_SECRETS_DIRNAME } from "../compose-renderer";
 import {
   type ConfigurationInput,
   commitConfigurationGeneration,
+  environmentDifference,
+  GENERATION_CLI_IMAGE_FILE,
+  GENERATION_ENV_RECORD_FILE,
   initializeConfigurationGenerations,
   readAppliedConfiguration,
   readAppliedRelease,
   readAppliedServiceIds,
+  readGenerationCliImage,
   readGenerationConfiguration,
+  readGenerationEnvironmentRecord,
   readGenerationRelease,
   readPreviousReleaseGeneration,
   renderConfiguration,
@@ -915,6 +922,92 @@ describe("release pins in the generation", () => {
     expect(readGenerationRelease(infraDir, revisionId)).toMatchObject({
       manifestDigest: releaseManifestDigest(appliedManifest),
       ociDigest: "e".repeat(64),
+    });
+  });
+
+  it("writes cli-image and env.json into every generation", async () => {
+    const { infraDir } = checkout();
+    const envBytes = "DOMAIN=example.org\nPOSTGRES_PASSWORD=secret\n";
+    writeFileSync(join(infraDir, ".env"), envBytes, { mode: 0o600 });
+    const release = manifest("release-1", "1");
+    const { revisionId } = await commit(infraDir, release);
+    const generationDir = join(infraDir, CONFIGURATION_GENERATIONS, revisionId);
+    expect(readFileSync(join(generationDir, GENERATION_CLI_IMAGE_FILE), "utf8")).toBe(
+      `${release.images["ops-agent"]}\n`,
+    );
+    expect(readGenerationCliImage(infraDir, revisionId)).toMatch(
+      /^[a-z0-9./-]+\/ops-agent@sha256:[a-f0-9]{64}$/,
+    );
+    expect(readGenerationEnvironmentRecord(infraDir, revisionId)).toEqual({
+      version: 1,
+      sha256: createHash("sha256").update(envBytes).digest("hex"),
+      names: ["DOMAIN", "POSTGRES_PASSWORD"],
+    });
+    expect(readFileSync(join(generationDir, GENERATION_ENV_RECORD_FILE), "utf8")).not.toContain(
+      "secret",
+    );
+  });
+
+  it("writes local without a release and records a missing .env cleanly", async () => {
+    const { infraDir } = checkout();
+    const { revisionId } = await commit(infraDir, null);
+    const generationDir = join(infraDir, CONFIGURATION_GENERATIONS, revisionId);
+    expect(readFileSync(join(generationDir, GENERATION_CLI_IMAGE_FILE), "utf8")).toBe("local\n");
+    expect(readGenerationCliImage(infraDir, revisionId)).toBe("local");
+    expect(readGenerationEnvironmentRecord(infraDir, revisionId)).toEqual({
+      version: 1,
+      sha256: null,
+      names: [],
+    });
+  });
+
+  it("a second commit after a generation with cli-image and env.json passes the tree validation", async () => {
+    const { infraDir } = checkout();
+    const release = manifest("release-1", "1");
+    await commit(infraDir, release);
+    await expect(commit(infraDir, release)).resolves.toBeTruthy();
+  });
+
+  it("reports added, removed and modified variables since a generation and ignores unknown env.json fields", async () => {
+    const { infraDir } = checkout();
+    writeFileSync(join(infraDir, ".env"), "DOMAIN=example.org\nOLD_VAR=1\n", { mode: 0o600 });
+    const release = manifest("release-1", "1");
+    const { revisionId } = await commit(infraDir, release);
+    expect(environmentDifference(infraDir, revisionId)).toEqual({
+      changed: false,
+      added: [],
+      removed: [],
+    });
+
+    appendFileSync(join(infraDir, ".env"), "NEW_VAR=1\n");
+    expect(environmentDifference(infraDir, revisionId)).toEqual({
+      changed: true,
+      added: ["NEW_VAR"],
+      removed: [],
+    });
+
+    writeFileSync(join(infraDir, ".env"), "DOMAIN=other.example.org\nNEW_VAR=1\n", { mode: 0o600 });
+    expect(environmentDifference(infraDir, revisionId)).toEqual({
+      changed: true,
+      added: ["NEW_VAR"],
+      removed: ["OLD_VAR"],
+    });
+
+    const envRecordPath = join(
+      infraDir,
+      CONFIGURATION_GENERATIONS,
+      revisionId,
+      GENERATION_ENV_RECORD_FILE,
+    );
+    const existing = JSON.parse(readFileSync(envRecordPath, "utf8")) as Record<string, unknown>;
+    chmodSync(envRecordPath, 0o600);
+    writeFileSync(envRecordPath, `${JSON.stringify({ ...existing, laterField: true })}\n`, {
+      mode: 0o400,
+    });
+    expect(readGenerationEnvironmentRecord(infraDir, revisionId)).toEqual({
+      version: 1,
+      sha256: existing.sha256,
+      names: ["DOMAIN", "OLD_VAR"],
     });
   });
 });

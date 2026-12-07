@@ -197,6 +197,7 @@ describe("assembled production service authority", () => {
       fileURLToPath(new URL("./__fixtures__/production-docker-io.mjs", import.meta.url)),
       docker,
     );
+    writeFileSync(join(bin, "docker-fixture.json"), JSON.stringify({ trace }));
     for (const [key, value] of Object.entries({
       PATH: `${bin}:${process.env.PATH}`,
       OMX_PRODUCTION_TEST_DOCKER_TRACE: trace,

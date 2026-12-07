@@ -76,7 +76,12 @@ export async function execPsql(
       "-c",
       sql,
     ],
-    { cwd: paths.infraDir, reject: false },
+    {
+      cwd: paths.infraDir,
+      env: coreServices.composeEnvironment(),
+      extendEnv: false,
+      reject: false,
+    },
   );
   if (result.exitCode !== 0) {
     throw new Error(
