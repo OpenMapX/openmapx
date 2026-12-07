@@ -70,7 +70,7 @@ import { ignoringUnknownKeys } from "./ignore-unknown-keys";
 import { dataWorkflowReceiptSchema } from "./job-evidence";
 import { type OpsSettlement, opsSettlementSchema } from "./journal-settlement";
 import { leaseOperationSchemas, leaseResultSchemas } from "./lease-records";
-import { RELEASE_MAINTENANCE_BUDGET_MS } from "./release-helper-records";
+import { RELEASE_MAINTENANCE_BUDGET_MS, releasePlanRecordSchema } from "./release-helper-records";
 import {
   standaloneIntegrationOperationSchemas,
   standaloneIntegrationResultSchemas,
@@ -1459,6 +1459,17 @@ export const OPS_RESULT_SCHEMAS = {
         }),
       )
       .max(CONFIGURATION_RELEASE_IMAGE_NAMES.length),
+    /**
+     * What the candidate's release helper planned: the images it pinned and
+     * the services the update will recreate. An agent that ran no plan leaves
+     * it out.
+     */
+    plan: z
+      .strictObject({
+        images: releasePlanRecordSchema.shape.images,
+        recreate: releasePlanRecordSchema.shape.recreate,
+      })
+      .optional(),
   }),
   "release.inspect": z.strictObject({
     /** The release the applied configuration pins: what runs, and what an update replaces. */

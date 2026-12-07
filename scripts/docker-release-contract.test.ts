@@ -670,4 +670,18 @@ describe("the operations agent image labels", () => {
     expect(runner).toContain('LABEL openmapx.release-helper.versions="1"\n');
     expect(runner).toContain('LABEL openmapx.configuration-handoff.version="1"\n');
   });
+
+  it("bundles the release helper at the entry the launch runs, and copies it into the image", async () => {
+    const { RUNTIME_BUNDLES } = await import("./build-runtime-bundles.mjs");
+    const { RELEASE_HELPER_ENTRY } = await import(
+      "../packages/core/src/ops/release-helper-records"
+    );
+    const agent = RUNTIME_BUNDLES["ops-agent"];
+    expect(RELEASE_HELPER_ENTRY).toBe("dist/release-helper.mjs");
+    expect(agent.outdir).toBe("apps/ops-agent/dist");
+    expect(agent.entries["release-helper"]).toBe("packages/cli/src/release-helper/main.ts");
+    expect(read("apps/ops-agent/Dockerfile")).toContain(
+      "COPY --chown=node:node --from=bundle /app/apps/ops-agent/dist ./apps/ops-agent/dist\n",
+    );
+  });
 });

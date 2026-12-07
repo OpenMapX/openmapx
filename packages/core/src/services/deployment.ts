@@ -125,6 +125,35 @@ export function stackComposeArgs(
   ];
 }
 
+/**
+ * The project directory a plan compares compose files with, at the depth of
+ * `current` and of every `.base-<revisionId>`, so the relative paths a
+ * generation writes resolve the same as from a committed base. It need not
+ * exist.
+ */
+export const PLAN_COMPOSE_PROJECT_DIRECTORY = `${CONFIGURATION_DIRECTORY}/.plan-base`;
+
+/**
+ * The `docker` arguments that hash `composeFile` for a plan: the stack's
+ * project name, one fixed project directory derived from `infraDir` alone and
+ * the deployment's `.env`. Two compose files with the same contents hash the
+ * same wherever they are, so the current generation and a candidate rendered
+ * elsewhere compare by their definitions only.
+ */
+export function planComposeArgs(infraDir: string, composeFile: string): string[] {
+  return [
+    "compose",
+    "--project-name",
+    STACK_PROJECT,
+    "--project-directory",
+    join(infraDir, PLAN_COMPOSE_PROJECT_DIRECTORY),
+    "--env-file",
+    join(infraDir, ".env"),
+    "-f",
+    composeFile,
+  ];
+}
+
 const COMPOSE_ENVIRONMENT_NAMES = ["PATH", "HOME", "DOCKER_CONFIG", "DOCKER_HOST"] as const;
 
 /**

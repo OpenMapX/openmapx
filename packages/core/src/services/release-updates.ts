@@ -48,6 +48,15 @@ export function releaseUpdateDirectory(infraDir: string, updateId: string): stri
   return join(releaseUpdatesDirectory(infraDir), updateId);
 }
 
+/** `plans/<canonical hex>/`: where a plan's attempt and its `plan.json` live. */
+export function releasePlanDirectory(infraDir: string, manifestDigest: string): string {
+  const hex = manifestDigest.startsWith("sha256:")
+    ? manifestDigest.slice("sha256:".length)
+    : manifestDigest;
+  if (!/^[a-f0-9]{64}$/.test(hex)) throw new Error("Invalid release manifest digest");
+  return join(releaseUpdatesDirectory(infraDir), "plans", hex);
+}
+
 function isMissing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === "ENOENT";
 }
@@ -118,6 +127,15 @@ export function writeReleaseRecordAtomically(path: string, value: unknown): void
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   checkOwnerOnlyDirectory(directory);
   atomicWrite(path, contents, 0o600);
+}
+
+/**
+ * Reads a release update record by its file name, as the agent's user wrote
+ * it (owner-only directory and file, one link, bounded), and parses it with
+ * that record's schema. Throws on anything else.
+ */
+export function readReleaseRecord(path: string): unknown {
+  return recordSchemaFor(path).parse(readRecordFile(path));
 }
 
 export function readReleaseUpdate(infraDir: string, updateId: string): ReleaseUpdateRecord {

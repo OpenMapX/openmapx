@@ -401,6 +401,11 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
       expect(rendered, `${rendered.stdout}${rendered.stderr}`).not.toHaveProperty("failed");
       expect(rendered.stdout).toContain("Rendered");
 
+      // The release helper a later release launches from this image is
+      // bundled at its fixed entry; without an attempt it exits 2.
+      const releaseHelper = await agent.exec("node", "dist/release-helper.mjs");
+      expect(releaseHelper).toMatchObject({ failed: 2 });
+
       // The stack as Compose sees it from the agent.
       await expect(operate(agent, { kind: "stack.status" })).resolves.toHaveProperty("services");
 

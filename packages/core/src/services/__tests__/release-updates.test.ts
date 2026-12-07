@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -24,7 +25,9 @@ import {
   ReleaseUpdateUnreadableError,
   readLastReleaseUpdate,
   readReleaseProgress,
+  readReleaseRecord,
   readReleaseUpdate,
+  releasePlanDirectory,
   releaseUpdateDirectory,
   releaseUpdateGenerations,
   releaseUpdatesDirectory,
@@ -296,5 +299,31 @@ describe("open release update", () => {
 
   it("reports no last update without records", () => {
     expect(readLastReleaseUpdate(infraDir)).toBeNull();
+  });
+});
+
+describe("plan records", () => {
+  const plan = fixture("attempt-plan.json");
+  const hex = plan.to.manifestDigest.slice("sha256:".length);
+
+  it("keeps a plan's attempt and plan.json under its candidate's canonical digest", () => {
+    expect(releasePlanDirectory(infraDir, plan.to.manifestDigest)).toBe(
+      join(releaseUpdatesDirectory(infraDir), "plans", hex),
+    );
+    expect(releasePlanDirectory(infraDir, hex)).toBe(
+      releasePlanDirectory(infraDir, plan.to.manifestDigest),
+    );
+    expect(() => releasePlanDirectory(infraDir, "sha256:../x")).toThrow();
+  });
+
+  it("reads a record by its file name and refuses an unsupported version or a group-readable file", () => {
+    const path = join(releasePlanDirectory(infraDir, hex), "attempt.json");
+    writeReleaseRecordAtomically(path, plan);
+    expect(readReleaseRecord(path)).toEqual(plan);
+    writeFileSync(path, JSON.stringify({ ...plan, version: 2 }), { mode: 0o600 });
+    expect(() => readReleaseRecord(path)).toThrow();
+    writeReleaseRecordAtomically(path, plan);
+    chmodSync(path, 0o640);
+    expect(() => readReleaseRecord(path)).toThrow();
   });
 });

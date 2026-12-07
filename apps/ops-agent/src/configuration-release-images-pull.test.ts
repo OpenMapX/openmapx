@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { itemAt } from "@openmapx/core/item-at";
@@ -7,13 +7,16 @@ import {
   type ConfigurationReleaseDownloads,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { configurationReleaseSnapshotSchema } from "../../../packages/core/src/build-artifacts/configuration-release-snapshot";
 import { releaseProvenance } from "../../../packages/core/src/services/__fixtures__/release-provenance";
 import { classify } from "./admission";
 import {
   installConfigurationReleaseImagesRuntime,
+  planPulledRelease,
   pullConfigurationReleaseImages,
 } from "./configuration-release-images-pull";
+import { RELEASE_PLAN_TIMEOUT_MS } from "./release-helper-plan";
 import { createUnavailableRuntime } from "./runtime";
 
 const downloads: ConfigurationReleaseDownloads = {
@@ -167,7 +170,11 @@ it("refuses an older candidate before pulling", async () => {
   });
   const docker = host(new Set());
   const runtime = createUnavailableRuntime();
-  installConfigurationReleaseImagesRuntime(runtime, { infraDir, execFile: docker.execFile });
+  installConfigurationReleaseImagesRuntime(runtime, {
+    infraDir,
+    rootDir: join(infraDir, "..", ".."),
+    execFile: docker.execFile,
+  });
   const pull = runtime["release.images.pull"];
   const refused = await pull(
     {
@@ -193,4 +200,206 @@ it("refuses an older candidate before pulling", async () => {
   expect(classify(refused)).toEqual({ errorClass: "release_refused", statusCode: 409 });
   expect(docker.pulled).toEqual([]);
   expect(docker.execFile).not.toHaveBeenCalled();
+});
+
+describe("planning the update with the candidate's release helper", () => {
+  const manifest = services.parseReleaseManifest(
+    JSON.stringify({
+      schemaVersion: 1,
+      release: "v1.3.0",
+      images: Object.fromEntries(downloads.images.map((entry) => [entry.image, entry.reference])),
+      ...releaseProvenance(),
+      product: { version: "1.3.0" },
+    }),
+    "ghcr.io/openmapx",
+  );
+  const canonicalManifest = services.canonicalReleaseManifest(manifest);
+  const release = configurationReleaseSnapshotSchema.parse({
+    version: 1,
+    releaseId: "v1.3.0",
+    manifestDigest: services.releaseManifestDigest(manifest),
+    imagePrefix: "ghcr.io/openmapx",
+    canonicalManifest,
+    serviceImages: services.releaseServiceImages(manifest),
+    downloads,
+  });
+  const helperImageId = `sha256:${"4".repeat(64)}`;
+  const agentId = "5".repeat(64);
+  const postgisNext = `ghcr.io/baosystems/postgis:18-3.7@sha256:${"6".repeat(64)}`;
+
+  /** A host running the agent, whose candidate helper behaves as `helper` says. */
+  function planningHost(
+    rootDir: string,
+    helper: {
+      label?: string;
+      plan?: { images: string[]; recreate: string[] };
+      exitCode?: number;
+      stderr?: string;
+      neverExits?: boolean;
+    },
+  ) {
+    const infraDir = join(rootDir, "infra", "docker");
+    const state = join(infraDir, "state");
+    const local = new Set<string>();
+    const calls: string[][] = [];
+    const execFile = vi.fn(
+      async (_file: string, args: readonly string[], options: { signal: AbortSignal }) => {
+        calls.push([...args]);
+        const [group, action] = args;
+        if (group === "image" && action === "inspect") {
+          const format = itemAt(args, 3);
+          if (format.includes("openmapx.release-helper.versions"))
+            return { stdout: `${helper.label ?? "1"}\n`, stderr: "" };
+          const reference = itemAt(args, 4);
+          if (!local.has(reference)) throw Error("No such image");
+          return { stdout: `${imageId(reference)}\n`, stderr: "" };
+        }
+        if (group === "image" && action === "pull") {
+          local.add(itemAt(args, 4));
+          return { stdout: "", stderr: "" };
+        }
+        if (group === "container" && action === "ls") return { stdout: `${agentId}\n`, stderr: "" };
+        if (group === "container" && action === "inspect") {
+          const format = itemAt(args, 3);
+          const answers: Record<string, unknown> = {
+            "{{.Image}}": `sha256:${"3".repeat(64)}`,
+            "{{.Config.User}}": "1000:1000",
+            "{{json .HostConfig.GroupAdd}}": ["999"],
+            "{{json .Mounts}}": [
+              {
+                Type: "bind",
+                Source: "/var/run/docker.sock",
+                Destination: "/var/run/docker.sock",
+                RW: true,
+              },
+              { Type: "bind", Source: infraDir, Destination: infraDir, RW: false },
+              { Type: "bind", Source: state, Destination: state, RW: true },
+            ],
+          };
+          const answer = answers[format];
+          return {
+            stdout: typeof answer === "string" ? `${answer}\n` : `${JSON.stringify(answer)}\n`,
+            stderr: "",
+          };
+        }
+        if (group === "run") {
+          const attempt = args
+            .find((arg) => arg.startsWith("OPENMAPX_RELEASE_HELPER_ATTEMPT="))
+            ?.split("=")[1];
+          if (!attempt) throw Error("no attempt");
+          if (helper.plan)
+            services.writeReleaseRecordAtomically(join(attempt, "..", "plan.json"), {
+              version: 1,
+              ...helper.plan,
+            });
+          return { stdout: `${"8".repeat(64)}\n`, stderr: "" };
+        }
+        if (group === "container" && action === "wait") {
+          if (helper.neverExits)
+            await new Promise((_, reject) =>
+              options.signal.addEventListener("abort", () => reject(Error("aborted")), {
+                once: true,
+              }),
+            );
+          return { stdout: `${helper.exitCode ?? 0}\n`, stderr: "" };
+        }
+        if (group === "container" && action === "logs")
+          return { stdout: "", stderr: helper.stderr ?? "" };
+        if (group === "container" && (action === "stop" || action === "rm"))
+          return { stdout: "", stderr: "" };
+        throw Error(`Unexpected Docker call: ${args.join(" ")}`);
+      },
+    );
+    return {
+      execFile,
+      infraDir,
+      runs: () => calls.filter((args) => args[0] === "run"),
+      pulls: () => calls.filter((args) => args[1] === "pull").map((args) => itemAt(args, 4)),
+      calls,
+    };
+  }
+
+  function planHere(
+    helper: Parameters<typeof planningHost>[1],
+    timeoutMs?: number,
+  ): { docker: ReturnType<typeof planningHost>; result: Promise<unknown> } {
+    const rootDir = mkdtempSync(join(tmpdir(), "openmapx-plan-"));
+    tempRoots.push(rootDir);
+    const docker = planningHost(rootDir, helper);
+    return {
+      docker,
+      result: planPulledRelease({
+        infraDir: docker.infraDir,
+        rootDir,
+        release,
+        images: [{ image: "ops-agent", imageId: helperImageId }],
+        execFile: docker.execFile as never,
+        signal: new AbortController().signal,
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      }),
+    };
+  }
+
+  it("refuses a candidate whose helper speaks no common interface version, before any plan", async () => {
+    const { docker, result } = planHere({ label: "2" });
+    const refused = await result.catch((error: unknown) => error);
+    expect(refused).toMatchObject({
+      errorClass: "release_refused",
+      refusal: { code: "helper_interface" },
+    });
+    expect(classify(refused)).toEqual({ errorClass: "release_refused", statusCode: 409 });
+    expect(docker.runs()).toEqual([]);
+  });
+
+  it("returns the plan and pulls the images it names that are missing", async () => {
+    const { docker, result } = planHere({
+      plan: { images: [postgisNext], recreate: ["postgis", "api", "ops-agent"] },
+    });
+    await expect(result).resolves.toMatchObject({
+      images: [postgisNext],
+      recreate: ["postgis", "api", "ops-agent"],
+    });
+    expect(docker.pulls()).toContain(postgisNext);
+    const [run] = docker.runs();
+    expect(run).toContain("--pull=never");
+    expect(run).toContain(helperImageId);
+    const attempt = JSON.parse(
+      readFileSync(
+        join(
+          services.releasePlanDirectory(docker.infraDir, release.manifestDigest),
+          "attempt.json",
+        ),
+        "utf8",
+      ),
+    );
+    expect(attempt).toMatchObject({
+      version: 1,
+      mode: "plan",
+      to: { releaseId: "v1.3.0", helperImageId, manifest: canonicalManifest },
+    });
+    const removed = docker.calls.findIndex((args) => args[0] === "container" && args[1] === "rm");
+    expect(removed).toBeGreaterThan(0);
+    expect(removed).toBeLessThan(docker.calls.findIndex((args) => args[1] === "pull"));
+  });
+
+  it("fails with the helper's last stderr line on a non-zero exit and removes it", async () => {
+    const { docker, result } = planHere({
+      exitCode: 1,
+      stderr: "starting\nrelease_helper_failed: render refused\n",
+    });
+    await expect(result).rejects.toThrow("release_helper_failed: render refused");
+    expect(docker.calls.some((args) => args[0] === "container" && args[1] === "rm")).toBe(true);
+    expect(docker.pulls()).toEqual([]);
+  });
+
+  it("stops a plan helper that exceeds its time", async () => {
+    const { docker, result } = planHere({ neverExits: true }, 50);
+    await expect(result).rejects.toThrow("did not finish its plan");
+    expect(docker.calls).toContainEqual(["container", "stop", "-t", "60", expect.any(String)]);
+    expect(docker.calls.some((args) => args[0] === "container" && args[1] === "rm")).toBe(true);
+  });
+
+  it("gives plan mode ten minutes by default", () => {
+    expect(RELEASE_PLAN_TIMEOUT_MS).toBe(600_000);
+  });
 });

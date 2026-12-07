@@ -1,0 +1,294 @@
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import type { ReleasePlanAttempt, ReleaseUpdateRecord } from "@openmapx/core/ops";
+import { services as coreServices } from "@openmapx/core/server";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { parse as parseYaml } from "yaml";
+import { runPlanMode } from "../src/release-helper/plan";
+import { runReleaseHelper } from "../src/release-helper/run";
+import {
+  candidateOf,
+  editService,
+  emptyInstance,
+  imageIdOf,
+  releaseWith,
+} from "./helpers/release-helper-instance";
+
+interface DockerCall {
+  args: string[];
+  env: Record<string, string | undefined>;
+}
+const docker = vi.hoisted(() => {
+  const calls: DockerCall[] = [];
+  return {
+    calls: () => calls,
+    containers: [] as {
+      id: string;
+      serviceId: string;
+      image: string;
+      hash: string;
+      file: string;
+    }[],
+    reset() {
+      calls.length = 0;
+      this.containers = [];
+    },
+  };
+});
+
+/** `docker compose config --hash` stand-in: a digest of the service's rendered definition. */
+function serviceHash(composeFile: string, serviceId: string): string {
+  const definition = parseYaml(readFileSync(composeFile, "utf8")).services?.[serviceId];
+  if (!definition) throw Error(`no such service: ${serviceId}`);
+  return createHash("sha256").update(JSON.stringify(definition)).digest("hex");
+}
+
+vi.mock("execa", async (original) => ({
+  ...(await original<typeof import("execa")>()),
+  execa: vi.fn(async (name: string, args: string[], options: { env?: DockerCall["env"] }) => {
+    if (name !== "docker") throw Error("Unexpected external process");
+    docker.calls().push({ args, env: { ...options?.env } });
+    const hashAt = args.indexOf("--hash");
+    if (args[0] === "compose" && hashAt > 0) {
+      const file = args[args.indexOf("-f") + 1] ?? "";
+      const ids = (args[hashAt + 1] ?? "").split(",");
+      return { stdout: ids.map((id) => `${id} ${serviceHash(file, id)}`).join("\n") };
+    }
+    if (args[0] === "container" && args[1] === "ls")
+      return { stdout: docker.containers.map((container) => container.id).join("\n") };
+    if (args[0] === "container" && args[1] === "inspect")
+      return {
+        stdout: docker.containers
+          .filter((container) => args.includes(container.id))
+          .map((container) =>
+            JSON.stringify({
+              id: container.id,
+              image: container.image,
+              labels: {
+                "com.docker.compose.project": "openmapx",
+                "com.docker.compose.service": container.serviceId,
+                "com.docker.compose.config-hash": container.hash,
+                "com.docker.compose.project.config_files": container.file,
+              },
+            }),
+          )
+          .join("\n"),
+      };
+    throw Error(`Unexpected docker ${args.join(" ")}`);
+  }),
+}));
+
+const roots: string[] = [];
+let rootDir: string;
+let infraDir: string;
+const current = releaseWith();
+const savedEnv = { ...process.env };
+
+/** Two committed generations, the second current, and one running container per enabled service. */
+async function installed(): Promise<void> {
+  const authority = await coreServices.captureReleaseServiceAuthority(rootDir);
+  const imageIds = async (references: Readonly<Record<string, string>>) =>
+    Object.fromEntries(
+      Object.entries(references).map(([id, reference]) => [id, imageIdOf(reference)]),
+    );
+  for (let index = 0; index < 2; index++)
+    await coreServices.commitConfigurationGeneration({
+      infraDir,
+      services: authority.services,
+      input: {
+        domain: "maps.example.org",
+        selectedRoots: [...coreServices.DEFAULT_SELECTED_SERVICE_IDS],
+        serviceConfigs: [],
+        integrationConfigs: [],
+        serviceSecrets: [],
+      },
+      release: current,
+      imageIds,
+    });
+  const revisionId = coreServices.currentConfigurationGeneration(infraDir) ?? "";
+  const file = realpathSync(coreServices.configurationGenerationComposeFile(infraDir, revisionId));
+  const recorded = JSON.parse(readFileSync(join(dirname(file), "images.json"), "utf8"));
+  const recordedIds: Record<string, string> = recorded.images ?? recorded;
+  docker.containers = Object.keys(parseYaml(readFileSync(file, "utf8")).services).map(
+    (serviceId) => ({
+      id: createHash("sha256").update(serviceId).digest("hex"),
+      serviceId,
+      image: recordedIds[serviceId] ?? imageIdOf(serviceId),
+      hash: serviceHash(file, serviceId),
+      file,
+    }),
+  );
+}
+
+const newPin = (name: string) => `ghcr.io/openmapx/${name}@sha256:${"7".repeat(64)}`;
+const nextRelease = () =>
+  releaseWith(
+    Object.fromEntries(coreServices.RELEASE_IMAGE_NAMES.map((name) => [name, newPin(name)])),
+    "v1.0.2",
+  );
+
+function planAttempt(to: ReleaseUpdateRecord["to"]): ReleasePlanAttempt {
+  return { version: 1, attemptId: "6f1c2b4a-8d7e-4c3b-9a5f-1e2d3c4b5a69", mode: "plan", to };
+}
+
+/** Writes a plan attempt as a launcher would; `version` may be one this release does not speak. */
+function attemptFile(overrides: { version?: number } = {}, to = candidateOf(current)): string {
+  const directory = coreServices.releasePlanDirectory(infraDir, to.manifestDigest);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const path = join(directory, "attempt.json");
+  writeFileSync(path, `${JSON.stringify({ ...planAttempt(to), ...overrides })}\n`, {
+    mode: 0o600,
+  });
+  return path;
+}
+
+const planEnv = () => ({
+  OPENMAPX_ROOT_DIR: rootDir,
+  OPENMAPX_RELEASE_HELPER_ATTEMPT: attemptFile(),
+});
+
+beforeEach(async () => {
+  docker.reset();
+  rootDir = emptyInstance();
+  roots.push(rootDir);
+  infraDir = join(rootDir, "infra", "docker");
+  await installed();
+  docker.calls().length = 0;
+});
+
+afterEach(() => {
+  for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key];
+  Object.assign(process.env, savedEnv);
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function planTemporaries(): string[] {
+  return readdirSync(tmpdir()).filter((name) => name.startsWith("openmapx-release-plan-"));
+}
+
+it("writes the images and the services the update will recreate, and commits nothing", async () => {
+  const before = coreServices.currentConfigurationGeneration(infraDir);
+  const postgisImage = `ghcr.io/baosystems/postgis:18-3.6@sha256:${"6".repeat(64)}`;
+  editService(rootDir, "postgis", (manifest) => {
+    manifest.container.digest = `sha256:${"6".repeat(64)}`;
+  });
+  const temporaries = planTemporaries();
+  const candidate = candidateOf(nextRelease());
+
+  const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidate) });
+
+  expect(plan.recreate).toEqual(
+    expect.arrayContaining(["postgis", "api", "web", "data-manager", "ops-agent"]),
+  );
+  expect(plan.recreate.indexOf("postgis")).toBeLessThan(plan.recreate.indexOf("api"));
+  expect(plan.recreate.at(-1)).toBe("ops-agent");
+  expect(plan.images).toContain(postgisImage);
+  expect(plan.images).toContain(newPin("api"));
+  expect(coreServices.currentConfigurationGeneration(infraDir)).toBe(before);
+  const written = join(
+    coreServices.releasePlanDirectory(infraDir, candidate.manifestDigest),
+    "plan.json",
+  );
+  expect(JSON.parse(readFileSync(written, "utf8"))).toEqual(plan);
+  expect(planTemporaries()).toEqual(temporaries);
+});
+
+it("a plan render of an unchanged candidate reports only the release-pinned services in recreate", async () => {
+  const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(current)) });
+  expect([...plan.recreate].sort()).toEqual([
+    "api",
+    "data-manager",
+    "ops-agent",
+    "transitous-runner",
+    "web",
+  ]);
+});
+
+it("adds a service whose container drifted from the current generation", async () => {
+  const redis = docker.containers.find((container) => container.serviceId === "redis");
+  if (!redis) throw Error("redis is not enabled");
+  redis.hash = "0".repeat(64);
+  const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(current)) });
+  expect(plan.recreate).toContain("redis");
+});
+
+it("leaves a service without a digest out of images", async () => {
+  editService(rootDir, "redis", (manifest) => {
+    manifest.container.image = "busybox";
+    manifest.container.tag = "latest";
+    delete manifest.container.digest;
+  });
+  const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(nextRelease())) });
+  expect(plan.images).not.toContain("busybox:latest");
+  expect(plan.recreate).toContain("redis");
+});
+
+it("renders with the candidate's own definitions, not the installed agent's", async () => {
+  editService(rootDir, "redis", (manifest) => {
+    manifest.container.memory = "768m";
+  });
+  const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(current)) });
+  expect(plan.recreate).toContain("redis");
+  expect(plan.recreate).not.toContain("traefik");
+});
+
+it("hashes both compose files with one project directory and the deployment's environment", async () => {
+  await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(current)) });
+  const planHashes = docker
+    .calls()
+    .filter(({ args }) => args.includes("--hash") && args.includes(join(infraDir, ".env")))
+    .filter(({ args }) =>
+      args.includes(join(infraDir, coreServices.PLAN_COMPOSE_PROJECT_DIRECTORY)),
+    );
+  expect(planHashes).toHaveLength(2);
+  const [first, second] = planHashes.map(({ args }) => args.slice(0, args.indexOf("-f")));
+  expect(first).toEqual(second);
+});
+
+it("exits 2 for a missing attempt file and for an attempt of version 2, writing nothing", async () => {
+  expect(
+    await runReleaseHelper({
+      OPENMAPX_ROOT_DIR: rootDir,
+      OPENMAPX_RELEASE_HELPER_ATTEMPT: join(rootDir, "nope", "attempt.json"),
+    }),
+  ).toBe(2);
+  const unsupported = attemptFile({ version: 2 });
+  expect(
+    await runReleaseHelper({
+      OPENMAPX_ROOT_DIR: rootDir,
+      OPENMAPX_RELEASE_HELPER_ATTEMPT: unsupported,
+    }),
+  ).toBe(2);
+  expect(existsSync(join(dirname(unsupported), "plan.json"))).toBe(false);
+  expect(docker.calls()).toEqual([]);
+});
+
+it("the helper's Docker calls see DOCKER_CONFIG=/tmp/docker", async () => {
+  delete process.env.DOCKER_CONFIG;
+  const env = planEnv();
+  expect(await runReleaseHelper(env)).toBe(0);
+  expect(docker.calls()[0]?.env).toMatchObject({ DOCKER_CONFIG: "/tmp/docker", HOME: "/tmp" });
+  expect(existsSync(join(dirname(env.OPENMAPX_RELEASE_HELPER_ATTEMPT), "plan.json"))).toBe(true);
+});
+
+it("exits 1 and names the failure when the plan cannot be made", async () => {
+  const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  editService(rootDir, "redis", (manifest) => {
+    manifest.container = "broken" as never;
+  });
+  const env = planEnv();
+  expect(await runReleaseHelper(env)).toBe(1);
+  expect(String(stderr.mock.calls.at(-1)?.[0])).toMatch(/^release_helper_failed: /);
+  expect(existsSync(join(dirname(env.OPENMAPX_RELEASE_HELPER_ATTEMPT), "plan.json"))).toBe(false);
+  stderr.mockRestore();
+});

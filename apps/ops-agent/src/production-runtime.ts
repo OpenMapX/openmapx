@@ -414,6 +414,7 @@ export async function createProductionOpsRuntime(
   installCatalogApprovalRuntime(runtime, { rootDir: options.rootDir });
   installConfigurationReleaseImagesRuntime(runtime, {
     infraDir: options.stack.infraDir,
+    rootDir: options.rootDir,
     execFile: options.docker?.execFile ?? runContainedProcess,
   });
   createAdministrativeRuntime(runtime, {

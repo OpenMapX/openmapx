@@ -1654,6 +1654,28 @@ describe("ops contract", () => {
       ).toThrow();
     });
 
+    it("reads a pull result with or without the helper's plan, and refuses an unpinned plan image", () => {
+      const images = [{ image: "api" as const, imageId: `sha256:${"a".repeat(64)}` }];
+      const plan = {
+        images: [`ghcr.io/baosystems/postgis:18-3.6@sha256:${"b".repeat(64)}`],
+        recreate: ["postgis", "api", "ops-agent"],
+      };
+      expect(parseOpsResult("release.images.pull", { images, plan })).toEqual({ images, plan });
+      expect(parseReceivedOpsResult("release.images.pull", { images })).toEqual({ images });
+      expect(
+        parseReceivedOpsResult("release.images.pull", {
+          images,
+          plan: { ...plan, laterField: 1 },
+        }),
+      ).toEqual({ images, plan });
+      expect(() =>
+        parseOpsResult("release.images.pull", {
+          images,
+          plan: { ...plan, images: ["busybox:latest"] },
+        }),
+      ).toThrow();
+    });
+
     it("reads service state without the container details added later", () => {
       expect(parseReceivedOpsResult("services.inspect", previousServices)).toEqual(
         previousServices,

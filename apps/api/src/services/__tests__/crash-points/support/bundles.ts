@@ -1,12 +1,12 @@
 /** The runtime bundles the operations-agent and data-manager images run, built
  * once per test process from this checkout into ignored `dist-temp`
  * directories beside each package's `dist`. */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, relative } from "node:path";
 
 export interface RuntimeBundles {
-  /** Directory holding `agent.mjs`, `configuration-handoff-main.mjs` and `cli.mjs`. */
+  /** Directory holding `agent.mjs`, `configuration-handoff-main.mjs`, `cli.mjs` and `release-helper.mjs`. */
   opsAgent: string;
   /** Directory holding `supervisor.mjs` and the service's worker modules. */
   dataManager: string;
@@ -36,8 +36,12 @@ export function runtimeBundles(repo: string): Promise<RuntimeBundles> {
       );
       return outdir;
     };
+    const opsAgent = await build("ops-agent", "apps/ops-agent");
+    // An installed release launches a candidate's release helper from this bundle.
+    for (const entry of ["configuration-handoff-main.mjs", "release-helper.mjs"])
+      if (!existsSync(join(opsAgent, entry))) throw new Error(`The agent bundle lacks ${entry}`);
     return {
-      opsAgent: await build("ops-agent", "apps/ops-agent"),
+      opsAgent,
       dataManager: await build("data-manager", "services/data-manager"),
     };
   })();

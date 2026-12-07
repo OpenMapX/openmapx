@@ -1,0 +1,11 @@
+{
+  "selected": [
+    "api",
+    "data-manager",
+    "postgis",
+    "redis",
+    "traefik",
+    "web",
+    "well-known"
+  ]
+}

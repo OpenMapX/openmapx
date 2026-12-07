@@ -636,6 +636,7 @@ export class CrashHost {
           labels: {
             "org.opencontainers.image.version": release,
             "openmapx.configuration-handoff.version": "1",
+            "openmapx.release-helper.versions": "1",
           },
         });
         this.imageNames.set(imageId, name);
@@ -915,7 +916,9 @@ export class CrashHost {
       const value = eq > 0 ? entry.slice(eq + 1) : callerEnv[entry];
       if (value !== undefined) env[eq > 0 ? entry.slice(0, eq) : entry] = value;
     }
-    const helper = container.Config.Cmd.some((value) => value.includes("configuration-handoff"));
+    const helper = container.Config.Cmd.some(
+      (value) => value.includes("configuration-handoff") || value.includes("release-helper"),
+    );
     const caller = helper ? "helper" : "container";
     Object.assign(env, {
       PATH: this.path(caller),
