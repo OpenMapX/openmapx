@@ -6,6 +6,7 @@ import { parseReleaseManifest, releaseManifestDigest } from "../services/release
 import {
   encodeReleaseRecord,
   parseReleaseProgress,
+  parseUpdateStatusFile,
   RELEASE_HELPER_BUDGET_MS,
   RELEASE_HELPER_CONTAINER_LABEL,
   RELEASE_HELPER_ENTRY,
@@ -71,6 +72,7 @@ describe("release-helper interface version 1", () => {
       "ops-agent",
     ]);
     expect(updateStatusFileSchema.parse(read("update-status.json")).state).toBe("failed");
+    expect(parseUpdateStatusFile(read("update-status.json")).state).toBe("failed");
     expect(
       updateStatusFileSchema.parse({ ...read("update-status.json"), later: true }),
     ).toMatchObject({ outcome: "partial" });
@@ -157,6 +159,22 @@ describe("release-helper interface version 1", () => {
         services: "x",
       }),
     ).toMatchObject({ failedService: null, services: [] });
+  });
+
+  it("reads an update status a later release names as updating, and writes only known states", () => {
+    const status = {
+      version: 1,
+      state: "draining",
+      fromRelease: "v1.0.0",
+      toRelease: "v1.1.0",
+      outcome: null,
+      updatedAt: "2026-12-01T05:00:00.000Z",
+    };
+    expect(parseUpdateStatusFile(status)).toMatchObject({ state: "updating", toRelease: "v1.1.0" });
+    expect(parseUpdateStatusFile({ ...status, state: "none" }).state).toBe("none");
+    expect(() => parseUpdateStatusFile({ ...status, state: 1 })).toThrow();
+    expect(() => parseUpdateStatusFile({ ...status, version: 2 })).toThrow();
+    expect(() => encodeReleaseRecord(updateStatusFileSchema, status)).toThrow();
   });
 
   it("refuses a plan or progress file of an interface version it does not know", () => {

@@ -46,7 +46,7 @@ export const RELEASE_IMAGE_NAMES = [
   "transitous-runner",
 ] as const;
 const DIGEST = "sha256:[a-f0-9]{64}";
-const RELEASE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+export const RELEASE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 export type ReleaseChannel =
   | { kind: "disabled" }

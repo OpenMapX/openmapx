@@ -9,6 +9,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,10 +21,12 @@ import {
   nextAttemptNumber,
   openReleaseUpdate,
   pruneReleaseUpdates,
+  ReleaseUpdateUnreadableError,
   readLastReleaseUpdate,
   readReleaseProgress,
   readReleaseUpdate,
   releaseUpdateDirectory,
+  releaseUpdateGenerations,
   releaseUpdatesDirectory,
   writeLauncherOutcome,
   writeReleaseRecordAtomically,
@@ -185,6 +188,20 @@ describe("open release update", () => {
     expect(openReleaseUpdate(infraDir)).toBeNull();
   });
 
+  it("refuses to decide when an update record cannot be read, rather than use an older one", () => {
+    const older = randomUUID();
+    writeUpdate(older, progress("committed"), "2026-11-01T00:00:00.000Z");
+    writeUpdate(u1, progress("partial"));
+    writeFileSync(file(u1, "update.json"), "{", { mode: 0o600 });
+    expect(() => openReleaseUpdate(infraDir)).toThrow(ReleaseUpdateUnreadableError);
+  });
+
+  it("ignores an update directory in which nothing was recorded yet", () => {
+    writeUpdate(u1, progress("committed"));
+    mkdirSync(releaseUpdateDirectory(infraDir, randomUUID()), { mode: 0o700 });
+    expect(openReleaseUpdate(infraDir)).toBeNull();
+  });
+
   it("treats an attempt without an outcome as open only when no helper runs", () => {
     writeUpdate(u1, progress(null));
     expect(openReleaseUpdate(infraDir, { helperRunning: () => true })).toBeNull();
@@ -247,6 +264,23 @@ describe("open release update", () => {
     const left = readdirSync(releaseUpdatesDirectory(infraDir)).sort();
     expect(left).toHaveLength(17);
     expect(left).toEqual([ids[2], ...ids.slice(4)].sort());
+  });
+
+  it("names the generations of the newest update while it is open or cannot be decided", () => {
+    const committed = fixture("progress-committed.json").committedRevisionId;
+    const from = fixture("update.json").from.revisionId;
+    expect(releaseUpdateGenerations(infraDir)).toEqual([]);
+    writeUpdate(u1, progress("committed"));
+    expect(releaseUpdateGenerations(infraDir)).toEqual([]);
+    writeProgress(u1, progress("partial"));
+    expect(releaseUpdateGenerations(infraDir)).toEqual([from, committed]);
+    writeFileSync(file(u1, "attempt-1.json"), "{", { mode: 0o600 });
+    expect(releaseUpdateGenerations(infraDir)).toEqual([from, committed]);
+    writeAttemptFile(u1, 1, { attemptId: a1 });
+    writeFileSync(file(u1, "progress.json"), "{", { mode: 0o600 });
+    expect(releaseUpdateGenerations(infraDir)).toEqual([from]);
+    writeFileSync(file(u1, "update.json"), "{", { mode: 0o600 });
+    expect(releaseUpdateGenerations(infraDir)).toEqual([]);
   });
 
   it("reads the last update for the offline report", () => {

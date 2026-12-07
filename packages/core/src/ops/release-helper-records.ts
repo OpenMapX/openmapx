@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import z from "zod/v4";
 import { COMPONENT_ID_PATTERN } from "../component-id";
+import { RELEASE_ID_PATTERN } from "../services/release-manifest";
 
 /** Interface versions this release can launch and accept. */
 export const RELEASE_HELPER_INTERFACE_VERSIONS = [1] as const;
@@ -39,7 +40,7 @@ export const RELEASE_PROGRESS_MESSAGE_BYTES = 1024;
 const uuid = z.uuid();
 const isoTime = z.iso.datetime();
 const version = z.literal(RELEASE_HELPER_INTERFACE_VERSIONS);
-const releaseId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
+const releaseId = z.string().regex(RELEASE_ID_PATTERN);
 const prefixedDigest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const imageId = prefixedDigest;
 const revisionId = z.string().regex(/^cfg1_[A-Za-z0-9_-]{43}$/);
@@ -218,16 +219,43 @@ export function parseReleaseProgress(raw: unknown): ReleaseProgress {
   };
 }
 
-/** `infra/docker/state/web/update-status.json`, the public status the web app shows while the API is down. */
+export const UPDATE_STATUS_STATES = ["updating", "failed", "none"] as const;
+export type UpdateStatusState = (typeof UPDATE_STATUS_STATES)[number];
+
+/**
+ * `infra/docker/state/web/update-status.json`, the public status the web app
+ * shows while the API is down, as a writer stores it: only known states.
+ * Readers use {@link parseUpdateStatusFile}.
+ */
 export const updateStatusFileSchema = z.looseObject({
   version: z.literal(1),
-  state: z.enum(["updating", "failed", "none"]),
+  state: z.enum(UPDATE_STATUS_STATES),
   fromRelease: releaseId.nullable(),
   toRelease: releaseId.nullable(),
   outcome: outcome.nullable(),
   updatedAt: isoTime,
 });
 export type UpdateStatusFile = z.infer<typeof updateStatusFileSchema>;
+
+const updateStatusFileReader = updateStatusFileSchema.extend({
+  state: z
+    .string()
+    .transform(
+      (state): UpdateStatusState =>
+        (UPDATE_STATUS_STATES as readonly string[]).includes(state)
+          ? (state as UpdateStatusState)
+          : "updating",
+    ),
+});
+
+/**
+ * Reads `update-status.json`; a state a later release added reads as
+ * `"updating"`, so an older web app shows an update in progress instead of
+ * refusing the file.
+ */
+export function parseUpdateStatusFile(raw: unknown): UpdateStatusFile {
+  return updateStatusFileReader.parse(raw);
+}
 
 type Shaped = { _zod: { def: { type: string; [key: string]: unknown } } };
 

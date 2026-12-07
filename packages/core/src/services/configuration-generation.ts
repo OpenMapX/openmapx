@@ -92,7 +92,7 @@ import {
   releaseServiceFiles,
   ServiceFileError,
 } from "./release-service-files";
-import { openReleaseUpdate } from "./release-updates";
+import { releaseUpdateGenerations } from "./release-updates";
 import { buildApiServiceEnv, expandServiceSelection } from "./selection";
 import { describeServiceFiles, type ServiceFileReportLine } from "./service-file-report";
 import {
@@ -1362,20 +1362,8 @@ function retainedConfigurationGenerations(infraDir: string): Set<string> {
   return new Set([
     ...retained.conservative,
     ...Object.values(retained.containers).flat(),
-    ...openUpdateGenerations(infraDir),
+    ...releaseUpdateGenerations(infraDir),
   ]);
-}
-
-/** The generations an open release update may return to or continue from; none when no update is open or readable. */
-function openUpdateGenerations(infraDir: string): string[] {
-  try {
-    const open = openReleaseUpdate(infraDir);
-    if (!open) return [];
-    const committed = open.progress?.committedRevisionId;
-    return committed ? [open.update.from.revisionId, committed] : [open.update.from.revisionId];
-  } catch {
-    return [];
-  }
 }
 
 async function retainConfigurationGenerations(

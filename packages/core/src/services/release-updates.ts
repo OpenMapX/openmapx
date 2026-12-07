@@ -140,19 +140,48 @@ function updateIds(infraDir: string): string[] {
   }
 }
 
-/** Every readable update, newest `createdAt` first; an unreadable record is skipped. */
-export function listReleaseUpdates(infraDir: string): ReleaseUpdateRecord[] {
+/** An update directory whose `update.json` cannot be read; it may hold the newest update. */
+export class ReleaseUpdateUnreadableError extends Error {
+  constructor(readonly updateIds: readonly string[]) {
+    super(`The record of release update ${updateIds.join(", ")} cannot be read`);
+    this.name = "ReleaseUpdateUnreadableError";
+  }
+}
+
+/** True when the directory holds no record at all: it was created and nothing was written to it yet. */
+function nothingRecorded(infraDir: string, updateId: string): boolean {
+  try {
+    return readdirSync(releaseUpdateDirectory(infraDir, updateId)).every(
+      (name) => name !== "update.json" && name !== "progress.json" && !ATTEMPT_FILE.test(name),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The readable updates, newest `createdAt` first, and the ids of those whose record cannot be read. */
+function scanReleaseUpdates(infraDir: string): {
+  updates: ReleaseUpdateRecord[];
+  unreadable: string[];
+} {
   const updates: ReleaseUpdateRecord[] = [];
+  const unreadable: string[] = [];
   for (const updateId of updateIds(infraDir)) {
     try {
       updates.push(readReleaseUpdate(infraDir, updateId));
     } catch {
-      // Readers of this one update report why it cannot be read.
+      if (!nothingRecorded(infraDir, updateId)) unreadable.push(updateId);
     }
   }
-  return updates.sort(
+  updates.sort(
     (a, b) => b.createdAt.localeCompare(a.createdAt) || a.updateId.localeCompare(b.updateId),
   );
+  return { updates, unreadable: unreadable.sort() };
+}
+
+/** Every readable update, newest `createdAt` first; an unreadable record is skipped. */
+export function listReleaseUpdates(infraDir: string): ReleaseUpdateRecord[] {
+  return scanReleaseUpdates(infraDir).updates;
 }
 
 function attemptNumbers(infraDir: string, updateId: string): number[] {
@@ -290,15 +319,55 @@ function openReason(
  * ended `partial` or `unknown`, or has no outcome while no helper of the
  * update runs (an absent `helperRunning` counts as not running). Progress is
  * the newest attempt's outcome only when it names that attempt.
+ *
+ * Throws {@link ReleaseUpdateUnreadableError} when any update's `update.json`
+ * cannot be read, since that update may be the newest and open, and throws
+ * when the newest update's attempt or progress cannot be read: a caller that
+ * fences on an open update refuses instead of proceeding. A directory in which
+ * nothing was recorded yet is ignored.
  */
 export function openReleaseUpdate(
   infraDir: string,
   options: { helperRunning?: (updateId: string) => boolean } = {},
 ): OpenReleaseUpdate | null {
-  const update = listReleaseUpdates(infraDir)[0];
+  const { updates, unreadable } = scanReleaseUpdates(infraDir);
+  if (unreadable.length > 0) throw new ReleaseUpdateUnreadableError(unreadable);
+  const update = updates[0];
   if (!update) return null;
   const open = openReason(infraDir, update, options.helperRunning);
   return open ? { update, ...open } : null;
+}
+
+/**
+ * The configuration generations the newest readable update may return to or
+ * continue from: its `from` generation and any committed one its progress
+ * names, while it is open or its attempt or progress cannot be read. None when
+ * there is no update, it is closed, or no record can be read; never throws.
+ * An update whose `update.json` cannot be read names no generation, and makes
+ * {@link openReleaseUpdate} refuse.
+ */
+export function releaseUpdateGenerations(infraDir: string): string[] {
+  let update: ReleaseUpdateRecord | undefined;
+  try {
+    update = listReleaseUpdates(infraDir)[0];
+  } catch {
+    return [];
+  }
+  if (!update) return [];
+  let committed: string | null = null;
+  try {
+    const open = openReason(infraDir, update, undefined);
+    if (!open) return [];
+    committed = open.progress?.committedRevisionId ?? null;
+  } catch {
+    try {
+      committed = readReleaseProgress(infraDir, update.updateId)?.committedRevisionId ?? null;
+    } catch {
+      committed = null;
+    }
+  }
+  const from = update.from.revisionId;
+  return committed && committed !== from ? [from, committed] : [from];
 }
 
 export interface UpdateSummary {

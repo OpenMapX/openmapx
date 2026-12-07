@@ -1165,8 +1165,8 @@ describe("generations an open update names", () => {
     expect(exists(infraDir, third.revisionId)).toBe(false);
   });
 
-  it("prunes as before when the update is closed, absent or unreadable", async () => {
-    for (const record of ["closed", "absent", "unreadable"] as const) {
+  it("prunes as before when the update is closed, absent or its record unreadable", async () => {
+    for (const record of ["closed", "absent", "unreadable-update"] as const) {
       const { infraDir } = checkout();
       const first = await commitUnowned(infraDir);
       const second = await commitUnowned(infraDir);
@@ -1179,11 +1179,27 @@ describe("generations an open update names", () => {
           attemptId,
           committedRevisionId: second.revisionId,
         });
-      if (record === "unreadable")
-        writeFileSync(join(directory, "attempt-1.json"), "{", { mode: 0o600 });
+      if (record === "unreadable-update")
+        writeFileSync(join(directory, "update.json"), "{", { mode: 0o600 });
       for (let index = 0; index < 16; index += 1) await commitUnowned(infraDir);
       expect(exists(infraDir, first.revisionId)).toBe(false);
       expect(exists(infraDir, second.revisionId)).toBe(false);
+    }
+  });
+
+  it("keeps the generations of an update whose open state cannot be read", async () => {
+    for (const unreadable of ["attempt-1.json", "progress.json"] as const) {
+      const { infraDir } = checkout();
+      const first = await commitUnowned(infraDir);
+      const second = await commitUnowned(infraDir);
+      writeOpenUpdate(infraDir, first.revisionId, second.revisionId);
+      writeFileSync(join(releaseUpdateDirectory(infraDir, updateId), unreadable), "{", {
+        mode: 0o600,
+      });
+      for (let index = 0; index < 16; index += 1) await commitUnowned(infraDir);
+      expect(exists(infraDir, first.revisionId)).toBe(true);
+      // The committed generation is named only by a readable progress file.
+      expect(exists(infraDir, second.revisionId)).toBe(unreadable === "attempt-1.json");
     }
   });
 });
