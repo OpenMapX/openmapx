@@ -113,7 +113,13 @@ import {
   serviceFileTreePath,
   writeServiceFileTrees,
 } from "./service-file-store";
-import { overrideOverlay, readServiceOverrides, staleOverrides } from "./service-overrides";
+import {
+  overrideOverlay,
+  readServiceOverrides,
+  readTraefikDynamicOverrideNames,
+  staleOverrides,
+  traefikDynamicOverrideNames,
+} from "./service-overrides";
 import {
   TRAEFIK_DYNAMIC_FILE_NAME,
   TRAEFIK_DYNAMIC_GENERATION_DIRECTORY,
@@ -1859,11 +1865,14 @@ function readGenerationTraefikDynamic(
 /**
  * Moves `current` to a retained generation, writes its applied roots back to
  * service-selection.json unless OPENMAPX_ENABLED_SERVICES sets the selection,
- * and republishes the Traefik dynamic files its commit published, byte for
- * byte. Renders nothing, so every recreate afterwards uses the bytes that
- * generation ran with. A generation committed before its dynamic files were
- * kept leaves the dynamic directory as it is: `routesRestored` is false.
- * Running it again after an interruption reaches the same state.
+ * and republishes the Traefik dynamic files its commit published from the
+ * release, and its routes, byte for byte. The files the operator's overrides
+ * supply now (`auth.yml`) stay exactly as they are: neither replaced by an
+ * older copy nor removed because the generation lacks them. Renders nothing,
+ * so every recreate afterwards uses the bytes that generation ran with. A
+ * generation committed before its dynamic files were kept leaves the dynamic
+ * directory as it is: `routesRestored` is false. Running it again after an
+ * interruption reaches the same state.
  */
 export async function makeGenerationCurrent(
   infraDir: string,
@@ -1874,6 +1883,7 @@ export async function makeGenerationCurrent(
     configurationGenerationComposeFile(infraDir, revisionId);
     const roots = readGenerationSelectedRoots(infraDir, revisionId);
     const dynamic = readGenerationTraefikDynamic(infraDir, revisionId);
+    const operatorDynamic = dynamic ? readTraefikDynamicOverrideNames(infraDir) : new Set<string>();
     if (ensureConfigurationGenerationBase(infraDir, revisionId))
       await syncDirectory(dirname(configurationGenerationBasePath(infraDir, revisionId)));
     const previousRevisionId = currentConfigurationGeneration(infraDir);
@@ -1892,7 +1902,8 @@ export async function makeGenerationCurrent(
     }
     if (!parseServiceIdList(process.env[SERVICE_SELECTION_ENV]))
       writeServiceSelectionFile(infraDir, roots);
-    if (dynamic) writeTraefikDynamicDirectory(infraDir, dynamic.files, dynamic.routes);
+    if (dynamic)
+      writeTraefikDynamicDirectory(infraDir, dynamic.files, dynamic.routes, operatorDynamic);
     return { previousRevisionId, routesRestored: dynamic !== null };
   });
 }
@@ -2063,9 +2074,13 @@ async function commitOwnedConfigurationFiles(
       );
       await syncDirectory(join(temporary, dirname(TRAEFIK_STATIC_GENERATION_FILE)));
     }
-    // The dynamic files this commit publishes, kept so that making the
-    // generation current again republishes the same bytes.
+    // The dynamic files this commit publishes from the release, and the
+    // routes, kept so that making the generation current again republishes
+    // the same bytes. An operator's overrides are edited by hand outside any
+    // commit, so a generation never keeps them: restoring one could bring
+    // back a password the operator has since changed.
     const routes = renderStackRoutes(resolved.enabled, context);
+    const operatorDynamic = traefikDynamicOverrideNames(overrides);
     const dynamicDirectory = join(temporary, TRAEFIK_DYNAMIC_GENERATION_DIRECTORY);
     if (!existsSync(dirname(dynamicDirectory)))
       mkdirSync(dirname(dynamicDirectory), { mode: 0o700 });
@@ -2076,6 +2091,7 @@ async function commitOwnedConfigurationFiles(
     ]) {
       if (!TRAEFIK_DYNAMIC_FILE_NAME.test(name))
         throw new ServiceFileError(`Unsupported Traefik dynamic file name ${name}`);
+      if (operatorDynamic.has(name)) continue;
       await writeDurable(join(dynamicDirectory, name), bytes, 0o400);
     }
     await syncDirectory(dynamicDirectory);

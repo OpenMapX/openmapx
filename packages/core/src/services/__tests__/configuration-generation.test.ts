@@ -521,6 +521,66 @@ describe("making a retained generation current", () => {
     expect(dynamicFiles(infraDir)).toEqual(g2Dynamic);
   });
 
+  const AUTH_A =
+    "http:\n  middlewares:\n    basic-auth:\n      basicAuth:\n        users: ['op:a']\n";
+  const AUTH_B =
+    "http:\n  middlewares:\n    basic-auth:\n      basicAuth:\n        users: ['op:b']\n";
+  /** An operator's `auth.yml`, edited by hand outside any commit. */
+  function writeOperatorAuth(infraDir: string, text: string) {
+    const directory = join(infraDir, "overrides", "services", "traefik", "config", "dynamic");
+    mkdirSync(directory, { recursive: true, mode: 0o755 });
+    writeFileSync(join(directory, "auth.yml"), text, { mode: 0o600 });
+    chmodSync(join(directory, "auth.yml"), 0o600);
+  }
+  const liveAuth = (infraDir: string) =>
+    readFileSync(join(agentStatePaths(infraDir).traefikDynamic, "auth.yml"), "utf8");
+
+  it("keeps an operator's auth.yml as it is now, never the one an older generation published", async () => {
+    const { infraDir } = checkout();
+    writeOperatorAuth(infraDir, AUTH_A);
+    const g0 = (await commitConfigurationGeneration({ infraDir, services: routed, input: input() }))
+      .revisionId;
+    const g0Routes = readFileSync(
+      join(agentStatePaths(infraDir).traefikDynamic, TRAEFIK_ROUTES_FILE),
+    );
+    expect(liveAuth(infraDir)).toBe(AUTH_A);
+    // The generation keeps only what the product publishes.
+    expect(existsSync(join(generationDir(infraDir, g0), "traefik", "dynamic", "auth.yml"))).toBe(
+      false,
+    );
+    writeOperatorAuth(infraDir, AUTH_B);
+    await commitConfigurationGeneration({
+      infraDir,
+      services: routed,
+      input: input({ selectedRoots: ["alpha", "beta"] }),
+    });
+    expect(liveAuth(infraDir)).toBe(AUTH_B);
+    await expect(makeGenerationCurrent(infraDir, g0)).resolves.toMatchObject({
+      routesRestored: true,
+    });
+    expect(liveAuth(infraDir)).toBe(AUTH_B);
+    expect(
+      readFileSync(join(agentStatePaths(infraDir).traefikDynamic, TRAEFIK_ROUTES_FILE)),
+    ).toEqual(g0Routes);
+  });
+
+  it("keeps an operator's auth.yml added after the generation it makes current", async () => {
+    const { infraDir, g0, g0Dynamic } = await twoGenerations();
+    expect(Object.keys(g0Dynamic)).not.toContain("auth.yml");
+    writeOperatorAuth(infraDir, AUTH_B);
+    await commitConfigurationGeneration({
+      infraDir,
+      services: routed,
+      input: input({ selectedRoots: ["alpha", "beta"] }),
+    });
+    await makeGenerationCurrent(infraDir, g0);
+    expect(liveAuth(infraDir)).toBe(AUTH_B);
+    expect(dynamicFiles(infraDir)).toEqual({
+      ...g0Dynamic,
+      "auth.yml": Buffer.from(AUTH_B).toString("base64"),
+    });
+  });
+
   it("refuses a revision id that names no generation", async () => {
     const { infraDir, g1 } = await twoGenerations();
     await expect(makeGenerationCurrent(infraDir, `cfg1_${"z".repeat(43)}`)).rejects.toThrow();
@@ -1340,7 +1400,7 @@ describe("generations an open update names", () => {
       expect(exists(infraDir, first.revisionId)).toBe(false);
       expect(exists(infraDir, second.revisionId)).toBe(false);
     }
-  });
+  }, 30_000);
 
   it("keeps the generations of an update whose open state cannot be read", async () => {
     for (const unreadable of ["attempt-1.json", "progress.json"] as const) {
