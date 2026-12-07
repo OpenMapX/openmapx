@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "updateId": "c3b53fe4-ec04-4669-af04-3480b1831d83",
+  "attemptId": "b4f534f3-78d8-4522-9bad-6487e10d8a0b",
+  "mode": "apply",
+  "leaseId": "eca935d2-18ff-4629-9a5a-2068e7fe63a9",
+  "leaseChild": "17c533a2-77a9-46e8-924e-58ed87471355",
+  "deadlineAt": "2026-12-02T05:00:05.000Z",
+  "launchedBy": "ops-agent",
+  "launcherContainerId": null
+}

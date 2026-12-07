@@ -29,6 +29,7 @@ export {
 export * from "./fingerprint";
 export * from "./job-evidence";
 export * from "./journal-settlement";
+export * from "./release-helper-records";
 export * from "./service-operation-records";
 export * from "./service-results";
 export * from "./standalone-integrations";

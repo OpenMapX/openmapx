@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "updateId": "c3b53fe4-ec04-4669-af04-3480b1831d83",
+  "apiJobId": "f47d8088-b787-4969-b9ef-b71b6c8bf3b1",
+  "maintenanceId": "63ffd66e-b614-48ed-9549-b87b64cfd4a8",
+  "from": {
+    "releaseId": "v1.0.0",
+    "manifestDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+    "ociDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+    "revisionId": "cfg1_GjT0e_ffh5mp7rw8l38DzMEU-9BH2llLoctVsO79HU8",
+    "agentImageId": "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+  },
+  "to": {
+    "releaseId": "v1.0.1",
+    "manifestDigest": "sha256:585d726a07de10db5aa6d9cf9d665acf56a6f38bd0e7942d3ad6e7c18b872b17",
+    "ociDigest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+    "imagePrefix": "ghcr.io/openmapx",
+    "manifest": "{\"schemaVersion\":1,\"release\":\"v1.0.1\",\"images\":{\"api\":\"ghcr.io/openmapx/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"web\":\"ghcr.io/openmapx/web@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"data-manager\":\"ghcr.io/openmapx/data-manager@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"ops-agent\":\"ghcr.io/openmapx/ops-agent@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"transitous-runner\":\"ghcr.io/openmapx/transitous-runner@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"},\"producer\":{\"event\":\"push\",\"repository\":\"openmapx/openmapx\",\"runAttempt\":1,\"runId\":4211,\"sourceRevision\":\"1111111111111111111111111111111111111111\",\"workflowPath\":\".github/workflows/ci.yml\"},\"buildMetadata\":{\"images\":{\"api\":{\"builtAt\":\"2026-12-01T04:20:00.000Z\",\"coldRefreshedAt\":\"2026-12-01T04:20:00.000Z\",\"inputHash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"sourceRevision\":\"1111111111111111111111111111111111111111\"},\"data-manager\":{\"builtAt\":\"2026-12-01T04:20:00.000Z\",\"coldRefreshedAt\":\"2026-12-01T04:20:00.000Z\",\"inputHash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"sourceRevision\":\"1111111111111111111111111111111111111111\"},\"ops-agent\":{\"builtAt\":\"2026-12-01T04:20:00.000Z\",\"coldRefreshedAt\":\"2026-12-01T04:20:00.000Z\",\"inputHash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"sourceRevision\":\"1111111111111111111111111111111111111111\"},\"transitous-runner\":{\"builtAt\":\"2026-12-01T04:20:00.000Z\",\"coldRefreshedAt\":\"2026-12-01T04:20:00.000Z\",\"inputHash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"sourceRevision\":\"1111111111111111111111111111111111111111\"},\"web\":{\"builtAt\":\"2026-12-01T04:20:00.000Z\",\"coldRefreshedAt\":\"2026-12-01T04:20:00.000Z\",\"inputHash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"sourceRevision\":\"1111111111111111111111111111111111111111\"}},\"version\":1},\"product\":{\"impacts\":[\"security\"],\"version\":\"1.0.1\"},\"databaseMigrationHead\":{\"tag\":\"0000_baseline\",\"when\":1794700000000},\"stateEpoch\":1,\"createdAt\":\"2026-12-01T04:23:00.000Z\",\"sourceSequence\":4211,\"upgradeFloor\":{\"reason\":\"Migration baseline squashed\",\"release\":\"v1.0.0\",\"sourceSequence\":4000}}",
+    "helperImageId": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+  },
+  "backupId": "pre-update-0193",
+  "createdAt": "2026-12-01T05:00:00.000Z"
+}

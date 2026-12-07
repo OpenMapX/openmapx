@@ -458,6 +458,22 @@ export {
   serviceFileReferences,
 } from "./release-service-files";
 export {
+  listReleaseUpdates,
+  newestReleaseAttempt,
+  nextAttemptNumber,
+  type OpenReleaseUpdate,
+  openReleaseUpdate,
+  pruneReleaseUpdates,
+  readLastReleaseUpdate,
+  readReleaseProgress,
+  readReleaseUpdate,
+  releaseUpdateDirectory,
+  releaseUpdatesDirectory,
+  type UpdateSummary,
+  writeLauncherOutcome,
+  writeReleaseRecordAtomically,
+} from "./release-updates";
+export {
   detectConsumesCycle,
   findByCapability,
   type ResolverContext,

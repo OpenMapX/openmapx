@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "updateId": "c3b53fe4-ec04-4669-af04-3480b1831d83",
+  "attemptId": "b4f534f3-78d8-4522-9bad-6487e10d8a0b",
+  "outcome": "committed",
+  "phase": "soaked",
+  "fingerprintBefore": {
+    "newestMigrationAt": 1794600000000,
+    "extensionMigrations": {
+      "count": 3,
+      "newestAppliedAt": 1794650000000
+    }
+  },
+  "committedRevisionId": "cfg1_kmzNClTz7fPYwP3h44VdRMtk756CRzx7RyH2yyI5SGA",
+  "failedService": null,
+  "message": null,
+  "services": [
+    {
+      "id": "postgis",
+      "phase": "verified",
+      "imageId": "sha256:aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111"
+    },
+    {
+      "id": "web",
+      "phase": "verified",
+      "imageId": "sha256:bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222"
+    },
+    {
+      "id": "api",
+      "phase": "verified",
+      "imageId": "sha256:cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333cccc3333"
+    },
+    {
+      "id": "ops-agent",
+      "phase": "verified",
+      "imageId": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+    }
+  ],
+  "updatedAt": "2026-12-01T05:21:40.000Z"
+}

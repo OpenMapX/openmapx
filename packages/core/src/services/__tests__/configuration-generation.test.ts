@@ -56,6 +56,7 @@ import {
   type ReleaseManifest,
   releaseManifestDigest,
 } from "../release-manifest";
+import { releaseUpdateDirectory, writeReleaseRecordAtomically } from "../release-updates";
 import type { LoadedService } from "../types";
 
 const roots: string[] = [];
@@ -1103,5 +1104,86 @@ describe("release pins in the generation", () => {
         );
       }
     });
+  });
+});
+
+describe("generations an open update names", () => {
+  const updateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
+  const attemptId = "1c8e9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f70";
+  const helperFixture = (name: string) =>
+    JSON.parse(
+      readFileSync(
+        new URL(`../../ops/__fixtures__/release-helper-v1/${name}`, import.meta.url),
+        "utf8",
+      ),
+    );
+
+  /** Commits without container ownership, so only retention evidence keeps old generations. */
+  const commitUnowned = (infraDir: string) =>
+    commitConfigurationGeneration({
+      infraDir,
+      services,
+      input: input(),
+      ownedServiceGenerations: [],
+      observedServiceContainerIds: [],
+    });
+
+  function writeOpenUpdate(infraDir: string, fromRevisionId: string, committedRevisionId: string) {
+    const directory = releaseUpdateDirectory(infraDir, updateId);
+    const update = helperFixture("update.json");
+    writeReleaseRecordAtomically(join(directory, "update.json"), {
+      ...update,
+      updateId,
+      from: { ...update.from, revisionId: fromRevisionId },
+    });
+    writeReleaseRecordAtomically(join(directory, "attempt-1.json"), {
+      ...helperFixture("attempt-apply.json"),
+      updateId,
+      attemptId,
+    });
+    writeReleaseRecordAtomically(join(directory, "progress.json"), {
+      ...helperFixture("progress-committed.json"),
+      updateId,
+      attemptId,
+      outcome: "partial",
+      committedRevisionId,
+    });
+  }
+
+  const exists = (infraDir: string, revisionId: string) =>
+    existsSync(join(infraDir, CONFIGURATION_GENERATIONS, revisionId));
+
+  it("never prunes the generations an open update names", async () => {
+    const { infraDir } = checkout();
+    const first = await commitUnowned(infraDir);
+    const second = await commitUnowned(infraDir);
+    const third = await commitUnowned(infraDir);
+    writeOpenUpdate(infraDir, first.revisionId, second.revisionId);
+    for (let index = 0; index < 15; index += 1) await commitUnowned(infraDir);
+    expect(exists(infraDir, first.revisionId)).toBe(true);
+    expect(exists(infraDir, second.revisionId)).toBe(true);
+    expect(exists(infraDir, third.revisionId)).toBe(false);
+  });
+
+  it("prunes as before when the update is closed, absent or unreadable", async () => {
+    for (const record of ["closed", "absent", "unreadable"] as const) {
+      const { infraDir } = checkout();
+      const first = await commitUnowned(infraDir);
+      const second = await commitUnowned(infraDir);
+      if (record !== "absent") writeOpenUpdate(infraDir, first.revisionId, second.revisionId);
+      const directory = releaseUpdateDirectory(infraDir, updateId);
+      if (record === "closed")
+        writeReleaseRecordAtomically(join(directory, "progress.json"), {
+          ...helperFixture("progress-committed.json"),
+          updateId,
+          attemptId,
+          committedRevisionId: second.revisionId,
+        });
+      if (record === "unreadable")
+        writeFileSync(join(directory, "attempt-1.json"), "{", { mode: 0o600 });
+      for (let index = 0; index < 16; index += 1) await commitUnowned(infraDir);
+      expect(exists(infraDir, first.revisionId)).toBe(false);
+      expect(exists(infraDir, second.revisionId)).toBe(false);
+    }
   });
 });

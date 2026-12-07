@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "updateId": "c3b53fe4-ec04-4669-af04-3480b1831d83",
+  "attemptId": "91a43bb4-a933-446f-9e6d-acd436be53cc",
+  "mode": "finish",
+  "leaseId": "b563db83-2e93-4dd5-a996-c02dc677edc1",
+  "leaseChild": null,
+  "deadlineAt": "2026-12-03T09:30:00.000Z",
+  "launchedBy": "host-cli",
+  "launcherContainerId": "13c34b8c0880f6d122cdc77dd7b7e0ba2a2999a68a1e9599feee938304796c96"
+}
