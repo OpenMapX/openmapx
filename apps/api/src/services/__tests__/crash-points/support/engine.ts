@@ -129,7 +129,16 @@ export interface EngineHooks {
     container: ContainerRecord,
     request: Request,
   ): { exited: Promise<{ code: number; stdout: string; stderr: string }> };
+  /**
+   * One SQL statement on the host's database in a read-only transaction, for
+   * `psql -c` in the PostgreSQL service: each row's columns as PostgreSQL's
+   * text output, null for NULL.
+   */
+  queryDatabase(sql: string, options: { timeZone?: string }): Promise<(string | null)[][]>;
 }
+
+/** The Compose service whose `psql` a `compose exec` reaches. */
+const DATABASE_SERVICE = "postgis";
 
 export const ROLE_SERVICES = new Set(["api", "data-manager", "ops-agent"]);
 const PROJECT = "openmapx";
@@ -1048,6 +1057,7 @@ export class FakeDockerEngine {
     const rest = args.slice(index + 1);
     if (sub === "config") return this.realCompose([...global, "config", ...rest], request);
     if (sub === "version") return { code: 0, stdout: "Docker Compose version v2.40.3\n" };
+    if (sub === "exec") return this.composeExec(global, rest, request);
     // Mutating compose commands of different callers never interleave, as in
     // Docker where each container operation is atomic on the daemon.
     const run = async () => {
@@ -1077,6 +1087,83 @@ export class FakeDockerEngine {
     const result = this.composeQueue.then(run, run);
     this.composeQueue = result.catch(() => undefined);
     return result;
+  }
+
+  /**
+   * `compose exec` into the running PostgreSQL service, the only service a
+   * role execs into: `psql -c` answered from the host's database. Any other
+   * service or command is refused as unsupported.
+   */
+  private async composeExec(global: string[], args: string[], request: Request): Promise<Answer> {
+    const unsupported = () => this.unsupportedAnswer(["compose", ...global, "exec", ...args]);
+    const booleanFlags = new Set(["-T", "--no-TTY", "--privileged"]);
+    const valueFlags = new Set(["-e", "--env", "-u", "--user", "-w", "--workdir", "--index"]);
+    const env: Record<string, string> = {};
+    let index = 0;
+    for (let arg = args[index]; arg?.startsWith("-"); arg = args[index]) {
+      const value = args[index + 1];
+      if (booleanFlags.has(arg)) index++;
+      else if (valueFlags.has(arg) && value !== undefined) {
+        if (arg === "-e" || arg === "--env") {
+          const eq = value.indexOf("=");
+          const name = eq < 0 ? value : value.slice(0, eq);
+          const given = eq < 0 ? request.env[name] : value.slice(eq + 1);
+          if (given !== undefined) env[name] = given;
+        }
+        index += 2;
+      } else return unsupported();
+    }
+    const [service, ...command] = args.slice(index);
+    if (service !== DATABASE_SERVICE || command[0] !== "psql") return unsupported();
+    const project = flagValuesFrom(global, ["-p", "--project-name"])[0] ?? PROJECT;
+    if (!this.composeContainers(project, service).some((container) => container.State.Running))
+      return { code: 1, stderr: `service "${service}" is not running\n` };
+    return this.psql(command.slice(1), env, () => unsupported());
+  }
+
+  /** `psql` with one `-c` statement, unaligned and without headers (`-At`). */
+  private async psql(
+    args: string[],
+    env: Record<string, string>,
+    unsupported: () => Answer,
+  ): Promise<Answer> {
+    let sql: string | undefined;
+    let separator = "|";
+    let unaligned = false;
+    let tuplesOnly = false;
+    for (let index = 0; index < args.length; index++) {
+      const arg = itemAt(args, index);
+      const value = args[index + 1];
+      if (/^-[AtXq]+$/.test(arg)) {
+        unaligned ||= arg.includes("A");
+        tuplesOnly ||= arg.includes("t");
+        continue;
+      }
+      if (value === undefined) return unsupported();
+      if (arg === "-c" || arg === "--command") {
+        if (sql !== undefined) return unsupported();
+        sql = value;
+      } else if (arg === "-F" || arg === "--field-separator") separator = value;
+      else if (arg === "-v" || arg === "--set") {
+        if (value !== "ON_ERROR_STOP=1") return unsupported();
+      } else if (!["-U", "--username", "-d", "--dbname"].includes(arg)) return unsupported();
+      index++;
+    }
+    if (sql === undefined || !unaligned || !tuplesOnly) return unsupported();
+    try {
+      const rows = await this.hooks.queryDatabase(sql, {
+        ...(env.PGTZ ? { timeZone: env.PGTZ } : {}),
+      });
+      return {
+        code: 0,
+        stdout: rows.map((row) => `${row.map((value) => value ?? "").join(separator)}\n`).join(""),
+      };
+    } catch (error) {
+      return {
+        code: 1,
+        stderr: `ERROR:  ${error instanceof Error ? error.message : String(error)}\n`,
+      };
+    }
   }
 
   private realCompose(args: string[], request: Request): Promise<Answer> {

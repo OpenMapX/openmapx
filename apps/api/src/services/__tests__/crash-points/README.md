@@ -59,6 +59,15 @@ The fake engine refuses two mounts at one container path with the daemon's
 configuration helper passed while every real self-update failed to start the
 helper.
 
+Before an update the agent reads the database's migration fingerprint with
+`docker compose exec` of `psql -c` in the PostgreSQL service. The fake engine
+answers `psql -c` there, unaligned and without headers, from the host's
+database in a read-only transaction, and refuses every other `exec`. Then
+the agent plans the update with the candidate's release helper, which it
+starts with `docker run` and removes once the helper wrote its plan. The
+driver counts neither the fingerprint read nor a plan's launch and removal
+as effects: they change no container, image or row of the stack.
+
 ## Known gaps
 
 - **A failed helper launch is not pinned.** When the daemon refuses the
@@ -105,4 +114,4 @@ here.
 | C17 | Agent restarted while the helper runs                     | `agent-restart-during-helper.test.ts`                                        | pinned                                                                                       |
 | C18 | Host lifecycle commands while the helper runs             | `cli-during-helper.test.ts`                                                  | pinned                                                                                       |
 | C19 | Agent state filesystem full after an effect               | `state-filesystem-full.test.ts`                                              | pinned (needs `OPENMAPX_RUN_CRASH_DISK_TESTS=1`)                                             |
-| C20 | Restore of the pre-update backup                          | —                                                                            | not pinned: backups need `docker exec` into PostgreSQL, which the fake engine does not model |
+| C20 | Restore of the pre-update backup                          | —                                                                            | not pinned: backups run `pg_dump` through `docker exec`, which this fake engine cannot model |

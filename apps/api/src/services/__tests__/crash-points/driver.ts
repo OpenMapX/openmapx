@@ -38,12 +38,12 @@ import { createControlRootOperationKey, OPS_PROTOCOL_VERSION } from "@openmapx/c
 import { services } from "@openmapx/core/server";
 import postgres from "postgres";
 import { type RuntimeBundles, runtimeBundles } from "./support/bundles";
+import { changesStack } from "./support/effects";
 import {
   type ContainerRecord,
   FakeDockerEngine,
   type FaultRule,
   type Invocation,
-  isEffect,
 } from "./support/engine";
 import {
   FaultProxy,
@@ -237,7 +237,11 @@ interface RoleProcess {
   killedByTest: boolean;
 }
 
-function matches(match: DockerMatch, invocation: Invocation): boolean {
+function matches(
+  match: DockerMatch,
+  invocation: Invocation,
+  changes: (args: readonly string[]) => boolean,
+): boolean {
   if (match.caller && invocation.caller !== match.caller) return false;
   const words = invocation.args;
   const has = (word: string) => words.includes(word);
@@ -271,13 +275,13 @@ function matches(match: DockerMatch, invocation: Invocation): boolean {
       if (!(words[0] === "manifest" && words[1] === "inspect")) return false;
       break;
     case "compose":
-      if (words[0] !== "compose" || !isEffect(words)) return false;
+      if (words[0] !== "compose" || !changes(words)) return false;
       break;
     case "info":
       if (words[0] !== "info") return false;
       break;
     case "effect":
-      if (!isEffect(words)) return false;
+      if (!changes(words)) return false;
       break;
     case "any":
       break;
@@ -337,6 +341,7 @@ export class CrashHost {
       stopRole: async (service) => this.stopRoleProcess(roleOf(service)),
       roleState: (service) => this.roleState(roleOf(service)),
       runContainer: (container, request) => this.runContainer(container, request.env),
+      queryDatabase: (sql, options) => this.queryDatabase(sql, options),
     });
     this.proxies = {
       "api->agent": new FaultProxy(`http://127.0.0.1:${ports.agent}`),
@@ -578,6 +583,27 @@ export class CrashHost {
             if (statement) await transaction.unsafe(statement).simple();
           }
         }
+      });
+    } finally {
+      await database.end({ timeout: 2 });
+    }
+  }
+
+  /** `psql -c` in the PostgreSQL service: this host's database, as its owner,
+   * in a read-only transaction, so a statement there can change nothing. */
+  private async queryDatabase(
+    sql: string,
+    options: { timeZone?: string },
+  ): Promise<(string | null)[][]> {
+    const database = postgres(this.databaseUrl, {
+      max: 1,
+      onnotice: () => {},
+      ...(options.timeZone ? { connection: { TimeZone: options.timeZone } } : {}),
+    });
+    try {
+      return await database.begin("read only", async (transaction) => {
+        const rows = await transaction.unsafe(sql).raw();
+        return rows.map((row) => row.map((value) => (value === null ? null : value.toString())));
       });
     } finally {
       await database.end({ timeout: 2 });
@@ -1050,7 +1076,10 @@ export class CrashHost {
 
   /** Holds the first matching Docker invocation until released. */
   blockDocker(match: DockerMatch, options: { skip?: number } = {}): HeldEffect {
-    const rule: FaultRule = this.engine.hold((invocation) => matches(match, invocation), options);
+    const rule: FaultRule = this.engine.hold(
+      (invocation) => matches(match, invocation, (args) => this.changes(args)),
+      options,
+    );
     // A run that never reaches the effect fails with what the engine saw last,
     // instead of hanging until the suite's own timeout.
     const entered = Promise.race([
@@ -1191,24 +1220,31 @@ export class CrashHost {
     return this.proxies[link].requests;
   }
 
-  /** Invocations that change containers or images. */
+  /** Whether an invocation changes the stack's containers, images or database. */
+  private changes(args: readonly string[]): boolean {
+    return changesStack(args, this.engine.trace);
+  }
+
+  /** Invocations that change the stack's containers, images or database. */
   dockerEffects(filter: Partial<DockerMatch> & { since?: number } = {}): Invocation[] {
     const { since = 0, ...match } = filter;
+    const changes = (args: readonly string[]) => this.changes(args);
     return this.engine.trace.filter(
       (invocation) =>
         invocation.seq > since &&
-        isEffect(invocation.args) &&
-        matches({ command: match.command ?? "any", ...match } as DockerMatch, invocation),
+        changes(invocation.args) &&
+        matches({ command: match.command ?? "any", ...match } as DockerMatch, invocation, changes),
     );
   }
 
   /** Every Docker invocation of a caller, read-only ones included. */
   dockerCalls(filter: Partial<DockerMatch> & { since?: number } = {}): Invocation[] {
     const { since = 0, ...match } = filter;
+    const changes = (args: readonly string[]) => this.changes(args);
     return this.engine.trace.filter(
       (invocation) =>
         invocation.seq > since &&
-        matches({ command: match.command ?? "any", ...match } as DockerMatch, invocation),
+        matches({ command: match.command ?? "any", ...match } as DockerMatch, invocation, changes),
     );
   }
 
