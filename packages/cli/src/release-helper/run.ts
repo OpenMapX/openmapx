@@ -8,8 +8,9 @@
  * mode), 2 for a missing or invalid attempt or an interface version this
  * release does not speak (nothing written), 1 otherwise.
  */
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { services as coreServices } from "@openmapx/core/server";
+import { runApplyMode } from "./apply";
 import { type LoadedAttempt, loadAttempt } from "./attempt";
 import { runPlanMode } from "./plan";
 
@@ -41,12 +42,34 @@ export async function runReleaseHelper(env: NodeJS.ProcessEnv = process.env): Pr
         )
     )
       return 2;
+    if (
+      loaded.kind === "update" &&
+      dirname(attemptFile) !== coreServices.releaseUpdateDirectory(infraDir, loaded.update.updateId)
+    )
+      return 2;
   } catch {
     return 2;
   }
   try {
     if (loaded.kind === "plan") {
       await runPlanMode({ rootDir, attempt: loaded.attempt });
+      return 0;
+    }
+    if (loaded.attempt.mode === "apply") {
+      // `docker stop` cancels forward work; restoring and the outcome still follow.
+      const cancel = new AbortController();
+      const stop = () => cancel.abort();
+      process.once("SIGTERM", stop);
+      try {
+        await runApplyMode({
+          rootDir,
+          attempt: loaded.attempt,
+          update: loaded.update,
+          signal: cancel.signal,
+        });
+      } finally {
+        process.off("SIGTERM", stop);
+      }
       return 0;
     }
     process.stderr.write(`release_helper_failed: mode ${loaded.attempt.mode} is not available\n`);

@@ -41,6 +41,31 @@ export function emptyInstance(): string {
   return rootDir;
 }
 
+/** Commits a generation of the default selection pinned to `release`, as an installed release would, and returns its id. */
+export async function commitGeneration(
+  rootDir: string,
+  release: coreServices.ReleaseManifest,
+): Promise<string> {
+  const authority = await coreServices.captureReleaseServiceAuthority(rootDir);
+  const committed = await coreServices.commitConfigurationGeneration({
+    infraDir: join(rootDir, "infra", "docker"),
+    services: authority.services,
+    input: {
+      domain: "maps.example.org",
+      selectedRoots: [...coreServices.DEFAULT_SELECTED_SERVICE_IDS],
+      serviceConfigs: [],
+      integrationConfigs: [],
+      serviceSecrets: [],
+    },
+    release,
+    imageIds: async (references) =>
+      Object.fromEntries(
+        Object.entries(references).map(([id, reference]) => [id, imageIdOf(reference)]),
+      ),
+  });
+  return committed.revisionId;
+}
+
 /** Edits one copied built-in service manifest. */
 export function editService(
   rootDir: string,

@@ -64,6 +64,12 @@ export async function renderCandidate(input: {
   update: Pick<ReleaseUpdateRecord, "to">;
   commit: boolean;
   holds?: Readonly<Record<string, string>>;
+  /**
+   * For a commit: the generation that must still be current when the
+   * pointer moves. Another generation made current meanwhile refuses the
+   * commit instead of being replaced by one rendered from older inputs.
+   */
+  expectedCurrentRevisionId?: string;
 }): Promise<CandidateRender> {
   const paths = repoPaths(input.rootDir);
   const { infraDir } = paths;
@@ -73,6 +79,11 @@ export async function renderCandidate(input: {
     throw new Error("The candidate manifest is not canonical");
   const baseRevisionId = coreServices.currentConfigurationGeneration(infraDir);
   if (!baseRevisionId) throw new Error("No configuration generation is current");
+  if (
+    input.expectedCurrentRevisionId !== undefined &&
+    baseRevisionId !== input.expectedCurrentRevisionId
+  )
+    throw new Error("Another configuration generation is current");
   const saved = coreServices.readGenerationConfiguration(infraDir, baseRevisionId);
   const authority = await coreServices.captureReleaseServiceAuthority(paths.root);
   const registry = new coreServices.ServiceRegistry({
@@ -131,6 +142,9 @@ export async function renderCandidate(input: {
   if (input.commit) {
     const committed = await coreServices.commitConfigurationGeneration({
       ...configuration,
+      ...(input.expectedCurrentRevisionId === undefined
+        ? {}
+        : { expectedCurrentRevisionId: input.expectedCurrentRevisionId }),
       imageIds: (references) =>
         coreServices.inspectLocalImageIds(references, (args) => helperDocker(args)),
     });
