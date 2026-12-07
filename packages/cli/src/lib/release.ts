@@ -161,13 +161,9 @@ export async function resolveReleaseCandidate(
   if (
     pulled.exitCode !== 0 &&
     channel.selection.kind === "stable" &&
-    /manifest\b.*\b(?:unknown|not found)|manifest unknown/i.test(
-      `${pulled.stdout}\n${pulled.stderr}`,
-    )
+    coreServices.isMissingReleaseManifestOutput(`${pulled.stdout}\n${pulled.stderr}`)
   ) {
-    throw new Error(
-      "No stable release has been published yet. Choose `preview` to follow named prereleases or `main` for development builds.",
-    );
+    throw new coreServices.StableReleaseUnpublishedError();
   }
   expectOk(pulled, `docker pull ${manifestImage}`);
   const digest = coreServices.releaseDigestFromPull(`${pulled.stdout}\n${pulled.stderr}`);

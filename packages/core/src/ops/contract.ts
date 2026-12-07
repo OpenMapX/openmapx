@@ -27,7 +27,11 @@ import { backupLabelsSchema } from "../services/backup-labels";
 import { CORE_RESTART_SERVICE_IDS, RELEASE_PINNED_SERVICE_IDS } from "../services/core-service-ids";
 import { MAX_RECORDED_FILES } from "../services/integration-records";
 import { platformConfigurationSchema } from "../services/platform-configuration";
-import { RELEASE_REFUSAL_CODES, RELEASE_RELATIONS } from "../services/release-selection";
+import {
+  RELEASE_REFUSAL_CODES,
+  RELEASE_RELATIONS,
+  STABLE_RELEASE_UNPUBLISHED_MESSAGE,
+} from "../services/release-selection";
 import { MAX_STACK_SERVICES } from "../services/service-limits";
 import { storageStatusSchema } from "../storage/storage-schema";
 import {
@@ -886,6 +890,7 @@ export type OpsErrorClass =
   | "other_release"
   | "release_state_epoch"
   | "release_refused"
+  | "release_unpublished"
   | "runtime";
 export const OPS_PUBLIC_ERROR_MESSAGES: Record<OpsErrorClass, string> = {
   authentication: "Request authentication failed",
@@ -912,6 +917,7 @@ export const OPS_PUBLIC_ERROR_MESSAGES: Record<OpsErrorClass, string> = {
     "This release uses another installation state epoch and cannot be applied in place. Follow its release notes to install it fresh.",
   release_refused:
     "This release cannot be applied to the instance. The Updates page names the reason.",
+  release_unpublished: STABLE_RELEASE_UNPUBLISHED_MESSAGE,
   runtime: "Operation failed",
 };
 export class OpsContractError extends Error {

@@ -46,7 +46,7 @@ const channel = releaseChannel("main", "ghcr.io/openmapx/release-manifest");
 it("caches a checked manifest under its digest and reads it back by that digest", () => {
   const root = infra();
   const first = manifest("release-1");
-  const cached = cacheReleaseManifest(root, first);
+  const cached = cacheReleaseManifest(root, first, { ociDigest: null });
   expect(cached).toEqual({
     releaseId: "release-1",
     manifestDigest: releaseManifestDigest(first),
@@ -55,7 +55,7 @@ it("caches a checked manifest under its digest and reads it back by that digest"
   expect(readdirSync(releaseCacheDirectory(root))).toEqual([`${cached.manifestDigest}.json`]);
   expect(readCachedReleaseManifest(root, cached.manifestDigest, "ghcr.io/openmapx")).toEqual(first);
   // Caching the same release again is a no-op that marks it the newest.
-  expect(cacheReleaseManifest(root, first)).toEqual(cached);
+  expect(cacheReleaseManifest(root, first, { ociDigest: null })).toEqual(cached);
   expect(readCheckedConfigurationRelease(root, cached, channel)).toMatchObject({
     releaseId: "release-1",
     serviceImages: { api: first.images.api },
@@ -64,14 +64,16 @@ it("caches a checked manifest under its digest and reads it back by that digest"
 
 it("refuses a cached file whose bytes are not the manifest its name says", () => {
   const root = infra();
-  const cached = cacheReleaseManifest(root, manifest("release-1"));
+  const cached = cacheReleaseManifest(root, manifest("release-1"), { ociDigest: null });
   const path = join(releaseCacheDirectory(root), `${cached.manifestDigest}.json`);
   chmodSync(path, 0o600);
   writeFileSync(path, canonicalReleaseManifest(manifest("release-2")));
   expect(() => readCachedReleaseManifest(root, cached.manifestDigest, "ghcr.io/openmapx")).toThrow(
     /changed/,
   );
-  expect(() => cacheReleaseManifest(root, manifest("release-1"))).toThrow(/another manifest/);
+  expect(() => cacheReleaseManifest(root, manifest("release-1"), { ociDigest: null })).toThrow(
+    /another manifest/,
+  );
   expect(() =>
     readCheckedConfigurationRelease(root, { ...cached, releaseId: "release-2" }, channel),
   ).toThrow();
@@ -79,8 +81,8 @@ it("refuses a cached file whose bytes are not the manifest its name says", () =>
 
 it("lists the releases of the configured repository, the one checked last first", () => {
   const root = infra();
-  const older = cacheReleaseManifest(root, manifest("release-1", "1"));
-  const newer = cacheReleaseManifest(root, manifest("release-2", "2"));
+  const older = cacheReleaseManifest(root, manifest("release-1", "1"), { ociDigest: null });
+  const newer = cacheReleaseManifest(root, manifest("release-2", "2"), { ociDigest: null });
   const past = new Date(Date.now() - 60_000);
   utimesSync(join(releaseCacheDirectory(root), `${older.manifestDigest}.json`), past, past);
   expect(cachedReleases(root, "ghcr.io/openmapx").map((entry) => entry.manifestDigest)).toEqual([
@@ -88,7 +90,7 @@ it("lists the releases of the configured repository, the one checked last first"
     older.manifestDigest,
   ]);
   // Checking the older release again makes it the newest.
-  cacheReleaseManifest(root, manifest("release-1", "1"));
+  cacheReleaseManifest(root, manifest("release-1", "1"), { ociDigest: null });
   expect(cachedReleases(root, "ghcr.io/openmapx")[0]?.manifest.release).toBe("release-1");
   expect(cachedReleases(root, "registry.example.org/fork")).toEqual([]);
 });
@@ -99,6 +101,7 @@ it("keeps at most 64 manifests, dropping the oldest", () => {
     const cached = cacheReleaseManifest(
       root,
       manifest(`release-${index}`, (index % 10).toString()),
+      { ociDigest: null },
     );
     const at = new Date(Date.now() - (66 - index) * 1000);
     utimesSync(join(releaseCacheDirectory(root), `${cached.manifestDigest}.json`), at, at);
@@ -111,7 +114,7 @@ it("keeps at most 64 manifests, dropping the oldest", () => {
 
 it("refuses a cache directory others can reach and a disabled channel", () => {
   const root = infra();
-  const cached = cacheReleaseManifest(root, manifest("release-1"));
+  const cached = cacheReleaseManifest(root, manifest("release-1"), { ociDigest: null });
   expect(() => readCheckedConfigurationRelease(root, cached, releaseChannel("local"))).toThrow(
     /disabled/,
   );

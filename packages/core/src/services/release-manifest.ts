@@ -10,11 +10,14 @@ import {
 
 export {
   DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+  isMissingReleaseManifestOutput,
   normalizeReleaseSelection,
   PRODUCT_VERSION_PATTERN,
   RELEASE_REPOSITORY_ENV,
   RELEASE_SELECTOR_ENV,
   type ReleaseSelection,
+  STABLE_RELEASE_UNPUBLISHED_MESSAGE,
+  StableReleaseUnpublishedError,
 } from "./release-selection";
 
 /**

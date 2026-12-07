@@ -396,6 +396,7 @@ export {
 export {
   canonicalReleaseManifest,
   DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+  isMissingReleaseManifestOutput,
   normalizeReleaseSelection,
   type ProductReleaseMetadata,
   parseReleaseManifest,
@@ -421,6 +422,8 @@ export {
   releaseSelection,
   releaseServiceImages,
   releaseUpgradeFloor,
+  STABLE_RELEASE_UNPUBLISHED_MESSAGE,
+  StableReleaseUnpublishedError,
   validateResolvedSelection,
 } from "./release-manifest";
 export {

@@ -521,7 +521,7 @@ async function ownedFenceFixture(
       releaseId: manifest.release,
       manifestDigest: createHash("sha256").update(raw).digest("hex"),
     };
-    services.cacheReleaseManifest(host.infraDir, manifest);
+    services.cacheReleaseManifest(host.infraDir, manifest, { ociDigest: null });
   }
   const jobId = randomUUID(),
     actorId = options.guardedRecovery ? randomUUID() : jobId,

@@ -47,7 +47,11 @@ import {
   listDescriptorAnchoredDirectory,
   readDescriptorAnchoredUtf8,
 } from "./descriptor-file";
-import { runContainedProcess, runContainedStreamingProcess } from "./docker-runtime";
+import {
+  runContainedProcess,
+  runContainedProcessWithExit,
+  runContainedStreamingProcess,
+} from "./docker-runtime";
 import { strictReadFile } from "./durable-files";
 import { safeProcessDiagnostic } from "./process-output";
 import { createImageInspection } from "./release-images";
@@ -591,10 +595,16 @@ function stackBindings(rootDir: string) {
   };
 }
 
-const STABLE_CHANNEL_UNPUBLISHED_MESSAGE =
-  "No stable release has been published yet. Choose `preview` to follow named prereleases or `main` for development builds.";
-const MISSING_MANIFEST_PATTERN = /manifest\b.*\b(?:unknown|not found)|manifest unknown/i;
 const SOURCE_REVISION_PATTERN = /^[a-f0-9]{40}$/;
+const MAX_FAILED_PULL_STDERR_CHARS = 8 * 1024;
+
+/** A failed `docker pull`, carrying the tail of its stderr so the caller can tell why. */
+class DockerPullFailure extends Error {
+  constructor(readonly stderr: string) {
+    super("Contained process failed");
+    this.name = "DockerPullFailure";
+  }
+}
 
 function isMissingManifestError(error: unknown): boolean {
   const parts: string[] = [];
@@ -612,7 +622,7 @@ function isMissingManifestError(error: unknown): boolean {
       break;
     }
   }
-  return MISSING_MANIFEST_PATTERN.test(parts.join("\n"));
+  return coreServices.isMissingReleaseManifestOutput(parts.join("\n"));
 }
 
 function collectAvailableReleases(input: {
@@ -627,6 +637,7 @@ function collectAvailableReleases(input: {
   const candidateVersion = checked.manifest.product?.version;
   if (!applied) return candidateVersion ? [candidateVersion] : [];
   if (relation === "same" || relation === "older") return [];
+  if (relation === "promoted") return candidateVersion ? [candidateVersion] : [];
   if (checked.manifest.sourceSequence === applied.manifest.sourceSequence) {
     return relation === "rebuild" && candidateVersion ? [candidateVersion] : [];
   }
@@ -666,14 +677,25 @@ export function createDefaultReleaseEffects(
   const runDocker =
     runtimeOptions.runDocker ??
     (async (args: readonly string[], context: FixedCliOptions) => {
-      const result = await runContainedProcess("docker", args, {
+      const processOptions = {
         signal: context.signal,
         timeout: remainingCliTime(context),
         maxBuffer: MAX_CLI_OUTPUT_BYTES,
-      });
+      };
+      if (args[0] === "pull") {
+        // A failed pull's stderr says whether the tag exists at all, which
+        // decides what the operator is told.
+        const result = await runContainedProcessWithExit("docker", args, processOptions);
+        emitLines(context.emitLog, "stdout", result.stdout);
+        emitLines(context.emitLog, "stderr", result.stderr);
+        if (result.exitCode !== 0)
+          throw new DockerPullFailure(result.stderr.slice(-MAX_FAILED_PULL_STDERR_CHARS));
+        return `${result.stdout}\n${result.stderr}`;
+      }
+      const result = await runContainedProcess("docker", args, processOptions);
       emitLines(context.emitLog, "stdout", result.stdout);
       emitLines(context.emitLog, "stderr", result.stderr);
-      return args[0] === "pull" ? `${result.stdout}\n${result.stderr}` : result.stdout;
+      return result.stdout;
     });
   /** The release last checked for the configured selector, which an update can apply. */
   const available = () => {
@@ -857,7 +879,8 @@ export function createDefaultReleaseEffects(
         pulled = await runDocker(["pull", image], context);
       } catch (error) {
         if (selection.kind === "stable" && isMissingManifestError(error)) {
-          throw new Error(STABLE_CHANNEL_UNPUBLISHED_MESSAGE, { cause: error });
+          context.emitLog("stderr", coreServices.STABLE_RELEASE_UNPUBLISHED_MESSAGE);
+          throw new coreServices.StableReleaseUnpublishedError({ cause: error });
         }
         throw error;
       }

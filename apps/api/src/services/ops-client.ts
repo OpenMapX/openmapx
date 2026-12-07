@@ -58,7 +58,8 @@ export class ApiOpsError extends Error {
         errorClass === "unsupported_peer" ||
         errorClass === "other_release" ||
         errorClass === "release_state_epoch" ||
-        errorClass === "release_refused"
+        errorClass === "release_refused" ||
+        errorClass === "release_unpublished"
         ? OPS_PUBLIC_ERROR_MESSAGES[errorClass]
         : "Operations request failed",
     );

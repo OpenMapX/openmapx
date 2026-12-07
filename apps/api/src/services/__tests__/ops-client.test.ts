@@ -1026,3 +1026,10 @@ it("keeps the public message for release_refused errors", async () => {
   const error = new ApiOpsError("release_refused");
   expect(error.message).toBe(OPS_PUBLIC_ERROR_MESSAGES.release_refused);
 });
+
+it("tells the operator that no stable release has been published", async () => {
+  const { services } = await import("@openmapx/core/server");
+  expect(new ApiOpsError("release_unpublished").message).toBe(
+    services.STABLE_RELEASE_UNPUBLISHED_MESSAGE,
+  );
+});

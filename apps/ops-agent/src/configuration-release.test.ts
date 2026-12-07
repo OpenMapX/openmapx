@@ -49,7 +49,7 @@ beforeEach(() => {
     ),
   );
   manifestDigest = createHash("sha256").update(raw).digest("hex");
-  services.cacheReleaseManifest(root, services.parseReleaseManifest(raw));
+  services.cacheReleaseManifest(root, services.parseReleaseManifest(raw), { ociDigest: null });
 });
 const cached = (digest = manifestDigest) => join(directory, `${digest}.json`);
 afterEach(() => {

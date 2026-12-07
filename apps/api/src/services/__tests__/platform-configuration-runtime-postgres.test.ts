@@ -172,7 +172,7 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
               .update(services.canonicalReleaseManifest(manifest))
               .digest("hex"),
           };
-          services.cacheReleaseManifest(host.infraDir, manifest);
+          services.cacheReleaseManifest(host.infraDir, manifest, { ociDigest: null });
           releaseReferences = Object.values(manifest.images) as string[];
           // The images reach the host only through the pull before maintenance.
           host.setUnpulledImages(releaseReferences);

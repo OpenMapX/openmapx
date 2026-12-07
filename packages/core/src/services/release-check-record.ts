@@ -1,27 +1,18 @@
-import { randomUUID } from "node:crypto";
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  fsyncSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
 import { join } from "node:path";
 import z from "zod/v4";
 import { fsyncDirectory } from "../release-files";
-import { type ReleaseCacheOptions, releaseCacheDirectory } from "./release-cache";
+import {
+  ownerOnlyReleaseCacheDirectory,
+  type ReleaseCacheOptions,
+  readCachedFile,
+  writeOwnerOnlyAtomic,
+} from "./release-cache";
 
 const CHECKS_FILENAME = "checks.json";
 const MAX_CHECKS_BYTES = 64 * 1024;
 const MAX_STORED_CHECKS = 64;
 
-const releaseCheckSchema = z.strictObject({
+const releaseCheckFields = {
   selector: z.string().min(1).max(128),
   manifestDigest: z.string().regex(/^[a-f0-9]{64}$/),
   ociDigest: z
@@ -29,7 +20,11 @@ const releaseCheckSchema = z.strictObject({
     .regex(/^sha256:[a-f0-9]{64}$/)
     .nullable(),
   checkedAt: z.iso.datetime({ offset: true }),
-});
+};
+/** What this release writes. */
+const releaseCheckSchema = z.strictObject(releaseCheckFields);
+/** What it reads: a later release may add fields to an entry, and a rewrite keeps them. */
+const storedReleaseCheckSchema = z.looseObject(releaseCheckFields);
 
 export interface ReleaseCheck {
   selector: string;
@@ -38,134 +33,77 @@ export interface ReleaseCheck {
   checkedAt: string;
 }
 
-function owner(options: ReleaseCacheOptions): number | undefined {
-  return options.uid ?? process.geteuid?.();
+interface StoredChecks {
+  /** Top-level keys other than `checks`, carried through a rewrite unchanged. */
+  readonly rest: Record<string, unknown>;
+  /** Every stored entry by selector, those this release cannot parse included. */
+  readonly checks: Record<string, unknown>;
 }
 
-function verifyChecksDirectory(
-  infraDir: string,
-  options: ReleaseCacheOptions,
-  create: boolean,
-): string {
-  const path = releaseCacheDirectory(infraDir);
-  if (create) mkdirSync(path, { recursive: true, mode: 0o700 });
-  const stats = lstatSync(path);
-  const uid = owner(options);
-  if (
-    !stats.isDirectory() ||
-    stats.isSymbolicLink() ||
-    (uid !== undefined && stats.uid !== uid) ||
-    (stats.mode & 0o077) !== 0
-  ) {
-    throw new Error(
-      `Unsafe release cache: ${path} must be a directory owned by uid ${uid} that its group and others cannot reach`,
-    );
-  }
-  return path;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function readChecksMap(
-  directory: string,
-  options: ReleaseCacheOptions,
-): Record<string, ReleaseCheck> {
-  const path = join(directory, CHECKS_FILENAME);
-  let descriptor: number;
-  try {
-    descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  } catch {
-    return {};
-  }
-  let raw: string;
-  try {
-    const opened = fstatSync(descriptor);
-    const uid = owner(options);
-    if (
-      !opened.isFile() ||
-      opened.nlink !== 1 ||
-      (uid !== undefined && opened.uid !== uid) ||
-      (opened.mode & 0o022) !== 0 ||
-      opened.size < 1 ||
-      opened.size > MAX_CHECKS_BYTES
-    ) {
-      return {};
-    }
-    const buffer = Buffer.alloc(opened.size);
-    let offset = 0;
-    while (offset < buffer.length) {
-      const count = readSync(descriptor, buffer, offset, buffer.length - offset, offset);
-      if (count === 0) return {};
-      offset += count;
-    }
-    raw = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
-  } catch {
-    return {};
-  } finally {
-    closeSync(descriptor);
-  }
+/** The stored record; a missing, unsafe or unparsable file reads as empty. */
+function readStoredChecks(directory: string, options: ReleaseCacheOptions): StoredChecks {
+  const empty = { rest: {}, checks: {} };
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(
+      readCachedFile(join(directory, CHECKS_FILENAME), options, MAX_CHECKS_BYTES),
+    );
   } catch {
-    return {};
+    return empty;
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-  const source =
-    "checks" in parsed &&
-    parsed.checks &&
-    typeof parsed.checks === "object" &&
-    !Array.isArray(parsed.checks)
-      ? (parsed.checks as Record<string, unknown>)
-      : {};
-  const entries: Record<string, ReleaseCheck> = {};
-  for (const [key, value] of Object.entries(source)) {
-    const result = releaseCheckSchema.safeParse(value);
-    if (result.success && result.data.selector === key) {
-      entries[key] = result.data;
-    }
-  }
-  return entries;
+  if (!isRecord(parsed)) return empty;
+  const { checks, ...rest } = parsed;
+  return { rest, checks: isRecord(checks) ? checks : {} };
 }
 
-/** Records the newest checked manifest for a selector under `state/ops-agent/releases/checks.json`. */
+function parsedCheck(selector: string, value: unknown): ReleaseCheck | null {
+  const result = storedReleaseCheckSchema.safeParse(value);
+  if (!result.success || result.data.selector !== selector) return null;
+  const { manifestDigest, ociDigest, checkedAt } = result.data;
+  return { selector, manifestDigest, ociDigest, checkedAt };
+}
+
+/** When an entry was checked; one this release cannot read without a time sorts last. */
+function checkedTime(value: unknown): number {
+  const time =
+    isRecord(value) && typeof value.checkedAt === "string" ? Date.parse(value.checkedAt) : NaN;
+  return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
+}
+
+/**
+ * Records the newest checked manifest for a selector under
+ * `state/ops-agent/releases/checks.json`, keeping the newest 64 entries. Entries
+ * and keys written by a later release are carried through unchanged.
+ */
 export function recordReleaseCheck(
   infraDir: string,
   check: ReleaseCheck,
   options: ReleaseCacheOptions = {},
 ): void {
   const validated = releaseCheckSchema.parse(check);
-  const directory = verifyChecksDirectory(infraDir, options, true);
-  const entries = readChecksMap(directory, options);
-  entries[validated.selector] = validated;
-  const bounded = Object.fromEntries(
-    Object.values(entries)
-      .sort((a, b) => Date.parse(b.checkedAt) - Date.parse(a.checkedAt))
-      .slice(0, MAX_STORED_CHECKS)
-      .map((entry) => [entry.selector, entry]),
-  );
-  const payload = JSON.stringify({ version: 1, checks: bounded });
-  const path = join(directory, CHECKS_FILENAME);
-  const temporary = `${path}.tmp-${process.pid}-${randomUUID()}`;
-  const descriptor = openSync(
-    temporary,
-    constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW,
-    0o600,
-  );
-  try {
-    writeFileSync(descriptor, payload, "utf8");
-    fsyncSync(descriptor);
-  } finally {
-    closeSync(descriptor);
+  const directory = ownerOnlyReleaseCacheDirectory(infraDir, options, true);
+  const stored = readStoredChecks(directory, options);
+  const entries = [
+    [validated.selector, validated] as const,
+    ...Object.entries(stored.checks).filter(([selector]) => selector !== validated.selector),
+  ]
+    .sort(([, a], [, b]) => checkedTime(b) - checkedTime(a))
+    .slice(0, MAX_STORED_CHECKS);
+  let payload = JSON.stringify({ version: 1, ...stored.rest, checks: Object.fromEntries(entries) });
+  if (Buffer.byteLength(payload) > MAX_CHECKS_BYTES) {
+    // Unknown content must not grow the record past what any release reads.
+    payload = JSON.stringify({
+      version: 1,
+      checks: Object.fromEntries(
+        entries.filter(([selector, value]) => parsedCheck(selector, value) !== null),
+      ),
+    });
   }
-  try {
-    renameSync(temporary, path);
-  } catch (error) {
-    try {
-      unlinkSync(temporary);
-    } catch {
-      /* Ignore cleanup error on rename failure. */
-    }
-    throw error;
-  }
+  writeOwnerOnlyAtomic(directory, CHECKS_FILENAME, payload);
   fsyncDirectory(directory);
 }
 
@@ -177,11 +115,11 @@ export function checkedRelease(
 ): ReleaseCheck | null {
   let directory: string;
   try {
-    directory = verifyChecksDirectory(infraDir, options, false);
+    directory = ownerOnlyReleaseCacheDirectory(infraDir, options, false);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
-  const entries = readChecksMap(directory, options);
-  return entries[selector] ?? null;
+  const { checks } = readStoredChecks(directory, options);
+  return Object.hasOwn(checks, selector) ? parsedCheck(selector, checks[selector]) : null;
 }

@@ -15,16 +15,14 @@ import type { DockerRuntimeOptions } from "./docker-runtime";
 /**
  * Enforces the release ordering, upgrade floor and database schema guards
  * before pulling images or preparing a release update. Raises
- * `ReleaseRefusedError` (`release_refused`) on any refusal.
+ * `ReleaseRefusedError` (`release_refused`) on any refusal, including a
+ * database whose schema could not be read: this is the authoritative check, so
+ * it never lets a candidate through unchecked.
  */
 export async function assertReleaseApplicable(
   infraDir: string,
   selection: { releaseId: string; manifestDigest: string },
-  options: {
-    execFile?: NonNullable<DockerRuntimeOptions["execFile"]>;
-    signal?: AbortSignal;
-    readFingerprint?: typeof services.readDatabaseFingerprint;
-  } = {},
+  options: { signal?: AbortSignal } = {},
 ): Promise<services.CheckedConfigurationRelease> {
   options.signal?.throwIfAborted();
   // A cached manifest is named by its digest, so it cannot change under this read.
@@ -41,42 +39,17 @@ export async function assertReleaseApplicable(
     fingerprint: null,
   });
   if (staticRefusal) throw new services.ReleaseRefusedError(staticRefusal);
-  let fingerprint: services.DatabaseFingerprint | null = null;
+  if (services.releaseRelation(applied, checked) === "same") return checked;
+  let fingerprint: services.DatabaseFingerprint;
   try {
-    if (options.readFingerprint) {
-      fingerprint = await options.readFingerprint(infraDir, {
-        retryForMs: 0,
-        signal: options.signal,
-      });
-    } else if (options.execFile) {
-      const execFile = options.execFile;
-      fingerprint = await services.readDatabaseFingerprint(infraDir, {
-        retryForMs: 0,
-        signal: options.signal,
-        run: async (args, runOptions) => {
-          const composePrefix = services.stackComposeArgs({
-            infraDir,
-            composePath: services.currentConfigurationFile(
-              infraDir,
-              services.GENERATED_COMPOSE_FILE,
-            ),
-          });
-          const result = await execFile("docker", [...composePrefix, ...args], {
-            signal: runOptions.signal ?? AbortSignal.timeout(5_000),
-            timeout: 5_000,
-            maxBuffer: 1024 * 1024,
-          });
-          return { stdout: result.stdout };
-        },
-      });
-    } else {
-      fingerprint = await services.readDatabaseFingerprint(infraDir, {
-        retryForMs: 0,
-        signal: options.signal,
-      });
-    }
+    // Core's default retry rides out a database that is restarting.
+    fingerprint = await services.readDatabaseFingerprint(infraDir, { signal: options.signal });
   } catch {
-    fingerprint = null;
+    options.signal?.throwIfAborted();
+    throw new services.ReleaseRefusedError({
+      code: "schema_older",
+      message: `The database could not be read, so ${services.releaseLabel(checked.manifest)} cannot be checked against its schema. Make sure PostgreSQL is running, then try again.`,
+    });
   }
   const refusal = services.releaseRefusal({
     current: applied,
@@ -97,7 +70,6 @@ export async function preflightConfigurationRelease(input: {
   const channel = services.releaseSelection();
   if (channel.kind === "local") throw new services.ReleaseChannelDisabledError();
   const release = await assertReleaseApplicable(input.infraDir, input.selection, {
-      execFile: input.execFile,
       signal: input.signal,
     }),
     downloads = await inspectConfigurationReleaseDownloads({

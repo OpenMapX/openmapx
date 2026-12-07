@@ -57,8 +57,15 @@ function owner(options: ReleaseCacheOptions): number | undefined {
   return options.uid ?? process.geteuid?.();
 }
 
-/** Creates the directory owner-only when missing; an existing one is checked, never changed. */
-function cacheDirectory(infraDir: string, options: ReleaseCacheOptions, create: boolean): string {
+/**
+ * The release cache directory, created owner-only when missing and `create` is
+ * set; an existing one is checked, never changed.
+ */
+export function ownerOnlyReleaseCacheDirectory(
+  infraDir: string,
+  options: ReleaseCacheOptions,
+  create: boolean,
+): string {
   const path = releaseCacheDirectory(infraDir);
   if (create) mkdirSync(path, { recursive: true, mode: 0o700 });
   const stats = lstatSync(path);
@@ -76,7 +83,7 @@ function cacheDirectory(infraDir: string, options: ReleaseCacheOptions, create: 
 }
 
 /** One cached file, checked on its opened descriptor so it cannot be swapped meanwhile. */
-function readCachedFile(
+export function readCachedFile(
   path: string,
   options: ReleaseCacheOptions,
   maxBytes: number = RELEASE_MANIFEST_BYTES,
@@ -110,7 +117,8 @@ function readCachedFile(
   }
 }
 
-function writeOwnerOnlyAtomic(directory: string, filename: string, content: string): void {
+/** Replaces `filename` atomically with a 0600 file; the caller syncs the directory. */
+export function writeOwnerOnlyAtomic(directory: string, filename: string, content: string): void {
   const path = join(directory, filename);
   const temporary = `${path}.tmp-${process.pid}-${randomUUID()}`;
   const descriptor = openSync(
@@ -149,8 +157,9 @@ function cachedEntries(directory: string): { digest: string; mtimeMs: number }[]
 
 /**
  * Caches a checked manifest under its canonical digest and marks it the newest.
- * When `ociDigest` is supplied, stores it in `<digest>.oci` beside the manifest
- * so records that later re-select the release keep its registry identity. An
+ * A non-null `ociDigest`, the registry digest the manifest was pulled by, is
+ * stored in `<digest>.oci` beside the manifest so records that later re-select
+ * the release keep its registry identity; null records that none is known. An
  * existing entry must hold the same bytes. The oldest non-retained entries
  * beyond the cache's bound are removed together with their `.oci` sidecars.
  */
@@ -158,15 +167,15 @@ export function cacheReleaseManifest(
   infraDir: string,
   manifest: ReleaseManifest,
   options: ReleaseCacheOptions & {
-    ociDigest?: string | null;
+    ociDigest: string | null;
     retain?: readonly string[];
-  } = {},
+  },
 ): { releaseId: string; manifestDigest: string; ociDigest: string | null } {
-  const ociDigest = options.ociDigest ?? null;
+  const { ociDigest } = options;
   if (ociDigest !== null && !OCI_DIGEST_PATTERN.test(ociDigest)) {
     throw new Error("Invalid release OCI digest");
   }
-  const directory = cacheDirectory(infraDir, options, true);
+  const directory = ownerOnlyReleaseCacheDirectory(infraDir, options, true);
   const canonical = canonicalReleaseManifest(manifest);
   if (Buffer.byteLength(canonical) > RELEASE_MANIFEST_BYTES)
     throw new Error("Release manifest limit exceeded");
@@ -221,7 +230,7 @@ export function readCachedReleaseOciDigest(
   if (!/^[a-f0-9]{64}$/.test(manifestDigest)) return null;
   let directory: string;
   try {
-    directory = cacheDirectory(infraDir, options, false);
+    directory = ownerOnlyReleaseCacheDirectory(infraDir, options, false);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
@@ -246,7 +255,7 @@ export function readCachedReleaseManifest(
   options: ReleaseCacheOptions = {},
 ): ReleaseManifest {
   if (!/^[a-f0-9]{64}$/.test(manifestDigest)) throw new Error("Invalid release manifest digest");
-  const directory = cacheDirectory(infraDir, options, false);
+  const directory = ownerOnlyReleaseCacheDirectory(infraDir, options, false);
   const raw = readCachedFile(join(directory, `${manifestDigest}.json`), options);
   const manifest = parseReleaseManifest(raw, imagePrefix);
   if (
@@ -265,7 +274,7 @@ export function cachedReleases(
 ): { manifest: ReleaseManifest; manifestDigest: string }[] {
   let directory: string;
   try {
-    directory = cacheDirectory(infraDir, options, false);
+    directory = ownerOnlyReleaseCacheDirectory(infraDir, options, false);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;

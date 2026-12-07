@@ -141,3 +141,26 @@ it("refuses a prerelease or unnamed manifest on the stable channel and accepts a
     ),
   ).not.toThrow();
 });
+
+describe("an unpublished stable channel", () => {
+  it("recognizes the registry's missing-manifest answer", () => {
+    expect(
+      releases.isMissingReleaseManifestOutput(
+        "Error response from daemon: manifest for ghcr.io/openmapx/release-manifest:stable not found: manifest unknown: manifest unknown",
+      ),
+    ).toBe(true);
+    expect(releases.isMissingReleaseManifestOutput("manifest unknown")).toBe(true);
+    expect(
+      releases.isMissingReleaseManifestOutput("Error response from daemon: Get: dial tcp: timeout"),
+    ).toBe(false);
+  });
+
+  it("refuses with the message that names the other channels", () => {
+    const error = new releases.StableReleaseUnpublishedError();
+    expect(error.errorClass).toBe("release_unpublished");
+    expect(error.message).toBe(releases.STABLE_RELEASE_UNPUBLISHED_MESSAGE);
+    expect(releases.STABLE_RELEASE_UNPUBLISHED_MESSAGE).toBe(
+      "No stable release has been published yet. Choose `preview` to follow named prereleases or `main` for development builds.",
+    );
+  });
+});

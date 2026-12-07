@@ -274,6 +274,32 @@ export function runContainedProcess(
   args: readonly string[],
   options: ContainedProcessOptions,
 ): Promise<{ stdout: string; stderr: string }> {
+  return containedProcess(file, args, options, false).then(({ stdout, stderr }) => ({
+    stdout,
+    stderr,
+  }));
+}
+
+/**
+ * Like `runContainedProcess`, but a child that exits normally with a non-zero
+ * status resolves with that status and its bounded output, so a caller can
+ * read why it failed. A timeout, abort, signal, output overflow or containment
+ * failure still rejects.
+ */
+export function runContainedProcessWithExit(
+  file: string,
+  args: readonly string[],
+  options: ContainedProcessOptions,
+): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+  return containedProcess(file, args, options, true);
+}
+
+function containedProcess(
+  file: string,
+  args: readonly string[],
+  options: ContainedProcessOptions,
+  acceptExitCode: boolean,
+): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   assertPosixProcessGroupsSupported();
   if (options.signal.aborted || options.timeout <= 0)
     return Promise.reject(new Error("Contained process failed"));
@@ -328,8 +354,9 @@ export function runContainedProcess(
         exit.spawnFailed ||
         exit.residualDescendants ||
         exit.containmentFailed ||
-        exit.code !== 0 ||
-        exit.signal !== null
+        exit.signal !== null ||
+        typeof exit.code !== "number" ||
+        (exit.code !== 0 && !acceptExitCode)
       ) {
         const error = new Error("Contained process failed");
         if (!exit.residualDescendants && !exit.containmentFailed)
@@ -338,6 +365,7 @@ export function runContainedProcess(
         return;
       }
       resolve({
+        exitCode: exit.code,
         stdout: Buffer.concat(stdout).toString("utf8"),
         stderr: Buffer.concat(stderr).toString("utf8"),
       });

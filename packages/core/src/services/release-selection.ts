@@ -29,6 +29,25 @@ export type ReleaseSelection =
       imagePrefix: string;
       expectedVersion?: string;
     };
+/** What a check on `stable` says while no stable release has been published. */
+export const STABLE_RELEASE_UNPUBLISHED_MESSAGE =
+  "No stable release has been published yet. Choose `preview` to follow named prereleases or `main` for development builds.";
+const MISSING_MANIFEST_PATTERN = /manifest\b.*\b(?:unknown|not found)|manifest unknown/i;
+
+/** Whether a failed `docker pull`'s output says the registry has no such manifest. */
+export function isMissingReleaseManifestOutput(output: string): boolean {
+  return MISSING_MANIFEST_PATTERN.test(output);
+}
+
+/** A check on `stable` before any stable release exists; it never falls back to another channel. */
+export class StableReleaseUnpublishedError extends Error {
+  readonly errorClass = "release_unpublished" as const;
+  constructor(options?: ErrorOptions) {
+    super(STABLE_RELEASE_UNPUBLISHED_MESSAGE, options);
+    this.name = "StableReleaseUnpublishedError";
+  }
+}
+
 export function imagePrefixOf(image: string): string {
   return image.slice(0, image.lastIndexOf("/"));
 }

@@ -29,7 +29,7 @@ async function fixture(mode = "success") {
     ) as services.ReleaseManifest["images"],
     ...releaseProvenance(),
   };
-  const checked = services.cacheReleaseManifest(root, manifest);
+  const checked = services.cacheReleaseManifest(root, manifest, { ociDigest: null });
   const sessionFile = join(root, "session");
   writeFileSync(sessionFile, "better-auth.session_token=synthetic.signed", { mode: 0o600 });
   const requests: Array<{

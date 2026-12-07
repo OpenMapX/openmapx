@@ -168,6 +168,25 @@ it("pulls a fork's manifest image and accepts its image prefix", async () => {
   expect(docker).toHaveBeenCalledWith(["pull", "registry.example.org/fork/release-manifest:main"]);
 });
 
+it("says no stable release exists when the registry has no stable manifest", async () => {
+  temp = mkdtempSync(join(tmpdir(), "omx-release-stable-"));
+  vi.stubEnv("OPENMAPX_RELEASE", "stable");
+  const docker: ReleaseDockerRunner = vi.fn(async (args: string[]) => {
+    if (args[0] === "pull")
+      return {
+        stdout: "",
+        stderr:
+          "Error response from daemon: manifest for ghcr.io/openmapx/release-manifest:stable not found: manifest unknown: manifest unknown",
+        exitCode: 1,
+      };
+    throw Error(`Unexpected Docker command: ${JSON.stringify(args)}`);
+  });
+  const refused = await resolveReleaseCandidate(docker, temp).catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(services.StableReleaseUnpublishedError);
+  expect((refused as Error).message).toBe(services.STABLE_RELEASE_UNPUBLISHED_MESSAGE);
+  expect(docker).toHaveBeenCalledTimes(1);
+});
+
 it("does not export resolveReleaseManifest, leaving that name to core, and resolves candidates from the frozen image ID", async () => {
   vi.stubEnv("OPENMAPX_RELEASE", "main");
   const release = await import("../src/lib/release");

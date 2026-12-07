@@ -1049,9 +1049,11 @@ describe("administrative release runtime", () => {
     const effects = createDefaultReleaseEffects(rootDir, {
       runDocker: async (args) => {
         if (args[0] === "pull") {
-          throw new Error(
-            "Error response from daemon: manifest for ghcr.io/openmapx/release-manifest:stable not found: manifest unknown",
-          );
+          // As the contained runner fails: the daemon's answer is only in its stderr.
+          throw Object.assign(new Error("Contained process failed"), {
+            stderr:
+              "Error response from daemon: manifest for ghcr.io/openmapx/release-manifest:stable not found: manifest unknown",
+          });
         }
         return "";
       },
@@ -1061,8 +1063,61 @@ describe("administrative release runtime", () => {
       signal: new AbortController().signal,
       emitLog: vi.fn(),
     };
-    await expect(effects.resolve(ctx)).rejects.toThrow(
-      "No stable release has been published yet. Choose `preview` to follow named prereleases or `main` for development builds.",
+    const refused = await effects.resolve(ctx).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(services.StableReleaseUnpublishedError);
+    expect((refused as Error).message).toBe(services.STABLE_RELEASE_UNPUBLISHED_MESSAGE);
+    expect(classify(refused)).toEqual({ errorClass: "release_unpublished", statusCode: 409 });
+    expect(ctx.emitLog).toHaveBeenCalledWith("stderr", services.STABLE_RELEASE_UNPUBLISHED_MESSAGE);
+  });
+
+  it("reads the daemon's missing stable manifest from the default runner's stderr", async () => {
+    const rootDir = temporaryRoot();
+    const bin = join(rootDir, "bin");
+    mkdirSync(bin, { mode: 0o700 });
+    writeFileSync(
+      join(bin, "docker"),
+      [
+        "#!/bin/sh",
+        'echo "Error response from daemon: manifest for ghcr.io/openmapx/release-manifest:stable not found: manifest unknown: manifest unknown" >&2',
+        "exit 1",
+        "",
+      ].join("\n"),
+      { mode: 0o700 },
+    );
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
+    vi.stubEnv("OPENMAPX_RELEASE", "stable");
+    const effects = createDefaultReleaseEffects(rootDir);
+    const ctx = {
+      execution: testExecution(),
+      signal: new AbortController().signal,
+      emitLog: vi.fn(),
+    };
+    const refused = await effects.resolve(ctx).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(services.StableReleaseUnpublishedError);
+    expect(classify(refused)).toEqual({ errorClass: "release_unpublished", statusCode: 409 });
+    expect(ctx.emitLog).toHaveBeenCalledWith("stderr", services.STABLE_RELEASE_UNPUBLISHED_MESSAGE);
+  });
+
+  it("keeps the generic failure of a missing manifest on another channel", async () => {
+    vi.stubEnv("OPENMAPX_RELEASE", "main");
+    const rootDir = temporaryRoot();
+    const effects = createDefaultReleaseEffects(rootDir, {
+      runDocker: async () => {
+        throw Object.assign(new Error("Contained process failed"), {
+          stderr: "Error response from daemon: manifest unknown",
+        });
+      },
+    });
+    const ctx = {
+      execution: testExecution(),
+      signal: new AbortController().signal,
+      emitLog: vi.fn(),
+    };
+    const refused = await effects.resolve(ctx).catch((error: unknown) => error);
+    expect(refused).not.toBeInstanceOf(services.StableReleaseUnpublishedError);
+    expect(ctx.emitLog).not.toHaveBeenCalledWith(
+      "stderr",
+      services.STABLE_RELEASE_UNPUBLISHED_MESSAGE,
     );
   });
 
@@ -1271,6 +1326,63 @@ describe("administrative release runtime", () => {
     });
     expect(newerInspect.refusal).toBeUndefined();
     expect(() => parseOpsResult("release.inspect", newerInspect)).not.toThrow();
+  });
+
+  it("lists a promoted candidate's own version", async () => {
+    const rootDir = temporaryRoot();
+    const infraDir = join(rootDir, "infra", "docker");
+    const makeRelease = (version: string, createdAt: string) =>
+      services.parseReleaseManifest(
+        JSON.stringify({
+          schemaVersion: 1,
+          release: `v${version}`,
+          images: Object.fromEntries(
+            services.RELEASE_IMAGE_NAMES.map((name) => [
+              name,
+              `ghcr.io/openmapx/${name}@sha256:${"1".repeat(64)}`,
+            ]),
+          ),
+          ...releaseProvenance(),
+          sourceSequence: 12,
+          createdAt,
+          databaseMigrationHead: { tag: "0001_init", when: 1_700_000_000_000 },
+          product: { version },
+        }),
+      );
+    await coreServices.commitConfigurationGeneration({
+      infraDir,
+      services: [],
+      input: {
+        domain: "localhost",
+        selectedRoots: [],
+        serviceConfigs: [],
+        integrationConfigs: [],
+        serviceSecrets: [],
+      },
+      release: makeRelease("1.4.0-rc.2", "2026-12-01T00:00:00.000Z"),
+    });
+    const promoted = services.cacheReleaseManifest(
+      infraDir,
+      makeRelease("1.4.0", "2026-12-02T00:00:00.000Z"),
+      { ociDigest: `sha256:${"a".repeat(64)}` },
+    );
+    services.recordReleaseCheck(infraDir, {
+      selector: "stable",
+      manifestDigest: promoted.manifestDigest,
+      ociDigest: promoted.ociDigest,
+      checkedAt: "2026-12-02T00:00:00.000Z",
+    });
+    const effects = createDefaultReleaseEffects(rootDir, {
+      runDocker: async (args) => {
+        if (args[0] === "image" && args[1] === "inspect" && args.includes("{{.Size}}")) {
+          return "100\n200\n300\n400\n500\n";
+        }
+        throw new Error(`Unexpected docker: ${args.join(" ")}`);
+      },
+    });
+    const inspected = await effects.inspect();
+    expect(inspected).toMatchObject({ relation: "promoted", availableReleases: ["1.4.0"] });
+    expect(() => parseOpsResult("release.inspect", inspected)).not.toThrow();
   });
 
   it("names the installed extensions a checked named release cannot run, and nothing for a channel build", async () => {
