@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ADMIN_JOB_TYPES,
+  BACKUP_JOB_TYPES,
   JOB_TYPES_WITH_OWN_ATTENTION,
   MONITORING_PAUSE_JOB_TYPES,
   type MonitoringPauseCandidate,
@@ -95,5 +96,22 @@ describe("administrative job vocabulary", () => {
     for (const type of [...JOB_TYPES_WITH_OWN_ATTENTION, ...MONITORING_PAUSE_JOB_TYPES]) {
       expect(ADMIN_JOB_TYPES, type).toContain(type);
     }
+  });
+
+  it("lists the five backup job types", () => {
+    expect(BACKUP_JOB_TYPES).toEqual(
+      expect.arrayContaining([
+        "backup.operation.run",
+        "backup.prune",
+        "backup.schedule.run",
+        "backup.copy.run",
+        "backup.verify.run",
+      ]),
+    );
+    for (const type of BACKUP_JOB_TYPES) expect(ADMIN_JOB_TYPES).toContain(type);
+  });
+
+  it("gives every backup job type its own attention", () => {
+    for (const type of BACKUP_JOB_TYPES) expect(JOB_TYPES_WITH_OWN_ATTENTION).toContain(type);
   });
 });
