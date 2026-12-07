@@ -29,6 +29,8 @@ beforeEach(() => {
       formatVersion: 1,
       name: "original",
       createdAt: "2026-08-01T00:00:00.000Z",
+      scope: "instance",
+      labels: {},
       services: [],
     }),
     { mode: 0o600 },

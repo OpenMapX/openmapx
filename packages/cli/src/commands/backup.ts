@@ -694,7 +694,11 @@ export function registerBackupCommands(program: Command): void {
           } catch {
             throw new Error("Invalid --labels-json: expected a JSON object");
           }
-          labels = backupLabelsSchema.parse(parsed);
+          const validated = backupLabelsSchema.safeParse(parsed);
+          if (!validated.success) {
+            throw new Error("Invalid --labels-json: expected a map of backup labels");
+          }
+          labels = validated.data;
         }
         // Backups stop the services they copy, so every service is claimed.
         await withHostTargets(

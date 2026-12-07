@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type z from "zod/v4";
 import { createCatalogPinSet } from "../catalog-pins/generation";
 import {
@@ -2153,12 +2153,25 @@ it("accepts backup.create with scope and labels and authorizes each scope servic
     }),
     { role: "api" },
   ).operation;
+  const allowBackup = vi.fn(() => true);
   expect(
     await authorizeOpsResources(op, {
-      allowBackup: () => true,
+      allowBackup,
       allowService: (_k, id) => id === "postgis",
     }),
   ).toBe(true);
+  expect(allowBackup).toHaveBeenCalledWith("backup.create", "pre-update-1", ["postgis"]);
+  expect(
+    await authorizeOpsResources(
+      {
+        kind: "backup.create",
+        backupId: "pre-update-1",
+        scope: { serviceIds: ["postgis", "other"] },
+        labels: { "openmapx.purpose": "pre-update" },
+      },
+      { allowBackup: () => true, allowService: (_k, id) => id === "postgis" },
+    ),
+  ).toBe(false);
   expect(
     await authorizeOpsResources(
       {

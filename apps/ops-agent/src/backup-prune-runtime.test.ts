@@ -40,6 +40,8 @@ it.each([7, 30, 365])(
         name: "old",
         formatVersion: 1,
         createdAt: new Date(Date.now() - (retentionDays + 10) * 86400000).toISOString(),
+        scope: "instance",
+        labels: {},
         services: [],
       }),
       { mode: 0o600 },
@@ -54,6 +56,8 @@ it.each([7, 30, 365])(
           name,
           formatVersion: 1,
           createdAt: new Date(created).toISOString(),
+          scope: "instance",
+          labels: {},
           services: [],
           ...(name === "stamped-kept"
             ? { expiresAt: new Date(created + 365 * 86400000).toISOString() }
@@ -154,6 +158,8 @@ it("previews and prunes only the unchanged original eligible set through the pro
         formatVersion: 1,
         name,
         createdAt: new Date(Date.now() - ageDays * 86400000).toISOString(),
+        scope: "instance",
+        labels: {},
         release: null,
         databaseMigration: null,
         services: [],

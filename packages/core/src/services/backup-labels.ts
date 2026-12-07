@@ -1,6 +1,7 @@
 import z from "zod/v4";
 
 export const BACKUP_LABEL_KEY_PATTERN = /^[a-z0-9]+(\.[a-zA-Z0-9-]+)+$/;
+export const BACKUP_LABEL_KEY_MAX_LENGTH = 128;
 export const BACKUP_LABEL_VALUE_PATTERN = /^[\x20-\x7E]{1,256}$/;
 export const BACKUP_MAX_LABELS = 32;
 
@@ -25,7 +26,13 @@ export type BackupScope = (typeof BACKUP_SCOPES)[number];
 
 export const backupLabelsSchema: z.ZodType<Record<string, string>> = z
   .record(
-    z.string().regex(BACKUP_LABEL_KEY_PATTERN, "Invalid backup label key"),
+    z
+      .string()
+      .max(
+        BACKUP_LABEL_KEY_MAX_LENGTH,
+        `Backup label key must be at most ${BACKUP_LABEL_KEY_MAX_LENGTH} characters`,
+      )
+      .regex(BACKUP_LABEL_KEY_PATTERN, "Invalid backup label key"),
     z.string().regex(BACKUP_LABEL_VALUE_PATTERN, "Invalid backup label value"),
   )
   .refine(

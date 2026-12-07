@@ -16,6 +16,7 @@ export {
 export { prepareAgentStores } from "./agent-stores";
 export { BACKUP_FORMAT_VERSION } from "./backup-format";
 export {
+  BACKUP_LABEL_KEY_MAX_LENGTH,
   BACKUP_LABEL_KEY_PATTERN,
   BACKUP_LABEL_VALUE_PATTERN,
   BACKUP_MAX_LABELS,

@@ -602,6 +602,8 @@ dbDescribe("retained finite maintenance requests", () => {
           formatVersion: 1,
           name,
           createdAt: new Date(Date.now() - age * 86400000).toISOString(),
+          scope: "instance",
+          labels: {},
           release: null,
           databaseMigration: null,
           services: [],

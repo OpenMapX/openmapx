@@ -2280,6 +2280,92 @@ describe("backup create command", () => {
     });
   });
 
+  it("refuses --labels-json outside the agent image even when control execution is set", async () => {
+    embeddedManifests(false);
+    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "{}");
+    try {
+      expect(
+        await runCli(["backup", "create", "--labels-json", '{"openmapx.purpose":"manual"}']),
+      ).toMatchObject({
+        code: 1,
+        stderr: expect.stringContaining("Labels are set by the operations agent"),
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("forwards --services and --labels-json to createBackup inside an agent control execution", async () => {
+    writeManifest("postgis", {
+      ...baseService,
+      id: "postgis",
+      container: {
+        ...baseService.container,
+        environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
+      },
+      volumes: [
+        {
+          name: "openmapx-pgdata",
+          mountAt: "/var/lib/postgresql",
+          backup: true,
+          backupMode: "pg_dump",
+        },
+      ],
+    });
+    writeManifest("redis", {
+      ...baseService,
+      id: "redis",
+      volumes: [{ name: "openmapx-redis", mountAt: "/data", backup: true, backupMode: "tar" }],
+    });
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,redis");
+    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "{}");
+    embeddedManifests(true);
+    vi.mocked(pgDumpToFile).mockImplementation(async (_ctx, _service, _user, _db, output) => {
+      writeFileSync(output, gzipSync("dump"));
+    });
+    vi.mocked(execa).mockImplementation(((command: string, args: string[]) =>
+      command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
+        ? Promise.resolve({ exitCode: 0, stdout: "1000\n", stderr: "" })
+        : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" })) as never);
+    try {
+      const result = await runCli([
+        "backup",
+        "create",
+        "--name",
+        "pre-update-1",
+        "--services",
+        "postgis",
+        "--labels-json",
+        '{"openmapx.purpose":"pre-update"}',
+      ]);
+      expect(result.code).toBe(0);
+      const manifest = readBackupManifest(
+        join(tmp, "infra", "docker", "backups", "pre-update-1", "manifest.json"),
+      );
+      expect(manifest.scope).toBe("services");
+      expect(manifest.labels).toEqual({ "openmapx.purpose": "pre-update" });
+      expect(manifest.services.map((service) => service.id)).toEqual(["postgis"]);
+      expect(pgDumpToFile).toHaveBeenCalledTimes(1);
+      expect(tarVolumeToFile).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("reports a concise error when --labels-json is valid JSON but not a map of backup labels", async () => {
+    embeddedManifests(true);
+    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "{}");
+    try {
+      const result = await runCli(["backup", "create", "--labels-json", '{"purpose":"x"}']);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("Invalid --labels-json: expected a map of backup labels");
+      expect(result.stderr).not.toContain("invalid_format");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("the host backup restore command holds the store lock across restoreBackup", async () => {
     writeManifest("postgis", { ...baseService, id: "postgis" });
     const infraDir = join(tmp, "infra", "docker");
