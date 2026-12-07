@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -23,10 +24,12 @@ import { GENERATED_SECRETS_DIRNAME } from "../compose-renderer";
 import {
   type ConfigurationInput,
   commitConfigurationGeneration,
+  currentConfigurationGeneration,
   environmentDifference,
   GENERATION_CLI_IMAGE_FILE,
   GENERATION_ENV_RECORD_FILE,
   initializeConfigurationGenerations,
+  makeGenerationCurrent,
   readAppliedConfiguration,
   readAppliedRelease,
   readAppliedServiceIds,
@@ -45,6 +48,7 @@ import {
   GENERATED_COMPOSE_FILE,
   readDesiredSelection,
   readServiceSelectionFile,
+  SERVICE_SELECTION_FILE,
   serviceSelectionPath,
   stackComposeArgs,
   writeServiceSelectionFile,
@@ -372,6 +376,78 @@ describe("desired selection", () => {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(path, '{"selected":"valhalla"}', { mode: 0o600 });
     expect(() => readDesiredSelection(infraDir, {})).toThrow(/expected "selected" array/);
+  });
+});
+
+describe("making a retained generation current", () => {
+  const generationDir = (infraDir: string, revisionId: string) =>
+    join(infraDir, CONFIGURATION_GENERATIONS, revisionId);
+  function hashTree(path: string): string {
+    const digest = createHash("sha256");
+    const visit = (directory: string) => {
+      for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      )) {
+        const child = join(directory, entry.name);
+        digest.update(`${child.slice(path.length)}\0`);
+        if (entry.isDirectory()) visit(child);
+        else digest.update(readFileSync(child));
+      }
+    };
+    visit(path);
+    return digest.digest("hex");
+  }
+  const rootsOf = (infraDir: string, revisionId: string) =>
+    (
+      JSON.parse(
+        readFileSync(join(generationDir(infraDir, revisionId), SERVICE_SELECTION_FILE), "utf8"),
+      ) as { selected: string[] }
+    ).selected;
+  async function twoGenerations() {
+    const { infraDir } = checkout();
+    const g0 = (await commitConfigurationGeneration({ infraDir, services, input: input() }))
+      .revisionId;
+    const g1 = (
+      await commitConfigurationGeneration({
+        infraDir,
+        services,
+        input: input({ selectedRoots: ["alpha", "beta"] }),
+      })
+    ).revisionId;
+    writeServiceSelectionFile(infraDir, ["alpha", "beta"]);
+    return { infraDir, g0, g1 };
+  }
+
+  it("moves the pointer back without changing the target generation's bytes", async () => {
+    const { infraDir, g0, g1 } = await twoGenerations();
+    const before = hashTree(generationDir(infraDir, g0));
+    await expect(makeGenerationCurrent(infraDir, g0)).resolves.toEqual({ previousRevisionId: g1 });
+    expect(currentConfigurationGeneration(infraDir)).toBe(g0);
+    expect(hashTree(generationDir(infraDir, g0))).toBe(before);
+    expect(rootsOf(infraDir, g0)).toEqual(["alpha"]);
+    expect(readServiceSelectionFile(infraDir)).toEqual(rootsOf(infraDir, g0));
+    expect(readAppliedServiceIds(infraDir, services)).toEqual(new Set(["alpha"]));
+  });
+
+  it("leaves service-selection.json alone when OPENMAPX_ENABLED_SERVICES sets the selection", async () => {
+    const { infraDir, g0 } = await twoGenerations();
+    const selection = readFileSync(serviceSelectionPath(infraDir));
+    vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "beta");
+    try {
+      await makeGenerationCurrent(infraDir, g0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(currentConfigurationGeneration(infraDir)).toBe(g0);
+    expect(readFileSync(serviceSelectionPath(infraDir))).toEqual(selection);
+  });
+
+  it("refuses a revision that was pruned", async () => {
+    const { infraDir, g1 } = await twoGenerations();
+    await expect(makeGenerationCurrent(infraDir, `cfg1_${"z".repeat(43)}`)).rejects.toThrow();
+    await expect(makeGenerationCurrent(infraDir, "../generations")).rejects.toThrow();
+    expect(currentConfigurationGeneration(infraDir)).toBe(g1);
+    expect(readServiceSelectionFile(infraDir)).toEqual(["alpha", "beta"]);
   });
 });
 

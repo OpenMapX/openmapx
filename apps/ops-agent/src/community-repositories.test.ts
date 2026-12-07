@@ -754,6 +754,7 @@ describe("a repository this release cannot run", () => {
     serviceId,
     containerId: "c".repeat(64),
     state: "running" as const,
+    configHash: null,
     provenance: {
       project: "openmapx",
       composeWorkingDirectory: "/trusted",

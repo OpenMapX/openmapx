@@ -65,6 +65,7 @@ import {
   readDeploymentSetting,
   readOwnedStateFile,
   SERVICE_SELECTION_FILE,
+  writeServiceSelectionFile,
 } from "./deployment";
 import { EXTENSIONS_SUBNET_ENV } from "./extension-networks";
 import {
@@ -93,7 +94,12 @@ import {
   ServiceFileError,
 } from "./release-service-files";
 import { releaseUpdateGenerations } from "./release-updates";
-import { buildApiServiceEnv, expandServiceSelection } from "./selection";
+import {
+  buildApiServiceEnv,
+  expandServiceSelection,
+  parseServiceIdList,
+  SERVICE_SELECTION_ENV,
+} from "./selection";
 import { describeServiceFiles, type ServiceFileReportLine } from "./service-file-report";
 import {
   appliedServiceFilePath,
@@ -887,7 +893,19 @@ export function readAppliedServiceSelection(
     }
     return null;
   }
-  const path = join(infraDir, CONFIGURATION_GENERATIONS, active, SERVICE_SELECTION_FILE);
+  const selected = readGenerationSelectedRoots(infraDir, active);
+  const ignored = options.ignoredIds;
+  const expanded = expandServiceSelection(
+    [...services],
+    ignored ? selected.filter((id) => !ignored.has(id)) : selected,
+    { allowMissingSelected: false },
+  );
+  return { enabledIds: new Set(expanded.enabledIds), missingIds: [...expanded.missingIds] };
+}
+
+/** The selection roots a generation was rendered with. */
+function readGenerationSelectedRoots(infraDir: string, revisionId: string): string[] {
+  const path = join(infraDir, CONFIGURATION_GENERATIONS, revisionId, SERVICE_SELECTION_FILE);
   const metadata = lstatSync(path, { bigint: true });
   const { contents } = readGenerationFile(path, metadata, 64 * 1024, [0o400n, 0o600n]);
   const raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(contents)) as unknown;
@@ -898,13 +916,7 @@ export function readAppliedServiceSelection(
   if (!Array.isArray(selected) || selected.some((id) => typeof id !== "string")) {
     throw new Error(`Malformed applied service selection at ${path}`);
   }
-  const ignored = options.ignoredIds;
-  const expanded = expandServiceSelection(
-    [...services],
-    ignored ? (selected as string[]).filter((id) => !ignored.has(id)) : selected,
-    { allowMissingSelected: false },
-  );
-  return { enabledIds: new Set(expanded.enabledIds), missingIds: [...expanded.missingIds] };
+  return selected as string[];
 }
 
 /** Exact service closure of the frozen generated base. */
@@ -1794,6 +1806,42 @@ export async function commitConfigurationGeneration(
     (writer) => writer.commit(options),
     options.signal,
   );
+}
+
+/**
+ * Moves `current` to a retained generation and writes its applied roots back
+ * to service-selection.json unless OPENMAPX_ENABLED_SERVICES sets the
+ * selection. Copies and renders nothing, so every recreate afterwards uses the
+ * bytes that generation ran with.
+ */
+export async function makeGenerationCurrent(
+  infraDir: string,
+  revisionId: string,
+): Promise<{ previousRevisionId: string | null }> {
+  return withConfigurationGenerationWriter(infraDir, async () => {
+    // Validates the name and that the generation is still retained under generations/.
+    configurationGenerationComposeFile(infraDir, revisionId);
+    const roots = readGenerationSelectedRoots(infraDir, revisionId);
+    if (ensureConfigurationGenerationBase(infraDir, revisionId))
+      await syncDirectory(dirname(configurationGenerationBasePath(infraDir, revisionId)));
+    const previousRevisionId = currentConfigurationGeneration(infraDir);
+    if (previousRevisionId !== revisionId) {
+      const pointer = join(infraDir, CURRENT_CONFIGURATION);
+      const nonce = randomUUID().replaceAll("-", "");
+      const pointerTemporary = join(dirname(pointer), `.${basename(pointer)}.${nonce}.tmp`);
+      symlinkSync(pointerTarget(revisionId), pointerTemporary);
+      try {
+        renameSync(pointerTemporary, pointer);
+      } catch (error) {
+        rmSync(pointerTemporary, { force: true });
+        throw error;
+      }
+      await syncDirectory(dirname(pointer));
+    }
+    if (!parseServiceIdList(process.env[SERVICE_SELECTION_ENV]))
+      writeServiceSelectionFile(infraDir, roots);
+    return { previousRevisionId };
+  });
 }
 
 async function commitOwnedConfigurationGeneration(

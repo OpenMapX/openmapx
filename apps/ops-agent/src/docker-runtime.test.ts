@@ -118,6 +118,7 @@ const ownedSnapshot = (serviceId = "redis") => ({
   serviceId,
   containerId: "a".repeat(64),
   state: "running" as const,
+  configHash: null,
   provenance: {
     project: "openmapx",
     composeWorkingDirectory: "/trusted",

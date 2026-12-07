@@ -1119,7 +1119,13 @@ describe("maintenance records the agent keeps", () => {
     const file = createMaintenance(installation, {
       plan: plan(),
       originalContainers: [
-        { ...snapshot, health: "healthy", startedAt: "2026-12-01T10:00:00.000Z", restartCount: 2 },
+        {
+          ...snapshot,
+          health: "healthy",
+          startedAt: "2026-12-01T10:00:00.000Z",
+          restartCount: 2,
+          configHash: "e".repeat(64),
+        },
       ],
       apiJobId,
       leaseId: "88888888-8888-4888-8888-888888888888",

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { type LeaseStore, leasedUntilByService } from "@openmapx/core/build-artifacts";
 import { type OpsOperation, SERVICE_ACTIONS, type ServiceActionDecision } from "@openmapx/core/ops";
@@ -231,6 +231,57 @@ export function serviceActionAuthority(
   };
 }
 
+const DRIFT_HASH_TIMEOUT_MS = 5_000;
+
+/**
+ * `docker compose config --hash` of a generation, kept while the revision,
+ * its compose file's modification time and `.env` (which Compose
+ * interpolates) are unchanged, so the synchronous `services.inspect` reruns
+ * Compose only after a change.
+ */
+function cachedConfigHashReader(execFile: NonNullable<DockerRuntimeOptions["execFile"]>) {
+  let cached: { key: string; hashes: Record<string, string> } | undefined;
+  const stamp = (path: string): string => {
+    try {
+      const stat = statSync(path, { bigint: true });
+      return `${stat.mtimeNs}:${stat.size}`;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent";
+      throw error;
+    }
+  };
+  return async (
+    infraDir: string,
+    revisionId: string,
+    serviceIds: readonly string[],
+    signal: AbortSignal,
+  ): Promise<Readonly<Record<string, string>>> => {
+    const composeFile = services.configurationGenerationComposeFile(infraDir, revisionId);
+    const key = JSON.stringify([revisionId, stamp(composeFile), stamp(join(infraDir, ".env"))]);
+    const entry = cached?.key === key ? cached : { key, hashes: {} };
+    const wanted = serviceIds.filter((id) => !Object.hasOwn(entry.hashes, id));
+    if (wanted.length > 0) {
+      const bounded = AbortSignal.any([signal, AbortSignal.timeout(DRIFT_HASH_TIMEOUT_MS)]);
+      const read = await services.readComposeConfigHashes(
+        services.generationComposeArgs(infraDir, revisionId),
+        wanted,
+        async (args) =>
+          (
+            await execFile("docker", [...args], {
+              signal: bounded,
+              timeout: DRIFT_HASH_TIMEOUT_MS,
+              maxBuffer: 1024 * 1024,
+              env: services.composeEnvironment(),
+            })
+          ).stdout,
+      );
+      Object.assign(entry.hashes, read);
+    }
+    cached = entry;
+    return Object.fromEntries(serviceIds.map((id) => [id, entry.hashes[id] ?? ""]));
+  };
+}
+
 /** The production installer order; test seams are external I/O, never lifecycle handlers. */
 export async function createProductionOpsRuntime(
   options: ProductionOpsRuntimeOptions,
@@ -369,6 +420,7 @@ export async function createProductionOpsRuntime(
       }));
     },
   });
+  const readDriftHashes = cachedConfigHashReader(options.docker?.execFile ?? runContainedProcess);
   runtime["services.inspect"] = async (_operation, context) => {
     const authority = serviceActionAuthority(await options.loadAuthority(), options.stack.infraDir);
     let leasedUntil: Map<string, string>;
@@ -381,6 +433,25 @@ export async function createProductionOpsRuntime(
       ? await owned.inspectInventory(context.signal)
       : { services: await owned.inspectOwnedServices(context.signal), unverifiedServiceIds: [] };
     const unverified = new Set(inventory.unverifiedServiceIds);
+    // A drift reading is an observation: without one the inspect still answers.
+    let drift: Readonly<Record<string, services.ServiceDrift>> = {};
+    try {
+      drift = await services.serviceDrift(
+        options.stack.infraDir,
+        inventory.services.map((snapshot) => ({
+          serviceId: snapshot.serviceId,
+          containerId: snapshot.containerId,
+          imageId: snapshot.provenance.imageId,
+          configHash: snapshot.configHash,
+        })),
+        {
+          readHashes: (infraDir, revisionId, serviceIds) =>
+            readDriftHashes(infraDir, revisionId, serviceIds, context.signal),
+        },
+      );
+    } catch {
+      drift = {};
+    }
     return {
       services: authority.services.map((service) => {
         const snapshot = inventory.services.find((entry) => entry.serviceId === service.serviceId);
@@ -389,6 +460,10 @@ export async function createProductionOpsRuntime(
           SERVICE_ACTIONS.map((action) => [action, decideServiceAction(scoped, snapshot, action)]),
         ) as Record<(typeof SERVICE_ACTIONS)[number], ServiceActionDecision>;
         const deadline = leasedUntil.get(service.serviceId);
+        // An unverified container is neither missing nor comparable.
+        const serviceDrift = unverified.has(service.serviceId)
+          ? undefined
+          : drift[service.serviceId];
         return {
           serviceId: service.serviceId,
           state: snapshot?.state ?? (unverified.has(service.serviceId) ? "unverified" : "stopped"),
@@ -398,6 +473,7 @@ export async function createProductionOpsRuntime(
           ...(snapshot?.startedAt ? { startedAt: snapshot.startedAt } : {}),
           ...(snapshot?.restartCount !== undefined ? { restartCount: snapshot.restartCount } : {}),
           ...(deadline ? { leasedUntil: deadline } : {}),
+          ...(serviceDrift ? { drift: serviceDrift } : {}),
         };
       }),
     };

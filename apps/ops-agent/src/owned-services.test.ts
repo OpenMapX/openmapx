@@ -155,6 +155,18 @@ describe("owned service health", () => {
       expect(snapshot?.state).toBe("running");
     },
   );
+  it.each([
+    ["the container's Compose config hash", "e".repeat(64), "e".repeat(64)],
+    ["no hash for a value that is not one", "not-a-hash", null],
+    ["no hash without the label", undefined, null],
+  ])("reports %s", async (_label, label, expected) => {
+    const host = await fixture();
+    if (label !== undefined)
+      Object.assign(host.row.Labels, { "com.docker.compose.config-hash": label });
+    const [snapshot] = await host.owned.inspectOwnedServices(signal());
+    expect(snapshot?.serviceId).toBe("motis");
+    expect(snapshot?.configHash).toBe(expected);
+  });
   it("reads a row without either field, as older fakes and Docker versions send it", async () => {
     const host = await fixture();
     const { RestartCount: _count, StartedAt: _started, ...older } = host.row;

@@ -19,6 +19,7 @@ const snapshot: OwnedServiceSnapshot = {
   serviceId: "motis",
   containerId: "a".repeat(64),
   state: "running",
+  configHash: null,
   provenance: {
     project: "openmapx",
     composeWorkingDirectory: "/trusted",

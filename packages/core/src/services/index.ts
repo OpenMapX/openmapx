@@ -131,6 +131,7 @@ export {
   inspectAppliedConfiguration,
   inspectLocalImageIds,
   type MissingServiceSettings,
+  makeGenerationCurrent,
   type RenderConfigurationOptions,
   RequiredServiceSettingsError,
   readAppliedComposeServiceIds,
@@ -509,6 +510,18 @@ export {
   SERVICE_SELECTION_ENV,
 } from "./selection";
 export { selfUpdateServiceOrder } from "./self-update-order";
+export {
+  type ComposeConfigHashReader,
+  type ConfigHashReader,
+  composeConfigHashReader,
+  type DockerComposeRun,
+  type DriftContainer,
+  generationComposeArgs,
+  readComposeConfigHashes,
+  type ServiceDrift,
+  type ServiceDriftSource,
+  serviceDrift,
+} from "./service-drift";
 export { describeServiceFiles, type ServiceFileReportLine } from "./service-file-report";
 export { serviceFileStore } from "./service-file-store";
 export * from "./service-lifecycle-receipt";

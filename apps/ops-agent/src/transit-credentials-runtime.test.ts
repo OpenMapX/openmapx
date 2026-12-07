@@ -135,6 +135,7 @@ async function fixture() {
                 serviceId: "data-manager",
                 containerId: "dm-owned",
                 state: "running",
+                configHash: null,
                 provenance: {
                   project: "fixture",
                   composeWorkingDirectory: infraDir,
