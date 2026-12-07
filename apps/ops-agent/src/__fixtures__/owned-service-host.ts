@@ -18,7 +18,7 @@ import {
   type OpsOperation,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
-import { provisionControlDirectories } from "@openmapx/core/build-artifacts";
+import { type LeaseStore, provisionControlDirectories } from "@openmapx/core/build-artifacts";
 import { CommunityRepositoryStore } from "../community-repositories";
 import type { DockerRuntimeOptions } from "../docker-runtime";
 import { createProductionRegistryResourceClaimer } from "../policy";
@@ -35,7 +35,7 @@ import { testExecution } from "./execution";
 import { createDefaultFixedCli, inspectReleaseAuthority } from "../administrative-runtime";
 import { runContainedProcess } from "../docker-runtime";
 
-export async function ownedServiceHost(options: { configurationReleaseMetadata?:boolean; configurationHelperReleaseInventory?:boolean; configurationHelperLaunchResponseLoss?:boolean; selectedRoots?:string[]; configurationHelperVersion?:string; environment?:Record<string,Record<string,string>>; resources?:Record<string,{memory?:string;cpus?:string}>; capabilities?:Record<string,string[]>; extraServiceIds?:string[]; coordinatorDependency?:boolean; nestedRootSegments?:number; imageReferences?:Record<string,{image:string;tag:string;digest?:string}>; schemas?: Record<string, Record<string, unknown>>; withHardlinks?: boolean; withCoordinator?: boolean; defaultCliEntry?: string; competeAfterDefaultCli?: boolean; actualComposeConfig?: boolean; composeConfigIO?: DockerRuntimeOptions["execFile"] } = {}) {
+export async function ownedServiceHost(options: { configurationReleaseMetadata?:boolean; configurationHelperReleaseInventory?:boolean; configurationHelperLaunchResponseLoss?:boolean; selectedRoots?:string[]; configurationHelperVersion?:string; environment?:Record<string,Record<string,string>>; resources?:Record<string,{memory?:string;cpus?:string}>; capabilities?:Record<string,string[]>; extraServiceIds?:string[]; coordinatorDependency?:boolean; nestedRootSegments?:number; imageReferences?:Record<string,{image:string;tag:string;digest?:string}>; schemas?: Record<string, Record<string, unknown>>; withHardlinks?: boolean; withCoordinator?: boolean; defaultCliEntry?: string; competeAfterDefaultCli?: boolean; actualComposeConfig?: boolean; composeConfigIO?: DockerRuntimeOptions["execFile"]; leases?: Pick<LeaseStore, "list"> } = {}) {
   const withCoordinator = options.withHardlinks || options.withCoordinator;
   const cleanupRoot = mkdtempSync(join(tmpdir(), "openmapx-owned-"));
   const root=join(cleanupRoot,...Array.from({length:options.nestedRootSegments??0},(_,index)=>`${index}${"x".repeat(79)}`));
@@ -308,6 +308,7 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
     } } : {}),
     candidateSource: configurationCandidateSource(infraDir),
     apiToken: token,
+    ...(options.leases ? { leases: options.leases } : {}),
     docker: {
       execFile,
       fileExists: existsSync,

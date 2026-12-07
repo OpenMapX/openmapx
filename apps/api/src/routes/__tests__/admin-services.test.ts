@@ -346,6 +346,50 @@ describe("GET /admin/services", () => {
     });
   });
 
+  it("returns unverified status in the service list and detail", async () => {
+    const inspection = {
+      services: [
+        {
+          serviceId: "valhalla",
+          state: "unverified",
+          actions: Object.fromEntries(
+            SERVICE_ACTIONS.map((action) => [
+              action,
+              { available: false, execution: "direct", reason: "unavailable", workflow: null },
+            ]),
+          ),
+        },
+      ],
+    };
+    mockRegistryList.mockReturnValueOnce([MOCK_SERVICE_STOPPED]);
+    mockExecuteAndWait.mockResolvedValueOnce(inspection);
+
+    const listRes = await app.inject({ method: "GET", url: "/admin/services" });
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json().services[0]).toMatchObject({
+      id: "valhalla",
+      status: "unverified",
+      health: "unknown",
+      restartCount: null,
+      startedAt: null,
+      drift: null,
+    });
+
+    mockRegistryList.mockReturnValueOnce([MOCK_SERVICE_STOPPED]);
+    mockRegistryGet.mockReturnValueOnce(MOCK_SERVICE_STOPPED);
+    mockExecuteAndWait.mockResolvedValueOnce(inspection);
+
+    const detailRes = await app.inject({ method: "GET", url: "/admin/services/valhalla" });
+    expect(detailRes.statusCode).toBe(200);
+    expect(detailRes.json()).toMatchObject({
+      status: "unverified",
+      health: "unknown",
+      restartCount: null,
+      startedAt: null,
+      drift: null,
+    });
+  });
+
   it("returns empty summary when registry has no services", async () => {
     mockRegistryList.mockReturnValueOnce([]);
     mockExecuteAndWait.mockResolvedValueOnce({ services: [] });

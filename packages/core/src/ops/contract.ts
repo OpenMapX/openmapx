@@ -1068,6 +1068,9 @@ const serviceRuntimeState = z.enum([
   "paused",
   "unknown",
 ]);
+// An API older than the agent refuses a `services.inspect` result that carries
+// `unverified`, so its services read as unknown until the agent matches it.
+const serviceInspectState = z.enum([...serviceRuntimeState.options, "unverified"]);
 const provisioningGeneration = z
   .string()
   .regex(/^[0-9a-f]{32}$/)
@@ -1272,13 +1275,19 @@ export const OPS_RESULT_SCHEMAS = {
       .array(
         z.strictObject({
           serviceId: serviceIdSchema,
-          state: serviceRuntimeState,
+          state: serviceInspectState,
           actions: serviceActionsSchema,
           health: z.enum(["healthy", "unhealthy", "starting", "none"]).optional(),
           /** When the container last started, so a reader can tell a restart between two reads. */
           startedAt: z.iso.datetime().optional(),
           /** How often Docker restarted the container under its restart policy. */
           restartCount: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+          containerId: z
+            .string()
+            .regex(/^[a-f0-9]{64}$/)
+            .optional(),
+          leasedUntil: timestampSchema.optional(),
+          drift: z.enum(["current", "definition", "image", "missing"]).optional(),
         }),
       )
       .max(MAX_STACK_SERVICES),

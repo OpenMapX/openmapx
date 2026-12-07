@@ -247,6 +247,7 @@ async function main(): Promise<void> {
       runFixedCli: administrativeCli,
       candidateSource: configurationCandidateSource(paths.infraDir),
       apiToken,
+      leases: leaseStore,
     });
     const transferPolicy = loadArtifactTransferPolicy();
     const artifactTransfers =
