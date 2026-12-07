@@ -553,7 +553,7 @@
     {
       "id": "api.storage-status",
       "callSiteIds": [],
-      "semanticSources": ["apps/ops-agent/src/host-storage-runtime.ts#installHostStorageRuntime"],
+      "semanticSources": ["apps/api/src/services/storage-status.ts#readStorageStatus"],
       "typedKinds": ["host.storage.inspect"]
     }
   ],

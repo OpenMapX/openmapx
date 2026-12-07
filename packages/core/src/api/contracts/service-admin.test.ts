@@ -49,6 +49,7 @@ const inventory = [
   ["listAdminAuditLog", "GET", "/audit"],
   ["exportAdminAuditLog", "GET", "/audit/export"],
   ["getAdminSystemStatus", "GET", "/system"],
+  ["getAdminSystemStorage", "GET", "/system/storage"],
   ["checkAdminSystemUpdates", "POST", "/system/updates/check"],
   ["applyAdminSystemUpdate", "POST", "/system/updates/apply"],
   ["runAdminSystemDiagnostics", "POST", "/system/diagnostics"],

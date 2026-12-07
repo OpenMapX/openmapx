@@ -34,6 +34,7 @@ const executeAndWait = vi.fn(
   async (_client: unknown, _operation: { kind: string }) => systemInspection,
 );
 const opsClient = {};
+const readStorageStatus = vi.fn();
 
 vi.mock("../../utils/require-admin", () => ({
   requireAdmin: (...args: unknown[]) => requireAdmin(...args),
@@ -62,6 +63,9 @@ vi.mock("../../services/job-runner", () => ({
     findActive: (...args: unknown[]) => findActive(...args),
   },
 }));
+vi.mock("../../services/storage-status", () => ({
+  readStorageStatus: () => readStorageStatus(),
+}));
 
 let app: FastifyInstance;
 
@@ -77,6 +81,7 @@ afterEach(() => {
   enqueue.mockClear();
   findActive.mockReset().mockResolvedValue(null);
   audit.mockClear();
+  readStorageStatus.mockReset();
 });
 
 describe("admin system routes", () => {
@@ -388,6 +393,41 @@ describe("admin system routes", () => {
     expect(response.statusCode).toBe(409);
     expect(response.json().jobId).toBe("backup-running");
     expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("returns the storage status to an administrator", async () => {
+    const storage = {
+      measuredAt: "2026-11-25T10:00:00.000Z",
+      filesystems: [
+        {
+          id: "data",
+          totalBytes: 100_000_000_000,
+          freeBytes: 40_000_000_000,
+          totalInodes: 1_000_000,
+          freeInodes: 800_000,
+          sharedWith: ["docker"],
+          level: "ok",
+        },
+      ],
+    };
+    readStorageStatus.mockResolvedValueOnce(storage);
+    const response = await app.inject({ method: "GET", url: "/admin/system/storage" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(storage);
+  });
+
+  it("answers 503 with the reason when the agent cannot measure", async () => {
+    readStorageStatus.mockResolvedValueOnce({ unavailable: "timeout" });
+    const response = await app.inject({ method: "GET", url: "/admin/system/storage" });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({ unavailable: "timeout" });
+  });
+
+  it("refuses the storage status to a non-administrator", async () => {
+    requireAdmin.mockRejectedValueOnce(Object.assign(new Error("Forbidden"), { statusCode: 403 }));
+    expect((await app.inject({ method: "GET", url: "/admin/system/storage" })).statusCode).toBe(
+      403,
+    );
   });
 });
 
