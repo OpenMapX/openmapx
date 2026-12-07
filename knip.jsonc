@@ -167,8 +167,9 @@
       "ignoreDependencies": ["name-suggestion-index"]
     },
     "packages/cli": {
-      // Durable data tests bundle this fixed CLI subprocess by path.
-      "entry": ["__tests__/fixtures/single-data-cli-process.ts"],
+      // Durable data tests bundle this fixed CLI subprocess by path; the runtime
+      // bundle build emits the release helper from its entry by path.
+      "entry": ["__tests__/fixtures/single-data-cli-process.ts", "src/release-helper/main.ts"],
       // Root scripts invoke this workspace through `pnpm exec tsx`.
       "ignoreDependencies": ["tsx"]
     },
