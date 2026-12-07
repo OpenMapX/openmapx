@@ -521,6 +521,35 @@ describe("assembled production service authority", () => {
       }
     });
 
+    it("hashes a container a previous generation created with that generation's project directory", async () => {
+      const { host, hashCalls, inspect, setConfigHash } = await driftHost(answer);
+      setConfigHash(genHash);
+      const creating = basename(dirname(host.firstCompose));
+      await services.commitConfigurationGeneration({
+        infraDir: host.infraDir,
+        services: host.loaded,
+        input: {
+          ...services.readAppliedConfiguration(host.infraDir),
+          domain: "example.test",
+          selectedRoots: ["motis"],
+        },
+      });
+      const current = currentRevision(host.infraDir);
+      expect(current).not.toBe(creating);
+      const result = await inspect();
+      expect(result.services.find((s) => s.serviceId === "motis")?.drift).toBe("current");
+      expect(hashCalls).toHaveLength(1);
+      const infra = realpathSync(host.infraDir);
+      expect(hashCalls[0]).toEqual(
+        expect.arrayContaining([
+          "--project-directory",
+          services.configurationGenerationBasePath(infra, creating),
+          "-f",
+          services.configurationGenerationComposeFile(infra, current),
+        ]),
+      );
+    });
+
     it("reports a definition drift when the container's config hash differs", async () => {
       const { inspect, setConfigHash } = await driftHost(answer);
       setConfigHash("d".repeat(64));

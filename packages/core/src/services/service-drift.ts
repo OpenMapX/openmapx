@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { promisify } from "node:util";
 import { JSON_SCHEMA, load as loadYaml } from "js-yaml";
 import { isComponentId } from "../component-id";
@@ -8,7 +8,11 @@ import {
   currentConfigurationGeneration,
   readGenerationImageIds,
 } from "./configuration-generation";
-import { composeEnvironment, stackComposeArgs } from "./deployment";
+import {
+  composeEnvironment,
+  readConfigurationGenerationBase,
+  stackComposeArgs,
+} from "./deployment";
 
 /**
  * How a service's container differs from a generation: `missing` when the
@@ -24,12 +28,21 @@ export interface DriftContainer {
   imageId: string | null;
   /** The container's `com.docker.compose.config-hash` label. */
   configHash: string | null;
+  /**
+   * The generation whose compose file created the container, as its Compose
+   * provenance names it; null when that cannot be derived.
+   */
+  revisionId: string | null;
 }
 
-/** `docker compose config --hash` of a committed generation, by service id. */
+/**
+ * `docker compose config --hash` of the committed generation `revisionId`,
+ * with the project directory of the generation `baseRevisionId`, by service id.
+ */
 export type ConfigHashReader = (
   infraDir: string,
   revisionId: string,
+  baseRevisionId: string,
   serviceIds: readonly string[],
 ) => Promise<Readonly<Record<string, string>>>;
 
@@ -52,6 +65,7 @@ export type ServiceDriftSource =
   | {
       composeFile: string;
       revisionId?: undefined;
+      /** Must name `composeFile` as their only compose file. */
       composeArgs: readonly string[];
       imageIds: Readonly<Record<string, string>>;
       readHashes?: ComposeConfigHashReader;
@@ -72,15 +86,29 @@ async function runDocker(args: readonly string[]): Promise<string> {
 }
 
 /**
- * The Compose arguments a committed generation was brought up with: its own
- * compose file and its `.base-<revisionId>` project directory, so the hashes
- * match the labels Compose wrote at `up`.
+ * The Compose arguments of the committed generation `revisionId`, with the
+ * `.base-<baseRevisionId>` project directory (its own by default). Compose
+ * resolves a relative path inside the generation, such as Traefik's
+ * `./traefik/traefik.yml`, against the project directory and hashes the
+ * result, so a container keeps matching the base of the generation that
+ * created it until it is recreated.
  */
-export function generationComposeArgs(infraDir: string, revisionId: string): string[] {
-  return stackComposeArgs({
+export function generationComposeArgs(
+  infraDir: string,
+  revisionId: string,
+  baseRevisionId: string = revisionId,
+): string[] {
+  const args = stackComposeArgs({
     infraDir,
     composePath: configurationGenerationComposeFile(infraDir, revisionId),
   });
+  if (baseRevisionId === revisionId) return args;
+  const index = args.indexOf("--project-directory");
+  if (index < 0 || index + 1 >= args.length)
+    throw new Error("Generation Compose arguments name no project directory");
+  configurationGenerationComposeFile(infraDir, baseRevisionId);
+  args[index + 1] = readConfigurationGenerationBase(realpathSync(infraDir), baseRevisionId);
+  return args;
 }
 
 /** `docker compose <composeArgs> config --hash <ids>`, parsed and checked. */
@@ -111,10 +139,14 @@ export async function readComposeConfigHashes(
   return hashes;
 }
 
-/** A `ConfigHashReader` that hashes with the generation's own Compose arguments. */
+/** A `ConfigHashReader` that hashes with `generationComposeArgs`. */
 export function composeConfigHashReader(run: DockerComposeRun = runDocker): ConfigHashReader {
-  return (infraDir, revisionId, serviceIds) =>
-    readComposeConfigHashes(generationComposeArgs(infraDir, revisionId), serviceIds, run);
+  return (infraDir, revisionId, baseRevisionId, serviceIds) =>
+    readComposeConfigHashes(
+      generationComposeArgs(infraDir, revisionId, baseRevisionId),
+      serviceIds,
+      run,
+    );
 }
 
 /** The services a compose file defines: the services its generation enables. */
@@ -134,11 +166,53 @@ function composeServiceIds(file: string): string[] {
   return ids;
 }
 
+/** Whether `composeArgs` name `composeFile`, and no other, as their compose file. */
+function namesOnlyComposeFile(composeArgs: readonly string[], composeFile: string): boolean {
+  const files: string[] = [];
+  for (let index = 0; index < composeArgs.length; index++) {
+    const arg = composeArgs[index] ?? "";
+    if (arg === "-f" || arg === "--file") {
+      files.push(composeArgs[index + 1] ?? "");
+      index++;
+    } else if (arg.startsWith("--file=")) files.push(arg.slice("--file=".length));
+    else if (arg.startsWith("-f")) files.push(arg.slice(2));
+  }
+  return files.length === 1 && files[0] === composeFile;
+}
+
+/** Whether the generation is retained with its Compose base. */
+function retainedBase(infraDir: string, revisionId: string): boolean {
+  try {
+    configurationGenerationComposeFile(infraDir, revisionId);
+    readConfigurationGenerationBase(realpathSync(infraDir), revisionId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function checkedHashes(
+  read: Readonly<Record<string, string>>,
+  serviceIds: readonly string[],
+): Record<string, string> {
+  const hashes: Record<string, string> = {};
+  for (const id of serviceIds) {
+    const hash = read[id];
+    if (!hash) throw new Error(`No Compose config hash for service ${id}`);
+    hashes[id] = hash;
+  }
+  return hashes;
+}
+
 /**
  * The drift of every service the generation enables. A container of a
  * service the generation does not enable is left out; an enabled service
  * without a container, or without an entry, is `missing`. A service for which
  * the generation recorded no image id is never `image`-drifted.
+ *
+ * Against a committed generation, each container is hashed with the project
+ * directory of the generation that created it. A container whose creating
+ * generation is unknown, or no longer retained with its base, gets no entry.
  */
 export async function serviceDrift(
   infraDir: string,
@@ -147,20 +221,39 @@ export async function serviceDrift(
 ): Promise<Readonly<Record<string, ServiceDrift>>> {
   let enabled: string[];
   let imageIds: Readonly<Record<string, string>>;
-  let readHashes: (serviceIds: readonly string[]) => Promise<Readonly<Record<string, string>>>;
+  let readHashes: (running: readonly DriftContainer[]) => Promise<Record<string, string>>;
   if (options.composeFile !== undefined) {
-    const { composeArgs } = options;
+    const { composeArgs, composeFile } = options;
+    if (!namesOnlyComposeFile(composeArgs, composeFile))
+      throw new Error("Compose arguments do not address the render's compose file");
     const reader = options.readHashes ?? ((args, ids) => readComposeConfigHashes(args, ids));
-    enabled = composeServiceIds(options.composeFile);
+    enabled = composeServiceIds(composeFile);
     imageIds = options.imageIds;
-    readHashes = (ids) => reader(composeArgs, ids);
+    readHashes = async (running) => {
+      const ids = running.map((container) => container.serviceId);
+      return checkedHashes(await reader(composeArgs, ids), ids);
+    };
   } else {
     const revisionId = options.revisionId ?? currentConfigurationGeneration(infraDir);
     if (!revisionId) throw new Error("No configuration generation is current");
     const reader = options.readHashes ?? composeConfigHashReader();
     enabled = composeServiceIds(configurationGenerationComposeFile(infraDir, revisionId));
     imageIds = readGenerationImageIds(infraDir, revisionId);
-    readHashes = (ids) => reader(infraDir, revisionId, ids);
+    readHashes = async (running) => {
+      const byBase = new Map<string, string[]>();
+      for (const container of running) {
+        if (container.revisionId === null) continue;
+        const ids = byBase.get(container.revisionId) ?? [];
+        ids.push(container.serviceId);
+        byBase.set(container.revisionId, ids);
+      }
+      const hashes: Record<string, string> = {};
+      for (const [base, ids] of byBase) {
+        if (!retainedBase(infraDir, base)) continue;
+        Object.assign(hashes, checkedHashes(await reader(infraDir, revisionId, base, ids), ids));
+      }
+      return hashes;
+    };
   }
   const byService = new Map<string, DriftContainer>();
   for (const container of containers) {
@@ -168,7 +261,10 @@ export async function serviceDrift(
       throw new Error(`Two containers for service ${container.serviceId}`);
     byService.set(container.serviceId, container);
   }
-  const running = enabled.filter((id) => byService.get(id)?.containerId);
+  const running = enabled.flatMap((id) => {
+    const container = byService.get(id);
+    return container?.containerId ? [container] : [];
+  });
   const hashes = running.length > 0 ? await readHashes(running) : {};
   const drift: Record<string, ServiceDrift> = {};
   for (const serviceId of enabled) {
@@ -178,7 +274,7 @@ export async function serviceDrift(
       continue;
     }
     const hash = hashes[serviceId];
-    if (!hash) throw new Error(`No Compose config hash for service ${serviceId}`);
+    if (!hash) continue;
     const recordedImage = imageIds[serviceId];
     drift[serviceId] =
       container.configHash !== hash

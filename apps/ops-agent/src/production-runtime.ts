@@ -37,7 +37,11 @@ import {
   assertOwnedMaintenanceRecreateRuntime,
   registerConfigurationMaintenanceSource,
 } from "./maintenance-source";
-import { createOwnedServiceResolver, type OwnedServiceResolver } from "./owned-services";
+import {
+  createOwnedServiceResolver,
+  type OwnedServiceResolver,
+  ownedServiceRevisionId,
+} from "./owned-services";
 import { serviceActionForOperation } from "./policy";
 import { type OpsExecutionContext, OpsExecutionFailure, type OpsRuntime } from "./runtime";
 import {
@@ -234,13 +238,14 @@ export function serviceActionAuthority(
 const DRIFT_HASH_TIMEOUT_MS = 5_000;
 
 /**
- * `docker compose config --hash` of a generation, kept while the revision,
- * its compose file's modification time and `.env` (which Compose
+ * `docker compose config --hash` of a generation with the project directory
+ * of the generation that created the containers, kept per base while the
+ * revision, its compose file's modification time and `.env` (which Compose
  * interpolates) are unchanged, so the synchronous `services.inspect` reruns
  * Compose only after a change.
  */
 function cachedConfigHashReader(execFile: NonNullable<DockerRuntimeOptions["execFile"]>) {
-  let cached: { key: string; hashes: Record<string, string> } | undefined;
+  let cached: { key: string; byBase: Map<string, Record<string, string>> } | undefined;
   const stamp = (path: string): string => {
     try {
       const stat = statSync(path, { bigint: true });
@@ -253,17 +258,24 @@ function cachedConfigHashReader(execFile: NonNullable<DockerRuntimeOptions["exec
   return async (
     infraDir: string,
     revisionId: string,
+    baseRevisionId: string,
     serviceIds: readonly string[],
     signal: AbortSignal,
   ): Promise<Readonly<Record<string, string>>> => {
     const composeFile = services.configurationGenerationComposeFile(infraDir, revisionId);
     const key = JSON.stringify([revisionId, stamp(composeFile), stamp(join(infraDir, ".env"))]);
-    const entry = cached?.key === key ? cached : { key, hashes: {} };
-    const wanted = serviceIds.filter((id) => !Object.hasOwn(entry.hashes, id));
+    if (cached?.key !== key) cached = { key, byBase: new Map() };
+    let hashes = cached.byBase.get(baseRevisionId);
+    if (!hashes) {
+      hashes = {};
+      cached.byBase.set(baseRevisionId, hashes);
+    }
+    const known = hashes;
+    const wanted = serviceIds.filter((id) => !Object.hasOwn(known, id));
     if (wanted.length > 0) {
       const bounded = AbortSignal.any([signal, AbortSignal.timeout(DRIFT_HASH_TIMEOUT_MS)]);
       const read = await services.readComposeConfigHashes(
-        services.generationComposeArgs(infraDir, revisionId),
+        services.generationComposeArgs(infraDir, revisionId, baseRevisionId),
         wanted,
         async (args) =>
           (
@@ -275,10 +287,9 @@ function cachedConfigHashReader(execFile: NonNullable<DockerRuntimeOptions["exec
             })
           ).stdout,
       );
-      Object.assign(entry.hashes, read);
+      Object.assign(known, read);
     }
-    cached = entry;
-    return Object.fromEntries(serviceIds.map((id) => [id, entry.hashes[id] ?? ""]));
+    return Object.fromEntries(serviceIds.map((id) => [id, known[id] ?? ""]));
   };
 }
 
@@ -443,10 +454,11 @@ export async function createProductionOpsRuntime(
           containerId: snapshot.containerId,
           imageId: snapshot.provenance.imageId,
           configHash: snapshot.configHash,
+          revisionId: ownedServiceRevisionId(snapshot),
         })),
         {
-          readHashes: (infraDir, revisionId, serviceIds) =>
-            readDriftHashes(infraDir, revisionId, serviceIds, context.signal),
+          readHashes: (infraDir, revisionId, baseRevisionId, serviceIds) =>
+            readDriftHashes(infraDir, revisionId, baseRevisionId, serviceIds, context.signal),
         },
       );
     } catch {

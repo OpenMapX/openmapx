@@ -7,7 +7,7 @@ import { ownedComposePathRuntime } from "./__fixtures__/owned-compose-path-runti
 import { ownedServiceHost } from "./__fixtures__/owned-service-host";
 import { readProductionFixtureCompose } from "./__fixtures__/production-compose-config";
 import { createDockerRuntime } from "./docker-runtime";
-import { createOwnedServiceResolver } from "./owned-services";
+import { createOwnedServiceResolver, ownedServiceRevisionId } from "./owned-services";
 import { dispatchOpsOperation } from "./runtime";
 import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
 
@@ -166,6 +166,24 @@ describe("owned service health", () => {
     const [snapshot] = await host.owned.inspectOwnedServices(signal());
     expect(snapshot?.serviceId).toBe("motis");
     expect(snapshot?.configHash).toBe(expected);
+  });
+  it("names the generation that created the container, and none for other provenance", async () => {
+    const host = await fixture();
+    const [snapshot] = await host.owned.inspectOwnedServices(signal());
+    if (!snapshot) throw new Error("no snapshot");
+    expect(ownedServiceRevisionId(snapshot)).toBe(dirname(host.firstCompose).split("/").at(-1));
+    const withFiles = (composeConfigFiles: string[]) => ({
+      ...snapshot,
+      provenance: { ...snapshot.provenance, composeConfigFiles },
+    });
+    expect(ownedServiceRevisionId(withFiles([]))).toBeNull();
+    expect(ownedServiceRevisionId(withFiles([host.firstCompose, host.firstCompose]))).toBeNull();
+    expect(
+      ownedServiceRevisionId(withFiles(["/x/current/docker-compose.generated.yml"])),
+    ).toBeNull();
+    expect(
+      ownedServiceRevisionId(withFiles([join(dirname(host.firstCompose), "x.yml")])),
+    ).toBeNull();
   });
   it("reads a row without either field, as older fakes and Docker versions send it", async () => {
     const host = await fixture();

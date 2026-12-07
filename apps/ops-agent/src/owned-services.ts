@@ -1,5 +1,5 @@
 import { lstatSync, realpathSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { services } from "@openmapx/core/server";
 import type { DockerRuntimeOptions } from "./docker-runtime";
 import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
@@ -34,6 +34,16 @@ interface OwnedServiceInventory {
 export interface OwnedServiceResolver {
   inspectOwnedServices(signal: AbortSignal): Promise<OwnedServiceSnapshot[]>;
   inspectInventory?(signal: AbortSignal): Promise<OwnedServiceInventory>;
+}
+/**
+ * The generation whose compose file created the container, as its verified
+ * provenance names it; null when it names no single generation compose file.
+ */
+export function ownedServiceRevisionId(snapshot: OwnedServiceSnapshot): string | null {
+  const [file, ...others] = snapshot.provenance.composeConfigFiles;
+  if (!file || others.length > 0 || basename(file) !== services.GENERATED_COMPOSE_FILE) return null;
+  const revisionId = basename(dirname(file));
+  return /^cfg1_[A-Za-z0-9_-]{43}$/.test(revisionId) ? revisionId : null;
 }
 const FAILED = "Owned service inventory unavailable";
 const ID = /^[a-f0-9]{64}$/;

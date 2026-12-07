@@ -114,7 +114,13 @@ import {
   writeServiceFileTrees,
 } from "./service-file-store";
 import { overrideOverlay, readServiceOverrides, staleOverrides } from "./service-overrides";
-import { TRAEFIK_STATIC_GENERATION_FILE, writeTraefikDynamicDirectory } from "./traefik-files";
+import {
+  TRAEFIK_DYNAMIC_FILE_NAME,
+  TRAEFIK_DYNAMIC_GENERATION_DIRECTORY,
+  TRAEFIK_ROUTES_FILE,
+  TRAEFIK_STATIC_GENERATION_FILE,
+  writeTraefikDynamicDirectory,
+} from "./traefik-files";
 import { renderTraefikDynamicConfiguration, renderTraefikDynamicYaml } from "./traefik-renderer";
 import type { LoadedService } from "./types";
 import { seedMissingWritableCopies, seedWritableCopies } from "./writable-copies";
@@ -1606,20 +1612,8 @@ function recordedServiceFileTrees(infraDir: string): Set<string> {
   return recorded;
 }
 
-/**
- * Files outside the generation that follow it: Traefik's dynamic directory,
- * with the routes for the enabled first-party services, the writable copies
- * of files their containers rewrite, and the writable data directories
- * Compose would otherwise create as root. Returns what render reports about
- * them.
- */
-function writeStackFiles(
-  infraDir: string,
-  enabled: readonly LoadedService[],
-  context: RenderContext,
-  serviceFiles: ResolvedServiceFiles,
-  writableBindDirs: readonly string[],
-): string[] {
+/** Traefik's routes for the enabled first-party services. */
+function renderStackRoutes(enabled: readonly LoadedService[], context: RenderContext): string {
   const traefik = renderTraefikDynamicConfiguration(
     enabled.filter((service) => service.isBuiltIn).map((service) => service.manifest),
     {
@@ -1627,7 +1621,22 @@ function writeStackFiles(
       resolveProxyHost: (manifest) => resolveProxyHost(manifest, context),
     },
   );
-  const routes = renderTraefikDynamicYaml(traefik);
+  return renderTraefikDynamicYaml(traefik);
+}
+
+/**
+ * Files outside the generation that follow it: Traefik's dynamic directory,
+ * with `routes`, the writable copies of files their containers rewrite, and
+ * the writable data directories Compose would otherwise create as root.
+ * Returns what render reports about them.
+ */
+function writeStackFiles(
+  infraDir: string,
+  enabled: readonly LoadedService[],
+  routes: string,
+  serviceFiles: ResolvedServiceFiles,
+  writableBindDirs: readonly string[],
+): string[] {
   // Traefik watches its dynamic directory, so every file there is replaced,
   // never rewritten in place.
   writeTraefikDynamicDirectory(infraDir, serviceFiles.traefik.dynamic, routes);
@@ -1809,19 +1818,62 @@ export async function commitConfigurationGeneration(
 }
 
 /**
- * Moves `current` to a retained generation and writes its applied roots back
- * to service-selection.json unless OPENMAPX_ENABLED_SERVICES sets the
- * selection. Copies and renders nothing, so every recreate afterwards uses the
- * bytes that generation ran with.
+ * The Traefik dynamic files a generation's commit published, by name, and its
+ * routes; null for a generation committed before they were kept.
+ */
+function readGenerationTraefikDynamic(
+  infraDir: string,
+  revisionId: string,
+): { files: Map<string, Buffer>; routes: Buffer } | null {
+  // Validates the generation tree: owned, private, no links.
+  const directory = join(
+    dirname(configurationGenerationComposeFile(infraDir, revisionId)),
+    TRAEFIK_DYNAMIC_GENERATION_DIRECTORY,
+  );
+  let names: string[];
+  try {
+    names = readdirSync(directory);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  const files = new Map<string, Buffer>();
+  let routes: Buffer | undefined;
+  for (const name of names) {
+    if (!TRAEFIK_DYNAMIC_FILE_NAME.test(name)) throw new Error(UNSAFE);
+    const path = join(directory, name);
+    const { contents } = readGenerationFile(
+      path,
+      lstatSync(path, { bigint: true }),
+      MAX_GENERATION_BYTES,
+      [0o400n, 0o600n],
+    );
+    if (name === TRAEFIK_ROUTES_FILE) routes = contents;
+    else files.set(name, contents);
+  }
+  if (!routes)
+    throw new Error(`Generation ${revisionId} keeps Traefik dynamic files without routes`);
+  return { files, routes };
+}
+
+/**
+ * Moves `current` to a retained generation, writes its applied roots back to
+ * service-selection.json unless OPENMAPX_ENABLED_SERVICES sets the selection,
+ * and republishes the Traefik dynamic files its commit published, byte for
+ * byte. Renders nothing, so every recreate afterwards uses the bytes that
+ * generation ran with. A generation committed before its dynamic files were
+ * kept leaves the dynamic directory as it is: `routesRestored` is false.
+ * Running it again after an interruption reaches the same state.
  */
 export async function makeGenerationCurrent(
   infraDir: string,
   revisionId: string,
-): Promise<{ previousRevisionId: string | null }> {
+): Promise<{ previousRevisionId: string | null; routesRestored: boolean }> {
   return withConfigurationGenerationWriter(infraDir, async () => {
     // Validates the name and that the generation is still retained under generations/.
     configurationGenerationComposeFile(infraDir, revisionId);
     const roots = readGenerationSelectedRoots(infraDir, revisionId);
+    const dynamic = readGenerationTraefikDynamic(infraDir, revisionId);
     if (ensureConfigurationGenerationBase(infraDir, revisionId))
       await syncDirectory(dirname(configurationGenerationBasePath(infraDir, revisionId)));
     const previousRevisionId = currentConfigurationGeneration(infraDir);
@@ -1840,7 +1892,8 @@ export async function makeGenerationCurrent(
     }
     if (!parseServiceIdList(process.env[SERVICE_SELECTION_ENV]))
       writeServiceSelectionFile(infraDir, roots);
-    return { previousRevisionId };
+    if (dynamic) writeTraefikDynamicDirectory(infraDir, dynamic.files, dynamic.routes);
+    return { previousRevisionId, routesRestored: dynamic !== null };
   });
 }
 
@@ -2010,6 +2063,23 @@ async function commitOwnedConfigurationFiles(
       );
       await syncDirectory(join(temporary, dirname(TRAEFIK_STATIC_GENERATION_FILE)));
     }
+    // The dynamic files this commit publishes, kept so that making the
+    // generation current again republishes the same bytes.
+    const routes = renderStackRoutes(resolved.enabled, context);
+    const dynamicDirectory = join(temporary, TRAEFIK_DYNAMIC_GENERATION_DIRECTORY);
+    if (!existsSync(dirname(dynamicDirectory)))
+      mkdirSync(dirname(dynamicDirectory), { mode: 0o700 });
+    mkdirSync(dynamicDirectory, { mode: 0o700 });
+    for (const [name, bytes] of [
+      ...serviceFiles.traefik.dynamic,
+      [TRAEFIK_ROUTES_FILE, Buffer.from(routes)] as const,
+    ]) {
+      if (!TRAEFIK_DYNAMIC_FILE_NAME.test(name))
+        throw new ServiceFileError(`Unsupported Traefik dynamic file name ${name}`);
+      await writeDurable(join(dynamicDirectory, name), bytes, 0o400);
+    }
+    await syncDirectory(dynamicDirectory);
+    await syncDirectory(dirname(dynamicDirectory));
     const populatedSecrets = [...secrets].filter(([, values]) => Object.keys(values).length > 0);
     if (populatedSecrets.length > 0) {
       const secretsRoot = join(temporary, GENERATED_SECRETS_DIRNAME);
@@ -2096,7 +2166,7 @@ async function commitOwnedConfigurationFiles(
       ...writeStackFiles(
         infraDir,
         resolved.enabled,
-        context,
+        routes,
         serviceFiles,
         rendered.writableBindDirs ?? [],
       ),

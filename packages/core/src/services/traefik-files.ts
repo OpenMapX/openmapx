@@ -38,6 +38,13 @@ import { ensureTraefikDynamicDirectory } from "./agent-state";
 export const TRAEFIK_ROUTES_FILE = "generated-routes.yml";
 /** `traefik.yml`'s place in a configuration generation. */
 export const TRAEFIK_STATIC_GENERATION_FILE = "traefik/traefik.yml";
+/**
+ * Where a configuration generation keeps a copy of the dynamic files its
+ * commit published, so making it current again republishes the same bytes.
+ */
+export const TRAEFIK_DYNAMIC_GENERATION_DIRECTORY = "traefik/dynamic";
+/** A dynamic file's name: one YAML or TOML file directly in the directory. */
+export const TRAEFIK_DYNAMIC_FILE_NAME = /^[^/\0]+\.(?:ya?ml|toml)$/;
 const DYNAMIC_FILE = /\.(?:ya?ml|toml)$/;
 /** The temporaries `replaceFile` writes; one a stopped render left is removed by the next. */
 const TEMPORARY_FILE = /^\..+\.[0-9a-f]{12}\.tmp$/;
@@ -109,11 +116,15 @@ function replaceFile(directory: string, name: string, bytes: Buffer): void {
 export function writeTraefikDynamicDirectory(
   infraDir: string,
   files: ReadonlyMap<string, Buffer>,
-  routes: string,
+  routes: string | Buffer,
 ): void {
   const target = ensureTraefikDynamicDirectory(infraDir);
   for (const [name, bytes] of files) replaceFile(target, name, bytes);
-  replaceFile(target, TRAEFIK_ROUTES_FILE, Buffer.from(routes));
+  replaceFile(
+    target,
+    TRAEFIK_ROUTES_FILE,
+    typeof routes === "string" ? Buffer.from(routes) : routes,
+  );
   for (const name of readdirSync(target)) {
     const stale =
       TEMPORARY_FILE.test(name) ||

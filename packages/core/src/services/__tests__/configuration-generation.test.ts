@@ -61,6 +61,7 @@ import {
   releaseManifestDigest,
 } from "../release-manifest";
 import { releaseUpdateDirectory, writeReleaseRecordAtomically } from "../release-updates";
+import { TRAEFIK_ROUTES_FILE } from "../traefik-files";
 import type { LoadedService } from "../types";
 
 const roots: string[] = [];
@@ -403,30 +404,90 @@ describe("making a retained generation current", () => {
         readFileSync(join(generationDir(infraDir, revisionId), SERVICE_SELECTION_FILE), "utf8"),
       ) as { selected: string[] }
     ).selected;
+  // Beta is routed, so a generation that enables it publishes other routes.
+  const routed: LoadedService[] = [
+    service("alpha"),
+    (() => {
+      const beta = service("beta");
+      beta.manifest.container.expose = [3000];
+      beta.manifest.exposure = { proxy: { enabled: true, pathPrefix: "/beta" } };
+      return beta;
+    })(),
+  ];
+  const dynamicFiles = (infraDir: string) => {
+    const directory = agentStatePaths(infraDir).traefikDynamic;
+    return Object.fromEntries(
+      readdirSync(directory)
+        .sort()
+        .map((name) => [name, readFileSync(join(directory, name)).toString("base64")]),
+    );
+  };
   async function twoGenerations() {
     const { infraDir } = checkout();
-    const g0 = (await commitConfigurationGeneration({ infraDir, services, input: input() }))
+    const g0 = (await commitConfigurationGeneration({ infraDir, services: routed, input: input() }))
       .revisionId;
+    const g0Dynamic = dynamicFiles(infraDir);
     const g1 = (
       await commitConfigurationGeneration({
         infraDir,
-        services,
+        services: routed,
         input: input({ selectedRoots: ["alpha", "beta"] }),
       })
     ).revisionId;
     writeServiceSelectionFile(infraDir, ["alpha", "beta"]);
-    return { infraDir, g0, g1 };
+    return { infraDir, g0, g1, g0Dynamic };
   }
 
   it("moves the pointer back without changing the target generation's bytes", async () => {
     const { infraDir, g0, g1 } = await twoGenerations();
     const before = hashTree(generationDir(infraDir, g0));
-    await expect(makeGenerationCurrent(infraDir, g0)).resolves.toEqual({ previousRevisionId: g1 });
+    await expect(makeGenerationCurrent(infraDir, g0)).resolves.toEqual({
+      previousRevisionId: g1,
+      routesRestored: true,
+    });
     expect(currentConfigurationGeneration(infraDir)).toBe(g0);
     expect(hashTree(generationDir(infraDir, g0))).toBe(before);
     expect(rootsOf(infraDir, g0)).toEqual(["alpha"]);
     expect(readServiceSelectionFile(infraDir)).toEqual(rootsOf(infraDir, g0));
-    expect(readAppliedServiceIds(infraDir, services)).toEqual(new Set(["alpha"]));
+    expect(readAppliedServiceIds(infraDir, routed)).toEqual(new Set(["alpha"]));
+  });
+
+  it("republishes the Traefik dynamic files the generation published", async () => {
+    const { infraDir, g0, g0Dynamic } = await twoGenerations();
+    const g1Dynamic = dynamicFiles(infraDir);
+    expect(g1Dynamic).not.toEqual(g0Dynamic);
+    expect(Object.keys(g0Dynamic)).toContain(TRAEFIK_ROUTES_FILE);
+    await makeGenerationCurrent(infraDir, g0);
+    expect(dynamicFiles(infraDir)).toEqual(g0Dynamic);
+  });
+
+  it("leaves the dynamic directory alone and says so for a generation without stored dynamic files", async () => {
+    const { infraDir, g0, g1 } = await twoGenerations();
+    rmSync(join(generationDir(infraDir, g0), "traefik"), { recursive: true });
+    const g1Dynamic = dynamicFiles(infraDir);
+    await expect(makeGenerationCurrent(infraDir, g0)).resolves.toEqual({
+      previousRevisionId: g1,
+      routesRestored: false,
+    });
+    expect(currentConfigurationGeneration(infraDir)).toBe(g0);
+    expect(dynamicFiles(infraDir)).toEqual(g1Dynamic);
+  });
+
+  it("reaches the same end state when run again after an interruption", async () => {
+    const { infraDir, g0, g1, g0Dynamic } = await twoGenerations();
+    await expect(makeGenerationCurrent(infraDir, g0)).resolves.toEqual({
+      previousRevisionId: g1,
+      routesRestored: true,
+    });
+    // As if the first run stopped after moving the pointer.
+    writeServiceSelectionFile(infraDir, ["alpha", "beta"]);
+    await expect(makeGenerationCurrent(infraDir, g0)).resolves.toEqual({
+      previousRevisionId: g0,
+      routesRestored: true,
+    });
+    expect(currentConfigurationGeneration(infraDir)).toBe(g0);
+    expect(readServiceSelectionFile(infraDir)).toEqual(rootsOf(infraDir, g0));
+    expect(dynamicFiles(infraDir)).toEqual(g0Dynamic);
   });
 
   it("leaves service-selection.json alone when OPENMAPX_ENABLED_SERVICES sets the selection", async () => {
@@ -442,7 +503,25 @@ describe("making a retained generation current", () => {
     expect(readFileSync(serviceSelectionPath(infraDir))).toEqual(selection);
   });
 
-  it("refuses a revision that was pruned", async () => {
+  it("refuses a revision that was pruned and changes nothing", async () => {
+    const { infraDir, g0 } = await twoGenerations();
+    const g2 = (
+      await commitConfigurationGeneration({
+        infraDir,
+        services: routed,
+        input: input({ selectedRoots: ["beta"] }),
+      })
+    ).revisionId;
+    writeServiceSelectionFile(infraDir, ["beta"]);
+    const g2Dynamic = dynamicFiles(infraDir);
+    rmSync(generationDir(infraDir, g0), { recursive: true });
+    await expect(makeGenerationCurrent(infraDir, g0)).rejects.toThrow();
+    expect(currentConfigurationGeneration(infraDir)).toBe(g2);
+    expect(readServiceSelectionFile(infraDir)).toEqual(["beta"]);
+    expect(dynamicFiles(infraDir)).toEqual(g2Dynamic);
+  });
+
+  it("refuses a revision id that names no generation", async () => {
     const { infraDir, g1 } = await twoGenerations();
     await expect(makeGenerationCurrent(infraDir, `cfg1_${"z".repeat(43)}`)).rejects.toThrow();
     await expect(makeGenerationCurrent(infraDir, "../generations")).rejects.toThrow();
