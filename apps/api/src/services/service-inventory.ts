@@ -54,6 +54,9 @@ export async function readServiceInventory(): Promise<AdminServices> {
       isBuiltIn: service.isBuiltIn,
       status,
       health,
+      restartCount: observed?.restartCount ?? null,
+      startedAt: observed?.startedAt ?? null,
+      drift: null,
       actions:
         status === "unknown" ? unavailableActions() : (observed?.actions ?? unavailableActions()),
     };

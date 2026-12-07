@@ -91,3 +91,45 @@ it("separates known vocabulary from every custom capability's owning service", a
     { capability: "vendor/custom", serviceIds: ["motis", "valhalla"] },
   ]);
 });
+
+const allUnavailable = Object.fromEntries(
+  SERVICE_ACTIONS.map((action) => [
+    action,
+    { available: false, execution: "direct", reason: "unavailable", workflow: null },
+  ]),
+);
+
+it("maps runtime facts from service inspection and defaults missing or failed values to null", async () => {
+  list.mockReturnValue([serviceFixture("motis")]);
+  inspect.mockResolvedValue({
+    services: [
+      {
+        serviceId: "motis",
+        state: "running",
+        restartCount: 2,
+        startedAt: "2026-11-25T09:00:00.000Z",
+        actions: allUnavailable,
+      },
+    ],
+  });
+  expect((await readServiceInventory()).services[0]).toMatchObject({
+    restartCount: 2,
+    startedAt: "2026-11-25T09:00:00.000Z",
+    drift: null,
+  });
+  inspect.mockResolvedValue({
+    services: [{ serviceId: "motis", state: "running", actions: allUnavailable }],
+  });
+  expect((await readServiceInventory()).services[0]).toMatchObject({
+    restartCount: null,
+    startedAt: null,
+    drift: null,
+  });
+  inspect.mockRejectedValue(new Error("unavailable"));
+  expect((await readServiceInventory()).services[0]).toMatchObject({
+    status: "unknown",
+    restartCount: null,
+    startedAt: null,
+    drift: null,
+  });
+});

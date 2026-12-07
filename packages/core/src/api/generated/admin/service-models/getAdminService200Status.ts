@@ -12,4 +12,5 @@ export const GetAdminService200Status = {
   paused: "paused",
   "not-running": "not-running",
   unknown: "unknown",
+  unverified: "unverified",
 } as const;

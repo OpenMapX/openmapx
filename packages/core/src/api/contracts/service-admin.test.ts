@@ -297,6 +297,9 @@ describe("canonical complete service administration contracts", () => {
       enabled: true,
       status: "running",
       health: "starting",
+      restartCount: null,
+      startedAt: null,
+      drift: null,
     };
     expect(response("getAdminService", 200, detail)).toEqual(detail);
     const apiRequire = createRequire(
@@ -370,6 +373,9 @@ describe("canonical complete service administration contracts", () => {
       isBuiltIn: false,
       status: "not-running",
       health: "unknown",
+      restartCount: null,
+      startedAt: null,
+      drift: null,
     };
     const { health: _health, ...withoutHealth } = summary;
     expect(() => contracts.adminServiceSummarySchema.parse(withoutHealth)).toThrow();
@@ -422,6 +428,43 @@ describe("canonical complete service administration contracts", () => {
     });
     const invalid = { error: "Invalid configuration", errors: ["Invalid field"] };
     expect(response("updateAdminServiceConfig", 400, invalid)).toEqual(invalid);
+  });
+  it("carries runtime facts and the unverified state on a service summary", () => {
+    const summary = {
+      actions,
+      id: raw.id,
+      name: raw.name,
+      version: raw.version,
+      quality: raw.quality,
+      provides: ["custom/routing"],
+      consumes: raw.consumes,
+      exposure: raw.exposure,
+      enabled: true,
+      isBuiltIn: false,
+      status: "unverified",
+      health: "unknown",
+      restartCount: null,
+      startedAt: null,
+      drift: null,
+    };
+    expect(contracts.adminServiceSummarySchema.parse(summary)).toEqual(summary);
+    expect(
+      contracts.adminServiceSummarySchema.parse({
+        ...summary,
+        status: "running",
+        restartCount: 3,
+        startedAt: "2026-11-25T09:00:00.000Z",
+        drift: "image",
+      }).restartCount,
+    ).toBe(3);
+    const { restartCount: _omitted, ...missing } = summary;
+    expect(contracts.adminServiceSummarySchema.safeParse(missing).success).toBe(false);
+    expect(
+      contracts.adminServiceSummarySchema.safeParse({ ...summary, drift: "sideways" }).success,
+    ).toBe(false);
+    expect(
+      contracts.adminServiceSummarySchema.safeParse({ ...summary, restartCount: -1 }).success,
+    ).toBe(false);
   });
   it("derives complete data inventory from actual ops schemas and keeps public backup count names", () => {
     expect(OPS_RESULT_SCHEMAS["data.inspect"].parse(data)).toEqual(data);

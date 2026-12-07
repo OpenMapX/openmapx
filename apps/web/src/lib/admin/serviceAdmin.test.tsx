@@ -342,6 +342,9 @@ describe("service administration query acquisition", () => {
         status: "running",
         // What the API sends for a container whose health it could not read.
         health: "unknown",
+        restartCount: null,
+        startedAt: null,
+        drift: null,
       });
     });
     const qc = cache();

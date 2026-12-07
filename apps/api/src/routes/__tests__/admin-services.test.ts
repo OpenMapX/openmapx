@@ -303,6 +303,49 @@ describe("GET /admin/services", () => {
     );
   });
 
+  it("returns the runtime facts in the service list and detail", async () => {
+    const inspection = {
+      services: [
+        {
+          serviceId: "motis",
+          state: "running",
+          restartCount: 2,
+          startedAt: "2026-11-25T09:00:00.000Z",
+          actions: Object.fromEntries(
+            SERVICE_ACTIONS.map((action) => [
+              action,
+              { available: false, execution: "direct", reason: "unavailable", workflow: null },
+            ]),
+          ),
+        },
+      ],
+    };
+    mockRegistryList.mockReturnValueOnce([MOCK_SERVICE_RUNNING]);
+    mockExecuteAndWait.mockResolvedValueOnce(inspection);
+
+    const listRes = await app.inject({ method: "GET", url: "/admin/services" });
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.json().services[0]).toMatchObject({
+      status: "running",
+      restartCount: 2,
+      startedAt: "2026-11-25T09:00:00.000Z",
+      drift: null,
+    });
+
+    mockRegistryList.mockReturnValueOnce([MOCK_SERVICE_RUNNING]);
+    mockRegistryGet.mockReturnValueOnce(MOCK_SERVICE_RUNNING);
+    mockExecuteAndWait.mockResolvedValueOnce(inspection);
+
+    const detailRes = await app.inject({ method: "GET", url: "/admin/services/motis" });
+    expect(detailRes.statusCode).toBe(200);
+    expect(detailRes.json()).toMatchObject({
+      status: "running",
+      restartCount: 2,
+      startedAt: "2026-11-25T09:00:00.000Z",
+      drift: null,
+    });
+  });
+
   it("returns empty summary when registry has no services", async () => {
     mockRegistryList.mockReturnValueOnce([]);
     mockExecuteAndWait.mockResolvedValueOnce({ services: [] });
