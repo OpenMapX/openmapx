@@ -163,6 +163,9 @@ export function createReleasePorts() {
     repository,
     ref: process.env.GITHUB_REF,
     extractManifest,
+    async resolveManifestDigest(tag) {
+      return registryDigest(`${metadataRepository}:${tag}`, true);
+    },
     draft,
     verifyTagTarget,
     async verifyEnvironment() {
@@ -308,16 +311,18 @@ export function createReleasePorts() {
       candidateManifestDigest ??= assets?.["candidate.json"]
         ? JSON.parse(assets["candidate.json"]).candidateManifestDigest
         : undefined;
-      const body =
-        operation === "prepare"
-          ? {
-              tag_name: version,
-              target_commitish: target,
-              name: version,
-              draft: true,
-              prerelease: true,
-              body: assets["notes.md"],
-            }
+      const isCreate = operation === "prepare" || operation === "promote-prepare";
+      const body = isCreate
+        ? {
+            tag_name: version,
+            target_commitish: target,
+            name: version,
+            draft: true,
+            prerelease: operation === "prepare",
+            body: assets["notes.md"],
+          }
+        : operation === "promote"
+          ? { draft: false, prerelease: false, make_latest: "true" }
           : { draft: false, prerelease: true, make_latest: "false" };
       return {
         status: "owner-action-required",
@@ -332,9 +337,9 @@ export function createReleasePorts() {
           approvalHash,
           authority,
           snapshot,
-          command: `gh api repos/${repository}/releases${id ? `/${id}` : ""} --method ${operation === "prepare" ? "POST" : "PATCH"} --input request.json`,
+          command: `gh api repos/${repository}/releases${id ? `/${id}` : ""} --method ${isCreate ? "POST" : "PATCH"} --input request.json`,
           request: {
-            method: operation === "prepare" ? "POST" : "PATCH",
+            method: isCreate ? "POST" : "PATCH",
             path: `repos/${repository}/releases${id ? `/${id}` : ""}`,
             body,
           },
@@ -346,13 +351,15 @@ export function createReleasePorts() {
     async writeDraft(value) {
       let existing = await draft(value.version, value.id);
       if (!existing) {
-        const envelope = JSON.parse(value.assets["candidate.json"]);
+        const envelope = value.assets["candidate.json"]
+          ? JSON.parse(value.assets["candidate.json"])
+          : null;
         const authority = await this.mutationAuthority(value.target);
         if (!authority.automated)
           return this.ownerHandoff({
-            operation: "prepare",
+            operation: value.prerelease === false ? "promote-prepare" : "prepare",
             ...value,
-            candidateHash: envelope.candidateHash,
+            candidateHash: envelope?.candidateHash,
             authority,
           });
         const created = api(`repos/${repository}/releases`, "POST", {
@@ -360,7 +367,7 @@ export function createReleasePorts() {
           target_commitish: value.target,
           name: value.version,
           draft: true,
-          prerelease: true,
+          prerelease: value.prerelease ?? true,
           body: value.assets["notes.md"],
         });
         existing = await draft(value.version, created.id);
@@ -449,6 +456,28 @@ export function createReleasePorts() {
       ]);
       assert(registryDigest(destination) === digest, "Promoted image digest mismatch");
     },
+    async stable() {
+      const digest = registryDigest(`${metadataRepository}:stable`, true);
+      if (!digest) return null;
+      const manifest = extractManifest(digest);
+      assert(
+        manifest.product && manifest.release === `v${manifest.product.version}`,
+        "Stable is not a named release",
+      );
+      return { version: manifest.release, digest };
+    },
+    async advanceStable({ digest }) {
+      run("docker", [
+        "buildx",
+        "imagetools",
+        "create",
+        "--prefer-index=false",
+        "--tag",
+        `${metadataRepository}:stable`,
+        `${metadataRepository}@${digest}`,
+      ]);
+      assert(registryDigest(`${metadataRepository}:stable`) === digest, "Stable digest mismatch");
+    },
     async preview() {
       const digest = registryDigest(`${metadataRepository}:preview`, true);
       if (!digest) return null;
@@ -471,11 +500,12 @@ export function createReleasePorts() {
       ]);
       assert(registryDigest(`${metadataRepository}:preview`) === digest, "Preview digest mismatch");
     },
-    async publish(value) {
+    async publish(value, _candidate, options = {}) {
+      const prerelease = options.prerelease ?? true;
       api(`repos/${repository}/releases/${value.id}`, "PATCH", {
         draft: false,
-        prerelease: true,
-        make_latest: "false",
+        prerelease,
+        make_latest: options.makeLatest ?? (prerelease ? "false" : "true"),
       });
     },
     async verifyPublished(version, candidate, expected) {

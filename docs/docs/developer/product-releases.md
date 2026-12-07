@@ -48,6 +48,14 @@ After approval, publication re-reads the same assets and rejects any paused-appr
 
 Preview advances last. Failures before that write leave discovery unchanged. If the registry acknowledgement or readback fails after the write, preview may already point at the fully published candidate; retry inspects and reconciles that exact selection. Retry identical content to finish missing work; do not delete/rewrite published artifacts. A published GitHub release with a failed preview update can resume without uploading or rebuilding. All six immutable version aliases (one per product image and the release-metadata alias) must still exist at the expected digests; a published retry never recreates or overwrites them. An older retry never downgrades a newer preview. Named runs serialize, but GitHub concurrency is not a FIFO queue and does not retain every pending run. Corrected image bytes need another version.
 
+## Promoting a prerelease to stable
+
+A stable release is always the promotion of a published prerelease, without rebuilding any application image. Because readiness rehearsal attaches to the prerelease, every stable release has already been published on `preview` with recorded evidence. A security fix ships as `X.Y.Z-rc.1` and is promoted the same day.
+
+Dispatch operation `promote` on **main** with inputs `from` (a published prerelease, for example `1.4.0-rc.2`) and `version` (the target stable semver, for example `1.4.0`). The `promote` job uses the same `named-release` environment approval as `publish`.
+
+Promotion reads `release-manifest:v<from>` and writes a new manifest that copies the prerelease manifest whole — keeping the five image digests, `buildMetadata`, `producer`, `databaseMigrationHead`, `stateEpoch`, `sourceSequence`, `upgradeFloor`, and every `product` field (`compatibility`, `upgradeOrigins`, `limitations`, `sourceRelease`, `sourceRevision`, `notesSha256`, `impacts`) — changing only `release` (`v<version>`), `createdAt` and `product.version`. It tags the five product images and `release-manifest` at `:v<version>`, publishes the GitHub release with `prerelease: false` and `make_latest: "true"`, verifies asset bytes and attestations, and then moves `stable` and `preview`, each never backwards.
+
 ## When GitHub requires maintainer workflow authority
 
 GitHub's [Create and Update release endpoints](https://docs.github.com/en/rest/releases/releases?apiVersion=latest) require Workflows write permission when the target's workflow files differ from the default branch. `GITHUB_TOKEN` cannot receive that permission. An existing exact-source tag is not a documented exemption. Eligible older candidates remain supported without rebuilding or changing their source.

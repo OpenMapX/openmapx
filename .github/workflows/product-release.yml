@@ -1,18 +1,21 @@
-name: Prepare or publish a named product prerelease
+name: Prepare, publish or promote a named product release
 
 on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Prepare a draft or publish an approved candidate
+        description: Prepare a draft, publish an approved candidate or promote a prerelease to stable
         required: true
         type: choice
-        options: [prepare, publish]
+        options: [prepare, publish, promote]
       source_run_id:
         description: Successful main CI run ID (prepare only)
         type: string
+      from:
+        description: Published prerelease version to promote, such as 1.4.0-rc.2 (promote only)
+        type: string
       version:
-        description: Exact v-prefixed version (publish only)
+        description: Exact version (v-prefixed for publish; stable semver for promote)
         type: string
       candidate_hash:
         description: Exact candidate SHA256 from the draft (publish only)
@@ -125,3 +128,32 @@ jobs:
           PRODUCT_VERSION: ${{ inputs.version }}
           EXPECTED_CANDIDATE_HASH: ${{ inputs.candidate_hash }}
           EXPECTED_APPROVAL_HASH: ${{ needs.inspect.outputs.approval_hash }}
+
+  promote:
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'promote'
+    environment: named-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Promote a published prerelease to stable without rebuilding product images
+        run: node scripts/product-release.mjs promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROMOTE_FROM: ${{ inputs.from }}
+          PRODUCT_VERSION: ${{ inputs.version }}

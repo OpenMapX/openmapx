@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // biome-ignore-all lint/suspicious/noUndeclaredEnvVars: subprocess-only synthetic systems use a private test state path.
 // Executable synthetic external systems for the real release IO adapter. Never contacts a service.
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
@@ -26,16 +27,26 @@ function mutate(point) {
   else state.release[field] += " changed";
   delete state.mutation;
 }
-function release() {
-  if (!state.release) return null;
+function allReleases() {
+  const list = [];
+  if (state.release) list.push(state.release);
+  if (Array.isArray(state.extraReleases)) list.push(...state.extraReleases);
+  return list;
+}
+function formatRelease(item) {
+  if (!item) return null;
+  const base = item.id === 42 ? 100 : item.id * 100;
   return {
-    ...state.release,
-    assets: Object.entries(state.release.assets).map(([name, bytes], i) => ({
+    ...item,
+    assets: Object.entries(item.assets).map(([name, bytes], i) => ({
       name,
-      id: i + 100,
+      id: base + i,
       size: Buffer.byteLength(bytes),
     })),
   };
+}
+function releaseById(id) {
+  return allReleases().find((item) => item.id === id) ?? null;
 }
 if (command === "gh") {
   if (args[0] === "release") {
@@ -108,45 +119,88 @@ if (command === "gh") {
         content: Buffer.from(bytes).toString("base64"),
       });
     } else if (endpoint.includes("/git/ref/tags/")) {
-      if (!state.tag) fail("HTTP 404");
-      else out({ object: { type: "commit", sha: state.tag } });
+      const tagName = endpoint.split("/git/ref/tags/")[1];
+      const sha =
+        state.tags?.[tagName] ??
+        (tagName === state.release?.tag_name
+          ? state.tag
+          : state.tag && !state.tags
+            ? state.tag
+            : undefined);
+      if (!sha) fail("HTTP 404");
+      else out({ object: { type: "commit", sha } });
     } else if (endpoint.endsWith("/git/refs") && method === "POST") {
-      state.tag = body.sha;
+      const tagName = body.ref.replace(/^refs\/tags\//, "");
+      state.tags ??= {};
+      state.tags[tagName] = body.sha;
+      if (!state.tag || tagName === state.release?.tag_name) state.tag = body.sha;
       out({});
     } else if (endpoint.includes("/releases/assets/")) {
-      const i = Number(endpoint.split("/").at(-1)) - 100;
+      const assetId = Number(endpoint.split("/").at(-1));
+      let bytes;
+      for (const item of allReleases()) {
+        const base = item.id === 42 ? 100 : item.id * 100;
+        const values = Object.values(item.assets);
+        if (assetId >= base && assetId < base + values.length) {
+          bytes = values[assetId - base];
+          break;
+        }
+      }
+      if (bytes === undefined) fail("HTTP 404");
       save();
-      process.stdout.write(Object.values(state.release.assets)[i]);
+      process.stdout.write(bytes);
     } else if (endpoint.includes("/releases/tags/")) {
-      if (!state.release || state.release.draft) fail("HTTP 404");
-      else out(release());
-    } else if (/\/releases\?/.test(endpoint)) out([[], [...(state.release ? [release()] : [])]]);
+      const tagName = endpoint.split("/releases/tags/")[1];
+      const found = allReleases().find((item) => item.tag_name === tagName && !item.draft);
+      if (!found) fail("HTTP 404");
+      else out(formatRelease(found));
+    } else if (/\/releases\?/.test(endpoint)) out([[], allReleases().map(formatRelease)]);
     else if (endpoint.endsWith("/releases") && method === "POST") {
       if (state.parityMismatch) fail("HTTP 403: workflow permission required");
-      state.release = {
-        id: 42,
-        html_url: "https://example.invalid/draft/42",
+      const id = state.release ? 42 + (state.extraReleases?.length ?? 0) + 1 : 42;
+      const created = {
+        id,
+        html_url: `https://example.invalid/draft/${id}`,
         tag_name: body.tag_name,
         target_commitish: body.target_commitish,
         name: body.name,
         body: body.body,
-        draft: true,
-        prerelease: true,
+        draft: body.draft ?? true,
+        prerelease: body.prerelease ?? true,
         assets: {},
       };
-      out(release());
-    } else if (endpoint.includes("/releases/42/assets?") && method === "POST") {
-      state.release.assets[decodeURIComponent(endpoint.split("name=")[1])] = input;
+      if (id === 42) state.release = created;
+      else {
+        state.extraReleases ??= [];
+        state.extraReleases.push(created);
+      }
+      out(formatRelease(created));
+    } else if (/\/releases\/(\d+)\/assets\?/.test(endpoint) && method === "POST") {
+      const id = Number(endpoint.match(/\/releases\/(\d+)\/assets\?/)[1]);
+      const target = releaseById(id);
+      if (!target) fail("HTTP 404");
+      target.assets[decodeURIComponent(endpoint.split("name=")[1])] = input;
       out({});
-    } else if (endpoint.endsWith("/releases/42") && method === "PATCH") {
+    } else if (/\/releases\/(\d+)$/.test(endpoint) && method === "PATCH") {
       if (state.parityMismatch) fail("HTTP 403: workflow permission required");
-      state.release.draft = false;
-      state.release.immutable = true;
-      state.tag = state.release.target_commitish;
+      const id = Number(endpoint.match(/\/releases\/(\d+)$/)[1]);
+      const target = releaseById(id);
+      if (!target) fail("HTTP 404");
+      target.draft = body.draft ?? false;
+      if (body.prerelease !== undefined) target.prerelease = body.prerelease;
+      if (body.make_latest !== undefined) target.make_latest = body.make_latest;
+      target.immutable = true;
+      state.tags ??= {};
+      state.tags[target.tag_name] = target.target_commitish;
+      if (id === 42) state.tag = target.target_commitish;
       state.published++;
-      out(release());
-    } else if (endpoint.endsWith("/releases/42")) out(release());
-    else fail(`Unsupported synthetic gh endpoint ${endpoint}`);
+      out(formatRelease(target));
+    } else if (/\/releases\/(\d+)$/.test(endpoint)) {
+      const id = Number(endpoint.match(/\/releases\/(\d+)$/)[1]);
+      const target = releaseById(id);
+      if (!target) fail("HTTP 404");
+      out(formatRelease(target));
+    } else fail(`Unsupported synthetic gh endpoint ${endpoint}`);
   }
 } else if (command === "docker") {
   if (args[0] === "pull") out("pulled");
@@ -160,11 +214,16 @@ if (command === "gh") {
   } else if (args[0] === "rm") out("");
   else if (args[1] === "build") {
     const tag = args[args.indexOf("--tag") + 1];
-    const digest = `sha256:${"e".repeat(64)}`;
+    const manifestBytes = readFileSync(join(args.at(-1), "release-manifest.json"), "utf8");
+    const manifest = JSON.parse(manifestBytes);
+    const defaultDigest = `sha256:${"e".repeat(64)}`;
+    const digest =
+      !state.manifests[defaultDigest] ||
+      manifest.release === `v${state.input.configuration.version}`
+        ? defaultDigest
+        : `sha256:${createHash("sha256").update(manifestBytes).digest("hex")}`;
     state.registry[tag] = digest;
-    state.manifests[digest] = JSON.parse(
-      readFileSync(join(args.at(-1), "release-manifest.json"), "utf8"),
-    );
+    state.manifests[digest] = manifest;
     out("");
   } else if (args[2] === "inspect") {
     const digest = state.registry[args[3]];

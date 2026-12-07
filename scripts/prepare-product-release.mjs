@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseReleaseNoteFragment } from "./check-release-information.mjs";
 import {
   assert,
   productVersionPattern,
@@ -27,18 +28,22 @@ export function prepareReleaseRecord(root, version, fragments = []) {
   assert(remote.trim() === "", "Version already exists on origin; choose a new version");
   const path = resolve(root, "scripts/product-release.json");
   const current = readProductReleaseConfig(readFileSync(path, "utf8"));
-  const next = { ...current, version, notesPath: `docs/docs/releases/${version}.md` };
-  const notesPath = resolve(root, next.notesPath);
-  const entries = fragments.map((fragment) => {
+  const parsed = fragments.map((fragment) => {
     assert(
       /^release-notes\/[a-z0-9][a-z0-9-]*\.md$/.test(fragment) &&
         fragment !== "release-notes/README.md",
       "Choose explicit release-note fragments",
     );
-    return readFileSync(resolve(root, fragment), "utf8")
-      .replace(/^---\n[\s\S]*?\n---\n/, "")
-      .trim();
+    const { impacts, body } = parseReleaseNoteFragment(
+      readFileSync(resolve(root, fragment), "utf8"),
+      fragment,
+    );
+    return { impacts, body: body.trim() };
   });
+  const impacts = [...new Set(parsed.flatMap((entry) => entry.impacts))].sort();
+  const entries = parsed.map((entry) => entry.body);
+  const next = { ...current, version, notesPath: `docs/docs/releases/${version}.md`, impacts };
+  const notesPath = resolve(root, next.notesPath);
   mkdirSync(dirname(notesPath), { recursive: true });
   try {
     writeFileSync(

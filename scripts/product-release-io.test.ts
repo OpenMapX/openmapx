@@ -25,6 +25,7 @@ type SyntheticRelease = {
   body: string;
   draft: boolean;
   prerelease: boolean;
+  make_latest?: string;
   immutable?: boolean;
   assets: Record<string, string>;
 };
@@ -32,12 +33,14 @@ type SyntheticState = {
   input: ReturnType<typeof fixture>;
   latestAttempt: number;
   release: SyntheticRelease | null;
+  extraReleases?: SyntheticRelease[];
   registry: Record<string, string>;
   manifests: Record<string, unknown>;
   calls: ExternalCall[];
   published: number;
   authError?: number;
   tag?: string;
+  tags?: Record<string, string>;
   parityMismatch?: boolean;
   previewFailure?: boolean;
   mutation?: { point: string; field: string };
@@ -256,4 +259,46 @@ it("does not create a Git tag during read-only discovery", () => {
   expect(() => t.invoke("verify-tag-target", { ...target, mode: "require" })).toThrow();
   t.invoke("verify-tag-target", { ...target, mode: "create" });
   expect(t.read().tag).toBe("a".repeat(40));
+});
+
+it("promotes a published prerelease to stable with prerelease=false, make_latest=true and verified attestations", () => {
+  const t = setup();
+  const approved = t.stage();
+  expect(t.publish(approved).published).toBe(true);
+  const promoted = t.invoke("promote", { from: "0.1.0-alpha.1", version: "0.1.0" });
+  expect(promoted.stableAdvanced).toBe(true);
+  expect(promoted.previewAdvanced).toBe(true);
+  const state = t.read();
+  const stableRelease = state.extraReleases?.find((item) => item.tag_name === "v0.1.0");
+  expect(stableRelease).toMatchObject({
+    draft: false,
+    prerelease: false,
+    make_latest: "true",
+    immutable: true,
+    target_commitish: t.candidate.sourceRevision,
+  });
+  expect(state.registry["ghcr.io/openmapx/release-manifest:v0.1.0"]).toBe(promoted.manifestDigest);
+  expect(state.registry["ghcr.io/openmapx/release-manifest:stable"]).toBe(promoted.manifestDigest);
+  expect(state.registry["ghcr.io/openmapx/release-manifest:preview"]).toBe(promoted.manifestDigest);
+  expect(state.registry["ghcr.io/openmapx/api:v0.1.0"]).toBe(
+    t.candidate.manifest.images.api.split("@")[1],
+  );
+  expect(
+    state.calls.some(
+      (call) =>
+        call.command === "gh" &&
+        call.args[0] === "release" &&
+        call.args[1] === "verify" &&
+        call.args[2] === "v0.1.0",
+    ),
+  ).toBe(true);
+  expect(
+    state.calls.some(
+      (call) =>
+        call.command === "gh" &&
+        call.args[0] === "release" &&
+        call.args[1] === "verify-asset" &&
+        call.args[2] === "v0.1.0",
+    ),
+  ).toBe(true);
 });
