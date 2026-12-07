@@ -491,7 +491,7 @@ describe.skipIf(
     const diagnostics = { truncated: false, tail: [{ stream: "stderr", message: "retained" }] };
     async function seedObserved(status: "running" | "cancel_pending") {
       const job = await seed(
-        "system.diagnostics.collect",
+        "backup.operation.run",
         {
           observation: {
             state: "unknown",
@@ -1069,5 +1069,22 @@ describe.skipIf(
     expect((await row(job.id)).protocol).toEqual(before?.protocol);
     expect(remote.counts().mutations).toBe(0);
     await holders.finish();
+  });
+
+  it("fails an interrupted diagnostics job and resumes an interrupted restart by observation", async () => {
+    holdPump();
+    const diagnostics = await seed("system.diagnostics.collect");
+    const restart = await seed("service.restart");
+    await jobRunner.initialize();
+    const failed = await row(diagnostics.id);
+    expect(failed).toMatchObject({
+      status: "failed",
+      error: "interrupted by restart",
+      finishedAt: expect.any(Date),
+    });
+    expect(failed.result).not.toHaveProperty("observation");
+    expect((await row(restart.id)).result).toMatchObject({
+      observation: { state: "unknown", reason: "transport" },
+    });
   });
 });

@@ -1087,3 +1087,107 @@ it("does not leak late-operation diagnostics or errorCode into a settled job res
   expect(store.txRow.result).not.toHaveProperty("diagnostics");
   expect(store.txRow.result).not.toHaveProperty("errorCode");
 });
+
+it("fails a diagnostics job whose agent status read is lost, instead of parking it", async () => {
+  const identity = {
+    kind: "system.diagnostics" as const,
+    operationKey: "opk1_diagnosticsreadlost",
+    operationId: "job1_diagnosticsreadlost",
+  };
+  jobRunner.register("system.diagnostics.collect", async () => {
+    throw new OpsObservationPending(identity, "transport");
+  });
+  const events: Array<{ status?: string }> = [];
+  const stop = jobEventBus.subscribe(jobId, ({ event }) => {
+    if (event.type === "status") events.push(event);
+  });
+  await run("system.diagnostics.collect", { receipt: identity });
+  stop();
+  const write = store.writes.at(-1)?.values;
+  expect(write).toMatchObject({
+    status: "failed",
+    error: "interrupted by restart",
+    finishedAt: expect.any(Date),
+  });
+  expect(new PgDialect().sqlToQuery(write?.result as SQL).sql).toContain("- 'observation'");
+  expect(events.map((event) => event.status)).toContain("failed");
+});
+
+it("fails a cancel_pending diagnostics job instead of parking it when cancellation stays pending", async () => {
+  vi.useFakeTimers();
+  const operationKey = "opk1_diagnosticscancel001";
+  const operationId = "job1_diagnosticscancel001";
+  const protocol = {
+    execution,
+    operations: {
+      version: 1,
+      steps: {},
+      eventTotal: 0,
+      byteTotal: 0,
+      truncated: false,
+      operations: {
+        [operationKey]: {
+          kind: "system.diagnostics",
+          operationKey,
+          operationId,
+          phase: "observing",
+          cursor: 0,
+          events: 0,
+          bytes: 0,
+          truncated: false,
+          terminal: false,
+        },
+      },
+    },
+  };
+  store.status = "cancel_pending";
+  store.rows = [
+    {
+      id: jobId,
+      type: "system.diagnostics.collect",
+      status: "cancel_pending",
+      result: {},
+      protocol,
+    },
+  ];
+  store.opsClient = {
+    execute: vi.fn(),
+    lookup: vi.fn(),
+    cancel: vi.fn(),
+    events: vi.fn(),
+    status: vi.fn().mockRejectedValue(new Error("agent unreachable")),
+  };
+  const events: Array<{ status?: string; error?: string | null }> = [];
+  const stop = jobEventBus.subscribe(jobId, ({ event }) => {
+    if (event.type === "status") events.push(event);
+  });
+  try {
+    const running = (
+      jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }
+    ).executeJob(
+      jobId,
+      "system.diagnostics.collect",
+      {},
+      {},
+      protocol,
+      new AbortController().signal,
+      true,
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    await running;
+  } finally {
+    stop();
+  }
+  const write = store.writes.at(-1)?.values;
+  expect(write).toMatchObject({
+    status: "failed",
+    error: "interrupted by restart",
+    finishedAt: expect.any(Date),
+  });
+  expect(write?.status).not.toBe("cancelled");
+  expect(new PgDialect().sqlToQuery(write?.result as SQL).sql).toContain("- 'observation'");
+  expect(events).toContainEqual(
+    expect.objectContaining({ status: "failed", error: "interrupted by restart" }),
+  );
+  expect(events.some((event) => event.status === "cancelled")).toBe(false);
+});

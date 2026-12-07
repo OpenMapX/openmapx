@@ -1,3 +1,5 @@
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 const authSecret = vi.hoisted(() => {
@@ -158,7 +160,37 @@ describe("job runner restart initialization", () => {
       resolveReplacementOutcome: appliedOutcome,
     });
 
-    expect(dbMock.updates).not.toContainEqual(expect.objectContaining({ status: "failed" }));
+    expect(dbMock.updates).not.toContainEqual(
+      expect.objectContaining({
+        status: "failed",
+        error: expect.not.stringMatching(/^interrupted by restart$/),
+      }),
+    );
     expect(dbMock.updates).not.toContainEqual(expect.objectContaining({ status: "succeeded" }));
+  });
+
+  it("fails interrupted jobs that are redone before it marks observers", async () => {
+    await jobRunner.initialize();
+    const isSql = (value: unknown): value is SQL =>
+      typeof value === "object" && value !== null && "queryChunks" in value;
+    const failing = dbMock.updates.findIndex(
+      (values) => values.status === "failed" && values.error === "interrupted by restart",
+    );
+    const transport = dbMock.updates.findIndex(
+      (values) =>
+        isSql(values.result) &&
+        new PgDialect().sqlToQuery(values.result).sql.includes("'transport'"),
+    );
+    expect(failing).toBeGreaterThanOrEqual(0);
+    expect(failing).toBeLessThan(transport);
+    expect(dbMock.updates[failing]?.finishedAt).toBeInstanceOf(Date);
+  });
+
+  it("recovers diagnostics by redoing them, never by observation", async () => {
+    const { AGENT_RECOVERABLE_ADMIN_JOB_TYPES, RESTART_FAILS_ADMIN_JOB_TYPES } = await import(
+      "../job-runner"
+    );
+    expect(RESTART_FAILS_ADMIN_JOB_TYPES).toContain("system.diagnostics.collect");
+    expect(AGENT_RECOVERABLE_ADMIN_JOB_TYPES).not.toContain("system.diagnostics.collect");
   });
 });

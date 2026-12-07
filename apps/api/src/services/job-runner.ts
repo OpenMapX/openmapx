@@ -185,7 +185,6 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   ...IMMEDIATE_CONFIGURATION_JOB_TYPES,
   "compose.render",
   "compose.start",
-  "system.diagnostics.collect",
   "system.update",
   "release.clear",
   "service.image.pull",
@@ -194,6 +193,13 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "artifact.import",
   "artifact.export",
 ] as const satisfies readonly AdminJobType[];
+
+/** Administrative job types that are redone rather than parked for observation after an interruption. */
+export const RESTART_FAILS_ADMIN_JOB_TYPES = [
+  "system.diagnostics.collect",
+] as const satisfies readonly AdminJobType[];
+
+export const INTERRUPTED_BY_RESTART_ERROR = "interrupted by restart";
 
 /** Routing only, never admission authority. The selected fixed producer must
  * still authenticate the original private packet, owned row/nonce, source and
@@ -1082,6 +1088,22 @@ class AdminJobRunner {
       if (rows.length) await options.cleanupReplacementOutcome?.(candidate.checkpoint.outcomeFile);
     }
 
+    // Interrupted jobs that are redone fail plainly instead of being parked for observation.
+    await db
+      .update(adminJob)
+      .set({
+        status: "failed",
+        error: INTERRUPTED_BY_RESTART_ERROR,
+        finishedAt: new Date(),
+        result: sql`coalesce(${adminJob.result}, '{}'::jsonb) - 'observation'`,
+      })
+      .where(
+        and(
+          adminJobStatusIn(adminJob.status, ["running", "cancel_pending"]),
+          inArray(adminJob.type, [...RESTART_FAILS_ADMIN_JOB_TYPES]),
+        ),
+      );
+
     // Startup marks interrupted observers due; no handler is requeued/replayed.
     await db
       .update(adminJob)
@@ -1433,6 +1455,30 @@ class AdminJobRunner {
     if (!observe) this.announce(jobId, "running", { startedAt: new Date().toISOString() });
     const startedAtMs = Date.now();
     const pending = async (reason: OpsObservationPending["reason"], detail?: string) => {
+      if ((RESTART_FAILS_ADMIN_JOB_TYPES as readonly string[]).includes(type)) {
+        try {
+          const finishedAt = new Date();
+          const rows = await db
+            .update(adminJob)
+            .set({
+              status: "failed",
+              error: INTERRUPTED_BY_RESTART_ERROR,
+              finishedAt,
+              result: sql`coalesce(${adminJob.result}, '{}'::jsonb) - 'observation'`,
+            })
+            .where(jobOwnership(jobId, execution, ["running", "cancel_pending"]))
+            .returning({ id: adminJob.id, result: adminJob.result });
+          if (rows[0])
+            this.announce(jobId, "failed", {
+              error: INTERRUPTED_BY_RESTART_ERROR,
+              finishedAt: finishedAt.toISOString(),
+              result: rows[0].result as Record<string, unknown> | null,
+            });
+        } catch {
+          throw new JobPersistenceUnavailable("Administrative job persistence unavailable");
+        }
+        return;
+      }
       const validatedDetail =
         reason === "busy" && isOpsBusyHolderMessage(detail) ? detail : undefined;
       const loggedHolders = Array.isArray(ctx.checkpointResult?._busyLoggedHolders)
