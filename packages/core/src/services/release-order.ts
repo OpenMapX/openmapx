@@ -70,6 +70,20 @@ export function releaseLabel(manifest: ReleaseManifest): string {
 }
 
 /**
+ * The `helper_interface` refusal: the candidate's helper speaks no interface
+ * version the running release's agent can launch.
+ */
+export function helperInterfaceRefusal(
+  current: ReleaseManifest,
+  candidate: ReleaseManifest,
+): ReleaseRefusal {
+  return {
+    code: "helper_interface",
+    message: `${releaseLabel(candidate)} cannot be applied by ${releaseLabel(current)}'s updater. Update to ${floorReleaseText(candidate)} first.`,
+  };
+}
+
+/**
  * Classifies a candidate release relative to the running release:
  * same digest → `same`; identical five image digests, migration head and state
  * epoch → `promoted`; higher `sourceSequence` → `newer`; lower → `older`;
@@ -149,12 +163,7 @@ export function releaseRefusal(input: {
   if (helperInterface) {
     const launcherVersions = new Set(helperInterface.launcher);
     const compatible = helperInterface.candidate.some((version) => launcherVersions.has(version));
-    if (!compatible) {
-      return {
-        code: "helper_interface",
-        message: `${candidateLabel} cannot be applied by ${currentLabel}'s updater. Update to ${floorReleaseText(candidate.manifest)} first.`,
-      };
-    }
+    if (!compatible) return helperInterfaceRefusal(current.manifest, candidate.manifest);
   }
 
   return null;

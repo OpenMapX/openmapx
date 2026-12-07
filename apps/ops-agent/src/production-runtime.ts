@@ -416,6 +416,7 @@ export async function createProductionOpsRuntime(
     infraDir: options.stack.infraDir,
     rootDir: options.rootDir,
     execFile: options.docker?.execFile ?? runContainedProcess,
+    ownedServices: owned,
   });
   createAdministrativeRuntime(runtime, {
     rootDir: options.rootDir,

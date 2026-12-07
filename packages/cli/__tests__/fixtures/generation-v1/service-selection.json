@@ -1,11 +1,12 @@
 {
   "selected": [
+    "traefik",
+    "well-known",
     "api",
-    "data-manager",
+    "web",
     "postgis",
     "redis",
-    "traefik",
-    "web",
-    "well-known"
+    "data-manager",
+    "brouter"
   ]
 }

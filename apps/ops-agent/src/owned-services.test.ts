@@ -328,6 +328,17 @@ describe("owned service cleanup", () => {
     expect(host.calls.some((args) => args[0] === "stop")).toBe(false);
   });
 
+  it("ignores a one-off container that carries a service's Compose labels", async () => {
+    const host = await fixture();
+    const labels: Record<string, string> = {
+      ...host.row.Labels,
+      "com.docker.compose.oneoff": "True",
+    };
+    host.setRows([host.row, { ...host.row, Id: "c".repeat(64), Labels: labels as never }]);
+    const owned = await host.owned.inspectOwnedServices(signal());
+    expect(owned.map((row) => row.containerId)).toEqual([host.row.Id]);
+  });
+
   it("rejects image mismatch and ambiguous duplicate claims", async () => {
     const host = await fixture();
     host.row.Image = `sha256:${"c".repeat(64)}`;

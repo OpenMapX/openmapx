@@ -19,6 +19,7 @@ import {
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { inspectAgentContainer } from "./configuration-handoff";
+import type { OwnedServiceResolver } from "./owned-services";
 import type { DockerCommandContext, DockerCommandRunner } from "./release-images";
 
 /** How long a plan may take before its helper is stopped. */
@@ -26,9 +27,15 @@ export const RELEASE_PLAN_TIMEOUT_MS = 600_000;
 const COMMAND_TIMEOUT_MS = 60_000;
 const STDERR_LINE_LENGTH = 512;
 
-/** The running agent's container: the one service container of the stack's `ops-agent`. */
+/**
+ * The running agent's container: the one running service container of the
+ * stack's `ops-agent`, never a `compose run` one-off, which the owned-service
+ * inventory also verifies as created by a retained generation with the image
+ * that generation names.
+ */
 async function agentLaunchFacts(
   runDocker: DockerCommandRunner,
+  ownedServices: OwnedServiceResolver,
   rootDir: string,
   context: DockerCommandContext,
 ): Promise<ReleaseHelperLaunchFacts> {
@@ -44,6 +51,8 @@ async function agentLaunchFacts(
         "--filter",
         "label=com.docker.compose.service=ops-agent",
         "--filter",
+        "label=com.docker.compose.oneoff=False",
+        "--filter",
         "status=running",
       ],
       context,
@@ -52,9 +61,20 @@ async function agentLaunchFacts(
     .split(/\s+/)
     .filter(Boolean);
   const [containerId] = ids;
-  if (ids.length !== 1 || !containerId || !/^[a-f0-9]{64}$/.test(containerId))
+  const owned = (await ownedServices.inspectOwnedServices(context.signal)).find(
+    (row) => row.serviceId === "ops-agent",
+  );
+  if (
+    ids.length !== 1 ||
+    !containerId ||
+    !/^[a-f0-9]{64}$/.test(containerId) ||
+    owned?.containerId !== containerId ||
+    owned.state !== "running"
+  )
     throw new Error("The running operations agent's container could not be identified");
   const facts = await inspectAgentContainer(runDocker, containerId, rootDir, context.signal);
+  if (facts.imageId !== owned.provenance.imageId)
+    throw new Error("The running operations agent's container could not be identified");
   return {
     user: facts.user,
     groups: facts.groups,
@@ -86,6 +106,7 @@ export async function planCandidateRelease(input: {
   version: number;
   to: ReleaseUpdateRecord["to"];
   runDocker: DockerCommandRunner;
+  ownedServices: OwnedServiceResolver;
   signal: AbortSignal;
   timeoutMs?: number;
 }): Promise<ReleasePlanRecord> {
@@ -100,7 +121,7 @@ export async function planCandidateRelease(input: {
   const planFile = join(directory, "plan.json");
   const attemptId = randomUUID();
   const name = releaseHelperContainerName(attemptId);
-  const facts = await agentLaunchFacts(runDocker, input.rootDir, command());
+  const facts = await agentLaunchFacts(runDocker, input.ownedServices, input.rootDir, command());
   services.writeReleaseRecordAtomically(attemptFile, {
     version: input.version,
     attemptId,
@@ -120,16 +141,16 @@ export async function planCandidateRelease(input: {
       command(),
     );
     const deadline = AbortSignal.timeout(input.timeoutMs ?? RELEASE_PLAN_TIMEOUT_MS);
-    let exitCode: number;
+    let exitCode: number | null;
     try {
-      exitCode = Number(
-        (
-          await runDocker(["container", "wait", name], {
-            signal: AbortSignal.any([signal, deadline]),
-            emitLog: () => {},
-          })
-        ).trim(),
-      );
+      // Anything but a plain exit status, such as empty output, is a failure.
+      const status = (
+        await runDocker(["container", "wait", name], {
+          signal: AbortSignal.any([signal, deadline]),
+          emitLog: () => {},
+        })
+      ).trim();
+      exitCode = /^\d+$/.test(status) ? Number(status) : null;
     } catch (error) {
       if (!deadline.aborted && !signal.aborted) throw error;
       await runDocker(["container", "stop", "-t", "60", name], {
@@ -149,7 +170,7 @@ export async function planCandidateRelease(input: {
       }).catch(() => undefined);
       const line = lastLine(stderr);
       throw new Error(
-        `The release helper could not plan the update (exit ${Number.isInteger(exitCode) ? exitCode : "unknown"})${line ? `: ${line}` : ""}`,
+        `The release helper could not plan the update (exit ${exitCode ?? "unknown"})${line ? `: ${line}` : ""}`,
       );
     }
     const plan = releasePlanRecordSchema.parse(services.readReleaseRecord(planFile));

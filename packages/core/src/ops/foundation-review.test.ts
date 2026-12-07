@@ -53,9 +53,11 @@ describe("reviewed ops foundation contract", () => {
     for (const kind of requiredKinds) expect(OPS_OPERATION_KINDS).toContain(kind);
     expect(Object.keys(OPS_KIND_POLICIES).sort()).toEqual([...OPS_OPERATION_KINDS].sort());
     // Exact existing long-running owners, plus the release root's maintenance,
-    // the approved ownership-only maintenance hour and bounded artifact
-    // transfer days. Every other kind retains the original 30 minute cap.
+    // the approved ownership-only maintenance hour, the release download with
+    // its plan and bounded artifact transfer days. Every other kind retains
+    // the original 30 minute cap.
     const extendedBudgets: Record<string, number> = {
+      "release.images.pull": 3600_000,
       "configurationMaintenance.prepare": RELEASE_MAINTENANCE_BUDGET_MS,
       "configurationMaintenance.apply": 3600_000,
       "artifactTransfer.validate": 72 * 3600_000,

@@ -16,6 +16,7 @@ import {
   planPulledRelease,
   pullConfigurationReleaseImages,
 } from "./configuration-release-images-pull";
+import type { OwnedServiceSnapshot } from "./owned-services";
 import { RELEASE_PLAN_TIMEOUT_MS } from "./release-helper-plan";
 import { createUnavailableRuntime } from "./runtime";
 
@@ -174,6 +175,7 @@ it("refuses an older candidate before pulling", async () => {
     infraDir,
     rootDir: join(infraDir, "..", ".."),
     execFile: docker.execFile,
+    ownedServices: { inspectOwnedServices: async () => [] },
   });
   const pull = runtime["release.images.pull"];
   const refused = await pull(
@@ -225,6 +227,23 @@ describe("planning the update with the candidate's release helper", () => {
   });
   const helperImageId = `sha256:${"4".repeat(64)}`;
   const agentId = "5".repeat(64);
+  const oneOffId = "9".repeat(64);
+  const agentImageId = `sha256:${"3".repeat(64)}`;
+  /** The agent's container as the owned-service inventory verified it. */
+  const ownedAgent = (containerId = agentId): OwnedServiceSnapshot => ({
+    serviceId: "ops-agent",
+    containerId,
+    state: "running",
+    configHash: null,
+    provenance: {
+      project: services.STACK_PROJECT,
+      composeWorkingDirectory: "/srv/openmapx/infra/docker/configuration/generations/cfg1_x",
+      composeConfigFiles: [
+        "/srv/openmapx/infra/docker/configuration/generations/cfg1_x/docker-compose.generated.yml",
+      ],
+      imageId: agentImageId,
+    },
+  });
   const postgisNext = `ghcr.io/baosystems/postgis:18-3.7@sha256:${"6".repeat(64)}`;
 
   /** A host running the agent, whose candidate helper behaves as `helper` says. */
@@ -236,6 +255,10 @@ describe("planning the update with the candidate's release helper", () => {
       exitCode?: number;
       stderr?: string;
       neverExits?: boolean;
+      /** Exactly what `docker container wait` prints. */
+      waitOutput?: string;
+      /** A running `compose run ops-agent` container with the same Compose labels. */
+      oneOff?: boolean;
     },
   ) {
     const infraDir = join(rootDir, "infra", "docker");
@@ -258,8 +281,15 @@ describe("planning the update with the candidate's release helper", () => {
           local.add(itemAt(args, 4));
           return { stdout: "", stderr: "" };
         }
-        if (group === "container" && action === "ls") return { stdout: `${agentId}\n`, stderr: "" };
+        if (group === "container" && action === "ls") {
+          const serviceOnly = args.includes("label=com.docker.compose.oneoff=False");
+          return {
+            stdout: helper.oneOff && !serviceOnly ? `${agentId}\n${oneOffId}\n` : `${agentId}\n`,
+            stderr: "",
+          };
+        }
         if (group === "container" && action === "inspect") {
+          if (args.at(-1) !== agentId) throw Error(`Unexpected container: ${args.at(-1)}`);
           const format = itemAt(args, 3);
           const answers: Record<string, unknown> = {
             "{{.Image}}": `sha256:${"3".repeat(64)}`,
@@ -301,7 +331,7 @@ describe("planning the update with the candidate's release helper", () => {
                 once: true,
               }),
             );
-          return { stdout: `${helper.exitCode ?? 0}\n`, stderr: "" };
+          return { stdout: helper.waitOutput ?? `${helper.exitCode ?? 0}\n`, stderr: "" };
         }
         if (group === "container" && action === "logs")
           return { stdout: "", stderr: helper.stderr ?? "" };
@@ -321,22 +351,31 @@ describe("planning the update with the candidate's release helper", () => {
 
   function planHere(
     helper: Parameters<typeof planningHost>[1],
-    timeoutMs?: number,
+    options: {
+      timeoutMs?: number;
+      owned?: OwnedServiceSnapshot[];
+      prepare?(infraDir: string): Promise<void>;
+    } = {},
   ): { docker: ReturnType<typeof planningHost>; result: Promise<unknown> } {
     const rootDir = mkdtempSync(join(tmpdir(), "openmapx-plan-"));
     tempRoots.push(rootDir);
     const docker = planningHost(rootDir, helper);
+    const { timeoutMs } = options;
     return {
       docker,
-      result: planPulledRelease({
-        infraDir: docker.infraDir,
-        rootDir,
-        release,
-        images: [{ image: "ops-agent", imageId: helperImageId }],
-        execFile: docker.execFile as never,
-        signal: new AbortController().signal,
-        ...(timeoutMs === undefined ? {} : { timeoutMs }),
-      }),
+      result: (async () => {
+        await options.prepare?.(docker.infraDir);
+        return planPulledRelease({
+          infraDir: docker.infraDir,
+          rootDir,
+          release,
+          images: [{ image: "ops-agent", imageId: helperImageId }],
+          execFile: docker.execFile as never,
+          ownedServices: { inspectOwnedServices: async () => options.owned ?? [ownedAgent()] },
+          signal: new AbortController().signal,
+          ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        });
+      })(),
     };
   }
 
@@ -349,6 +388,65 @@ describe("planning the update with the candidate's release helper", () => {
     });
     expect(classify(refused)).toEqual({ errorClass: "release_refused", statusCode: 409 });
     expect(docker.runs()).toEqual([]);
+  });
+
+  it("refuses with the helper-interface message naming both releases whenever one is applied", async () => {
+    // The applied release is the candidate itself, so no other refusal applies to it.
+    const { docker, result } = planHere(
+      { label: "2" },
+      {
+        prepare: async (infraDir) => {
+          await services.commitConfigurationGeneration({
+            infraDir,
+            services: [],
+            input: {
+              domain: "localhost",
+              selectedRoots: [],
+              serviceConfigs: [],
+              integrationConfigs: [],
+              serviceSecrets: [],
+            },
+            release: manifest,
+          });
+        },
+      },
+    );
+    await expect(result).rejects.toMatchObject({
+      refusal: {
+        code: "helper_interface",
+        message: "1.3.0 cannot be applied by 1.3.0's updater. Update to a later release first.",
+      },
+    });
+    expect(docker.runs()).toEqual([]);
+  });
+
+  it("finds the agent's own service container and ignores a one-off container with its labels", async () => {
+    const { docker, result } = planHere({ oneOff: true, plan: { images: [], recreate: [] } });
+    await expect(result).resolves.toMatchObject({ recreate: [] });
+    const listing = docker.calls.find((args) => args[0] === "container" && args[1] === "ls");
+    expect(listing).toContain("label=com.docker.compose.oneoff=False");
+    expect(docker.calls.flat()).not.toContain(oneOffId);
+  });
+
+  it.each([
+    ["the inventory does not vouch for it", []],
+    ["the inventory vouches for another container", [ownedAgent(oneOffId)]],
+    ["the verified container is not running", [{ ...ownedAgent(), state: "stopped" as const }]],
+  ])("does not launch a helper when %s", async (_case, owned) => {
+    const { docker, result } = planHere({ plan: { images: [], recreate: [] } }, { owned });
+    await expect(result).rejects.toThrow("could not be identified");
+    expect(docker.runs()).toEqual([]);
+  });
+
+  it.each([
+    ["empty", ""],
+    ["blank", " \n"],
+    ["not a number", "exited\n"],
+    ["negative", "-1\n"],
+  ])("fails when the helper's exit code is %s", async (_case, waitOutput) => {
+    const { docker, result } = planHere({ waitOutput, plan: { images: [], recreate: [] } });
+    await expect(result).rejects.toThrow("exit unknown");
+    expect(docker.calls.some((args) => args[0] === "container" && args[1] === "rm")).toBe(true);
   });
 
   it("returns the plan and pulls the images it names that are missing", async () => {
@@ -393,7 +491,7 @@ describe("planning the update with the candidate's release helper", () => {
   });
 
   it("stops a plan helper that exceeds its time", async () => {
-    const { docker, result } = planHere({ neverExits: true }, 50);
+    const { docker, result } = planHere({ neverExits: true }, { timeoutMs: 50 });
     await expect(result).rejects.toThrow("did not finish its plan");
     expect(docker.calls).toContainEqual(["container", "stop", "-t", "60", expect.any(String)]);
     expect(docker.calls.some((args) => args[0] === "container" && args[1] === "rm")).toBe(true);

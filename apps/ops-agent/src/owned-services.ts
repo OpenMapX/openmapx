@@ -159,6 +159,9 @@ export function createOwnedServiceResolver(options: {
           throw new Error(FAILED);
         const labels = row.Labels as Record<string, unknown>;
         const serviceId = labels["com.docker.compose.service"];
+        // A `compose run` container carries its service's labels but is not
+        // that service's container.
+        if (labels["com.docker.compose.oneoff"] === "True") continue;
         if (
           labels["com.docker.compose.project"] !== services.STACK_PROJECT ||
           typeof serviceId !== "string" ||

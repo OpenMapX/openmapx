@@ -1,6 +1,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse as parseYaml } from "yaml";
 import { renderCandidate } from "../src/release-helper/render";
 import {
   candidateOf,
@@ -31,12 +32,25 @@ describe("generation files, version 1", () => {
     roots.push(join(render.composeFile, ".."));
 
     expect(render).toMatchObject({
-      enabledServiceIds: expect.arrayContaining(["api", "postgis"]),
+      enabledServiceIds: expect.arrayContaining(["api", "postgis", "brouter"]),
       held: {},
     });
     expect(render.imageReferences[render.enabledServiceIds.indexOf("api")]).toBe(
       `ghcr.io/openmapx/api@sha256:${"9".repeat(64)}`,
     );
-    expect(readFileSync(render.composeFile, "utf8")).toContain("maps.example.org");
+    const compose = readFileSync(render.composeFile, "utf8");
+    expect(compose).toContain("maps.example.org");
+    const environment = (serviceId: string): Record<string, unknown> =>
+      parseYaml(compose).services[serviceId].environment;
+    // Service configuration: stored values and a key the host environment supplies.
+    expect(environment("api")).toMatchObject({
+      LOG_LEVEL: "debug",
+      RATE_LIMIT_IMAGE_PROXY_WINDOW_MS: "30000",
+      RATE_LIMIT_IMAGE_PROXY_MAX_BYTES: `\${SERVICE_API_RATE_LIMIT_IMAGE_PROXY_MAX_BYTES:-}`,
+    });
+    expect(environment("brouter")).toMatchObject({ REGION: "europe/austria", MAXTHREADS: "4" });
+    // The platform section.
+    expect(environment("api")).toMatchObject({ RETENTION_BACKUP_DAYS: "14" });
+    expect(environment("data-manager")).toMatchObject({ OPENMAPX_REGION: "europe/germany" });
   });
 });

@@ -10,7 +10,6 @@ import {
   type ConfigurationReleaseDownloads,
   OPS_KIND_POLICIES,
   RELEASE_HELPER_IMAGE_LABEL,
-  RELEASE_HELPER_INTERFACE_VERSIONS,
   type ReleasePlanRecord,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
@@ -18,6 +17,7 @@ import type { ConfigurationReleaseSnapshot } from "../../../packages/core/src/bu
 import { inspectConfigurationReleaseImages } from "./configuration-release-images";
 import { preflightConfigurationRelease } from "./configuration-release-preflight";
 import type { DockerRuntimeOptions } from "./docker-runtime";
+import type { OwnedServiceResolver } from "./owned-services";
 import { planCandidateRelease } from "./release-helper-plan";
 import type { DockerCommandRunner } from "./release-images";
 import type { OpsRuntime } from "./runtime";
@@ -96,6 +96,7 @@ export async function planPulledRelease(input: {
   release: ConfigurationReleaseSnapshot;
   images: readonly { image: string; imageId: string }[];
   execFile: ExecFile;
+  ownedServices: OwnedServiceResolver;
   signal: AbortSignal;
   emitLog?(stream: "stdout" | "stderr", message: string): void;
   timeoutMs?: number;
@@ -116,28 +117,16 @@ export async function planPulledRelease(input: {
       { signal, timeout: 15_000, maxBuffer: 64 * 1024 },
     )
   ).stdout.trim();
-  const offered = parseHelperInterfaceVersions(label);
-  const version = negotiateHelperInterface(offered);
+  const version = negotiateHelperInterface(parseHelperInterfaceVersions(label));
   if (version === null) {
-    const candidate = {
-      manifest: services.parseReleaseManifest(release.canonicalManifest, release.imagePrefix),
-      manifestDigest: release.manifestDigest,
-    };
+    const candidate = services.parseReleaseManifest(release.canonicalManifest, release.imagePrefix);
     const applied = services.readAppliedRelease(input.infraDir);
-    const refusal = applied
-      ? services.releaseRefusal({
-          current: applied,
-          candidate,
-          fingerprint: null,
-          helperInterface: { candidate: offered, launcher: RELEASE_HELPER_INTERFACE_VERSIONS },
-        })
-      : null;
     throw new services.ReleaseRefusedError(
-      refusal?.code === "helper_interface"
-        ? refusal
+      applied
+        ? services.helperInterfaceRefusal(applied.manifest, candidate)
         : {
             code: "helper_interface",
-            message: `${services.releaseLabel(candidate.manifest)} cannot be applied by the running release's updater.`,
+            message: `${services.releaseLabel(candidate)} cannot be applied by the running release's updater.`,
           },
     );
   }
@@ -162,6 +151,7 @@ export async function planPulledRelease(input: {
       helperImageId,
     },
     runDocker: dockerRunner(execFile),
+    ownedServices: input.ownedServices,
     signal,
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
@@ -198,7 +188,12 @@ export async function planPulledRelease(input: {
 
 export function installConfigurationReleaseImagesRuntime(
   runtime: OpsRuntime,
-  options: { infraDir: string; rootDir: string; execFile: ExecFile },
+  options: {
+    infraDir: string;
+    rootDir: string;
+    execFile: ExecFile;
+    ownedServices: OwnedServiceResolver;
+  },
 ): void {
   runtime["release.images.pull"] = async (operation, context) => {
     // The preflight refuses an inapplicable release before anything is inspected or pulled.
@@ -220,6 +215,7 @@ export function installConfigurationReleaseImagesRuntime(
       release,
       images,
       execFile: options.execFile,
+      ownedServices: options.ownedServices,
       signal: context.signal,
       emitLog: context.emitLog,
     });

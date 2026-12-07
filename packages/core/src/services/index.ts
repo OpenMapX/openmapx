@@ -438,6 +438,7 @@ export {
   validateResolvedSelection,
 } from "./release-manifest";
 export {
+  helperInterfaceRefusal,
   type OrderedRelease,
   RELEASE_REFUSAL_CODES,
   RELEASE_RELATIONS,

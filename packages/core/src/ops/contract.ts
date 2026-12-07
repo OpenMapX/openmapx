@@ -331,7 +331,9 @@ export const OPS_KIND_POLICIES = {
   "service.logs.follow": asyncEffect("api", 15 * 60_000, 64 * 1024),
   "dawarich.provisioning.inspect": sync("api", 30_000),
   "release.resolve": asyncEffect("api", 2 * 60_000),
-  "release.images.pull": asyncEffect("api", 30 * 60_000),
+  // Half an hour for the release's five images, up to eleven minutes for the
+  // plan and stopping its helper, and the rest for the images the plan names.
+  "release.images.pull": asyncEffect("api", 60 * 60_000),
   "release.inspect": sync("api", 30_000, 256 * 1024),
   "release.clear": asyncEffect("api", 30_000),
   "backup.list": sync("api", 30_000, 256 * 1024),
