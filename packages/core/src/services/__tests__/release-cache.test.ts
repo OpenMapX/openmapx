@@ -7,6 +7,7 @@ import {
   cachedReleases,
   cacheReleaseManifest,
   readCachedReleaseManifest,
+  readCachedReleaseOciDigest,
   readCheckedConfigurationRelease,
   releaseCacheDirectory,
 } from "../release-cache";
@@ -46,7 +47,11 @@ it("caches a checked manifest under its digest and reads it back by that digest"
   const root = infra();
   const first = manifest("release-1");
   const cached = cacheReleaseManifest(root, first);
-  expect(cached).toEqual({ releaseId: "release-1", manifestDigest: releaseManifestDigest(first) });
+  expect(cached).toEqual({
+    releaseId: "release-1",
+    manifestDigest: releaseManifestDigest(first),
+    ociDigest: null,
+  });
   expect(readdirSync(releaseCacheDirectory(root))).toEqual([`${cached.manifestDigest}.json`]);
   expect(readCachedReleaseManifest(root, cached.manifestDigest, "ghcr.io/openmapx")).toEqual(first);
   // Caching the same release again is a no-op that marks it the newest.
@@ -114,4 +119,55 @@ it("refuses a cache directory others can reach and a disabled channel", () => {
   expect(() => readCachedReleaseManifest(root, cached.manifestDigest, "ghcr.io/openmapx")).toThrow(
     /Unsafe release cache/,
   );
+});
+
+function oci(index: number): string {
+  return `sha256:${index.toString(16).padStart(64, "e")}`;
+}
+
+it("stores the registry digest beside the canonical manifest", () => {
+  const root = infra();
+  const first = manifest("release-1");
+  const registryDigest = `sha256:${"e".repeat(64)}`;
+  const cached = cacheReleaseManifest(root, first, { ociDigest: registryDigest });
+  expect(cached.manifestDigest).toBe(releaseManifestDigest(first));
+  expect(cached.ociDigest).toBe(registryDigest);
+  expect(readCachedReleaseOciDigest(root, cached.manifestDigest)).toBe(registryDigest);
+  expect(readCachedReleaseOciDigest(root, "0".repeat(64))).toBeNull();
+  writeFileSync(
+    join(releaseCacheDirectory(root), `${cached.manifestDigest}.oci`),
+    "not-a-digest\n",
+    {
+      mode: 0o600,
+    },
+  );
+  expect(readCachedReleaseOciDigest(root, cached.manifestDigest)).toBeNull();
+});
+
+it("never prunes a retained entry and removes pruned sidecars", () => {
+  const root = infra();
+  const pinned = cacheReleaseManifest(root, manifest("release-pinned", "0"), { ociDigest: oci(0) });
+  const pinnedTime = new Date(Date.now() - 120_000);
+  utimesSync(
+    join(releaseCacheDirectory(root), `${pinned.manifestDigest}.json`),
+    pinnedTime,
+    pinnedTime,
+  );
+  const prunedDigests: string[] = [];
+  for (let i = 1; i <= 70; i += 1) {
+    const cached = cacheReleaseManifest(root, manifest(`release-${i}`, (i % 10).toString()), {
+      ociDigest: oci(i),
+      retain: [pinned.manifestDigest],
+    });
+    const at = new Date(Date.now() - (71 - i) * 1000);
+    utimesSync(join(releaseCacheDirectory(root), `${cached.manifestDigest}.json`), at, at);
+    if (i <= 5) prunedDigests.push(cached.manifestDigest);
+  }
+  expect(readCachedReleaseOciDigest(root, pinned.manifestDigest)).toBe(oci(0));
+  expect(readCachedReleaseManifest(root, pinned.manifestDigest, "ghcr.io/openmapx").release).toBe(
+    "release-pinned",
+  );
+  for (const dropped of prunedDigests) {
+    expect(readCachedReleaseOciDigest(root, dropped)).toBeNull();
+  }
 });

@@ -209,7 +209,7 @@ describe("release channel", () => {
   it("defaults to the OpenMapX registry and derives the approved prefix from an override", () => {
     expect(releaseChannel(undefined)).toMatchObject({
       kind: "enabled",
-      manifestImage: "ghcr.io/openmapx/release-manifest:main",
+      manifestImage: "ghcr.io/openmapx/release-manifest:stable",
       imagePrefix: "ghcr.io/openmapx",
     });
     expect(releaseChannel("preview", "registry.example.org/fork/release-manifest")).toMatchObject({

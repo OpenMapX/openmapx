@@ -4,7 +4,7 @@ import * as releases from "../release-manifest";
 
 const digest = `sha256:${"a".repeat(64)}`;
 describe("explicit release selection", () => {
-  it.each(["main", "preview", "v0.1.0-alpha.1", "v0.1.0", "v1.0.0", digest])(
+  it.each(["stable", "main", "preview", "v0.1.0-alpha.1", "v0.1.0", "v1.0.0", digest])(
     "resolves %s in the configured namespace",
     (selector) => {
       expect(
@@ -20,17 +20,20 @@ describe("explicit release selection", () => {
       });
     },
   );
-  it("defaults to main and permits only explicit local opt-out", () => {
+  it("accepts stable and defaults to it, permitting only explicit local opt-out", () => {
     expect(releases.normalizeReleaseSelection()).toMatchObject({
-      kind: "main",
-      manifestImage: "ghcr.io/openmapx/release-manifest:main",
+      kind: "stable",
+      manifestImage: "ghcr.io/openmapx/release-manifest:stable",
+    });
+    expect(releases.normalizeReleaseSelection("stable")).toMatchObject({
+      kind: "stable",
+      manifestImage: "ghcr.io/openmapx/release-manifest:stable",
     });
     expect(releases.normalizeReleaseSelection("local")).toEqual({ kind: "local" });
   });
   it.each([
     "",
     "latest",
-    "stable",
     "v1.0",
     "v01.0.0",
     "v1.0.0-beta",
@@ -114,4 +117,27 @@ it("rejects selected named versions when the registry returns a different releas
       digest,
     ),
   ).toThrow(/digest/);
+});
+it("refuses a prerelease or unnamed manifest on the stable channel and accepts a stable product release", () => {
+  expect(() =>
+    releases.validateResolvedSelection(
+      releases.normalizeReleaseSelection("stable"),
+      { ...manifest, release: "v1.0.0-rc.1", product: { version: "1.0.0-rc.1" } },
+      digest,
+    ),
+  ).toThrow();
+  expect(() =>
+    releases.validateResolvedSelection(
+      releases.normalizeReleaseSelection("stable"),
+      manifest,
+      digest,
+    ),
+  ).toThrow();
+  expect(() =>
+    releases.validateResolvedSelection(
+      releases.normalizeReleaseSelection("stable"),
+      { ...manifest, release: "v1.0.0", product: { version: "1.0.0" } },
+      digest,
+    ),
+  ).not.toThrow();
 });

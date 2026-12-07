@@ -380,9 +380,15 @@ export {
   cachedReleases,
   cacheReleaseManifest,
   readCachedReleaseManifest,
+  readCachedReleaseOciDigest,
   readCheckedConfigurationRelease,
   releaseCacheDirectory,
 } from "./release-cache";
+export {
+  checkedRelease,
+  type ReleaseCheck,
+  recordReleaseCheck,
+} from "./release-check-record";
 export {
   configurationImageReference,
   readServiceReleaseImageSelection,
@@ -419,8 +425,11 @@ export {
 } from "./release-manifest";
 export {
   type OrderedRelease,
+  RELEASE_REFUSAL_CODES,
+  RELEASE_RELATIONS,
   type ReleaseRefusal,
   type ReleaseRefusalCode,
+  ReleaseRefusedError,
   type ReleaseRelation,
   releaseLabel,
   releaseRefusal,

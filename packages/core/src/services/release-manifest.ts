@@ -96,6 +96,8 @@ export function releaseDigestFromPull(output: string): string {
     throw new Error("Docker pull did not return one unambiguous release manifest digest");
   return digest;
 }
+const STABLE_PRODUCT_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
 export function validateResolvedSelection(
   selection: ReleaseSelection,
   manifest: ReleaseManifest,
@@ -112,6 +114,13 @@ export function validateResolvedSelection(
     throw new Error("Resolved manifest version does not match selection");
   if (selection.kind === "preview" && !manifest.product)
     throw new Error("Preview is not a named product release");
+  if (
+    selection.kind === "stable" &&
+    (!manifest.product ||
+      !STABLE_PRODUCT_VERSION_PATTERN.test(manifest.product.version) ||
+      manifest.release !== `v${manifest.product.version}`)
+  )
+    throw new Error("Stable channel requires a stable named product release");
 }
 
 /**

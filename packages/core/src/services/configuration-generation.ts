@@ -75,6 +75,7 @@ import {
   readProvisionedDatabaseSecrets,
   type UnreadableRoleState,
 } from "./provisioned-secrets";
+import { readCachedReleaseOciDigest } from "./release-cache";
 import {
   canonicalReleaseManifest,
   parseReleaseManifest,
@@ -1018,6 +1019,8 @@ export function readAppliedReleaseSelection(
 export interface GenerationRelease {
   manifest: ReleaseManifest;
   manifestDigest: string;
+  /** Registry OCI digest without `sha256:` prefix from the release cache, or null when absent. */
+  ociDigest: string | null;
 }
 
 /** The release a retained generation pins, or null when it runs the manifests' own tags. */
@@ -1041,7 +1044,15 @@ export function readGenerationRelease(
     typeof api === "string" ? api.slice(0, Math.max(0, api.lastIndexOf("/api@"))) : "",
   );
   if (canonicalReleaseManifest(manifest) !== raw) throw new Error(UNSAFE);
-  return { manifest, manifestDigest: releaseManifestDigest(manifest) };
+  const manifestDigest = releaseManifestDigest(manifest);
+  let ociDigest: string | null = null;
+  try {
+    const cachedOci = readCachedReleaseOciDigest(infraDir, manifestDigest);
+    ociDigest = cachedOci ? cachedOci.slice("sha256:".length) : null;
+  } catch {
+    ociDigest = null;
+  }
+  return { manifest, manifestDigest, ociDigest };
 }
 
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;

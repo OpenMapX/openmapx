@@ -4,7 +4,10 @@
  * release; once maintenance has started, nothing is downloaded. */
 import { type ConfigurationReleaseDownloads, OPS_KIND_POLICIES } from "@openmapx/core/ops";
 import { inspectConfigurationReleaseImages } from "./configuration-release-images";
-import { preflightConfigurationRelease } from "./configuration-release-preflight";
+import {
+  assertReleaseApplicable,
+  preflightConfigurationRelease,
+} from "./configuration-release-preflight";
 import type { DockerRuntimeOptions } from "./docker-runtime";
 import type { OpsRuntime } from "./runtime";
 
@@ -61,9 +64,14 @@ export function installConfigurationReleaseImagesRuntime(
   options: { infraDir: string; execFile: ExecFile },
 ): void {
   runtime["release.images.pull"] = async (operation, context) => {
+    const selection = { releaseId: operation.releaseId, manifestDigest: operation.manifestDigest };
+    await assertReleaseApplicable(options.infraDir, selection, {
+      execFile: options.execFile,
+      signal: context.signal,
+    });
     const release = await preflightConfigurationRelease({
       infraDir: options.infraDir,
-      selection: { releaseId: operation.releaseId, manifestDigest: operation.manifestDigest },
+      selection,
       execFile: options.execFile,
       signal: context.signal,
     });

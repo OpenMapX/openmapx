@@ -27,6 +27,7 @@ import { backupLabelsSchema } from "../services/backup-labels";
 import { CORE_RESTART_SERVICE_IDS, RELEASE_PINNED_SERVICE_IDS } from "../services/core-service-ids";
 import { MAX_RECORDED_FILES } from "../services/integration-records";
 import { platformConfigurationSchema } from "../services/platform-configuration";
+import { RELEASE_REFUSAL_CODES, RELEASE_RELATIONS } from "../services/release-selection";
 import { MAX_STACK_SERVICES } from "../services/service-limits";
 import { storageStatusSchema } from "../storage/storage-schema";
 import {
@@ -884,6 +885,7 @@ export type OpsErrorClass =
   | "unsupported_peer"
   | "other_release"
   | "release_state_epoch"
+  | "release_refused"
   | "runtime";
 export const OPS_PUBLIC_ERROR_MESSAGES: Record<OpsErrorClass, string> = {
   authentication: "Request authentication failed",
@@ -908,6 +910,8 @@ export const OPS_PUBLIC_ERROR_MESSAGES: Record<OpsErrorClass, string> = {
     "Another release recorded this operation in a form this release cannot read. Its outcome is unknown here; inspect the host before retrying with a new operation.",
   release_state_epoch:
     "This release uses another installation state epoch and cannot be applied in place. Follow its release notes to install it fresh.",
+  release_refused:
+    "This release cannot be applied to the instance. The Updates page names the reason.",
   runtime: "Operation failed",
 };
 export class OpsContractError extends Error {
@@ -1457,6 +1461,33 @@ export const OPS_RESULT_SCHEMAS = {
       .string()
       .regex(/^[a-f0-9]{64}$/)
       .optional(),
+    checkedSelector: z.string().max(128).optional(),
+    checkedAt: timestampSchema.optional(),
+    currentSequence: z.number().int().positive().safe().optional(),
+    availableSequence: z.number().int().positive().safe().optional(),
+    relation: z.enum(RELEASE_RELATIONS).optional(),
+    /**
+     * Information for the Updates page only; enforcement is the agent's
+     * `release_refused` at `release.images.pull` and at prepare.
+     */
+    refusal: z
+      .strictObject({
+        code: z.enum(RELEASE_REFUSAL_CODES),
+        message: z.string().min(1).max(512),
+      })
+      .optional(),
+    migratesDatabase: z.boolean().optional(),
+    availableImpacts: z
+      .array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/))
+      .max(16)
+      .optional(),
+    availableReleases: z.array(z.string().max(128)).max(64).optional(),
+    availableCreatedAt: timestampSchema.optional(),
+    availableSourceRevision: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/)
+      .optional(),
+    currentImagesBytes: z.number().int().nonnegative().safe().optional(),
     ...availableExtensionCompatibilityShape,
   }),
   "release.clear": z.strictObject({ releaseId: stableIdSchema, cleared: z.literal(true) }),
@@ -1489,6 +1520,33 @@ export const OPS_RESULT_SCHEMAS = {
         .string()
         .regex(/^[a-f0-9]{64}$/)
         .optional(),
+      checkedSelector: z.string().max(128).optional(),
+      checkedAt: timestampSchema.optional(),
+      currentSequence: z.number().int().positive().safe().optional(),
+      availableSequence: z.number().int().positive().safe().optional(),
+      relation: z.enum(RELEASE_RELATIONS).optional(),
+      /**
+       * Information for the Updates page only; enforcement is the agent's
+       * `release_refused` at `release.images.pull` and at prepare.
+       */
+      refusal: z
+        .strictObject({
+          code: z.enum(RELEASE_REFUSAL_CODES),
+          message: z.string().min(1).max(512),
+        })
+        .optional(),
+      migratesDatabase: z.boolean().optional(),
+      availableImpacts: z
+        .array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/))
+        .max(16)
+        .optional(),
+      availableReleases: z.array(z.string().max(128)).max(64).optional(),
+      availableCreatedAt: timestampSchema.optional(),
+      availableSourceRevision: z
+        .string()
+        .regex(/^[a-f0-9]{40}$/)
+        .optional(),
+      currentImagesBytes: z.number().int().nonnegative().safe().optional(),
       ...availableExtensionCompatibilityShape,
     }),
     services: z

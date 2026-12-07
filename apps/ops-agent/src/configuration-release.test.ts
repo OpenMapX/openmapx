@@ -716,3 +716,64 @@ describe("installed extensions a checked release cannot run", () => {
     ]);
   });
 });
+
+it("repeats the refusal at prepare", async () => {
+  const { preflightConfigurationRelease } = await import("./configuration-release-preflight");
+  const current = services.parseReleaseManifest(
+    JSON.stringify({
+      schemaVersion: 1,
+      release: "v1.2.0",
+      images: Object.fromEntries(
+        services.RELEASE_IMAGE_NAMES.map((name) => [
+          name,
+          `ghcr.io/openmapx/${name}@sha256:${"b".repeat(64)}`,
+        ]),
+      ),
+      ...releaseProvenance(),
+      sourceSequence: 12,
+      product: { version: "1.2.0" },
+    }),
+  );
+  await services.commitConfigurationGeneration({
+    infraDir: root,
+    services: [],
+    input: {
+      domain: "localhost",
+      selectedRoots: [],
+      serviceConfigs: [],
+      integrationConfigs: [],
+      serviceSecrets: [],
+    },
+    release: current,
+  });
+  const older = services.parseReleaseManifest(
+    JSON.stringify({
+      schemaVersion: 1,
+      release: "v1.1.0",
+      images: Object.fromEntries(
+        services.RELEASE_IMAGE_NAMES.map((name) => [
+          name,
+          `ghcr.io/openmapx/${name}@sha256:${"c".repeat(64)}`,
+        ]),
+      ),
+      ...releaseProvenance(),
+      sourceSequence: 11,
+      product: { version: "1.1.0" },
+    }),
+  );
+  const olderCached = services.cacheReleaseManifest(root, older, {
+    ociDigest: `sha256:${"d".repeat(64)}`,
+  });
+  const execFile = vi.fn(async () => {
+    throw Error("Docker should not be called for an older candidate");
+  });
+  await expect(
+    preflightConfigurationRelease({
+      infraDir: root,
+      selection: { releaseId: "v1.1.0", manifestDigest: olderCached.manifestDigest },
+      execFile,
+      signal: new AbortController().signal,
+    }),
+  ).rejects.toMatchObject({ errorClass: "release_refused" });
+  expect(execFile).not.toHaveBeenCalled();
+});

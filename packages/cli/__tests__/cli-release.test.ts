@@ -10,7 +10,7 @@ import {
   type ReleaseDockerRunner,
   releaseForStart,
   releaseStatusLines,
-  resolveReleaseManifest,
+  resolveReleaseCandidate,
   touchesReleasePinnedServices,
 } from "../src/lib/release";
 
@@ -161,13 +161,17 @@ it("pulls a fork's manifest image and accepts its image prefix", async () => {
   temp = mkdtempSync(join(tmpdir(), "omx-release-fork-"));
   const forkManifest = manifestJson.replaceAll("ghcr.io/openmapx", "registry.example.org/fork");
   const docker = fakeDocker(forkManifest);
+  vi.stubEnv("OPENMAPX_RELEASE", "main");
   vi.stubEnv("OPENMAPX_RELEASE_MANIFEST_REPOSITORY", "registry.example.org/fork/release-manifest");
-  const manifest = await resolveReleaseManifest(docker, temp);
+  const { manifest } = await resolveReleaseCandidate(docker, temp);
   expect(manifest.images.api).toMatch(/^registry\.example\.org\/fork\/api@/);
   expect(docker).toHaveBeenCalledWith(["pull", "registry.example.org/fork/release-manifest:main"]);
 });
 
-it("extracts the manifest from the frozen local image ID after a mutable pointer moves", async () => {
+it("does not export resolveReleaseManifest, leaving that name to core, and resolves candidates from the frozen image ID", async () => {
+  vi.stubEnv("OPENMAPX_RELEASE", "main");
+  const release = await import("../src/lib/release");
+  expect(release).not.toHaveProperty("resolveReleaseManifest");
   const calls: string[][] = [];
   const docker: ReleaseDockerRunner = async (args) => {
     calls.push(args);
@@ -185,7 +189,9 @@ it("extracts the manifest from the frozen local image ID after a mutable pointer
     }
     return { stdout: "", stderr: "", exitCode: 0 };
   };
-  expect((await resolveReleaseManifest(docker)).release).toBe("deadbeef");
+  const candidate = await release.resolveReleaseCandidate(docker);
+  expect(candidate.manifest.release).toBe("deadbeef");
+  expect(candidate.ociDigest).toBe(`sha256:${"1".repeat(64)}`);
   expect(calls).toContainEqual([
     "image",
     "inspect",
@@ -229,7 +235,7 @@ it("uses the applied UI selector on each invocation without changing process env
         platform: { version: 1, releaseSelector: { source: "database", value: "main" } },
       },
     });
-    await resolveReleaseManifest(docker);
+    await resolveReleaseCandidate(docker);
     expect(docker).toHaveBeenCalledWith(["pull", "ghcr.io/openmapx/release-manifest:main"]);
     expect(process.env.OPENMAPX_RELEASE).toBe("local");
   } finally {

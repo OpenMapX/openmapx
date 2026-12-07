@@ -292,6 +292,8 @@ export function classify(error: unknown): { errorClass: OpsErrorClass; statusCod
     return { errorClass: "host_update_required", statusCode: 409 };
   if (error instanceof services.ReleaseStateEpochError)
     return { errorClass: "release_state_epoch", statusCode: 409 };
+  if (error instanceof services.ReleaseRefusedError)
+    return { errorClass: "release_refused", statusCode: 409 };
   if (error instanceof OpsAgentBusyError) return { errorClass: "busy", statusCode: 409 };
   if (error instanceof OpsNotWiredError) return { errorClass: "not_wired", statusCode: 501 };
   return { errorClass: "runtime", statusCode: 500 };

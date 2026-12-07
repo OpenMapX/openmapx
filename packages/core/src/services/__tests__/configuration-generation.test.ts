@@ -42,6 +42,7 @@ import {
   stackComposeArgs,
   writeServiceSelectionFile,
 } from "../deployment";
+import { cacheReleaseManifest } from "../release-cache";
 import {
   canonicalReleaseManifest,
   RELEASE_IMAGE_NAMES,
@@ -833,6 +834,7 @@ describe("release pins in the generation", () => {
     expect(readAppliedRelease(infraDir)).toEqual({
       manifest: first,
       manifestDigest: releaseManifestDigest(first),
+      ociDigest: null,
     });
     expect(
       readFileSync(join(infraDir, CURRENT_CONFIGURATION, "release-manifest.json"), "utf8"),
@@ -903,5 +905,16 @@ describe("release pins in the generation", () => {
     await commit(infraDir, manifest("release-1", "1"));
     const again = await commit(infraDir);
     expect(readPreviousReleaseGeneration(infraDir, again.revisionId)).toBeNull();
+  });
+
+  it("reads the registry digest of the applied release from the cache", async () => {
+    const { infraDir } = checkout();
+    const appliedManifest = manifest("release-1", "1");
+    cacheReleaseManifest(infraDir, appliedManifest, { ociDigest: `sha256:${"e".repeat(64)}` });
+    const { revisionId } = await commit(infraDir, appliedManifest);
+    expect(readGenerationRelease(infraDir, revisionId)).toMatchObject({
+      manifestDigest: releaseManifestDigest(appliedManifest),
+      ociDigest: "e".repeat(64),
+    });
   });
 });

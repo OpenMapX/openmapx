@@ -591,6 +591,71 @@ function stackBindings(rootDir: string) {
   };
 }
 
+const STABLE_CHANNEL_UNPUBLISHED_MESSAGE =
+  "No stable release has been published yet. Choose `preview` to follow named prereleases or `main` for development builds.";
+const MISSING_MANIFEST_PATTERN = /manifest\b.*\b(?:unknown|not found)|manifest unknown/i;
+const SOURCE_REVISION_PATTERN = /^[a-f0-9]{40}$/;
+
+function isMissingManifestError(error: unknown): boolean {
+  const parts: string[] = [];
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current; depth += 1) {
+    if (current instanceof Error) {
+      parts.push(current.message);
+      const stderr = (current as { stderr?: unknown }).stderr;
+      if (typeof stderr === "string") parts.push(stderr);
+      current = current.cause;
+    } else if (typeof current === "string") {
+      parts.push(current);
+      break;
+    } else {
+      break;
+    }
+  }
+  return MISSING_MANIFEST_PATTERN.test(parts.join("\n"));
+}
+
+function collectAvailableReleases(input: {
+  infraDir: string;
+  imagePrefix: string;
+  uid?: number;
+  applied: coreServices.GenerationRelease | null;
+  checked: { manifest: coreServices.ReleaseManifest; manifestDigest: string };
+  relation: coreServices.ReleaseRelation | undefined;
+}): string[] {
+  const { infraDir, imagePrefix, uid, applied, checked, relation } = input;
+  const candidateVersion = checked.manifest.product?.version;
+  if (!applied) return candidateVersion ? [candidateVersion] : [];
+  if (relation === "same" || relation === "older") return [];
+  if (checked.manifest.sourceSequence === applied.manifest.sourceSequence) {
+    return relation === "rebuild" && candidateVersion ? [candidateVersion] : [];
+  }
+  if (checked.manifest.sourceSequence < applied.manifest.sourceSequence) return [];
+  const byVersion = new Map<string, coreServices.ReleaseManifest>();
+  for (const entry of coreServices.cachedReleases(infraDir, imagePrefix, { uid })) {
+    const version = entry.manifest.product?.version;
+    if (!version) continue;
+    if (
+      entry.manifest.sourceSequence > applied.manifest.sourceSequence &&
+      entry.manifest.sourceSequence <= checked.manifest.sourceSequence
+    ) {
+      byVersion.set(version, entry.manifest);
+    }
+  }
+  if (candidateVersion) byVersion.set(candidateVersion, checked.manifest);
+  const sorted = [...byVersion.entries()]
+    .sort(([versionA, manifestA], [versionB, manifestB]) => {
+      if (manifestA.sourceSequence !== manifestB.sourceSequence) {
+        return manifestA.sourceSequence - manifestB.sourceSequence;
+      }
+      const timeDiff = Date.parse(manifestA.createdAt) - Date.parse(manifestB.createdAt);
+      if (timeDiff !== 0) return timeDiff;
+      return versionA.localeCompare(versionB);
+    })
+    .map(([version]) => version);
+  return sorted.length > 64 ? sorted.slice(sorted.length - 64) : sorted;
+}
+
 export function createDefaultReleaseEffects(
   rootDir: string,
   runtimeOptions: AdministrativeReleaseRuntimeOptions = {},
@@ -610,36 +675,164 @@ export function createDefaultReleaseEffects(
       emitLines(context.emitLog, "stderr", result.stderr);
       return args[0] === "pull" ? `${result.stdout}\n${result.stderr}` : result.stdout;
     });
-  /** The release last checked for the configured channel, which an update can apply. */
+  /** The release last checked for the configured selector, which an update can apply. */
   const available = () => {
     const configured = coreServices.readAppliedReleaseSelection(infraDir);
-    return configured.kind === "local"
-      ? undefined
-      : coreServices.cachedReleases(infraDir, configured.imagePrefix, { uid })[0];
+    if (configured.kind === "local") return undefined;
+    const check = coreServices.checkedRelease(infraDir, configured.selector, { uid });
+    if (!check) return undefined;
+    try {
+      const manifest = coreServices.readCachedReleaseManifest(
+        infraDir,
+        check.manifestDigest,
+        configured.imagePrefix,
+        { uid },
+      );
+      return {
+        manifest,
+        manifestDigest: check.manifestDigest,
+        checkedSelector: check.selector,
+        checkedAt: check.checkedAt,
+      };
+    } catch {
+      return undefined;
+    }
+  };
+  const inspectCurrentImagesBytes = async (
+    applied: coreServices.GenerationRelease,
+  ): Promise<number | undefined> => {
+    if (!runtimeOptions.runDocker && !isRegularComposeFile(repositoryPaths.composePath)) {
+      return undefined;
+    }
+    const references = coreServices.RELEASE_IMAGE_NAMES.map(
+      (name) => applied.manifest.images[name],
+    );
+    try {
+      const output = await runDocker(["image", "inspect", "--format", "{{.Size}}", ...references], {
+        signal: AbortSignal.timeout(5_000),
+        emitLog: () => {},
+      });
+      const lines = output
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+      if (lines.length !== references.length) return undefined;
+      let total = 0;
+      for (const line of lines) {
+        if (!/^\d+$/.test(line)) return undefined;
+        const size = Number(line);
+        if (!Number.isSafeInteger(size)) return undefined;
+        total += size;
+        if (!Number.isSafeInteger(total)) return undefined;
+      }
+      return total;
+    } catch {
+      return undefined;
+    }
+  };
+  const readInspectFingerprint = async (): Promise<coreServices.DatabaseFingerprint | null> => {
+    if (!runtimeOptions.runDocker && !isRegularComposeFile(repositoryPaths.composePath)) {
+      return null;
+    }
+    try {
+      return await coreServices.readDatabaseFingerprint(infraDir, {
+        retryForMs: 0,
+        run: runtimeOptions.runDocker
+          ? async (args, runOptions) => ({
+              stdout: await runDocker([...stackArgs(), ...args], {
+                signal: runOptions.signal ?? AbortSignal.timeout(5_000),
+                emitLog: () => {},
+              }),
+            })
+          : undefined,
+      });
+    } catch {
+      return null;
+    }
   };
   const inspectRelease = async (): Promise<OpsResultFor<"release.inspect">> => {
     const configured = coreServices.readAppliedReleaseSelection(infraDir);
     // The applied generation's pin is the current release.
-    const applied = coreServices.readAppliedRelease(infraDir)?.manifest;
+    const applied = coreServices.readAppliedRelease(infraDir);
     const checked = available();
     const compatibility = checked
       ? inspectReleaseExtensionCompatibility({ rootDir, manifest: checked.manifest })
       : null;
+    const relation =
+      applied && checked ? coreServices.releaseRelation(applied, checked) : undefined;
+    const fingerprint = checked ? await readInspectFingerprint() : null;
+    // `release.inspect.refusal` is information for the Updates page only;
+    // enforcement is the agent's `release_refused` at `release.images.pull`
+    // and at prepare.
+    const refusal =
+      applied && checked
+        ? coreServices.releaseRefusal({
+            current: applied,
+            candidate: checked,
+            fingerprint,
+          })
+        : null;
+    const migratesDatabase =
+      checked && fingerprint !== null
+        ? fingerprint.newestMigrationAt === null ||
+          fingerprint.newestMigrationAt < checked.manifest.databaseMigrationHead.when
+        : undefined;
+    const availableReleases =
+      checked && configured.kind !== "local"
+        ? collectAvailableReleases({
+            infraDir,
+            imagePrefix: configured.imagePrefix,
+            uid,
+            applied,
+            checked,
+            relation,
+          })
+        : [];
+    const rawRevision = checked?.manifest.producer.sourceRevision;
+    const availableSourceRevision =
+      typeof rawRevision === "string" && SOURCE_REVISION_PATTERN.test(rawRevision)
+        ? rawRevision
+        : undefined;
+    const currentImagesBytes = applied ? await inspectCurrentImagesBytes(applied) : undefined;
     return {
       configuredSelector: configured.kind === "local" ? "local" : configured.selector,
       ...(applied
         ? {
-            currentReleaseId: applied.release,
-            ...(applied.product ? { currentVersion: applied.product.version } : {}),
+            currentReleaseId: applied.manifest.release,
+            ...(applied.manifest.product
+              ? { currentVersion: applied.manifest.product.version }
+              : {}),
+            currentSequence: applied.manifest.sourceSequence,
+            ...(currentImagesBytes !== undefined ? { currentImagesBytes } : {}),
           }
         : {}),
       ...(checked
         ? {
             availableReleaseId: checked.manifest.release,
             ...(checked.manifest.product
-              ? { availableVersion: checked.manifest.product.version }
+              ? {
+                  availableVersion: checked.manifest.product.version,
+                  availableImpacts: coreServices.releaseImpacts(checked.manifest),
+                }
               : {}),
             availableDigest: checked.manifestDigest,
+            checkedSelector: checked.checkedSelector,
+            checkedAt: checked.checkedAt,
+            availableSequence: checked.manifest.sourceSequence,
+            availableCreatedAt: checked.manifest.createdAt,
+            ...(availableSourceRevision ? { availableSourceRevision } : {}),
+            ...(availableReleases.length > 0 ? { availableReleases } : {}),
+            ...(relation ? { relation } : {}),
+            ...(refusal
+              ? {
+                  refusal: {
+                    code: refusal.code,
+                    message: refusal.message.slice(0, 512),
+                  },
+                }
+              : {}),
+            ...(migratesDatabase !== undefined ? { migratesDatabase } : {}),
             ...(compatibility
               ? {
                   availableExtensionProtocols: compatibility.protocols,
@@ -659,7 +852,15 @@ export function createDefaultReleaseEffects(
       const selection = coreServices.readAppliedReleaseSelection(join(rootDir, "infra", "docker"));
       if (selection.kind === "local") throw new coreServices.ReleaseChannelDisabledError();
       const image = selection.manifestImage;
-      const pulled = await runDocker(["pull", image], context);
+      let pulled: string;
+      try {
+        pulled = await runDocker(["pull", image], context);
+      } catch (error) {
+        if (selection.kind === "stable" && isMissingManifestError(error)) {
+          throw new Error(STABLE_CHANNEL_UNPUBLISHED_MESSAGE, { cause: error });
+        }
+        throw error;
+      }
       const ociDigest = coreServices.releaseDigestFromPull(pulled);
       const imageId = (
         await runDocker(
@@ -691,7 +892,22 @@ export function createDefaultReleaseEffects(
         const raw = strictReadFile(temporaryManifest, MAX_RELEASE_MANIFEST_BYTES);
         const manifest = coreServices.parseReleaseManifest(raw, selection.imagePrefix);
         coreServices.validateResolvedSelection(selection, manifest, ociDigest);
-        coreServices.cacheReleaseManifest(infraDir, manifest, { uid });
+        const appliedDigest = coreServices.readAppliedRelease(infraDir)?.manifestDigest;
+        const cached = coreServices.cacheReleaseManifest(infraDir, manifest, {
+          uid,
+          ociDigest,
+          retain: appliedDigest ? [appliedDigest] : [],
+        });
+        coreServices.recordReleaseCheck(
+          infraDir,
+          {
+            selector: selection.selector,
+            manifestDigest: cached.manifestDigest,
+            ociDigest,
+            checkedAt: new Date().toISOString(),
+          },
+          { uid },
+        );
         return manifest.release;
       } finally {
         await runDocker(["rm", "-f", containerId], context).catch(() => undefined);

@@ -1,10 +1,20 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { itemAt } from "@openmapx/core/item-at";
 import {
   CONFIGURATION_RELEASE_IMAGE_NAMES,
   type ConfigurationReleaseDownloads,
 } from "@openmapx/core/ops";
-import { expect, it, vi } from "vitest";
-import { pullConfigurationReleaseImages } from "./configuration-release-images-pull";
+import { services } from "@openmapx/core/server";
+import { afterEach, expect, it, vi } from "vitest";
+import { releaseProvenance } from "../../../packages/core/src/services/__fixtures__/release-provenance";
+import { classify } from "./admission";
+import {
+  installConfigurationReleaseImagesRuntime,
+  pullConfigurationReleaseImages,
+} from "./configuration-release-images-pull";
+import { createUnavailableRuntime } from "./runtime";
 
 const downloads: ConfigurationReleaseDownloads = {
   version: 1,
@@ -111,5 +121,76 @@ it("stops before any effect when the operation is already canceled", async () =>
     }),
   ).rejects.toThrow();
 
+  expect(docker.execFile).not.toHaveBeenCalled();
+});
+
+const tempRoots: string[] = [];
+afterEach(() => {
+  vi.unstubAllEnvs();
+  for (const root of tempRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+it("refuses an older candidate before pulling", async () => {
+  vi.stubEnv("OPENMAPX_RELEASE", "stable");
+  const infraDir = mkdtempSync(join(tmpdir(), "openmapx-pull-refuse-"));
+  tempRoots.push(infraDir);
+  const makeRelease = (version: string, digit: string, sourceSequence: number) =>
+    services.parseReleaseManifest(
+      JSON.stringify({
+        schemaVersion: 1,
+        release: `v${version}`,
+        images: Object.fromEntries(
+          services.RELEASE_IMAGE_NAMES.map((name) => [
+            name,
+            `ghcr.io/openmapx/${name}@sha256:${digit.repeat(64)}`,
+          ]),
+        ),
+        ...releaseProvenance(),
+        sourceSequence,
+        product: { version },
+      }),
+    );
+  await services.commitConfigurationGeneration({
+    infraDir,
+    services: [],
+    input: {
+      domain: "localhost",
+      selectedRoots: [],
+      serviceConfigs: [],
+      integrationConfigs: [],
+      serviceSecrets: [],
+    },
+    release: makeRelease("1.2.0", "2", 12),
+  });
+  const olderCached = services.cacheReleaseManifest(infraDir, makeRelease("1.1.0", "1", 11), {
+    ociDigest: `sha256:${"c".repeat(64)}`,
+  });
+  const docker = host(new Set());
+  const runtime = createUnavailableRuntime();
+  installConfigurationReleaseImagesRuntime(runtime, { infraDir, execFile: docker.execFile });
+  const pull = runtime["release.images.pull"];
+  const refused = await pull(
+    {
+      kind: "release.images.pull",
+      releaseId: "v1.1.0",
+      manifestDigest: olderCached.manifestDigest,
+    },
+    {
+      execution: {
+        operationId: "job1_refused",
+        operationKey: "opk1_refused",
+        kind: "release.images.pull",
+        resourceId: "release",
+        admittedAt: Date.now(),
+        deadlineAt: Date.now() + 60_000,
+      },
+      signal: new AbortController().signal,
+      emitLog: vi.fn(),
+      claim: {} as never,
+    } as never,
+  ).catch((error: unknown) => error);
+  expect(refused).toMatchObject({ errorClass: "release_refused" });
+  expect(classify(refused)).toEqual({ errorClass: "release_refused", statusCode: 409 });
+  expect(docker.pulled).toEqual([]);
   expect(docker.execFile).not.toHaveBeenCalled();
 });

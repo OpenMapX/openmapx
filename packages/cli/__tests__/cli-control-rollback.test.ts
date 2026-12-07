@@ -153,8 +153,16 @@ describe("the database check", () => {
   ): RollbackPlan => ({
     currentRevisionId: `cfg1_${"b".repeat(43)}`,
     targetRevisionId: `cfg1_${"a".repeat(43)}`,
-    current: { manifest: current, manifestDigest: services.releaseManifestDigest(current) },
-    target: { manifest: target, manifestDigest: services.releaseManifestDigest(target) },
+    current: {
+      manifest: current,
+      manifestDigest: services.releaseManifestDigest(current),
+      ociDigest: null,
+    },
+    target: {
+      manifest: target,
+      manifestDigest: services.releaseManifestDigest(target),
+      ociDigest: null,
+    },
   });
 
   const fingerprint = (newestMigrationAt: number | null): services.DatabaseFingerprint => ({

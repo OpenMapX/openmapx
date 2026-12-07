@@ -35,6 +35,7 @@ function pinned(head: { tag: string; when: number }): services.GenerationRelease
       databaseMigrationHead: head,
     },
     manifestDigest: "d".repeat(64),
+    ociDigest: null,
   };
 }
 

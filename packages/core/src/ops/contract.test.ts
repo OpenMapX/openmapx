@@ -1605,6 +1605,55 @@ describe("ops contract", () => {
         ).toThrow();
     });
 
+    it("the agent's own result check refuses an unknown field, while received results drop unknown keys and refuse unknown enums", () => {
+      const inspected = {
+        configuredSelector: "stable",
+        checkedSelector: "stable",
+        checkedAt: "2026-12-01T00:00:00.000Z",
+        currentSequence: 12,
+        availableSequence: 13,
+        relation: "newer" as const,
+        refusal: { code: "below_floor" as const, message: "Update to 1.2.0 first." },
+        migratesDatabase: true,
+        availableImpacts: ["migration", "operator-action"],
+        availableReleases: ["1.2.0", "1.3.0"],
+        availableCreatedAt: "2026-12-01T00:00:00.000Z",
+        availableSourceRevision: "a".repeat(40),
+        currentImagesBytes: 123_456,
+      };
+      expect(parseOpsResult("release.inspect", inspected)).toEqual(inspected);
+      expect(
+        parseOpsResult("system.inspect", {
+          dockerReachable: true,
+          composeReady: true,
+          maintenanceReady: true,
+          release: inspected,
+          services: [],
+        }).release,
+      ).toEqual(inspected);
+      expect(() =>
+        parseOpsResult("release.inspect", { configuredSelector: "stable", laterField: 1 }),
+      ).toThrow();
+      const received = parseReceivedOpsResult("release.inspect", {
+        ...inspected,
+        laterField: 1,
+      });
+      expect(received).toEqual(inspected);
+      expect("laterField" in received).toBe(false);
+      expect(() =>
+        parseReceivedOpsResult("release.inspect", {
+          configuredSelector: "stable",
+          relation: "sideways",
+        }),
+      ).toThrow();
+      expect(() =>
+        parseReceivedOpsResult("release.inspect", {
+          configuredSelector: "stable",
+          refusal: { code: "unknown_reason", message: "Refused" },
+        }),
+      ).toThrow();
+    });
+
     it("reads service state without the container details added later", () => {
       expect(parseReceivedOpsResult("services.inspect", previousServices)).toEqual(
         previousServices,

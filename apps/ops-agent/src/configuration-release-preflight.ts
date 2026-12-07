@@ -12,6 +12,81 @@ import { inspectConfigurationReleaseDownloads } from "./configuration-release-do
 import { inspectConfigurationReleaseImages } from "./configuration-release-images";
 import type { DockerRuntimeOptions } from "./docker-runtime";
 
+/**
+ * Enforces the release ordering, upgrade floor and database schema guards
+ * before pulling images or preparing a release update. Raises
+ * `ReleaseRefusedError` (`release_refused`) on any refusal.
+ */
+export async function assertReleaseApplicable(
+  infraDir: string,
+  selection: { releaseId: string; manifestDigest: string },
+  options: {
+    execFile?: NonNullable<DockerRuntimeOptions["execFile"]>;
+    signal?: AbortSignal;
+    readFingerprint?: typeof services.readDatabaseFingerprint;
+  } = {},
+): Promise<services.CheckedConfigurationRelease> {
+  options.signal?.throwIfAborted();
+  // A cached manifest is named by its digest, so it cannot change under this read.
+  const checked = services.readCheckedConfigurationRelease(
+    infraDir,
+    selection,
+    services.readAppliedReleaseSelection(infraDir),
+  );
+  const applied = services.readAppliedRelease(infraDir);
+  if (!applied) return checked;
+  const staticRefusal = services.releaseRefusal({
+    current: applied,
+    candidate: checked,
+    fingerprint: null,
+  });
+  if (staticRefusal) throw new services.ReleaseRefusedError(staticRefusal);
+  let fingerprint: services.DatabaseFingerprint | null = null;
+  try {
+    if (options.readFingerprint) {
+      fingerprint = await options.readFingerprint(infraDir, {
+        retryForMs: 0,
+        signal: options.signal,
+      });
+    } else if (options.execFile) {
+      const execFile = options.execFile;
+      fingerprint = await services.readDatabaseFingerprint(infraDir, {
+        retryForMs: 0,
+        signal: options.signal,
+        run: async (args, runOptions) => {
+          const composePrefix = services.stackComposeArgs({
+            infraDir,
+            composePath: services.currentConfigurationFile(
+              infraDir,
+              services.GENERATED_COMPOSE_FILE,
+            ),
+          });
+          const result = await execFile("docker", [...composePrefix, ...args], {
+            signal: runOptions.signal ?? AbortSignal.timeout(5_000),
+            timeout: 5_000,
+            maxBuffer: 1024 * 1024,
+          });
+          return { stdout: result.stdout };
+        },
+      });
+    } else {
+      fingerprint = await services.readDatabaseFingerprint(infraDir, {
+        retryForMs: 0,
+        signal: options.signal,
+      });
+    }
+  } catch {
+    fingerprint = null;
+  }
+  const refusal = services.releaseRefusal({
+    current: applied,
+    candidate: checked,
+    fingerprint,
+  });
+  if (refusal) throw new services.ReleaseRefusedError(refusal);
+  return checked;
+}
+
 export async function preflightConfigurationRelease(input: {
   infraDir: string;
   selection: { releaseId: string; manifestDigest: string };
@@ -21,12 +96,10 @@ export async function preflightConfigurationRelease(input: {
   input.signal.throwIfAborted();
   const channel = services.releaseSelection();
   if (channel.kind === "local") throw new services.ReleaseChannelDisabledError();
-  // A cached manifest is named by its digest, so it cannot change under this read.
-  const release = services.readCheckedConfigurationRelease(
-      input.infraDir,
-      input.selection,
-      services.readAppliedReleaseSelection(input.infraDir),
-    ),
+  const release = await assertReleaseApplicable(input.infraDir, input.selection, {
+      execFile: input.execFile,
+      signal: input.signal,
+    }),
     downloads = await inspectConfigurationReleaseDownloads({
       release,
       execFile: input.execFile,

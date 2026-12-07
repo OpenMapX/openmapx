@@ -1,18 +1,30 @@
 import type { DatabaseFingerprint } from "./database-fingerprint";
 import { RELEASE_IMAGE_NAMES, type ReleaseManifest, releaseUpgradeFloor } from "./release-manifest";
+import {
+  RELEASE_REFUSAL_CODES,
+  RELEASE_RELATIONS,
+  type ReleaseRefusal,
+  type ReleaseRefusalCode,
+  type ReleaseRelation,
+} from "./release-selection";
 
-export type ReleaseRelation = "same" | "promoted" | "rebuild" | "newer" | "older";
+export {
+  RELEASE_REFUSAL_CODES,
+  RELEASE_RELATIONS,
+  type ReleaseRefusal,
+  type ReleaseRefusalCode,
+  type ReleaseRelation,
+};
 
-export type ReleaseRefusalCode =
-  | "older"
-  | "schema_older"
-  | "below_floor"
-  | "state_epoch"
-  | "helper_interface";
-
-export interface ReleaseRefusal {
-  readonly code: ReleaseRefusalCode;
-  readonly message: string;
+/** Raised by the agent when a candidate release cannot be applied to the instance. */
+export class ReleaseRefusedError extends Error {
+  readonly errorClass = "release_refused" as const;
+  readonly refusal: ReleaseRefusal;
+  constructor(refusal: ReleaseRefusal) {
+    super(refusal.message);
+    this.name = "ReleaseRefusedError";
+    this.refusal = refusal;
+  }
 }
 
 export interface OrderedRelease {
