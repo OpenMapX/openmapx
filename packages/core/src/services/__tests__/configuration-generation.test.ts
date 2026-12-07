@@ -22,6 +22,7 @@ import { agentStatePaths } from "../agent-state";
 import { capabilitySecretKey } from "../capability-endpoints";
 import { GENERATED_SECRETS_DIRNAME } from "../compose-renderer";
 import {
+  ConfigurationGenerationConflictError,
   type ConfigurationInput,
   commitConfigurationGeneration,
   currentConfigurationGeneration,
@@ -579,6 +580,21 @@ describe("making a retained generation current", () => {
       ...g0Dynamic,
       "auth.yml": Buffer.from(AUTH_B).toString("base64"),
     });
+  });
+
+  it("moves the pointer only while it names the expected generation", async () => {
+    const { infraDir, g0, g1 } = await twoGenerations();
+    const before = dynamicFiles(infraDir);
+    const refused = makeGenerationCurrent(infraDir, g0, { expectedCurrentRevisionId: g0 });
+    await expect(refused).rejects.toBeInstanceOf(ConfigurationGenerationConflictError);
+    await expect(refused).rejects.toMatchObject({ currentRevisionId: g1 });
+    expect(currentConfigurationGeneration(infraDir)).toBe(g1);
+    expect(readServiceSelectionFile(infraDir)).toEqual(["alpha", "beta"]);
+    expect(dynamicFiles(infraDir)).toEqual(before);
+    await expect(
+      makeGenerationCurrent(infraDir, g0, { expectedCurrentRevisionId: g1 }),
+    ).resolves.toEqual({ previousRevisionId: g1, routesRestored: true });
+    expect(currentConfigurationGeneration(infraDir)).toBe(g0);
   });
 
   it("refuses a revision id that names no generation", async () => {

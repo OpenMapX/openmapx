@@ -114,6 +114,7 @@ export {
   assertConfigurationGenerationWriter,
   type CommitConfigurationOptions,
   type CommittedConfiguration,
+  ConfigurationGenerationConflictError,
   ConfigurationGenerationError,
   type ConfigurationGenerationWriter,
   type ConfigurationInput,

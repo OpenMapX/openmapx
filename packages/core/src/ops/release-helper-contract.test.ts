@@ -139,6 +139,44 @@ describe("release-helper interface version 1", () => {
     });
   });
 
+  it("records each service's final observation", () => {
+    const [postgis, , api] = parseReleaseProgress(read("progress-committed.json")).services;
+    expect(postgis).toEqual({
+      id: "postgis",
+      phase: "verified",
+      imageId: `sha256:${"aaaa1111".repeat(8)}`,
+      containerId: "1f".repeat(32),
+      generation: "cfg1_kmzNClTz7fPYwP3h44VdRMtk756CRzx7RyH2yyI5SGA",
+      state: "running",
+      health: "healthy",
+    });
+    expect(api).toMatchObject({ state: "running", health: null });
+    expect(parseReleaseProgress(read("progress-partial-later.json")).services[1]).toMatchObject({
+      containerId: null,
+      generation: null,
+      state: null,
+      health: null,
+    });
+  });
+
+  it("reads an invalid observation field as null and keeps the service, and writes only valid ones", () => {
+    const progress = read("progress-committed.json");
+    const [first, ...rest] = progress.services;
+    for (const broken of [
+      { containerId: "abc" },
+      { generation: "generations/x" },
+      { state: "s".repeat(17) },
+      { health: 42 },
+    ]) {
+      const services = [{ ...first, ...broken }, ...rest];
+      const [key] = Object.keys(broken);
+      const parsed = parseReleaseProgress({ ...progress, services }).services;
+      expect(parsed).toHaveLength(rest.length + 1);
+      expect(parsed[0]).toMatchObject({ id: "postgis", [key ?? ""]: null });
+      expect(() => releaseProgressSchema.parse({ ...progress, services })).toThrow();
+    }
+  });
+
   it("is strict on version, updateId, attemptId, outcome and updatedAt", () => {
     const base = read("progress-committed.json");
     for (const broken of [

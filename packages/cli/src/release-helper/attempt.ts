@@ -27,10 +27,16 @@ import { services as coreServices } from "@openmapx/core/server";
  */
 export const HELPER_FORWARD_MARGIN_MS = 2 * 3_600_000;
 
-/** The helper's time and waits; tests replace both. */
-export const helperClock = {
-  now: (): number => Date.now(),
-  sleep: (ms: number, signal?: AbortSignal): Promise<void> =>
+/** The helper's time and waits, passed to every step; tests pass their own. */
+export interface HelperClock {
+  now(): number;
+  /** Resolves after `ms`, or at once when `signal` aborts. */
+  sleep(ms: number, signal?: AbortSignal): Promise<void>;
+}
+
+export const systemClock: HelperClock = {
+  now: () => Date.now(),
+  sleep: (ms, signal) =>
     new Promise((resolve) => {
       if (signal?.aborted) return resolve();
       const done = () => {
@@ -65,9 +71,9 @@ const STARTED = "Release helper already started";
 export async function adoptAttemptLease(input: {
   infraDir: string;
   attempt: ReleaseAttemptRecord;
-  now?: () => number;
+  clock: HelperClock;
 }): Promise<AttemptLease> {
-  const now = input.now ?? (() => helperClock.now());
+  const now = () => input.clock.now();
   const { attempt } = input;
   const store = openLeaseStore({
     directory: leaseStoreDirectory(input.infraDir),

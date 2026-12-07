@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { ReleaseAttemptRecord, ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { type AttemptLease, helperClock } from "../src/release-helper/attempt";
+import type { AttemptLease, HelperClock } from "../src/release-helper/attempt";
 import { migrateDatabase } from "../src/release-helper/migrate";
 import { ProgressWriter } from "../src/release-helper/progress";
 import {
@@ -12,6 +12,7 @@ import {
   docker,
   type MigrationBehaviour,
   serviceContainer,
+  testClock,
 } from "./helpers/release-helper-docker";
 import {
   candidateOf,
@@ -49,10 +50,6 @@ const migrationLabel = "label=org.openmapx.migration=api";
 beforeEach(async () => {
   docker.reset();
   clock.t = 1_800_000_000_000;
-  vi.spyOn(helperClock, "now").mockImplementation(() => clock.t);
-  vi.spyOn(helperClock, "sleep").mockImplementation(async (ms) => {
-    clock.t += ms;
-  });
   rootDir = emptyInstance();
   roots.push(rootDir);
   infraDir = join(rootDir, "infra", "docker");
@@ -100,6 +97,12 @@ async function migrate(input: {
   after?: coreServices.DatabaseFingerprint;
   afterReads?: ("fail" | coreServices.DatabaseFingerprint)[];
   forwardDeadlinePassesAfterMs?: number;
+  /** The run hangs, ignoring `docker stop`, until the clock passes this many ms. */
+  hangsForMs?: number;
+  onStart?: () => void;
+  signal?: AbortSignal;
+  clock?: HelperClock;
+  restoring?: () => void;
 }) {
   const startedAt = clock.t;
   const lease: AttemptLease = {
@@ -110,13 +113,16 @@ async function migrate(input: {
       )
         throw Error("The release helper's forward deadline passed");
     },
-    restoring() {},
+    restoring: input.restoring ?? (() => {}),
     settle: async () => {},
   };
+  const hangs = input.forwardDeadlinePassesAfterMs !== undefined || input.hangsForMs !== undefined;
   docker.database = input.before;
   docker.migration = {
-    exit: input.forwardDeadlinePassesAfterMs === undefined ? (input.exit ?? 0) : "hang",
+    exit: hangs ? "hang" : (input.exit ?? 0),
+    ignoresStop: input.hangsForMs !== undefined,
     after: input.after ?? (input.exit === 0 || input.exit === undefined ? atHead : undefined),
+    onStart: input.onStart,
     onEnd: () => {
       if (input.afterReads) docker.reads.push(...input.afterReads);
     },
@@ -128,12 +134,39 @@ async function migrate(input: {
     committedRevisionId: G1,
     before: input.before,
     lease,
-    progress: new ProgressWriter(infraDir, attempt),
+    progress: new ProgressWriter(infraDir, attempt, testClock),
     stoppedApi: (id) => stopped.push(id),
-    signal: new AbortController().signal,
+    signal: input.signal ?? new AbortController().signal,
+    clock: input.clock ?? testClock,
   });
   return { result, stopped };
 }
+
+/**
+ * A clock that ends a run hanging for `ms` once that much time has passed. A
+ * wait cut short by an aborted signal does not move the time; after twenty
+ * of them the run ends too, so a spinning loop cannot hang the test.
+ */
+function clockEndingRunAfter(ms: number) {
+  const startedAt = clock.t;
+  let immediate = 0;
+  const helperClock: HelperClock = {
+    now: () => clock.t,
+    sleep: async (wait, signal) => {
+      if (signal?.aborted) {
+        immediate += 1;
+        if (immediate > 20) docker.pendingStop?.();
+        return;
+      }
+      clock.t += wait;
+      if (clock.t >= startedAt + ms) docker.pendingStop?.();
+    },
+  };
+  return { helperClock, immediateWaits: () => immediate };
+}
+
+const migrationStops = () =>
+  docker.stopCalls().filter((args) => args.includes("-t") && !args.includes(apiContainer));
 
 function progress() {
   return JSON.parse(
@@ -253,4 +286,57 @@ it("stops and removes leftover migration containers of any update before stoppin
   expect(removed).toBeGreaterThan(stoppedLeftovers);
   expect(stoppedApi).toBeGreaterThan(removed);
   expect(docker.containers.map((container) => container.id)).not.toContain(leftover.id);
+});
+
+it("after SIGTERM, stops the migration every five seconds until the run ends", async () => {
+  const cancel = new AbortController();
+  const { helperClock, immediateWaits } = clockEndingRunAfter(30_000);
+  const startedAt = clock.t;
+  const { result } = await migrate({
+    before: behind,
+    after: behind,
+    hangsForMs: 30_000,
+    onStart: () => cancel.abort(),
+    signal: cancel.signal,
+    clock: helperClock,
+  });
+  expect(result).toBe("restored");
+  expect(immediateWaits()).toBe(0);
+  expect(clock.t - startedAt).toBeGreaterThanOrEqual(30_000);
+  // One stop per five-second poll, and one after the run ended.
+  expect(migrationStops().length).toBeGreaterThan(1);
+  expect(migrationStops().length).toBeLessThanOrEqual(30_000 / 5_000 + 2);
+});
+
+it("stops the migration as a restoring effect, checked before every stop", async () => {
+  const events: string[] = [];
+  docker.onCall = (args) => {
+    if (args[0] === "stop" && args.includes("-t")) events.push("stop");
+  };
+  await migrate({
+    before: behind,
+    after: behind,
+    forwardDeadlinePassesAfterMs: 1000,
+    restoring: () => events.push("restoring"),
+  });
+  expect(events).toContain("stop");
+  events.forEach((event, index) => {
+    if (event === "stop") expect(events[index - 1]).toBe("restoring");
+  });
+});
+
+it("does not stop the migration once the lease no longer covers the services", async () => {
+  const { helperClock } = clockEndingRunAfter(30_000);
+  const { result } = await migrate({
+    before: behind,
+    after: behind,
+    hangsForMs: 30_000,
+    forwardDeadlinePassesAfterMs: 1000,
+    clock: helperClock,
+    restoring: () => {
+      throw Error("The release helper's lease no longer covers the services");
+    },
+  });
+  expect(migrationStops()).toEqual([]);
+  expect(result).toBe("restored");
 });

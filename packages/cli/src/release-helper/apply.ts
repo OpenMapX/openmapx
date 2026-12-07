@@ -16,7 +16,7 @@ import {
   releasePlanRecordSchema,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
-import { adoptAttemptLease } from "./attempt";
+import { adoptAttemptLease, type HelperClock, systemClock } from "./attempt";
 import { migrateDatabase } from "./migrate";
 import { candidateHead, failureOutcome, readDecidingFingerprint, restoreOriginal } from "./outcome";
 import { ProgressWriter } from "./progress";
@@ -75,18 +75,24 @@ export async function runApplyMode(input: {
   attempt: ReleaseAttemptRecord;
   update: ReleaseUpdateRecord;
   signal: AbortSignal;
+  clock?: HelperClock;
 }): Promise<ReleaseOutcome> {
   const { rootDir, attempt, update, signal } = input;
+  const clock = input.clock ?? systemClock;
   const infraDir = join(rootDir, "infra", "docker");
-  const lease = await adoptAttemptLease({ infraDir, attempt });
-  const progress = new ProgressWriter(infraDir, attempt);
+  const lease = await adoptAttemptLease({ infraDir, attempt, clock });
+  const progress = new ProgressWriter(infraDir, attempt, clock);
   const status = (outcome: ReleaseOutcome | null) =>
-    writeUpdateStatus(infraDir, {
-      state: outcome === null ? "updating" : terminalUpdateState(outcome),
-      fromRelease: update.from.releaseId,
-      toRelease: update.to.releaseId,
-      outcome,
-    });
+    writeUpdateStatus(
+      infraDir,
+      {
+        state: outcome === null ? "updating" : terminalUpdateState(outcome),
+        fromRelease: update.from.releaseId,
+        toRelease: update.to.releaseId,
+        outcome,
+      },
+      clock,
+    );
   status(null);
   progress.record({ phase: "verifying" });
   let observed: readonly string[] = coreServices.RELEASE_PINNED_SERVICE_IDS;
@@ -113,7 +119,7 @@ export async function runApplyMode(input: {
   } catch (error) {
     return end("contained", messageOf(error));
   }
-  const before = await readDecidingFingerprint(infraDir, update);
+  const before = await readDecidingFingerprint(infraDir, update, clock);
   if (!before) return end("contained", "The database fingerprint could not be read");
   progress.record({
     fingerprintBefore: {
@@ -167,6 +173,7 @@ export async function runApplyMode(input: {
         stoppedApiContainerId = containerId;
       },
       signal,
+      clock,
     });
     if (migration === "unknown")
       decided = { outcome: "unknown", message: "The database migration's outcome is unknown" };
@@ -181,7 +188,7 @@ export async function runApplyMode(input: {
   }
 
   if (!decided) {
-    const after = await readDecidingFingerprint(infraDir, update);
+    const after = await readDecidingFingerprint(infraDir, update, clock);
     decided = {
       outcome: failureOutcome({
         before,

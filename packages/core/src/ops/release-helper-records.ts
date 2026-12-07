@@ -167,10 +167,29 @@ const databaseFingerprint = z.looseObject({
     newestAppliedAt: safeCount.nullable(),
   }),
 });
+/** Docker's container state and health words; a later Docker may add one. */
+const containerWord = z.string().min(1).max(16);
+/**
+ * A service's phase and, from the final observation before an outcome, its
+ * container: id, image, the generation that created it, state and health
+ * (null without a healthcheck). An observation field is null when not known.
+ */
+const progressServiceObservation = {
+  imageId: imageId.nullable(),
+  containerId: containerId.nullable().optional(),
+  generation: revisionId.nullable().optional(),
+  state: containerWord.nullable().optional(),
+  health: containerWord.nullable().optional(),
+};
 const progressService = z.looseObject({
   id: serviceId,
   phase,
-  imageId: imageId.nullable(),
+  ...progressServiceObservation,
+});
+const progressServiceEntry = z.looseObject({
+  id: serviceId,
+  phase,
+  imageId: progressServiceObservation.imageId,
 });
 
 const progressCore = z.looseObject({
@@ -205,16 +224,27 @@ function lenient<T>(schema: z.ZodType<T>, value: unknown, fallback: T): T {
 /**
  * Reads `progress.json` strictly on `version`, `updateId`, `attemptId`,
  * `outcome` and `updatedAt`, and leniently elsewhere: an unknown phase is kept
- * as text, an unparsable optional field reads as absent and a service entry
- * that does not parse is left out.
+ * as text, an unparsable optional field reads as absent, a service entry
+ * whose id, phase or image id does not parse is left out, and an unparsable
+ * observation field of a service reads as null.
  */
 export function parseReleaseProgress(raw: unknown): ReleaseProgress {
   const core = progressCore.parse(raw);
   const record = raw as Record<string, unknown>;
   const services = Array.isArray(record.services)
     ? record.services.slice(0, RELEASE_PLAN_ENTRIES).flatMap((entry) => {
-        const parsed = progressService.safeParse(entry);
-        return parsed.success ? [parsed.data] : [];
+        const parsed = progressServiceEntry.safeParse(entry);
+        if (!parsed.success) return [];
+        const fields = entry as Record<string, unknown>;
+        return [
+          {
+            ...parsed.data,
+            containerId: lenient(containerId.nullable(), fields.containerId, null),
+            generation: lenient(revisionId.nullable(), fields.generation, null),
+            state: lenient(containerWord.nullable(), fields.state, null),
+            health: lenient(containerWord.nullable(), fields.health, null),
+          },
+        ];
       })
     : [];
   return {

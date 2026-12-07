@@ -385,7 +385,7 @@ export function removeServiceSelectionFile(infraDir: string): void {
   rmSync(serviceSelectionPath(infraDir), { force: true });
 }
 
-/** Replace `service-selection.json` atomically, with `mode` (less the umask). */
+/** Replace `service-selection.json` atomically, with `mode` whatever the umask. */
 export function writeServiceSelectionFile(
   infraDir: string,
   roots: Iterable<string>,

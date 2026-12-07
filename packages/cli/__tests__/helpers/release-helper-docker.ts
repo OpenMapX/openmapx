@@ -3,6 +3,7 @@
  * clock the test moves. */
 import { createHash } from "node:crypto";
 import type { services as coreServices } from "@openmapx/core/server";
+import type { HelperClock } from "../../src/release-helper/attempt";
 import { imageIdOf } from "./release-helper-instance";
 
 export interface FakeContainer {
@@ -11,6 +12,8 @@ export interface FakeContainer {
   image: string;
   running: boolean;
   labels: Record<string, string>;
+  /** Docker's health status; absent without a healthcheck. */
+  health?: string;
 }
 
 type Fingerprint = coreServices.DatabaseFingerprint;
@@ -19,6 +22,14 @@ type Read = Fingerprint | "fail";
 export const containerIdOf = (name: string) => createHash("sha256").update(name).digest("hex");
 
 export const clock = { t: 0 };
+
+/** The helper's clock on `clock.t`: every wait passes at once and moves the time on. */
+export const testClock: HelperClock = {
+  now: () => clock.t,
+  sleep: async (ms) => {
+    clock.t += ms;
+  },
+};
 
 function fingerprintLine(value: Fingerprint): string {
   return `${value.newestMigrationAt ?? 0}|${value.extensionMigrations.count}|${value.extensionMigrations.newestAppliedAt ?? ""}`;
@@ -41,6 +52,8 @@ function matches(container: FakeContainer, filter: string): boolean {
 export interface MigrationBehaviour {
   /** The exit code; "hang" waits until the container is stopped and exits 143. */
   exit: number | "hang";
+  /** A hanging run ignores `docker stop`; the test ends it with `docker.pendingStop`. */
+  ignoresStop?: boolean;
   /** The database is at this fingerprint once the run ends (or is stopped). */
   after?: Fingerprint;
   /** Runs when the migration container starts. */
@@ -177,6 +190,9 @@ export async function fakeExeca(
             image: container.image,
             service: container.labels["com.docker.compose.service"],
             oneoff: container.labels["com.docker.compose.oneoff"],
+            configFiles: container.labels["com.docker.compose.project.config_files"],
+            state: container.running ? "running" : "exited",
+            health: container.health ?? null,
           }),
         )
         .join("\n"),
@@ -186,6 +202,7 @@ export async function fakeExeca(
       if (args.includes(container.id)) container.running = false;
     if (
       docker.pendingStop &&
+      !docker.migration.ignoresStop &&
       docker.containers.some(
         (container) =>
           args.includes(container.id) && container.labels["com.docker.compose.oneoff"] === "True",

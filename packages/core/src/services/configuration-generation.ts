@@ -262,6 +262,14 @@ export class ConfigurationGenerationError extends Error {
   }
 }
 
+/** `current` no longer names the generation a caller expected; nothing was changed. */
+export class ConfigurationGenerationConflictError extends Error {
+  constructor(readonly currentRevisionId: string | null) {
+    super("Another configuration generation is current");
+    this.name = "ConfigurationGenerationConflictError";
+  }
+}
+
 /** An enabled service's required setting that has no value, by service. */
 export interface MissingServiceSettings {
   serviceId: string;
@@ -1872,15 +1880,23 @@ function readGenerationTraefikDynamic(
  * so every recreate afterwards uses the bytes that generation ran with. A
  * generation committed before its dynamic files were kept leaves the dynamic
  * directory as it is: `routesRestored` is false. Running it again after an
- * interruption reaches the same state.
+ * interruption reaches the same state. With `expectedCurrentRevisionId`, it
+ * changes nothing and throws {@link ConfigurationGenerationConflictError}
+ * unless `current` names that generation, checked under the writer lock.
  */
 export async function makeGenerationCurrent(
   infraDir: string,
   revisionId: string,
+  options: { expectedCurrentRevisionId?: string | null } = {},
 ): Promise<{ previousRevisionId: string | null; routesRestored: boolean }> {
-  return withConfigurationGenerationWriter(infraDir, async () => {
+  const result = await withConfigurationGenerationWriter(infraDir, async () => {
     // Validates the name and that the generation is still retained under generations/.
     configurationGenerationComposeFile(infraDir, revisionId);
+    if (options.expectedCurrentRevisionId !== undefined) {
+      const current = currentConfigurationGeneration(infraDir);
+      // Thrown once the writer is released, so the caller sees the conflict itself.
+      if (current !== options.expectedCurrentRevisionId) return { conflict: current };
+    }
     const roots = readGenerationSelectedRoots(infraDir, revisionId);
     const dynamic = readGenerationTraefikDynamic(infraDir, revisionId);
     const operatorDynamic = dynamic ? readTraefikDynamicOverrideNames(infraDir) : new Set<string>();
@@ -1906,6 +1922,8 @@ export async function makeGenerationCurrent(
       writeTraefikDynamicDirectory(infraDir, dynamic.files, dynamic.routes, operatorDynamic);
     return { previousRevisionId, routesRestored: dynamic !== null };
   });
+  if ("conflict" in result) throw new ConfigurationGenerationConflictError(result.conflict ?? null);
+  return result;
 }
 
 async function commitOwnedConfigurationGeneration(

@@ -5,7 +5,7 @@
  */
 import type { ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
-import { type AttemptLease, helperClock } from "./attempt";
+import type { AttemptLease, HelperClock } from "./attempt";
 import { helperDocker } from "./render";
 
 export type FailureOutcome = "contained" | "rolled_back" | "partial" | "unknown";
@@ -42,6 +42,7 @@ export function failureOutcome(input: {
 export async function readDecidingFingerprint(
   infraDir: string,
   update: ReleaseUpdateRecord,
+  clock: HelperClock,
 ): Promise<coreServices.DatabaseFingerprint | null> {
   try {
     const composePath = coreServices.configurationGenerationComposeFile(
@@ -55,8 +56,8 @@ export async function readDecidingFingerprint(
           ...args,
         ]),
       }),
-      now: () => helperClock.now(),
-      sleep: (ms) => helperClock.sleep(ms),
+      now: () => clock.now(),
+      sleep: (ms) => clock.sleep(ms),
     });
   } catch {
     return null;
@@ -72,10 +73,11 @@ export function candidateHead(
 }
 
 /**
- * Restore: makes the original generation current again when this attempt's
- * commit moved the pointer (a generation someone else made current is left
- * alone), then starts the API container stopped for the migration. Both are
- * restoring effects, permitted past every deadline while the lease holds.
+ * Restore: makes the original generation current again while the pointer
+ * still names this attempt's commit, checked under the generation writer's
+ * lock (a generation someone else made current is left alone), then starts
+ * the API container stopped for the migration. Both are restoring effects,
+ * permitted past every deadline while the lease holds.
  */
 export async function restoreOriginal(input: {
   infraDir: string;
@@ -85,10 +87,15 @@ export async function restoreOriginal(input: {
   lease: AttemptLease;
 }): Promise<void> {
   const { infraDir, update, committedRevisionId } = input;
-  const current = coreServices.currentConfigurationGeneration(infraDir);
-  if (committedRevisionId !== null && current === committedRevisionId) {
+  if (committedRevisionId !== null) {
     input.lease.restoring();
-    await coreServices.makeGenerationCurrent(infraDir, update.from.revisionId);
+    try {
+      await coreServices.makeGenerationCurrent(infraDir, update.from.revisionId, {
+        expectedCurrentRevisionId: committedRevisionId,
+      });
+    } catch (error) {
+      if (!(error instanceof coreServices.ConfigurationGenerationConflictError)) throw error;
+    }
   }
   if (input.stoppedApiContainerId !== null) {
     input.lease.restoring();

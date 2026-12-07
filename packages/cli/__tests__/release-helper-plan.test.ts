@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -91,6 +92,7 @@ vi.mock("execa", async (original) => ({
 const roots: string[] = [];
 let rootDir: string;
 let infraDir: string;
+let temporaryRoot: string;
 const current = releaseWith();
 const savedEnv = { ...process.env };
 
@@ -159,6 +161,10 @@ const planEnv = () => ({
 
 beforeEach(async () => {
   docker.reset();
+  // Other test files render into the shared temporary directory at the same time.
+  temporaryRoot = mkdtempSync(join(tmpdir(), "openmapx-plan-test-"));
+  roots.push(temporaryRoot);
+  process.env.TMPDIR = temporaryRoot;
   rootDir = emptyInstance();
   roots.push(rootDir);
   infraDir = join(rootDir, "infra", "docker");
@@ -172,8 +178,9 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+/** The plan renders' temporaries in this test's own temporary directory. */
 function planTemporaries(): string[] {
-  return readdirSync(tmpdir()).filter((name) => name.startsWith("openmapx-release-plan-"));
+  return readdirSync(temporaryRoot).filter((name) => name.startsWith("openmapx-release-plan-"));
 }
 
 it("writes the images and the services the update will recreate, and commits nothing", async () => {
@@ -182,7 +189,8 @@ it("writes the images and the services the update will recreate, and commits not
   editService(rootDir, "postgis", (manifest) => {
     manifest.container.digest = `sha256:${"6".repeat(64)}`;
   });
-  const temporaries = planTemporaries();
+  expect(tmpdir()).toBe(temporaryRoot);
+  expect(planTemporaries()).toEqual([]);
   const candidate = candidateOf(nextRelease());
 
   const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidate) });
@@ -200,7 +208,11 @@ it("writes the images and the services the update will recreate, and commits not
     "plan.json",
   );
   expect(JSON.parse(readFileSync(written, "utf8"))).toEqual(plan);
-  expect(planTemporaries()).toEqual(temporaries);
+  expect(planTemporaries()).toEqual([]);
+  const renderedIn = join(temporaryRoot, "openmapx-release-plan-");
+  expect(
+    docker.calls().some(({ args }) => (args[args.indexOf("-f") + 1] ?? "").startsWith(renderedIn)),
+  ).toBe(true);
 });
 
 it("a plan render of an unchanged candidate reports only the release-pinned services in recreate", async () => {

@@ -6,7 +6,7 @@
 import { RELEASE_MIGRATION_LABEL, type ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
-import { type AttemptLease, helperClock } from "./attempt";
+import type { AttemptLease, HelperClock } from "./attempt";
 import { candidateHead, readDecidingFingerprint } from "./outcome";
 import type { ProgressWriter } from "./progress";
 import { helperDocker } from "./render";
@@ -43,8 +43,13 @@ async function containersWith(filters: readonly string[]): Promise<string[]> {
   return ids;
 }
 
-/** Stops this update's migration container, if one runs; the transaction rolls back. */
-async function stopMigration(updateId: string): Promise<void> {
+/**
+ * Stops this update's migration container, if one runs; the transaction rolls
+ * back. A restoring effect: it runs past the forward deadline and after a
+ * cancel, and not at all once the lease no longer covers the services.
+ */
+async function stopMigration(updateId: string, lease: AttemptLease): Promise<void> {
+  lease.restoring();
   const ids = await containersWith([`label=${UPDATE_LABEL}=${updateId}`]);
   if (ids.length > 0) await helperDocker(["stop", "-t", STOP_SECONDS, ...ids]);
 }
@@ -68,8 +73,9 @@ export async function migrateDatabase(input: {
   progress: ProgressWriter;
   stoppedApi: (containerId: string) => void;
   signal: AbortSignal;
+  clock: HelperClock;
 }): Promise<MigrationResult> {
-  const { infraDir, update, before, lease, progress, signal } = input;
+  const { infraDir, update, before, lease, progress, signal, clock } = input;
   const head = candidateHead(update);
   if (before.newestMigrationAt !== null && before.newestMigrationAt >= head.when) return "skipped";
   const forward = () => {
@@ -143,9 +149,14 @@ export async function migrateDatabase(input: {
         stopping = true;
       }
     }
-    if (stopping) await stopMigration(update.updateId).catch(() => undefined);
+    // A lease that no longer covers the services leaves the run to end by itself.
+    if (stopping) await stopMigration(update.updateId, lease).catch(() => undefined);
     const wake = new AbortController();
-    await Promise.race([done, helperClock.sleep(POLL_MS, AbortSignal.any([wake.signal, signal]))]);
+    // Once stopping, an aborted signal no longer cuts the wait short.
+    await Promise.race([
+      done,
+      clock.sleep(POLL_MS, stopping ? wake.signal : AbortSignal.any([wake.signal, signal])),
+    ]);
     wake.abort();
   }
 
@@ -153,8 +164,8 @@ export async function migrateDatabase(input: {
     progress.record({ phase: "migrated" });
     return "migrated";
   }
-  await stopMigration(update.updateId).catch(() => undefined);
-  const after = await readDecidingFingerprint(infraDir, update);
+  await stopMigration(update.updateId, lease).catch(() => undefined);
+  const after = await readDecidingFingerprint(infraDir, update, clock);
   if (!after) return "unknown";
   if (coreServices.sameFingerprint(before, after)) return "restored";
   if (coreServices.fingerprintAtHead(after, head)) {

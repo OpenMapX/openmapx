@@ -17,9 +17,15 @@ import {
 import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { runApplyMode } from "../src/release-helper/apply";
-import { HELPER_FORWARD_MARGIN_MS, helperClock } from "../src/release-helper/attempt";
+import { HELPER_FORWARD_MARGIN_MS } from "../src/release-helper/attempt";
 import { renderCandidate } from "../src/release-helper/render";
-import { clock, containerIdOf, docker, serviceContainer } from "./helpers/release-helper-docker";
+import {
+  clock,
+  containerIdOf,
+  docker,
+  serviceContainer,
+  testClock,
+} from "./helpers/release-helper-docker";
 import {
   candidateOf,
   commitGeneration,
@@ -116,10 +122,6 @@ async function recordLease(launchedBy: "ops-agent" | "host-cli"): Promise<void> 
 beforeEach(async () => {
   docker.reset();
   clock.t = T0;
-  vi.spyOn(helperClock, "now").mockImplementation(() => clock.t);
-  vi.spyOn(helperClock, "sleep").mockImplementation(async (ms) => {
-    clock.t += ms;
-  });
   rootDir = emptyInstance();
   roots.push(rootDir);
   infraDir = join(rootDir, "infra", "docker");
@@ -199,7 +201,13 @@ function runApply(options: ApplyOptions = {}) {
       onEnd: options.onMigrationEnd,
     };
   }
-  return runApplyMode({ rootDir, attempt, update, signal: new AbortController().signal });
+  return runApplyMode({
+    rootDir,
+    attempt,
+    update,
+    signal: new AbortController().signal,
+    clock: testClock,
+  });
 }
 
 const currentGeneration = () => coreServices.currentConfigurationGeneration(infraDir);
@@ -293,6 +301,80 @@ it("ends contained with G0 current and the API started again when the migration 
   );
   expect(statSync(statusFile()).mode & 0o777).toBe(0o644);
   expect(readProgress()).toMatchObject({ outcome: "contained", fingerprintBefore: behind });
+});
+
+it("records each service's final observation before the outcome", async () => {
+  const web = docker.containers.find((container) => container.serviceId === "web");
+  if (web) web.health = "healthy";
+  docker.containers = docker.containers.filter(
+    (container) => container.serviceId !== "data-manager",
+  );
+  await expect(runApply({ migrationExit: 1 })).resolves.toBe("contained");
+  const services = readProgress().services as Record<string, unknown>[];
+  const byId = (id: string) => services.find((service) => service.id === id);
+  expect(byId("web")).toEqual({
+    id: "web",
+    phase: "observed",
+    imageId: imageIdOf("web"),
+    containerId: containerIdOf("web"),
+    generation: G0,
+    state: "running",
+    health: "healthy",
+  });
+  expect(byId("api")).toMatchObject({
+    phase: "stopped",
+    containerId: apiContainerOfG0,
+    generation: G0,
+    state: "running",
+    health: null,
+  });
+  expect(byId("data-manager")).toMatchObject({
+    imageId: null,
+    containerId: null,
+    generation: null,
+    state: null,
+    health: null,
+  });
+});
+
+it("writes the status directory 0755 and the status file 0644 under a restrictive umask", async () => {
+  let modesWhileUpdating: number[] = [];
+  docker.onCall = (args) => {
+    if (modesWhileUpdating.length === 0 && args.includes("label=org.openmapx.migration=api"))
+      modesWhileUpdating = [
+        statSync(dirname(statusFile())).mode & 0o777,
+        statSync(statusFile()).mode & 0o777,
+      ];
+  };
+  const umask = process.umask(0o077);
+  try {
+    await runApply({ migrationExit: 1 });
+  } finally {
+    process.umask(umask);
+  }
+  expect(modesWhileUpdating).toEqual([0o755, 0o644]);
+  expect(statSync(dirname(statusFile())).mode & 0o777).toBe(0o755);
+  expect(statSync(statusFile()).mode & 0o777).toBe(0o644);
+});
+
+it("leaves a generation made current after its commit when it restores", async () => {
+  const G2 = await commitGeneration(rootDir, current);
+  await coreServices.makeGenerationCurrent(infraDir, G0);
+  let migrated = false;
+  docker.onCall = (args) => {
+    if (args.includes("run")) migrated = true;
+    else if (migrated && args.includes("exec") && currentGeneration() !== G2) {
+      const pointer = join(infraDir, coreServices.CONFIGURATION_DIRECTORY, "current");
+      symlinkSync(`generations/${G2}`, `${pointer}.swap`);
+      renameSync(`${pointer}.swap`, pointer);
+    }
+  };
+  await expect(runApply({ migrationExit: 1 })).resolves.toBe("contained");
+  expect(currentGeneration()).toBe(G2);
+  expect(readProgress().committedRevisionId).toBe(
+    generationIds().find((id) => id !== G0 && id !== G2),
+  );
+  expect(docker.started()).toContain(apiContainerOfG0);
 });
 
 it("ends contained when fingerprintBefore cannot be read, before rendering", async () => {
