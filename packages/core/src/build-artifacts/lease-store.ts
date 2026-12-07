@@ -571,7 +571,11 @@ export const leaseRules = {
     if (!lease || !child || !sameExecution(child.execution, input.execution))
       throw Error("Wrong peer principal, kind, key, fingerprint, or subset");
     if (!child.adopted) {
-      if (!leaseNodeForward(lease, child.parentKey, now) || now >= child.execution.deadlineAt)
+      if (
+        child.state !== "held" ||
+        !leaseNodeForward(lease, child.parentKey, now) ||
+        now >= child.execution.deadlineAt
+      )
         throw Error("Stale or canceled delegation");
       child.adopted = true;
     }

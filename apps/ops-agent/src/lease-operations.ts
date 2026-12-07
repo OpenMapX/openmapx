@@ -21,8 +21,10 @@ type LeaseOperation = Extract<
 >;
 
 /**
- * Data-manager's lease results stay strict: it holds only leases it or the
- * agent wrote for it, so a lease this release cannot write is refused here.
+ * Data-manager's lease results stay strict. It can read a release lease: the
+ * maintenance root it inspects in release mode, or a busy holder on acquire.
+ * Every lease this release writes passes the strict schema, so only fields or
+ * values a later release adds make such a read fail, and it fails closed.
  */
 const sent = (lease: StoredLeaseRecord) => leaseRecordSchema.parse(lease);
 

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RELEASE_MAINTENANCE_BUDGET_MS } from "@openmapx/core/ops";
 import { afterEach, describe, expect, it } from "vitest";
+import { JobTable } from "./job-table";
 import { openOpsJobJournal, type PersistedOpsJob } from "./journal";
 import { persistedJob } from "./test-fixtures/persisted-job";
 
@@ -111,6 +112,49 @@ describe("agent journal version 1", () => {
     expect(row.execution.laterExecutionField).toBe(1);
     expect(row.execution.progress.laterProgressField).toBe(2);
     expect(row.state).toBe("failed");
+  });
+
+  it("keeps a later release's row fields when the job table writes the journal", async () => {
+    const path = journalCopy("jobs-later.json");
+    const table = new JobTable({
+      journal: await openOpsJobJournal(path, { now }),
+      now,
+      maxJobEntries: 16,
+      jobRetentionMs: 72 * 3600_000,
+      controlRoots: true,
+      settlement: {
+        observe: async () => undefined,
+        settle: async (input) => ({ state: input.state, updates: input.updates }),
+        cancel: async () => {},
+        dropsFailureResultOnSuccess: () => false,
+      },
+    });
+    await table.persist();
+    const row = writtenAt(path).jobs.find(
+      (job: { operationKey: string }) => job.operationKey === PREPARE_KEY,
+    );
+    expect(row.laterRowField).toBe("kept");
+    expect(row.execution.laterExecutionField).toBe(1);
+    expect(row.state).toBe("failed");
+  });
+
+  it("fails only the row when a row in an unknown state carries a settlement", async () => {
+    const later = writtenAt(journalCopy("jobs-later.json"));
+    const settlement = {
+      outcome: "not_committed",
+      summary: { reason: "conflict", cleanupFailed: false },
+    };
+    const jobs = later.jobs.map((job: { operationId: string }) =>
+      job.operationId === PAUSED_ROW_ID
+        ? { ...job, state: "archived", terminalAt: "2026-12-01T10:05:00.000Z", settlement }
+        : job,
+    );
+    const journal = await openOpsJobJournal(journalWithText(JSON.stringify({ ...later, jobs })), {
+      now,
+    });
+    const paused = journal.foreignRecords().find((row) => row.operationId === PAUSED_ROW_ID);
+    expect(paused).toMatchObject({ state: "failed", recoveryRequired: true, settlement });
+    expect(journal.records().map((job) => job.operationKey)).toContain(PREPARE_KEY);
   });
 
   it("fails an unfinished row with an unknown state or phase as recovery_required instead of refusing the journal", async () => {

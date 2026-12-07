@@ -184,6 +184,12 @@ function unknownKeys(value: Record<string, unknown>): string[] {
   return Object.keys(value).filter((key) => !JOURNAL_ROW_KEYS.includes(key));
 }
 
+/** The fields of a read row that a later release added, to be rewritten as read. */
+export function laterRowFields(row: PersistedOpsJob): Readonly<Record<string, unknown>> {
+  const record = row as unknown as Record<string, unknown>;
+  return Object.fromEntries(unknownKeys(record).map((key) => [key, record[key]]));
+}
+
 function iso(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -253,7 +259,8 @@ function parseIdentity(value: unknown): Record<string, unknown> {
         : raw.terminalAt !== undefined && !iso(raw.terminalAt)) ||
     (raw.terminationRequestedAt !== undefined && !iso(raw.terminationRequestedAt)) ||
     (raw.settlement !== undefined &&
-      (raw.state !== "succeeded" || !opsSettlementSchema.safeParse(raw.settlement).success))
+      ((known && raw.state !== "succeeded") ||
+        !opsSettlementSchema.safeParse(raw.settlement).success))
   ) {
     throw new Error("invalid");
   }

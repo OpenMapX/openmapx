@@ -454,6 +454,27 @@ describe("the release lease tree", () => {
     ).toThrow();
   });
 
+  it.each(["cancel_pending", "parked"])(
+    "refuses to adopt a child whose own state is %s",
+    (state) => {
+      const leases = [releaseRoot()];
+      const { step, helper } = tree(1, T0 + 24 * h + 5 * 60_000);
+      leaseRules.delegate(leases, { leaseId, child: step }, T0 + 5 * 60_000);
+      leaseRules.delegate(leases, { leaseId, child: helper }, T0 + 5 * 60_000);
+      const child = leases[0]?.children.find((c) => c.key === helper.key);
+      if (!child) throw Error("Delegated child missing");
+      child.state = state as never;
+      expect(() =>
+        leaseRules.adopt(
+          leases,
+          { leaseId, key: helper.key, execution: helper.execution },
+          T0 + 6 * 60_000,
+        ),
+      ).toThrow("Stale or canceled delegation");
+      expect(child.adopted).toBe(false);
+    },
+  );
+
   it("a release-mode root admitted for 26 hours lets a release-helper grandchild be delegated and adopted 20 hours after prepare", () => {
     const { leases, helper: first } = treeWithAdoptedHelper();
     leaseRules.settle(leases, {

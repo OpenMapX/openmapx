@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExecutionRef } from "../ops/execution-ref";
+import { fixedChildAddress } from "./fixed-configuration-maintenance";
 import {
   knownSettlement,
   LEASE_STORE_FILE,
@@ -158,20 +159,36 @@ describe("lease store version 1", () => {
     const leases = open(fixtureCopy("leases.json")).list();
     const finish = leases.find((lease) => lease.leaseId === FINISH_LEASE);
     const step = finish?.children.find((child) => child.phase === "release-handoff");
-    if (!finish || !step) throw Error("Fixture lease missing");
+    const helper = finish?.children.find((child) => child.phase === "release-helper");
+    if (!finish || !step || !helper) throw Error("Fixture lease missing");
+    const stepExecution = step.execution as ExecutionRef;
     const intent = {
       key: "c728e4e6-f305-4071-9293-a41526374859",
       parentKey: step.key,
-      parent: step.execution,
-      execution: { ...(step.execution as ExecutionRef), executor: "host-cli" as const },
+      parent: stepExecution,
+      execution: {
+        ...(helper.execution as ExecutionRef),
+        ...fixedChildAddress(stepExecution.operationKey, "release-helper", 1, "host-cli"),
+      },
       kind: "release-helper",
       phase: "release-helper",
-      recipient: "future-helper",
-      targets: finish.targets,
+      recipient: "release-helper",
+      targets: [...finish.targets],
     };
     expect(() =>
-      leaseRules.delegate(leases, { leaseId: FINISH_LEASE, child: intent as never }, T0),
+      leaseRules.delegate(
+        structuredClone(leases),
+        { leaseId: FINISH_LEASE, child: { ...intent, recipient: "future-helper" } as never },
+        T0,
+      ),
     ).toThrow();
+    expect(() =>
+      leaseRules.delegate(
+        structuredClone(leases),
+        { leaseId: FINISH_LEASE, child: intent as never },
+        T0,
+      ),
+    ).not.toThrow();
     expect(() =>
       leaseRules.settle(leases, {
         leaseId: PREPARE_LEASE,
