@@ -8,7 +8,7 @@ import {
   releaseUpgradeFloor,
 } from "../release-manifest";
 
-// Frozen at Phase 8: a change here is a manifest format change.
+// Frozen once released: a change here is a manifest format change.
 const PINNED_FIXTURE_DIGEST = "585d726a07de10db5aa6d9cf9d665acf56a6f38bd0e7942d3ad6e7c18b872b17";
 
 const fixture = readFileSync(

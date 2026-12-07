@@ -63,11 +63,7 @@ export function hasMigrationsNewerThan(
 /** Adapts the CLI's `dockerCompose` wrapper to core's `ComposeRunner` contract. */
 export function cliComposeRunner(rootDir?: string): services.ComposeRunner {
   return async (args) => {
-    const execIndex = args.indexOf("exec");
-    if (execIndex === -1) {
-      throw new Error(`Unexpected docker compose command: ${args.join(" ")}`);
-    }
-    const result = await dockerCompose([...args.slice(execIndex)], rootDir);
+    const result = await dockerCompose([...args], rootDir);
     if (result.exitCode !== 0) {
       const detail = result.stderr.trim().split("\n").slice(-1)[0];
       throw new Error(detail ? `exit ${result.exitCode}: ${detail}` : `exit ${result.exitCode}`);

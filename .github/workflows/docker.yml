@@ -420,9 +420,29 @@ jobs:
           manifest.sourceSequence = sourceSequence;
           manifest.createdAt = new Date().toISOString();
           const floor = JSON.parse(readFileSync("source/release-floor.json", "utf8"));
-          if (floor.version !== 1 || (floor.upgradeFloor !== null && (typeof floor.upgradeFloor !== "object" || Array.isArray(floor.upgradeFloor))))
+          if (
+            !floor ||
+            typeof floor !== "object" ||
+            floor.version !== 1 ||
+            (floor.upgradeFloor !== null &&
+              (typeof floor.upgradeFloor !== "object" || Array.isArray(floor.upgradeFloor)))
+          )
             throw new Error("Invalid release-floor.json");
-          if (floor.upgradeFloor !== null) manifest.upgradeFloor = floor.upgradeFloor;
+          if (floor.upgradeFloor !== null) {
+            const uf = floor.upgradeFloor;
+            const productVersion = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?$/;
+            if (
+              !Number.isSafeInteger(uf.sourceSequence) ||
+              uf.sourceSequence < 1 ||
+              uf.sourceSequence > sourceSequence
+            )
+              throw new Error("Invalid release-floor.json upgradeFloor.sourceSequence");
+            if (typeof uf.release !== "string" || !productVersion.test(uf.release))
+              throw new Error("Invalid release-floor.json upgradeFloor.release");
+            if (uf.reason !== undefined && (typeof uf.reason !== "string" || uf.reason.length > 500))
+              throw new Error("Invalid release-floor.json upgradeFloor.reason");
+            manifest.upgradeFloor = uf;
+          }
           writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`);
           NODE
 

@@ -1,6 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { releaseProvenance } from "../__fixtures__/release-provenance";
-import { RELEASE_IMAGE_NAMES, type ReleaseManifest } from "../release-manifest";
+import {
+  parseReleaseManifest,
+  RELEASE_IMAGE_NAMES,
+  type ReleaseManifest,
+  releaseManifestDigest,
+} from "../release-manifest";
 import {
   type OrderedRelease,
   releaseLabel,
@@ -76,13 +82,39 @@ describe("releaseRelation", () => {
     expect(releaseRelation(current, candidate)).toBe(expected);
   });
 
+  it("orders equal sourceSequence and createdAt with different images as older in both directions", () => {
+    const first = rel({ sourceSequence: 10 }, "a".repeat(64));
+    const second = rel({ sourceSequence: 10, images: other }, "b".repeat(64));
+    expect(releaseRelation(first, second)).toBe("older");
+    expect(releaseRelation(second, first)).toBe("older");
+  });
+
   it("orders a candidate whose manifest has unknown fields", () => {
-    expect(
-      releaseRelation(
-        rel({ sourceSequence: 1 }),
-        rel({ sourceSequence: 2, images: other, laterField: 1 } as never, "b".repeat(64)),
-      ),
-    ).toBe("newer");
+    const fixtureRaw = readFileSync(
+      new URL("../__fixtures__/release-manifest-v1.json", import.meta.url),
+      "utf8",
+    );
+    const currentManifest = parseReleaseManifest(fixtureRaw, "ghcr.io/openmapx");
+    const parsedFixture = JSON.parse(fixtureRaw);
+    const candidateRaw = JSON.stringify({
+      ...parsedFixture,
+      release: "v1.0.2",
+      images: other,
+      product: { ...parsedFixture.product, version: "1.0.2" },
+      sourceSequence: currentManifest.sourceSequence + 1,
+      upgradeFloor: { ...parsedFixture.upgradeFloor, minimumAgent: 3 },
+      laterField: { added: true },
+    });
+    const candidateManifest = parseReleaseManifest(candidateRaw, "ghcr.io/openmapx");
+    const current: OrderedRelease = {
+      manifest: currentManifest,
+      manifestDigest: releaseManifestDigest(currentManifest),
+    };
+    const candidate: OrderedRelease = {
+      manifest: candidateManifest,
+      manifestDigest: releaseManifestDigest(candidateManifest),
+    };
+    expect(releaseRelation(current, candidate)).toBe("newer");
   });
 });
 
@@ -163,6 +195,40 @@ describe("releaseRefusal", () => {
     });
   });
 
+  it("returns null early when the candidate is the same release even with an unreadable floor", () => {
+    const current = rel({
+      sourceSequence: 10,
+      product: { version: "1.0.0" },
+      upgradeFloor: { sourceSequence: "20", release: "v1.2.0", reason: "x" } as never,
+    });
+    expect(releaseRefusal({ current, candidate: current, fingerprint: null })).toBeNull();
+  });
+
+  it("does not refuse a promoted candidate with no floor or an unreadable floor", () => {
+    const current = rel({ sourceSequence: 10 });
+    expect(
+      releaseRefusal({
+        current,
+        candidate: rel({ sourceSequence: 10, product: { version: "1.4.0" } }, "b".repeat(64)),
+        fingerprint: null,
+      }),
+    ).toBeNull();
+    expect(
+      releaseRefusal({
+        current,
+        candidate: rel(
+          {
+            sourceSequence: 10,
+            product: { version: "1.4.0" },
+            upgradeFloor: { sourceSequence: "20", release: "v1.2.0", reason: "x" } as never,
+          },
+          "b".repeat(64),
+        ),
+        fingerprint: null,
+      }),
+    ).toBeNull();
+  });
+
   it("refuses a typed digest older than the database", () => {
     const refusal = releaseRefusal({
       current: rel({
@@ -186,6 +252,32 @@ describe("releaseRefusal", () => {
     expect(refusal).toEqual({
       code: "schema_older",
       message: "1.1.0 does not know this database's schema (0002_newer).",
+    });
+  });
+
+  it("falls back to the recorded migration time in schema_older when no tag matches", () => {
+    const refusal = releaseRefusal({
+      current: rel({
+        sourceSequence: 10,
+        databaseMigrationHead: { tag: "0001_known", when: 1766000000000 },
+      }),
+      candidate: rel(
+        {
+          sourceSequence: 11,
+          images: other,
+          product: { version: "1.1.0" },
+          databaseMigrationHead: { tag: "0001_known", when: 1766000000000 },
+        },
+        "b".repeat(64),
+      ),
+      fingerprint: {
+        newestMigrationAt: 1767000000000,
+        extensionMigrations: { count: 0, newestAppliedAt: null },
+      },
+    });
+    expect(refusal).toEqual({
+      code: "schema_older",
+      message: "1.1.0 does not know this database's schema (1767000000000).",
     });
   });
 

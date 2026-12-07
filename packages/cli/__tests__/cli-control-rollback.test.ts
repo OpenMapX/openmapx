@@ -211,7 +211,7 @@ describe("openmapx control rollback", () => {
     await render(["alpha"], manifest("release-2", "2", 200));
     newestAppliedMigration("fails");
     await expect(rollback("--yes")).rejects.toThrow(
-      /Database fingerprint unavailable.*service postgis is not running/,
+      /Database fingerprint unavailable.*service postgis is not running; postgis must be running/,
     );
     expect(dockerComposeStream).not.toHaveBeenCalled();
   });

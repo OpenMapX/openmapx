@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,13 +11,16 @@ import {
 
 let infraDir: string;
 
-function fakeClock(stepMs = 5_000) {
+function fakeClock() {
   let current = 0;
+  const sleeps: number[] = [];
   return {
-    now: () => {
-      const value = current;
-      current += stepMs;
-      return value;
+    sleeps,
+    now: () => current,
+    sleep: async (ms: number, signal?: AbortSignal) => {
+      if (signal?.aborted) throw signal.reason ?? new Error("aborted");
+      sleeps.push(ms);
+      current += ms;
     },
   };
 }
@@ -46,7 +49,10 @@ describe("readDatabaseFingerprint", () => {
       newestMigrationAt: 1767000000000,
       extensionMigrations: { count: 3, newestAppliedAt: 1764562980000 },
     });
-    expect(run.mock.calls[0]?.[0]).toEqual(
+    const args = run.mock.calls[0]?.[0];
+    expect(args?.[0]).toBe("exec");
+    expect(args).not.toContain("compose");
+    expect(args).toEqual(
       expect.arrayContaining([
         "exec",
         "-T",
@@ -60,8 +66,19 @@ describe("readDatabaseFingerprint", () => {
         "openmapx",
       ]),
     );
-    const sql = run.mock.calls[0]?.[0].at(-1);
+    const sql = args?.at(-1);
     expect(sql).toContain("to_regclass('public.extension_migration')");
+  });
+
+  it("defers compose prefix construction to the default runner and wraps prefix errors", async () => {
+    writeFileSync(join(infraDir, ".env"), "UID=not-a-number\n");
+    const run = vi.fn().mockResolvedValue({ stdout: "1767000000000|0|\n" });
+    await expect(readDatabaseFingerprint(infraDir, { run })).resolves.toMatchObject({
+      newestMigrationAt: 1767000000000,
+    });
+    await expect(readDatabaseFingerprint(infraDir, { retryForMs: 0 })).rejects.toThrow(
+      /Database fingerprint unavailable: .*; postgis must be running$/,
+    );
   });
 
   it("reads drizzle.__drizzle_migrations.created_at directly without applying extract to it", async () => {
@@ -90,30 +107,92 @@ describe("readDatabaseFingerprint", () => {
   });
 
   it("returns the fingerprint when the third read succeeds after two failures", async () => {
+    const clock = fakeClock();
     const run = vi
       .fn()
       .mockRejectedValueOnce(new Error("refused"))
       .mockRejectedValueOnce(new Error("refused"))
       .mockResolvedValue({ stdout: "1|0|\n" });
     await expect(
-      readDatabaseFingerprint(infraDir, { run, now: fakeClock().now }),
+      readDatabaseFingerprint(infraDir, { run, now: clock.now, sleep: clock.sleep }),
     ).resolves.toMatchObject({ newestMigrationAt: 1 });
     expect(run).toHaveBeenCalledTimes(3);
+    expect(clock.sleeps).toEqual([5_000, 5_000]);
   });
 
-  it("retries while PostgreSQL restarts and gives up after five minutes", async () => {
+  it("retries every five seconds while PostgreSQL restarts and gives up after five minutes", async () => {
     const clock = fakeClock();
-    const run = vi.fn().mockRejectedValue(new Error("connection refused"));
+    const run = vi.fn(async () => {
+      if (run.mock.calls.length > 70) return { stdout: "1|0|\n" };
+      throw new Error("connection refused");
+    });
     await expect(
-      readDatabaseFingerprint(infraDir, { run, now: clock.now, retryForMs: 300_000 }),
-    ).rejects.toThrow("Database fingerprint unavailable");
-    expect(run.mock.calls.length).toBeGreaterThanOrEqual(60);
+      readDatabaseFingerprint(infraDir, {
+        run,
+        now: clock.now,
+        sleep: clock.sleep,
+        retryForMs: 300_000,
+      }),
+    ).rejects.toThrow(
+      "Database fingerprint unavailable: connection refused; postgis must be running",
+    );
+    expect(clock.sleeps).toHaveLength(60);
+    expect(clock.sleeps.every((ms) => ms === 5_000)).toBe(true);
+    expect(run.mock.calls.length).toBeLessThanOrEqual(61);
+    expect(run).toHaveBeenCalledTimes(61);
+  });
+
+  it("caps the final retry sleep at the time remaining", async () => {
+    const clock = fakeClock();
+    const run = vi.fn(async () => {
+      if (run.mock.calls.length > 10) return { stdout: "1|0|\n" };
+      throw new Error("connection refused");
+    });
+    await expect(
+      readDatabaseFingerprint(infraDir, {
+        run,
+        now: clock.now,
+        sleep: clock.sleep,
+        retryForMs: 12_000,
+      }),
+    ).rejects.toThrow(
+      "Database fingerprint unavailable: connection refused; postgis must be running",
+    );
+    expect(clock.sleeps).toEqual([5_000, 5_000, 2_000]);
+    expect(run).toHaveBeenCalledTimes(4);
+  });
+
+  it("still waits the default retry interval when only now is injected", async () => {
+    vi.useFakeTimers();
+    try {
+      const run = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("refused"))
+        .mockResolvedValue({ stdout: "1|0|\n" });
+      let settled = false;
+      const promise = readDatabaseFingerprint(infraDir, {
+        run,
+        now: () => Date.now(),
+      }).finally(() => {
+        settled = true;
+      });
+
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(settled).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(promise).resolves.toMatchObject({ newestMigrationAt: 1 });
+      expect(run).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not retry when retryForMs is 0", async () => {
     const run = vi.fn().mockRejectedValue(new Error("postgis down"));
     await expect(readDatabaseFingerprint(infraDir, { run, retryForMs: 0 })).rejects.toThrow(
-      "Database fingerprint unavailable: postgis down",
+      "Database fingerprint unavailable: postgis down; postgis must be running",
     );
     expect(run).toHaveBeenCalledTimes(1);
   });

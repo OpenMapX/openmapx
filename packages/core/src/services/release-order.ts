@@ -81,6 +81,11 @@ export function releaseRelation(
  * `schema_older` (when `fingerprint` is supplied), and `helper_interface`
  * (when `helperInterface` is supplied). `state_epoch` is raised during
  * manifest parsing via `ReleaseStateEpochError`.
+ *
+ * Returns `null` immediately when the relation is `same`. For `schema_older`,
+ * the message names the running manifest's migration head tag when it matches
+ * the database's recorded migration time; without a known tag, it shows the
+ * recorded migration time.
  */
 export function releaseRefusal(input: {
   current: OrderedRelease;
@@ -89,10 +94,13 @@ export function releaseRefusal(input: {
   helperInterface?: { candidate: readonly number[]; launcher: readonly number[] };
 }): ReleaseRefusal | null {
   const { current, candidate, fingerprint, helperInterface } = input;
+  const relation = releaseRelation(current, candidate);
+  if (relation === "same") return null;
+
   const candidateLabel = releaseLabel(candidate.manifest);
   const currentLabel = releaseLabel(current.manifest);
 
-  if (releaseRelation(current, candidate) === "older") {
+  if (relation === "older") {
     return {
       code: "older",
       message: `${candidateLabel} is older than the running ${currentLabel}. To return to an older release, restore a backup taken on it.`,
@@ -102,7 +110,8 @@ export function releaseRefusal(input: {
   const floor = releaseUpgradeFloor(candidate.manifest);
   if (
     floor !== null &&
-    (floor.sourceSequence === null || current.manifest.sourceSequence < floor.sourceSequence)
+    ((relation !== "promoted" && floor.sourceSequence === null) ||
+      (floor.sourceSequence !== null && current.manifest.sourceSequence < floor.sourceSequence))
   ) {
     return {
       code: "below_floor",

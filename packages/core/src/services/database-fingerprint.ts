@@ -92,6 +92,33 @@ function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+const DATABASE_FINGERPRINT_EXEC_ARGS = [
+  "exec",
+  "-T",
+  "-e",
+  `PGTZ=${DATABASE_SESSION_TIME_ZONE}`,
+  "postgis",
+  "psql",
+  "-U",
+  "postgres",
+  "-d",
+  "openmapx",
+  "-v",
+  "ON_ERROR_STOP=1",
+  "-At",
+  "-F",
+  "|",
+  "-c",
+  DATABASE_FINGERPRINT_SQL,
+] as const;
+
+function unavailableError(error: unknown): Error {
+  return new Error(
+    `Database fingerprint unavailable: ${errorMessage(error)}; postgis must be running`,
+    error instanceof Error ? { cause: error } : undefined,
+  );
+}
+
 /**
  * Reads the database's migration fingerprint through `docker compose exec`,
  * retrying every five seconds while PostgreSQL restarts until `retryForMs`
@@ -104,35 +131,17 @@ export async function readDatabaseFingerprint(
     signal?: AbortSignal;
     retryForMs?: number;
     now?: () => number;
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   },
 ): Promise<DatabaseFingerprint> {
-  const composeArgs = [
-    ...stackComposeArgs({
-      infraDir,
-      composePath: currentConfigurationFile(infraDir, GENERATED_COMPOSE_FILE),
-    }),
-    "exec",
-    "-T",
-    "-e",
-    `PGTZ=${DATABASE_SESSION_TIME_ZONE}`,
-    "postgis",
-    "psql",
-    "-U",
-    "postgres",
-    "-d",
-    "openmapx",
-    "-v",
-    "ON_ERROR_STOP=1",
-    "-At",
-    "-F",
-    "|",
-    "-c",
-    DATABASE_FINGERPRINT_SQL,
-  ];
   const runner: ComposeRunner =
     options?.run ??
     (async (args, runOptions) => {
-      const { stdout } = await execFileAsync("docker", [...args], {
+      const composePrefix = stackComposeArgs({
+        infraDir,
+        composePath: currentConfigurationFile(infraDir, GENERATED_COMPOSE_FILE),
+      });
+      const { stdout } = await execFileAsync("docker", [...composePrefix, ...args], {
         cwd: infraDir,
         signal: runOptions.signal,
         env: runOptions.env,
@@ -142,38 +151,32 @@ export async function readDatabaseFingerprint(
     });
   const retryForMs = options?.retryForMs ?? DEFAULT_RETRY_FOR_MS;
   const now = options?.now ?? Date.now;
+  const sleep = options?.sleep ?? sleepWithAbort;
   const signal = options?.signal;
   const startedAt = now();
 
   while (true) {
     if (signal?.aborted) {
-      throw new Error(
-        `Database fingerprint unavailable: ${errorMessage(signal.reason ?? "aborted")}`,
-      );
+      throw unavailableError(signal.reason ?? "aborted");
     }
     try {
-      const { stdout } = await runner(composeArgs, { signal, env: process.env });
+      const { stdout } = await runner(DATABASE_FINGERPRINT_EXEC_ARGS, {
+        signal,
+        env: process.env,
+      });
       return parseDatabaseFingerprint(stdout);
     } catch (error) {
       if (signal?.aborted || retryForMs <= 0) {
-        throw new Error(`Database fingerprint unavailable: ${errorMessage(error)}`, {
-          cause: error,
-        });
+        throw unavailableError(error);
       }
       const elapsed = now() - startedAt;
       if (elapsed >= retryForMs) {
-        throw new Error(`Database fingerprint unavailable: ${errorMessage(error)}`, {
-          cause: error,
-        });
+        throw unavailableError(error);
       }
-      if (!options?.now) {
-        try {
-          await sleepWithAbort(Math.min(RETRY_INTERVAL_MS, retryForMs - elapsed), signal);
-        } catch (abortError) {
-          throw new Error(`Database fingerprint unavailable: ${errorMessage(abortError)}`, {
-            cause: abortError,
-          });
-        }
+      try {
+        await sleep(Math.min(RETRY_INTERVAL_MS, retryForMs - elapsed), signal);
+      } catch (abortError) {
+        throw unavailableError(abortError);
       }
     }
   }
