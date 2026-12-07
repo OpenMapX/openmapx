@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import {
+  ADMIN_JOB_TYPES,
+  JOB_TYPES_WITH_OWN_ATTENTION,
+  MONITORING_PAUSE_JOB_TYPES,
+  type MonitoringPauseCandidate,
+  pausesMonitoring,
+} from "./vocabulary";
+
+const job = (
+  type: string,
+  payload: unknown,
+  extra: Partial<MonitoringPauseCandidate> = {},
+): MonitoringPauseCandidate => ({ type, status: "running", payload, result: {}, ...extra });
+const apply = { operation: "apply" };
+
+describe("administrative job vocabulary", () => {
+  it.each([
+    { label: "an update apply", candidate: job("system.update", apply), expected: true },
+    {
+      label: "an update finish",
+      candidate: job("system.update", { operation: "finish" }),
+      expected: true,
+    },
+    {
+      label: "an update without a readable operation",
+      candidate: job("system.update", null),
+      expected: true,
+    },
+    {
+      label: "an update check",
+      candidate: job("system.update", { operation: "check" }),
+      expected: false,
+    },
+    {
+      label: "a restore",
+      candidate: job("backup.operation.run", { operation: "restore" }),
+      expected: true,
+    },
+    {
+      label: "a backup create",
+      candidate: job("backup.operation.run", { operation: "create" }),
+      expected: false,
+    },
+    {
+      label: "a backup delete",
+      candidate: job("backup.operation.run", { operation: "delete" }),
+      expected: false,
+    },
+    {
+      label: "a service restart",
+      candidate: job("service.restart", { service: "valhalla" }),
+      expected: false,
+    },
+    {
+      label: "a queued update",
+      candidate: job("system.update", apply, { status: "queued" }),
+      expected: false,
+    },
+    {
+      label: "an update being cancelled",
+      candidate: job("system.update", apply, { status: "cancel_pending" }),
+      expected: true,
+    },
+    {
+      label: "a finished update",
+      candidate: job("system.update", apply, { status: "failed" }),
+      expected: false,
+    },
+    {
+      label: "an update resumed after an API restart",
+      candidate: job("system.update", apply, {
+        result: { observation: { state: "unknown", reason: "transport" } },
+      }),
+      expected: true,
+    },
+    {
+      label: "an update parked for recovery",
+      candidate: job("system.update", apply, {
+        result: { observation: { state: "unknown", reason: "recovery_required" } },
+      }),
+      expected: false,
+    },
+  ])("$label pauses monitoring: $expected", ({ candidate, expected }) => {
+    expect(pausesMonitoring(candidate)).toBe(expected);
+  });
+
+  it("lists only administrative job types", () => {
+    expect(JOB_TYPES_WITH_OWN_ATTENTION).toEqual(
+      expect.arrayContaining(["system.update", "backup.operation.run", "backup.prune"]),
+    );
+    expect(MONITORING_PAUSE_JOB_TYPES).toEqual(
+      expect.arrayContaining(["system.update", "backup.operation.run"]),
+    );
+    for (const type of [...JOB_TYPES_WITH_OWN_ATTENTION, ...MONITORING_PAUSE_JOB_TYPES]) {
+      expect(ADMIN_JOB_TYPES, type).toContain(type);
+    }
+  });
+});

@@ -111,3 +111,40 @@ export const SYSTEM_MAINTENANCE_JOB_TYPES = [
   "system.update",
   "system.diagnostics.collect",
 ] as const satisfies readonly AdminJobType[];
+
+/** Administrative job types that maintain their own attention items. */
+export const JOB_TYPES_WITH_OWN_ATTENTION = [
+  "system.update",
+  "backup.operation.run",
+  "backup.prune",
+] as const satisfies readonly AdminJobType[];
+
+/** Administrative job types that pause host monitoring while active. */
+export const MONITORING_PAUSE_JOB_TYPES = [
+  "system.update",
+  "backup.operation.run",
+] as const satisfies readonly AdminJobType[];
+
+export interface MonitoringPauseCandidate {
+  type: string;
+  status: string;
+  payload: unknown;
+  result: unknown;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+/** Whether an administrative job pauses host monitoring while active. */
+export function pausesMonitoring(job: MonitoringPauseCandidate): boolean {
+  if (job.status !== "running" && job.status !== "cancel_pending") return false;
+  if (!(MONITORING_PAUSE_JOB_TYPES as readonly string[]).includes(job.type)) return false;
+  const observation = asRecord(asRecord(job.result)?.observation);
+  if (observation?.reason === "recovery_required") return false;
+  const operation = asRecord(job.payload)?.operation;
+  if (job.type === "system.update") return operation !== "check";
+  if (job.type === "backup.operation.run") return operation === "restore";
+  return true;
+}
