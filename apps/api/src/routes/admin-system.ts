@@ -172,10 +172,7 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
 
   registerServiceAdminRoute(app, "getAdminSystemStorage", async (_request, reply) => {
     const result = await readStorageStatus();
-    if ("unavailable" in result) {
-      reply.status(503);
-      return result;
-    }
+    if ("unavailable" in result) reply.status(503);
     return result;
   });
 

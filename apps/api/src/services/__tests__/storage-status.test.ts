@@ -9,11 +9,12 @@ vi.mock("../../db", () => {
 
 const executeAndWait = vi.hoisted(() => vi.fn());
 const createApiOpsClient = vi.hoisted(() => vi.fn(() => ({})));
+const createDurableOpsKey = vi.hoisted(() => vi.fn(() => "opk1_storagereadstorageread"));
 
 vi.mock("../ops-client", async (original) => ({
   ...(await original<typeof import("../ops-client")>()),
   createApiOpsClient,
-  createDurableOpsKey: () => "opk1_storagereadstorageread",
+  createDurableOpsKey,
   executeAndWait,
 }));
 
@@ -40,6 +41,9 @@ describe("readStorageStatus", () => {
     await readStorageStatus();
     expect(executeAndWait).toHaveBeenCalledTimes(1);
     expect(executeAndWait.mock.calls[0]?.[1]).toEqual({ kind: "host.storage.inspect" });
+    expect(executeAndWait.mock.calls[0]?.[2]).toBe("opk1_storagereadstorageread");
+    expect(executeAndWait.mock.calls[0]?.[3]?.signal).toBeInstanceOf(AbortSignal);
+    expect(createDurableOpsKey).toHaveBeenCalledWith("admin.storage.inspect", "current");
     vi.setSystemTime(60_001);
     await readStorageStatus();
     expect(executeAndWait).toHaveBeenCalledTimes(2);

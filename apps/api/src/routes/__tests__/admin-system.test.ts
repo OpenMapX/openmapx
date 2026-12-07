@@ -408,6 +408,15 @@ describe("admin system routes", () => {
           sharedWith: ["docker"],
           level: "ok",
         },
+        {
+          id: "backups",
+          totalBytes: 500_000_000_000,
+          freeBytes: 20_000_000_000,
+          totalInodes: null,
+          freeInodes: null,
+          sharedWith: [],
+          level: "warning",
+        },
       ],
     };
     readStorageStatus.mockResolvedValueOnce(storage);
