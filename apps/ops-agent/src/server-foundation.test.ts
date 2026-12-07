@@ -1270,6 +1270,14 @@ describe("monitoring reads have their own capacity", () => {
       expect(general.statusCode).toBe(200);
       release.resolve();
       for (const read of await Promise.all(reads)) expect(read.statusCode).toBe(200);
+      const afterSettled = await app.inject(
+        post(
+          { kind: "services.inspect" },
+          "ops1_readAfterSettled000",
+          key("opk1_readAfterSettled000"),
+        ),
+      );
+      expect(afterSettled.statusCode).toBe(200);
     } finally {
       release.resolve();
       await app.close();
