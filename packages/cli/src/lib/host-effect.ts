@@ -132,7 +132,15 @@ export async function withHostTargets<T>(
     try {
       result = await heldLeases.run({ leaseId: lease.leaseId, owner }, run);
     } catch (error) {
-      await settleWith(undefined);
+      // The effect's own error is what the caller sees; a settlement that
+      // also fails leaves the targets held for the operator.
+      try {
+        await settleWith(undefined);
+      } catch {
+        log.err(
+          `The targets of ${input.kind} stay held. Check the containers, then run \`openmapx control resolve --op ${owner.operationKey} --as committed|failed\`.`,
+        );
+      }
       throw error;
     }
     await settleWith(result);

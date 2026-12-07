@@ -70,6 +70,70 @@ export const leaseRecordSchema = z.strictObject({
   createdAt: z.number().int().nonnegative().safe(),
 });
 export type LeaseRecord = z.infer<typeof leaseRecordSchema>;
+
+/**
+ * A lease as `leases.json` holds it, which a later release may have written:
+ * unknown fields are kept at every level, and a closed value this release does
+ * not know is read as a bounded string. Such a node is never held or settled
+ * known, so it keeps its targets. What a writer adds is checked with the
+ * strict schemas above.
+ */
+const storedValue = z.string().min(1).max(128);
+const storedExecutionRefSchema = z
+  .looseObject({
+    executor: storedValue,
+    principal: storedValue,
+    executionId: z.string().max(128),
+    operationKey: executionRefSchema.shape.operationKey,
+    operationFingerprint: executionRefSchema.shape.operationFingerprint,
+    fingerprint: executionRefSchema.shape.fingerprint,
+    deadlineAt: executionRefSchema.shape.deadlineAt,
+  })
+  .refine((x) =>
+    x.executor === "ops-agent"
+      ? /^job1_[A-Za-z0-9_-]{16,64}$/.test(x.executionId)
+      : x.executor === "data-manager" || x.executor === "host-cli"
+        ? z.uuid().safeParse(x.executionId).success
+        : true,
+  );
+export type StoredExecutionRef = z.infer<typeof storedExecutionRefSchema>;
+const storedSettlementSchema = z.looseObject({
+  identity: storedExecutionRefSchema,
+  outcome: storedValue,
+  publication: storedValue,
+  terminalReceiptDigest: leaseSettlementSchema.shape.terminalReceiptDigest,
+});
+export type StoredLeaseSettlement = z.infer<typeof storedSettlementSchema>;
+const storedChildSchema = z.looseObject({
+  key: z.uuid(),
+  parentKey: z.uuid().nullable(),
+  parent: storedExecutionRefSchema,
+  execution: storedExecutionRefSchema,
+  kind: storedValue,
+  phase: storedValue,
+  recipient: storedValue,
+  targets: leaseTargetsSchema,
+  origin: leaseChildIntentSchema.shape.origin,
+  evidence: leaseChildIntentSchema.shape.evidence,
+  adopted: z.boolean(),
+  state: storedValue,
+  settlement: storedSettlementSchema.optional(),
+});
+export type StoredLeaseChild = z.infer<typeof storedChildSchema>;
+export const leaseStoreRecordSchema = z.looseObject({
+  leaseId: z.uuid(),
+  owner: storedExecutionRefSchema,
+  ownerKind: storedValue,
+  targets: leaseTargetsSchema,
+  state: storedValue,
+  settlement: storedSettlementSchema.optional(),
+  children: z.array(storedChildSchema).max(64),
+  createdAt: z.number().int().nonnegative().safe(),
+});
+export type StoredLeaseRecord = z.infer<typeof leaseStoreRecordSchema>;
+/** The node states this release knows; any other is neither held nor settled. */
+export const LEASE_NODE_STATES: readonly string[] = nodeStateSchema.options;
+
 const holderSchema = leaseRecordSchema.pick({
   leaseId: true,
   owner: true,

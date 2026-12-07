@@ -18,6 +18,7 @@ import {
   createControlRootOperationKey,
   type ExecutionRef,
   executionFingerprint,
+  executionRefSchema,
   opsOperationFingerprint,
 } from "@openmapx/core/ops";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
@@ -348,7 +349,7 @@ describe("configuration helper", () => {
       leaseId,
       key: handoffId,
       settlement: {
-        identity: child.execution,
+        identity: executionRefSchema.parse(child.execution),
         outcome: "failed_without_effect",
         publication: "not_started",
         terminalReceiptDigest: "e".repeat(64),

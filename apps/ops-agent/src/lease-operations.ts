@@ -1,9 +1,9 @@
 import {
   type ControlInstallation,
   controlRegisteredServiceIds,
-  type LeaseRecord,
   type LeaseStore,
   leaseRules,
+  type StoredLeaseRecord,
   TargetBusyError,
 } from "@openmapx/core/build-artifacts";
 import {
@@ -13,11 +13,18 @@ import {
   type OpsRole,
 } from "@openmapx/core/ops";
 import { childPhaseKinds } from "../../../packages/core/src/build-artifacts/lease-store";
+import { leaseRecordSchema } from "../../../packages/core/src/ops/lease-records";
 
 type LeaseOperation = Extract<
   OpsOperation,
   { kind: "lease.acquire" | "lease.read" | "lease.update" }
 >;
+
+/**
+ * Data-manager's lease results stay strict: it holds only leases it or the
+ * agent wrote for it, so a lease this release cannot write is refused here.
+ */
+const sent = (lease: StoredLeaseRecord) => leaseRecordSchema.parse(lease);
 
 /**
  * Leases data-manager holds through the agent. It changes only leases its own
@@ -33,7 +40,7 @@ export async function runLeaseOperation(
   operation: LeaseOperation,
 ): Promise<OpsResultFor<LeaseOperation["kind"]>> {
   if (role !== "data-manager") throw new LeaseRefused();
-  const owned = (lease: LeaseRecord | undefined) =>
+  const owned = (lease: StoredLeaseRecord | undefined) =>
     lease && lease.owner.executor === role ? lease : undefined;
   const now = Date.now();
   if (operation.kind === "lease.acquire") {
@@ -45,14 +52,16 @@ export async function runLeaseOperation(
       throw new LeaseRefused();
     try {
       const lease = await store.update((leases) => leaseRules.acquire(leases, operation, now));
-      return { outcome: "acquired", lease };
+      return { outcome: "acquired", lease: sent(lease) };
     } catch (error) {
       if (!(error instanceof TargetBusyError)) throw error;
       const { leaseId, owner, ownerKind, state } = error.holder;
       return {
         outcome: "busy",
         target: error.target,
-        holder: { leaseId, owner, ownerKind, state },
+        holder: leaseRecordSchema
+          .pick({ leaseId: true, owner: true, ownerKind: true, state: true })
+          .parse({ leaseId, owner, ownerKind, state }),
       };
     }
   }
@@ -60,9 +69,8 @@ export async function runLeaseOperation(
     // Another holder's lease on data-manager is shown, never changed, so
     // data-manager can check the lease a hardlink plan's sender names.
     const lease = store.get(operation.leaseId);
-    return {
-      lease: owned(lease) ?? (lease?.targets.includes("data-manager") ? lease : null),
-    };
+    const shown = owned(lease) ?? (lease?.targets.includes("data-manager") ? lease : undefined);
+    return { lease: shown ? sent(shown) : null };
   }
   const lease = await store.update((leases) => {
     const current = owned(leases.find((value) => value.leaseId === operation.leaseId));
@@ -101,7 +109,7 @@ export async function runLeaseOperation(
         return undefined;
     }
   });
-  return { lease: lease ?? null };
+  return { lease: lease ? sent(lease) : null };
 }
 
 export class LeaseRefused extends Error {

@@ -1,0 +1,288 @@
+{
+  "version": 1,
+  "leases": [
+    {
+      "leaseId": "b54f5401-355e-4369-8e93-ad1bf57e5009",
+      "owner": {
+        "executor": "ops-agent",
+        "principal": "api",
+        "executionId": "job1_releasePrepareRoot0001",
+        "operationKey": "opk1_releasePrepareRoot0001",
+        "operationFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "deadlineAt": 1800093600000
+      },
+      "ownerKind": "configurationMaintenance.prepare",
+      "targets": [
+        "api",
+        "web"
+      ],
+      "state": "held",
+      "children": [
+        {
+          "key": "3e9f4b5d-6a7c-4d8e-9f0a-1b2c3d4e5f60",
+          "parentKey": null,
+          "parent": {
+            "executor": "ops-agent",
+            "principal": "api",
+            "executionId": "job1_releasePrepareRoot0001",
+            "operationKey": "opk1_releasePrepareRoot0001",
+            "operationFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "deadlineAt": 1800093600000
+          },
+          "execution": {
+            "executor": "data-manager",
+            "principal": "data-manager",
+            "executionId": "2d8e3a4c-5f6b-4c7d-8e8f-9a0b1c2d3e4f",
+            "operationKey": "opk1_EX6ZMXYP3Q2hvAOjrflEqrDX_41dLYcs",
+            "operationFingerprint": "3333333333333333333333333333333333333333333333333333333333333333",
+            "fingerprint": "4444444444444444444444444444444444444444444444444444444444444444",
+            "deadlineAt": 1800001800000
+          },
+          "kind": "configuration-maintenance.prepare",
+          "phase": "configuration-fence",
+          "recipient": "data-manager",
+          "targets": [
+            "api",
+            "web"
+          ],
+          "evidence": {
+            "maintenanceId": "4fa05c6e-7b8d-4e9f-8a1b-2c3d4e5f6071",
+            "candidateId": "50b16d7f-8c9e-4f0a-9b2c-3d4e5f607182",
+            "planDigest": "5555555555555555555555555555555555555555555555555555555555555555"
+          },
+          "adopted": true,
+          "state": "settled",
+          "settlement": {
+            "identity": {
+              "executor": "data-manager",
+              "principal": "data-manager",
+              "executionId": "2d8e3a4c-5f6b-4c7d-8e8f-9a0b1c2d3e4f",
+              "operationKey": "opk1_EX6ZMXYP3Q2hvAOjrflEqrDX_41dLYcs",
+              "operationFingerprint": "3333333333333333333333333333333333333333333333333333333333333333",
+              "fingerprint": "4444444444444444444444444444444444444444444444444444444444444444",
+              "deadlineAt": 1800001800000
+            },
+            "outcome": "committed",
+            "publication": "committed",
+            "terminalReceiptDigest": "6666666666666666666666666666666666666666666666666666666666666666"
+          }
+        },
+        {
+          "key": "7769e777-fa68-47cc-8cf3-5c150abadf4a",
+          "parentKey": null,
+          "parent": {
+            "executor": "ops-agent",
+            "principal": "api",
+            "executionId": "job1_releasePrepareRoot0001",
+            "operationKey": "opk1_releasePrepareRoot0001",
+            "operationFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "deadlineAt": 1800093600000
+          },
+          "execution": {
+            "executor": "ops-agent",
+            "principal": "api",
+            "executionId": "job1_kN3KIKu5C7w88qC-VCSdXdt9f8k4kxFN",
+            "operationKey": "opk1_pTuTuBUf8YCX8V-ckhaNjUlXXnyf_US9",
+            "operationFingerprint": "1d1578aac3441cd0ebcec55eb8cbfe9a466cb95cff03d95dfc608d540c0a4811",
+            "fingerprint": "70819c956a8c7ddc5b6565327e04eb1bd9d2a7dacfcc6c9d730aeadb9d3b1a13",
+            "deadlineAt": 1800093600000
+          },
+          "kind": "release-helper",
+          "phase": "release-handoff",
+          "recipient": "ops-agent",
+          "targets": [
+            "api",
+            "web"
+          ],
+          "adopted": false,
+          "state": "held"
+        },
+        {
+          "key": "61c27e80-9daf-4a1b-8c3d-4e5f60718293",
+          "parentKey": "7769e777-fa68-47cc-8cf3-5c150abadf4a",
+          "parent": {
+            "executor": "ops-agent",
+            "principal": "api",
+            "executionId": "job1_kN3KIKu5C7w88qC-VCSdXdt9f8k4kxFN",
+            "operationKey": "opk1_pTuTuBUf8YCX8V-ckhaNjUlXXnyf_US9",
+            "operationFingerprint": "1d1578aac3441cd0ebcec55eb8cbfe9a466cb95cff03d95dfc608d540c0a4811",
+            "fingerprint": "70819c956a8c7ddc5b6565327e04eb1bd9d2a7dacfcc6c9d730aeadb9d3b1a13",
+            "deadlineAt": 1800093600000
+          },
+          "execution": {
+            "executor": "host-cli",
+            "principal": "host-cli",
+            "executionId": "9ba1f258-a42f-4ef6-88fe-dead38959ae9",
+            "operationKey": "opk1_oG-PwS4_ULfBp9xxU6zp1mIrtQIJmiRt",
+            "operationFingerprint": "6e9487fbf0857d1574c52ffbfdf1644c67fe07b51a3ba977ebaa6e1c5ebaa2d4",
+            "fingerprint": "35f1ad15e450e10cafbc2639766063272afb3a78546d3618355123f63a8eb1cd",
+            "deadlineAt": 1800086700000
+          },
+          "kind": "release-helper",
+          "phase": "release-helper",
+          "recipient": "release-helper",
+          "targets": [
+            "api",
+            "web"
+          ],
+          "adopted": true,
+          "state": "held"
+        }
+      ],
+      "createdAt": 1800000000000
+    },
+    {
+      "leaseId": "6a5abf8e-b5ce-43ca-86f6-40027520b477",
+      "owner": {
+        "executor": "ops-agent",
+        "principal": "api",
+        "executionId": "job1_releaseFinishRoot00001",
+        "operationKey": "opk1_releaseFinishRoot00001",
+        "operationFingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "fingerprint": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "deadlineAt": 1800093600000
+      },
+      "ownerKind": "release.finish",
+      "targets": [
+        "data-manager",
+        "motis"
+      ],
+      "state": "held",
+      "children": [
+        {
+          "key": "ed072331-1efc-4481-8d4d-b5197258e98f",
+          "parentKey": null,
+          "parent": {
+            "executor": "ops-agent",
+            "principal": "api",
+            "executionId": "job1_releaseFinishRoot00001",
+            "operationKey": "opk1_releaseFinishRoot00001",
+            "operationFingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "fingerprint": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "deadlineAt": 1800093600000
+          },
+          "execution": {
+            "executor": "ops-agent",
+            "principal": "api",
+            "executionId": "job1_gqlERFVed0Pz1v4XJppFVjL-MiYFQkJe",
+            "operationKey": "opk1_8W5iVg6LTKsZX5IEfXYUZEuvE_cTgjux",
+            "operationFingerprint": "1d1578aac3441cd0ebcec55eb8cbfe9a466cb95cff03d95dfc608d540c0a4811",
+            "fingerprint": "70819c956a8c7ddc5b6565327e04eb1bd9d2a7dacfcc6c9d730aeadb9d3b1a13",
+            "deadlineAt": 1800093600000
+          },
+          "kind": "release-helper",
+          "phase": "release-handoff",
+          "recipient": "ops-agent",
+          "targets": [
+            "data-manager",
+            "motis"
+          ],
+          "adopted": false,
+          "state": "held"
+        },
+        {
+          "key": "72d38f91-aeb0-4b2c-9d4e-5f6071829304",
+          "parentKey": "ed072331-1efc-4481-8d4d-b5197258e98f",
+          "parent": {
+            "executor": "ops-agent",
+            "principal": "api",
+            "executionId": "job1_gqlERFVed0Pz1v4XJppFVjL-MiYFQkJe",
+            "operationKey": "opk1_8W5iVg6LTKsZX5IEfXYUZEuvE_cTgjux",
+            "operationFingerprint": "1d1578aac3441cd0ebcec55eb8cbfe9a466cb95cff03d95dfc608d540c0a4811",
+            "fingerprint": "70819c956a8c7ddc5b6565327e04eb1bd9d2a7dacfcc6c9d730aeadb9d3b1a13",
+            "deadlineAt": 1800093600000
+          },
+          "execution": {
+            "executor": "host-cli",
+            "principal": "host-cli",
+            "executionId": "ef3d0423-06c0-4a98-b08e-b24d211361c9",
+            "operationKey": "opk1_-0eruipXgFi3j574rCgDgU-TUN1vRvze",
+            "operationFingerprint": "44410db30b996d0d86edf0877d564c13b07ea8eebeb7db474cec94b75e74eb63",
+            "fingerprint": "aef161424225aed03e826c06b607af5b71a0c3e43581dbf8db405d259dd086a6",
+            "deadlineAt": 1800086580000
+          },
+          "kind": "release-helper",
+          "phase": "release-helper",
+          "recipient": "release-helper",
+          "targets": [
+            "data-manager",
+            "motis"
+          ],
+          "adopted": true,
+          "state": "settled",
+          "settlement": {
+            "identity": {
+              "executor": "host-cli",
+              "principal": "host-cli",
+              "executionId": "ef3d0423-06c0-4a98-b08e-b24d211361c9",
+              "operationKey": "opk1_-0eruipXgFi3j574rCgDgU-TUN1vRvze",
+              "operationFingerprint": "44410db30b996d0d86edf0877d564c13b07ea8eebeb7db474cec94b75e74eb63",
+              "fingerprint": "aef161424225aed03e826c06b607af5b71a0c3e43581dbf8db405d259dd086a6",
+              "deadlineAt": 1800086580000
+            },
+            "outcome": "committed",
+            "publication": "committed",
+            "terminalReceiptDigest": "8534fd659725abf07cf0aabc05af3c9ec279ba662c40d751792fd0124e29857d"
+          }
+        }
+      ],
+      "createdAt": 1800000120000
+    },
+    {
+      "leaseId": "efe48dd0-d9fb-4157-8594-d50d1029df48",
+      "owner": {
+        "executor": "host-cli",
+        "principal": "host-cli",
+        "executionId": "0b6c1e2a-3d4f-4a5b-8c6d-7e8f9a0b1c2d",
+        "operationKey": "opk1_hostReleaseRevert00001",
+        "operationFingerprint": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "deadlineAt": 1800086400000
+      },
+      "ownerKind": "release.revert",
+      "targets": [
+        "osrm",
+        "photon"
+      ],
+      "state": "held",
+      "children": [],
+      "createdAt": 1800000420000
+    },
+    {
+      "leaseId": "056325cb-c257-4717-8ad2-73a5a56dd649",
+      "owner": {
+        "executor": "host-cli",
+        "principal": "host-cli",
+        "executionId": "1c7d2f3b-4e5a-4b6c-9d7e-8f9a0b1c2d3e",
+        "operationKey": "opk1_hostBackupCreate000001",
+        "operationFingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+        "fingerprint": "2222222222222222222222222222222222222222222222222222222222222222",
+        "deadlineAt": 1800007200000
+      },
+      "ownerKind": "backup.create",
+      "targets": [
+        "postgis"
+      ],
+      "state": "settled",
+      "settlement": {
+        "identity": {
+          "executor": "host-cli",
+          "principal": "host-cli",
+          "executionId": "1c7d2f3b-4e5a-4b6c-9d7e-8f9a0b1c2d3e",
+          "operationKey": "opk1_hostBackupCreate000001",
+          "operationFingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+          "fingerprint": "2222222222222222222222222222222222222222222222222222222222222222",
+          "deadlineAt": 1800007200000
+        },
+        "outcome": "committed",
+        "publication": "committed",
+        "terminalReceiptDigest": "7777777777777777777777777777777777777777777777777777777777777777"
+      },
+      "children": [],
+      "createdAt": 1800000480000
+    }
+  ]
+}

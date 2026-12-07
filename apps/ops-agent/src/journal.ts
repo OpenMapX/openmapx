@@ -4,6 +4,7 @@ import { mkdir, open, opendir, rename, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
   type JournalExecution,
+  journalExecutionAdmitSchema,
   journalExecutionSchema,
   type LeaseChildRef,
   leaseChildRefSchema,
@@ -143,8 +144,44 @@ function admissionOf({ progress: _progress, ...admission }: JournalExecution) {
   return admission;
 }
 
-function exactKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
-  return Object.keys(value).every((key) => allowed.includes(key));
+/** The fields of a row this release writes. */
+const JOURNAL_ROW_KEYS: readonly string[] = [
+  "executionVersion",
+  "leaseChild",
+  "requestVersion",
+  "admittedAt",
+  "deadlineAt",
+  "operationFingerprint",
+  "requestedDeadlineAt",
+  "deploymentBudgetMs",
+  "parent",
+  "diagnostics",
+  "failureResult",
+  "progressResult",
+  "role",
+  "operation",
+  "operationId",
+  "operationKey",
+  "fingerprint",
+  "resourceId",
+  "state",
+  "submittedAt",
+  "updatedAt",
+  "result",
+  "errorClass",
+  "terminalAt",
+  "terminationRequestedAt",
+  "interrupted",
+  "execution",
+  "settlement",
+];
+/** A later release may add fields to a row; they are kept as read, within these bounds. */
+const MAX_UNKNOWN_ROW_FIELDS = 32;
+const UNKNOWN_ROW_FIELD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const UNKNOWN_JOB_STATE = /^[a-z_]{1,64}$/;
+
+function unknownKeys(value: Record<string, unknown>): string[] {
+  return Object.keys(value).filter((key) => !JOURNAL_ROW_KEYS.includes(key));
 }
 
 function iso(value: unknown): value is string {
@@ -185,11 +222,12 @@ function rowOf(job: PersistedOpsJob): Record<string, unknown> {
  * A row's identity: its ids, keys, role, state, timestamps and settlement.
  * Every row must have one this release reads, whichever release wrote it, or
  * the journal is refused. The writer's protocol version is data, not a
- * requirement.
+ * requirement. A state a later release wrote is read as unfinished.
  */
 function parseIdentity(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid");
   const raw = value as Record<string, unknown>;
+  const known = JOB_STATES.has(raw.state as OpsJobState);
   const terminal = TERMINAL_STATES.has(raw.state as OpsJobState);
   if (
     !Number.isSafeInteger(raw.requestVersion) ||
@@ -203,12 +241,16 @@ function parseIdentity(value: unknown): Record<string, unknown> {
     !FINGERPRINT.test(raw.fingerprint) ||
     typeof raw.resourceId !== "string" ||
     typeof raw.state !== "string" ||
-    !JOB_STATES.has(raw.state as OpsJobState) ||
+    (!known && !UNKNOWN_JOB_STATE.test(raw.state)) ||
     !iso(raw.submittedAt) ||
     !iso(raw.updatedAt) ||
     raw.admittedAt !== Date.parse(raw.submittedAt as string) ||
     !Number.isSafeInteger(raw.deadlineAt) ||
-    (terminal ? !iso(raw.terminalAt) : raw.terminalAt !== undefined) ||
+    (terminal
+      ? !iso(raw.terminalAt)
+      : known
+        ? raw.terminalAt !== undefined
+        : raw.terminalAt !== undefined && !iso(raw.terminalAt)) ||
     (raw.terminationRequestedAt !== undefined && !iso(raw.terminationRequestedAt)) ||
     (raw.settlement !== undefined &&
       (raw.state !== "succeeded" || !opsSettlementSchema.safeParse(raw.settlement).success))
@@ -254,41 +296,18 @@ function foreignJob(identity: Record<string, unknown>, now: () => Date): Foreign
   };
 }
 
-/** A row this release reads whole: its identity, and its operation, result
- * and execution under the current schemas. */
-function parseJob(value: unknown): PersistedOpsJob {
+/**
+ * A row this release reads whole: its identity, and its operation, result
+ * and execution under the current schemas. Fields a later release added are
+ * kept as read; a row of this release's own (`exact`) has none.
+ */
+function parseJob(value: unknown, exact: boolean): PersistedOpsJob {
   const raw = parseIdentity(value);
+  const unknown = unknownKeys(raw);
   if (
-    !exactKeys(raw, [
-      "executionVersion",
-      "leaseChild",
-      "requestVersion",
-      "admittedAt",
-      "deadlineAt",
-      "operationFingerprint",
-      "requestedDeadlineAt",
-      "deploymentBudgetMs",
-      "parent",
-      "diagnostics",
-      "failureResult",
-      "progressResult",
-      "role",
-      "operation",
-      "operationId",
-      "operationKey",
-      "fingerprint",
-      "resourceId",
-      "state",
-      "submittedAt",
-      "updatedAt",
-      "result",
-      "errorClass",
-      "terminalAt",
-      "terminationRequestedAt",
-      "interrupted",
-      "execution",
-      "settlement",
-    ]) ||
+    !JOB_STATES.has(raw.state as OpsJobState) ||
+    (exact ? unknown.length > 0 : unknown.length > MAX_UNKNOWN_ROW_FIELDS) ||
+    unknown.some((key) => !UNKNOWN_ROW_FIELD.test(key)) ||
     raw.executionVersion !== JOURNAL_EXECUTION_VERSION ||
     (raw.interrupted !== undefined && (raw.interrupted !== true || raw.state !== "failed")) ||
     (raw.errorClass !== undefined &&
@@ -297,7 +316,10 @@ function parseJob(value: unknown): PersistedOpsJob {
     throw new Error("invalid");
   }
   if (raw.leaseChild !== undefined) leaseChildRefSchema.parse(raw.leaseChild);
-  if (raw.execution !== undefined) raw.execution = journalExecutionSchema.parse(raw.execution);
+  if (raw.execution !== undefined)
+    raw.execution = (exact ? journalExecutionAdmitSchema : journalExecutionSchema).parse(
+      raw.execution,
+    );
   const operation = opsOperationSchema.parse(raw.operation);
   if (
     opsOperationFingerprint(operation) !== raw.operationFingerprint ||
@@ -370,33 +392,28 @@ function parseFile(
   bytes: Uint8Array,
   maxEntries: number,
   now: () => Date,
-): { jobs: PersistedOpsJob[]; foreign: ForeignOpsJob[] } {
+): { jobs: PersistedOpsJob[]; foreign: ForeignOpsJob[]; unknown: Record<string, unknown> } {
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const decoded = JSON.parse(text) as unknown;
   if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) throw new Error("invalid");
-  const raw = decoded as Record<string, unknown>;
-  if (
-    Object.keys(raw).sort().join(",") !== "jobs,version" ||
-    raw.version !== OPS_JOB_JOURNAL_VERSION ||
-    !Array.isArray(raw.jobs) ||
-    raw.jobs.length > maxEntries
-  ) {
+  // Top-level fields a later release added are kept as read.
+  const { version, jobs: entries, ...unknown } = decoded as Record<string, unknown>;
+  if (version !== OPS_JOB_JOURNAL_VERSION || !Array.isArray(entries) || entries.length > maxEntries)
     throw new Error("invalid");
-  }
   const jobs: PersistedOpsJob[] = [];
   const foreign: ForeignOpsJob[] = [];
-  for (const entry of raw.jobs) {
+  for (const entry of entries) {
     const identity = parseIdentity(entry);
     let job: PersistedOpsJob | undefined;
     try {
-      job = parseJob(structuredClone(identity));
+      job = parseJob(structuredClone(identity), false);
     } catch {
       foreign.push(foreignJob(identity, now));
     }
     if (job) jobs.push(job);
   }
   if (!uniqueIdentities([...jobs, ...foreign])) throw new Error("invalid");
-  return { jobs, foreign };
+  return { jobs, foreign, unknown };
 }
 
 async function syncDirectory(directory: string): Promise<void> {
@@ -490,20 +507,27 @@ export async function openOpsJobJournal(
   const now = options.now ?? (() => new Date());
   let current: PersistedOpsJob[] = [];
   let foreign: ForeignOpsJob[] = [];
+  let unknownTopLevel: Record<string, unknown> = {};
   try {
     await prepareJournalDirectory(path);
     const bytes = await safeRead(path, maxBytes);
-    if (bytes) ({ jobs: current, foreign } = parseFile(bytes, maxEntries, now));
+    if (bytes)
+      ({ jobs: current, foreign, unknown: unknownTopLevel } = parseFile(bytes, maxEntries, now));
   } catch {
     throw new Error("Ops job journal is unavailable");
   }
+  // Rows read from the file may carry fields a later release added; a row this
+  // release adds carries only the fields it knows.
+  const read = new Set(current.map((record) => record.operationId));
   let chain = Promise.resolve();
 
   const writeSnapshot = async (
     records: readonly PersistedOpsJob[],
     keep: readonly string[] | undefined,
   ): Promise<void> => {
-    const validated = records.map((record) => parseJob(rowOf(record)));
+    const validated = records.map((record) =>
+      parseJob(rowOf(record), !read.has(record.operationId)),
+    );
     const retainedForeign =
       keep === undefined
         ? foreign
@@ -543,6 +567,7 @@ export async function openOpsJobJournal(
     }
     const bytes = Buffer.from(
       JSON.stringify({
+        ...unknownTopLevel,
         version: OPS_JOB_JOURNAL_VERSION,
         jobs: [...validated.map(rowOf), ...retainedForeign.map((entry) => entry.row)],
       }),

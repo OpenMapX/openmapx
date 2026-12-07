@@ -13,6 +13,7 @@ import { heldTargets } from "./__fixtures__/held-targets";
 import { controlDigest } from "./control-records";
 import { fixedChildAddress } from "./fixed-configuration-maintenance";
 import {
+  abandonUnstartedLease,
   type LeaseRecord,
   type LeaseSettlement,
   leasedUntilByService,
@@ -248,6 +249,62 @@ describe("the agent's lease store", () => {
     expect(
       Object.fromEntries(leasedUntilByService([lease([child("release-helper", "later-helper")])])),
     ).toEqual({ api: new Date(owner.deadlineAt).toISOString() });
+  });
+
+  it("counts a lease, or a child, in a state this release does not know as leased", () => {
+    const owner = { ...execution("ops-agent"), deadlineAt: 1_800_000_000_000 };
+    const leased = { api: new Date(owner.deadlineAt).toISOString() };
+    const parked = {
+      leaseId: randomUUID(),
+      owner,
+      ownerKind: "release.revert",
+      targets: ["api"],
+      state: "parked",
+      children: [],
+      createdAt: 0,
+    };
+    expect(Object.fromEntries(leasedUntilByService([parked]))).toEqual(leased);
+    const settledWithParkedChild = {
+      ...parked,
+      state: "settled",
+      settlement: settled(owner),
+      children: [
+        {
+          key: randomUUID(),
+          parentKey: null,
+          parent: owner,
+          execution: execution("ops-agent"),
+          kind: "release-helper",
+          phase: "release-handoff",
+          recipient: "ops-agent",
+          targets: ["api"],
+          adopted: true,
+          state: "parked",
+        },
+      ],
+    };
+    expect(Object.fromEntries(leasedUntilByService([settledWithParkedChild]))).toEqual(leased);
+  });
+
+  it("never abandons a lease in a state this release does not know", async () => {
+    const { store } = backend(),
+      owner = execution(),
+      held = execution();
+    const record = (by: ExecutionRef, state: string) => ({
+      leaseId: rootLeaseId(by),
+      owner: by,
+      ownerKind: "service.restart",
+      targets: [state === "held" ? "alpha" : "beta"],
+      state,
+      children: [],
+      createdAt: 0,
+    });
+    await store.update((leases) => {
+      leases.push(record(owner, "parked"), record(held, "held"));
+    });
+    await abandonUnstartedLease(store, rootLeaseId(owner), owner);
+    await abandonUnstartedLease(store, rootLeaseId(held), held);
+    expect(store.list().map((lease) => lease.state)).toEqual(["parked"]);
   });
 });
 

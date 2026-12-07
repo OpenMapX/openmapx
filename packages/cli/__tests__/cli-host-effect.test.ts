@@ -223,4 +223,29 @@ describe("host effects under a lease", () => {
     ).rejects.toThrow("The host root's settlement must be known");
     expect(held()).toEqual(["api"]);
   });
+
+  it("keeps the effect's error when its settlement also fails, and names the resolve command", async () => {
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(
+      withHostTargets(
+        {
+          kind: "release.revert",
+          targets: ["api"],
+          settlementOf: () => {
+            throw new Error("settlement failed");
+          },
+        },
+        async () => {
+          throw new Error("helper failed");
+        },
+      ),
+    ).rejects.toThrow("helper failed");
+    expect(held()).toEqual(["api"]);
+    const [owner] = storeLeases();
+    expect(owner).toBeDefined();
+    expect(stderr).toHaveBeenCalledWith(
+      expect.stringContaining(`openmapx control resolve --op ${owner?.owner.operationKey}`),
+    );
+    stderr.mockRestore();
+  });
 });

@@ -3,7 +3,9 @@ import { canonicalJson } from "../ops/canonical-json";
 import { opsOperationSchema } from "../ops/contract";
 import { controlOriginSchema } from "../ops/control-root-key";
 import type { ExecutionRef, VerifiedParentExecution } from "../ops/execution-identity";
+import { executionRefSchema } from "../ops/execution-ref";
 import { opsOperationFingerprint } from "../ops/fingerprint";
+import { leaseChildSchema } from "../ops/lease-records";
 import { verifiedParentOrigins, verifiedParents } from "../ops/verified-parent-internal";
 import type { DataManagerTransport } from "../services/data-manager/transport";
 import { controlDigest, type InstallationState, targetSchema } from "./control-records";
@@ -38,12 +40,12 @@ import {
   furtherEdges,
   knownSettlement,
   type LeaseBackend,
-  type LeaseRecord,
   leaseChildrenOf,
   leaseNodeForward,
   localLeases,
   requireLocalLeases,
   rootLeaseId,
+  type StoredLeaseRecord,
   sameExecution,
   settledKnown,
 } from "./lease-store";
@@ -75,7 +77,7 @@ interface State {
   authority?: ExecutionHandle;
   settlementOnly?: boolean;
   /** A remote lease is only read when asked; this remembers what was last seen. */
-  seen?: LeaseRecord;
+  seen?: StoredLeaseRecord;
   canceled?: boolean;
 }
 const handles = new WeakMap<object, State>();
@@ -107,7 +109,7 @@ function handleFor(state: State): TargetLeaseAuthority {
   return lease;
 }
 /** The current record of a lease the role can read without waiting, else the last one seen. */
-function current(s: State): LeaseRecord | undefined {
+function current(s: State): StoredLeaseRecord | undefined {
   const local = localLeases(s.backend);
   if (local) {
     const record = local.readSync(s.leaseId);
@@ -116,7 +118,7 @@ function current(s: State): LeaseRecord | undefined {
   }
   return s.seen;
 }
-async function fresh(s: State): Promise<LeaseRecord | undefined> {
+async function fresh(s: State): Promise<StoredLeaseRecord | undefined> {
   s.seen = await s.backend.read(s.leaseId);
   return s.seen;
 }
@@ -171,7 +173,8 @@ export async function delegateArtifactTargetLease(
     execution: ExecutionRef;
     phase: ControlChildPhase;
     serviceIds: readonly string[];
-    recipient: ControlRecipient;
+    /** A release helper's child is recorded in the lease store only, never delegated here. */
+    recipient: Exclude<ControlRecipient, "release-helper">;
     /** A fixed CLI child's key, chosen with its spawn record; others get a fresh one. */
     childKey?: string;
     evidence?: Record<string, unknown>;
@@ -259,11 +262,13 @@ export function inspectArtifactDelegation(options: {
 }) {
   const local = installationState(options.installation);
   const lease = requireLocalLeases(local.leases).readSync(options.leaseChild.leaseId),
-    grant = lease?.children.find((child) => child.key === options.leaseChild.childKey);
-  if (!lease || !grant) throw Error("Unanchored delegation");
+    stored = lease?.children.find((child) => child.key === options.leaseChild.childKey);
+  if (!lease || !stored) throw Error("Unanchored delegation");
+  // A grant is acted on only in a shape this release writes.
+  const grant = leaseChildSchema.parse(stored);
   return Object.freeze({
     leaseId: lease.leaseId,
-    owner: lease.owner,
+    owner: executionRefSchema.parse(lease.owner),
     parent: grant.parent,
     execution: grant.execution,
     kind: grant.kind,
@@ -339,7 +344,7 @@ export async function adoptArtifactTargetLease(options: {
     installation: peer.installation,
     leaseId: inspected.leaseId,
     node: inspected.childKey,
-    owner: adopted.owner,
+    owner: executionRefSchema.parse(adopted.owner),
     execution: inspected.execution,
     serviceIds: inspected.serviceIds,
     seen: adopted,
@@ -388,7 +393,7 @@ export async function cancelArtifactTargetLease(
   // These immutable attempted identities are the adapter's cancellation outbox.
   return Object.freeze(
     (record ? descendantsOf(record, s.node) : []).map((child) =>
-      Object.freeze({ ...child.execution }),
+      Object.freeze(executionRefSchema.parse(child.execution)),
     ),
   );
 }
@@ -513,7 +518,7 @@ function assertImagePullTargetFree(
 }
 
 function childSettlementOf(
-  record: LeaseRecord | undefined,
+  record: StoredLeaseRecord | undefined,
   node: string | null,
   execution: ExecutionRef,
 ): ChildSettlement | null {

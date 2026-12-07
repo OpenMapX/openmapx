@@ -49,7 +49,7 @@ import {
   type ExecutionProgress,
   type ExecutionRow,
   type ExecutionSettlement,
-  plannedChildSchema,
+  plannedChildAdmitSchema,
 } from "./execution-rows";
 import { AnchoredDirectory } from "./filesystem";
 import {
@@ -298,7 +298,7 @@ function requestedAdmission(
   )
     throw Error("Immutable execution identity mismatch");
   const plan = z
-    .array(plannedChildSchema)
+    .array(plannedChildAdmitSchema)
     .max(64)
     .parse(input.plan ?? []);
   const reservations = z
@@ -1216,7 +1216,7 @@ export function openFixedChildInstallation(options: {
 }
 const spawnIntentSchema = z.strictObject({
   parent: executionRefSchema,
-  plan: z.array(plannedChildSchema).max(64),
+  plan: z.array(plannedChildAdmitSchema).max(64),
   reservations: z.array(controlChildReservationSchema).max(64).optional(),
   execution: executionRefSchema,
   operation: opsOperationSchema,

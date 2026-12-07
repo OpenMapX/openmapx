@@ -29,6 +29,7 @@ export {
 export * from "./fingerprint";
 export * from "./job-evidence";
 export * from "./journal-settlement";
+// `release-helper-launch` is node-only, so `@openmapx/core/build-artifacts` exports it.
 export * from "./release-helper-records";
 export * from "./service-operation-records";
 export * from "./service-results";

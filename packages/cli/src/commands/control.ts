@@ -11,9 +11,9 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import {
-  type LeaseRecord,
   leaseStoreDirectory,
   openLeaseStore,
+  type StoredLeaseRecord,
 } from "@openmapx/core/build-artifacts";
 import { canonicalJson } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
@@ -123,7 +123,7 @@ function audit(entry: Record<string, unknown>): void {
   log.info(`control audit: ${line}`);
 }
 
-function describe(lease: LeaseRecord): string[] {
+function describe(lease: StoredLeaseRecord): string[] {
   const lines = [
     `${lease.owner.executor} ${lease.ownerKind} ${lease.owner.operationKey} (${lease.state})`,
     `  lease ${lease.leaseId}, since ${new Date(lease.createdAt).toISOString()}`,
@@ -147,7 +147,7 @@ async function printLive(targets: readonly string[]): Promise<void> {
   }
 }
 
-function findLease(operationKey: string): LeaseRecord {
+function findLease(operationKey: string): StoredLeaseRecord {
   const lease = store()
     .list()
     .find(
@@ -162,7 +162,7 @@ function findLease(operationKey: string): LeaseRecord {
 interface AuditEntry {
   action?: string;
   operationKey?: string;
-  lease?: LeaseRecord | null;
+  lease?: StoredLeaseRecord | null;
 }
 
 function readAudit(): AuditEntry[] {
@@ -184,7 +184,7 @@ function readAudit(): AuditEntry[] {
  * A maintenance root an operator cleared, from the audit file: its fence can
  * still be settled with `control resolve`.
  */
-function clearedMaintenance(operationKey: string): LeaseRecord | undefined {
+function clearedMaintenance(operationKey: string): StoredLeaseRecord | undefined {
   return readAudit()
     .reverse()
     .find(
@@ -192,10 +192,10 @@ function clearedMaintenance(operationKey: string): LeaseRecord | undefined {
         entry.action === "clear" &&
         entry.lease?.owner.operationKey === operationKey &&
         entry.lease.ownerKind === "configurationMaintenance.prepare",
-    )?.lease as LeaseRecord | undefined;
+    )?.lease as StoredLeaseRecord | undefined;
 }
 
-function hasFence(lease: LeaseRecord): boolean {
+function hasFence(lease: StoredLeaseRecord): boolean {
   return lease.children.some((child) => child.phase === "configuration-fence");
 }
 
@@ -326,7 +326,7 @@ export function registerControlCommands(program: Command): void {
         await settleMaintenanceFence(repoPaths().infraDir, lease, options.as);
       const outcome: "committed" | "contained" =
         options.as === "committed" ? "committed" : "contained";
-      const evidence = (identity: LeaseRecord["owner"]) => ({
+      const evidence = (identity: StoredLeaseRecord["owner"]) => ({
         identity,
         outcome,
         publication: "committed" as const,

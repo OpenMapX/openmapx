@@ -1,0 +1,195 @@
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import type { ExecutionRef } from "../ops/execution-ref";
+import {
+  knownSettlement,
+  LEASE_STORE_FILE,
+  type LeaseSettlement,
+  leasedUntilByService,
+  leaseNodeForward,
+  leaseRules,
+  openLeaseStore,
+  settledKnown,
+  TargetBusyError,
+} from "./lease-store";
+
+const dir = new URL("./__fixtures__/lease-store-v1/", import.meta.url);
+const PREPARE_LEASE = "b54f5401-355e-4369-8e93-ad1bf57e5009";
+const FINISH_LEASE = "6a5abf8e-b5ce-43ca-86f6-40027520b477";
+const SETTLED_BACKUP_LEASE = "056325cb-c257-4717-8ad2-73a5a56dd649";
+const STEP_KEY = "7769e777-fa68-47cc-8cf3-5c150abadf4a";
+const T0 = 1_800_000_000_000;
+
+function sha256SumsOf(directory: URL): string {
+  return readdirSync(fileURLToPath(directory))
+    .filter((name) => name !== "SHA256SUMS")
+    .sort()
+    .map(
+      (name) =>
+        `${createHash("sha256")
+          .update(readFileSync(new URL(name, directory)))
+          .digest("hex")}  ${name}\n`,
+    )
+    .join("");
+}
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+/** A store directory holding `text` as its `leases.json`. */
+function storeWith(text: string): string {
+  const directory = mkdtempSync(join(tmpdir(), "omx-lease-contract-"));
+  roots.push(directory);
+  writeFileSync(join(directory, LEASE_STORE_FILE), text, { mode: 0o600 });
+  return directory;
+}
+const fixtureCopy = (name: string) => storeWith(readFileSync(new URL(name, dir), "utf8"));
+const open = (directory: string) => openLeaseStore({ directory, purpose: "test" });
+const written = (directory: string) =>
+  JSON.parse(readFileSync(join(directory, LEASE_STORE_FILE), "utf8"));
+
+const anotherOwner: ExecutionRef = {
+  executor: "host-cli",
+  principal: "host-cli",
+  executionId: "b617d3d5-e2f4-4f60-8182-930415263748",
+  operationKey: "opk1_hostServiceRestart0001",
+  operationFingerprint: "d".repeat(64),
+  fingerprint: "e".repeat(64),
+  deadlineAt: T0 + 3_600_000,
+};
+const settlementOf = (identity: ExecutionRef): LeaseSettlement => ({
+  identity,
+  outcome: "committed",
+  publication: "committed",
+  terminalReceiptDigest: "f".repeat(64),
+});
+
+describe("lease store version 1", () => {
+  it("keeps the version-1 store fixtures byte for byte", () => {
+    // Frozen once released: a change here is an agent state format change.
+    expect(sha256SumsOf(dir)).toBe(readFileSync(new URL("SHA256SUMS", dir), "utf8"));
+  });
+
+  it("parses the version-1 store: a release-mode tree, a finish root, a host-CLI revert root and a backup root", () => {
+    const leases = open(fixtureCopy("leases.json")).list();
+    expect(leases.map((lease) => lease.ownerKind)).toEqual([
+      "configurationMaintenance.prepare",
+      "release.finish",
+      "release.revert",
+      "backup.create",
+    ]);
+    expect(leases[0]?.children.map((child) => child.phase)).toEqual([
+      "configuration-fence",
+      "release-handoff",
+      "release-helper",
+    ]);
+    expect(leases[0]?.children.map((child) => child.state)).toEqual(["settled", "held", "held"]);
+    expect(leases[1]?.children.map((child) => [child.recipient, child.state])).toEqual([
+      ["ops-agent", "held"],
+      ["release-helper", "settled"],
+    ]);
+    expect(leases[1]?.children[1] && settledKnown(leases[1].children[1])).toBe(true);
+    expect(leases[2]?.owner.executor).toBe("host-cli");
+  });
+
+  it("reads a store a later release wrote and keeps its unknown fields when another lease changes", async () => {
+    const directory = fixtureCopy("leases-later.json");
+    const store = open(directory);
+    await store.update((leases) => leaseRules.release(leases, { leaseId: SETTLED_BACKUP_LEASE }));
+    const file = written(directory);
+    expect(file.version).toBe(1);
+    expect(file.laterStoreField).toEqual({ a: 1 });
+    expect(file.leases[0].laterLeaseField).toBe("kept");
+    expect(file.leases[0].children[1].laterChildField).toBe(2);
+    expect(file.leases[0].children[0].settlement.laterSettlementField).toBe(true);
+    expect(file.leases[2].owner.laterRefField).toBe("x");
+    expect(file.leases[1].children[2].recipient).toBe("future-helper");
+    expect(file.leases.map((lease: { state: string }) => lease.state)).toEqual([
+      "held",
+      "held",
+      "held",
+      "parked",
+    ]);
+  });
+
+  it("treats an unknown state as neither held nor settled, and an unknown settlement value as not known", () => {
+    const leases = open(fixtureCopy("leases-later.json")).list();
+    const odd = leases.find((lease) => lease.state === "parked");
+    if (!odd) throw Error("Fixture lease missing");
+    expect(leaseNodeForward(odd, null, T0)).toBe(false);
+    expect(settledKnown(odd)).toBe(false);
+    expect(() =>
+      leaseRules.acquire(
+        [...leases],
+        { owner: anotherOwner, ownerKind: "service.restart", targets: [odd.targets[0] ?? ""] },
+        T0,
+      ),
+    ).toThrow(TargetBusyError);
+    expect(() =>
+      leaseRules.settle(leases, {
+        leaseId: odd.leaseId,
+        key: null,
+        settlement: settlementOf(odd.owner as ExecutionRef),
+      }),
+    ).toThrow("Lease node state is not known");
+    expect(odd.state).toBe("parked");
+    expect(knownSettlement({ ...settlementOf(anotherOwner), outcome: "finished" })).toBe(false);
+    expect(knownSettlement({ ...settlementOf(anotherOwner), publication: "later" })).toBe(false);
+  });
+
+  it("keeps every service of a lease in an unknown state, or with an unknown child, leased", () => {
+    const leased = leasedUntilByService(open(fixtureCopy("leases-later.json")).list());
+    expect([...leased.keys()].sort()).toEqual(
+      ["api", "data-manager", "motis", "osrm", "photon", "redis", "web"].sort(),
+    );
+    expect(leased.has("postgis")).toBe(false);
+  });
+
+  it("refuses a store of version 2", () => {
+    expect(() => open(storeWith(JSON.stringify({ version: 2, leases: [] }))).list()).toThrow();
+  });
+
+  it("validates what a writer adds strictly", () => {
+    const leases = open(fixtureCopy("leases.json")).list();
+    const finish = leases.find((lease) => lease.leaseId === FINISH_LEASE);
+    const step = finish?.children.find((child) => child.phase === "release-handoff");
+    if (!finish || !step) throw Error("Fixture lease missing");
+    const intent = {
+      key: "c728e4e6-f305-4071-9293-a41526374859",
+      parentKey: step.key,
+      parent: step.execution,
+      execution: { ...(step.execution as ExecutionRef), executor: "host-cli" as const },
+      kind: "release-helper",
+      phase: "release-helper",
+      recipient: "future-helper",
+      targets: finish.targets,
+    };
+    expect(() =>
+      leaseRules.delegate(leases, { leaseId: FINISH_LEASE, child: intent as never }, T0),
+    ).toThrow();
+    expect(() =>
+      leaseRules.settle(leases, {
+        leaseId: PREPARE_LEASE,
+        key: STEP_KEY,
+        settlement: { ...settlementOf(anotherOwner), outcome: "finished" } as never,
+      }),
+    ).toThrow();
+    expect(() =>
+      leaseRules.acquire(
+        leases,
+        {
+          owner: { ...anotherOwner, laterRefField: 1 } as never,
+          ownerKind: "service.restart",
+          targets: ["valhalla"],
+        },
+        T0,
+      ),
+    ).toThrow();
+    expect(leases).toHaveLength(4);
+  });
+});

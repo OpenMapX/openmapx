@@ -42,6 +42,7 @@ import {
   canonicalJson,
   configurationApplyResultSchema,
   type ExecutionRef,
+  executionRefSchema,
   isTrustedConfigurationApplyOperation,
   type MaintenanceRecord,
   type MaintenanceStepOutcome,
@@ -594,7 +595,7 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
           leaseId: file.record.leaseId,
           key: helper.key,
           settlement: {
-            identity: helper.execution,
+            identity: executionRefSchema.parse(helper.execution),
             outcome,
             publication: outcome === "failed_without_effect" ? "not_started" : "committed",
             terminalReceiptDigest: settlementDigest({
@@ -610,7 +611,7 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
           leaseId: file.record.leaseId,
           key: step.key,
           settlement: {
-            identity: step.execution,
+            identity: executionRefSchema.parse(step.execution),
             outcome,
             publication: outcome === "failed_without_effect" ? "not_started" : "committed",
             terminalReceiptDigest: settlementDigest({
