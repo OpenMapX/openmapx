@@ -205,7 +205,10 @@ distinct file-mounted bearer credentials. Its contract is a strict
 discriminated union: callers cannot supply a command, arbitrary arguments,
 Compose/YAML, environment maps, caller paths, or container names. The agent
 maps authorized operation kinds to fixed runtime adapters and emits only
-bounded structured audit fields. It is reachable solely on the private
+bounded structured audit fields. Sync monitoring reads (`services.inspect`,
+`system.inspect`, `backup.list`, `host.storage.inspect`) are admitted against
+their own limit of four, so a long build or a followed log cannot keep them from
+answering. It is reachable solely on the private
 `openmapx` network.
 
 `ops-agent` is the sole owner of the Docker socket and trusted repository write

@@ -135,6 +135,8 @@ export class JobTable<Observation = unknown> {
   readonly configurationResultsSettling = new Set<string>();
   /** Requests holding an execution slot, admission to settlement. */
   active = 0;
+  /** Sync monitoring reads holding a dedicated read slot. */
+  activeReads = 0;
   private admissionTail = Promise.resolve();
   private writeTail = Promise.resolve();
   private diagnosticTimer: ReturnType<typeof setTimeout> | undefined;

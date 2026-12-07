@@ -68,6 +68,7 @@ import {
 import { createTerminalSettlement } from "./settlement";
 
 const DEFAULT_CONCURRENCY = 4;
+const DEFAULT_READ_CONCURRENCY = 4;
 const DEFAULT_REPLAY_ENTRIES = 10_000;
 const DEFAULT_JOB_RETENTION_MS = 60 * 60_000;
 const DEFAULT_ADMISSION_TIMEOUT_MS = 15_000;
@@ -107,6 +108,7 @@ export interface BuildOpsAgentServerOptions {
   bodyLimit?: number;
   operationTimeoutMs?: number;
   maxConcurrency?: number;
+  maxReadConcurrency?: number;
   maxReplayEntries?: number;
   maxJobEntries?: number;
   jobRetentionMs?: number;
@@ -477,6 +479,7 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
       operationTimeoutMs: options.operationTimeoutMs,
       claimTimeoutMs: options.claimTimeoutMs,
       maxConcurrency: options.maxConcurrency ?? DEFAULT_CONCURRENCY,
+      maxReadConcurrency: options.maxReadConcurrency ?? DEFAULT_READ_CONCURRENCY,
       replay: new ReplayCache(options.maxReplayEntries ?? DEFAULT_REPLAY_ENTRIES),
       runtime,
       journal,
