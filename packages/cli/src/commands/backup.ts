@@ -1,51 +1,50 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
   constants,
-  createReadStream,
   existsSync,
-  fstatSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
-  readFileSync,
   renameSync,
   rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
-import { COMPONENT_ID_PATTERN } from "@openmapx/core/component-id";
-import {
-  assertErasureJournalKey,
-  isErasedSubject,
-  readErasureJournal,
-  readErasureJournalKeyFile,
-} from "@openmapx/core/erasure-journal";
+import { dirname, join } from "node:path";
 import { services as coreServices } from "@openmapx/core/server";
 import { type Command, Option } from "commander";
-import { execa } from "execa";
 import kleur from "kleur";
 import { runsInAgent } from "../lib/agent-integrations";
 import {
-  nameAppliedMigration,
-  readAppliedRelease,
-  runningMigrationHead,
-} from "../lib/backup-release";
+  assertValidBackupName,
+  type BackupDatabaseMigration,
+  type BackupManifest,
+  type BackupServiceEntry,
+  type BackupVolumeMode,
+  type ComposeContext,
+  configuredBackupRetentionDays,
+  ctxFromRepo,
+  dockerCompose,
+  filterManifestServices,
+  isValidBackupName,
+  listRunningServices,
+  readBackupManifest,
+  resolveBackupDir,
+  sha256File,
+} from "../lib/backup-common";
+import { nameAppliedMigration, readAppliedRelease } from "../lib/backup-release";
+import { restoreBackup } from "../lib/backup-restore";
 import { completeCliCommand } from "../lib/control-context";
-import { databaseClientExec } from "../lib/database-session";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
 import { withHostTargets } from "../lib/host-effect";
 import { log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
-import { failRestoredJobsSql } from "../lib/restored-job-cleanup";
-import { hasMigrationsNewerThan, readNewestAppliedMigration } from "../lib/rollback";
+import { readNewestAppliedMigration } from "../lib/rollback";
 import { applyServiceSelection } from "../lib/service-selection";
 
 import {
@@ -56,9 +55,7 @@ import {
 } from "./backup-processes";
 
 const {
-  API_DATABASE_ROLE,
   BACKUP_FORMAT_VERSION,
-  BACKUP_SCOPES,
   CORE_SERVICE_ID,
   ServiceRegistry,
   backupLabelsSchema,
@@ -67,158 +64,15 @@ const {
 
 type BackupScope = coreServices.BackupScope;
 
-// ─── Public types ───────────────────────────────────────────────────────────
-
-export type BackupVolumeMode = "tar" | "pg_dump";
-
-export interface BackupVolumeEntry {
-  name: string;
-  /**
-   * Resolved on-host docker volume name at backup time (e.g.
-   * `openmapx_openmapx-pgdata` for declared name `openmapx-pgdata`). Persisted
-   * so restore works even if the compose project name changes between
-   * backup and restore (different cwd, COMPOSE_PROJECT_NAME override, host
-   * migration). tar-mode entries only.
-   */
-  resolvedName?: string;
-  mode: BackupVolumeMode;
-  file: string;
-  sizeBytes: number;
-  sha256: string;
-  /**
-   * Postgres credentials captured from the producer service's manifest at
-   * backup time (`pg_dump`-mode entries only). Persisted so restore targets
-   * the same database/user even if `services/postgis/service.json` changes
-   * between backup and restore.
-   */
-  postgresUser?: string;
-  postgresDb?: string;
-}
-
-export interface BackupServiceEntry {
-  id: string;
-  version: string;
-  volumes: BackupVolumeEntry[];
-}
-
-/** The release an installation had applied, as its configuration generation pinned it. */
-export interface BackupRelease {
-  release: string;
-  /** Digest of the applied release manifest. */
-  manifestDigest: string;
-}
-
-/**
- * A migration the API database recorded: its `when`, which the migrator stores
- * as `created_at`, and its journal tag, or null when neither the applied
- * release nor the migration journal names it.
- */
-export interface BackupDatabaseMigration {
-  tag: string | null;
-  when: number;
-}
-
-export interface BackupManifest {
-  formatVersion: typeof BACKUP_FORMAT_VERSION;
-  name: string;
-  createdAt: string;
-  scope: BackupScope;
-  labels: Record<string, string>;
-  /** Latest allowed expiry, portable and never extended by a longer policy. */
-  expiresAt?: string;
-  /** The applied release when the backup was taken; null when the configuration pinned none. */
-  release: BackupRelease | null;
-  /**
-   * The newest migration the API database had applied when the backup was
-   * taken; null when the backup holds no API database.
-   */
-  databaseMigration: BackupDatabaseMigration | null;
-  services: BackupServiceEntry[];
-}
-
-// ─── Validation helpers (pure / unit-testable) ─────────────────────────────
-
-// Leading char must be alphanumeric: this rejects "." / ".." (which, joined into
-// the backups directory, resolve to the backups root or its parent) and
-// leading-dash names. ISO-timestamp default names start with a digit, so they
-// remain valid.
-const NAME_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
-
-// Docker volume names, per Docker's grammar. This has no "/", so a manifest
-// cannot turn `docker run -v <name>:/target` into an arbitrary host bind mount.
-const VOLUME_NAME_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
-
-// Backup archives are bare siblings of manifest.json, never paths or traversal.
-const BACKUP_FILE_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
-
-// Compose service ids use the same grammar as service manifests.
-const SERVICE_ID_REGEX = COMPONENT_ID_PATTERN;
-
-export function isValidBackupName(name: string): boolean {
-  return typeof name === "string" && name.length > 0 && NAME_REGEX.test(name);
-}
-
-export function assertValidBackupName(name: string): void {
-  if (!isValidBackupName(name)) {
-    throw new Error(`Invalid backup name "${name}" — must match ${NAME_REGEX.toString()}`);
-  }
-}
-
-export function assertValidVolumeEntry(entry: BackupVolumeEntry, context: string): void {
-  if (!entry || typeof entry !== "object") {
-    throw new Error(`Invalid volume entry in ${context}`);
-  }
-  if (typeof entry.name !== "string" || !VOLUME_NAME_REGEX.test(entry.name)) {
-    throw new Error(`Invalid volume name in ${context}`);
-  }
-  if (entry.mode !== "tar" && entry.mode !== "pg_dump") {
-    throw new Error(`Invalid volume mode in ${context}`);
-  }
-  if (typeof entry.file !== "string" || !BACKUP_FILE_REGEX.test(entry.file)) {
-    throw new Error(`Invalid backup file in ${context}`);
-  }
-  if (
-    typeof entry.sizeBytes !== "number" ||
-    !Number.isFinite(entry.sizeBytes) ||
-    entry.sizeBytes < 0
-  ) {
-    throw new Error(`Invalid backup size in ${context}`);
-  }
-  if (
-    entry.sha256 !== undefined &&
-    (typeof entry.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(entry.sha256))
-  ) {
-    throw new Error(`Invalid backup digest in ${context}`);
-  }
-  if (
-    entry.resolvedName !== undefined &&
-    (typeof entry.resolvedName !== "string" || !VOLUME_NAME_REGEX.test(entry.resolvedName))
-  ) {
-    throw new Error(`Invalid docker volume name in ${context}`);
-  }
-  if (entry.postgresUser !== undefined && !isSafePostgresIdentifier(entry.postgresUser)) {
-    throw new Error(`Invalid postgres user in ${context}`);
-  }
-  if (entry.postgresDb !== undefined && !isSafePostgresIdentifier(entry.postgresDb)) {
-    throw new Error(`Invalid postgres database in ${context}`);
-  }
-}
-
-/**
- * Resolve a named backup's directory under infra/docker/backups and assert the
- * result stays strictly inside that root. `assertValidBackupName` already rejects
- * traversal-shaped names; this is the shared defense-in-depth backstop (used by
- * create/restore/delete) so a future gap in that guard can neither escape the
- * backups root nor target the root itself.
- */
-export function resolveBackupDir(rootDir: string | undefined, name: string): string {
-  const backupsRoot = resolve(repoPaths(rootDir).infraDir, "backups");
-  const backupDir = resolve(backupsRoot, name);
-  if (!backupDir.startsWith(`${backupsRoot}/`)) {
-    throw new Error(`Refusing to operate on a backup path outside backups/: ${backupDir}`);
-  }
-  return backupDir;
-}
+export {
+  assertValidBackupName,
+  type BackupManifest,
+  filterManifestServices,
+  isValidBackupName,
+  listRunningServices,
+  readBackupManifest,
+  resolveBackupDir,
+};
 
 /** Default backup name = ISO timestamp with `:` replaced by `-`. */
 export function defaultBackupName(now: Date = new Date()): string {
@@ -226,166 +80,6 @@ export function defaultBackupName(now: Date = new Date()): string {
     .toISOString()
     .replace(/:/g, "-")
     .replace(/\.\d{3}/, "");
-}
-
-const RELEASE_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-const MIGRATION_TAG_REGEX = /^\d{4}_[a-z0-9_]{1,120}$/;
-
-function isBackupRelease(value: unknown): value is BackupRelease {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const release = value as Record<string, unknown>;
-  return (
-    Object.keys(release).length === 2 &&
-    typeof release.release === "string" &&
-    RELEASE_ID_REGEX.test(release.release) &&
-    typeof release.manifestDigest === "string" &&
-    /^[a-f0-9]{64}$/.test(release.manifestDigest)
-  );
-}
-
-function isBackupDatabaseMigration(value: unknown): value is BackupDatabaseMigration {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const migration = value as Record<string, unknown>;
-  return (
-    Object.keys(migration).length === 2 &&
-    (migration.tag === null ||
-      (typeof migration.tag === "string" && MIGRATION_TAG_REGEX.test(migration.tag))) &&
-    typeof migration.when === "number" &&
-    Number.isSafeInteger(migration.when) &&
-    migration.when > 0
-  );
-}
-
-/**
- * Read and validate an untrusted, portable manifest from disk. Its fields reach
- * docker run volume mounts, database command argv, and filesystem joins, so
- * every field is shape-checked here rather than only at the sinks.
- */
-export function readBackupManifest(filePath: string): BackupManifest {
-  let fd: number;
-  try {
-    fd = openSync(filePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ELOOP") {
-      throw new Error(`Backup manifest is not a private regular file: ${filePath}`);
-    }
-    throw new Error(`Backup manifest not found: ${filePath}`);
-  }
-  let raw: Partial<BackupManifest>;
-  try {
-    // Validate and consume the same inode even if the directory entry is replaced.
-    const manifestStat = fstatSync(fd);
-    if (!manifestStat.isFile() || manifestStat.nlink !== 1) {
-      throw new Error(`Backup manifest is not a private regular file: ${filePath}`);
-    }
-    raw = JSON.parse(readFileSync(fd, "utf-8")) as Partial<BackupManifest>;
-  } finally {
-    closeSync(fd);
-  }
-  if (
-    !raw ||
-    typeof raw.name !== "string" ||
-    typeof raw.createdAt !== "string" ||
-    !Array.isArray(raw.services)
-  ) {
-    throw new Error(`Malformed backup manifest at ${filePath}`);
-  }
-  if (raw.formatVersion !== BACKUP_FORMAT_VERSION) {
-    throw new Error(`Malformed backup format version in ${filePath}`);
-  }
-  if (typeof raw.scope !== "string" || !(BACKUP_SCOPES as readonly string[]).includes(raw.scope)) {
-    throw new Error(`Malformed backup scope in ${filePath}`);
-  }
-  if (!backupLabelsSchema.safeParse(raw.labels).success) {
-    throw new Error(`Malformed backup labels in ${filePath}`);
-  }
-  if (raw.release !== null && !isBackupRelease(raw.release)) {
-    throw new Error(`Malformed backup release in ${filePath}`);
-  }
-  if (raw.databaseMigration !== null && !isBackupDatabaseMigration(raw.databaseMigration)) {
-    throw new Error(`Malformed backup database migration in ${filePath}`);
-  }
-  if (raw.expiresAt !== undefined)
-    coreServices.backupRetentionExpiry(raw.createdAt, 36500, raw.expiresAt);
-  if (!isValidBackupName(raw.name)) {
-    throw new Error(`Malformed backup identity in ${filePath}`);
-  }
-  const serviceIds = new Set<string>();
-  const files = new Set<string>();
-  for (const s of raw.services) {
-    if (typeof s.id !== "string" || typeof s.version !== "string" || !Array.isArray(s.volumes)) {
-      throw new Error(`Malformed service entry in ${filePath}`);
-    }
-    if (!SERVICE_ID_REGEX.test(s.id)) {
-      throw new Error(`Invalid service id in ${filePath}: ${s.id}`);
-    }
-    if (serviceIds.has(s.id)) throw new Error(`Duplicate service id in ${filePath}: ${s.id}`);
-    serviceIds.add(s.id);
-    for (const volume of s.volumes) {
-      assertValidVolumeEntry(volume, filePath);
-      if (files.has(volume.file)) throw new Error(`Duplicate backup file in ${filePath}`);
-      files.add(volume.file);
-      if (!volume.sha256) throw new Error(`Missing backup digest in ${filePath}`);
-      if (volume.mode === "pg_dump" && (!volume.postgresUser || !volume.postgresDb)) {
-        throw new Error(`Missing postgres credentials in ${filePath}`);
-      }
-      if (volume.mode === "tar" && !volume.resolvedName) {
-        throw new Error(`Missing resolved docker volume name in ${filePath}`);
-      }
-    }
-  }
-  return raw as BackupManifest;
-}
-
-export async function sha256File(filePath: string): Promise<string> {
-  const hash = createHash("sha256");
-  const stream = createReadStream(filePath, { flags: "r" });
-  for await (const chunk of stream) hash.update(chunk as Buffer);
-  return hash.digest("hex");
-}
-
-/** Verify a file's size and digest immediately before any restore or privacy extraction reads it. */
-/** A volume's backup file, which must exist inside the backup directory. */
-function backupFilePath(backupDir: string, vol: BackupVolumeEntry): string {
-  // Defense-in-depth backstop for the filename validation in readBackupManifest.
-  const file = resolve(backupDir, vol.file);
-  if (!file.startsWith(`${resolve(backupDir)}/`)) {
-    throw new Error(`Refusing to read a backup file outside ${backupDir}: ${file}`);
-  }
-  if (!existsSync(file)) throw new Error(`Backup file missing: ${file}`);
-  return file;
-}
-
-export async function verifyBackupVolumeFile(
-  volume: BackupVolumeEntry,
-  backupDir: string,
-): Promise<string> {
-  const file = resolve(backupDir, volume.file);
-  if (!file.startsWith(`${resolve(backupDir)}/`) || !existsSync(file))
-    throw new Error("Backup file is unavailable");
-  const stat = lstatSync(file);
-  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1)
-    throw new Error("Backup file is not a regular file");
-  if (stat.size !== volume.sizeBytes || (await sha256File(file)) !== volume.sha256)
-    throw new Error("Backup file digest changed");
-  return file;
-}
-
-/** Filter a manifest down to a subset of services. Throws if any id is unknown. */
-export function filterManifestServices(manifest: BackupManifest, ids: string[]): BackupManifest {
-  const known = new Set(manifest.services.map((s) => s.id));
-  const missing = ids.filter((id) => !known.has(id));
-  if (missing.length > 0) {
-    throw new Error(
-      `Backup does not contain service(s): ${missing.join(", ")}. ` +
-        `Available: ${[...known].join(", ") || "(none)"}`,
-    );
-  }
-  const wanted = new Set(ids);
-  return {
-    ...manifest,
-    services: manifest.services.filter((s) => wanted.has(s.id)),
-  };
 }
 
 // ─── Service discovery ─────────────────────────────────────────────────────
@@ -458,54 +152,6 @@ export async function discoverBackupableServices(
   return out;
 }
 
-// ─── Docker compose helpers (parameterised by paths/file for testability) ──
-
-interface ComposeContext {
-  /** `docker` arguments addressing the stack, up to the subcommand. */
-  composeArgs: string[];
-  cwd: string;
-}
-
-function ctxFromRepo(rootDir?: string): ComposeContext {
-  const paths = repoPaths(rootDir);
-  return { composeArgs: coreServices.stackComposeArgs(paths), cwd: paths.infraDir };
-}
-
-async function dockerCompose(
-  ctx: ComposeContext,
-  args: string[],
-  control: {
-    signal?: AbortSignal;
-    timeoutMs?: number;
-    killGraceMs?: number;
-    onSuccess?: () => void;
-  } = {},
-): Promise<string> {
-  control.signal?.throwIfAborted();
-  const options = cliProcessOptions(control.timeoutMs);
-  const cancelSignal = control.signal
-    ? AbortSignal.any([control.signal, ...(options.cancelSignal ? [options.cancelSignal] : [])])
-    : options.cancelSignal;
-  const result = await execa("docker", [...ctx.composeArgs, ...args], {
-    ...options,
-    ...(cancelSignal ? { cancelSignal } : {}),
-    ...(control.killGraceMs === undefined ? {} : { forceKillAfterDelay: control.killGraceMs }),
-    cwd: ctx.cwd,
-    reject: false,
-  });
-  // Keep a normal acknowledgement even if cancellation arrived while waiting.
-  if (!result.failed && result.exitCode === 0) control.onSuccess?.();
-  control.signal?.throwIfAborted();
-  if (result.failed || result.exitCode !== 0) {
-    throw new Error(
-      `docker compose ${args.join(" ")} failed (exit ${result.exitCode}): ${
-        result.stderr || result.stdout
-      }`,
-    );
-  }
-  return result.stdout ?? "";
-}
-
 /**
  * Resolve the actual on-host docker volume name for a compose-declared volume.
  * Uses `docker compose config --format json` which reports `volumes.<key>.name`
@@ -540,50 +186,6 @@ export async function resolveVolumeNames(
     }
   }
   return out;
-}
-
-/**
- * Returns the set of currently-running service ids in the compose project.
- */
-export async function listRunningServices(ctx: ComposeContext): Promise<Set<string>> {
-  const stdout = await dockerCompose(ctx, ["ps", "--status=running", "--format", "json"]);
-  // Output that can't be read refuses the restore: reading it as no running
-  // services would skip stopping the ones it needs stopped.
-  const running = new Set<string>();
-  for (const entry of coreServices.parseComposePsJson(stdout)) {
-    if (typeof entry.Service === "string" && entry.Service) running.add(entry.Service);
-  }
-  return running;
-}
-
-async function waitForPostgres(
-  ctx: ComposeContext,
-  serviceId: string,
-  user: string,
-  database: string,
-): Promise<void> {
-  for (let attempt = 1; attempt <= 30; attempt += 1) {
-    const result = await execa(
-      "docker",
-      [
-        ...ctx.composeArgs,
-        "exec",
-        "-T",
-        serviceId,
-        "pg_isready",
-        "-U",
-        user,
-        "-d",
-        database,
-        "-t",
-        "1",
-      ],
-      { ...cliProcessOptions(5_000), cwd: ctx.cwd, reject: false },
-    );
-    if (result.exitCode === 0) return;
-    if (attempt < 30) await new Promise((resolve) => setTimeout(resolve, 1_000));
-  }
-  throw new Error(`PostgreSQL did not become ready for erasure replay (${serviceId})`);
 }
 
 // ─── File-size helper ──────────────────────────────────────────────────────
@@ -1045,703 +647,6 @@ export function pruneExpiredBackups(opts: PruneExpiredBackupsOptions): PruneExpi
   return { deleted, retained };
 }
 
-function configuredBackupRetentionDays(rootDir?: string): number {
-  return coreServices.readAppliedPlatformValues(repoPaths(rootDir).infraDir).backupRetentionDays;
-}
-
-function containsOpenMapXDatabase(manifest: BackupManifest): boolean {
-  return manifest.services.some((service) =>
-    service.volumes.some((volume) => volume.mode === "pg_dump" && volume.postgresDb === "openmapx"),
-  );
-}
-
-/**
- * Services outside the restore manifest that must be stopped while the
- * account database is restored: every client of the platform database, whose
- * sessions would keep the restored database from replacing it. Keeping the
- * API stopped also prevents a deleted account from becoming observable
- * between pg_restore and erasure replay.
- */
-export function requiredDependentStops(
-  manifest: BackupManifest,
-  running: ReadonlySet<string>,
-): string[] {
-  if (!containsOpenMapXDatabase(manifest)) return [];
-  return [
-    coreServices.CORE_SERVICE_ID.api,
-    coreServices.CORE_SERVICE_ID.dataManager,
-    "martin",
-  ].filter((id) => running.has(id));
-}
-
-function erasureJournalPaths(rootDir?: string): { journalPath: string; keyPath: string } {
-  const infraDir = repoPaths(rootDir).infraDir;
-  return {
-    journalPath: join(infraDir, "data", "erasure", "journal.jsonl"),
-    keyPath: join(infraDir, "secrets", "erasure-journal-key"),
-  };
-}
-
-function readErasureJournalKey(rootDir?: string): Buffer {
-  const { journalPath, keyPath } = erasureJournalPaths(rootDir);
-  const parent = lstatSync(dirname(journalPath));
-  if (!parent.isDirectory() || parent.isSymbolicLink() || (parent.mode & 0o7777) !== 0o700) {
-    throw new Error("Erasure journal parent must be a protected 0700 directory");
-  }
-  return readErasureJournalKeyFile(keyPath, parent.uid);
-}
-
-export function validateRestoreDataProtection(
-  manifest: BackupManifest,
-  opts: { rootDir?: string; retentionDays?: number; now?: Date } = {},
-): void {
-  const retentionDays = opts.retentionDays ?? configuredBackupRetentionDays(opts.rootDir);
-  if (!Number.isSafeInteger(retentionDays) || retentionDays <= 0 || retentionDays > 36_500) {
-    throw new Error("Backup retention days must be an integer between 1 and 36500");
-  }
-  const createdAt = Date.parse(manifest.createdAt);
-  if (!Number.isFinite(createdAt)) throw new Error("Backup has an invalid creation timestamp");
-  const now = (opts.now ?? new Date()).getTime();
-  if (
-    Date.parse(
-      coreServices.backupRetentionExpiry(manifest.createdAt, retentionDays, manifest.expiresAt),
-    ) < now
-  ) {
-    throw new Error(
-      `Backup exceeds the ${retentionDays}-day retention policy and cannot be restored`,
-    );
-  }
-  if (!containsOpenMapXDatabase(manifest)) return;
-  const { journalPath } = erasureJournalPaths(opts.rootDir);
-  const key = readErasureJournalKey(opts.rootDir);
-  const journal = readErasureJournal(journalPath, key);
-  assertErasureJournalKey(journal, key);
-  if (createdAt < journal.coverageStartedAt.getTime()) {
-    throw new Error("Backup predates erasure journal coverage and cannot be restored safely");
-  }
-}
-
-interface RestoredUser {
-  id: string;
-}
-
-export async function replayErasureRequests(opts: {
-  journalPath: string;
-  key: Uint8Array;
-  listUsers(): Promise<RestoredUser[]>;
-  eraseUser(user: RestoredUser): Promise<void>;
-}): Promise<number> {
-  const journal = readErasureJournal(opts.journalPath, opts.key);
-  assertErasureJournalKey(journal, opts.key);
-  const users = await opts.listUsers();
-  let erased = 0;
-  for (const user of users) {
-    if (!isErasedSubject(journal, opts.key, user.id)) continue;
-    await opts.eraseUser(user);
-    erased += 1;
-  }
-  return erased;
-}
-
-async function listRestoredUsers(
-  ctx: ComposeContext,
-  serviceId: string,
-  user: string,
-  database: string,
-): Promise<RestoredUser[]> {
-  const result = await execa(
-    "docker",
-    [
-      ...ctx.composeArgs,
-      ...databaseClientExec(serviceId),
-      "psql",
-      "-U",
-      user,
-      "-d",
-      database,
-      "-At",
-      "-c",
-      `SELECT json_build_object('id', id)::text FROM "user"`,
-    ],
-    { ...cliProcessOptions(), cwd: ctx.cwd, reject: false, maxBuffer: 16 * 1024 * 1024 },
-  );
-  if (result.exitCode !== 0)
-    throw new Error(`Unable to enumerate restored users: ${result.stderr}`);
-  return (result.stdout ?? "")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const parsed = JSON.parse(line) as Partial<RestoredUser>;
-      if (typeof parsed.id !== "string") {
-        throw new Error("Restored user query returned invalid data");
-      }
-      return { id: parsed.id };
-    });
-}
-
-async function eraseRestoredUser(
-  ctx: ComposeContext,
-  serviceId: string,
-  postgresUser: string,
-  database: string,
-  restoredUser: RestoredUser,
-): Promise<void> {
-  // The temp table carries the id as COPY data, never as SQL text. Deleting
-  // the row runs the database's erasure trigger, which clears every residue
-  // it can identify; offline-package rows, keyed by a hash only the API can
-  // compute, stay until their retention ends.
-  const statement = `BEGIN;
-CREATE TEMP TABLE _openmapx_erasure_subject (user_id text NOT NULL) ON COMMIT DROP;
-COPY _openmapx_erasure_subject (user_id) FROM STDIN;
-${postgresCopyTextField(restoredUser.id)}
-\\.
-DELETE FROM "user" restored_user
-USING _openmapx_erasure_subject subject
-WHERE restored_user.id = subject.user_id;
-COMMIT;
-`;
-  const result = await execa(
-    "docker",
-    [
-      ...ctx.composeArgs,
-      ...databaseClientExec(serviceId),
-      "psql",
-      "-U",
-      postgresUser,
-      "-d",
-      database,
-      "-v",
-      "ON_ERROR_STOP=1",
-    ],
-    { ...cliProcessOptions(), cwd: ctx.cwd, reject: false, input: statement },
-  );
-  if (result.exitCode !== 0) {
-    throw new Error(`Unable to replay user erasure (psql exit ${result.exitCode})`);
-  }
-}
-
-async function failRestoredJobs(
-  ctx: ComposeContext,
-  serviceId: string,
-  postgresUser: string,
-  database: string,
-): Promise<void> {
-  const result = await execa(
-    "docker",
-    [
-      ...ctx.composeArgs,
-      ...databaseClientExec(serviceId),
-      "psql",
-      "-U",
-      postgresUser,
-      "-d",
-      database,
-      "-v",
-      "ON_ERROR_STOP=1",
-    ],
-    { ...cliProcessOptions(), cwd: ctx.cwd, reject: false, input: failRestoredJobsSql() },
-  );
-  if (result.exitCode !== 0) {
-    throw new Error(`Unable to close jobs restored as in progress (psql exit ${result.exitCode})`);
-  }
-}
-
-function postgresCopyTextField(value: string): string {
-  if (value.includes("\0")) throw new Error("Restored user query returned invalid data");
-  return value
-    .replace(/\\/g, "\\\\")
-    .replace(/\t/g, "\\t")
-    .replace(/\n/g, "\\n")
-    .replace(/\r/g, "\\r")
-    .split("\u0008")
-    .join("\\b")
-    .replace(/\f/g, "\\f")
-    .split("\u000b")
-    .join("\\v");
-}
-
-/**
- * Replays erasures as the API's role, which owns the tables involved. Its
- * triggers on those tables then run with its own rights, never a superuser's.
- */
-async function replayOpenMapXErasures(
-  ctx: ComposeContext,
-  rootDir: string | undefined,
-  serviceId: string,
-  database: string,
-): Promise<number> {
-  const { journalPath } = erasureJournalPaths(rootDir);
-  return replayErasureRequests({
-    journalPath,
-    key: readErasureJournalKey(rootDir),
-    listUsers: () => listRestoredUsers(ctx, serviceId, API_DATABASE_ROLE, database),
-    eraseUser: (restoredUser) =>
-      eraseRestoredUser(ctx, serviceId, API_DATABASE_ROLE, database, restoredUser),
-  });
-}
-
-// ─── Restore ───────────────────────────────────────────────────────────────
-
-export interface RestoreOptions {
-  rootDir?: string;
-  name: string;
-  serviceIds?: string[];
-  stopRunning?: boolean;
-}
-
-export interface RestorePreflight {
-  manifest: BackupManifest;
-  backupDir: string;
-  /** Services from the (possibly --services-filtered) manifest. */
-  targets: BackupServiceEntry[];
-  /** Why the backup's database cannot be restored onto the running release. */
-  versionError?: string;
-}
-
-/**
- * Synchronous, no-docker preflight: validates the backup name, loads + filters
- * the manifest, and checks that the running release knows the backed-up
- * database schema. Tested directly.
- */
-export function preflightRestore(opts: RestoreOptions): RestorePreflight {
-  assertValidBackupName(opts.name);
-  const backupDir = resolveBackupDir(opts.rootDir, opts.name);
-  const manifestPath = join(backupDir, "manifest.json");
-  let manifest = readBackupManifest(manifestPath);
-
-  if (opts.serviceIds && opts.serviceIds.length > 0) {
-    manifest = filterManifestServices(manifest, opts.serviceIds);
-  }
-
-  // The migrator only applies migrations newer than the newest applied one, so
-  // an API older than the restored schema would start against it without
-  // complaint. Rollback refuses the same case.
-  let versionError: string | undefined;
-  const backedUp = manifest.databaseMigration;
-  if (backedUp && manifest.services.some((service) => service.id === CORE_SERVICE_ID.postgis)) {
-    const release = readAppliedRelease(opts.rootDir);
-    const head = runningMigrationHead(release, opts.rootDir);
-    if (hasMigrationsNewerThan(backedUp.when, head))
-      versionError =
-        `The backup's database has migrations newer than the running ${release ? `release ${release.manifest.release}` : "checkout (no release is pinned, so this compares with the checkout's migrations, or where there is no checkout, as in the operations agent, with the ones this tool was built with)"} ` +
-        `(backup ${backedUp.tag ?? `created_at ${backedUp.when}`}, running ${head.tag}). Apply the backup's release${manifest.release ? ` (${manifest.release.release})` : ""} first, then restore.`;
-  }
-
-  return {
-    manifest,
-    backupDir,
-    targets: manifest.services,
-    versionError,
-  };
-}
-
-export async function restoreBackup(opts: RestoreOptions): Promise<void> {
-  const pre = preflightRestore(opts);
-  if (pre.versionError) throw new Error(pre.versionError);
-  validateRestoreDataProtection(pre.manifest, { rootDir: opts.rootDir });
-
-  const ctx = ctxFromRepo(opts.rootDir);
-  const running = await listRunningServices(ctx);
-  const runningTarTargets = pre.targets
-    .filter((service) => service.volumes.some((volume) => volume.mode === "tar"))
-    .map((service) => service.id)
-    .filter((id) => running.has(id));
-  const dependentStops = requiredDependentStops(pre.manifest, running);
-  const requiredStops = [...new Set([...runningTarTargets, ...dependentStops])];
-  if (requiredStops.length > 0 && !opts.stopRunning) {
-    throw new Error(
-      `Refusing to restore — these services must be stopped: ${requiredStops.join(
-        ", ",
-      )}. Pass --stop-running to stop them automatically.`,
-    );
-  }
-
-  const active = new Set(running);
-  const startedForRestore = new Set<string>();
-  // Check every file and plan every database restore before anything is
-  // stopped or changed, so a backup that cannot be restored leaves the
-  // deployment as it was.
-  const plans = new Map<BackupVolumeEntry, coreServices.RestorePass[] | null>();
-  try {
-    for (const svc of pre.targets) {
-      for (const vol of svc.volumes) {
-        const file = backupFilePath(pre.backupDir, vol);
-        await verifyBackupVolumeFile(vol, pre.backupDir);
-        if (vol.mode === "tar" && !vol.resolvedName) {
-          throw new Error(
-            `Backup entry ${vol.name} is missing its resolved docker volume name — re-create the backup.`,
-          );
-        }
-        if (vol.mode !== "pg_dump") continue;
-        if (!vol.postgresUser || !vol.postgresDb) {
-          throw new Error(
-            `Backup entry ${vol.name} is missing postgres credentials — re-create the backup.`,
-          );
-        }
-        // pg_dump restores require a live server. A service can use this mode
-        // regardless of its id, so never infer the behavior from `postgis`.
-        if (!active.has(svc.id)) {
-          log.dim(`  starting ${svc.id} for restore…`);
-          await dockerCompose(ctx, ["start", svc.id]);
-          active.add(svc.id);
-          startedForRestore.add(svc.id);
-        }
-        plans.set(
-          vol,
-          await planDatabaseRestore(ctx, svc.id, file, vol.postgresUser, vol.postgresDb),
-        );
-      }
-    }
-  } catch (err) {
-    log.err(`Restore refused, nothing was changed: ${(err as Error).message}`);
-    for (const id of startedForRestore) {
-      try {
-        await dockerCompose(ctx, ["stop", id]);
-      } catch (e) {
-        log.warn(`Failed to stop ${id}: ${(e as Error).message}`);
-      }
-    }
-    throw err;
-  }
-
-  const stopped: string[] = [];
-  const protectedDatabases: Array<{
-    serviceId: string;
-    postgresUser: string;
-    database: string;
-  }> = [];
-  let protectedDatabaseSafe = true;
-  try {
-    for (const id of dependentStops) {
-      log.dim(`  stopping ${id} to isolate account-database restore…`);
-      await dockerCompose(ctx, ["stop", id]);
-      active.delete(id);
-      stopped.push(id);
-    }
-
-    // The API is now isolated. Re-read the key-bound journal immediately
-    // before restoring the account database so a swapped key/journal cannot
-    // pass the earlier no-Docker preflight and then disable replay.
-    validateRestoreDataProtection(pre.manifest, { rootDir: opts.rootDir });
-
-    for (const svc of pre.targets) {
-      log.info(kleur.bold(`◆ ${svc.id}`));
-      const pgVolumes = svc.volumes.filter((volume) => volume.mode === "pg_dump");
-      const tarVolumes = svc.volumes.filter((volume) => volume.mode === "tar");
-
-      for (const vol of pgVolumes) {
-        const file = backupFilePath(pre.backupDir, vol);
-        if (!active.has(svc.id)) {
-          log.dim(`  starting ${svc.id} for restore…`);
-          await dockerCompose(ctx, ["start", svc.id]);
-          active.add(svc.id);
-          if (!running.has(svc.id)) startedForRestore.add(svc.id);
-        }
-        const user = vol.postgresUser ?? "";
-        const db = vol.postgresDb ?? "";
-        log.dim(`  restoring database ${db} (user=${user}) from ${vol.file}…`);
-        // The live database stays in place until the restored one replaces it.
-        await pgRestoreFromFile(ctx, svc.id, file, user, db, plans.get(vol) ?? null, {
-          before: () => {
-            if (db === "openmapx") protectedDatabaseSafe = false;
-          },
-          failed: () => {
-            if (db === "openmapx") protectedDatabaseSafe = true;
-          },
-        });
-        if (db === "openmapx") {
-          protectedDatabases.push({ serviceId: svc.id, postgresUser: user, database: db });
-        }
-      }
-
-      if (tarVolumes.length > 0 && active.has(svc.id)) {
-        log.dim(`stopping ${svc.id}…`);
-        await dockerCompose(ctx, ["stop", svc.id]);
-        active.delete(svc.id);
-        if (running.has(svc.id)) stopped.push(svc.id);
-      }
-
-      for (const vol of tarVolumes) {
-        backupFilePath(pre.backupDir, vol);
-        log.dim(`  restoring volume ${vol.resolvedName} from ${vol.file}…`);
-        await tarRestoreFromFile(vol.resolvedName ?? "", pre.backupDir, vol.file);
-      }
-    }
-
-    // Replay only after every archive has been restored. This prevents a tar
-    // target later in the manifest from reintroducing state after quarantine.
-    for (const target of protectedDatabases) {
-      if (!active.has(target.serviceId)) {
-        log.dim(`  starting ${target.serviceId} for erasure replay…`);
-        await dockerCompose(ctx, ["start", target.serviceId]);
-        active.add(target.serviceId);
-        await waitForPostgres(ctx, target.serviceId, target.postgresUser, target.database);
-      }
-      const erased = await replayOpenMapXErasures(
-        ctx,
-        opts.rootDir,
-        target.serviceId,
-        target.database,
-      );
-      log.dim(`  replayed ${erased} retained user-erasure request(s)`);
-      // As the API's role, which owns the job tables, for the same reason.
-      await failRestoredJobs(ctx, target.serviceId, API_DATABASE_ROLE, target.database);
-      log.dim("  closed jobs that were in progress when the backup was taken");
-      if (startedForRestore.has(target.serviceId)) {
-        log.dim(`  stopping ${target.serviceId} after erasure replay…`);
-        await dockerCompose(ctx, ["stop", target.serviceId]);
-        active.delete(target.serviceId);
-      }
-    }
-    protectedDatabaseSafe = true;
-
-    // Restart everything we stopped.
-    for (const id of [...stopped].reverse()) {
-      if (active.has(id)) continue;
-      log.dim(`  starting ${id}…`);
-      await dockerCompose(ctx, ["start", id]);
-      active.add(id);
-    }
-
-    const volCount = pre.targets.reduce((n, s) => n + s.volumes.length, 0);
-    log.ok(
-      `Restore of ${kleur.bold(opts.name)} complete — ${pre.targets.length} services, ${volCount} volumes`,
-    );
-  } catch (err) {
-    log.err(`Restore failed: ${(err as Error).message}`);
-    // Best-effort restart of everything we stopped, even on failure.
-    for (const id of [...stopped].reverse()) {
-      if (id === coreServices.CORE_SERVICE_ID.api && !protectedDatabaseSafe) {
-        log.warn(
-          "Leaving the API stopped because the account database was not safely replayed after restore",
-        );
-        continue;
-      }
-      try {
-        await dockerCompose(ctx, ["start", id]);
-      } catch (e) {
-        log.warn(`Failed to restart ${id}: ${(e as Error).message}`);
-      }
-    }
-    throw err;
-  }
-}
-
-/**
- * Checks a database backup against the live server before anything changes:
- * the passes that restore a custom-format archive, or `null` for an older
- * plain-SQL backup. Throws when the backup cannot be restored safely.
- */
-async function planDatabaseRestore(
-  ctx: ComposeContext,
-  serviceId: string,
-  file: string,
-  user: string,
-  db: string,
-): Promise<coreServices.RestorePass[] | null> {
-  coreServices.restoreDatabaseNames(db);
-  // Backups before the database roles hold plain SQL, which only a superuser
-  // session can load. Such a backup of the platform database cannot serve
-  // this release, whose roles must own their objects.
-  if (file.endsWith(".sql.gz")) {
-    if (db === "openmapx")
-      throw new Error(
-        `${file} predates the platform database's roles; restore it with the release that wrote it`,
-      );
-    return null;
-  }
-  return coreServices.planArchiveRestore(databaseContainer(ctx, serviceId, file), user);
-}
-
-/** The service's database container, as the restore reaches it. */
-function databaseContainer(
-  ctx: ComposeContext,
-  serviceId: string,
-  archive: string,
-): coreServices.RestoreContainer {
-  return {
-    async run(command, stdin, catalogsOnly) {
-      const result =
-        stdin && "preamble" in stdin
-          ? await execWithArchive(ctx, serviceId, [...command], archive, stdin.preamble)
-          : await execa(
-              "docker",
-              [
-                ...ctx.composeArgs,
-                ...databaseClientExec(
-                  serviceId,
-                  catalogsOnly ? [`PGOPTIONS=${coreServices.SUPERUSER_PGOPTIONS}`] : [],
-                ),
-                ...command,
-              ],
-              {
-                ...cliProcessOptions(),
-                cwd: ctx.cwd,
-                reject: false,
-                ...(stdin ? { input: stdin.input } : {}),
-              },
-            );
-      return {
-        exitCode: result.exitCode ?? 1,
-        stdout: result.stdout ?? "",
-        stderr: result.stderr ?? "",
-      };
-    },
-  };
-}
-
-/**
- * Restores a database backup into a scratch database, then swaps it in for
- * the live one; see `restoreIntoScratchDatabase`. A custom-format archive is
- * restored entry by entry in sessions of each entry's owner, an older
- * plain-SQL backup by the superuser.
- */
-async function pgRestoreFromFile(
-  ctx: ComposeContext,
-  serviceId: string,
-  file: string,
-  user: string,
-  db: string,
-  passes: readonly coreServices.RestorePass[] | null,
-  swap: { before(): void; failed(): void },
-): Promise<void> {
-  const container = databaseContainer(ctx, serviceId, file);
-  const kept = await coreServices.restoreIntoScratchDatabase(container, {
-    superuser: user,
-    db,
-    load: (scratch) =>
-      passes === null
-        ? loadPlainDump(ctx, serviceId, file, user, scratch)
-        : coreServices.restoreArchivePasses(container, passes, user, scratch),
-    beforeSwap: swap.before,
-    swapFailed: swap.failed,
-  });
-  if (kept)
-    log.warn(
-      `The replaced database is kept as ${coreServices.restoreDatabaseNames(db).previous}; drop it once you no longer need it. A later release that removes an extension's data refuses to while that extension's database role owns objects in it.`,
-    );
-}
-
-/** Older backups: `gunzip <file> | docker compose exec -T <svc> psql -U <user> <db>`. */
-async function loadPlainDump(
-  ctx: ComposeContext,
-  serviceId: string,
-  gzFile: string,
-  user: string,
-  db: string,
-): Promise<void> {
-  // The dump sets an empty search path itself. PostGIS's extension scripts
-  // reset it to the session default, so this load keeps that default.
-  const gunzip = execa("gunzip", ["-c", gzFile], {
-    ...cliProcessOptions(),
-    cwd: ctx.cwd,
-    reject: false,
-    stdout: "pipe",
-  });
-  const psql = execa(
-    "docker",
-    [
-      ...ctx.composeArgs,
-      ...databaseClientExec(serviceId),
-      "psql",
-      "-U",
-      user,
-      "-v",
-      "ON_ERROR_STOP=1",
-      db,
-    ],
-    { ...cliProcessOptions(), cwd: ctx.cwd, reject: false, input: gunzip.stdout ?? undefined },
-  );
-
-  const [gunzipRes, psqlRes] = await Promise.all([gunzip, psql]);
-  if (gunzipRes.exitCode !== 0) {
-    throw new Error(`gunzip failed: ${gunzipRes.stderr ?? ""}`);
-  }
-  if (psqlRes.exitCode !== 0) {
-    throw new Error(`psql restore failed: ${psqlRes.stderr ?? ""}`);
-  }
-}
-
-/** Runs a command in the service container with `preamble` and the archive on stdin. */
-async function execWithArchive(
-  ctx: ComposeContext,
-  serviceId: string,
-  command: string[],
-  archive: string,
-  preamble: string,
-): Promise<{ exitCode?: number; stdout?: string; stderr?: string }> {
-  const sub = execa("docker", [...ctx.composeArgs, ...databaseClientExec(serviceId), ...command], {
-    ...cliProcessOptions(),
-    cwd: ctx.cwd,
-    reject: false,
-    stdin: "pipe",
-  });
-  // The command may stop reading once it has what it needs, so a stdin that
-  // closes early is no failure; its exit status decides.
-  const feed = sub.stdin
-    ? pipeline(
-        Readable.from(
-          (async function* () {
-            yield Buffer.from(preamble);
-            yield* createReadStream(archive);
-          })(),
-        ),
-        sub.stdin,
-      ).catch((error: NodeJS.ErrnoException) => {
-        if (
-          !["EPIPE", "ERR_STREAM_PREMATURE_CLOSE", "ERR_STREAM_DESTROYED"].includes(
-            error.code ?? "",
-          )
-        )
-          throw error;
-      })
-    : Promise.resolve();
-  const [result] = await Promise.all([sub, feed]);
-  return result;
-}
-
-async function tarRestoreFromFile(
-  volumeName: string,
-  backupDir: string,
-  fileName: string,
-): Promise<void> {
-  const result = await execa(
-    "docker",
-    [
-      "run",
-      "--rm",
-      "-v",
-      `${volumeName}:/target`,
-      "-v",
-      `${backupDir}:/backup:ro`,
-      "alpine",
-      "sh",
-      "-c",
-      // Wipe the volume contents (including dotfiles), then untar. We do NOT
-      // swallow `find` errors here — a permission/read-only failure during
-      // the wipe is a real problem and we want it to surface rather than
-      // silently leaving stale files for tar to layer on top of.
-      `cd /target && find . -mindepth 1 -delete && ` +
-        `tar -xzf /backup/${shellEscape(fileName)} -C /target`,
-    ],
-    { ...cliProcessOptions(), reject: false },
-  );
-  if (result.exitCode !== 0) {
-    throw new Error(
-      `tar restore of volume ${volumeName} failed (exit ${result.exitCode}): ${result.stderr ?? ""}`,
-    );
-  }
-}
-
-/**
- * Minimal shell escape for a filename embedded in the `sh -c` payload above.
- * We already validate filenames via the `<name>` regex (and the file name
- * itself is `<id>__<volname>.tar.gz` — controlled), but defense-in-depth.
- */
-function shellEscape(s: string): string {
-  return `'${s.replace(/'/g, "'\\''")}'`;
-}
-
 // ─── Delete ────────────────────────────────────────────────────────────────
 
 export interface DeleteBackupOptions {
@@ -1825,20 +730,31 @@ export function registerBackupCommands(program: Command): void {
     .description("Restore a previous backup")
     .option("--services <ids...>", "Restrict restore to a subset of service ids from the backup")
     .option("--stop-running", "Stop currently-running target services before restoring")
-    .action(async (name: string, options: { services?: string[]; stopRunning?: boolean }) => {
-      try {
-        await withHostTargets({ kind: "backup.restore", targets: "all" }, () =>
-          restoreBackup({
-            name,
-            serviceIds: options.services,
-            stopRunning: options.stopRunning,
-          }),
-        );
-      } catch (err) {
-        log.err((err as Error).message);
-        process.exit(1);
-      }
-    });
+    .option("--leave-stopped", "Leave database client services stopped after restoring")
+    .action(
+      async (
+        name: string,
+        options: { services?: string[]; stopRunning?: boolean; leaveStopped?: boolean },
+      ) => {
+        try {
+          const infraDir = repoPaths().infraDir;
+          const run = () =>
+            restoreBackup(infraDir, {
+              backupId: name,
+              serviceIds: options.services,
+              stopRunning: Boolean(options.stopRunning),
+              leaveStopped: Boolean(options.leaveStopped),
+            });
+          const agentOwned = runsInAgent() && Boolean(process.env.OPENMAPX_CONTROL_EXECUTION);
+          await withHostTargets({ kind: "backup.restore", targets: "all" }, () =>
+            agentOwned ? run() : coreServices.withBackupStoreLock(infraDir, run),
+          );
+        } catch (err) {
+          log.err((err as Error).message);
+          process.exit(1);
+        }
+      },
+    );
 
   backup
     .command("prune")

@@ -1023,6 +1023,7 @@ export function createAdministrativeRuntime(
           operation.backupId,
           ...(operation.serviceIds?.length ? ["--services", ...operation.serviceIds] : []),
           ...(operation.stopRunning ? ["--stop-running"] : []),
+          ...(operation.leaveStopped ? ["--leave-stopped"] : []),
         ],
         { ...context, operationKind: context.claim.operation.kind },
       );

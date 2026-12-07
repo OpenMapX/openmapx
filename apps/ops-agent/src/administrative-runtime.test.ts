@@ -234,6 +234,60 @@ describe("administrative backup runtime", () => {
   });
 
   it.runIf(process.platform === "linux")(
+    "passes --leave-stopped to the fixed CLI when backup.restore sets leaveStopped",
+    async () => {
+      const rootDir = temporaryRoot();
+      const backup = join(rootDir, "infra", "docker", "backups", "pre-update-1");
+      mkdirSync(backup, { mode: 0o700, recursive: true });
+      writeFileSync(
+        join(backup, "manifest.json"),
+        JSON.stringify({
+          formatVersion: 1,
+          name: "pre-update-1",
+          createdAt: "2026-08-23T18:00:00.000Z",
+          scope: "services",
+          labels: { "openmapx.purpose": "pre-update" },
+          release: null,
+          databaseMigration: null,
+          services: [{ id: "postgis", version: "1.0.0", volumes: [] }],
+        }),
+        { mode: 0o600 },
+      );
+      const fixedCli = vi.fn(async () => {});
+      const runtime = createUnavailableRuntime();
+      createAdministrativeRuntime(runtime, {
+        rootDir,
+        runFixedCli: fixedCli,
+      });
+
+      await dispatchOpsOperation(
+        runtime,
+        {
+          kind: "backup.restore",
+          backupId: "pre-update-1",
+          serviceIds: ["postgis"],
+          stopRunning: true,
+          leaveStopped: true,
+        },
+        context("backup.restore"),
+      );
+
+      expect(fixedCli).toHaveBeenCalledWith(
+        [
+          "backup",
+          "restore",
+          "pre-update-1",
+          "--services",
+          "postgis",
+          "--stop-running",
+          "--leave-stopped",
+        ],
+        expect.anything(),
+      );
+    },
+  );
+
+  it.runIf(process.platform === "linux")(
     "lists backups in a checkout whose own directories a umask of 002 left group-writable",
     async () => {
       const rootDir = temporaryRoot();

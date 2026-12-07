@@ -637,6 +637,7 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     backupId: backupIdSchema,
     serviceIds: z.array(serviceIdSchema).max(64).optional(),
     stopRunning: z.boolean().optional(),
+    leaveStopped: z.boolean().optional(),
   }),
   z.strictObject({ kind: z.literal("backup.delete"), backupId: backupIdSchema }),
   z.strictObject({ kind: z.literal("backup.prune.preview") }),

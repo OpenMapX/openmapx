@@ -2171,3 +2171,23 @@ it("accepts backup.create with scope and labels and authorizes each scope servic
     ),
   ).toBe(false);
 });
+
+it("accepts backup.restore with optional leaveStopped", () => {
+  const parsed = parseOpsRequest(
+    request({
+      kind: "backup.restore",
+      backupId: "pre-update-1",
+      serviceIds: ["postgis"],
+      stopRunning: true,
+      leaveStopped: true,
+    }),
+    { role: "api" },
+  );
+  expect(parsed.operation).toEqual({
+    kind: "backup.restore",
+    backupId: "pre-update-1",
+    serviceIds: ["postgis"],
+    stopRunning: true,
+    leaveStopped: true,
+  });
+});
