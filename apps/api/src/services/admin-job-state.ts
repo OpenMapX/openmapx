@@ -173,6 +173,13 @@ export function noUnsettledManagedOperation() {
   const own = sql`${adminJob.protocol}->'handler'`;
   return sql`(${own}->'_standalone' IS NULL OR ${own}->'_standaloneSettled' = 'true'::jsonb) AND NOT (coalesce(${adminJob.protocol}->'operations'->>'version','') = '1' AND EXISTS(SELECT 1 FROM jsonb_each(coalesce(${adminJob.protocol}->'operations'->'operations','{}'::jsonb)) AS active_entry WHERE coalesce(active_entry.value->>'terminal','false') <> 'true')) AND CASE WHEN ${own}->'_dataExecutions' IS NULL THEN true WHEN jsonb_typeof(${own}->'_dataExecutions') <> 'array' THEN false ELSE NOT EXISTS(SELECT 1 FROM jsonb_array_elements(${own}->'_dataExecutions') AS backend_entry WHERE backend_entry->>'state' IS DISTINCT FROM 'terminal' OR coalesce(backend_entry->>'publication','unknown') NOT IN ('not_started','committed') OR coalesce(backend_entry->>'status','') NOT IN (${sql.raw(DATA_JOB_TERMINAL_STATUSES.map((status) => `'${status}'`).join(","))}) OR coalesce(backend_entry->>'id','') !~ '^[a-f0-9-]{36}$' OR coalesce(backend_entry->>'operationKey','') !~ '^opk1_[A-Za-z0-9_-]{16,64}$' OR coalesce(backend_entry->>'fingerprint','') !~ '^[a-f0-9]{64}$') END`;
 }
+/**
+ * SQL expression for `admin_job.protocol` that marks every non-terminal entry
+ * under `protocol->'operations'->'operations'` as terminal in place.
+ */
+export function settleManagedOperationsProtocol() {
+  return sql`CASE WHEN jsonb_typeof(${adminJob.protocol}->'operations'->'operations') = 'object' THEN jsonb_set(${adminJob.protocol}, '{operations,operations}', coalesce((SELECT jsonb_object_agg(op.key, CASE WHEN jsonb_typeof(op.value) = 'object' AND op.value->'terminal' IS DISTINCT FROM 'true'::jsonb THEN (op.value - 'outcome') || '{"terminal":true,"phase":"terminal"}'::jsonb ELSE op.value END) FROM jsonb_each(${adminJob.protocol}->'operations'->'operations') AS op), '{}'::jsonb)) ELSE ${adminJob.protocol} END`;
+}
 export function readJobExecution(protocol: unknown): JobExecution | undefined {
   const value = readAdminJobProtocol(protocol).execution;
   if (value === undefined) return undefined;

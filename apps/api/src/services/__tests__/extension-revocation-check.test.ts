@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Critical = [string, { reason: string; maxVersion?: string }];
 interface Installed {
@@ -19,6 +19,7 @@ const resolveAttention = vi.hoisted(() => vi.fn());
 const reconcileExtensionState = vi.hoisted(() => vi.fn());
 const getCatalogCached = vi.hoisted(() => vi.fn());
 const logged = vi.hoisted(() => vi.fn());
+const registerPeriodicTask = vi.hoisted(() => vi.fn());
 
 vi.mock("../extension-revocations", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../extension-revocations")>();
@@ -49,14 +50,15 @@ vi.mock("../attention", () => ({ raiseAttention, resolveAttention }));
 vi.mock("../job-runner", () => ({ jobRunner: { enqueue } }));
 vi.mock("../extension-compatibility", () => ({ reconcileExtensionState }));
 vi.mock("../app-logger.js", () => ({ appLogger: { add: logged } }));
+vi.mock("../scheduler", () => ({ registerPeriodicTask }));
 
 const { advisoryKey } = await import("../extension-revocations");
 const {
   enforceRevocations,
   nextRevocationCheckDelayMs,
+  registerExtensionRevocationCheck,
+  revocationCheckDueAtMs,
   runRevocationCheck,
-  startExtensionRevocationCheck,
-  stopExtensionRevocationCheck,
 } = await import("../extension-revocation-check");
 
 function installed(rows: Installed[]): void {
@@ -107,6 +109,7 @@ beforeEach(() => {
     reconcileExtensionState,
     getCatalogCached,
     logged,
+    registerPeriodicTask,
   ])
     mock.mockReset();
   installed([{ id: "maps", name: "Maps", installedVersion: "1.2.0", enabled: true }]);
@@ -412,9 +415,20 @@ describe("enforcing the revocation feed on installed copies", () => {
 });
 
 describe("the daily revocation check", () => {
-  afterEach(() => {
-    stopExtensionRevocationCheck();
-    vi.useRealTimers();
+  const registered = () =>
+    registerPeriodicTask.mock.calls.at(-1)?.[0] as
+      | {
+          name: string;
+          intervalMs: number;
+          run: (context: { signal: AbortSignal }) => Promise<void>;
+        }
+      | undefined;
+  const signal = new AbortController().signal;
+  const runCheck = vi.fn(async () => undefined);
+
+  beforeEach(() => {
+    runCheck.mockReset();
+    runCheck.mockResolvedValue(undefined);
   });
 
   it("makes no request when the check is turned off, and still enforces and reconciles", async () => {
@@ -461,79 +475,125 @@ describe("the daily revocation check", () => {
     ).toBe(86_400_000 + 3_600_000);
   });
 
-  it("asks the feed at most once a day, whatever the feed answers", async () => {
-    vi.useFakeTimers({ now: 1_000_000_000_000 });
-    feed({}, { fetchedAtMs: null });
-    startExtensionRevocationCheck();
-    await vi.advanceTimersByTimeAsync(630_000);
-    const requests = () =>
-      readRevocations.mock.calls.filter(([options]) => options.maxAgeMs === 0).length;
-    expect(requests()).toBe(1);
-    expect(reconcileExtensionState).toHaveBeenCalledTimes(1);
-    // The feed stays down: the stored copy keeps its old time, yet the next run
-    // waits a day after this one.
-    await vi.advanceTimersByTimeAsync(86_400_000 - 630_000);
-    expect(requests()).toBe(1);
-    await vi.advanceTimersByTimeAsync(3_600_000 + 630_000);
-    expect(requests()).toBe(2);
+  it("registers the read as a five-minute periodic task", () => {
+    registerExtensionRevocationCheck({ runCheck });
+    expect(registerPeriodicTask).toHaveBeenCalledWith({
+      name: "extensions-revocation-check",
+      intervalMs: 300_000,
+      run: expect.any(Function),
+    });
   });
 
-  it("stops without running again", async () => {
-    vi.useFakeTimers({ now: 1_000_000_000_000 });
-    feed({}, { fetchedAtMs: null });
-    startExtensionRevocationCheck();
-    await vi.advanceTimersByTimeAsync(0);
-    stopExtensionRevocationCheck();
-    await vi.advanceTimersByTimeAsync(2 * 86_400_000);
-    expect(readRevocations).not.toHaveBeenCalledWith({ maxAgeMs: 0 });
-    expect(vi.getTimerCount()).toBe(0);
+  it("anchors the due time at the process start", () => {
+    expect(
+      revocationCheckDueAtMs({ startedAtMs: 1_000_000, lastAttemptAtMs: null, random: () => 0.5 }),
+    ).toBe(1_330_000);
+    expect(
+      revocationCheckDueAtMs({ startedAtMs: 90_000_000, lastAttemptAtMs: 0, random: () => 0 }),
+    ).toBe(90_030_000);
+    expect(
+      revocationCheckDueAtMs({ startedAtMs: 3_600_000, lastAttemptAtMs: 0, random: () => 0.5 }),
+    ).toBe(88_200_000);
+    expect(
+      revocationCheckDueAtMs({ startedAtMs: 0, lastAttemptAtMs: 600_000, random: () => 0 }),
+    ).toBe(87_000_000);
   });
 
-  it("arms one timer when it is started, stopped and started again while the first start still reads", async () => {
-    vi.useFakeTimers({ now: 1_000_000_000_000 });
-    feed({}, { fetchedAtMs: null });
-    // The first start waits for the database until it is released below.
-    let release: (value: unknown) => void = () => {};
-    const answer = await readRevocations();
-    readRevocations.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          release = () => resolve(answer);
-        }),
-    );
-    readRevocations.mockClear();
-    startExtensionRevocationCheck();
-    stopExtensionRevocationCheck();
-    startExtensionRevocationCheck();
-    await vi.advanceTimersByTimeAsync(0);
-    release(undefined);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(vi.getTimerCount()).toBe(1);
-    await vi.advanceTimersByTimeAsync(630_000);
-    const requests = readRevocations.mock.calls.filter(([options]) => options.maxAgeMs === 0);
-    expect(requests).toHaveLength(1);
-    expect(reconcileExtensionState).toHaveBeenCalledTimes(1);
+  it("checks at the first tick at or after the due time, then a day later", async () => {
+    let now = 0;
+    feed({}, { fetchedAtMs: null, lastAttemptAtMs: null });
+    registerExtensionRevocationCheck({ nowMs: () => now, random: () => 0, runCheck });
+    const task = registered();
+    now = 29_999;
+    await task?.run({ signal });
+    expect(runCheck).not.toHaveBeenCalled();
+    now = 30_000;
+    await task?.run({ signal });
+    now = 330_000;
+    await task?.run({ signal });
+    expect(runCheck).toHaveBeenCalledTimes(1);
+    now = 30_000 + 86_400_000;
+    await task?.run({ signal });
+    expect(runCheck).toHaveBeenCalledTimes(2);
+    expect(readRevocations).toHaveBeenCalledWith({ maxAgeMs: Number.POSITIVE_INFINITY });
   });
 
-  it("schedules nothing from a run that was under way when the check was stopped and started again", async () => {
-    vi.useFakeTimers({ now: 1_000_000_000_000 });
+  it("does not run again on a tick five minutes after the second run", async () => {
+    let now = 0;
+    feed({}, { fetchedAtMs: null, lastAttemptAtMs: null });
+    registerExtensionRevocationCheck({ nowMs: () => now, random: () => 0, runCheck });
+    const task = registered();
+    now = 30_000;
+    await task?.run({ signal });
+    now = 30_000 + 86_400_000;
+    await task?.run({ signal });
+    expect(runCheck).toHaveBeenCalledTimes(2);
+    now = 30_000 + 86_400_000 + 300_000;
+    await task?.run({ signal });
+    expect(runCheck).toHaveBeenCalledTimes(2);
+  });
+
+  it("draws its jitter once per process", async () => {
+    const random = vi.fn(() => 0.25);
+    registerExtensionRevocationCheck({ nowMs: () => 0, random, runCheck });
+    for (let tick = 0; tick < 5; tick++) {
+      await registered()?.run({ signal });
+    }
+    expect(random).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not read again after a restart while the stored copy is less than a day old", async () => {
+    feed({}, { fetchedAtMs: -3_600_000, lastAttemptAtMs: null });
+    let now = 0;
+    registerExtensionRevocationCheck({ nowMs: () => now, random: () => 0, runCheck });
+    now = 30_000;
+    await registered()?.run({ signal });
+    expect(runCheck).not.toHaveBeenCalled();
+    now = 82_800_000;
+    await registered()?.run({ signal });
+    expect(runCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("still runs when the time of the last read cannot be determined", async () => {
+    let now = 0;
+    registerExtensionRevocationCheck({ nowMs: () => now, random: () => 0, runCheck });
+    readRevocations.mockRejectedValue(new Error("store unreadable"));
+    now = 86_400_000;
+    await registered()?.run({ signal });
+    expect(runCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts a failed check as a run, so the next try is a day later", async () => {
     feed({}, { fetchedAtMs: null });
-    let finish: () => void = () => {};
-    reconcileExtensionState.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = () => resolve({ disabled: [], resumed: [], retry: false });
-        }),
-    );
-    startExtensionRevocationCheck();
-    await vi.advanceTimersByTimeAsync(630_000);
-    expect(reconcileExtensionState).toHaveBeenCalledTimes(1);
-    stopExtensionRevocationCheck();
-    startExtensionRevocationCheck();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(vi.getTimerCount()).toBe(1);
-    finish();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(vi.getTimerCount()).toBe(1);
+    runCheck.mockRejectedValueOnce(new Error("feed down"));
+    let now = 0;
+    registerExtensionRevocationCheck({ nowMs: () => now, random: () => 0, runCheck });
+    now = 30_000;
+    await expect(registered()?.run({ signal })).rejects.toThrow("feed down");
+    now = 330_000;
+    await registered()?.run({ signal });
+    expect(runCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the feed at most once a day across two days of five-minute ticks, whatever the feed answers", async () => {
+    feed({}, { fetchedAtMs: null });
+    const start = 1_000_000_000_000;
+    let now = start;
+    registerExtensionRevocationCheck({ nowMs: () => now, random: () => 0.5 });
+    const task = registered();
+    const runTimes: number[] = [];
+    for (let elapsed = 30_000; elapsed <= 2 * 86_400_000; elapsed += 300_000) {
+      const before = readRevocations.mock.calls.filter(
+        ([options]) => options.maxAgeMs === 0,
+      ).length;
+      now = start + elapsed;
+      await task?.run({ signal });
+      const after = readRevocations.mock.calls.filter(([options]) => options.maxAgeMs === 0).length;
+      if (after > before) runTimes.push(now);
+    }
+    expect(runTimes).toHaveLength(2);
+    const [firstRun, secondRun] = runTimes;
+    expect((secondRun ?? 0) - (firstRun ?? 0)).toBeGreaterThanOrEqual(86_400_000);
+    expect(reconcileExtensionState).toHaveBeenCalledTimes(2);
   });
 });

@@ -1156,3 +1156,161 @@ describe("one admission path for target effects", () => {
     }
   });
 });
+
+describe("monitoring reads have their own capacity", () => {
+  const baseOptions = () => ({
+    tokens: { api: apiToken, "data-manager": dataManagerToken },
+    resourcePolicy: allowAllResources,
+    now: () => new Date(baseTime),
+  });
+
+  const post = (operation: OpsOperation, requestId: string, operationKey: string) => ({
+    method: "POST" as const,
+    url: "/v1/operations",
+    headers: auth(),
+    payload: request(operation, requestId, operationKey),
+  });
+
+  const resultFor = (kind: OpsOperation["kind"]) => {
+    switch (kind) {
+      case "docker.status":
+        return { reachable: true };
+      case "services.inspect":
+        return { services: [] };
+      case "system.inspect":
+        return {
+          dockerReachable: true,
+          composeReady: true,
+          maintenanceReady: true,
+          release: {},
+          services: [],
+        };
+      case "backup.list":
+        return { backups: [], warningCount: 0 };
+      case "host.storage.inspect":
+        return { measuredAt: new Date(baseTime).toISOString(), filesystems: [] };
+      default:
+        throw new Error(`unexpected kind: ${kind}`);
+    }
+  };
+
+  const hanging = (kinds: readonly OpsOperation["kind"][]) => {
+    const release = Promise.withResolvers<void>();
+    const dispatch = vi.fn(async (operation: OpsOperation) => {
+      if (kinds.includes(operation.kind)) await release.promise;
+      return resultFor(operation.kind);
+    });
+    return { release, dispatch };
+  };
+
+  it("answers services.inspect while every general slot is held", async () => {
+    const { release, dispatch } = hanging(["docker.status"]);
+    const app = await buildOpsAgentServer({ ...baseOptions(), maxConcurrency: 1, dispatch });
+    try {
+      const held = app.inject(
+        post(
+          { kind: "docker.status" },
+          "ops1_generalSlotHeld0000",
+          key("opk1_generalSlotHeld0000"),
+        ),
+      );
+      await eventually(
+        async () => dispatch.mock.calls.length,
+        (count) => count === 1,
+      );
+      const read = await app.inject(
+        post(
+          { kind: "services.inspect" },
+          "ops1_monitoringRead00000",
+          key("opk1_monitoringRead00000"),
+        ),
+      );
+      expect(read.statusCode).toBe(200);
+      release.resolve();
+      expect((await held).statusCode).toBe(200);
+    } finally {
+      release.resolve();
+      await app.close();
+    }
+  });
+
+  it("refuses a fifth concurrent read as busy and still admits general work", async () => {
+    const { release, dispatch } = hanging(["services.inspect"]);
+    const app = await buildOpsAgentServer({ ...baseOptions(), maxConcurrency: 1, dispatch });
+    try {
+      const reads = [1, 2, 3, 4].map((n) =>
+        app.inject(
+          post(
+            { kind: "services.inspect" },
+            `ops1_heldMonitorRead000${n}`,
+            key(`opk1_heldMonitorRead000${n}`),
+          ),
+        ),
+      );
+      await eventually(
+        async () => dispatch.mock.calls.length,
+        (count) => count === 4,
+      );
+      const fifth = await app.inject(
+        post(
+          { kind: "services.inspect" },
+          "ops1_fifthMonitorRead000",
+          key("opk1_fifthMonitorRead000"),
+        ),
+      );
+      expect(fifth.statusCode).toBe(429);
+      expect(fifth.json()).toMatchObject({ error: { class: "busy" } });
+      const general = await app.inject(
+        post(
+          { kind: "docker.status" },
+          "ops1_generalWhileReads00",
+          key("opk1_generalWhileReads00"),
+        ),
+      );
+      expect(general.statusCode).toBe(200);
+      release.resolve();
+      for (const read of await Promise.all(reads)) expect(read.statusCode).toBe(200);
+      const afterSettled = await app.inject(
+        post(
+          { kind: "services.inspect" },
+          "ops1_readAfterSettled000",
+          key("opk1_readAfterSettled000"),
+        ),
+      );
+      expect(afterSettled.statusCode).toBe(200);
+    } finally {
+      release.resolve();
+      await app.close();
+    }
+  });
+
+  it.each(["system.inspect", "backup.list", "host.storage.inspect"] as const)(
+    "counts %s as a monitoring read",
+    async (kind) => {
+      const { release, dispatch } = hanging(["docker.status"]);
+      const app = await buildOpsAgentServer({ ...baseOptions(), maxConcurrency: 1, dispatch });
+      try {
+        const held = app.inject(
+          post(
+            { kind: "docker.status" },
+            "ops1_generalSlotHeld0001",
+            key("opk1_generalSlotHeld0001"),
+          ),
+        );
+        await eventually(
+          async () => dispatch.mock.calls.length,
+          (count) => count === 1,
+        );
+        const read = await app.inject(
+          post({ kind }, "ops1_countedAsRead00000", key("opk1_countedAsRead00000")),
+        );
+        expect(read.statusCode).toBe(200);
+        release.resolve();
+        expect((await held).statusCode).toBe(200);
+      } finally {
+        release.resolve();
+        await app.close();
+      }
+    },
+  );
+});

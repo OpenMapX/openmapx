@@ -91,3 +91,59 @@ it("separates known vocabulary from every custom capability's owning service", a
     { capability: "vendor/custom", serviceIds: ["motis", "valhalla"] },
   ]);
 });
+
+const allUnavailable = Object.fromEntries(
+  SERVICE_ACTIONS.map((action) => [
+    action,
+    { available: false, execution: "direct", reason: "unavailable", workflow: null },
+  ]),
+);
+
+it("passes the agent's runtime facts through and shows an unverified container", async () => {
+  list.mockReturnValue([
+    serviceFixture("motis"),
+    serviceFixture("valhalla"),
+    serviceFixture("photon"),
+  ]);
+  inspect.mockResolvedValue({
+    services: [
+      {
+        serviceId: "motis",
+        state: "running",
+        actions: allUnavailable,
+        health: "healthy",
+        restartCount: 2,
+        startedAt: "2026-11-25T09:00:00.000Z",
+        containerId: "a".repeat(64),
+        leasedUntil: "2026-11-25T10:00:00.000Z",
+        drift: "image",
+      },
+      { serviceId: "valhalla", state: "unverified", actions: allUnavailable, health: "healthy" },
+      { serviceId: "photon", state: "running", actions: allUnavailable },
+    ],
+  });
+  const [motis, valhalla, photon] = (await readServiceInventory()).services;
+  expect(motis).toMatchObject({
+    status: "running",
+    restartCount: 2,
+    startedAt: "2026-11-25T09:00:00.000Z",
+    drift: "image",
+  });
+  expect(motis).not.toHaveProperty("leasedUntil");
+  expect(motis).not.toHaveProperty("containerId");
+  expect(valhalla).toMatchObject({
+    status: "unverified",
+    health: "unknown",
+    restartCount: null,
+    startedAt: null,
+    drift: null,
+  });
+  expect(photon).toMatchObject({ restartCount: null, startedAt: null, drift: null });
+  inspect.mockRejectedValue(new Error("unavailable"));
+  expect((await readServiceInventory()).services[0]).toMatchObject({
+    status: "unknown",
+    restartCount: null,
+    startedAt: null,
+    drift: null,
+  });
+});

@@ -41,13 +41,13 @@ The catalog lists discovered built-in and community services, their manifest
 version, quality tier, capabilities and container state. Search by name, ID or
 capability, then open a service to inspect its configuration and logs.
 
-| Column   | What it shows                                                           |
-| -------- | ----------------------------------------------------------------------- |
-| Service  | The display name and its manifest `id`                                  |
-| Version  | The manifest version                                                    |
-| Quality  | A badge: **Built-in** or **Community**                                  |
-| Provides | The capabilities the service offers (`routing-engine`, `geocoder`, …)   |
-| Status   | The container's Docker state — running, exited, restarting, not running |
+| Column   | What it shows                                                                                                                                                              |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Service  | The display name and its manifest `id`                                                                                                                                     |
+| Version  | The manifest version                                                                                                                                                       |
+| Quality  | A badge: **Built-in** or **Community**                                                                                                                                     |
+| Provides | The capabilities the service offers (`routing-engine`, `geocoder`, …)                                                                                                      |
+| Status   | The container's Docker state — running, exited, restarting, not running, or unverified: a container exists that OpenMapX cannot confirm it created; **Apply** recreates it |
 
 A summary across the top counts the total, running, and stopped services, and
 you can narrow the list with the search box (by name, id, or capability) and the

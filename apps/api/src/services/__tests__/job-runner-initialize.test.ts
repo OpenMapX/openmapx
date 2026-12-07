@@ -1,3 +1,5 @@
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 const authSecret = vi.hoisted(() => {
@@ -43,7 +45,7 @@ const dbMock = vi.hoisted(() => {
 
 vi.mock("../../db", () => ({ db: dbMock.db }));
 
-const { jobRunner } = await import("../job-runner");
+const { INTERRUPTED_BY_RESTART_ERROR, jobRunner } = await import("../job-runner");
 
 const restartCheckpoint = {
   phase: "awaiting-api-restart",
@@ -158,7 +160,42 @@ describe("job runner restart initialization", () => {
       resolveReplacementOutcome: appliedOutcome,
     });
 
-    expect(dbMock.updates).not.toContainEqual(expect.objectContaining({ status: "failed" }));
+    expect(
+      dbMock.updates.filter(
+        (update) => update.status === "failed" && update.error !== INTERRUPTED_BY_RESTART_ERROR,
+      ),
+    ).toEqual([]);
     expect(dbMock.updates).not.toContainEqual(expect.objectContaining({ status: "succeeded" }));
+  });
+
+  it("fails interrupted jobs that are redone before it marks observers", async () => {
+    await jobRunner.initialize();
+    const isSql = (value: unknown): value is SQL =>
+      typeof value === "object" && value !== null && "queryChunks" in value;
+    const failing = dbMock.updates.findIndex(
+      (values) => values.status === "failed" && values.error === "interrupted by restart",
+    );
+    const transport = dbMock.updates.findIndex(
+      (values) =>
+        isSql(values.result) &&
+        new PgDialect().sqlToQuery(values.result).sql.includes("'transport'"),
+    );
+    expect(failing).toBeGreaterThanOrEqual(0);
+    expect(failing).toBeLessThan(transport);
+    expect(dbMock.updates[failing]?.finishedAt).toBeInstanceOf(Date);
+    const protocol = dbMock.updates[failing]?.protocol;
+    expect(isSql(protocol)).toBe(true);
+    const protocolSql = new PgDialect().sqlToQuery(protocol as SQL).sql;
+    expect(protocolSql).toContain("'{operations,operations}'");
+    expect(protocolSql).toContain("jsonb_each");
+    expect(protocolSql).toContain('{"terminal":true,"phase":"terminal"}');
+  });
+
+  it("recovers diagnostics by redoing them, never by observation", async () => {
+    const { AGENT_RECOVERABLE_ADMIN_JOB_TYPES, RESTART_FAILS_ADMIN_JOB_TYPES } = await import(
+      "../job-runner"
+    );
+    expect(RESTART_FAILS_ADMIN_JOB_TYPES).toContain("system.diagnostics.collect");
+    expect(AGENT_RECOVERABLE_ADMIN_JOB_TYPES).not.toContain("system.diagnostics.collect");
   });
 });

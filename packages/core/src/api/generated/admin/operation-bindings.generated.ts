@@ -526,6 +526,13 @@ export async function getAdminSystemStatusRequest<T>(
 ): Promise<T> {
   return getAdminSystemStatusBound<T>(url, options);
 }
+const getAdminSystemStorageBound = bindAdminOperation("getAdminSystemStorage");
+export async function getAdminSystemStorageRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getAdminSystemStorageBound<T>(url, options);
+}
 const getAdminTransitCredentialsBound = bindAdminOperation("getAdminTransitCredentials");
 export async function getAdminTransitCredentialsRequest<T>(
   url: string,

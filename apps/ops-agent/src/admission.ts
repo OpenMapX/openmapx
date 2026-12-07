@@ -92,6 +92,7 @@ const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "release.inspect",
   "backup.list",
   "system.inspect",
+  "host.storage.inspect",
   "communityServices.inspect",
   "serviceSelection.inspect",
   "data.inspect",
@@ -103,6 +104,12 @@ const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "gbfsCatalogLock.inspect",
   // The API's recovery reads its prepared candidate while a handoff is pending.
   "configuration.candidate.read",
+]);
+const MONITORING_READ_KINDS = new Set<OpsOperationKind>([
+  "services.inspect",
+  "system.inspect",
+  "backup.list",
+  "host.storage.inspect",
 ]);
 const FALLBACK_REQUEST_ID = "ops1_unavailable000000";
 const OPERATION_KIND_SET = new Set<string>(OPS_OPERATION_KINDS);
@@ -307,6 +314,7 @@ export function createAdmission(options: {
   operationTimeoutMs: number | undefined;
   claimTimeoutMs: number | undefined;
   maxConcurrency: number;
+  maxReadConcurrency: number;
   replay: ReplayCache;
   runtime: OpsRuntime;
   journal: OpsJobJournal;
@@ -514,8 +522,10 @@ export function createAdmission(options: {
         }
       }
       const normalized = normalize(nowMs);
-      if (table.active >= options.maxConcurrency) throw new RequestGuardError("busy", 429);
-      table.active += 1;
+      const counter = MONITORING_READ_KINDS.has(kind) ? "activeReads" : "active";
+      const limit = counter === "activeReads" ? options.maxReadConcurrency : options.maxConcurrency;
+      if (table[counter] >= limit) throw new RequestGuardError("busy", 429);
+      table[counter] += 1;
       const claimController = new AbortController();
       const claimExecution = Promise.resolve().then(() =>
         options.resourceClaimer.claim(operation, fingerprint, claimController.signal, {
@@ -541,18 +551,18 @@ export function createAdmission(options: {
         if (error instanceof RequestGuardError && error.errorClass === "timeout") {
           void claimExecution.then(
             () => {
-              table.active -= 1;
+              table[counter] -= 1;
               audit(role, kind, resourceId, "late_completion", startedAt, "timeout");
             },
             () => {
-              table.active -= 1;
+              table[counter] -= 1;
               audit(role, kind, resourceId, "terminated", startedAt, "timeout");
             },
           );
           audit(role, kind, resourceId, "timeout", startedAt, "timeout");
           return reply.code(504).send(redactedOpsError(parsed.requestId, "timeout"));
         }
-        table.active -= 1;
+        table[counter] -= 1;
         throw error;
       }
       try {
@@ -586,7 +596,7 @@ export function createAdmission(options: {
             : claim.capability,
         });
       } catch {
-        table.active -= 1;
+        table[counter] -= 1;
         throw new OpsContractError("authorization", "Operation resource is not permitted");
       }
 
@@ -884,7 +894,7 @@ export function createAdmission(options: {
             return table.withAdmissionLock(admit);
           })
           .catch(async (error) => {
-            table.active -= 1;
+            table[counter] -= 1;
             throw error instanceof RequestGuardError
               ? error
               : error instanceof TargetBusyError
@@ -892,7 +902,7 @@ export function createAdmission(options: {
                 : new RequestGuardError("runtime", 500);
           });
         if (admission.type === "retained" || admission.type === "refused") {
-          table.active -= 1;
+          table[counter] -= 1;
           if (admission.type === "refused")
             audit(role, kind, resourceId, "error", startedAt, admission.job.errorClass);
           return reply.code(202).send(opsSuccess(parsed.requestId, table.admission(admission.job)));
@@ -907,7 +917,7 @@ export function createAdmission(options: {
               terminalAt: now().getTime(),
             })
             .catch(() => table.forceRecoveryRequired(job));
-          table.active -= 1;
+          table[counter] -= 1;
           throw new RequestGuardError("runtime", 500);
         }
         await options.runner.run(job, startedAt, claim).catch(() => {
@@ -917,7 +927,7 @@ export function createAdmission(options: {
       }
       const controller = new AbortController();
       if (normalized.deadlineAt <= now().getTime()) {
-        table.active -= 1;
+        table[counter] -= 1;
         throw new RequestGuardError("runtime", 500);
       }
       const timeoutMs = Math.max(0, normalized.deadlineAt - now().getTime());
@@ -957,25 +967,25 @@ export function createAdmission(options: {
         if (Buffer.byteLength(JSON.stringify(envelope), "utf8") > OPS_MAX_HTTP_RESPONSE_BYTES) {
           throw new RequestGuardError("runtime", 500);
         }
-        table.active -= 1;
+        table[counter] -= 1;
         return reply.code(200).send(envelope);
       } catch (error) {
         if (timeout !== undefined) clearTimeout(timeout);
         if (error instanceof RequestGuardError && error.errorClass === "timeout") {
           void execution.then(
             () => {
-              table.active -= 1;
+              table[counter] -= 1;
               audit(role, kind, resourceId, "late_completion", startedAt, "timeout");
             },
             () => {
-              table.active -= 1;
+              table[counter] -= 1;
               audit(role, kind, resourceId, "terminated", startedAt, "timeout");
             },
           );
           audit(role, kind, resourceId, "timeout", startedAt, "timeout");
           return reply.code(504).send(redactedOpsError(parsed.requestId, "timeout"));
         }
-        table.active -= 1;
+        table[counter] -= 1;
         throw error;
       }
     } catch (error) {

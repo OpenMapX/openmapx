@@ -7,6 +7,7 @@ import { hostControlConfigured } from "../services/deployment-mode";
 import { extensionManifestIncompatibilities } from "../services/extension-compatibility";
 import { jobRunner } from "../services/job-runner";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
+import { readStorageStatus } from "../services/storage-status";
 import { writeAuditLog } from "../utils/audit-log";
 import { systemMaintenanceLimit, systemUpdateCheckLimit } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
@@ -167,6 +168,12 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
       images: coreImages(inspection.services),
       release: await withExtensionManifestRequirements(inspection.release, request.log),
     };
+  });
+
+  registerServiceAdminRoute(app, "getAdminSystemStorage", async (_request, reply) => {
+    const result = await readStorageStatus();
+    if ("unavailable" in result) reply.status(503);
+    return result;
   });
 
   registerServiceAdminRoute(

@@ -12,4 +12,5 @@ export const ListAdminServices200ServicesItemStatus = {
   paused: "paused",
   "not-running": "not-running",
   unknown: "unknown",
+  unverified: "unverified",
 } as const;

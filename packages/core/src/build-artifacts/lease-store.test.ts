@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ExecutionRef } from "../ops/execution-ref";
 import { heldTargets } from "./__fixtures__/held-targets";
 import {
+  type LeaseRecord,
   type LeaseSettlement,
+  leasedUntilByService,
   leaseStoreDirectory,
   localLeaseBackend,
   openLeaseStore,
@@ -173,5 +175,32 @@ describe("the agent's lease store", () => {
     await expect(
       leases.acquire({ owner: execution(), ownerKind: "service.stop", targets: ["redis"] }),
     ).rejects.toThrow(/must be a directory owned by uid/);
+  });
+
+  it("gives each leased service the latest owner deadline of its non-settled leases", () => {
+    const lease = (
+      targets: string[],
+      deadlineAt: number,
+      state: LeaseRecord["state"] = "held",
+    ): LeaseRecord => ({
+      leaseId: randomUUID(),
+      owner: { ...execution("ops-agent"), deadlineAt },
+      ownerKind: "service.restart",
+      targets,
+      state,
+      children: [],
+      createdAt: deadlineAt - 60_000,
+    });
+    const leases = [
+      lease(["api", "web"], 1_800_000_000_000),
+      lease(["api"], 1_800_000_600_000, "cancel_pending"),
+      lease(["motis"], 1_700_000_000_000, "recovery_required"),
+      lease(["api", "redis"], 1_900_000_000_000, "settled"),
+    ];
+    expect(Object.fromEntries(leasedUntilByService(leases))).toEqual({
+      api: new Date(1_800_000_600_000).toISOString(),
+      web: new Date(1_800_000_000_000).toISOString(),
+      motis: new Date(1_700_000_000_000).toISOString(),
+    });
   });
 });

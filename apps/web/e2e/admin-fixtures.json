@@ -765,6 +765,9 @@
         "isBuiltIn": true,
         "status": "running",
         "health": "healthy",
+        "restartCount": 0,
+        "startedAt": "2026-11-25T08:00:00.000Z",
+        "drift": null,
         "actions": {
           "start": {
             "available": false,
@@ -834,6 +837,9 @@
         "isBuiltIn": true,
         "status": "running",
         "health": "healthy",
+        "restartCount": 0,
+        "startedAt": "2026-11-25T08:00:00.000Z",
+        "drift": null,
         "actions": {
           "start": {
             "available": false,
@@ -897,6 +903,9 @@
         "isBuiltIn": true,
         "status": "running",
         "health": "unhealthy",
+        "restartCount": 3,
+        "startedAt": "2026-11-25T09:30:00.000Z",
+        "drift": null,
         "actions": {
           "start": {
             "available": false,
@@ -966,6 +975,9 @@
         "isBuiltIn": true,
         "status": "running",
         "health": "none",
+        "restartCount": 0,
+        "startedAt": "2026-11-25T08:00:00.000Z",
+        "drift": null,
         "actions": {
           "start": {
             "available": false,
@@ -1029,6 +1041,9 @@
         "isBuiltIn": true,
         "status": "not-running",
         "health": "unknown",
+        "restartCount": null,
+        "startedAt": null,
+        "drift": null,
         "actions": {
           "start": {
             "available": true,

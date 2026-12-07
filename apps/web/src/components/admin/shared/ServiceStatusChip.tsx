@@ -8,7 +8,7 @@ export function statusColor(
   status: AdminServiceStatus,
 ): "success" | "warning" | "error" | "default" {
   if (status === "running") return "success";
-  if (status === "restarting") return "warning";
+  if (status === "restarting" || status === "unverified") return "warning";
   if (status === "exited") return "error";
   return "default";
 }
@@ -24,6 +24,7 @@ export function useServiceStatusLabel(): (status: AdminServiceStatus) => string 
     paused: t("servicePaused"),
     "not-running": t("serviceNotRunning"),
     unknown: t("serviceUnknown"),
+    unverified: t("serviceUnverified"),
   };
   return (status) => labels[status];
 }

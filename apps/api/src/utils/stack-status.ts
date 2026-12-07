@@ -35,6 +35,13 @@ function composeState(
   return state;
 }
 
+function inspectState(
+  state: OpsResultFor<"services.inspect">["services"][number]["state"],
+): PsEntry["state"] {
+  if (state === "unverified") return "not-running";
+  return composeState(state);
+}
+
 /**
  * The registered services' containers from `services.inspect`: one entry per
  * registered service, `not-running` for one without a container.
@@ -49,7 +56,7 @@ export async function inspectServiceStates(
   if (submitted.execution !== "sync") throw new ApiOpsError("runtime");
   return submitted.value.services.map((service) => ({
     service: service.serviceId,
-    state: composeState(service.state),
+    state: inspectState(service.state),
     health: service.health ?? "unknown",
     ...(service.startedAt ? { startedAt: service.startedAt } : {}),
     ...(service.restartCount !== undefined ? { restartCount: service.restartCount } : {}),

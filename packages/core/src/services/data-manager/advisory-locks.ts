@@ -4,7 +4,8 @@
  * `(namespace, key)`; a single number is a one-key lock.
  *
  * The API takes its own locks (administrative and integration writers in the
- * `0x4f4d58`/`0x494e54` namespaces, account, privacy, platform, transit
+ * `0x4f4d58`/`0x494e54` namespaces, periodic tasks at
+ * `(0x504552, hashtext(name))`, account, privacy, platform, transit
  * credential and migration locks); none of them uses a key listed here.
  */
 export const DATA_ADVISORY_LOCKS = {

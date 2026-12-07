@@ -89,6 +89,18 @@ describe("typed Compose facade", () => {
     ]);
     expect(execute).toHaveBeenCalledWith({ kind: "services.inspect" }, {});
   });
+  it("maps an unverified service container to not-running", async () => {
+    const { inspectServiceStates } = await import("../stack-status.js");
+    const execute = vi.fn().mockResolvedValue({
+      execution: "sync",
+      value: {
+        services: [{ serviceId: "valhalla", state: "unverified", actions: {} }],
+      },
+    });
+    await expect(inspectServiceStates({ client: clientWithExecute(execute) })).resolves.toEqual([
+      { service: "valhalla", state: "not-running", health: "unknown" },
+    ]);
+  });
   it("preserves an unfamiliar observed state as unknown", async () => {
     const execute = vi.fn().mockResolvedValue({
       execution: "sync",

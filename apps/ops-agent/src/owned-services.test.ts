@@ -155,6 +155,15 @@ describe("owned service health", () => {
       expect(snapshot?.state).toBe("running");
     },
   );
+  it("reads a row without either field, as older fakes and Docker versions send it", async () => {
+    const host = await fixture();
+    const { RestartCount: _count, StartedAt: _started, ...older } = host.row;
+    host.setRows([older as typeof host.row]);
+    const snapshots = await host.owned.inspectOwnedServices(signal());
+    expect(snapshots.map((s) => s.serviceId)).toEqual(["motis"]);
+    expect(snapshots[0]).not.toHaveProperty("restartCount");
+    expect(snapshots[0]).not.toHaveProperty("startedAt");
+  });
 });
 
 describe("owned service cleanup", () => {

@@ -43,6 +43,7 @@ import {
   receivedOpsFailureResultSchema,
   receivedProcessDiagnosticsSchema,
 } from "./job-evidence";
+import { SERVICE_ACTIONS } from "./service-results";
 
 const issuedAt = "2026-08-23T18:00:00.000Z";
 const expiresAt = "2026-08-23T18:00:20.000Z";
@@ -375,6 +376,7 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   },
   "system.diagnostics": { kind: "system.diagnostics" },
   "system.inspect": { kind: "system.inspect" },
+  "host.storage.inspect": { kind: "host.storage.inspect" },
   "serviceRepository.inspect": {
     kind: "serviceRepository.inspect",
     url: "https://github.com/example/maps-services",
@@ -629,6 +631,86 @@ describe("ops contract", () => {
     expect(() => parseOpsResult("services.inspect", entry({ startedAt: "yesterday" }))).toThrow();
     expect(() => parseOpsResult("services.inspect", entry({ restartCount: -1 }))).toThrow();
     expect(() => parseOpsResult("services.inspect", entry({ restartCount: 1.5 }))).toThrow();
+  });
+
+  it("accepts an inspect entry without any runtime fact, as an earlier agent sends it", () => {
+    const actions = Object.fromEntries(
+      SERVICE_ACTIONS.map((action) => [
+        action,
+        { available: false, execution: "direct", reason: "unavailable", workflow: null },
+      ]),
+    );
+    expect(
+      parseOpsResult("services.inspect", {
+        services: [{ serviceId: "api", state: "running", actions }],
+      }).services,
+    ).toHaveLength(1);
+  });
+
+  it("accepts runtime facts and the unverified state, and refuses malformed facts", () => {
+    const actions = Object.fromEntries(
+      SERVICE_ACTIONS.map((action) => [
+        action,
+        { available: false, execution: "direct", reason: "unavailable", workflow: null },
+      ]),
+    );
+    const entry = {
+      serviceId: "api",
+      state: "running",
+      actions,
+      restartCount: 3,
+      startedAt: "2026-11-25T09:00:00.123Z",
+      containerId: "a".repeat(64),
+      leasedUntil: "2026-11-25T11:00:00.000Z",
+      drift: "current",
+    };
+    expect(parseOpsResult("services.inspect", { services: [entry] }).services[0]).toEqual(entry);
+    expect(
+      parseOpsResult("services.inspect", {
+        services: [{ serviceId: "web", state: "unverified", actions }],
+      }).services[0]?.state,
+    ).toBe("unverified");
+    for (const bad of [
+      { restartCount: -1 },
+      { containerId: "abc" },
+      { drift: "sideways" },
+      { startedAt: "yesterday" },
+      { leasedUntil: "yesterday" },
+    ]) {
+      expect(
+        () => parseOpsResult("services.inspect", { services: [{ ...entry, ...bad }] }),
+        JSON.stringify(bad),
+      ).toThrow();
+    }
+    expect(() =>
+      parseOpsResult("stack.status", { services: [{ serviceId: "web", state: "unverified" }] }),
+    ).toThrow();
+  });
+
+  it("refuses an unknown inspect field in the agent, drops it in the API and refuses an unknown state in both", () => {
+    const actions = Object.fromEntries(
+      SERVICE_ACTIONS.map((action) => [
+        action,
+        { available: false, execution: "direct", reason: "unavailable", workflow: null },
+      ]),
+    );
+    expect(() =>
+      parseOpsResult("services.inspect", {
+        services: [{ serviceId: "api", state: "running", actions, cpuPercent: 3 }],
+      }),
+    ).toThrow();
+    expect(
+      parseReceivedOpsResult("services.inspect", {
+        services: [{ serviceId: "api", state: "running", actions, cpuPercent: 3 }],
+      }),
+    ).toEqual({
+      services: [{ serviceId: "api", state: "running", actions }],
+    });
+    expect(() =>
+      parseReceivedOpsResult("services.inspect", {
+        services: [{ serviceId: "api", state: "drifting", actions }],
+      }),
+    ).toThrow();
   });
 
   it.each([
@@ -1006,6 +1088,37 @@ describe("ops contract", () => {
     ]) {
       expect(() => parseOpsResult("system.inspect", invalid)).toThrow();
     }
+  });
+
+  it("accepts a storage result and refuses one with an unknown filesystem", () => {
+    const result = {
+      measuredAt: "2026-11-25T10:00:00.000Z",
+      filesystems: [
+        {
+          id: "data",
+          totalBytes: 100,
+          freeBytes: 50,
+          totalInodes: null,
+          freeInodes: null,
+          sharedWith: ["docker"],
+          level: "ok",
+        },
+      ],
+    };
+    expect(parseOpsResult("host.storage.inspect", result)).toEqual(result);
+    expect(() =>
+      parseOpsResult("host.storage.inspect", {
+        ...result,
+        filesystems: [{ ...result.filesystems[0], id: "home" }],
+      }),
+    ).toThrow();
+    expect(OPS_KIND_POLICIES["host.storage.inspect"]).toEqual({
+      role: "api",
+      execution: "sync",
+      timeoutMs: 15_000,
+      maxResultBytes: 16_384,
+      emitsEvents: false,
+    });
   });
 
   describe.each(["motis.primary.stop", "motis.staging.stop"] as const)(

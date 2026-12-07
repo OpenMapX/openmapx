@@ -38,9 +38,12 @@ export async function readServiceInventory(): Promise<AdminServices> {
       : !observed || observed.state === "stopped"
         ? "not-running"
         : observed.state;
-    // A stopped container may still carry its last health status, which must not show.
+    // A stopped or unverified container may still carry a health status, which
+    // must not show.
     const health: AdminServiceHealth =
-      observed && observed.state !== "stopped" && observed.health ? observed.health : "unknown";
+      observed && observed.state !== "stopped" && observed.state !== "unverified" && observed.health
+        ? observed.health
+        : "unknown";
     return {
       id: service.manifest.id,
       name: service.manifest.name,
@@ -54,6 +57,9 @@ export async function readServiceInventory(): Promise<AdminServices> {
       isBuiltIn: service.isBuiltIn,
       status,
       health,
+      restartCount: observed?.restartCount ?? null,
+      startedAt: observed?.startedAt ?? null,
+      drift: observed?.drift ?? null,
       actions:
         status === "unknown" ? unavailableActions() : (observed?.actions ?? unavailableActions()),
     };

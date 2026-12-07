@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { type LeaseStore, leasedUntilByService } from "@openmapx/core/build-artifacts";
 import { type OpsOperation, SERVICE_ACTIONS, type ServiceActionDecision } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import {
@@ -29,6 +30,7 @@ import {
 } from "./docker-runtime";
 import { installExtensionDatabaseRuntime } from "./extension-database-runtime";
 import { installExtensionResourcesRuntime } from "./extension-resources-runtime";
+import { installHostStorageRuntime } from "./host-storage-runtime";
 import { installImageStageRuntime } from "./image-stage-runtime";
 import { type IntegrationStore, installIntegrationRuntime } from "./integration-store";
 import {
@@ -67,6 +69,7 @@ export interface ProductionOpsRuntimeOptions {
   candidateSource?: ConfigurationCandidateSource;
   /** The API's token, which keys the backup prune proof and the transit credentials revision. */
   apiToken?: string;
+  leases?: Pick<LeaseStore, "list">;
 }
 const registeredServiceSources = new WeakMap<
   OpsRuntime,
@@ -247,6 +250,10 @@ export async function createProductionOpsRuntime(
     ownedServices: owned,
     retiredServiceIds: async () => retiredServiceIds(await options.loadAuthority()),
   });
+  installHostStorageRuntime(runtime, {
+    infraDir: options.stack.infraDir,
+    execFile: options.docker?.execFile ?? runContainedProcess,
+  });
   installTrustedConfigurationRuntime(runtime, {
     services: initial.services,
     integrationSchemas: initial.integrationSchemas,
@@ -364,21 +371,33 @@ export async function createProductionOpsRuntime(
   });
   runtime["services.inspect"] = async (_operation, context) => {
     const authority = serviceActionAuthority(await options.loadAuthority(), options.stack.infraDir);
-    const snapshots = await owned.inspectOwnedServices(context.signal);
+    let leasedUntil: Map<string, string>;
+    try {
+      leasedUntil = leasedUntilByService(options.leases?.list() ?? []);
+    } catch (cause) {
+      throw Object.assign(new OpsExecutionFailure("recovery_required", {}), { cause });
+    }
+    const inventory = owned.inspectInventory
+      ? await owned.inspectInventory(context.signal)
+      : { services: await owned.inspectOwnedServices(context.signal), unverifiedServiceIds: [] };
+    const unverified = new Set(inventory.unverifiedServiceIds);
     return {
       services: authority.services.map((service) => {
-        const snapshot = snapshots.find((entry) => entry.serviceId === service.serviceId);
+        const snapshot = inventory.services.find((entry) => entry.serviceId === service.serviceId);
         const scoped = { ...authority, services: [service] };
         const actions = Object.fromEntries(
           SERVICE_ACTIONS.map((action) => [action, decideServiceAction(scoped, snapshot, action)]),
         ) as Record<(typeof SERVICE_ACTIONS)[number], ServiceActionDecision>;
+        const deadline = leasedUntil.get(service.serviceId);
         return {
           serviceId: service.serviceId,
-          state: snapshot?.state ?? "stopped",
+          state: snapshot?.state ?? (unverified.has(service.serviceId) ? "unverified" : "stopped"),
           actions,
+          ...(snapshot ? { containerId: snapshot.containerId } : {}),
           ...(snapshot?.health ? { health: snapshot.health } : {}),
           ...(snapshot?.startedAt ? { startedAt: snapshot.startedAt } : {}),
           ...(snapshot?.restartCount !== undefined ? { restartCount: snapshot.restartCount } : {}),
+          ...(deadline ? { leasedUntil: deadline } : {}),
         };
       }),
     };

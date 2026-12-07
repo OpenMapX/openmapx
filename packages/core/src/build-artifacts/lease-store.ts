@@ -143,6 +143,26 @@ export function leaseStoreDirectory(infraDir: string): string {
   return join(infraDir, "state", "ops-agent");
 }
 
+/** Latest owner deadline of any non-settled lease naming each target service. */
+export function leasedUntilByService(leases: readonly LeaseRecord[]): Map<string, string> {
+  const latest = new Map<string, number>();
+  for (const lease of leases) {
+    if (lease.state === "settled") continue;
+    for (const target of lease.targets) {
+      const current = latest.get(target);
+      if (current === undefined || lease.owner.deadlineAt > current) {
+        latest.set(target, lease.owner.deadlineAt);
+      }
+    }
+  }
+  return new Map(
+    [...latest.entries()].map(([target, deadlineAt]) => [
+      target,
+      new Date(deadlineAt).toISOString(),
+    ]),
+  );
+}
+
 /**
  * Drops a lease whose owner never recorded its attempt, so nothing ran under
  * it. A lease that already has children is left for its owner.

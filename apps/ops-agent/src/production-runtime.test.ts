@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -12,6 +12,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   closeControlInstallation,
+  type LeaseRecord,
   openControlInstallation,
   provisionControlDirectories,
 } from "@openmapx/core/build-artifacts";
@@ -417,6 +418,7 @@ describe("assembled production service authority", () => {
     expect(motis).toEqual({
       serviceId: "motis",
       state: "running",
+      containerId: host.row.Id,
       health: "unhealthy",
       startedAt: "2026-11-30T08:00:00.000Z",
       restartCount: 4,
@@ -424,9 +426,105 @@ describe("assembled production service authority", () => {
     });
     const withoutContainer = status.services.find((service) => service.serviceId !== "motis");
     expect(withoutContainer).toBeDefined();
+    expect(withoutContainer).not.toHaveProperty("containerId");
     expect(withoutContainer).not.toHaveProperty("health");
     expect(withoutContainer).not.toHaveProperty("startedAt");
     expect(withoutContainer).not.toHaveProperty("restartCount");
+    expect(withoutContainer).not.toHaveProperty("leasedUntil");
+  });
+  it("reports restart count, start time, container id and the lease deadline", async () => {
+    const deadline = Date.parse("2026-11-25T12:00:00.000Z");
+    const heldLease = (targets: string[], deadlineAt: number): LeaseRecord => ({
+      leaseId: randomUUID(),
+      owner: {
+        executor: "ops-agent",
+        principal: "api",
+        executionId: `job1_${randomUUID().replaceAll("-", "")}`,
+        operationKey: `opk1_${randomUUID().replaceAll("-", "")}`,
+        operationFingerprint: "a".repeat(64),
+        fingerprint: "b".repeat(64),
+        deadlineAt,
+      },
+      ownerKind: "service.restart",
+      targets,
+      state: "held",
+      children: [],
+      createdAt: deadlineAt - 60_000,
+    });
+    const host = await fixture({ leases: { list: () => [heldLease(["motis"], deadline)] } });
+    host.row.RestartCount = 4;
+    host.row.StartedAt = "2026-11-25T09:00:00.123456789Z";
+    const inspect = { kind: "services.inspect" } as const;
+    const result = await dispatchOpsOperation(host.runtime, inspect, await host.context(inspect));
+    const motis = result.services.find((service) => service.serviceId === "motis");
+    expect(motis).toMatchObject({
+      state: "running",
+      restartCount: 4,
+      startedAt: "2026-11-25T09:00:00.123Z",
+      containerId: host.row.Id,
+      leasedUntil: "2026-11-25T12:00:00.000Z",
+    });
+    expect(motis).not.toHaveProperty("drift");
+  });
+  it("omits the start time of a container that never started", async () => {
+    const host = await fixture();
+    host.row.State = "created";
+    host.row.StartedAt = "0001-01-01T00:00:00Z";
+    const inspect = { kind: "services.inspect" } as const;
+    const motis = (
+      await dispatchOpsOperation(host.runtime, inspect, await host.context(inspect))
+    ).services.find((service) => service.serviceId === "motis");
+    expect(motis).toMatchObject({ state: "created", restartCount: 0 });
+    expect(motis).not.toHaveProperty("startedAt");
+  });
+  it("reports a registered service whose container it cannot verify as unverified", async () => {
+    const deadline = Date.parse("2026-11-25T12:00:00.000Z");
+    const host = await fixture({
+      leases: {
+        list: () => [
+          {
+            leaseId: randomUUID(),
+            owner: {
+              executor: "ops-agent",
+              principal: "api",
+              executionId: `job1_${randomUUID().replaceAll("-", "")}`,
+              operationKey: `opk1_${randomUUID().replaceAll("-", "")}`,
+              operationFingerprint: "a".repeat(64),
+              fingerprint: "b".repeat(64),
+              deadlineAt: deadline,
+            },
+            ownerKind: "service.restart",
+            targets: ["motis"],
+            state: "held",
+            children: [],
+            createdAt: deadline - 60_000,
+          },
+        ],
+      },
+    });
+    host.row.ConfigImage = "example/other:1";
+    const inspect = { kind: "services.inspect" } as const;
+    const motis = (
+      await dispatchOpsOperation(host.runtime, inspect, await host.context(inspect))
+    ).services.find((service) => service.serviceId === "motis");
+    expect(motis?.state).toBe("unverified");
+    expect(motis?.leasedUntil).toBe("2026-11-25T12:00:00.000Z");
+    expect(motis).not.toHaveProperty("containerId");
+    expect(motis).not.toHaveProperty("restartCount");
+    expect(motis).not.toHaveProperty("startedAt");
+  });
+  it("refuses the read as recovery_required when the lease store cannot be read", async () => {
+    const host = await fixture({
+      leases: {
+        list: () => {
+          throw new Error("Lease store unreadable");
+        },
+      },
+    });
+    const inspect = { kind: "services.inspect" } as const;
+    await expect(
+      dispatchOpsOperation(host.runtime, inspect, await host.context(inspect)),
+    ).rejects.toMatchObject({ errorClass: "recovery_required" });
   });
   it("executes Stop and post-stop Logs for a deselected owned container through the installed adapters", async () => {
     const host = await fixture();

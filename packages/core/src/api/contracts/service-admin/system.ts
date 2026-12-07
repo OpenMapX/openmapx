@@ -1,4 +1,5 @@
 import z from "zod/v4";
+import { storageStatusSchema, unavailableSchema } from "../../../storage/storage-schema";
 import { type AdminOperation, adminCommonResponses, adminJson } from "../admin";
 import { adminServiceAcceptedSchema, adminServiceEmptyMutationSchema } from "./common";
 
@@ -82,6 +83,16 @@ export const systemAdminOperations = {
     path: "/api/admin/system",
     auth: "admin",
     responses: { 200: adminJson(adminSystemStatusSchema), ...adminCommonResponses },
+  },
+  getAdminSystemStorage: {
+    method: "GET",
+    path: "/api/admin/system/storage",
+    auth: "admin",
+    responses: {
+      200: adminJson(storageStatusSchema),
+      503: adminJson(unavailableSchema),
+      ...adminCommonResponses,
+    },
   },
   checkAdminSystemUpdates: {
     method: "POST",

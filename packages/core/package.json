@@ -86,6 +86,10 @@
       "types": "./src/jobs/vocabulary.ts",
       "default": "./src/jobs/vocabulary.ts"
     },
+    "./storage": {
+      "types": "./src/storage/storage-status.ts",
+      "default": "./src/storage/storage-status.ts"
+    },
     "./attention": {
       "types": "./src/attention/attention-sql.ts",
       "default": "./src/attention/attention-sql.ts"

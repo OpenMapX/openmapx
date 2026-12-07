@@ -27,6 +27,7 @@ import { CORE_RESTART_SERVICE_IDS, RELEASE_PINNED_SERVICE_IDS } from "../service
 import { MAX_RECORDED_FILES } from "../services/integration-records";
 import { platformConfigurationSchema } from "../services/platform-configuration";
 import { MAX_STACK_SERVICES } from "../services/service-limits";
+import { storageStatusSchema } from "../storage/storage-schema";
 import {
   artifactTransferOperationSchemas,
   artifactTransferResultSchemas,
@@ -176,6 +177,7 @@ export const OPS_OPERATION_KINDS = [
   "backup.prune",
   "system.diagnostics",
   "system.inspect",
+  "host.storage.inspect",
   "serviceRepository.inspect",
   "serviceRepository.publish",
   "serviceRepository.settle",
@@ -330,6 +332,7 @@ export const OPS_KIND_POLICIES = {
   "backup.prune": asyncEffect("api", 5 * 60_000, 16384),
   "system.diagnostics": asyncEffect("api", 10 * 60_000, 256 * 1024),
   "system.inspect": sync("api", 30_000, 256 * 1024),
+  "host.storage.inspect": sync("api", 15_000, 16 * 1024),
   "serviceRepository.inspect": asyncEffect("api", 5 * 60_000, 1024 * 1024),
   "serviceRepository.publish": asyncEffect("api", 10 * 60_000),
   "serviceRepository.settle": asyncEffect("api", 5 * 60_000),
@@ -634,6 +637,7 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("backup.prune"), proof: backupPruneProofSchema }),
   kindOnly("system.diagnostics"),
   kindOnly("system.inspect"),
+  kindOnly("host.storage.inspect"),
   // Clones a repository into staging, validates its services and discards the
   // clone. Validation problems are part of the result, not a failure.
   z.strictObject({
@@ -1064,6 +1068,9 @@ const serviceRuntimeState = z.enum([
   "paused",
   "unknown",
 ]);
+// An API older than the agent refuses a `services.inspect` result that carries
+// `unverified`, so its services read as unknown until the agent matches it.
+const serviceInspectState = z.enum([...serviceRuntimeState.options, "unverified"]);
 const provisioningGeneration = z
   .string()
   .regex(/^[0-9a-f]{32}$/)
@@ -1268,13 +1275,19 @@ export const OPS_RESULT_SCHEMAS = {
       .array(
         z.strictObject({
           serviceId: serviceIdSchema,
-          state: serviceRuntimeState,
+          state: serviceInspectState,
           actions: serviceActionsSchema,
           health: z.enum(["healthy", "unhealthy", "starting", "none"]).optional(),
           /** When the container last started, so a reader can tell a restart between two reads. */
           startedAt: z.iso.datetime().optional(),
           /** How often Docker restarted the container under its restart policy. */
           restartCount: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+          containerId: z
+            .string()
+            .regex(/^[a-f0-9]{64}$/)
+            .optional(),
+          leasedUntil: timestampSchema.optional(),
+          drift: z.enum(["current", "definition", "image", "missing"]).optional(),
         }),
       )
       .max(MAX_STACK_SERVICES),
@@ -1478,6 +1491,7 @@ export const OPS_RESULT_SCHEMAS = {
           new Set(services.map((service) => service.serviceId)).size === services.length,
       ),
   }),
+  "host.storage.inspect": storageStatusSchema,
   "serviceRepository.inspect": serviceRepositoryInspectResultSchema,
   "serviceRepository.publish": z.strictObject({
     repository: repositoryIdSchema,

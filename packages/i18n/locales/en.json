@@ -6877,6 +6877,7 @@
     "serviceCreated": "Created",
     "servicePaused": "Paused",
     "serviceUnknown": "Unknown",
+    "serviceUnverified": "Unverified",
     "jobQueued": "Waiting to start.",
     "jobStatusLabel": "{status, select, queued {queued} running {running} cancel_pending {cancel pending} succeeded {succeeded} partially_succeeded {partially succeeded} failed {failed} cancelled {cancelled} stale {stale} interrupted {interrupted} skipped {skipped} never {never} other {{status}}}",
     "jobRunning": "Currently in progress.",

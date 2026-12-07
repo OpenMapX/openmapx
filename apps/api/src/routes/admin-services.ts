@@ -193,6 +193,9 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       ...svc,
       status: observed.status,
       health: observed.health,
+      restartCount: observed.restartCount,
+      startedAt: observed.startedAt,
+      drift: observed.drift,
       actions: observed.actions,
       acquisition: inventory.acquisition,
     };

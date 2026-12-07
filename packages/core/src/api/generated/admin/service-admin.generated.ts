@@ -41,6 +41,7 @@ import {
   getAdminSettingsRequest,
   getAdminSharedMobilityRequest,
   getAdminSystemStatusRequest,
+  getAdminSystemStorageRequest,
   importAdminArtifactTransferRequest,
   listAdminArtifactTransfersRequest,
   listAdminAuditLogRequest,
@@ -410,6 +411,15 @@ import type {
   GetAdminSystemStatus415,
   GetAdminSystemStatus429,
   GetAdminSystemStatus500,
+  GetAdminSystemStorage200,
+  GetAdminSystemStorage400,
+  GetAdminSystemStorage401,
+  GetAdminSystemStorage403,
+  GetAdminSystemStorage413,
+  GetAdminSystemStorage415,
+  GetAdminSystemStorage429,
+  GetAdminSystemStorage500,
+  GetAdminSystemStorage503,
   ImportAdminArtifactTransfer202,
   ImportAdminArtifactTransfer400,
   ImportAdminArtifactTransfer401,
@@ -7313,6 +7323,87 @@ export const clearAdminReleaseSelection = async (
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
       body: JSON.stringify(clearAdminReleaseSelectionBody),
+    },
+  );
+};
+
+export type getAdminSystemStorageResponse200 = {
+  data: GetAdminSystemStorage200;
+  status: 200;
+};
+
+export type getAdminSystemStorageResponse400 = {
+  data: GetAdminSystemStorage400;
+  status: 400;
+};
+
+export type getAdminSystemStorageResponse401 = {
+  data: GetAdminSystemStorage401;
+  status: 401;
+};
+
+export type getAdminSystemStorageResponse403 = {
+  data: GetAdminSystemStorage403;
+  status: 403;
+};
+
+export type getAdminSystemStorageResponse413 = {
+  data: GetAdminSystemStorage413;
+  status: 413;
+};
+
+export type getAdminSystemStorageResponse415 = {
+  data: GetAdminSystemStorage415;
+  status: 415;
+};
+
+export type getAdminSystemStorageResponse429 = {
+  data: GetAdminSystemStorage429;
+  status: 429;
+};
+
+export type getAdminSystemStorageResponse500 = {
+  data: GetAdminSystemStorage500;
+  status: 500;
+};
+
+export type getAdminSystemStorageResponse503 = {
+  data: GetAdminSystemStorage503;
+  status: 503;
+};
+
+export type getAdminSystemStorageResponseSuccess = getAdminSystemStorageResponse200 & {
+  headers: Headers;
+};
+export type getAdminSystemStorageResponseError = (
+  | getAdminSystemStorageResponse400
+  | getAdminSystemStorageResponse401
+  | getAdminSystemStorageResponse403
+  | getAdminSystemStorageResponse413
+  | getAdminSystemStorageResponse415
+  | getAdminSystemStorageResponse429
+  | getAdminSystemStorageResponse500
+  | getAdminSystemStorageResponse503
+) & {
+  headers: Headers;
+};
+
+export type getAdminSystemStorageResponse =
+  | getAdminSystemStorageResponseSuccess
+  | getAdminSystemStorageResponseError;
+
+export const getGetAdminSystemStorageUrl = () => {
+  return `/api/admin/system/storage`;
+};
+
+export const getAdminSystemStorage = async (
+  options?: Parameters<typeof getAdminSystemStorageRequest>[1],
+): Promise<getAdminSystemStorageResponse> => {
+  return getAdminSystemStorageRequest<getAdminSystemStorageResponse>(
+    getGetAdminSystemStorageUrl(),
+    {
+      ...options,
+      method: "GET",
     },
   );
 };
