@@ -62,7 +62,7 @@ if (args[0] === 'compose' && args.includes('config')) {
   process.exit(0);
 }
 if (args[0] === 'compose' && args.some(arg => arg.includes('drizzle.__drizzle_migrations'))) {
-  process.stdout.write('1000\\n');
+  process.stdout.write('1000|0|\\n');
   process.exit(0);
 }
 if (args[0] === 'compose' && (args.includes('start') || args.includes('stop'))) process.exit(0);

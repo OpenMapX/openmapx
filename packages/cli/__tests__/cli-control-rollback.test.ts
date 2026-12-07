@@ -51,7 +51,7 @@ function newestAppliedMigration(value: number | "fails") {
   vi.mocked(dockerCompose).mockResolvedValue(
     value === "fails"
       ? { exitCode: 1, stdout: "", stderr: "service postgis is not running" }
-      : { exitCode: 0, stdout: `${value}\n`, stderr: "" },
+      : { exitCode: 0, stdout: `${value}|0|\n`, stderr: "" },
   );
 }
 
@@ -157,21 +157,26 @@ describe("the database check", () => {
     target: { manifest: target, manifestDigest: services.releaseManifestDigest(target) },
   });
 
+  const fingerprint = (newestMigrationAt: number | null): services.DatabaseFingerprint => ({
+    newestMigrationAt,
+    extensionMigrations: { count: 0, newestAppliedAt: null },
+  });
+
   it("refuses when the database has a migration newer than the target release's newest", () => {
-    expect(() => assertDatabaseAllowsRollback(plan(manifest("release-1", "1", 100)), 200)).toThrow(
-      /newer than release release-1 \(its newest is 0010_release\)/,
-    );
+    expect(() =>
+      assertDatabaseAllowsRollback(plan(manifest("release-1", "1", 100)), fingerprint(200)),
+    ).toThrow(/newer than release release-1 \(its newest is 0010_release\)/);
   });
 
   it("allows a database at or before the target release's newest migration", () => {
     expect(() =>
-      assertDatabaseAllowsRollback(plan(manifest("release-1", "1", 100)), 100),
+      assertDatabaseAllowsRollback(plan(manifest("release-1", "1", 100)), fingerprint(100)),
     ).not.toThrow();
     expect(() =>
-      assertDatabaseAllowsRollback(plan(manifest("release-1", "1", 100)), 50),
+      assertDatabaseAllowsRollback(plan(manifest("release-1", "1", 100)), fingerprint(50)),
     ).not.toThrow();
     expect(() =>
-      assertDatabaseAllowsRollback(plan(manifest("release-1", "1", 100)), null),
+      assertDatabaseAllowsRollback(plan(manifest("release-1", "1", 100)), fingerprint(null)),
     ).not.toThrow();
   });
 });
@@ -205,7 +210,9 @@ describe("openmapx control rollback", () => {
     await render(["alpha"], manifest("release-1", "1", 100));
     await render(["alpha"], manifest("release-2", "2", 200));
     newestAppliedMigration("fails");
-    await expect(rollback("--yes")).rejects.toThrow(/postgis must be running/);
+    await expect(rollback("--yes")).rejects.toThrow(
+      /Database fingerprint unavailable.*service postgis is not running/,
+    );
     expect(dockerComposeStream).not.toHaveBeenCalled();
   });
 

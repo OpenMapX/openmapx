@@ -1,0 +1,195 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { DATABASE_SESSION_TIME_ZONE } from "../database-session";
+import { currentConfigurationFile, GENERATED_COMPOSE_FILE, stackComposeArgs } from "./deployment";
+import type { ReleaseDatabaseMigrationHead } from "./release-manifest";
+
+const execFileAsync = promisify(execFile);
+
+const DEFAULT_RETRY_FOR_MS = 300_000;
+const RETRY_INTERVAL_MS = 5_000;
+
+/**
+ * Single-query read of Drizzle's newest applied migration (`created_at` is a
+ * `bigint` of epoch milliseconds) and `public.extension_migration`'s row count
+ * and newest `applied_at` (`timestamptz`, converted to epoch milliseconds).
+ * When `public.extension_migration` does not exist, `CASE` short-circuits
+ * before `query_to_xml` evaluates, returning `0|`.
+ */
+const DATABASE_FINGERPRINT_SQL = [
+  "SELECT",
+  "(SELECT coalesce(max(created_at), 0) FROM drizzle.__drizzle_migrations),",
+  "CASE",
+  "WHEN to_regclass('public.extension_migration') IS NULL THEN '0|'",
+  "ELSE substring(query_to_xml('SELECT count(*)::bigint || ''|'' || coalesce(((extract(epoch from max(applied_at)) * 1000)::bigint)::text, '''') AS v FROM public.extension_migration', false, true, '')::text from '<v>([^<]*)</v>')",
+  "END",
+].join(" ");
+
+export interface DatabaseFingerprint {
+  /** `max(created_at)` of `drizzle.__drizzle_migrations`, or null when empty. */
+  readonly newestMigrationAt: number | null;
+  readonly extensionMigrations: {
+    readonly count: number;
+    /** Epoch milliseconds of `max(applied_at)` on `extension_migration`, or null when empty/absent. */
+    readonly newestAppliedAt: number | null;
+  };
+}
+
+export type ComposeRunner = (
+  args: readonly string[],
+  options: { signal?: AbortSignal; env?: NodeJS.ProcessEnv },
+) => Promise<{ stdout: string }>;
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+function parseSafeNonNegativeInt(raw: string, label: string): number {
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`Invalid ${label} in database fingerprint: ${JSON.stringify(raw)}`);
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value)) {
+    throw new Error(`Unsafe ${label} in database fingerprint: ${raw}`);
+  }
+  return value;
+}
+
+function parseDatabaseFingerprint(stdout: string): DatabaseFingerprint {
+  const line = stdout.trim();
+  const parts = line.split("|");
+  if (parts.length !== 3) {
+    throw new Error(`Unexpected database fingerprint output: ${JSON.stringify(line)}`);
+  }
+  const [rawNewest, rawCount, rawAppliedAt] = parts as [string, string, string];
+  const newest = parseSafeNonNegativeInt(rawNewest, "migration timestamp");
+  const count = parseSafeNonNegativeInt(rawCount, "extension migration count");
+  const newestAppliedAt =
+    rawAppliedAt === "" ? null : parseSafeNonNegativeInt(rawAppliedAt, "extension applied_at");
+  return {
+    newestMigrationAt: newest === 0 ? null : newest,
+    extensionMigrations: { count, newestAppliedAt },
+  };
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new Error("aborted"));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new Error("aborted"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/**
+ * Reads the database's migration fingerprint through `docker compose exec`,
+ * retrying every five seconds while PostgreSQL restarts until `retryForMs`
+ * (default five minutes) elapses.
+ */
+export async function readDatabaseFingerprint(
+  infraDir: string,
+  options?: {
+    run?: ComposeRunner;
+    signal?: AbortSignal;
+    retryForMs?: number;
+    now?: () => number;
+  },
+): Promise<DatabaseFingerprint> {
+  const composeArgs = [
+    ...stackComposeArgs({
+      infraDir,
+      composePath: currentConfigurationFile(infraDir, GENERATED_COMPOSE_FILE),
+    }),
+    "exec",
+    "-T",
+    "-e",
+    `PGTZ=${DATABASE_SESSION_TIME_ZONE}`,
+    "postgis",
+    "psql",
+    "-U",
+    "postgres",
+    "-d",
+    "openmapx",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-At",
+    "-F",
+    "|",
+    "-c",
+    DATABASE_FINGERPRINT_SQL,
+  ];
+  const runner: ComposeRunner =
+    options?.run ??
+    (async (args, runOptions) => {
+      const { stdout } = await execFileAsync("docker", [...args], {
+        cwd: infraDir,
+        signal: runOptions.signal,
+        env: runOptions.env,
+        encoding: "utf8",
+      });
+      return { stdout };
+    });
+  const retryForMs = options?.retryForMs ?? DEFAULT_RETRY_FOR_MS;
+  const now = options?.now ?? Date.now;
+  const signal = options?.signal;
+  const startedAt = now();
+
+  while (true) {
+    if (signal?.aborted) {
+      throw new Error(
+        `Database fingerprint unavailable: ${errorMessage(signal.reason ?? "aborted")}`,
+      );
+    }
+    try {
+      const { stdout } = await runner(composeArgs, { signal, env: process.env });
+      return parseDatabaseFingerprint(stdout);
+    } catch (error) {
+      if (signal?.aborted || retryForMs <= 0) {
+        throw new Error(`Database fingerprint unavailable: ${errorMessage(error)}`, {
+          cause: error,
+        });
+      }
+      const elapsed = now() - startedAt;
+      if (elapsed >= retryForMs) {
+        throw new Error(`Database fingerprint unavailable: ${errorMessage(error)}`, {
+          cause: error,
+        });
+      }
+      if (!options?.now) {
+        try {
+          await sleepWithAbort(Math.min(RETRY_INTERVAL_MS, retryForMs - elapsed), signal);
+        } catch (abortError) {
+          throw new Error(`Database fingerprint unavailable: ${errorMessage(abortError)}`, {
+            cause: abortError,
+          });
+        }
+      }
+    }
+  }
+}
+
+export function sameFingerprint(a: DatabaseFingerprint, b: DatabaseFingerprint): boolean {
+  return (
+    a.newestMigrationAt === b.newestMigrationAt &&
+    a.extensionMigrations.count === b.extensionMigrations.count &&
+    a.extensionMigrations.newestAppliedAt === b.extensionMigrations.newestAppliedAt
+  );
+}
+
+export function fingerprintAtHead(
+  fingerprint: DatabaseFingerprint,
+  head: ReleaseDatabaseMigrationHead,
+): boolean {
+  return fingerprint.newestMigrationAt === head.when;
+}

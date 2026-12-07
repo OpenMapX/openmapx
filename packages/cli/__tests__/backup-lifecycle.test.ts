@@ -325,7 +325,7 @@ it("writes scope services and the labels, and dumps only the named service", asy
   if (!normal) throw Error("Missing Docker fixture");
   vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) => {
     if (command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))) {
-      return Promise.resolve({ exitCode: 0, stdout: "2000\n", stderr: "" });
+      return Promise.resolve({ exitCode: 0, stdout: "2000|0|\n", stderr: "" });
     }
     return Reflect.apply(normal, undefined, [command, args, options]);
   }) as never);

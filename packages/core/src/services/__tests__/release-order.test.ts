@@ -1,0 +1,233 @@
+import { describe, expect, it } from "vitest";
+import { releaseProvenance } from "../__fixtures__/release-provenance";
+import { RELEASE_IMAGE_NAMES, type ReleaseManifest } from "../release-manifest";
+import {
+  type OrderedRelease,
+  releaseLabel,
+  releaseRefusal,
+  releaseRelation,
+} from "../release-order";
+
+function imagesWith(digit: string): ReleaseManifest["images"] {
+  return Object.fromEntries(
+    RELEASE_IMAGE_NAMES.map((name) => [
+      name,
+      `ghcr.io/openmapx/${name}@sha256:${digit.repeat(64)}`,
+    ]),
+  ) as ReleaseManifest["images"];
+}
+
+const base: ReleaseManifest = {
+  schemaVersion: 1,
+  release: "main-build-1",
+  images: imagesWith("a"),
+  ...releaseProvenance("1234567890abcdef1234567890abcdef12345678"),
+};
+
+const other = imagesWith("b");
+const later = "2026-09-05T13:00:00.000Z";
+
+const rel = (over: Partial<ReleaseManifest>, digest = "a".repeat(64)): OrderedRelease => ({
+  manifest: { ...base, ...over },
+  manifestDigest: digest,
+});
+
+describe("releaseLabel", () => {
+  it("uses product.version when present and falls back to the short sourceRevision", () => {
+    expect(releaseLabel({ ...base, product: { version: "1.4.0-rc.2" } })).toBe("1.4.0-rc.2");
+    expect(releaseLabel(base)).toBe("build 1234567890ab");
+  });
+});
+
+describe("releaseRelation", () => {
+  it.each([
+    ["same digest", rel({}), rel({}), "same"],
+    [
+      "promotion",
+      rel({ sourceSequence: 10 }),
+      rel({ sourceSequence: 10, product: { version: "1.4.0" } }, "b".repeat(64)),
+      "promoted",
+    ],
+    [
+      "higher sequence",
+      rel({ sourceSequence: 10 }),
+      rel({ sourceSequence: 11, images: other }, "b".repeat(64)),
+      "newer",
+    ],
+    [
+      "rebuild, newer createdAt",
+      rel({ sourceSequence: 10 }),
+      rel({ sourceSequence: 10, images: other, createdAt: later }, "b".repeat(64)),
+      "rebuild",
+    ],
+    [
+      "rebuild, older createdAt",
+      rel({ sourceSequence: 10, createdAt: later }),
+      rel({ sourceSequence: 10, images: other }, "b".repeat(64)),
+      "older",
+    ],
+    [
+      "slower channel",
+      rel({ sourceSequence: 12 }),
+      rel({ sourceSequence: 11, images: other }, "b".repeat(64)),
+      "older",
+    ],
+  ] as const)("%s", (_name, current, candidate, expected) => {
+    expect(releaseRelation(current, candidate)).toBe(expected);
+  });
+
+  it("orders a candidate whose manifest has unknown fields", () => {
+    expect(
+      releaseRelation(
+        rel({ sourceSequence: 1 }),
+        rel({ sourceSequence: 2, images: other, laterField: 1 } as never, "b".repeat(64)),
+      ),
+    ).toBe("newer");
+  });
+});
+
+describe("releaseRefusal", () => {
+  it("refuses an older candidate with the verbatim message", () => {
+    expect(
+      releaseRefusal({
+        current: rel({ sourceSequence: 12, product: { version: "1.2.0" } }),
+        candidate: rel(
+          { sourceSequence: 11, images: other, product: { version: "1.1.0" } },
+          "b".repeat(64),
+        ),
+        fingerprint: null,
+      }),
+    ).toEqual({
+      code: "older",
+      message:
+        "1.1.0 is older than the running 1.2.0. To return to an older release, restore a backup taken on it.",
+    });
+  });
+
+  it("refuses below the floor with the floor release named", () => {
+    expect(
+      releaseRefusal({
+        current: rel({ sourceSequence: 10, product: { version: "1.0.0" } }),
+        candidate: rel(
+          {
+            sourceSequence: 30,
+            images: other,
+            product: { version: "1.3.0" },
+            upgradeFloor: { sourceSequence: 20, release: "v1.2.0", reason: "x" },
+          },
+          "b".repeat(64),
+        ),
+        fingerprint: null,
+      }),
+    ).toEqual({
+      code: "below_floor",
+      message: "1.3.0 cannot be applied to 1.0.0. Update to 1.2.0 first.",
+    });
+  });
+
+  it("refuses a candidate whose floor cannot be read", () => {
+    expect(
+      releaseRefusal({
+        current: rel({ sourceSequence: 10 }),
+        candidate: rel(
+          {
+            sourceSequence: 30,
+            images: other,
+            upgradeFloor: { sourceSequence: "20", release: "v1.2.0", reason: "x" } as never,
+          },
+          "b".repeat(64),
+        ),
+        fingerprint: null,
+      })?.code,
+    ).toBe("below_floor");
+  });
+
+  it("falls back to 'a later release' when the floor release does not match a product version", () => {
+    expect(
+      releaseRefusal({
+        current: rel({ sourceSequence: 10, product: { version: "1.0.0" } }),
+        candidate: rel(
+          {
+            sourceSequence: 30,
+            images: other,
+            product: { version: "1.3.0" },
+            upgradeFloor: { sourceSequence: 20, release: "bad", reason: "x" },
+          },
+          "b".repeat(64),
+        ),
+        fingerprint: null,
+      }),
+    ).toEqual({
+      code: "below_floor",
+      message: "1.3.0 cannot be applied to 1.0.0. Update to a later release first.",
+    });
+  });
+
+  it("refuses a typed digest older than the database", () => {
+    const refusal = releaseRefusal({
+      current: rel({
+        sourceSequence: 10,
+        databaseMigrationHead: { tag: "0002_newer", when: 200 },
+      }),
+      candidate: rel(
+        {
+          sourceSequence: 11,
+          images: other,
+          product: { version: "1.1.0" },
+          databaseMigrationHead: { tag: "0001_x", when: 100 },
+        },
+        "b".repeat(64),
+      ),
+      fingerprint: {
+        newestMigrationAt: 200,
+        extensionMigrations: { count: 0, newestAppliedAt: null },
+      },
+    });
+    expect(refusal).toEqual({
+      code: "schema_older",
+      message: "1.1.0 does not know this database's schema (0002_newer).",
+    });
+  });
+
+  it("refuses a candidate without a helper interface the launcher speaks", () => {
+    const refusal = releaseRefusal({
+      current: rel({ sourceSequence: 10, product: { version: "1.0.0" } }),
+      candidate: rel(
+        {
+          sourceSequence: 11,
+          images: other,
+          product: { version: "2.0.0" },
+          upgradeFloor: { sourceSequence: 5, release: "v1.5.0", reason: "helper v2" },
+        },
+        "b".repeat(64),
+      ),
+      fingerprint: null,
+      helperInterface: { candidate: [2], launcher: [1] },
+    });
+    expect(refusal).toEqual({
+      code: "helper_interface",
+      message: "2.0.0 cannot be applied by 1.0.0's updater. Update to 1.5.0 first.",
+    });
+  });
+
+  it("returns null when all guards pass", () => {
+    expect(
+      releaseRefusal({
+        current: rel({ sourceSequence: 10 }),
+        candidate: rel(
+          {
+            sourceSequence: 11,
+            images: other,
+            databaseMigrationHead: { tag: "0002_next", when: 200 },
+          },
+          "b".repeat(64),
+        ),
+        fingerprint: {
+          newestMigrationAt: 100,
+          extensionMigrations: { count: 1, newestAppliedAt: 150 },
+        },
+        helperInterface: { candidate: [1, 2], launcher: [1] },
+      }),
+    ).toBeNull();
+  });
+});

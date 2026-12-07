@@ -26,11 +26,7 @@ import { leasedHostEffect } from "../lib/host-effect";
 import { log } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { ensurePlatformPrivateDirectory } from "../lib/platform-secret-files";
-import {
-  assertDatabaseAllowsRollback,
-  planRollback,
-  readNewestAppliedMigration,
-} from "../lib/rollback";
+import { assertDatabaseAllowsRollback, cliComposeRunner, planRollback } from "../lib/rollback";
 
 /**
  * The operator exit for the update system: what the agent's store believes is
@@ -452,7 +448,13 @@ export function registerControlCommands(program: Command): void {
       log.warn(
         "Rolling back returns to that configuration and reverts every configuration change made since: the release selection, the selected services, service configuration and secrets. Services it does not select keep running; stop them with `pnpm openmapx services stop <id>`.",
       );
-      assertDatabaseAllowsRollback(plan, await readNewestAppliedMigration());
+      assertDatabaseAllowsRollback(
+        plan,
+        await services.readDatabaseFingerprint(infraDir, {
+          run: cliComposeRunner(),
+          retryForMs: 0,
+        }),
+      );
       if (!options.yes) {
         log.info("Nothing was changed. Run again with --yes to roll back.");
         completeCliCommand(0);

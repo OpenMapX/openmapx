@@ -192,6 +192,13 @@ export {
   DataManagerHttpError,
   validateDataManagerBaseUrl,
 } from "./data-manager/transport";
+export {
+  type ComposeRunner,
+  type DatabaseFingerprint,
+  fingerprintAtHead,
+  readDatabaseFingerprint,
+  sameFingerprint,
+} from "./database-fingerprint";
 export type { RestorePass, RestoreSection } from "./database-roles";
 export {
   API_DATABASE_ROLE,
@@ -410,6 +417,15 @@ export {
   releaseUpgradeFloor,
   validateResolvedSelection,
 } from "./release-manifest";
+export {
+  type OrderedRelease,
+  type ReleaseRefusal,
+  type ReleaseRefusalCode,
+  type ReleaseRelation,
+  releaseLabel,
+  releaseRefusal,
+  releaseRelation,
+} from "./release-order";
 export {
   parseReleaseServiceFiles,
   type ReleaseServiceFile,
