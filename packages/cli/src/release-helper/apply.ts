@@ -5,7 +5,9 @@
  * is `committed`. A failure ends by the fingerprint: `contained` restores,
  * `rolled_back` restores and recreates the replaced services from the
  * original generation, `partial` keeps the committed generation (and brings
- * back a working agent), `unknown` does nothing more.
+ * back a working agent), `unknown` does nothing more. A restore that finds
+ * another generation current ends `unknown`, and so does an apply that finds
+ * this update's own commit current.
  */
 import { join } from "node:path";
 import {
@@ -89,6 +91,35 @@ async function verify(
     throw Error("The current configuration generation is not the update's original");
 }
 
+/**
+ * Whether the current generation is one this update committed: the one an
+ * earlier attempt's progress names, or one pinning the update's candidate (a
+ * helper stopped between the commit and its progress record).
+ */
+function ownCommit(
+  infraDir: string,
+  update: ReleaseUpdateRecord,
+  current: string,
+  earlierCommit: string | null,
+): boolean {
+  if (current === earlierCommit) return true;
+  try {
+    const release = coreServices.readGenerationRelease(infraDir, current);
+    return release !== null && `sha256:${release.manifestDigest}` === update.to.manifestDigest;
+  } catch {
+    return false;
+  }
+}
+
+/** The generation an earlier attempt of the update recorded as committed, or null. */
+function earlierCommitOf(infraDir: string, update: ReleaseUpdateRecord): string | null {
+  try {
+    return coreServices.readReleaseProgress(infraDir, update.updateId)?.committedRevisionId ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function runApplyMode(input: {
   rootDir: string;
   attempt: ReleaseAttemptRecord;
@@ -100,6 +131,8 @@ export async function runApplyMode(input: {
   const clock = input.clock ?? systemClock;
   const infraDir = join(rootDir, "infra", "docker");
   const lease = await adoptAttemptLease({ infraDir, attempt, clock });
+  // Read before this attempt's first progress record replaces it.
+  const earlierCommit = earlierCommitOf(infraDir, update);
   const progress = new ProgressWriter(infraDir, attempt, clock);
   const status = (outcome: ReleaseOutcome | null) =>
     writeUpdateStatus(
@@ -131,6 +164,24 @@ export async function runApplyMode(input: {
     return final;
   };
 
+  let currentRevisionId: string | null = null;
+  try {
+    currentRevisionId = coreServices.currentConfigurationGeneration(infraDir);
+  } catch {
+    // `verify` refuses a pointer it cannot read.
+  }
+  if (
+    currentRevisionId !== null &&
+    currentRevisionId !== update.from.revisionId &&
+    ownCommit(infraDir, update, currentRevisionId, earlierCommit)
+  ) {
+    // An interrupted attempt is continued by `resolve`, never by applying again.
+    progress.record({ committedRevisionId: currentRevisionId });
+    return end(
+      "unknown",
+      "The configuration generation this update committed is already current; apply does not run again",
+    );
+  }
   try {
     const plan = readPlan(infraDir, update);
     observed = plan.recreate;
@@ -221,6 +272,8 @@ export async function runApplyMode(input: {
         serviceIds: replacement.replaced,
         verifiedAt: replacement.verifiedAt,
         restartCounts: replacement.restartCounts,
+        containerIds: replacement.containerIds,
+        beforePoll: forward,
         progress,
         signal,
         clock,
@@ -272,14 +325,15 @@ export async function runApplyMode(input: {
         : null;
     const noted = (text: string | null) =>
       routes === null ? text : messageOf(text === null ? routes : `${text}; ${routes}`);
-    if (outcome === "contained") return end(outcome, noted(message));
+    // The original generation is not current again, so the update stays open.
     if (restore.conflict)
       return end(
         "unknown",
         messageOf(
-          `${message}; another configuration generation became current, so nothing was rolled back`,
+          `${message ?? "The update failed"}; another configuration generation became current, so the original was not restored`,
         ),
       );
+    if (outcome === "contained") return end(outcome, noted(message));
     const rolledBack = await rollbackServices({
       infraDir,
       fromRevisionId: update.from.revisionId,

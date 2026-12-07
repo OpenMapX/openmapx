@@ -3,8 +3,10 @@
  * previous release can run again, and "Restore" puts back what this attempt
  * changed before the first service was replaced.
  */
+import { dirname } from "node:path";
 import type { ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
+import { readInfraEnv } from "../lib/infra-env";
 import type { AttemptLease, HelperClock } from "./attempt";
 import { helperDocker } from "./render";
 
@@ -93,6 +95,8 @@ export async function restoreOriginal(input: {
     try {
       const made = await coreServices.makeGenerationCurrent(infraDir, update.from.revisionId, {
         expectedCurrentRevisionId: committedRevisionId,
+        // A selection `.env` pins stays pinned: `service-selection.json` is left alone.
+        env: readInfraEnv(dirname(dirname(infraDir))),
       });
       result.routesRestored = made.routesRestored;
     } catch (error) {

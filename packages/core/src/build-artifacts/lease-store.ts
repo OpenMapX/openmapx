@@ -17,10 +17,13 @@ import {
   leaseSettlementSchema,
   leaseStoreRecordSchema,
   leaseTargetsSchema,
+  recognisedLeaseOrigin,
   type StoredExecutionRef,
   type StoredLeaseChild,
   type StoredLeaseRecord,
   type StoredLeaseSettlement,
+  UNREADABLE_LEASE_STATE,
+  unreadableLeaseRecordSchema,
 } from "../ops/lease-records";
 import { RELEASE_ROOT_KINDS } from "../ops/release-helper-records";
 import { atomicWrite } from "../release-files";
@@ -54,10 +57,13 @@ export type {
   StoredLeaseSettlement,
 };
 
-/** The store file; unknown fields at any level are kept when it is rewritten. */
+/**
+ * The store file; unknown fields at any level are kept when it is rewritten.
+ * Each lease is read on its own (see {@link readStore}).
+ */
 const storeSchema = z.looseObject({
   version: z.literal(1),
-  leases: z.array(leaseStoreRecordSchema).max(MAX_LEASES),
+  leases: z.array(z.unknown()).max(MAX_LEASES),
 });
 
 export class TargetBusyError extends Error {
@@ -100,7 +106,49 @@ export interface LeaseStore {
   get(leaseId: string): StoredLeaseRecord | undefined;
 }
 
-type StoreFile = z.infer<typeof storeSchema>;
+interface StoreFile {
+  /** The fields of the store this release does not know, kept as read. */
+  unknown: Record<string, unknown>;
+  leases: StoredLeaseRecord[];
+  /** The record as read, for each lease that stands in for one this release cannot read. */
+  unreadable: WeakMap<StoredLeaseRecord, unknown>;
+}
+
+/**
+ * A lease in a state this release does not know, standing in for a record it
+ * cannot read: no rule holds, adopts, settles or releases it, and its targets
+ * stay leased until the owner's deadline and beyond. Its owner never equals a
+ * real execution's, so no acquire takes it for its own.
+ */
+function unreadableLease(raw: z.infer<typeof unreadableLeaseRecordSchema>): StoredLeaseRecord {
+  const text = (value: unknown) =>
+    typeof value === "string" && value.length > 0 && value.length <= 128 ? value : "unknown";
+  const owner = raw.owner as Record<string, unknown>;
+  return {
+    leaseId: raw.leaseId,
+    owner: {
+      executor: text(owner.executor),
+      principal: text(owner.principal),
+      executionId: "",
+      operationKey: text(owner.operationKey),
+      operationFingerprint: "",
+      fingerprint: "",
+      deadlineAt: raw.owner.deadlineAt,
+    },
+    ownerKind: text((raw as Record<string, unknown>).ownerKind),
+    targets: raw.targets,
+    state: UNREADABLE_LEASE_STATE,
+    children: [],
+    createdAt: 0,
+  } as StoredLeaseRecord;
+}
+
+/**
+ * Reads the store. A lease record this release cannot read does not make the
+ * store unreadable: while its id, targets and owner's deadline can be read,
+ * it is kept fenced ({@link unreadableLease}) and written back as read. Only
+ * a record without them fails the whole store.
+ */
 function readStore(path: string): StoreFile {
   let text: string;
   let fd: number | undefined;
@@ -111,13 +159,22 @@ function readStore(path: string): StoreFile {
     text = readFileSync(fd, "utf8");
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return { version: 1, leases: [] };
+    if (code === "ENOENT") return { unknown: {}, leases: [], unreadable: new WeakMap() };
     if (code === "ELOOP") throw new Error("Unsafe lease store file");
     throw error;
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
-  return storeSchema.parse(JSON.parse(text));
+  const { version: _version, leases: records, ...unknown } = storeSchema.parse(JSON.parse(text));
+  const unreadable = new WeakMap<StoredLeaseRecord, unknown>();
+  const leases = records.map((record) => {
+    const parsed = leaseStoreRecordSchema.safeParse(record);
+    if (parsed.success) return parsed.data;
+    const lease = unreadableLease(unreadableLeaseRecordSchema.parse(record));
+    unreadable.set(lease, record);
+    return lease;
+  });
+  return { unknown, leases, unreadable };
 }
 
 export function openLeaseStore(options: {
@@ -140,15 +197,19 @@ export function openLeaseStore(options: {
           lock,
           { purpose: options.purpose, containerRunning: options.containerRunning },
           () => {
-            const { version: _version, leases, ...unknown } = readStore(file);
+            const { unknown, leases, unreadable } = readStore(file);
             const before = canonicalJson(leases);
             const result = change(leases);
             if (leases.length > MAX_LEASES) throw new Error("Lease store is full");
-            if (canonicalJson(leases) !== before)
+            if (canonicalJson(leases) !== before) {
+              const records = leases.map((lease) =>
+                unreadable.has(lease) ? unreadable.get(lease) : leaseStoreRecordSchema.parse(lease),
+              );
               atomicWrite(
                 file,
-                `${JSON.stringify(storeSchema.parse({ ...unknown, version: 1, leases }), null, 2)}\n`,
+                `${JSON.stringify(storeSchema.parse({ ...unknown, version: 1, leases: records }), null, 2)}\n`,
               );
+            }
             return result;
           },
         );
@@ -167,14 +228,15 @@ export function leaseStoreDirectory(infraDir: string): string {
 
 /**
  * Latest owner deadline of any non-settled lease naming each target service. A
- * lease in a state, or with a child whose state, phase or recipient, this
- * release does not recognise counts as leased even when settled, so such a
- * service is never judged.
+ * lease in a state, or with a child whose state, origin, phase or recipient,
+ * this release does not recognise counts as leased even when settled, so such
+ * a service is never judged.
  */
 export function leasedUntilByService(leases: readonly StoredLeaseRecord[]): Map<string, string> {
   const latest = new Map<string, number>();
   const recognised = (child: StoredLeaseChild) =>
     LEASE_NODE_STATES.includes(child.state) &&
+    recognisedLeaseOrigin(child) &&
     Object.hasOwn(childPhaseKinds, child.phase) &&
     (LEASE_RECIPIENTS as readonly string[]).includes(child.recipient);
   for (const lease of leases) {
@@ -445,8 +507,15 @@ export function descendantsOf(lease: StoredLeaseRecord, key: string | null): Sto
   }
   return result;
 }
-export function settledKnown(node: { state: string; settlement?: StoredLeaseSettlement }): boolean {
-  return node.state === "settled" && knownSettlement(node.settlement);
+/** Settled with a known settlement; a child whose origin this release cannot verify never is. */
+export function settledKnown(node: {
+  state: string;
+  settlement?: StoredLeaseSettlement;
+  origin?: unknown;
+}): boolean {
+  return (
+    node.state === "settled" && knownSettlement(node.settlement) && recognisedLeaseOrigin(node)
+  );
 }
 
 /**
@@ -570,6 +639,7 @@ export const leaseRules = {
     const child = lease?.children.find((value) => value.key === input.key);
     if (!lease || !child || !sameExecution(child.execution, input.execution))
       throw Error("Wrong peer principal, kind, key, fingerprint, or subset");
+    if (!recognisedLeaseOrigin(child)) throw Error("The child's origin cannot be verified");
     if (!child.adopted) {
       if (
         child.state !== "held" ||

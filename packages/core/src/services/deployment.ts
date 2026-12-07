@@ -343,7 +343,7 @@ export function readServiceSelectionFile(infraDir: string): string[] | null {
  */
 export function readDesiredSelection(
   infraDir: string,
-  env: NodeJS.ProcessEnv = process.env,
+  env: Readonly<Record<string, string | undefined>> = process.env,
 ): DesiredSelection {
   const fromEnv = parseServiceIdList(env[SERVICE_SELECTION_ENV]);
   if (fromEnv) return { source: "env", roots: fromEnv };

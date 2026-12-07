@@ -1,4 +1,5 @@
 import {
+  existsSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -6,6 +7,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import {
@@ -374,7 +376,7 @@ it("writes the status directory 0755 and the status file 0644 under a restrictiv
   expect(statSync(statusFile()).mode & 0o777).toBe(0o644);
 });
 
-it("leaves a generation made current after its commit when it restores", async () => {
+it("ends unknown and leaves a generation made current after its commit when it restores", async () => {
   const G2 = await commitGeneration(rootDir, current);
   await coreServices.makeGenerationCurrent(infraDir, G0);
   let migrated = false;
@@ -386,12 +388,48 @@ it("leaves a generation made current after its commit when it restores", async (
       renameSync(`${pointer}.swap`, pointer);
     }
   };
-  await expect(runApply({ migrationExit: 1 })).resolves.toBe("contained");
+  await expect(runApply({ migrationExit: 1 })).resolves.toBe("unknown");
   expect(currentGeneration()).toBe(G2);
-  expect(readProgress().committedRevisionId).toBe(
-    generationIds().find((id) => id !== G0 && id !== G2),
-  );
+  expect(readProgress()).toMatchObject({
+    outcome: "unknown",
+    committedRevisionId: generationIds().find((id) => id !== G0 && id !== G2),
+  });
+  expect(readProgress().message).toMatch(/another configuration generation became current/);
+  expect(readUpdateStatus()).toMatchObject({ state: "failed", outcome: "unknown" });
+  expect(leaseChild()).toMatchObject({ state: "settled", settlement: { outcome: "committed" } });
   expect(docker.started()).toContain(apiContainerOfG0);
+});
+
+it("ends unknown, never contained, when its own committed generation is already current", async () => {
+  const G1 = await renderCandidate({
+    rootDir,
+    update: { to: candidate },
+    commit: true,
+    expectedCurrentRevisionId: G0,
+  });
+  await expect(runApply()).resolves.toBe("unknown");
+  expect(currentGeneration()).toBe(G1.revisionId);
+  expect(generationIds().sort()).toEqual([G0, G1.revisionId].sort());
+  expect(readProgress()).toMatchObject({
+    outcome: "unknown",
+    committedRevisionId: G1.revisionId,
+  });
+  expect(docker.recreates).toEqual([]);
+  expect(docker.composeRuns()).toEqual([]);
+  expect(readUpdateStatus()).toMatchObject({ state: "failed", outcome: "unknown" });
+});
+
+it("ends unknown when an earlier attempt's progress names the current generation as its commit", async () => {
+  const G2 = await commitGeneration(rootDir, current);
+  new ProgressWriter(
+    infraDir,
+    { ...attempt, attemptId: "5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d1c" },
+    testClock,
+  ).record({ committedRevisionId: G2, phase: "committed" });
+  await expect(runApply()).resolves.toBe("unknown");
+  expect(currentGeneration()).toBe(G2);
+  expect(readProgress()).toMatchObject({ outcome: "unknown", committedRevisionId: G2 });
+  expect(docker.recreates).toEqual([]);
 });
 
 it("ends contained when fingerprintBefore cannot be read, before rendering", async () => {
@@ -685,6 +723,75 @@ it("ends unknown when a newer generation became current before the rollback", as
   await expect(runApply({ migrates: false })).resolves.toBe("unknown");
   expect(currentGeneration()).toBe(G2);
   expect(docker.recreatedFrom(G0)).toEqual([]);
+  expect(readProgress().message).toMatch(/another configuration generation became current/);
+});
+
+it("notes in progress that the original generation recorded no Traefik routes to restore", async () => {
+  installed();
+  definitionChanges("postgis");
+  docker.unhealthyAfterRecreate("web");
+  rmSync(
+    join(
+      dirname(realpathSync(coreServices.configurationGenerationComposeFile(infraDir, G0))),
+      "traefik",
+      "dynamic",
+    ),
+    { recursive: true },
+  );
+  await expect(runApply({ migrates: false })).resolves.toBe("rolled_back");
+  expect(readProgress().message).toMatch(
+    /; the original generation recorded no Traefik routes to restore$/,
+  );
+});
+
+it("never lets Compose pull an image while it migrates or recreates", async () => {
+  installed();
+  await expect(runApply({ migrates: true })).resolves.toBe("committed");
+  const effects = docker
+    .composeCalls()
+    .filter((args) => ["up", "run"].includes(args[args.indexOf("-f") + 2] ?? ""));
+  expect(effects.map((args) => args[args.indexOf("-f") + 2])).toEqual(
+    expect.arrayContaining(["up", "run"]),
+  );
+  for (const args of effects) expect(args[args.indexOf("--pull") + 1]).toBe("never");
+});
+
+it("does not commit when the soak runs past the forward deadline", async () => {
+  installed();
+  docker.onCall = () => {
+    if (readProgressIfAny()?.phase === "soaking")
+      clock.t = Math.max(clock.t, childDeadline - HELPER_FORWARD_MARGIN_MS + 1);
+  };
+  await expect(runApply()).resolves.toBe("rolled_back");
+  expect(readProgress()).toMatchObject({ outcome: "rolled_back", failedService: null });
+  expect(currentGeneration()).toBe(G0);
+});
+
+it("renders the selection .env pins: a service it leaves out is not started", async () => {
+  installed();
+  g1Adds("martin");
+  writeFileSync(
+    join(infraDir, ".env"),
+    `DOMAIN=maps.example.org\n${coreServices.SERVICE_SELECTION_ENV}=${coreServices.DEFAULT_SELECTED_SERVICE_IDS.join(",")}\n`,
+  );
+  await expect(runApply()).resolves.toBe("committed");
+  const G1 = committedGeneration() ?? "";
+  expect(coreServices.readAppliedComposeServiceIds(infraDir, G1)).not.toContain("martin");
+  expect(docker.recreated()).not.toContain("martin");
+});
+
+it("leaves the selection .env pins as configured when it rolls back", async () => {
+  installed();
+  definitionChanges("postgis");
+  docker.unhealthyAfterRecreate("web");
+  writeFileSync(
+    join(infraDir, ".env"),
+    `DOMAIN=maps.example.org\n${coreServices.SERVICE_SELECTION_ENV}=${coreServices.DEFAULT_SELECTED_SERVICE_IDS.join(",")}\n`,
+  );
+  rmSync(coreServices.serviceSelectionPath(infraDir), { force: true });
+  await expect(runApply({ migrates: false })).resolves.toBe("rolled_back");
+  expect(currentGeneration()).toBe(G0);
+  expect(existsSync(coreServices.serviceSelectionPath(infraDir))).toBe(false);
 });
 
 it("ends unknown when the stopped API container does not start again", async () => {

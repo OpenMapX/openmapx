@@ -50,6 +50,13 @@
             "api",
             "web"
           ],
+          "origin": {
+            "version": 2,
+            "rootKey": "opk1_releasePrepareRoot0001",
+            "issuer": "future-issuer",
+            "notAfter": 1800093600000,
+            "laterOriginField": "kept"
+          },
           "evidence": {
             "maintenanceId": "4fa05c6e-7b8d-4e9f-8a1b-2c3d4e5f6071",
             "candidateId": "50b16d7f-8c9e-4f0a-9b2c-3d4e5f607182",

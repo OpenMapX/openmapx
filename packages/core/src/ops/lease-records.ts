@@ -75,8 +75,9 @@ export type LeaseRecord = z.infer<typeof leaseRecordSchema>;
  * A lease as `leases.json` holds it, which a later release may have written:
  * unknown fields are kept at every level, and a closed value this release does
  * not know is read as a bounded string. Such a node is never held or settled
- * known, so it keeps its targets. What a writer adds is checked with the
- * strict schemas above.
+ * known, so it keeps its targets; a child whose origin this release cannot
+ * verify is never adopted or settled known either. What a writer adds is
+ * checked with the strict schemas above.
  */
 const storedValue = z.string().min(1).max(128);
 const storedExecutionRefSchema = z
@@ -104,6 +105,13 @@ const storedSettlementSchema = z.looseObject({
   terminalReceiptDigest: leaseSettlementSchema.shape.terminalReceiptDigest,
 });
 export type StoredLeaseSettlement = z.infer<typeof storedSettlementSchema>;
+/** A child's origin as stored; only one that passes `controlOriginSchema` is adopted or inherited. */
+const storedOriginSchema = z.looseObject({
+  version: z.number().int().positive(),
+  rootKey: z.string().max(128),
+  issuer: storedValue,
+  notAfter: z.number().int().positive().safe(),
+});
 const storedChildSchema = z.looseObject({
   key: z.uuid(),
   parentKey: z.uuid().nullable(),
@@ -113,7 +121,7 @@ const storedChildSchema = z.looseObject({
   phase: storedValue,
   recipient: storedValue,
   targets: leaseTargetsSchema,
-  origin: leaseChildIntentSchema.shape.origin,
+  origin: storedOriginSchema.optional(),
   evidence: leaseChildIntentSchema.shape.evidence,
   adopted: z.boolean(),
   state: storedValue,
@@ -131,8 +139,24 @@ export const leaseStoreRecordSchema = z.looseObject({
   createdAt: z.number().int().nonnegative().safe(),
 });
 export type StoredLeaseRecord = z.infer<typeof leaseStoreRecordSchema>;
+/**
+ * What a lease record this release cannot read must still have to be kept:
+ * its id, its targets and its owner's deadline. Such a record is read as a
+ * lease in state {@link UNREADABLE_LEASE_STATE}, never held or settled, so its
+ * targets stay fenced; it is written back as it was read.
+ */
+export const unreadableLeaseRecordSchema = z.looseObject({
+  leaseId: z.uuid(),
+  owner: z.looseObject({ deadlineAt: z.number().int().nonnegative().safe() }),
+  targets: leaseTargetsSchema,
+});
+export const UNREADABLE_LEASE_STATE = "unreadable";
 /** The node states this release knows; any other is neither held nor settled. */
 export const LEASE_NODE_STATES: readonly string[] = nodeStateSchema.options;
+/** Whether a stored child's origin, if it has one, is one this release can verify. */
+export function recognisedLeaseOrigin(node: { origin?: unknown }): boolean {
+  return node.origin === undefined || controlOriginSchema.safeParse(node.origin).success;
+}
 
 const holderSchema = leaseRecordSchema.pick({
   leaseId: true,

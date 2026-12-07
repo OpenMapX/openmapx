@@ -318,6 +318,7 @@ export {
   validateExtensionManifest,
   verifiedCatalogEntrySchema,
 } from "./extension-schema";
+export { readExternalProxyNetwork } from "./external-proxy";
 export {
   type ImageStagePlatform,
   imageStagePlatform,

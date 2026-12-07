@@ -234,6 +234,34 @@ it("adds a service whose container drifted from the current generation", async (
   expect(plan.recreate).toContain("redis");
 });
 
+it("adds a service whose container's drift cannot be read, as apply does", async () => {
+  const redis = docker.containers.find((container) => container.serviceId === "redis");
+  if (!redis) throw Error("redis is not enabled");
+  redis.file = "/elsewhere/docker-compose.yml";
+  const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(current)) });
+  expect(plan.recreate).toContain("redis");
+});
+
+it("renders the selection .env pins, never the helper's own environment", async () => {
+  coreServices.writeServiceSelectionFile(infraDir, [
+    ...coreServices.DEFAULT_SELECTED_SERVICE_IDS,
+    "martin",
+  ]);
+  const attempt = planAttempt(candidateOf(current));
+  expect((await runPlanMode({ rootDir, attempt })).recreate).toContain("martin");
+  writeFileSync(
+    join(infraDir, ".env"),
+    `DOMAIN=maps.example.org\n${coreServices.SERVICE_SELECTION_ENV}=${coreServices.DEFAULT_SELECTED_SERVICE_IDS.join(",")}\n`,
+  );
+  process.env[coreServices.SERVICE_SELECTION_ENV] = [
+    ...coreServices.DEFAULT_SELECTED_SERVICE_IDS,
+    "martin",
+  ].join(",");
+  const plan = await runPlanMode({ rootDir, attempt });
+  expect(plan.recreate).not.toContain("martin");
+  expect(plan.images.some((reference) => reference.includes("martin"))).toBe(false);
+});
+
 it("leaves a service without a digest out of images", async () => {
   editService(rootDir, "redis", (manifest) => {
     manifest.container.image = "busybox";

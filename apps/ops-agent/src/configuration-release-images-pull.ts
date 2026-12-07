@@ -3,6 +3,7 @@
  * outage therefore fails the update while every service still runs the old
  * release; once maintenance has started, nothing is downloaded. */
 import {
+  type ConfigurationReleaseSnapshot,
   negotiateHelperInterface,
   parseHelperInterfaceVersions,
 } from "@openmapx/core/build-artifacts";
@@ -13,7 +14,6 @@ import {
   type ReleasePlanRecord,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
-import type { ConfigurationReleaseSnapshot } from "../../../packages/core/src/build-artifacts/configuration-release-snapshot";
 import { inspectConfigurationReleaseImages } from "./configuration-release-images";
 import { preflightConfigurationRelease } from "./configuration-release-preflight";
 import type { DockerRuntimeOptions } from "./docker-runtime";

@@ -92,11 +92,21 @@ async function replace(serviceIds: readonly string[]) {
   });
 }
 
-type Fault = "restart" | "probe" | "stopped" | "start-period-probe";
+type Fault = "restart" | "probe" | "stopped" | "start-period-probe" | "replaced";
 
-async function soak(options: { fault: Fault }) {
+const containerIdsOf = (serviceIds: readonly string[]) =>
+  Object.fromEntries(
+    serviceIds.map((id) => [
+      id,
+      docker.containers.find((container) => container.serviceId === id)?.id ?? "",
+    ]),
+  );
+
+async function soak(options: { fault: Fault; beforePoll?: () => void }) {
   const api = docker.containers.find((container) => container.serviceId === "api");
   if (!api) throw Error("no api container");
+  const containerIds = containerIdsOf(["api", "postgis"]);
+  if (options.fault === "replaced") api.id = "e".repeat(64);
   const verifiedAt = new Date(T0).toISOString();
   if (options.fault === "start-period-probe")
     api.healthLog = [
@@ -116,11 +126,26 @@ async function soak(options: { fault: Fault }) {
     serviceIds: ["api", "postgis"],
     verifiedAt: { api: verifiedAt, postgis: verifiedAt },
     restartCounts: { api: 0, postgis: 0 },
+    containerIds,
+    beforePoll: options.beforePoll ?? (() => undefined),
     progress: new ProgressWriter(infraDir, attempt, testClock),
     signal: new AbortController().signal,
     clock: testClock,
   });
   return { ...result, elapsed: clock.t - T0 };
+}
+
+/** A lease that refuses forward work from its `refuseFrom`th check on. */
+function refusingLease(refuseFrom: number): AttemptLease {
+  let checks = 0;
+  return {
+    forward() {
+      checks += 1;
+      if (checks >= refuseFrom) throw Error("The release helper may not begin forward work");
+    },
+    restoring() {},
+    async settle() {},
+  };
 }
 
 it("replaces in self-update order with the agent last", async () => {
@@ -170,6 +195,83 @@ it("includes services whose definition changed and services held only when their
   expect(affected).not.toContain("redis");
   expect(affected).not.toContain("postgis");
   expect(affected).toEqual(coreServices.selfUpdateServiceOrder(affected));
+});
+
+it("does not blame a service when the forward deadline passes or a cancel arrives during its recreate", async () => {
+  G1 = await commitGeneration(rootDir, next);
+  const progress = new ProgressWriter(infraDir, attempt, testClock);
+  await expect(
+    replaceServices({
+      infraDir,
+      revisionId: G1,
+      serviceIds: ["web"],
+      lease: refusingLease(2),
+      progress,
+      signal: new AbortController().signal,
+      clock: testClock,
+    }),
+  ).rejects.toThrow(/^The attempt was stopped while web was replaced: /);
+  const cancel = new AbortController();
+  let checks = 0;
+  await expect(
+    replaceServices({
+      infraDir,
+      revisionId: G1,
+      serviceIds: ["web"],
+      lease: {
+        ...lease,
+        forward() {
+          checks += 1;
+          if (checks === 2) cancel.abort();
+        },
+      },
+      progress,
+      signal: cancel.signal,
+      clock: testClock,
+    }),
+  ).rejects.toThrow(/^The attempt was stopped while web was replaced/);
+  expect(progress.current.failedService).toBeNull();
+  expect(docker.recreated()).toEqual([]);
+});
+
+it("includes an enabled service whose container's drift cannot be read", async () => {
+  const redis = docker.containers.find((container) => container.serviceId === "redis");
+  if (!redis) throw Error("no redis container");
+  redis.labels["com.docker.compose.project.config_files"] = "/elsewhere/docker-compose.yml";
+  G1 = await commitGeneration(rootDir, next);
+  expect(await affectedServices(infraDir, G1)).toContain("redis");
+});
+
+it("leaves out a release-pinned service the generation does not enable", async () => {
+  G1 = await commitGeneration(
+    rootDir,
+    next,
+    coreServices.DEFAULT_SELECTED_SERVICE_IDS.filter((id) => id !== "data-manager"),
+  );
+  const enabled = coreServices.readAppliedComposeServiceIds(infraDir, G1);
+  const affected = await affectedServices(infraDir, G1);
+  for (const id of coreServices.RELEASE_PINNED_SERVICE_IDS)
+    expect(affected.includes(id)).toBe(enabled.includes(id));
+  expect(enabled).not.toContain("data-manager");
+  expect(affected).not.toContain("data-manager");
+});
+
+it("fails the soak when another container replaced the verified one", async () => {
+  expect(await soak({ fault: "replaced" })).toMatchObject({ failed: "api" });
+});
+
+it("checks the forward deadline at every soak poll", async () => {
+  let polls = 0;
+  await expect(
+    soak({
+      fault: "start-period-probe",
+      beforePoll: () => {
+        polls += 1;
+        if (polls === 3) throw Error("The release helper may not begin forward work");
+      },
+    }),
+  ).rejects.toThrow("may not begin forward work");
+  expect(polls).toBe(3);
 });
 
 it("fails the soak on a restart, a failed probe after verification and a stopped container", async () => {

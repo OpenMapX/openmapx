@@ -116,6 +116,9 @@ export async function migrateDatabase(input: {
       "--rm",
       "-T",
       "--no-deps",
+      // The candidate's images were pulled and verified before; a missing one fails here.
+      "--pull",
+      "never",
       "--label",
       API_MIGRATION,
       "--label",

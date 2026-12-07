@@ -1,5 +1,5 @@
 ---
-impacts: [migration, operator-action]
+impacts: [breaking, migration, operator-action]
 ---
 
 ## What changes
@@ -22,4 +22,4 @@ Move every other stack variable you set in a shell or on the agent's container i
 
 Because release manifests now require ordering fields, an instance updated across this change cannot read its current configuration generation until it commits a new one. A fresh setup avoids this.
 
-Separately, the database baseline changed to add the new backup job types.
+The database baseline changed in place to add the new backup job types, with no migration: a database created from the earlier baseline must be recreated with a fresh setup.

@@ -109,6 +109,13 @@ describe("lease store version 1", () => {
     expect(file.leases[0].children[1].laterChildField).toBe(2);
     expect(file.leases[0].children[0].settlement.laterSettlementField).toBe(true);
     expect(file.leases[2].owner.laterRefField).toBe("x");
+    expect(file.leases[0].children[0].origin).toEqual({
+      version: 2,
+      rootKey: "opk1_releasePrepareRoot0001",
+      issuer: "future-issuer",
+      notAfter: 1800093600000,
+      laterOriginField: "kept",
+    });
     expect(file.leases[1].children[2].recipient).toBe("future-helper");
     expect(file.leases.map((lease: { state: string }) => lease.state)).toEqual([
       "held",
@@ -149,6 +156,89 @@ describe("lease store version 1", () => {
       ["api", "data-manager", "motis", "osrm", "photon", "redis", "web"].sort(),
     );
     expect(leased.has("postgis")).toBe(false);
+  });
+
+  it("never adopts a child, nor counts it settled, when it cannot verify the child's origin", async () => {
+    const directory = fixtureCopy("leases-later.json");
+    const leases = open(directory).list();
+    const fence = leases.find((lease) => lease.leaseId === PREPARE_LEASE)?.children[0];
+    if (!fence) throw Error("Fixture child missing");
+    expect(fence.state).toBe("settled");
+    expect(knownSettlement(fence.settlement)).toBe(true);
+    expect(settledKnown(fence)).toBe(false);
+    expect(() =>
+      leaseRules.adopt(
+        leases,
+        {
+          leaseId: PREPARE_LEASE,
+          key: fence.key,
+          execution: fence.execution as ExecutionRef,
+        },
+        T0,
+      ),
+    ).toThrow();
+  });
+
+  it("keeps a lease record it cannot read, fenced and untouched", async () => {
+    const later = JSON.parse(readFileSync(new URL("leases-later.json", dir), "utf8"));
+    const unreadable = {
+      leaseId: "0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6",
+      owner: { executor: "future-agent", operationKey: "opk1_futureRoot000001", deadlineAt: T0 },
+      ownerKind: "future.kind",
+      targets: ["postgis"],
+      state: "held",
+      children: { later: "shape" },
+      createdAt: T0,
+    };
+    later.leases.push(unreadable);
+    const directory = storeWith(JSON.stringify(later));
+    const store = open(directory);
+    const leases = store.list();
+    const odd = leases.find((lease) => lease.leaseId === unreadable.leaseId);
+    if (!odd) throw Error("Unreadable lease missing");
+    expect(leaseNodeForward(odd, null, T0 - 1)).toBe(false);
+    expect(settledKnown(odd)).toBe(false);
+    expect(leasedUntilByService(leases).get("postgis")).toBe(new Date(T0).toISOString());
+    expect(() =>
+      leaseRules.acquire(
+        [...leases],
+        { owner: anotherOwner, ownerKind: "service.restart", targets: ["postgis"] },
+        T0 - 1,
+      ),
+    ).toThrow(TargetBusyError);
+    await expect(
+      store.update((all) => leaseRules.release(all, { leaseId: unreadable.leaseId })),
+    ).rejects.toThrow();
+    await store.update((all) => leaseRules.release(all, { leaseId: SETTLED_BACKUP_LEASE }));
+    expect(written(directory).leases.at(-1)).toEqual(unreadable);
+  });
+
+  it("pins the store's caps, which a later release may not exceed", () => {
+    // A later release that wrote more would have an older reader refuse the
+    // whole store (leases) or fence the lease it cannot read (children, evidence).
+    const leases = open(fixtureCopy("leases.json")).list();
+    const backup = leases.find((lease) => lease.leaseId === SETTLED_BACKUP_LEASE);
+    const prepare = leases.find((lease) => lease.leaseId === PREPARE_LEASE);
+    if (!backup || !prepare) throw Error("Fixture lease missing");
+    const store = (records: unknown[]) => JSON.stringify({ version: 1, leases: records });
+    expect(open(storeWith(store(Array(256).fill(backup)))).list()).toHaveLength(256);
+    expect(() => open(storeWith(store(Array(257).fill(backup)))).list()).toThrow();
+    const read = (record: unknown) =>
+      open(storeWith(store([record]))).list()[0] as (typeof leases)[number];
+    const child = prepare.children[0];
+    if (!child) throw Error("Fixture child missing");
+    const withChildren = (count: number) => ({
+      ...prepare,
+      children: Array.from({ length: count }, () => child),
+    });
+    expect(read(withChildren(64)).state).toBe("held");
+    expect(read(withChildren(65)).state).not.toBe("held");
+    const withEvidence = (bytes: number) => ({
+      ...prepare,
+      children: [{ ...child, evidence: { e: "x".repeat(bytes - '{"e":""}'.length) } }],
+    });
+    expect(read(withEvidence(8192)).state).toBe("held");
+    expect(read(withEvidence(8193)).state).not.toBe("held");
   });
 
   it("refuses a store of version 2", () => {

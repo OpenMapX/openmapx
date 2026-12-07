@@ -283,7 +283,7 @@ describe("open release update", () => {
     writeFileSync(file(u1, "progress.json"), "{", { mode: 0o600 });
     expect(releaseUpdateGenerations(infraDir)).toEqual([from]);
     writeFileSync(file(u1, "update.json"), "{", { mode: 0o600 });
-    expect(releaseUpdateGenerations(infraDir)).toEqual([]);
+    expect(releaseUpdateGenerations(infraDir)).toBeNull();
   });
 
   it("reads the last update for the offline report", () => {

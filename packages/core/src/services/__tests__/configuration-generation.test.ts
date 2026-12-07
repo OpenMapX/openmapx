@@ -10,6 +10,7 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,7 +55,11 @@ import {
   stackComposeArgs,
   writeServiceSelectionFile,
 } from "../deployment";
-import { cacheReleaseManifest } from "../release-cache";
+import {
+  cacheReleaseManifest,
+  readCachedReleaseOciDigest,
+  releaseCacheDirectory,
+} from "../release-cache";
 import {
   canonicalReleaseManifest,
   RELEASE_IMAGE_NAMES,
@@ -502,6 +507,22 @@ describe("making a retained generation current", () => {
     }
     expect(currentConfigurationGeneration(infraDir)).toBe(g0);
     expect(readFileSync(serviceSelectionPath(infraDir))).toEqual(selection);
+  });
+
+  it("follows the deployment settings it is given, not this process's environment", async () => {
+    const { infraDir, g0 } = await twoGenerations();
+    const selection = readFileSync(serviceSelectionPath(infraDir));
+    vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "beta");
+    try {
+      await makeGenerationCurrent(infraDir, g0, {
+        env: { OPENMAPX_ENABLED_SERVICES: "alpha,beta" },
+      });
+      expect(readFileSync(serviceSelectionPath(infraDir))).toEqual(selection);
+      await makeGenerationCurrent(infraDir, g0, { env: {} });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(readServiceSelectionFile(infraDir)).toEqual(rootsOf(infraDir, g0));
   });
 
   it("refuses a revision that was pruned and changes nothing", async () => {
@@ -1157,6 +1178,35 @@ describe("release pins in the generation", () => {
     });
   });
 
+  it("keeps the release's registry digest in the generation after the cache evicted it", async () => {
+    const { infraDir } = checkout();
+    const appliedManifest = manifest("release-1", "1");
+    const digest = releaseManifestDigest(appliedManifest);
+    cacheReleaseManifest(infraDir, appliedManifest, { ociDigest: `sha256:${"e".repeat(64)}` });
+    const { revisionId } = await commit(infraDir, appliedManifest);
+    utimesSync(join(releaseCacheDirectory(infraDir), `${digest}.json`), 0, 0);
+    for (let index = 0; index < 64; index += 1)
+      cacheReleaseManifest(infraDir, manifest(`release-later-${index}`, "2"), {
+        ociDigest: null,
+      });
+    expect(readCachedReleaseOciDigest(infraDir, digest)).toBeNull();
+    expect(readGenerationRelease(infraDir, revisionId)?.ociDigest).toBe("e".repeat(64));
+  });
+
+  it("records the registry digest a committer names, over the cache's", async () => {
+    const { infraDir } = checkout();
+    const appliedManifest = manifest("release-1", "1");
+    cacheReleaseManifest(infraDir, appliedManifest, { ociDigest: `sha256:${"e".repeat(64)}` });
+    const { revisionId } = await commitConfigurationGeneration({
+      infraDir,
+      services: pinned,
+      input: input({ selectedRoots: ["api", "data-manager", "alpha"] }),
+      release: appliedManifest,
+      releaseOciDigest: `sha256:${"d".repeat(64)}`,
+    });
+    expect(readGenerationRelease(infraDir, revisionId)?.ociDigest).toBe("d".repeat(64));
+  });
+
   it("writes cli-image and env.json into every generation", async () => {
     const { infraDir } = checkout();
     const envBytes = "DOMAIN=example.org\nPOSTGRES_PASSWORD=secret\n";
@@ -1396,8 +1446,22 @@ describe("generations an open update names", () => {
     expect(exists(infraDir, third.revisionId)).toBe(false);
   });
 
-  it("prunes as before when the update is closed, absent or its record unreadable", async () => {
-    for (const record of ["closed", "absent", "unreadable-update"] as const) {
+  it("prunes nothing while an update's record cannot be read", async () => {
+    const { infraDir } = checkout();
+    const first = await commitUnowned(infraDir);
+    const second = await commitUnowned(infraDir);
+    writeOpenUpdate(infraDir, first.revisionId, second.revisionId);
+    const other = releaseUpdateDirectory(infraDir, "9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a");
+    writeReleaseRecordAtomically(join(other, "update.json"), helperFixture("update.json"));
+    writeFileSync(join(other, "update.json"), "{", { mode: 0o600 });
+    const committed = [first.revisionId, second.revisionId];
+    for (let index = 0; index < 16; index += 1)
+      committed.push((await commitUnowned(infraDir)).revisionId);
+    expect(committed.filter((revisionId) => !exists(infraDir, revisionId))).toEqual([]);
+  }, 30_000);
+
+  it("prunes as before when the update is closed or absent", async () => {
+    for (const record of ["closed", "absent"] as const) {
       const { infraDir } = checkout();
       const first = await commitUnowned(infraDir);
       const second = await commitUnowned(infraDir);
@@ -1410,8 +1474,6 @@ describe("generations an open update names", () => {
           attemptId,
           committedRevisionId: second.revisionId,
         });
-      if (record === "unreadable-update")
-        writeFileSync(join(directory, "update.json"), "{", { mode: 0o600 });
       for (let index = 0; index < 16; index += 1) await commitUnowned(infraDir);
       expect(exists(infraDir, first.revisionId)).toBe(false);
       expect(exists(infraDir, second.revisionId)).toBe(false);

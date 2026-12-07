@@ -5,6 +5,10 @@ import { services as coreServices } from "@openmapx/core/server";
 import { log } from "./output";
 import { repoPaths } from "./paths";
 
+function parseInfraEnvFile(envFile: string): Record<string, string | undefined> {
+  return parseEnv(readFileSync(envFile, "utf8"));
+}
+
 /**
  * Populate `process.env` with values from `infra/docker/.env` if the file
  * exists. Shell env values take precedence (Node's built-in loader doesn't
@@ -23,7 +27,7 @@ export function loadInfraEnv(rootDir?: string): void {
     const paths = repoPaths(rootDir);
     const envFile = join(paths.infraDir, ".env");
     if (existsSync(envFile) && !coreServices.deploymentEnvironmentFileProblem(envFile)) {
-      const fileValues = parseEnv(readFileSync(envFile, "utf8"));
+      const fileValues = parseInfraEnvFile(envFile);
       const differing = Object.entries(fileValues)
         .filter(([name, value]) => process.env[name] !== undefined && process.env[name] !== value)
         .map(([name]) => name)
@@ -41,4 +45,17 @@ export function loadInfraEnv(rootDir?: string): void {
     // can't resolve the infra dir — that's fine, callers then rely on
     // shell env + explicit flags.
   }
+}
+
+/**
+ * The settings in `infra/docker/.env`, and nothing from this process's
+ * environment, as Compose reads them: for the release helper, whose own
+ * environment is not the deployment's. Empty without a file; throws, with the
+ * reason, for a file someone other than the deployment's user could have
+ * written.
+ */
+export function readInfraEnv(rootDir?: string): Readonly<Record<string, string | undefined>> {
+  const envFile = join(repoPaths(rootDir).infraDir, ".env");
+  coreServices.assertDeploymentEnvironmentFile(envFile);
+  return existsSync(envFile) ? parseInfraEnvFile(envFile) : {};
 }

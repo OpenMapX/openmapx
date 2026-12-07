@@ -360,16 +360,19 @@ export function openReleaseUpdate(
  * The configuration generations the newest readable update may return to or
  * continue from: its `from` generation and any committed one its progress
  * names, while it is open or its attempt or progress cannot be read. None when
- * there is no update, it is closed, or no record can be read; never throws.
- * An update whose `update.json` cannot be read names no generation, and makes
- * {@link openReleaseUpdate} refuse.
+ * there is no update, it is closed, or its attempt and progress cannot be read;
+ * never throws. Null when an update's `update.json`, or the updates
+ * directory, cannot be read: that update may be the newest and open, so
+ * retention keeps every generation (and {@link openReleaseUpdate} refuses).
  */
-export function releaseUpdateGenerations(infraDir: string): string[] {
+export function releaseUpdateGenerations(infraDir: string): string[] | null {
   let update: ReleaseUpdateRecord | undefined;
   try {
-    update = listReleaseUpdates(infraDir)[0];
+    const { updates, unreadable } = scanReleaseUpdates(infraDir);
+    if (unreadable.length > 0) return null;
+    update = updates[0];
   } catch {
-    return [];
+    return null;
   }
   if (!update) return [];
   let committed: string | null = null;

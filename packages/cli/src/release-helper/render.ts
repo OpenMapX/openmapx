@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
+import { readInfraEnv } from "../lib/infra-env";
 import { repoPaths } from "../lib/paths";
 import { applyServiceSelection } from "../lib/service-selection";
 
@@ -91,7 +92,10 @@ export async function renderCandidate(input: {
     builtInServices: authority.services,
   });
   await registry.load();
-  const applied = applyServiceSelection(registry, { rootDir: paths.root });
+  // The deployment's settings come from `.env` alone, as Compose reads them:
+  // the helper's own environment holds none of them.
+  const env = readInfraEnv(paths.root);
+  const applied = applyServiceSelection(registry, { rootDir: paths.root, env });
   const held: Record<string, string> = {};
   const services = registry.list().map((service) => {
     const reference = input.holds?.[service.manifest.id];
@@ -130,6 +134,7 @@ export async function renderCandidate(input: {
     },
     allowMissingSelected: applied.source === "default",
     release,
+    env,
   };
   const referenceOf = (id: string): string => {
     const service = services.find((entry) => entry.manifest.id === id);
@@ -145,6 +150,7 @@ export async function renderCandidate(input: {
       ...(input.expectedCurrentRevisionId === undefined
         ? {}
         : { expectedCurrentRevisionId: input.expectedCurrentRevisionId }),
+      ...(to.ociDigest === null ? {} : { releaseOciDigest: to.ociDigest }),
       imageIds: (references) =>
         coreServices.inspectLocalImageIds(references, (args) => helperDocker(args)),
     });

@@ -31,6 +31,12 @@ export interface AppliedServiceSelection {
 interface ApplyServiceSelectionOptions {
   rootDir?: string;
   explicitIds?: Iterable<string> | null;
+  /**
+   * The deployment's settings (`OPENMAPX_ENABLED_SERVICES`,
+   * `OPENMAPX_PROXY_NETWORK`) for a process whose own environment is not the
+   * deployment's; omitted, this process's environment.
+   */
+  env?: Readonly<Record<string, string | undefined>>;
 }
 
 export function serviceSelectionPath(rootDir?: string): string {
@@ -53,7 +59,7 @@ function requestedIdsFromInputs(opts: ApplyServiceSelectionOptions): {
   if (opts.explicitIds) {
     return { source: "explicit", ids: normalizeServiceIds(opts.explicitIds) };
   }
-  const desired = readDesiredSelection(repoPaths(opts.rootDir).infraDir);
+  const desired = readDesiredSelection(repoPaths(opts.rootDir).infraDir, opts.env);
   return { source: desired.source, ids: desired.roots };
 }
 
@@ -71,7 +77,12 @@ export function applyServiceSelection(
   const selection = expandServiceSelection(
     registry.list(),
     requested.ids.filter((id) => !retired.has(id)),
-    { allowMissingSelected: requested.source === "default" },
+    {
+      allowMissingSelected: requested.source === "default",
+      ...(opts.env === undefined
+        ? {}
+        : { externalProxyNetwork: coreServices.readExternalProxyNetwork(opts.env) ?? null }),
+    },
   );
 
   if (selection.missingIds.length > 0) {

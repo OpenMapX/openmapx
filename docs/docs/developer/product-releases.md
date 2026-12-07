@@ -56,6 +56,22 @@ Dispatch operation `promote` on **main** with inputs `from` (a published prerele
 
 Promotion reads `release-manifest:v<from>` and writes a new manifest that copies the prerelease manifest whole — keeping the five image digests, `buildMetadata`, `producer`, `databaseMigrationHead`, `stateEpoch`, `sourceSequence`, `upgradeFloor`, and every `product` field (`compatibility`, `upgradeOrigins`, `limitations`, `sourceRelease`, `sourceRevision`, `notesSha256`, `impacts`) — changing only `release` (`v<version>`), `createdAt` and `product.version`. It tags the five product images and `release-manifest` at `:v<version>`, publishes the GitHub release with `prerelease: false` and `make_latest: "true"`, verifies asset bytes and attestations, and then moves `stable` and `preview`, each never backwards.
 
+## Ordering fields and the upgrade floor
+
+Every release manifest the Docker producer publishes carries `sourceSequence`, `createdAt` and, when a floor is set, `upgradeFloor`. An installed release orders a candidate by them before it applies it.
+
+- `sourceSequence` is the number of first-parent commits up to and including the release commit (`git rev-list --count --first-parent <sha>`, computed in `.github/workflows/docker.yml`). A higher value is `newer`, a lower one `older`.
+- `createdAt` is the time the manifest was produced. Two manifests with the same `sourceSequence` are a rebuild of one commit: the later `createdAt` is `rebuild`, the earlier one `older`. Promotion copies `sourceSequence` and sets a new `createdAt`.
+- `upgradeFloor` comes from `release-floor.json` at the repository root, read from the release commit:
+
+  ```json
+  { "version": 1, "upgradeFloor": null }
+  ```
+
+  To require an intermediate release, set `upgradeFloor` to `{ "sourceSequence": <n>, "release": "v1.4.0", "reason": "<at most 500 characters>" }`. CI refuses the file unless `version` is 1, `sourceSequence` is a positive integer no greater than the release's own, and `release` is a product version (`vX.Y.Z` or `vX.Y.Z-alpha|beta|rc.N`). An installed release whose `sourceSequence` is below the floor's refuses the candidate as `below_floor` and names `release` as the version to update to first. Raise the floor in a normal PR before the release that needs it.
+
+These manifest fields, and `databaseMigrationHead` and `stateEpoch`, are frozen once a release that reads them is published: installed releases parse and compare them, so a later release may add fields but never rename, remove or reinterpret these.
+
 ## When GitHub requires maintainer workflow authority
 
 GitHub's [Create and Update release endpoints](https://docs.github.com/en/rest/releases/releases?apiVersion=latest) require Workflows write permission when the target's workflow files differ from the default branch. `GITHUB_TOKEN` cannot receive that permission. An existing exact-source tag is not a documented exemption. Eligible older candidates remain supported without rebuilding or changing their source.

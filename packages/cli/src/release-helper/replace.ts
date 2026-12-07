@@ -104,12 +104,15 @@ async function recreateAndAwait(input: {
     input.revisionId,
   );
   input.beforeEach();
+  // Every image was pulled and verified before; a missing one fails here.
   await helperDocker([
     ...coreServices.stackComposeArgs({ infraDir: input.infraDir, composePath }),
     "up",
     "-d",
     "--force-recreate",
     "--no-deps",
+    "--pull",
+    "never",
     serviceId,
   ]);
   const containerId = await containerOf(serviceId);
@@ -157,6 +160,8 @@ export async function affectedServices(infraDir: string, revisionId: string): Pr
  * the agent last: for each, a forward check, phase `recreate_attempted`, the
  * recreate and its health wait, then phase `verified`. Stops at the first
  * service that fails and names it. `replaced` lists the verified services.
+ * The forward deadline or a cancel reached during a service's recreate or
+ * health wait is no failure of that service: it throws, naming no service.
  */
 export async function replaceServices(input: {
   infraDir: string;
@@ -171,6 +176,8 @@ export async function replaceServices(input: {
   verifiedAt: Readonly<Record<string, string>>;
   /** Each verified container's `RestartCount` when it was verified. */
   restartCounts: Readonly<Record<string, number>>;
+  /** Each verified service's container. */
+  containerIds: Readonly<Record<string, string>>;
   failed: string | null;
   message: string | null;
 }> {
@@ -179,9 +186,16 @@ export async function replaceServices(input: {
   const replaced: string[] = [];
   const verifiedAt: Record<string, string> = {};
   const restartCounts: Record<string, number> = {};
+  const containerIds: Record<string, string> = {};
+  let stopped = false;
   const forward = () => {
-    lease.forward();
-    signal.throwIfAborted();
+    try {
+      lease.forward();
+      signal.throwIfAborted();
+    } catch (error) {
+      stopped = true;
+      throw error;
+    }
   };
   progress.record({ phase: "replacing" });
   for (const serviceId of coreServices.selfUpdateServiceOrder(input.serviceIds)) {
@@ -198,19 +212,19 @@ export async function replaceServices(input: {
       });
       verifiedAt[serviceId] = verified.verifiedAt;
       restartCounts[serviceId] = verified.state.restartCount;
+      containerIds[serviceId] = verified.state.id;
       progress.recordService(serviceId, "verified", verified.state.image ?? null);
       replaced.push(serviceId);
     } catch (error) {
-      return {
-        replaced,
-        verifiedAt,
-        restartCounts,
-        failed: serviceId,
-        message: error instanceof Error ? error.message : String(error),
-      };
+      const message = error instanceof Error ? error.message : String(error);
+      if (stopped || signal.aborted)
+        throw Error(`The attempt was stopped while ${serviceId} was replaced: ${message}`, {
+          cause: error,
+        });
+      return { replaced, verifiedAt, restartCounts, containerIds, failed: serviceId, message };
     }
   }
-  return { replaced, verifiedAt, restartCounts, failed: null, message: null };
+  return { replaced, verifiedAt, restartCounts, containerIds, failed: null, message: null };
 }
 
 /** Why a replaced service fails the soak, or null while it holds. */
@@ -240,13 +254,18 @@ async function soakProblem(
  * Records phase `soaking` and watches every replaced service for
  * {@link RELEASE_SOAK_MS}. A service fails on a failed probe that started
  * after it was verified (probes of its start period are older), on a changed
- * `RestartCount`, or when its container stops or is replaced. A cancel throws.
+ * `RestartCount`, or when its container stops or is not the one verified. The
+ * soak is forward work: `beforePoll` (the forward check) runs before every
+ * poll and its refusal throws, as does a cancel.
  */
 export async function soakServices(input: {
   infraDir: string;
   serviceIds: readonly string[];
   verifiedAt: Readonly<Record<string, string>>;
   restartCounts: Readonly<Record<string, number>>;
+  /** The container each service was verified in. */
+  containerIds: Readonly<Record<string, string>>;
+  beforePoll: () => void;
   progress: ProgressWriter;
   signal: AbortSignal;
   soakMs?: number;
@@ -259,10 +278,13 @@ export async function soakServices(input: {
   for (const serviceId of input.serviceIds) {
     const containerId = await containerOf(serviceId);
     if (!containerId) return { failed: serviceId, message: `${serviceId} has no container` };
+    if (containerId !== input.containerIds[serviceId])
+      return { failed: serviceId, message: `${serviceId}'s container is not the one verified` };
     containers.set(serviceId, containerId);
   }
   const end = clock.now() + (input.soakMs ?? RELEASE_SOAK_MS);
   for (;;) {
+    input.beforePoll();
     signal.throwIfAborted();
     for (const [serviceId, containerId] of containers) {
       const problem = await soakProblem(

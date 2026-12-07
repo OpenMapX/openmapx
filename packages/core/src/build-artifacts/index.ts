@@ -4,6 +4,7 @@ export { DataExecutionPartialResult } from "./data-execution-outcome";
 
 export * from "../ops/release-helper-launch";
 export * from "./archive";
+export type { ConfigurationReleaseSnapshot } from "./configuration-release-snapshot";
 export {
   configurationHostFields,
   observeConfigurationSources,

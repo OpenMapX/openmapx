@@ -68,6 +68,7 @@ import {
   writeServiceSelectionFile,
 } from "./deployment";
 import { EXTENSIONS_SUBNET_ENV } from "./extension-networks";
+import { readExternalProxyNetwork } from "./external-proxy";
 import {
   type PlatformConfiguration,
   platformConfigurationSchema,
@@ -138,6 +139,9 @@ const RESOLVED_CONFIG_FILE = "resolved-config.generated.json";
 const RESOLVED_CONFIG_VERSION = 1;
 /** The release whose images the generation pins, as its canonical manifest. */
 const RELEASE_MANIFEST_FILE = "release-manifest.json";
+/** The registry OCI digest (`sha256:…`) of the release the generation pins, when it was known at commit. */
+const RELEASE_OCI_DIGEST_FILE = "release-oci-digest";
+const OCI_DIGEST = /^sha256:[a-f0-9]{64}$/;
 const GENERATION_IMAGES_FILE = "images.json";
 /** The pinned `ops-agent` image whose bundled CLI belongs to the generation, or `local`. */
 export const GENERATION_CLI_IMAGE_FILE = "cli-image";
@@ -234,6 +238,19 @@ export interface CommitConfigurationOptions {
    * removed.
    */
   containerBindMounts?: readonly ContainerBindMounts[];
+  /**
+   * The deployment's settings as `infra/docker/.env` holds them
+   * (`OPENMAPX_PROXY_NETWORK`, `RETENTION_BACKUP_DAYS`), for a process whose
+   * own environment is not the deployment's, such as the release helper.
+   * Omitted, they are read from this process's environment.
+   */
+  env?: Readonly<Record<string, string | undefined>>;
+  /**
+   * The registry OCI digest (`sha256:…`) of the release the generation pins,
+   * recorded in the generation. Omitted, the release cache's digest for that
+   * release is recorded, if it has one.
+   */
+  releaseOciDigest?: string | null;
 }
 
 export interface CommittedConfiguration {
@@ -516,10 +533,12 @@ function resolveInput(
   integrationSchemas: ReadonlyMap<string, Record<string, unknown>> | undefined,
   input: ConfigurationInput,
   allowMissingSelected: boolean,
+  externalProxyNetwork: string | null | undefined,
 ) {
   const serviceById = new Map(services.map((service) => [service.manifest.id, service]));
   const expanded = expandServiceSelection([...services], input.selectedRoots, {
     allowMissingSelected,
+    ...(externalProxyNetwork === undefined ? {} : { externalProxyNetwork }),
   });
   if (expanded.missingIds.length > 0) {
     throw new Error(`Selected service(s) are not installed: ${expanded.missingIds.join(", ")}`);
@@ -1092,8 +1111,20 @@ export function readAppliedReleaseSelection(
 export interface GenerationRelease {
   manifest: ReleaseManifest;
   manifestDigest: string;
-  /** Registry OCI digest without `sha256:` prefix from the release cache, or null when absent. */
+  /**
+   * Registry OCI digest without `sha256:` prefix, as the generation recorded it
+   * at commit, else from the release cache; null when neither has it.
+   */
   ociDigest: string | null;
+}
+
+/** The release cache's registry digest of a release (`sha256:…`), or null. */
+function cachedOciDigest(infraDir: string, manifestDigest: string): string | null {
+  try {
+    return readCachedReleaseOciDigest(infraDir, manifestDigest);
+  } catch {
+    return null;
+  }
 }
 
 /** The release a retained generation pins, or null when it runs the manifests' own tags. */
@@ -1118,14 +1149,15 @@ export function readGenerationRelease(
   );
   if (canonicalReleaseManifest(manifest) !== raw) throw new Error(UNSAFE);
   const manifestDigest = releaseManifestDigest(manifest);
-  let ociDigest: string | null = null;
+  let recorded: string | null;
   try {
-    const cachedOci = readCachedReleaseOciDigest(infraDir, manifestDigest);
-    ociDigest = cachedOci ? cachedOci.slice("sha256:".length) : null;
-  } catch {
-    ociDigest = null;
+    recorded = readOwnGenerationFile(join(directory, RELEASE_OCI_DIGEST_FILE), [0o400n]).trim();
+    if (!OCI_DIGEST.test(recorded)) throw new Error(UNSAFE);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    recorded = cachedOciDigest(infraDir, manifestDigest);
   }
-  return { manifest, manifestDigest, ociDigest };
+  return { manifest, manifestDigest, ociDigest: recorded?.slice("sha256:".length) ?? null };
 }
 
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
@@ -1389,12 +1421,15 @@ function readGenerationRetention(infraDir: string): GenerationRetention {
     throw error;
   }
 }
-function retainedConfigurationGenerations(infraDir: string): Set<string> {
+/** The generations retention keeps, or null when every generation must be kept. */
+function retainedConfigurationGenerations(infraDir: string): Set<string> | null {
   const retained = readGenerationRetention(infraDir);
+  const updates = releaseUpdateGenerations(infraDir);
+  if (updates === null) return null;
   return new Set([
     ...retained.conservative,
     ...Object.values(retained.containers).flat(),
-    ...releaseUpdateGenerations(infraDir),
+    ...updates,
   ]);
 }
 
@@ -1571,9 +1606,10 @@ async function initializeOwnedConfigurationGenerations(infraDir: string): Promis
   if (pointerTemporaries.length > 0) await syncDirectory(pointerDirectory);
   // Keep space for the next generation and prune only after every existing
   // entry has passed validation.
+  // An update record that cannot be read may name any generation: nothing is pruned.
   const retained = retainedConfigurationGenerations(infraDir);
   const removable = complete
-    .filter((entry) => entry.name !== active && !retained.has(entry.name))
+    .filter((entry) => retained !== null && entry.name !== active && !retained.has(entry.name))
     .sort((a, b) => a.mtimeMs - b.mtimeMs || a.name.localeCompare(b.name));
   let retainedCount = complete.length;
   while (retainedCount > MAX_GENERATIONS - 1) {
@@ -1671,6 +1707,7 @@ export type RenderConfigurationOptions = Pick<
   | "allowMissingSelected"
   | "releaseServiceFiles"
   | "release"
+  | "env"
 > & {
   /** The host's path of `infraDir`, when the caller sees it elsewhere (`RenderContext.checkoutInfraDir`). */
   checkoutInfraDir?: string;
@@ -1752,11 +1789,15 @@ function renderedSecretKeys(
  */
 export function renderConfiguration(options: RenderConfigurationOptions) {
   const { infraDir, input } = options;
+  // Null renders the bundled Traefik; undefined leaves the renderer to read this process's environment.
+  const externalProxyNetwork =
+    options.env === undefined ? undefined : (readExternalProxyNetwork(options.env) ?? null);
   const resolved = resolveInput(
     options.services,
     options.integrationSchemas,
     input,
     options.allowMissingSelected ?? false,
+    externalProxyNetwork,
   );
   const files = options.releaseServiceFiles ?? releaseServiceFiles(options.services);
   const overrides = readServiceOverrides(infraDir, files);
@@ -1795,6 +1836,7 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
     infraDir,
     ...(options.checkoutInfraDir ? { checkoutInfraDir: options.checkoutInfraDir } : {}),
     ...(extensionsSubnet === undefined ? {} : { extensionsSubnet }),
+    ...(externalProxyNetwork === undefined ? {} : { externalProxyNetwork }),
     allServices: resolved.allServices,
     resolvedServiceConfigs: resolved.serviceConfigs,
     serviceConfigEnvKeys: resolved.serviceConfigEnvKeys,
@@ -1887,7 +1929,11 @@ function readGenerationTraefikDynamic(
 export async function makeGenerationCurrent(
   infraDir: string,
   revisionId: string,
-  options: { expectedCurrentRevisionId?: string | null } = {},
+  options: {
+    expectedCurrentRevisionId?: string | null;
+    /** The deployment's settings, for a process whose own environment is not the deployment's; omitted, this process's. */
+    env?: Readonly<Record<string, string | undefined>>;
+  } = {},
 ): Promise<{ previousRevisionId: string | null; routesRestored: boolean }> {
   const result = await withConfigurationGenerationWriter(infraDir, async () => {
     // Validates the name and that the generation is still retained under generations/.
@@ -1916,7 +1962,7 @@ export async function makeGenerationCurrent(
       }
       await syncDirectory(dirname(pointer));
     }
-    if (!parseServiceIdList(process.env[SERVICE_SELECTION_ENV]))
+    if (!parseServiceIdList((options.env ?? process.env)[SERVICE_SELECTION_ENV]))
       writeServiceSelectionFile(infraDir, roots);
     if (dynamic)
       writeTraefikDynamicDirectory(infraDir, dynamic.files, dynamic.routes, operatorDynamic);
@@ -1943,7 +1989,9 @@ async function commitOwnedConfigurationGeneration(
   // This store lock concerns retention only. An invocation-level domain
   // override has already been validated by renderConfiguration above; parsing
   // unrelated host fields again would incorrectly discard that override.
-  const retentionEnv = { RETENTION_BACKUP_DAYS: process.env.RETENTION_BACKUP_DAYS };
+  const retentionEnv = {
+    RETENTION_BACKUP_DAYS: (options.env ?? process.env).RETENTION_BACKUP_DAYS,
+  };
   const oldDays = resolvePlatformConfiguration({
     saved: readAppliedPlatformConfiguration(options.infraDir),
     env: retentionEnv,
@@ -2018,12 +2066,22 @@ async function commitOwnedConfigurationFiles(
       })}\n`,
       0o600,
     );
-    if (pinned)
+    if (pinned) {
       await writeDurable(
         join(temporary, RELEASE_MANIFEST_FILE),
         canonicalReleaseManifest(pinned),
         0o600,
       );
+      // Kept with the generation: the release cache drops older releases' digests.
+      const ociDigest =
+        options.releaseOciDigest === undefined
+          ? cachedOciDigest(infraDir, releaseManifestDigest(pinned))
+          : options.releaseOciDigest;
+      if (ociDigest !== null) {
+        if (!OCI_DIGEST.test(ociDigest)) throw new Error("Bad release OCI digest");
+        await writeDurable(join(temporary, RELEASE_OCI_DIGEST_FILE), `${ociDigest}\n`, 0o400);
+      }
+    }
     const cliImage = pinned ? releaseServiceImages(pinned)[CORE_SERVICE_ID.opsAgent] : "local";
     await writeDurable(join(temporary, GENERATION_CLI_IMAGE_FILE), `${cliImage}\n`, 0o400);
     const environmentRecord = measureDeploymentEnvironment(infraDir);

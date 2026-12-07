@@ -78,8 +78,8 @@ export async function stackContainers(): Promise<coreServices.DriftContainer[]> 
  * the attempt. `recreate` is every enabled service whose Compose config hash
  * differs between the current generation and the candidate (both hashed with
  * the same project directory) or that the candidate adds, every one whose
- * container has drifted from the current generation, and the release-pinned
- * services, in the order an update replaces them.
+ * container has drifted from the current generation or whose drift cannot be
+ * read, and the release-pinned services, in the order an update replaces them.
  */
 export async function runPlanMode(input: {
   rootDir: string;
@@ -123,10 +123,10 @@ export async function runPlanMode(input: {
       readHashes: coreServices.composeConfigHashReader(helperDocker),
     });
     const enabled = new Set(render.enabledServiceIds);
+    // A service whose drift cannot be read is recreated, as apply does.
     const recreate = new Set<string>(
       render.enabledServiceIds.filter(
-        (id) =>
-          !currentIds.has(id) || before[id] !== after[id] || (drift[id] ?? "current") !== "current",
+        (id) => !currentIds.has(id) || before[id] !== after[id] || drift[id] !== "current",
       ),
     );
     for (const id of coreServices.RELEASE_PINNED_SERVICE_IDS) if (enabled.has(id)) recreate.add(id);
