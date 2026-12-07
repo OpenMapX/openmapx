@@ -10,6 +10,8 @@ import { services } from "@openmapx/core/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { configurationReleaseSnapshotSchema } from "../../../packages/core/src/build-artifacts/configuration-release-snapshot";
 import { releaseProvenance } from "../../../packages/core/src/services/__fixtures__/release-provenance";
+import { testExecution } from "./__fixtures__/execution";
+import { ownedServiceHost } from "./__fixtures__/owned-service-host";
 import { classify } from "./admission";
 import {
   installConfigurationReleaseImagesRuntime,
@@ -500,4 +502,71 @@ describe("planning the update with the candidate's release helper", () => {
   it("gives plan mode ten minutes by default", () => {
     expect(RELEASE_PLAN_TIMEOUT_MS).toBe(600_000);
   });
+});
+
+it("pulls and plans a checked release through the production agent on the owned-service host", async () => {
+  const ids = ["motis", "ops-agent", "api", "traefik", "postgis", "redis", "data-manager"];
+  const host = await ownedServiceHost({
+    withCoordinator: true,
+    selectedRoots: ids,
+    configurationHelperVersion: "1",
+    configurationHelperReleaseInventory: true,
+    configurationReleaseMetadata: true,
+  });
+  tempRoots.push(host.cleanupRoot);
+  host.setRows(
+    ids.map((id, index) => ({
+      ...host.row,
+      Id: String(index + 1).repeat(64),
+      ConfigImage: `example/${id}:1`,
+      Labels: { ...host.row.Labels, "com.docker.compose.service": id },
+    })),
+  );
+  vi.stubEnv("OPENMAPX_RELEASE", "main");
+  vi.stubEnv("OPENMAPX_RELEASE_MANIFEST_REPOSITORY", "ghcr.io/openmapx/release-manifest");
+  const manifest = services.parseReleaseManifest(
+    JSON.stringify({
+      schemaVersion: 1,
+      release: "checked-runtime-release-01",
+      images: Object.fromEntries(
+        services.RELEASE_IMAGE_NAMES.map((image) => [
+          image,
+          `ghcr.io/openmapx/${image}@sha256:${"9".repeat(64)}`,
+        ]),
+      ),
+      ...releaseProvenance(),
+    }),
+  );
+  const cached = services.cacheReleaseManifest(host.infraDir, manifest, { ociDigest: null });
+  const references = Object.values(manifest.images) as string[];
+  host.setUnpulledImages(references);
+  host.setImagePullProcess(async (reference) => {
+    host.setImageIdentity(reference, `sha256:${"e".repeat(64)}`);
+  });
+  const pull = host.runtime["release.images.pull"];
+
+  const result = await pull(
+    {
+      kind: "release.images.pull",
+      releaseId: manifest.release,
+      manifestDigest: cached.manifestDigest,
+    },
+    {
+      execution: testExecution(),
+      signal: new AbortController().signal,
+      emitLog: vi.fn(),
+      claim: {} as never,
+    } as never,
+  );
+
+  expect(result.plan).toEqual({
+    images: references,
+    recreate: ["data-manager", "api", "ops-agent"],
+  });
+  expect(
+    host.calls
+      .filter((args) => args[0] === "image" && args[1] === "pull")
+      .map((args) => args.at(-1)),
+  ).toEqual(references);
+  expect(host.calls.filter((args) => args[0] === "run")).toHaveLength(1);
 });
