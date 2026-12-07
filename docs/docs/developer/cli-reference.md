@@ -16,7 +16,9 @@ pnpm openmapx ext install --help
 
 The root script invokes the TypeScript sources through `tsx`; no separate CLI
 build or global installation is required. The CLI loads `infra/docker/.env`
-when it exists. Values already exported in the shell take precedence.
+when it exists. Values already exported in the shell take precedence for the CLI
+itself, which warns when one differs from `.env`, but Compose interpolates only
+`infra/docker/.env`: put stack settings there, not in the shell.
 
 For complete workflows, see [Managing services](../install/managing-services.md),
 [Preparing data](../install/preparing-data.md), and
@@ -109,7 +111,7 @@ hand-written compose file — the renderer derives it from the enabled manifests
 
 The default selection `stable` fails, without falling back to a faster channel,
 while no stable release has been published. `preview` follows named prereleases.
-An instance that tracks `main` sets `OPENMAPX_RELEASE=main`.
+An instance that tracks `main` sets `OPENMAPX_RELEASE=main` in `infra/docker/.env`.
 
 For the difference between `services start` (a subset) and `compose up` (the
 whole stack), and how `--services` overrides the persisted selection for a single

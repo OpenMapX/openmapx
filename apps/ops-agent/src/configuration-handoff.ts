@@ -18,11 +18,6 @@ export interface AgentContainerFacts {
   imageId: string;
   user: string;
   groups: string[];
-  /**
-   * The agent's variable names, checked but not passed on: the helper runs
-   * Compose with the image's own environment and `.env`, never the agent's.
-   */
-  envNames: string[];
   dockerSocketSource: string;
   /**
    * The agent's bind mounts at or under `rootDir`, outermost first: `infra/docker`
@@ -43,9 +38,9 @@ function parseJson(output: string): unknown {
 }
 
 /**
- * Reads the running agent's image, identity, environment variable names and
- * the host sources of its Docker socket and root mounts. Environment values
- * are not read here and never appear in the helper's arguments.
+ * Reads the running agent's image, identity and the host sources of its Docker
+ * socket and root mounts. The agent's environment is not read here and never
+ * reaches the helper: it runs Compose with its image's environment and `.env`.
  */
 export async function inspectAgentContainer(
   runDocker: DockerCommandRunner,
@@ -59,12 +54,6 @@ export async function inspectAgentContainer(
   const imageId = (await inspect("{{.Image}}")).trim();
   const user = (await inspect("{{.Config.User}}")).trim();
   const groups = parseJson(await inspect("{{json .HostConfig.GroupAdd}}"));
-  const envNames = (
-    await inspect('{{range .Config.Env}}{{println (index (split . "=") 0)}}{{end}}')
-  )
-    .split("\n")
-    .map((name) => name.trim())
-    .filter(Boolean);
   const mounts = parseJson(await inspect("{{json .Mounts}}"));
   const strings = (value: unknown): value is string[] =>
     Array.isArray(value) && value.every((entry) => typeof entry === "string");
@@ -72,7 +61,6 @@ export async function inspectAgentContainer(
     !/^sha256:[a-f0-9]{64}$/.test(imageId) ||
     !/^[0-9]+(?::[0-9]+)?$/.test(user) ||
     !(groups === null || strings(groups)) ||
-    envNames.some((name) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) ||
     !Array.isArray(mounts)
   ) {
     throw new Error("Operations agent container rejected");
@@ -120,7 +108,6 @@ export async function inspectAgentContainer(
     imageId,
     user,
     groups: groups ?? [],
-    envNames,
     dockerSocketSource: source("/var/run/docker.sock"),
     rootMounts,
   };

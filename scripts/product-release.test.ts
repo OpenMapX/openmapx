@@ -572,4 +572,18 @@ describe("prerelease promotion to stable", () => {
       promoteProductRelease({ from: "1.4.0-rc.9", version: "1.4.0" }, ports),
     ).rejects.toThrow("not a published prerelease");
   });
+
+  it("promotes only to the prerelease's own release version", async () => {
+    for (const version of ["2.0.0", "1.3.0", "1.4.1"]) {
+      const { ports } = promotionSetup();
+      await expect(promoteProductRelease({ from: "1.4.0-rc.2", version }, ports)).rejects.toThrow(
+        "Promotion target must be the prerelease's release version",
+      );
+      expect(ports.tags()).not.toContain(`release-manifest:v${version}`);
+    }
+    const { ports } = promotionSetup();
+    await expect(
+      promoteProductRelease({ from: "v1.4.0-rc.2", version: "v1.4.0" }, ports),
+    ).resolves.toMatchObject({ stableAdvanced: true });
+  });
 });

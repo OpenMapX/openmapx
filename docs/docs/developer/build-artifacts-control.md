@@ -501,7 +501,9 @@ only `PATH`, `HOME`, `DOCKER_CONFIG` and `DOCKER_HOST` from their own environmen
 and `--env-file infra/docker/.env`. Compose interpolation therefore reads
 `.env` alone: a variable exported in a shell or set on the agent's container does
 not reach the stack. The helper receives none of the agent's variables; it runs
-with its image's environment and its own control references.
+with its image's environment and its own control references. The CLI still lets
+shell values override `.env` for its own rendering, and warns, naming each
+variable but never its value, when a shell value differs from `.env`.
 
 ### Data Manager updates
 

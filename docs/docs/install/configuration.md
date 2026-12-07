@@ -15,7 +15,12 @@ chmod 600 infra/docker/.env
 ```
 
 The CLI loads this file without overriding existing shell variables and passes it
-explicitly to Compose. It must be a regular file owned by the deployment's user,
+explicitly to Compose. Compose, whether the CLI, the operations agent or its
+configuration helper runs it, interpolates only this file: a variable exported in
+a shell or set on the agent's container does not reach the stack, so put every
+stack setting here. The CLI warns when a shell variable differs from this file.
+Of the Docker client settings, only `DOCKER_HOST` and `DOCKER_CONFIG` reach
+Compose. It must be a regular file owned by the deployment's user,
 with one link and no group or other write, like the files under
 `infra/docker/secrets/`. Rendering, stack commands and the operations agent
 refuse any other `.env` and leave it as it is; `pnpm openmapx check` names the
@@ -250,7 +255,7 @@ you intend to manage through that surface, then recreate ops-agent. Setting
 `stable` is the default. It selects the latest promoted stable release and fails,
 without falling back to a faster channel, while none has been published. `preview`
 follows named prereleases and fails if none exists. `main` selects the development
-channel; an instance that tracks `main` sets `OPENMAPX_RELEASE=main`. Changing configuration does not silently replace the applied release pins: inspect `pnpm openmapx compose release --status`, then use System → Updates or authenticated `system update` after `compose release --check`. Bare selection is for bootstrap or exact-match recovery; clearing refuses while the running Data Manager uses the pinned image.
+channel; an instance that tracks `main` sets `OPENMAPX_RELEASE=main` in `infra/docker/.env`. Changing configuration does not silently replace the applied release pins: inspect `pnpm openmapx compose release --status`, then use System → Updates or authenticated `system update` after `compose release --check`. Bare selection is for bootstrap or exact-match recovery; clearing refuses while the running Data Manager uses the pinned image.
 
 ### Generated secret files and recovery
 
@@ -907,7 +912,7 @@ so the catalogue stays in sync with the live manifests.
 
 ### Changing release selection
 
-`stable` is the default and fails, without falling back to a faster channel, while no stable release has been published. `preview` follows named prereleases. An instance that tracks `main` sets `OPENMAPX_RELEASE=main`. Changing configuration does not silently replace the applied release pins: inspect `pnpm openmapx compose release --status`, then use System → Updates or authenticated `system update` after `compose release --check`. Bare selection is for bootstrap or exact-match recovery; clearing refuses while the running Data Manager uses the pinned image.
+`stable` is the default and fails, without falling back to a faster channel, while no stable release has been published. `preview` follows named prereleases. An instance that tracks `main` sets `OPENMAPX_RELEASE=main` in `infra/docker/.env`. Changing configuration does not silently replace the applied release pins: inspect `pnpm openmapx compose release --status`, then use System → Updates or authenticated `system update` after `compose release --check`. Bare selection is for bootstrap or exact-match recovery; clearing refuses while the running Data Manager uses the pinned image.
 
 ### Generating configuration from the admin panel
 

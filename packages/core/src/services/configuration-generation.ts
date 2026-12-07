@@ -1177,7 +1177,13 @@ export function readGenerationEnvironmentRecord(
 ): GenerationEnvironmentRecord {
   const directory = dirname(configurationGenerationComposeFile(infraDir, revisionId));
   const raw = readOwnGenerationFile(join(directory, GENERATION_ENV_RECORD_FILE), [0o400n, 0o600n]);
-  const parsed = generationEnvironmentRecordSchema.safeParse(JSON.parse(raw));
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new Error(UNSAFE);
+  }
+  const parsed = generationEnvironmentRecordSchema.safeParse(value);
   if (!parsed.success) throw new Error(UNSAFE);
   return parsed.data;
 }

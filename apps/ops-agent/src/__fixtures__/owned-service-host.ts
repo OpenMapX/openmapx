@@ -202,14 +202,13 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       for (const [name, value] of helperContainers) if (value.Id === args[1]) helperContainers.delete(name);
     } else if (args[0] === "container" && args[1] === "inspect" && helperContainers.has(arg(args, -1))) {
       stdout = JSON.stringify(helperContainers.get(arg(args, -1)));
-    } else if(configurationHelperVersion!==undefined && args[0]==="container" && args[1]==="inspect" && args[2]==="--format" && (["{{.Image}}","{{.Config.User}}","{{json .HostConfig.GroupAdd}}","{{json .Mounts}}"].includes(args[3]??"") || args[3]?.includes("range .Config.Env"))) {
+    } else if(configurationHelperVersion!==undefined && args[0]==="container" && args[1]==="inspect" && args[2]==="--format" && (["{{.Image}}","{{.Config.User}}","{{json .HostConfig.GroupAdd}}","{{json .Mounts}}"].includes(args[3]??""))) {
       const selected=rows.find(row=>row.Id===args[4]);
       if(!selected)throw Error("Named helper prerequisite container unavailable");
       const format=args[3];
       if(format==="{{.Image}}")stdout=selected.Image;
       else if(format==="{{.Config.User}}")stdout=`${process.getuid?.()??0}:${process.getgid?.()??0}`;
       else if(format==="{{json .HostConfig.GroupAdd}}")stdout="[]";
-      else if(format?.includes("range .Config.Env"))stdout="HOME\nPATH\n";
       else if(format==="{{json .Mounts}}")stdout=JSON.stringify([{Type:"bind",RW:true,Destination:"/var/run/docker.sock",Source:"/var/run/docker.sock"},{Type:"bind",RW:true,Destination:root,Source:root}]);
       else throw Error("Unexpected fixed helper prerequisite format");
     } else if(configurationHelperVersion!==undefined && args[0]==="image" && args[1]==="inspect" && args[3]?.includes("openmapx.configuration-handoff.version")) {

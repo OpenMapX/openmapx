@@ -329,6 +329,10 @@ export async function promoteProductRelease({ from, version }, ports) {
     stableVersionPattern.test(targetVersion),
     `Promotion target ${String(version)} must be a stable semver version`,
   );
+  assert(
+    fromVersion.split("-")[0] === targetVersion,
+    "Promotion target must be the prerelease's release version",
+  );
   const fromTag = `v${fromVersion}`;
   const targetTag = `v${targetVersion}`;
   const sourceRelease = await ports.draft(fromTag);

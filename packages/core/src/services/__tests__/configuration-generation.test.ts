@@ -1010,4 +1010,98 @@ describe("release pins in the generation", () => {
       names: ["DOMAIN", "OLD_VAR"],
     });
   });
+
+  describe("version-1 generation file fixtures", () => {
+    // Frozen once released: a change here is a generation file format change.
+    const fixture = (name: string) =>
+      readFileSync(new URL(`../__fixtures__/${name}`, import.meta.url), "utf8");
+    const fixtureEnvBytes = "DOMAIN=example.org\nPOSTGRES_PASSWORD=secret\n";
+    const pinnedRecord = {
+      version: 1,
+      sha256: "8cb9e052cd66b6f1658b84251c3d9cb5a749bdd651343c097c675f3a4b0dc540",
+      names: ["DOMAIN", "POSTGRES_PASSWORD"],
+    };
+    const replaceGenerationFile = (
+      infraDir: string,
+      revisionId: string,
+      name: string,
+      contents: string,
+    ) => {
+      const path = join(infraDir, CONFIGURATION_GENERATIONS, revisionId, name);
+      chmodSync(path, 0o600);
+      writeFileSync(path, contents);
+      chmodSync(path, 0o400);
+    };
+
+    it("writes env.json byte for byte as the version-1 fixture", async () => {
+      const { infraDir } = checkout();
+      writeFileSync(join(infraDir, ".env"), fixtureEnvBytes, { mode: 0o600 });
+      const { revisionId } = await commit(infraDir, manifest("release-1", "1"));
+      expect(
+        readFileSync(
+          join(infraDir, CONFIGURATION_GENERATIONS, revisionId, GENERATION_ENV_RECORD_FILE),
+          "utf8",
+        ),
+      ).toBe(fixture("generation-env-record-v1.json"));
+    });
+
+    it("reads the version-1 env.json fixtures and ignores an unknown field", async () => {
+      const { infraDir } = checkout();
+      const { revisionId } = await commit(infraDir, manifest("release-1", "1"));
+      for (const name of [
+        "generation-env-record-v1.json",
+        "generation-env-record-v1-unknown-field.json",
+      ]) {
+        replaceGenerationFile(infraDir, revisionId, GENERATION_ENV_RECORD_FILE, fixture(name));
+        expect(readGenerationEnvironmentRecord(infraDir, revisionId)).toEqual(pinnedRecord);
+      }
+    });
+
+    it("refuses a malformed env.json as an unsafe generation file", async () => {
+      const { infraDir } = checkout();
+      const { revisionId } = await commit(infraDir, manifest("release-1", "1"));
+      for (const contents of ['{"version":1,', "", '{"version":2,"sha256":null,"names":[]}\n']) {
+        replaceGenerationFile(infraDir, revisionId, GENERATION_ENV_RECORD_FILE, contents);
+        expect(() => readGenerationEnvironmentRecord(infraDir, revisionId)).toThrow(
+          "Configuration generation is not owned by this user or has unsafe permissions",
+        );
+      }
+    });
+
+    it("reads the version-1 cli-image fixtures", async () => {
+      const { infraDir } = checkout();
+      const { revisionId } = await commit(infraDir, manifest("release-1", "1"));
+      const pinnedValues = {
+        "generation-cli-image-v1-digest": `ghcr.io/openmapx/ops-agent@sha256:${"a1".repeat(32)}`,
+        "generation-cli-image-v1-local": "local",
+      };
+      for (const [name, value] of Object.entries(pinnedValues)) {
+        expect(fixture(name)).toBe(`${value}\n`);
+        replaceGenerationFile(infraDir, revisionId, GENERATION_CLI_IMAGE_FILE, fixture(name));
+        expect(readGenerationCliImage(infraDir, revisionId)).toBe(value);
+      }
+    });
+
+    it("pins the cli-image grammar to one reference and one trailing newline", async () => {
+      const { infraDir } = checkout();
+      const { revisionId } = await commit(infraDir, manifest("release-1", "1"));
+      const digest = `ghcr.io/openmapx/ops-agent@sha256:${"a1".repeat(32)}`;
+      for (const contents of [
+        "local",
+        digest,
+        "local\n\n",
+        "local\r\n",
+        " local\n",
+        "LOCAL\n",
+        "ghcr.io/openmapx/ops-agent:v1.4.0\n",
+        `${digest.slice(0, -1)}\n`,
+        `${digest}\nlocal\n`,
+      ]) {
+        replaceGenerationFile(infraDir, revisionId, GENERATION_CLI_IMAGE_FILE, contents);
+        expect(() => readGenerationCliImage(infraDir, revisionId)).toThrow(
+          "Configuration generation is not owned by this user or has unsafe permissions",
+        );
+      }
+    });
+  });
 });

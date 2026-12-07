@@ -24,7 +24,7 @@ unavailable on hosted deployments. The hosted Data workspace offers Transit and 
 The release selector accepts `stable`, `preview`, `main`, an exact version or digest,
 or `local`. The default `stable` fails, without falling back to a faster channel,
 while no stable release has been published. `preview` follows named prereleases. An
-instance that tracks `main` sets `OPENMAPX_RELEASE=main`.
+instance that tracks `main` sets `OPENMAPX_RELEASE=main` in `infra/docker/.env`.
 
 Use **Preview changes** to review the exact origin, affected services and warnings.
 The preview expires after ten minutes. Changing the draft invalidates the preview.
