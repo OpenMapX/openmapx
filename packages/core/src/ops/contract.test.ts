@@ -375,6 +375,7 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   },
   "system.diagnostics": { kind: "system.diagnostics" },
   "system.inspect": { kind: "system.inspect" },
+  "host.storage.inspect": { kind: "host.storage.inspect" },
   "serviceRepository.inspect": {
     kind: "serviceRepository.inspect",
     url: "https://github.com/example/maps-services",
@@ -1006,6 +1007,37 @@ describe("ops contract", () => {
     ]) {
       expect(() => parseOpsResult("system.inspect", invalid)).toThrow();
     }
+  });
+
+  it("accepts a storage result and refuses one with an unknown filesystem", () => {
+    const result = {
+      measuredAt: "2026-11-25T10:00:00.000Z",
+      filesystems: [
+        {
+          id: "data",
+          totalBytes: 100,
+          freeBytes: 50,
+          totalInodes: null,
+          freeInodes: null,
+          sharedWith: ["docker"],
+          level: "ok",
+        },
+      ],
+    };
+    expect(parseOpsResult("host.storage.inspect", result)).toEqual(result);
+    expect(() =>
+      parseOpsResult("host.storage.inspect", {
+        ...result,
+        filesystems: [{ ...result.filesystems[0], id: "home" }],
+      }),
+    ).toThrow();
+    expect(OPS_KIND_POLICIES["host.storage.inspect"]).toEqual({
+      role: "api",
+      execution: "sync",
+      timeoutMs: 15_000,
+      maxResultBytes: 16_384,
+      emitsEvents: false,
+    });
   });
 
   describe.each(["motis.primary.stop", "motis.staging.stop"] as const)(

@@ -87,6 +87,7 @@
       "extensionNetworks.remove",
       "extensionVolumes.inspect",
       "extensionVolumes.remove",
+      "host.storage.inspect",
       "integration.inspectInstall",
       "integration.inspectOwnership",
       "integration.install",
@@ -548,6 +549,12 @@
         "apps/ops-agent/src/artifact-transfer/export-runtime.ts#installPreparedExportRuntime"
       ],
       "typedKinds": ["artifactTransfer.export"]
+    },
+    {
+      "id": "api.storage-status",
+      "callSiteIds": [],
+      "semanticSources": ["apps/ops-agent/src/host-storage-runtime.ts#installHostStorageRuntime"],
+      "typedKinds": ["host.storage.inspect"]
     }
   ],
   "mounts": [

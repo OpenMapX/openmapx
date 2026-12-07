@@ -92,6 +92,7 @@ const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "release.inspect",
   "backup.list",
   "system.inspect",
+  "host.storage.inspect",
   "communityServices.inspect",
   "serviceSelection.inspect",
   "data.inspect",

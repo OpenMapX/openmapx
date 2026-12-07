@@ -29,6 +29,7 @@ import {
 } from "./docker-runtime";
 import { installExtensionDatabaseRuntime } from "./extension-database-runtime";
 import { installExtensionResourcesRuntime } from "./extension-resources-runtime";
+import { installHostStorageRuntime } from "./host-storage-runtime";
 import { installImageStageRuntime } from "./image-stage-runtime";
 import { type IntegrationStore, installIntegrationRuntime } from "./integration-store";
 import {
@@ -246,6 +247,10 @@ export async function createProductionOpsRuntime(
     trafficDataRoot: join(options.stack.infraDir, "data"),
     ownedServices: owned,
     retiredServiceIds: async () => retiredServiceIds(await options.loadAuthority()),
+  });
+  installHostStorageRuntime(runtime, {
+    infraDir: options.stack.infraDir,
+    execFile: options.docker?.execFile ?? runContainedProcess,
   });
   installTrustedConfigurationRuntime(runtime, {
     services: initial.services,
