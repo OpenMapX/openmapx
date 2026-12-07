@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { OpsJobStatus, OpsOperation } from "@openmapx/core/ops";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -27,9 +27,14 @@ vi.mock("../ops-client", async (original) => ({
   createApiOpsClient: () => state.client,
 }));
 const { jobRunner } = await import("../job-runner");
-const { claimAdminJob, renewAdminJobClaim, readJobExecution, JobOwnershipLost } = await import(
-  "../admin-job-state"
-);
+const {
+  claimAdminJob,
+  hasUnsettledManagedOperation,
+  noUnsettledManagedOperation,
+  renewAdminJobClaim,
+  readJobExecution,
+  JobOwnershipLost,
+} = await import("../admin-job-state");
 const { executeAdminJobOperation, readProjection } = await import("../admin-job-ops");
 const { jobEventBus } = await import("../job-events");
 const { OpsClientError } = await import("@openmapx/core/ops");
@@ -1073,8 +1078,38 @@ describe.skipIf(
 
   it("fails an interrupted diagnostics job and resumes an interrupted restart by observation", async () => {
     holdPump();
-    const diagnostics = await seed("system.diagnostics.collect");
+    const operationKey = "opk1_diagnosticsrestart01";
+    const operationId = "job1_diagnosticsrestart01";
+    const diagnostics = await seed("system.diagnostics.collect", {
+      operations: {
+        version: 1,
+        steps: {},
+        eventTotal: 0,
+        byteTotal: 0,
+        truncated: false,
+        operations: {
+          [operationKey]: {
+            kind: "system.diagnostics",
+            operationKey,
+            operationId,
+            phase: "observing",
+            outcome: "unknown",
+            cursor: 0,
+            events: 0,
+            bytes: 0,
+            truncated: false,
+            terminal: false,
+          },
+        },
+      },
+    });
     const restart = await seed("service.restart");
+    expect(
+      await state.db
+        .select({ id: adminJob.id })
+        .from(adminJob)
+        .where(and(eq(adminJob.id, diagnostics.id), noUnsettledManagedOperation())),
+    ).toEqual([]);
     await jobRunner.initialize();
     const failed = await row(diagnostics.id);
     expect(failed).toMatchObject({
@@ -1083,6 +1118,25 @@ describe.skipIf(
       finishedAt: expect.any(Date),
     });
     expect(failed.result).not.toHaveProperty("observation");
+    expect(checkedCheckpoint(failed).operations.operations[operationKey]).toMatchObject({
+      terminal: true,
+      phase: "terminal",
+    });
+    expect(checkedCheckpoint(failed).operations.operations[operationKey]).not.toHaveProperty(
+      "outcome",
+    );
+    expect(
+      hasUnsettledManagedOperation(
+        failed.result,
+        failed.protocol as Parameters<typeof hasUnsettledManagedOperation>[1],
+      ),
+    ).toBe(false);
+    expect(
+      await state.db
+        .select({ id: adminJob.id })
+        .from(adminJob)
+        .where(and(eq(adminJob.id, diagnostics.id), noUnsettledManagedOperation())),
+    ).toEqual([{ id: diagnostics.id }]);
     expect((await row(restart.id)).result).toMatchObject({
       observation: { state: "unknown", reason: "transport" },
     });

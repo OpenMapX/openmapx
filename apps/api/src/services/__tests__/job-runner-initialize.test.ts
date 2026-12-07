@@ -45,7 +45,7 @@ const dbMock = vi.hoisted(() => {
 
 vi.mock("../../db", () => ({ db: dbMock.db }));
 
-const { jobRunner } = await import("../job-runner");
+const { INTERRUPTED_BY_RESTART_ERROR, jobRunner } = await import("../job-runner");
 
 const restartCheckpoint = {
   phase: "awaiting-api-restart",
@@ -160,12 +160,11 @@ describe("job runner restart initialization", () => {
       resolveReplacementOutcome: appliedOutcome,
     });
 
-    expect(dbMock.updates).not.toContainEqual(
-      expect.objectContaining({
-        status: "failed",
-        error: expect.not.stringMatching(/^interrupted by restart$/),
-      }),
-    );
+    expect(
+      dbMock.updates.filter(
+        (update) => update.status === "failed" && update.error !== INTERRUPTED_BY_RESTART_ERROR,
+      ),
+    ).toEqual([]);
     expect(dbMock.updates).not.toContainEqual(expect.objectContaining({ status: "succeeded" }));
   });
 
@@ -184,6 +183,12 @@ describe("job runner restart initialization", () => {
     expect(failing).toBeGreaterThanOrEqual(0);
     expect(failing).toBeLessThan(transport);
     expect(dbMock.updates[failing]?.finishedAt).toBeInstanceOf(Date);
+    const protocol = dbMock.updates[failing]?.protocol;
+    expect(isSql(protocol)).toBe(true);
+    const protocolSql = new PgDialect().sqlToQuery(protocol as SQL).sql;
+    expect(protocolSql).toContain("'{operations,operations}'");
+    expect(protocolSql).toContain("jsonb_each");
+    expect(protocolSql).toContain('{"terminal":true,"phase":"terminal"}');
   });
 
   it("recovers diagnostics by redoing them, never by observation", async () => {

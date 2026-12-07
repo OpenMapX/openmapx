@@ -1,6 +1,6 @@
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 const cancelOperations = vi.hoisted(() => vi.fn());
 const database = vi.hoisted(() => {
@@ -16,23 +16,62 @@ const database = vi.hoisted(() => {
       operations: {},
     },
   };
+  const state: {
+    row?: {
+      id: string;
+      type: string;
+      status: string;
+      error?: string | null;
+      payload?: Record<string, unknown>;
+      result: unknown;
+      protocol: Record<string, unknown>;
+    };
+  } = {};
   return {
     updates,
     result,
     protocol,
+    get row() {
+      return state.row;
+    },
+    set row(value) {
+      state.row = value;
+    },
     db: {
       update: vi.fn(() => ({
         set: vi.fn((value: Record<string, unknown>) => {
           updates.push(value);
           return {
-            where: vi.fn(() => ({
-              returning: vi
-                .fn()
-                .mockResolvedValue(
-                  value.status === "cancelled" && updates.length === 1
-                    ? []
-                    : [{ id: "job-1", status: value.status ?? "running", result, protocol }],
-                ),
+            where: vi.fn((where: SQL) => ({
+              returning: vi.fn(async () => {
+                if (state.row) {
+                  const params = new PgDialect().sqlToQuery(where).params;
+                  const activeAllowed =
+                    state.row.status === "running" || state.row.status === "cancel_pending";
+                  if (value.status === "cancelled") {
+                    const expectsQueued = params.includes("queued");
+                    if (expectsQueued && state.row.status !== "queued") return [];
+                    if (!expectsQueued && state.row.status !== "cancel_pending") return [];
+                    state.row.status = "cancelled";
+                    return [{ ...state.row }];
+                  }
+                  if (value.status === "cancel_pending") {
+                    if (!activeAllowed) return [];
+                    state.row.status = "cancel_pending";
+                    return [{ ...state.row }];
+                  }
+                  if (value.status === "failed") {
+                    if (!activeAllowed) return [];
+                    state.row.status = "failed";
+                    state.row.error = (value.error as string | null | undefined) ?? null;
+                    return [{ ...state.row }];
+                  }
+                  return [{ ...state.row }];
+                }
+                return value.status === "cancelled" && updates.length === 1
+                  ? []
+                  : [{ id: "job-1", status: value.status ?? "running", result, protocol }];
+              }),
               // biome-ignore lint/suspicious/noThenProperty: the Drizzle query builder is thenable.
               then: (resolve: (value: unknown[]) => unknown) => Promise.resolve([]).then(resolve),
             })),
@@ -42,7 +81,9 @@ const database = vi.hoisted(() => {
       select: vi.fn(() => ({
         from: vi.fn(() => ({
           where: vi.fn(() => ({
-            limit: vi.fn().mockResolvedValue([{ status: "running", result, protocol }]),
+            limit: vi.fn(async () =>
+              state.row ? [{ ...state.row }] : [{ status: "running", result, protocol }],
+            ),
           })),
         })),
       })),
@@ -57,7 +98,14 @@ const { jobRunner } = await import("../job-runner");
 
 beforeEach(() => {
   database.updates.length = 0;
+  database.row = undefined;
   vi.clearAllMocks();
+});
+
+afterEach(() => {
+  const runner = jobRunner as unknown as { pumpStopped: boolean };
+  jobRunner.stopPumping();
+  runner.pumpStopped = false;
 });
 
 /** The JSON a query binds as its first parameter. */
@@ -91,6 +139,74 @@ describe("admin job cancellation", () => {
     await expect(jobRunner.cancel("job-1")).resolves.toBe(false);
     expect(database.updates.at(-1)).toMatchObject({ status: "cancel_pending" });
   });
+
+  it.each(["canceled", "pending"] as const)(
+    "reports success when cancelling a running diagnostics job (agent outcome=%s)",
+    async (agentOutcome) => {
+      jobRunner.stopPumping();
+      cancelOperations.mockResolvedValue(agentOutcome);
+      const jobId = "1d2b29cd-23de-4b19-8c32-86c196833b79";
+      const execution = { owner: "4c0c9623-252c-41b6-8f99-41915ad38b12", version: 1 };
+      database.row = {
+        id: jobId,
+        type: "system.diagnostics.collect",
+        status: "running",
+        error: null,
+        payload: {},
+        result: {},
+        protocol: {
+          execution,
+          operations: {
+            version: 1,
+            steps: {},
+            eventTotal: 0,
+            byteTotal: 0,
+            truncated: false,
+            operations: {
+              opk1_diagnosticscancel002: {
+                kind: "system.diagnostics",
+                operationKey: "opk1_diagnosticscancel002",
+                operationId: "job1_diagnosticscancel002",
+                phase: "observing",
+                cursor: 0,
+                events: 0,
+                bytes: 0,
+                truncated: false,
+                terminal: false,
+              },
+            },
+          },
+        },
+      };
+      const started = Promise.withResolvers<void>();
+      jobRunner.register("system.diagnostics.collect", async (ctx) => {
+        started.resolve();
+        await new Promise<void>((_, reject) => {
+          ctx.signal.addEventListener(
+            "abort",
+            () => reject(new DOMException("Aborted", "AbortError")),
+            { once: true },
+          );
+        });
+        return {};
+      });
+      const running = (
+        jobRunner as unknown as { launchJob(job: unknown): Promise<void> }
+      ).launchJob(database.row);
+      await started.promise;
+
+      await expect(jobRunner.cancel(jobId)).resolves.toBe(true);
+      await running;
+
+      expect(database.row.status).toBe("failed");
+      expect(database.row.error).toBe("interrupted by restart");
+      const failedUpdate = database.updates.find((update) => update.status === "failed");
+      assert.isDefined(failedUpdate, "the diagnostics job was not marked failed");
+      const protocolSql = new PgDialect().sqlToQuery(failedUpdate.protocol as SQL).sql;
+      expect(protocolSql).toContain("'{operations,operations}'");
+      expect(protocolSql).toContain('{"terminal":true,"phase":"terminal"}');
+    },
+  );
 });
 
 it("observer abort without backend containment never publishes canceled", async () => {

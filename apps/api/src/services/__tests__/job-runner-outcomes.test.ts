@@ -9,7 +9,8 @@ import { afterEach, assert, beforeEach, expect, it, vi } from "vitest";
 import { processLogger } from "../../process-logger";
 import { AdminJobFailure } from "../admin-job-failure";
 import { resumeAdminJobObservation } from "../admin-job-ops";
-import { claimAdminJob, jobOwnership } from "../admin-job-state";
+import { readProjection } from "../admin-job-projection";
+import { claimAdminJob, hasUnsettledManagedOperation, jobOwnership } from "../admin-job-state";
 import { coordinatorLifecycleOperationKey } from "../coordinator-lifecycle";
 import { jobEventBus } from "../job-events";
 import { OpsObservationPending } from "../ops-client";
@@ -1094,6 +1095,7 @@ it("fails a diagnostics job whose agent status read is lost, instead of parking 
     operationKey: "opk1_diagnosticsreadlost",
     operationId: "job1_diagnosticsreadlost",
   };
+  const infoSpy = vi.spyOn(processLogger, "info").mockImplementation(() => undefined);
   jobRunner.register("system.diagnostics.collect", async () => {
     throw new OpsObservationPending(identity, "transport");
   });
@@ -1104,17 +1106,57 @@ it("fails a diagnostics job whose agent status read is lost, instead of parking 
   await run("system.diagnostics.collect", { receipt: identity });
   stop();
   const write = store.writes.at(-1)?.values;
+  expect(infoSpy).toHaveBeenCalledWith(
+    expect.objectContaining({
+      jobId,
+      type: "system.diagnostics.collect",
+      reason: "transport",
+    }),
+    expect.any(String),
+  );
   expect(write).toMatchObject({
     status: "failed",
     error: "interrupted by restart",
     finishedAt: expect.any(Date),
   });
   expect(new PgDialect().sqlToQuery(write?.result as SQL).sql).toContain("- 'observation'");
+  const protocolSql = new PgDialect().sqlToQuery(write?.protocol as SQL).sql;
+  expect(protocolSql).toContain("'{operations,operations}'");
+  expect(protocolSql).toContain("jsonb_each");
+  expect(protocolSql).toContain('{"terminal":true,"phase":"terminal"}');
+  const settledProtocol = {
+    execution,
+    operations: {
+      version: 1,
+      steps: {},
+      eventTotal: 0,
+      byteTotal: 0,
+      truncated: false,
+      operations: {
+        [identity.operationKey]: {
+          kind: identity.kind,
+          operationKey: identity.operationKey,
+          operationId: identity.operationId,
+          phase: "terminal",
+          cursor: 0,
+          events: 0,
+          bytes: 0,
+          truncated: false,
+          terminal: true,
+        },
+      },
+    },
+  };
+  expect(Object.values(readProjection(settledProtocol).operations).every((op) => op.terminal)).toBe(
+    true,
+  );
+  expect(hasUnsettledManagedOperation({ receipt: identity }, settledProtocol)).toBe(false);
   expect(events.map((event) => event.status)).toContain("failed");
 });
 
-it("fails a cancel_pending diagnostics job instead of parking it when cancellation stays pending", async () => {
+it("fails a cancel_pending diagnostics job on the observe path when cancellation stays pending (defensive)", async () => {
   vi.useFakeTimers();
+  const infoSpy = vi.spyOn(processLogger, "info").mockImplementation(() => undefined);
   const operationKey = "opk1_diagnosticscancel001";
   const operationId = "job1_diagnosticscancel001";
   const protocol = {
@@ -1179,6 +1221,14 @@ it("fails a cancel_pending diagnostics job instead of parking it when cancellati
     stop();
   }
   const write = store.writes.at(-1)?.values;
+  expect(infoSpy).toHaveBeenCalledWith(
+    expect.objectContaining({
+      jobId,
+      type: "system.diagnostics.collect",
+      reason: "transport",
+    }),
+    expect.any(String),
+  );
   expect(write).toMatchObject({
     status: "failed",
     error: "interrupted by restart",
@@ -1186,6 +1236,10 @@ it("fails a cancel_pending diagnostics job instead of parking it when cancellati
   });
   expect(write?.status).not.toBe("cancelled");
   expect(new PgDialect().sqlToQuery(write?.result as SQL).sql).toContain("- 'observation'");
+  const protocolSql = new PgDialect().sqlToQuery(write?.protocol as SQL).sql;
+  expect(protocolSql).toContain("'{operations,operations}'");
+  expect(protocolSql).toContain("jsonb_each");
+  expect(protocolSql).toContain('{"terminal":true,"phase":"terminal"}');
   expect(events).toContainEqual(
     expect.objectContaining({ status: "failed", error: "interrupted by restart" }),
   );

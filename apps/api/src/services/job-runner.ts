@@ -53,6 +53,7 @@ import {
   readJobExecution,
   renewAdminJobClaim,
   replaceJobCheckpoint,
+  settleManagedOperationsProtocol,
   splitJobCheckpoint,
 } from "./admin-job-state";
 import {
@@ -273,6 +274,7 @@ const PUMP_RETRY_MAX_MS = 30_000;
 class AdminJobRunner {
   private readonly handlers = new Map<AdminJobType, JobHandler>();
   private readonly active = new Map<string, AbortController>();
+  private readonly activeRuns = new Map<string, Promise<void>>();
   readonly maxConcurrent = 2;
 
   register(type: AdminJobType, handler: JobHandler): void {
@@ -950,6 +952,7 @@ class AdminJobRunner {
       .returning();
     if (!job) return false;
     this.announce(jobId, "cancel_pending");
+    const activeRun = this.activeRuns.get(jobId);
     // Stops only this observer/forward handler. Backend containment is independently verified.
     this.active.get(jobId)?.abort();
     let outcome: Awaited<ReturnType<typeof cancelAdminJobOperations>> = "pending";
@@ -982,7 +985,36 @@ class AdminJobRunner {
     } catch {
       /* Retain intent. */
     }
-    if (outcome !== "canceled") return false;
+    const alreadyEndedRestartFail = async (): Promise<boolean> => {
+      if (!(RESTART_FAILS_ADMIN_JOB_TYPES as readonly string[]).includes(job.type)) return false;
+      const readCurrent = async () => {
+        const [current] = await db
+          .select({ status: adminJob.status, type: adminJob.type })
+          .from(adminJob)
+          .where(eq(adminJob.id, jobId))
+          .limit(1);
+        return (
+          current !== undefined &&
+          TERMINAL_JOB_STATUSES.has(current.status) &&
+          (RESTART_FAILS_ADMIN_JOB_TYPES as readonly string[]).includes(current.type)
+        );
+      };
+      if (await readCurrent()) return true;
+      if (activeRun && this.activeRuns.get(jobId) === activeRun) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          activeRun,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, 1_000);
+            timer.unref?.();
+          }),
+        ]);
+        clearTimeout(timer);
+        return readCurrent();
+      }
+      return false;
+    };
+    if (outcome !== "canceled") return await alreadyEndedRestartFail();
     const finishedAt = new Date();
     const rows = await db
       .update(adminJob)
@@ -998,7 +1030,7 @@ class AdminJobRunner {
         ),
       )
       .returning({ id: adminJob.id, result: adminJob.result });
-    if (rows.length === 0) return false;
+    if (rows.length === 0) return await alreadyEndedRestartFail();
     this.announce(jobId, "cancelled", {
       finishedAt: finishedAt.toISOString(),
       result: rows[0]?.result as Record<string, unknown> | null,
@@ -1096,6 +1128,7 @@ class AdminJobRunner {
         error: INTERRUPTED_BY_RESTART_ERROR,
         finishedAt: new Date(),
         result: sql`coalesce(${adminJob.result}, '{}'::jsonb) - 'observation'`,
+        protocol: settleManagedOperationsProtocol(),
       })
       .where(
         and(
@@ -1241,7 +1274,7 @@ class AdminJobRunner {
       heartbeat = setTimeout(() => void renew(), 10_000);
       heartbeat.unref?.();
     }
-    return this.executeJob(
+    const run = this.executeJob(
       job.id,
       job.type,
       (job.payload as Record<string, unknown>) ?? {},
@@ -1260,6 +1293,7 @@ class AdminJobRunner {
         closed = true;
         clearTimeout(heartbeat);
         this.active.delete(job.id);
+        this.activeRuns.delete(job.id);
         this.schedulePump();
       })
       .catch((err) => {
@@ -1268,6 +1302,8 @@ class AdminJobRunner {
           "Unexpected error finalizing a job",
         );
       });
+    this.activeRuns.set(job.id, run);
+    return run;
   }
 
   private async executeJob(
@@ -1456,6 +1492,16 @@ class AdminJobRunner {
     const startedAtMs = Date.now();
     const pending = async (reason: OpsObservationPending["reason"], detail?: string) => {
       if ((RESTART_FAILS_ADMIN_JOB_TYPES as readonly string[]).includes(type)) {
+        processLogger.info(
+          {
+            component: "job-runner",
+            jobId,
+            type,
+            reason,
+            ...(detail ? { detail } : {}),
+          },
+          "Failing interrupted job instead of parking it for observation",
+        );
         try {
           const finishedAt = new Date();
           const rows = await db
@@ -1465,6 +1511,7 @@ class AdminJobRunner {
               error: INTERRUPTED_BY_RESTART_ERROR,
               finishedAt,
               result: sql`coalesce(${adminJob.result}, '{}'::jsonb) - 'observation'`,
+              protocol: settleManagedOperationsProtocol(),
             })
             .where(jobOwnership(jobId, execution, ["running", "cancel_pending"]))
             .returning({ id: adminJob.id, result: adminJob.result });
