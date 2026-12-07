@@ -118,7 +118,7 @@ it("passes the agent's runtime facts through and shows an unverified container",
         leasedUntil: "2026-11-25T10:00:00.000Z",
         drift: "image",
       },
-      { serviceId: "valhalla", state: "unverified", actions: allUnavailable },
+      { serviceId: "valhalla", state: "unverified", actions: allUnavailable, health: "healthy" },
       { serviceId: "photon", state: "running", actions: allUnavailable },
     ],
   });
@@ -133,6 +133,7 @@ it("passes the agent's runtime facts through and shows an unverified container",
   expect(motis).not.toHaveProperty("containerId");
   expect(valhalla).toMatchObject({
     status: "unverified",
+    health: "unknown",
     restartCount: null,
     startedAt: null,
     drift: null,

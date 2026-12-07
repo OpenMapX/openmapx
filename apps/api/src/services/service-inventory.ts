@@ -38,7 +38,8 @@ export async function readServiceInventory(): Promise<AdminServices> {
       : !observed || observed.state === "stopped"
         ? "not-running"
         : observed.state;
-    // A stopped or unverified container may not report live health.
+    // A stopped or unverified container may still carry a health status, which
+    // must not show.
     const health: AdminServiceHealth =
       observed && observed.state !== "stopped" && observed.state !== "unverified" && observed.health
         ? observed.health

@@ -687,7 +687,7 @@ describe("ops contract", () => {
     ).toThrow();
   });
 
-  it("pins agent-side parseOpsResult refusing an inspect entry with an unknown field", () => {
+  it("refuses an unknown inspect field in the agent, drops it in the API and refuses an unknown state in both", () => {
     const actions = Object.fromEntries(
       SERVICE_ACTIONS.map((action) => [
         action,
