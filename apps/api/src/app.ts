@@ -148,6 +148,7 @@ import {
 } from "./services/job-reconciliation";
 import { jobRunner } from "./services/job-runner";
 import { retentionDays } from "./services/retention-settings";
+import { startPeriodicTasks, stopPeriodicTasks } from "./services/scheduler";
 import { initServiceRegistry } from "./services/service-registry";
 import { assertSettingsEnvironment, invalidStoredSettings } from "./services/settings";
 import { handleSystemDiagnosticsJob, handleSystemUpdateJob } from "./services/system-maintenance";
@@ -722,6 +723,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // process is running the exact image pulled by the update job.
     await jobRunner.initialize();
     startAdminJobReconciliation();
+    startPeriodicTasks();
     // Extensions this release cannot run are disabled once no system update is
     // active. An update completes through the job observation pass started
     // above, so right after an upgrade that is the run five minutes later.
@@ -744,6 +746,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     eventLoopWatchdog?.stop();
     eventLoopWatchdog = null;
     stopping ??= (async () => {
+      stopPeriodicTasks();
       privacyOperationsMonitor.stop();
       privacyNotificationWorker.stop();
       for (const interval of intervals) clearInterval(interval);
