@@ -183,7 +183,8 @@ describe("periodic task runner", () => {
 
   it("abandons a run at ten intervals, releases the lock and ticks again", async () => {
     vi.useFakeTimers({ now: 0 });
-    const connections = [lock(), lock()];
+    const first = lock();
+    const connections = [first, lock()];
     let signal: AbortSignal | undefined;
     const run = vi.fn(async (context: { signal: AbortSignal }) => {
       signal ??= context.signal;
@@ -202,6 +203,8 @@ describe("periodic task runner", () => {
       expect.objectContaining({ task: "stuck" }),
       "periodic task stuck exceeded its deadline",
     );
+    expect(first.unlock).toHaveBeenCalledWith("stuck");
+    expect(first.release).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(run).toHaveBeenCalledTimes(2);
     runner.stop();
@@ -212,15 +215,16 @@ describe("periodic task runner", () => {
     expect(periodicTaskDeadlineMs(600_000)).toBe(3_600_000);
   });
 
-  it("aborts a running task at stop and arms nothing afterwards", async () => {
+  it("aborts a running task at stop, returns the connection and arms nothing afterwards", async () => {
     vi.useFakeTimers({ now: 0 });
     let signal: AbortSignal | undefined;
+    const connection = lock();
     const run = vi.fn(async (context: { signal: AbortSignal }) => {
       signal = context.signal;
       await new Promise(() => {});
     });
     const runner = createPeriodicTaskRunner({
-      connect: async () => lock(),
+      connect: async () => connection,
       log,
       firstTickMs: 0,
     });
@@ -229,7 +233,57 @@ describe("periodic task runner", () => {
     await vi.advanceTimersByTimeAsync(1);
     runner.stop();
     expect(signal?.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(connection.unlock).toHaveBeenCalledWith("demo");
+    expect(connection.release).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(3_600_000);
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("settles as stopped when stop lands between the lock and the run", async () => {
+    const connection = lock();
+    const run = vi.fn(async () => undefined);
+    let reachable = false;
+    const stopOnRecovery = {
+      warn: vi.fn(),
+      info: vi.fn(() => runner.stop()),
+    };
+    const runner = createPeriodicTaskRunner({
+      connect: async () => {
+        if (!reachable) throw new Error("connection refused");
+        return connection;
+      },
+      log: stopOnRecovery,
+    });
+    runner.register({ name: "demo", intervalMs: 10_000, run });
+    await expect(runner.tick("demo")).resolves.toBe("database-unavailable");
+    reachable = true;
+    await expect(runner.tick("demo")).resolves.toBe("stopped");
+    expect(stopOnRecovery.info).toHaveBeenCalledTimes(1);
+    expect(run).not.toHaveBeenCalled();
+    expect(connection.unlock).toHaveBeenCalledWith("demo");
+    expect(connection.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns the connection after an unlock that never answers and ticks again", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const hung = lock();
+    hung.unlock.mockImplementation(() => new Promise(() => {}));
+    const connections = [hung, lock()];
+    const run = vi.fn(async () => undefined);
+    const runner = createPeriodicTaskRunner({
+      connect: async () => connections.shift() ?? lock(),
+      log,
+      firstTickMs: 0,
+    });
+    runner.register({ name: "demo", intervalMs: 10_000, run });
+    runner.start();
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(hung.release).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(hung.release).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(run).toHaveBeenCalledTimes(2);
+    runner.stop();
   });
 });

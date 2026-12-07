@@ -176,9 +176,13 @@ export function createPeriodicTaskRunner(deps: {
     if (!started || runGeneration !== generation || !tasks.has(task.name)) return;
     const timer = setTimeout(() => {
       timers.delete(task.name);
-      void tick(task.name).finally(() => {
-        arm(task, task.intervalMs, runGeneration);
-      });
+      void tick(task.name)
+        .catch((err: unknown) => {
+          log.warn({ task: task.name, err }, `periodic task ${task.name} failed`);
+        })
+        .finally(() => {
+          arm(task, task.intervalMs, runGeneration);
+        });
     }, delayMs);
     timer.unref?.();
     timers.set(task.name, timer);
@@ -310,9 +314,13 @@ export function createPeriodicTaskRunner(deps: {
       }
 
       try {
+        if (controller.signal.aborted) {
+          return "stopped";
+        }
         const deadlineMs = periodicTaskDeadlineMs(task.intervalMs);
         const result = await new Promise<RunRaceResult>((resolve) => {
           let settled = false;
+          let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
           const finish = (outcome: RunRaceResult) => {
             if (settled) return;
             settled = true;
@@ -331,7 +339,7 @@ export function createPeriodicTaskRunner(deps: {
           }
           controller.signal.addEventListener("abort", onStopAbort, { once: true });
 
-          const deadlineTimer = setTimeout(() => {
+          deadlineTimer = setTimeout(() => {
             controller.signal.removeEventListener("abort", onStopAbort);
             controller.abort();
             finish({ outcome: "deadline" });
@@ -358,11 +366,21 @@ export function createPeriodicTaskRunner(deps: {
         }
         return result.outcome;
       } finally {
+        let unlockPromise: Promise<void>;
         try {
-          await connection.unlock(name);
-        } catch {
-          // Ignore unlock failure so the reserved connection is always released.
+          unlockPromise = connection.unlock(name);
+        } catch (err) {
+          unlockPromise = Promise.reject(err);
         }
+        // A hung unlock stays queued on the session ahead of any later query, and
+        // a failed one ends the session and its lock, so the connection is
+        // returned either way instead of holding the task back.
+        await awaitWithTimeout(
+          unlockPromise,
+          connectTimeoutMs,
+          new AbortController().signal,
+          () => {},
+        );
         connection.release();
       }
     } finally {
