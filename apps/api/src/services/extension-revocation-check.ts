@@ -18,7 +18,11 @@ import {
 } from "./extension-state";
 import { listInstalledExtensions } from "./extension-store";
 import { jobRunner } from "./job-runner";
+import { registerPeriodicTask } from "./scheduler";
 
+export const REVOCATION_CHECK_TASK_NAME = "extensions-revocation-check";
+
+const REVOCATION_CHECK_INTERVAL_MS = 300_000;
 const DAY_MS = 86_400_000;
 const FIRST_READ_MIN_MS = 30_000;
 const FIRST_READ_SPREAD_MS = 600_000;
@@ -199,17 +203,23 @@ export async function runRevocationCheck(): Promise<void> {
   }
 }
 
-let timer: ReturnType<typeof setTimeout> | undefined;
-let started = false;
-// Counts starts and stops. Scheduling waits for the database and a run takes
-// a while; one that began before a stop must not arm a timer beside the one
-// the next start arms.
-let generation = 0;
-let lastRunAtMs: number | null = null;
-let jitter: number | null = null;
+/**
+ * The next wall-clock time at which the revocation check is due, anchored to
+ * the later of process start and the latest recorded attempt so the due time
+ * stays fixed across ticks and advances by a day after each run.
+ */
+export function revocationCheckDueAtMs(input: {
+  startedAtMs: number;
+  lastAttemptAtMs: number | null;
+  random: () => number;
+}): number {
+  const { startedAtMs, lastAttemptAtMs, random } = input;
+  const anchor = lastAttemptAtMs === null ? startedAtMs : Math.max(startedAtMs, lastAttemptAtMs);
+  return anchor + nextRevocationCheckDelayMs({ nowMs: anchor, lastAttemptAtMs, random });
+}
 
 /** The latest known attempt: the stored copy's time, this process's last request, the last run. */
-async function lastAttemptAtMs(nowMs: number): Promise<number | null> {
+async function lastAttemptAtMs(nowMs: number, lastRunAtMs: number | null): Promise<number | null> {
   const read = await readRevocations({ maxAgeMs: Number.POSITIVE_INFINITY });
   const known = [read.fetchedAtMs, read.lastAttemptAtMs, lastRunAtMs].filter(
     (at): at is number => at !== null && at <= nowMs,
@@ -217,43 +227,28 @@ async function lastAttemptAtMs(nowMs: number): Promise<number | null> {
   return known.length > 0 ? Math.max(...known) : null;
 }
 
-async function schedule(scheduled: number): Promise<void> {
-  if (scheduled !== generation) return;
-  const nowMs = Date.now();
-  let last: number | null = lastRunAtMs;
-  try {
-    last = await lastAttemptAtMs(nowMs);
-  } catch (err) {
-    logFailure("The time of the last revocation read could not be determined", err);
-  }
-  if (scheduled !== generation) return;
-  jitter ??= Math.random();
-  const spread = jitter;
-  timer = setTimeout(
-    () => run(scheduled),
-    nextRevocationCheckDelayMs({ nowMs, lastAttemptAtMs: last, random: () => spread }),
-  );
-  timer.unref?.();
-}
+/** Registers the daily revocation read on the API's periodic task runner. */
+export function registerExtensionRevocationCheck(
+  options: { nowMs?: () => number; random?: () => number; runCheck?: () => Promise<void> } = {},
+): void {
+  const nowMs = options.nowMs ?? Date.now;
+  const runCheck = options.runCheck ?? runRevocationCheck;
+  const startedAtMs = nowMs();
+  const spread = (options.random ?? Math.random)();
+  const random = () => spread;
+  let lastRunAtMs: number | null = null;
 
-function run(scheduled: number): void {
-  timer = undefined;
-  lastRunAtMs = Date.now();
-  void runRevocationCheck().finally(() => schedule(scheduled));
-}
-
-/** Starts the daily check; the timer never keeps the process alive. */
-export function startExtensionRevocationCheck(): void {
-  if (started) return;
-  started = true;
-  generation += 1;
-  void schedule(generation);
-}
-
-/** A run under way finishes on its own and schedules nothing further. */
-export function stopExtensionRevocationCheck(): void {
-  started = false;
-  generation += 1;
-  clearTimeout(timer);
-  timer = undefined;
+  registerPeriodicTask({
+    name: REVOCATION_CHECK_TASK_NAME,
+    intervalMs: REVOCATION_CHECK_INTERVAL_MS,
+    async run() {
+      const now = nowMs();
+      const lastAttempt = await lastAttemptAtMs(now, lastRunAtMs);
+      if (now < revocationCheckDueAtMs({ startedAtMs, lastAttemptAtMs: lastAttempt, random })) {
+        return;
+      }
+      lastRunAtMs = now;
+      await runCheck();
+    },
+  });
 }

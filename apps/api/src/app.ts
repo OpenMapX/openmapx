@@ -136,8 +136,7 @@ import {
 } from "./services/extension-recovery";
 import {
   enforceRevocations,
-  startExtensionRevocationCheck,
-  stopExtensionRevocationCheck,
+  registerExtensionRevocationCheck,
 } from "./services/extension-revocation-check";
 import { disabledIntegrationIds } from "./services/extension-state";
 import { pruneOldRecords } from "./services/health-history";
@@ -673,7 +672,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     intervals.push(privacyReminderTimer);
 
     startAttributionLicenseWatch();
-    startExtensionRevocationCheck();
     startIntegrationHealthRefresh();
 
     intervals.push(
@@ -723,6 +721,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // process is running the exact image pulled by the update job.
     await jobRunner.initialize();
     startAdminJobReconciliation();
+    registerExtensionRevocationCheck();
     startPeriodicTasks();
     // Extensions this release cannot run are disabled once no system update is
     // active. An update completes through the job observation pass started
@@ -751,7 +750,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       privacyNotificationWorker.stop();
       for (const interval of intervals) clearInterval(interval);
       stopExtensionReconciliation();
-      stopExtensionRevocationCheck();
       stopMigrationStagePruning();
       stopIntegrationHealthRefresh();
       stopDataUsePolicyRefresh();
