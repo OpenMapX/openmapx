@@ -34,6 +34,13 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 const held = () => heldTargets(infraDir);
+const { releaseLeaseSettlement } = control;
+const storeLeases = () =>
+  control
+    .openLeaseStore({ directory: control.leaseStoreDirectory(infraDir), purpose: "test" })
+    .list();
+const U = "6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b";
+const A = "0b6c3a7e-4f2d-4c1b-9a8e-5d7f6e3c2b1a";
 
 describe("host effects under a lease", () => {
   it("holds the targets while the effect runs and releases them after", async () => {
@@ -146,5 +153,74 @@ describe("host effects under a lease", () => {
       ),
     ).toEqual(["community-late"]);
     expect(held()).toEqual([]);
+  });
+
+  it("settles a host root with the given known settlement and releases it, also when run throws", async () => {
+    vi.mocked(dockerDaemonReachable).mockResolvedValue(false);
+    const results: unknown[] = [];
+    await expect(
+      withHostTargets(
+        {
+          kind: "release.revert",
+          targets: ["api"],
+          settlementOf: (owner, result) => {
+            results.push(result);
+            return releaseLeaseSettlement(owner, {
+              updateId: U,
+              attemptId: A,
+              outcome: "unknown",
+            });
+          },
+        },
+        async () => {
+          throw new Error("helper failed");
+        },
+      ),
+    ).rejects.toThrow("helper failed");
+    expect(results).toEqual([undefined]);
+    expect(storeLeases()).toEqual([]);
+    expect(dockerDaemonReachable).not.toHaveBeenCalled();
+  });
+
+  it("passes the effect's result to the settlement and releases the root", async () => {
+    const results: unknown[] = [];
+    expect(
+      await withHostTargets(
+        {
+          kind: "release.finish",
+          targets: ["api", "web"],
+          settlementOf: (owner, result) => {
+            results.push(result);
+            return releaseLeaseSettlement(owner, {
+              updateId: U,
+              attemptId: A,
+              outcome: "rolled_back",
+            });
+          },
+        },
+        async () => "rolled_back",
+      ),
+    ).toBe("rolled_back");
+    expect(results).toEqual(["rolled_back"]);
+    expect(storeLeases()).toEqual([]);
+  });
+
+  it("refuses a settlement that is not known and keeps the targets", async () => {
+    await expect(
+      withHostTargets(
+        {
+          kind: "release.revert",
+          targets: ["api"],
+          settlementOf: (owner) => ({
+            identity: owner,
+            outcome: "unknown",
+            publication: "unknown",
+            terminalReceiptDigest: "c".repeat(64),
+          }),
+        },
+        async () => 0,
+      ),
+    ).rejects.toThrow("The host root's settlement must be known");
+    expect(held()).toEqual(["api"]);
   });
 });

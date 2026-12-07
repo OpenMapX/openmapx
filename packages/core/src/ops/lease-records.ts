@@ -18,6 +18,15 @@ export const leaseSettlementSchema = z.strictObject({
   terminalReceiptDigest: z.string().regex(/^[a-f0-9]{64}$/),
 });
 export type LeaseSettlement = z.infer<typeof leaseSettlementSchema>;
+/** The roles a child may be delegated to. */
+export const LEASE_RECIPIENTS = [
+  "fixed-cli",
+  "data-manager",
+  "ops-agent",
+  "configuration-helper",
+  "release-helper",
+] as const;
+export type LeaseRecipient = (typeof LEASE_RECIPIENTS)[number];
 const nodeStateSchema = z.enum(["held", "cancel_pending", "recovery_required", "settled"]);
 /** A child as its issuer records it, before it starts. */
 export const leaseChildIntentSchema = z.strictObject({
@@ -28,7 +37,7 @@ export const leaseChildIntentSchema = z.strictObject({
   execution: executionRefSchema,
   kind: z.string().min(1).max(128),
   phase: z.string().min(1).max(64),
-  recipient: z.enum(["fixed-cli", "data-manager", "ops-agent", "configuration-helper"]),
+  recipient: z.enum(LEASE_RECIPIENTS),
   targets: leaseTargetsSchema,
   /** The root the issuer descends from; a child the recipient admits inherits it. */
   origin: controlOriginSchema.optional(),
@@ -42,6 +51,7 @@ export const leaseChildIntentSchema = z.strictObject({
     .refine((value) => JSON.stringify(value).length <= 8192, "Evidence too large")
     .optional(),
 });
+export type LeaseChildIntent = z.infer<typeof leaseChildIntentSchema>;
 export const leaseChildSchema = leaseChildIntentSchema.extend({
   /** Set when the recipient took the child over; an unadopted child never started. */
   adopted: z.boolean(),

@@ -4,6 +4,8 @@ import {
   admitRootLease,
   agentStoreLeases,
   GenerationLinkUnknown,
+  knownSettlement,
+  type LeaseSettlement,
   TargetBusyError,
 } from "@openmapx/core/build-artifacts";
 import {
@@ -63,6 +65,12 @@ export async function withHostTargets<T>(
     outcomeOf?: (result: T) => Outcome;
     /** Errors the effect raised after undoing its own work, such as a handled interruption. */
     contained?: (error: unknown) => boolean;
+    /**
+     * The known settlement of the root, from the effect's result (`undefined`
+     * when it threw). When given, the root is settled with it and released
+     * whatever the effect did.
+     */
+    settlementOf?: (owner: ExecutionRef, result: T | undefined) => LeaseSettlement;
   },
   run: () => Promise<T>,
 ): Promise<T> {
@@ -112,6 +120,24 @@ export async function withHostTargets<T>(
         `The outcome of ${input.kind} is unknown; its targets stay held. Check the containers, then run \`openmapx control resolve --op ${owner.operationKey} --as committed|failed\`.`,
       );
   };
+  const { settlementOf } = input;
+  if (settlementOf) {
+    const settleWith = async (result: T | undefined) => {
+      const settlement = settlementOf(owner, result);
+      if (!knownSettlement(settlement)) throw Error("The host root's settlement must be known");
+      await leases.settle({ leaseId: lease.leaseId, key: null, settlement });
+      await leases.release({ leaseId: lease.leaseId });
+    };
+    let result: T;
+    try {
+      result = await heldLeases.run({ leaseId: lease.leaseId, owner }, run);
+    } catch (error) {
+      await settleWith(undefined);
+      throw error;
+    }
+    await settleWith(result);
+    return result;
+  }
   let result: T;
   try {
     result = await heldLeases.run({ leaseId: lease.leaseId, owner }, run);

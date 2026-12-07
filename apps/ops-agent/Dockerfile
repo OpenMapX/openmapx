@@ -99,6 +99,7 @@ RUN node scripts/copy-runtime-packages.mjs /tmp/runtime-packages.json /app /runt
 # dependencies, out of the shipped image.
 FROM node:24.22.2-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8 AS runner
 LABEL openmapx.configuration-handoff.version="1"
+LABEL openmapx.release-helper.versions="1"
 WORKDIR /app
 # The pinned base predates Alpine's OpenSSL fix for CVE-2026-14456. curl and
 # libcurl 8.23.0-r0 fix CVE-2026-92392.

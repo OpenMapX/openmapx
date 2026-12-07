@@ -661,3 +661,13 @@ describe("Docker release trust gate", () => {
     });
   });
 });
+
+describe("the operations agent image labels", () => {
+  it("labels the agent image with the release-helper interface versions", () => {
+    const dockerfile = read("apps/ops-agent/Dockerfile");
+    const runner = dockerfile.slice(dockerfile.lastIndexOf("\nFROM "));
+    expect(runner).toContain(" AS runner\n");
+    expect(runner).toContain('LABEL openmapx.release-helper.versions="1"\n');
+    expect(runner).toContain('LABEL openmapx.configuration-handoff.version="1"\n');
+  });
+});

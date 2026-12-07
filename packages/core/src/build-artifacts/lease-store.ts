@@ -7,12 +7,15 @@ import { canonicalJson } from "../ops/canonical-json";
 import { opsBusyHolderMessage } from "../ops/contract";
 import { type ExecutionRef, executionRefSchema } from "../ops/execution-ref";
 import {
+  LEASE_RECIPIENTS,
   type LeaseChild,
+  type LeaseRecipient,
   type LeaseRecord,
   type LeaseSettlement,
   leaseRecordSchema,
   leaseTargetsSchema,
 } from "../ops/lease-records";
+import { RELEASE_ROOT_KINDS } from "../ops/release-helper-records";
 import { atomicWrite } from "../release-files";
 import { assertOwnDirectory } from "../services/configuration-ownership";
 import { type ContainerRunning, withRecoverableLock } from "../services/recoverable-lock";
@@ -58,12 +61,14 @@ export class TargetBusyError extends Error {
   }
 }
 
+/** A settlement that lets its node's targets go: only these exact combinations, never a value this release does not know. */
 export function knownSettlement(settlement: LeaseSettlement | undefined): boolean {
+  if (!settlement) return false;
+  const { outcome, publication } = settlement as { outcome: string; publication: string };
   return (
-    !!settlement &&
-    settlement.outcome !== "unknown" &&
-    settlement.publication !== "unknown" &&
-    !(settlement.outcome === "failed_without_effect" && settlement.publication !== "not_started")
+    ((outcome === "committed" || outcome === "contained") &&
+      (publication === "committed" || publication === "not_started")) ||
+    (outcome === "failed_without_effect" && publication === "not_started")
   );
 }
 
@@ -143,11 +148,18 @@ export function leaseStoreDirectory(infraDir: string): string {
   return join(infraDir, "state", "ops-agent");
 }
 
-/** Latest owner deadline of any non-settled lease naming each target service. */
+/**
+ * Latest owner deadline of any non-settled lease naming each target service. A
+ * lease with a child whose phase or recipient this release does not recognise
+ * counts as leased even when settled, so such a service is never judged.
+ */
 export function leasedUntilByService(leases: readonly LeaseRecord[]): Map<string, string> {
   const latest = new Map<string, number>();
+  const recognised = (child: LeaseChild) =>
+    Object.hasOwn(childPhaseKinds, child.phase) &&
+    (LEASE_RECIPIENTS as readonly string[]).includes(child.recipient);
   for (const lease of leases) {
-    if (lease.state === "settled") continue;
+    if (lease.state === "settled" && lease.children.every(recognised)) continue;
     for (const target of lease.targets) {
       const current = latest.get(target);
       if (current === undefined || lease.owner.deadlineAt > current) {
@@ -197,7 +209,7 @@ export function leaseChildrenOf(lease: LeaseRecord, key: string | null): LeaseCh
 }
 
 /** The phases a child may run in, the kinds each admits, and the child keys they derive. */
-export type ControlRecipient = "fixed-cli" | "data-manager" | "ops-agent" | "configuration-helper";
+export type ControlRecipient = LeaseRecipient;
 export type ControlChildPhase =
   | "lifecycle"
   | "build"
@@ -223,7 +235,9 @@ export type ControlChildPhase =
   | "transit"
   | "fonts"
   | "data-step"
-  | "configuration-handoff";
+  | "configuration-handoff"
+  | "release-handoff"
+  | "release-helper";
 export const childPhaseKinds: Readonly<Record<ControlChildPhase, readonly string[]>> = {
   lifecycle: ["service.start", "service.update"],
   build: ["service.build", "services.buildAll"],
@@ -279,6 +293,8 @@ export const childPhaseKinds: Readonly<Record<ControlChildPhase, readonly string
     "notable-places-build",
   ],
   "configuration-handoff": ["configuration-helper"],
+  "release-handoff": ["release-helper"],
+  "release-helper": ["release-helper"],
 };
 export function controlChildOperationKey(
   parentKey: string,
@@ -323,7 +339,7 @@ export const controlChildReservationSchema: z.ZodType<ControlChildReservation> =
     phase: z.enum(Object.keys(childPhaseKinds) as [ControlChildPhase, ...ControlChildPhase[]]),
     ordinal: z.number().int().min(0).max(63),
     kind: z.string().min(1).max(128),
-    recipient: z.enum(["fixed-cli", "data-manager", "ops-agent", "configuration-helper"]),
+    recipient: z.enum(LEASE_RECIPIENTS),
     serviceIds: z
       .array(z.string().regex(COMPONENT_ID_PATTERN))
       .min(1)
@@ -574,6 +590,23 @@ export function verifyFiniteControlEdge(
   phase: ControlChildPhase,
   recipient: ControlRecipient,
 ): string[] {
+  if (phase === "release-handoff" || phase === "release-helper" || recipient === "release-helper") {
+    if (
+      role === "ops-agent" &&
+      phase === "release-handoff" &&
+      recipient === "ops-agent" &&
+      (RELEASE_ROOT_KINDS as readonly string[]).includes(kind)
+    )
+      return ["release-helper"];
+    if (
+      role === "ops-agent" &&
+      kind === "release-helper" &&
+      phase === "release-helper" &&
+      recipient === "release-helper"
+    )
+      return [];
+    throw Error("Unauthorized finite control edge");
+  }
   if (role === "data-manager") {
     if (kind === "catalog.validate") {
       if (

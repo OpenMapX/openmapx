@@ -70,6 +70,7 @@ import { ignoringUnknownKeys } from "./ignore-unknown-keys";
 import { dataWorkflowReceiptSchema } from "./job-evidence";
 import { type OpsSettlement, opsSettlementSchema } from "./journal-settlement";
 import { leaseOperationSchemas, leaseResultSchemas } from "./lease-records";
+import { RELEASE_MAINTENANCE_BUDGET_MS } from "./release-helper-records";
 import {
   standaloneIntegrationOperationSchemas,
   standaloneIntegrationResultSchemas,
@@ -300,7 +301,10 @@ export const OPS_KIND_POLICIES = {
   "configuration.sources.inspect": sync("api", 15_000, 128 * 1024),
   "configuration.hardlinks.preview": sync("api", 15_000, 32 * 1024),
   "configuration.hardlinks.apply": asyncEffect("api", 10 * 60_000),
-  "configurationMaintenance.prepare": asyncEffect("api", 3600_000, 65536),
+  // A release root runs under this maintenance for up to 26 hours; a
+  // configuration-mode maintenance requests one hour. Never lowered: every
+  // later agent re-validates a root an earlier agent admitted against it.
+  "configurationMaintenance.prepare": asyncEffect("api", RELEASE_MAINTENANCE_BUDGET_MS, 65536),
   "configurationMaintenance.inspect": sync("api", 15_000, 65536),
   "configurationMaintenance.apply": asyncEffect("api", 3600_000, 65536),
   "configurationMaintenance.settle": asyncEffect("api", 60_000, 65536),

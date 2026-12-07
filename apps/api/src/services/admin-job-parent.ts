@@ -107,6 +107,8 @@ export function prepareApiJobRoot(
   ctx: JobContext,
   kind: OpsOperationKind,
   stepAddress: string,
+  /** `budgetMs` requests a shorter or longer root than the kind's own budget, never past the parent. */
+  options?: { budgetMs?: number },
 ): ApiPreparedRoot {
   if (!ctx.execution) throw Error("A durable administrative job owner is required");
   const retained = ctx.checkpointResult?._parentExecution as ApiPreparedRoot["parent"] | undefined;
@@ -119,7 +121,7 @@ export function prepareApiJobRoot(
   };
   const requestedDeadlineAt = Math.min(
     parent.deadlineAt,
-    Date.now() + opsExecutionBudget(kind).processMs,
+    Date.now() + (options?.budgetMs ?? opsExecutionBudget(kind).processMs),
   );
   const nonce = createHash("sha256")
     .update("openmapx-api-control-root-nonce-v1\0")

@@ -1574,6 +1574,8 @@ export async function bindControlChildPhase(
   if (retained.binding) return retained.binding.child;
   const value = reservation(handle, input),
     boundAt = Date.now();
+  // A release helper's child lives only in the lease store.
+  if (value.recipient === "release-helper") throw Error("A release helper child is never bound");
   const requestedDeadlineAt = Math.min(
     handle.execution.deadlineAt,
     boundAt + opsExecutionBudget(value.kind).processMs,
@@ -1586,7 +1588,7 @@ export async function bindControlChildPhase(
     requestedDeadlineAt,
     parent: await verifiedRetainedControlParent(handle.installation.installation, handle.execution),
   });
-  const child: ControlPlannedChild = {
+  const child = {
     phase: value.phase,
     ordinal: value.ordinal,
     kind: value.kind,
@@ -1598,7 +1600,7 @@ export async function bindControlChildPhase(
     },
     serviceIds: [...value.serviceIds],
     recipient: value.recipient,
-  };
+  } satisfies ControlPlannedChild;
   return withControlDelegationPublication(handle, input.phase, (progress) => {
     const current = cellOf(handle, progress, input);
     if (current.binding) return current.binding.child;

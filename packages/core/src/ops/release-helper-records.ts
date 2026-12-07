@@ -16,6 +16,19 @@ export type ReleaseHelperInterfaceVersion = (typeof RELEASE_HELPER_INTERFACE_VER
 export const RELEASE_HELPER_BUDGET_MS = 86_400_000;
 /** The launcher stops a helper one hour after its child's deadline. */
 export const RELEASE_HELPER_STOP_GRACE_MS = 3_600_000;
+/** A release root: maintenance in release mode, `release.finish` and `release.revert`. Never lowered. */
+export const RELEASE_MAINTENANCE_BUDGET_MS = 26 * 3_600_000;
+/** A maintenance root in configuration mode. */
+export const CONFIGURATION_MAINTENANCE_BUDGET_MS = 3_600_000;
+/** A later helper child needs at least this long before its deadline to be adopted. */
+export const RELEASE_HELPER_ADOPT_MS = 600_000;
+/** The operations whose root lease a release helper runs under. */
+export const RELEASE_ROOT_KINDS = [
+  "configurationMaintenance.prepare",
+  "release.finish",
+  "release.revert",
+] as const;
+export type ReleaseRootKind = (typeof RELEASE_ROOT_KINDS)[number];
 export const RELEASE_HELPER_IMAGE_LABEL = "openmapx.release-helper.versions";
 export const RELEASE_HELPER_CONTAINER_LABEL = "openmapx.release-helper";
 export const RELEASE_HELPER_ENTRY = "dist/release-helper.mjs";

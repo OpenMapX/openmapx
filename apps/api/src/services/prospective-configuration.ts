@@ -7,6 +7,7 @@ import { controlChildOperationKey } from "@openmapx/core/build-artifacts";
 import { COMPONENT_ID_PATTERN } from "@openmapx/core/component-id";
 import { itemAt } from "@openmapx/core/item-at";
 import {
+  CONFIGURATION_MAINTENANCE_BUDGET_MS,
   type ConfigurationApplyResult,
   type ConfigurationHardlinksPreview,
   type ConfigurationSourcesInspection,
@@ -28,6 +29,7 @@ import {
   parseControlRootOperationKey,
   prepareConfigurationCandidate,
   protectedConfigurationServiceIdSchema,
+  RELEASE_MAINTENANCE_BUDGET_MS,
   type TrustedConfigurationPayload,
   trustedConfigurationPayloadSchema,
 } from "@openmapx/core/ops";
@@ -1720,6 +1722,11 @@ export async function prepareProspectiveConfiguration(input: {
                 "configuration-maintenance.prepare",
                 `${owner.job.jobId}:${candidateId}`,
               ),
+              {
+                budgetMs: platformIntent?.release
+                  ? RELEASE_MAINTENANCE_BUDGET_MS
+                  : CONFIGURATION_MAINTENANCE_BUDGET_MS,
+              },
             )
           : prepareAdminJobOperationRoot(owner.job, kind, input.operationKey);
         const coordinatorLifecycle = coordinator
