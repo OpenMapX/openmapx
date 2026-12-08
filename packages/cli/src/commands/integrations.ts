@@ -218,13 +218,13 @@ export function registerIntegrationsCommands(program: Command): void {
             log.dim("  pnpm openmapx services restart api");
             return;
           }
+          // A local artifact or directory is a path the operator typed; Git sources and URLs pass unchanged.
+          const remote =
+            /^([a-z][a-z0-9+.-]*:\/\/|git@)/i.test(source) ||
+            (!options.artifact && source.startsWith("github:"));
           const result = await installIntegration({
             rootDir: paths.root,
-            // A local artifact is a path the operator typed; sources and URLs pass unchanged.
-            source:
-              options.artifact && !/^([a-z][a-z0-9+.-]*:\/\/|git@)/i.test(source)
-                ? resolveInvocationPath(source)
-                : source,
+            source: remote ? source : resolveInvocationPath(source),
             sourceKind: options.artifact ? "artifact" : "source",
             ref: options.ref,
             artifactSha256: options.sha256,

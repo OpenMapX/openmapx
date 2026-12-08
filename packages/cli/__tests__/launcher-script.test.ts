@@ -303,6 +303,8 @@ describe("launcher interface version 1", () => {
     ["/app/apps/ops-agent", "/app/apps/ops-agent", "pwd"],
     ["/etc", "/etc", "pwd"],
     ["/home/node", "/home/node", "pwd"],
+    ["/home", "/home", "pwd"],
+    ["/var", "/var", "pwd"],
   ])(
     "runs in the instance and neither mounts nor passes a working directory of %s",
     (_name, dir, shim) => {
@@ -662,6 +664,8 @@ describe("launcher interface version 1", () => {
     ["", "/"],
     ["home/op", "/usr/local/bin"],
     ["home/op", "/root"],
+    ["home/op", "/home"],
+    ["home/op", "/var"],
   ])("agrees with launcherRunArgs for cwd /%s (pwd %s)", (relative, pwd) => {
     const cwd = relative ? join(base, relative) : "/";
     runLauncher(["check"], {

@@ -16,8 +16,8 @@
 # of the instance directory before that exists, in the instance directory. It
 # resolves relative paths against the working directory, passed as INIT_CWD,
 # which is mounted as well when it lies outside the instance. A working
-# directory of / or in a directory the image itself uses is neither mounted
-# nor passed. Nothing of this shell's
+# directory of /, in a directory the image itself uses or a parent of one is
+# neither mounted nor passed. Nothing of this shell's
 # environment is passed into the container; the CLI reads the deployment's
 # settings from infra/docker/.env. The CLI drives the Docker daemon of
 # /var/run/docker.sock, so DOCKER_HOST or DOCKER_CONTEXT naming another daemon
@@ -68,6 +68,8 @@ reachable() {
     / | /app | /app/* | /usr | /usr/* | /bin | /bin/* | /sbin | /sbin/* | /lib | /lib/*) return 1 ;;
     /lib64 | /lib64/* | /etc | /etc/* | /proc | /proc/* | /sys | /sys/* | /dev | /dev/*) return 1 ;;
     /run | /run/* | /var/run | /var/run/* | /root | /root/* | /home/node | /home/node/*) return 1 ;;
+    # Their parents: a mount there would hide them as well.
+    /home | /var) return 1 ;;
   esac
   return 0
 }

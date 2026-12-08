@@ -56,6 +56,8 @@ const IMAGE_DIRECTORIES = [
   "/root",
   "/home/node",
 ];
+/** Parents of those, whose mount would hide them as well; only the directory itself. */
+const IMAGE_DIRECTORY_PARENTS = ["/home", "/var"];
 const IMAGE_PATTERN = /^[^\s@]+@sha256:[a-f0-9]{64}$/;
 const RELEASE_PATTERN = /^sha256:[a-f0-9]{64}$/;
 
@@ -69,8 +71,8 @@ const isAtOrUnder = (path: string, directory: string) =>
 /**
  * The launcher's handling of the operator's working directory `cwd`: inside
  * the instance it is passed and already mounted; elsewhere it is mounted and
- * passed, unless it is `/`, lies in a directory the image uses or cannot be
- * mounted, when it is neither.
+ * passed, unless it is `/`, lies in a directory the image uses, is the parent
+ * of one or cannot be mounted, when it is neither.
  */
 export function launcherWorkingDirectory(
   rootDir: string,
@@ -80,6 +82,7 @@ export function launcherWorkingDirectory(
   if (isAtOrUnder(cwd, rootDir)) return { mount: null, initCwd: cwd };
   const unreachable =
     cwd === "/" ||
+    IMAGE_DIRECTORY_PARENTS.includes(cwd) ||
     !isAbsolute(cwd) ||
     /[:,\0\r\n]/.test(cwd) ||
     IMAGE_DIRECTORIES.some((directory) => isAtOrUnder(cwd, directory));
