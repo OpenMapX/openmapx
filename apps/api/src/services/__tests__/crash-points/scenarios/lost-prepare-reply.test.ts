@@ -19,7 +19,7 @@ crashScenario({
     await host.kill("api");
     await host.restart("api");
     // The restarted API resumes the job once the dead owner's claim has lapsed.
-    const job = await host.waitForJob(submitted.jobId as string, { timeoutMs: 300_000 });
+    const job = await host.waitForJob(submitted.jobId as string);
     expect(job.status).toBe("succeeded");
     expect(host.agentOperations("configurationMaintenance.prepare")).toHaveLength(1);
     const fencePrepares = host

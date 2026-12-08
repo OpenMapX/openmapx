@@ -32,7 +32,9 @@ export function copyKeptEvidence(source: string, target: string): void {
     recursive: true,
     filter: (file) => {
       const path = relative(source, file);
-      return path === "" || lstatSync(file).isDirectory() || keptEvidence(path);
+      if (path === "") return true;
+      const stat = lstatSync(file);
+      return stat.isDirectory() || (stat.isFile() && keptEvidence(path));
     },
   });
 }

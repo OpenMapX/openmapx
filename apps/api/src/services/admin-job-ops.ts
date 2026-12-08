@@ -1025,7 +1025,7 @@ export async function cancelAdminJobOperations(
       return "pending";
     // A synchronous operation ended with the answer the job recorded: the
     // agent keeps no record of it to look up, cancel or observe.
-    if (operation.terminal && OPS_KIND_POLICIES[operation.kind].execution === "sync") {
+    if (operation.terminal && OPS_KIND_POLICIES[operation.kind]?.execution === "sync") {
       outcomes.push(operation.errorClass === undefined ? "succeeded" : "already_terminal");
       continue;
     }
