@@ -6,12 +6,27 @@ import { parse } from "yaml";
 
 const root = resolve(import.meta.dirname, "..");
 const workflowText = readFileSync(resolve(root, ".github/workflows/update-smoke.yml"), "utf8");
+interface WorkflowStep {
+  name?: string;
+  if?: string;
+  uses?: string;
+  run?: string;
+  "timeout-minutes"?: number;
+  env?: Record<string, string>;
+  with?: Record<string, unknown>;
+}
+interface WorkflowJob {
+  if?: string;
+  "timeout-minutes": number;
+  strategy?: {
+    "fail-fast"?: boolean;
+    matrix?: { include?: { shard: string; cases: string }[] };
+  };
+  steps: WorkflowStep[];
+}
 const workflow = parse(workflowText) as {
   on: Record<string, unknown>;
-  jobs: Record<
-    string,
-    { "timeout-minutes": number; steps: { run?: string; env?: Record<string, string> }[] }
-  >;
+  jobs: Record<string, WorkflowJob>;
 };
 const script = readFileSync(resolve(root, "scripts/ci/update-smoke.sh"), "utf8");
 
@@ -25,13 +40,18 @@ const lifecycleCases = [
   "real_previous_release",
 ];
 
-/** The body of `case_<name>() { … }`, up to the closing brace at the start of a line. */
-function caseBody(text: string, name: string): string {
-  const start = text.indexOf(`\ncase_${name}() {\n`);
-  if (start === -1) throw new Error(`case_${name} is not defined`);
+/** The body of `<name>() { … }`, up to the closing brace at the start of a line. */
+function functionBody(text: string, name: string): string {
+  const start = text.indexOf(`\n${name}() {\n`);
+  if (start === -1) throw new Error(`${name} is not defined`);
   const end = text.indexOf("\n}\n", start + 1);
-  if (end === -1) throw new Error(`case_${name} has no closing brace`);
+  if (end === -1) throw new Error(`${name} has no closing brace`);
   return text.slice(start, end);
+}
+
+/** The body of `case_<name>() { … }`. */
+function caseBody(text: string, name: string): string {
+  return functionBody(text, `case_${name}`);
 }
 
 /** The case list the script selects with this environment, without running any case. */
@@ -50,6 +70,13 @@ function selectedCases(env: Record<string, string>): string {
   return result.stdout;
 }
 
+/** A GitHub Actions expression as the workflow writes it. */
+const expression = (body: string) => `$\{{ ${body} }}`;
+const smokeRun = (job: WorkflowJob | undefined) =>
+  job?.steps.find((step) => step.run === "bash scripts/ci/update-smoke.sh");
+const diagnosticsUpload = (job: WorkflowJob | undefined) =>
+  job?.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
+
 describe("update smoke workflow", () => {
   it("runs the lifecycle cases only on scheduled and dispatched runs", () => {
     expect(workflowText).toMatch(
@@ -60,9 +87,52 @@ describe("update smoke workflow", () => {
   it("keeps the schedule and manual triggers that set the switch", () => {
     expect(workflow.on).toHaveProperty("schedule");
     expect(workflow.on).toHaveProperty("workflow_dispatch");
-    const steps = Object.values(workflow.jobs).flatMap((job) => job.steps);
-    const run = steps.find((step) => step.run === "bash scripts/ci/update-smoke.sh");
-    expect(run?.env).toHaveProperty("UPDATE_SMOKE_LIFECYCLE");
+    expect(smokeRun(workflow.jobs["update-smoke-lifecycle"])?.env).toHaveProperty(
+      "UPDATE_SMOKE_LIFECYCLE",
+    );
+  });
+
+  it("keeps the pull-request job on the default cases", () => {
+    const job = workflow.jobs["update-smoke"];
+    expect(job?.if).toBeUndefined();
+    expect(job?.["timeout-minutes"]).toBe(90);
+    expect(smokeRun(job)?.env).not.toHaveProperty("UPDATE_SMOKE_LIFECYCLE");
+    expect(smokeRun(job)?.env).not.toHaveProperty("UPDATE_SMOKE_CASES");
+  });
+
+  it("splits the lifecycle cases into two shards of their own job", () => {
+    const job = workflow.jobs["update-smoke-lifecycle"];
+    expect(job?.if).toBe(
+      "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+    );
+    expect(job?.strategy?.["fail-fast"]).toBe(false);
+    const shards = job?.strategy?.matrix?.include ?? [];
+    expect(shards.map((shard) => shard.shard)).toEqual(["migrations", "engines"]);
+    expect(shards.flatMap((shard) => shard.cases.split(" "))).toEqual(lifecycleCases);
+    expect(shards[0]?.cases.split(" ")).toEqual([
+      "migration",
+      "failing_migration",
+      "slow_migration",
+      "unhealthy_after_migration",
+    ]);
+    const run = smokeRun(job);
+    expect(run?.env?.UPDATE_SMOKE_CASES).toBe(expression("matrix.cases"));
+    expect(run?.env?.UPDATE_SMOKE_LIFECYCLE).toBe(
+      expression(
+        "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || ''",
+      ),
+    );
+    expect(run?.["timeout-minutes"]).toBe(80);
+    expect(job?.["timeout-minutes"]).toBeGreaterThan(80);
+  });
+
+  it("keeps each shard's diagnostics when it fails or is cancelled", () => {
+    const upload = diagnosticsUpload(workflow.jobs["update-smoke-lifecycle"]);
+    expect(upload?.if).toBe("failure() || cancelled()");
+    expect(upload?.with?.name).toBe(`update-smoke-diagnostics-${expression("matrix.shard")}`);
+    expect(diagnosticsUpload(workflow.jobs["update-smoke"])?.with?.name).toBe(
+      "update-smoke-diagnostics",
+    );
   });
 });
 
@@ -116,12 +186,54 @@ describe("update smoke script", () => {
     const body = caseBody(script, "postgres_major");
     expect(body).toContain("ENV PG_MAJOR=19");
     expect(body).toContain("engine-data-format:postgis");
+    expect(body).toContain('service_containers postgis | head -1)" == "$postgis_container_before"');
+    expect(body).toMatch(/assert_engine_image_only_probed "\$since"/);
+    const check = functionBody(script, "assert_engine_image_only_probed");
+    expect(check).toContain("docker events");
+    expect(check).toContain("event=start");
+    expect(check).toContain('index .Actor.Attributes "openmapx.engine-probe"');
+    expect(check).toContain('index .Actor.Attributes "com.docker.compose.service"');
+    expect(check).toContain('"$engine_id"');
   });
 
-  it("skips the published-release case until the stable manifest resolves", () => {
+  it("requires the failing migration's own error in the helper's output", () => {
+    const body = caseBody(script, "failing_migration");
+    expect(body).toContain('"$work"/helper-failing-migration-*.log');
+    expect(body).toContain("update smoke: this migration fails");
+    expect(body.indexOf("helper-failing-migration-")).toBeLessThan(
+      body.indexOf("assert_last_update_outcome contained"),
+    );
+  });
+
+  it("stops waiting for the open outcome once the update closed otherwise or its CLI ended", () => {
+    const wait = functionBody(script, "await_open_update_outcome");
+    expect(wait).toContain('grep -qF ", ended "');
+    expect(wait).toContain("kill -0");
+    expect(caseBody(script, "unhealthy_after_migration")).toMatch(
+      /await_open_update_outcome partial 1500 "\$apply"/,
+    );
+  });
+
+  it("skips the published-release case only while the stable manifest is not found", () => {
     const body = caseBody(script, "real_previous_release");
     expect(body).toContain("release-manifest:stable");
     expect(body).toMatch(/[Ss]kip/);
+    expect(body).toContain("manifest unknown");
+    expect(body).toContain("::notice title=update-smoke::");
+    expect(body).toContain('fail "could not inspect $stable');
+  });
+
+  it("reads the update status through a launcher the installed ops-agent image prints", () => {
+    expect(caseBody(script, "definition_change")).toContain(
+      "assert_launcher_update_status committed",
+    );
+    const check = functionBody(script, "assert_launcher_update_status");
+    expect(check).toContain("configuration/current/cli-image");
+    expect(check).toContain(
+      'docker run --rm --entrypoint /sbin/tini "$image" -- node /app/apps/ops-agent/dist/cli.mjs',
+    );
+    expect(check).toContain('launcher print --image "$image"');
+    expect(check).toContain('"$launcher" update status');
   });
 
   it("is valid bash", () => {

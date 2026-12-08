@@ -53,11 +53,14 @@
 #                              API N on N's schema while the API is down
 #   definition_change          N+1 changes a release-pinned service's definition
 #                              and an engine's image pin: both run afterwards and
-#                              nothing is drifted
+#                              nothing is drifted; `openmapx update status`,
+#                              run through the launcher N+1's ops-agent image
+#                              prints, reports the update committed
 #   postgres_major             N+1 pins a PostGIS image of the next PostgreSQL
 #                              major against the 18 volume: the service is held
-#                              on its image, engine-data-format:postgis is
-#                              raised, and the new image never runs the service
+#                              on its image and its container kept,
+#                              engine-data-format:postgis is raised, and only
+#                              the guard's probe ever starts the new image
 #   real_previous_release      N is the published stable release from GHCR and
 #                              N+1 this checkout's build; skipped while
 #                              release-manifest:stable does not resolve
@@ -688,12 +691,27 @@ assert_last_update_outcome() {
   fi
 }
 
-# Waits until the open update records the outcome and no helper of it runs.
+# Waits until the open update records the outcome and no helper of it runs:
+#   await_open_update_outcome <outcome> <seconds> [<pid of the update CLI>]
+# It fails at once when the update closed with another outcome, or when the
+# update CLI given has ended while no update was ever recorded.
 await_open_update_outcome() {
-  local outcome="$1" deadline=$((SECONDS + $2)) output=""
-  until output="$(openmapx update status 2>&1)" &&
-    grep -qF "Outcome: $outcome" <<<"$output" &&
-    ! grep -qF "A release helper of this update runs." <<<"$output"; do
+  local outcome="$1" deadline=$((SECONDS + $2)) cli="${3:-}" output="" cli_ended
+  while true; do
+    cli_ended=""
+    if [[ -n "$cli" ]] && ! kill -0 "$cli" 2>/dev/null; then cli_ended=1; fi
+    if output="$(openmapx update status 2>&1)"; then
+      if grep -qF "Outcome: $outcome" <<<"$output" &&
+        ! grep -qF "A release helper of this update runs." <<<"$output"; then
+        return 0
+      fi
+      if grep -qF "No update is open." <<<"$output"; then
+        grep -qF ", ended $outcome." <<<"$output" && return 0
+        grep -qF ", ended " <<<"$output" && fail "the update closed without ending $outcome: $output"
+        [[ -z "$cli_ended" ]] ||
+          fail "the update CLI ended before any update was recorded: $(tail -5 "$work"/update-*.log 2>/dev/null)"
+      fi
+    fi
     ((SECONDS < deadline)) || fail "the update did not end $outcome within $2 s: $output"
     sleep 10
   done
@@ -735,6 +753,14 @@ case_failing_migration() {
   if update_apply failing-migration "$release" "$digest"; then
     fail "the update succeeded although its migration fails"
   fi
+  # A render or verify failure before the migration is contained the same way;
+  # only the migration's own error shows that it ran and failed. The helper's
+  # log is still being followed for a moment after the CLI returns.
+  local deadline=$((SECONDS + 60))
+  until grep -qsF "update smoke: this migration fails" "$work"/helper-failing-migration-*.log; do
+    ((SECONDS < deadline)) || fail "the update was contained before its migration ran"
+    sleep 2
+  done
   assert_stack_healthy
   assert_release_images update-smoke-r1
   assert_last_update_outcome contained
@@ -779,7 +805,7 @@ case_unhealthy_after_migration() {
   local apply
   update_apply after-migration "$release" "$digest" backup &
   apply=$!
-  await_open_update_outcome partial 1500
+  await_open_update_outcome partial 1500 "$apply"
   pkill -f -- "--receipt $work/receipt-after-migration" 2>/dev/null || true
   wait "$apply" 2>/dev/null || true
   [[ "$(database_migration_head)" == "$migration_head_when" ]] ||
@@ -843,6 +869,49 @@ case_definition_change() {
     ((SECONDS < deadline)) || fail "services drifted after the update: ${body:-no answer}"
     sleep 10
   done
+  assert_launcher_update_status committed
+}
+
+# Prints the launcher from the ops-agent image the current generation names for
+# the CLI, as an operator installs it, and runs `openmapx update status` through
+# it: the CLI then runs in that image, not from the checkout. The newest update
+# must have ended with the outcome. The launcher runs as the state's owner, so
+# it is started with sudo when that is not this user.
+assert_launcher_update_status() {
+  local outcome="$1" image launcher="$work/openmapx-launcher" output runner=()
+  step "Read the update status through the installed release's launcher"
+  [[ "$(stat -c %u "$root/$infra/state")" == "$(id -u)" ]] || runner=(sudo -n)
+  image="$(${runner[@]+"${runner[@]}"} cat "$root/$infra/state/ops-agent/configuration/current/cli-image")" ||
+    fail "the current configuration generation names no CLI image"
+  [[ "$image" =~ ^[^[:space:]@]+@sha256:[a-f0-9]{64}$ ]] ||
+    fail "the current configuration generation names no release image for the CLI: $image"
+  docker run --rm --entrypoint /sbin/tini "$image" -- node /app/apps/ops-agent/dist/cli.mjs \
+    launcher print --image "$image" >"$launcher" || fail "$image printed no launcher"
+  grep -qxF "BOOTSTRAP_IMAGE='$image'" "$launcher" || fail "the launcher $image printed does not bootstrap it"
+  chmod 755 "$launcher"
+  output="$(cd "$root" && ${runner[@]+"${runner[@]}"} env OPENMAPX_ROOT_DIR="$root" "$launcher" update status 2>&1)" ||
+    fail "openmapx update status through the launcher failed: $output"
+  if ! grep -qF "No update is open." <<<"$output" || ! grep -qF ", ended $outcome." <<<"$output"; then
+    fail "the launcher's CLI does not report the update as ended $outcome: $output"
+  fi
+}
+
+# Every container that started the derived engine image since the given time
+# (seconds) is the PostgreSQL guard's probe: it carries the probe label and is
+# no Compose service. A probe removes itself, so its start event is read rather
+# than the container; the image an event names is resolved to its ID, whichever
+# reference form the start used.
+assert_engine_image_only_probed() {
+  local since="$1" events id image probe service
+  events="$(docker events --since "$since" --until "$(date +%s)" --filter type=container --filter event=start \
+    --format '{{.Actor.ID}}|{{index .Actor.Attributes "image"}}|{{index .Actor.Attributes "openmapx.engine-probe"}}|{{index .Actor.Attributes "com.docker.compose.service"}}')" ||
+    fail "could not read the container start events of the update"
+  while IFS='|' read -r id image probe service; do
+    [[ -n "$id" && -n "$image" ]] || continue
+    [[ "$(docker image inspect --format '{{.Id}}' "$image" 2>/dev/null)" == "$engine_id" ]] || continue
+    [[ -n "$probe" && -z "$service" ]] ||
+      fail "container ${id:0:12} started the PostgreSQL 19 image (probe label '$probe', service '$service')"
+  done <<<"$events"
 }
 
 # The next release pins a PostGIS image that declares the next PostgreSQL major
@@ -853,8 +922,9 @@ case_postgres_major() {
   step "Case: the next release pins a PostgreSQL major the volume does not hold"
   derive_engine_image postgis "ENV PG_MAJOR=19"
   install_release_one
-  local postgis_before patches container
+  local postgis_before postgis_container_before patches container since
   postgis_before="$(image_id_of postgis)"
+  postgis_container_before="$(service_containers postgis | head -1)"
   patches="$(IMAGE="$engine_image" TAG="$engine_tag" DIGEST="$engine_digest" node -e '
     console.log(JSON.stringify({
       postgis: { image: process.env.IMAGE, tag: process.env.TAG, digest: process.env.DIGEST },
@@ -862,10 +932,15 @@ case_postgres_major() {
   ')"
   publish_release_with_services "$patches"
   read -r release digest < <(check_release)
+  since="$(date +%s)"
   update_apply postgres-major "$release" "$digest" || fail "the update to $release failed"
   assert_stack_healthy
   assert_release_images "$release"
   [[ "$(image_id_of postgis)" == "$postgis_before" ]] || fail "postgis was not held on its image"
+  [[ -n "$postgis_container_before" &&
+    "$(service_containers postgis | head -1)" == "$postgis_container_before" ]] ||
+    fail "the postgis container was recreated"
+  assert_engine_image_only_probed "$since"
   while IFS= read -r container; do
     [[ -n "$container" ]] || continue
     [[ "$(docker inspect --format '{{.Image}}' "$container")" != "$engine_id" ]] ||
@@ -885,10 +960,15 @@ case_postgres_major() {
 # stable release exists.
 case_real_previous_release() {
   step "Case: update from the published stable release"
-  local stable="ghcr.io/openmapx/release-manifest:stable" container manifest_dir sequence
-  if ! docker manifest inspect "$stable" >/dev/null 2>&1; then
-    echo "Skipped: $stable does not resolve yet"
-    return 0
+  local stable="ghcr.io/openmapx/release-manifest:stable" container manifest_dir sequence inspect_error
+  # Only a manifest the registry does not know is skipped; a rate limit, an
+  # authentication or a network error fails the case.
+  if ! inspect_error="$(docker manifest inspect "$stable" 2>&1 >/dev/null)"; then
+    if grep -qiE "manifest unknown|no such manifest|not found" <<<"$inspect_error"; then
+      echo "::notice title=update-smoke::Skipped the published-release case: $stable does not resolve yet"
+      return 0
+    fi
+    fail "could not inspect $stable: $inspect_error"
   fi
   docker pull --quiet "$stable" >/dev/null || fail "could not pull $stable"
   manifest_dir="$work/stable-manifest"
