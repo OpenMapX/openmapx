@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ReleaseProgress } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
@@ -19,6 +19,7 @@ import {
   revertConfirmation,
   revertRefusal,
   runRevertMode,
+  UNREADABLE_ATTEMPTS,
 } from "../src/release-helper/revert";
 import { updateStatusPath } from "../src/release-helper/status-file";
 import { clock, docker, testClock } from "./helpers/release-helper-docker";
@@ -504,6 +505,41 @@ it("resolves an interrupted revert from its restore step, restoring once", async
   expect(makeGenerationCurrentCalls()).toBe(0);
   expect(docker.recreatedFrom(open.G0).filter((id) => ENGINES.includes(id))).toEqual([]);
   expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G0);
+  const resolveAttempt = coreServices.newestReleaseAttempt(open.infraDir, open.update.updateId);
+  expect(resolveAttempt?.mode).toBe("resolve");
+  expect(readProgress()).toMatchObject({
+    attemptId: resolveAttempt?.attemptId,
+    outcome: "reverted",
+  });
+});
+
+it("ends a revert or a resolve unknown when the attempt files cannot be read, keeping the revert's phase", async () => {
+  interruptedRevert("soaking");
+  // Whose `soaking` this is cannot be told without the attempt files.
+  writeFileSync(
+    join(
+      coreServices.releaseUpdateDirectory(open.infraDir, open.update.updateId),
+      "attempt-99.json",
+    ),
+    "{",
+    { mode: 0o600 },
+  );
+  docker.calls = [];
+  await expect(revert()).resolves.toBe("unknown");
+  expect(readProgress()).toMatchObject({
+    phase: "soaking",
+    outcome: "unknown",
+    message: UNREADABLE_ATTEMPTS,
+  });
+  await expect(resolve()).resolves.toBe("unknown");
+  expect(readProgress()).toMatchObject({
+    phase: "soaking",
+    outcome: "unknown",
+    message: UNREADABLE_ATTEMPTS,
+  });
+  expect(restoreCalls()).toEqual([]);
+  expect(makeGenerationCurrentCalls()).toBe(0);
+  expect(docker.recreatedFrom(open.G0)).toEqual([]);
 });
 
 it("resolves an interrupted revert after its restore with the backup expired, keeping its phase until a step records", async () => {

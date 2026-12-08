@@ -86,20 +86,30 @@ const NOT_MEASURED =
  * its first step: the revert's phase the earlier progress records, so an
  * attempt that ends before its first step (a refusal, a failed check, a
  * kill) keeps the step the revert reached; `started` when no revert recorded
- * it or the attempt files cannot be read.
+ * it. When the attempt files cannot be read, whose phase the earlier
+ * progress records is not known: it is kept as it is, and `unreadable` tells
+ * the caller to end the attempt as unknown.
  */
 export function keptRevertPhase(
   infraDir: string,
   updateId: string,
-): (earlier: Readonly<ReleaseProgress> | null) => string {
-  return (earlier) => {
-    try {
-      return revertPhaseOf(infraDir, updateId, earlier) ?? "started";
-    } catch {
-      return "started";
-    }
+): { phase: (earlier: Readonly<ReleaseProgress> | null) => string; unreadable(): boolean } {
+  let unreadable = false;
+  return {
+    phase: (earlier) => {
+      try {
+        return revertPhaseOf(infraDir, updateId, earlier) ?? "started";
+      } catch {
+        unreadable = true;
+        return earlier?.phase ?? "started";
+      }
+    },
+    unreadable: () => unreadable,
   };
 }
+
+/** Why an attempt whose kept phase could not be decided ends unknown. */
+export const UNREADABLE_ATTEMPTS = "The update's attempt files cannot be read";
 
 /** The sentence a revert is confirmed with. */
 export function revertConfirmation(manifest: BackupManifest): string {
@@ -495,13 +505,15 @@ export async function runRevertMode(input: {
   const { update } = input;
   if (input.attempt.mode !== "revert") throw Error("Not a revert attempt");
   const clock = input.clock ?? systemClock;
+  const kept = keptRevertPhase(join(input.rootDir, "infra", "docker"), update.updateId);
   const { run, earlier, unreadable } = await beginAttempt({
     ...input,
     clock,
-    phase: keptRevertPhase(join(input.rootDir, "infra", "docker"), update.updateId),
+    phase: kept.phase,
     seed: true,
   });
   if (unreadable) return endAttempt(run, "unknown", "The update's progress is unreadable");
+  if (kept.unreadable()) return endAttempt(run, "unknown", UNREADABLE_ATTEMPTS);
   let fromStep: RevertStep;
   try {
     fromStep = input.fromStep ?? earlierRevertStep(run.infraDir, update.updateId, earlier);

@@ -37,7 +37,7 @@ import {
 } from "./attempt";
 import { continueFinish } from "./finish";
 import { leftoverMigrations, stoppedApiContainer } from "./migrate";
-import { continueRevert, keptRevertPhase, revertPreflight } from "./revert";
+import { continueRevert, keptRevertPhase, revertPreflight, UNREADABLE_ATTEMPTS } from "./revert";
 
 export type ResumePoint =
   /** The pointer is at the original generation and nothing was committed. */
@@ -118,16 +118,21 @@ export async function runResolveMode(input: {
   } catch {
     // Read again below, where a failure ends the attempt.
   }
+  // A revert's phase says which step is next: it stays until a step records its
+  // own. While the attempt files cannot be read, the interrupted attempt may be
+  // a revert, so its phase is kept as well.
+  const kept = keptRevertPhase(infraDir, update.updateId);
   const { run, earlier, unreadable } = await beginAttempt({
     ...input,
     clock,
-    // A revert's phase says which step is next: it stays until a step records its own.
-    phase: interruptedMode === "revert" ? keptRevertPhase(infraDir, update.updateId) : "resolving",
+    phase: interruptedMode === "revert" || interruptedMode === null ? kept.phase : "resolving",
     seed: true,
   });
   // Only a missing progress means the interrupted attempt recorded nothing.
   if (unreadable)
     return endAttempt(run, "unknown", "The interrupted attempt's progress is unreadable");
+  if (interruptedMode === null || kept.unreadable())
+    return endAttempt(run, "unknown", UNREADABLE_ATTEMPTS);
   run.observed = [
     ...new Set([...run.observed, ...(earlier?.services ?? []).map((service) => service.id)]),
   ];
