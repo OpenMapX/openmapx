@@ -4,6 +4,7 @@ import {
   type FilesystemStatus,
   filesystemFor,
   storageLevel,
+  storageThresholds,
 } from "@openmapx/core/storage";
 import { UpdateOpenConflict, UpdateOpenUnknown } from "./open-update-guard";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
@@ -20,8 +21,6 @@ const UPDATE_FILESYSTEMS = ["docker", "data", "state"] as const satisfies Filesy
 const RELEASE_INSPECT_TIMEOUT_MS = 30_000;
 const DOCKER_NOT_MEASURED =
   "The docker filesystem was not measured; the image-size check was skipped.";
-const IMAGE_SIZE_UNKNOWN =
-  "The running release's image size could not be read; the image-size check was skipped.";
 
 function formatBytes(bytes: number): string {
   const units = ["kB", "MB", "GB", "TB", "PB"];
@@ -34,6 +33,21 @@ function formatBytes(bytes: number): string {
     unit = next;
   }
   return `${value.toFixed(1)} ${unit}`;
+}
+
+/** A critical filesystem's free and total bytes, and its inodes when they are short. */
+function describeCritical(filesystem: FilesystemStatus): string {
+  const bytes = `${filesystem.id} has ${formatBytes(filesystem.freeBytes)} free of ${formatBytes(filesystem.totalBytes)}`;
+  const { criticalFreeInodes } = storageThresholds(filesystem);
+  const { freeInodes, totalInodes } = filesystem;
+  if (
+    criticalFreeInodes === null ||
+    freeInodes === null ||
+    totalInodes === null ||
+    freeInodes >= criticalFreeInodes
+  )
+    return bytes;
+  return `${bytes} and ${freeInodes.toLocaleString("en-US")} of ${totalInodes.toLocaleString("en-US")} inodes free`;
 }
 
 /** The size of the running release's images as the agent measured it; null when unknown. */
@@ -55,8 +69,8 @@ async function currentImagesBytes(): Promise<number | null> {
  * Admits an update only when no update is open and the host has room for it:
  * storage must be readable, none of `docker`, `data` and `state` may be
  * critically full, and `docker` needs twice the running release's image size
- * free. When `docker` was not measured, or the image size cannot be read, the
- * image-size rule is skipped and `log` says so for the job's log.
+ * free. Only when `docker` was not measured is the image-size rule skipped, and
+ * `log` says so for the job's log; an unreadable image size refuses.
  */
 export async function updatePreflight(): Promise<{
   refusal: UpdatePreflightRefusal | null;
@@ -97,10 +111,7 @@ export async function updatePreflight(): Promise<{
       refusal: {
         code: "storage_critical",
         message: `The update was refused: too little free space. ${[...critical]
-          .map(
-            (filesystem) =>
-              `${filesystem.id} has ${formatBytes(filesystem.freeBytes)} free of ${formatBytes(filesystem.totalBytes)}`,
-          )
+          .map(describeCritical)
           .join("; ")}.`,
       },
       log,
@@ -111,10 +122,15 @@ export async function updatePreflight(): Promise<{
     return { refusal: null, log };
   }
   const imagesBytes = await currentImagesBytes();
-  if (imagesBytes === null) {
-    log.push(IMAGE_SIZE_UNKNOWN);
-    return { refusal: null, log };
-  }
+  if (imagesBytes === null)
+    return {
+      refusal: {
+        code: "docker_space",
+        message:
+          "The update was refused: the size of the running release's images could not be read; try again.",
+      },
+      log,
+    };
   const needed = 2 * imagesBytes;
   if (docker.freeBytes < needed)
     return {

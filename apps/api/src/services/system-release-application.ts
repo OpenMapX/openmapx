@@ -110,7 +110,6 @@ export async function runGuardedSystemRelease(ctx: JobContext): Promise<Record<s
     const [actor] = await db.select().from(user).where(eq(user.id, actorId));
     if (actor?.role !== "admin" || actor.banned === true)
       throw new AdminJobFailure("Release administrator is unavailable", { errorCode: "FORBIDDEN" });
-    if (saved === undefined) for (const line of payload.preflightLog ?? []) await ctx.log(line);
     // Download the release before anything is committed. A registry outage then
     // fails the update while every service still runs the old release, and
     // costs no backup.
@@ -125,6 +124,9 @@ export async function runGuardedSystemRelease(ctx: JobContext): Promise<Record<s
     );
     let stage = saved;
     if (!stage) {
+      // Logged after the pull and before the first checkpoint, so an API
+      // restart during the pull does not log the admission's notes twice.
+      for (const line of payload.preflightLog ?? []) await ctx.log(line);
       const fromRelease = await runningReleaseId(ctx);
       stage = backupCheckpointSchema.parse({
         version: 1,
@@ -142,6 +144,13 @@ export async function runGuardedSystemRelease(ctx: JobContext): Promise<Record<s
     const backupGeneration =
       stage.backupGeneration ??
       ("previewFingerprint" in stage ? stage.expectedCurrentRevisionId : null);
+    // The launcher refuses a release update without a current generation;
+    // refuse here, before a backup is taken or maintenance begins.
+    if (backupGeneration === null && !fixed)
+      throw new AdminJobFailure(
+        "The instance has no current configuration generation to update from",
+        { operation: "apply" },
+      );
     // The backup is taken before the preview, so no preview expires while it
     // runs. Its generation is the one the preview and prepare bind: should the
     // generation move after the backup, prepare refuses as drifted.

@@ -17,7 +17,8 @@ const { updatePreflight } = await import("../update-preflight");
 
 const closedRelease = { update: null, progress: null, open: false };
 const unavailable = { unavailable: "timeout" };
-type Measured = Pick<FilesystemStatus, "totalBytes" | "freeBytes">;
+type Measured = Pick<FilesystemStatus, "totalBytes" | "freeBytes"> &
+  Partial<Pick<FilesystemStatus, "totalInodes" | "freeInodes">>;
 const ok = (measured: Partial<Measured> = {}): Measured => ({
   totalBytes: 100e9,
   freeBytes: 50e9,
@@ -118,19 +119,38 @@ describe("the update's free-space preflight", () => {
     expect(executeAndWait).not.toHaveBeenCalled();
   });
 
-  it("skips the image rule and says so when the running release's image size cannot be read", async () => {
+  it("refuses when the running release's image size cannot be read", async () => {
+    const refusal = {
+      code: "docker_space",
+      message:
+        "The update was refused: the size of the running release's images could not be read; try again.",
+    };
     storage({ docker: ok() });
     executeAndWait.mockRejectedValue(new Error("agent busy"));
-    expect(await updatePreflight()).toEqual({
-      refusal: null,
-      log: [
-        "The running release's image size could not be read; the image-size check was skipped.",
-      ],
-    });
+    expect(await updatePreflight()).toEqual({ refusal, log: [] });
     imagesBytes(undefined);
-    expect((await updatePreflight()).log).toEqual([
-      "The running release's image size could not be read; the image-size check was skipped.",
-    ]);
+    expect(await updatePreflight()).toEqual({ refusal, log: [] });
+  });
+
+  it("names the inode amounts when a filesystem is critical for lack of inodes", async () => {
+    storage({
+      data: { ...ok(), totalInodes: 1_000_000, freeInodes: 120 },
+      docker: ok(),
+      state: ok(),
+    });
+    imagesBytes(1e9);
+    const refused = (await updatePreflight()).refusal;
+    expect(refused?.code).toBe("storage_critical");
+    expect(refused?.message).toContain(
+      "data has 50.0 GB free of 100.0 GB and 120 of 1,000,000 inodes free",
+    );
+  });
+
+  it("names only bytes when a filesystem with enough inodes is critical for lack of space", async () => {
+    storage({ data: { ...critical(10, 1000), totalInodes: 1000, freeInodes: 900 } });
+    const refused = (await updatePreflight()).refusal;
+    expect(refused?.message).toContain("data has 10 B free of 1.0 kB.");
+    expect(refused?.message).not.toContain("inodes");
   });
 
   it("refuses while an update is open, or when the agent cannot say, before reading storage", async () => {

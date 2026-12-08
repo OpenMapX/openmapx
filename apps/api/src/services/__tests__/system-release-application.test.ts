@@ -35,6 +35,10 @@ const host = {
   backupMs: 60_000,
   previewAtMs: null as number | null,
   failing: new Set<string>(),
+  /** The current configuration generation; null on a host without one. */
+  generation: G0 as string | null,
+  /** Fails the next pull as if the API stopped while it ran. */
+  stopDuringPull: false,
 };
 function resetHost() {
   host.registryDown = false;
@@ -48,6 +52,8 @@ function resetHost() {
   host.backupMs = 60_000;
   host.previewAtMs = null;
   host.failing = new Set();
+  host.generation = G0;
+  host.stopDuringPull = false;
 }
 let current: JobContext | undefined;
 
@@ -62,6 +68,10 @@ const executeAdminOperation = vi.fn(
     }
     if (operation.kind === "release.images.pull") {
       if (host.registryDown) throw new Error("registry unavailable");
+      if (host.stopDuringPull) {
+        host.stopDuringPull = false;
+        throw new Error("the API restarted");
+      }
       host.imagesPresent = true;
       return { images: [{ image: "api", imageId: `sha256:${"d".repeat(64)}` }] };
     }
@@ -134,7 +144,7 @@ vi.mock("../platform-configuration-application", () => ({
   applyPlatformConfigurationIntent: applyIntent,
 }));
 vi.mock("../platform-configuration-view", () => ({
-  inspectPlatformConfiguration: async () => ({ expectedCurrentRevisionId: G0 }),
+  inspectPlatformConfiguration: async () => ({ expectedCurrentRevisionId: host.generation }),
   previewPlatformConfiguration: previewConfiguration,
 }));
 // A stored preview expires ten minutes after it was made.
@@ -266,6 +276,31 @@ describe("the update job's order: pull, backup, preview, prepare", () => {
       "preview",
       "configurationMaintenance.prepare",
     ]);
+  });
+
+  it("logs the admission's preflight once, after the pull, when the API restarts during the pull", async () => {
+    const line = "The docker filesystem was not measured.";
+    host.stopDuringPull = true;
+    const first = job({ preflightLog: [line] });
+    await expect(run(first)).rejects.toThrow("the API restarted");
+    expect(first.log).not.toHaveBeenCalledWith(line);
+    expect(first.checkpoint).not.toHaveBeenCalled();
+    const resumed = job({ preflightLog: [line] });
+    await run(resumed);
+    expect(vi.mocked(resumed.log).mock.calls.filter(([logged]) => logged === line)).toHaveLength(1);
+  });
+
+  it("refuses before the backup when the instance has no current generation", async () => {
+    host.generation = null;
+    const ctx = job({ createBackup: true });
+    const failure = await run(ctx).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AdminJobFailure);
+    expect((failure as Error).message).toBe(
+      "The instance has no current configuration generation to update from",
+    );
+    expect(order()).toEqual(["release.images.pull"]);
+    expect(previewConfiguration).not.toHaveBeenCalled();
+    expect(applyIntent).not.toHaveBeenCalled();
   });
 
   it("still applies when the backup takes longer than the preview's ten-minute lifetime", async () => {

@@ -9,7 +9,11 @@ export const guardedSystemReleasePayloadSchema = z.strictObject({
   createBackup: z.boolean().optional(),
   releaseId: configurationReleaseSelectionSchema.shape.releaseId,
   expectedDigest: configurationReleaseSelectionSchema.shape.manifestDigest,
-  /** What the admission's free-space preflight noted, for the job's log. */
+  /**
+   * What the admission's free-space preflight noted, for the job's log. The
+   * release that runs after an update resumes its job through this strict
+   * schema, so later releases must keep accepting this field and its bounds.
+   */
   preflightLog: z.array(z.string().min(1).max(512)).max(8).optional(),
 });
 /** Additional rejection predicate. The actual actor, owned row, original

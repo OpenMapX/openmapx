@@ -1768,6 +1768,31 @@ describe("extension settings", () => {
       },
     );
 
+    it("decides inside the lock when an earlier attempt is recorded while the request waits", async () => {
+      installed();
+      const { ExtensionSettingsRequestConflict } = await import(
+        "../../services/extension-settings-request.js"
+      );
+      // Nothing is recorded before the lock; the attempt holding it records
+      // other values, which the read inside the lock finds.
+      mockFindRecordedRequest
+        .mockResolvedValueOnce(false)
+        .mockRejectedValueOnce(new ExtensionSettingsRequestConflict());
+      const res = await put();
+      expect(res.statusCode).toBe(409);
+      expect(res.json().code).toBe("IDEMPOTENCY_KEY_REUSED");
+      expect(mockReadReleaseStatus).toHaveBeenCalledTimes(1);
+      expect(mockRequestLock).toHaveBeenCalledTimes(1);
+      expect(mockFindRecordedRequest).toHaveBeenLastCalledWith(
+        fakeSession.user.id,
+        headers["idempotency-key"],
+        expect.stringMatching(/^[a-f0-9]{64}$/),
+        SETTINGS_TX,
+      );
+      expect(mockSaveSettings).not.toHaveBeenCalled();
+      expect(mockEnqueueMaintenance).not.toHaveBeenCalled();
+    });
+
     it("returns a recorded request's jobs on retry without asking whether an update is open", async () => {
       installed();
       mockReadReleaseStatus.mockResolvedValue({ unavailable: true });
