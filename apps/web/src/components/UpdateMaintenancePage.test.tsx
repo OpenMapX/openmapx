@@ -115,7 +115,7 @@ afterEach(() => {
 });
 
 const FAILED =
-  "The update to v1.1.0 did not complete. An administrator must run `openmapx update status` on the host.";
+  "The update to v1.1.0 did not complete. An administrator must run “openmapx update status” on the host.";
 const UPDATING = "Updating to v1.1.0; back shortly.";
 
 describe("UpdateMaintenanceGate", () => {
@@ -337,7 +337,7 @@ describe("UpdateMaintenancePage", () => {
     ["updating", "Updating; back shortly."],
     [
       "failed",
-      "The update did not complete. An administrator must run `openmapx update status` on the host.",
+      "The update did not complete. An administrator must run “openmapx update status” on the host.",
     ],
   ] as const)("names no release when the status has none (%s)", (state, sentence) => {
     render(<UpdateMaintenancePage state={state} toRelease={null} />);

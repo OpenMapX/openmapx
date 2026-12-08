@@ -654,7 +654,9 @@ function PlatformForm({
             slotProps={{ input: { readOnly: true } }}
             helperText={t("statusCommandsHelp")}
           />
-          <Typography variant="caption">{t("recoveryHelp")}</Typography>
+          <Typography variant="caption" component="p" sx={{ mt: 1 }}>
+            {t("recoveryHelp")}
+          </Typography>
         </AccordionDetails>
       </Accordion>
     </Stack>

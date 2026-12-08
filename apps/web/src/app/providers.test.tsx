@@ -56,7 +56,7 @@ vi.mock("../providers/SessionAuthorityBoundary", () => ({
 
 const API_URL = "https://maps.example.test";
 const FAILED =
-  "The update to v1.1.0 did not complete. An administrator must run `openmapx update status` on the host.";
+  "The update to v1.1.0 did not complete. An administrator must run “openmapx update status” on the host.";
 
 const env: ClientEnv = {
   apiUrl: API_URL,

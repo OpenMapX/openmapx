@@ -2687,8 +2687,8 @@
   "updateMaintenance": {
     "updating": "Updating to {toRelease}; back shortly.",
     "updatingNoRelease": "Updating; back shortly.",
-    "failed": "The update to {toRelease} did not complete. An administrator must run `openmapx update status` on the host.",
-    "failedNoRelease": "The update did not complete. An administrator must run `openmapx update status` on the host."
+    "failed": "The update to {toRelease} did not complete. An administrator must run “openmapx update status” on the host.",
+    "failedNoRelease": "The update did not complete. An administrator must run “openmapx update status” on the host."
   },
   "streetLevel": {
     "coverage": "Coverage",
