@@ -301,6 +301,13 @@ export async function extendPrivacyAdminCaseRequest<T>(
 ): Promise<T> {
   return extendPrivacyAdminCaseBound<T>(url, options);
 }
+const finishAdminSystemUpdateBound = bindAdminOperation("finishAdminSystemUpdate");
+export async function finishAdminSystemUpdateRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return finishAdminSystemUpdateBound<T>(url, options);
+}
 const getAdminAccountDeliveryBound = bindAdminOperation("getAdminAccountDelivery");
 export async function getAdminAccountDeliveryRequest<T>(
   url: string,
@@ -1142,6 +1149,13 @@ export async function retryAdminActivityJobRecoveryRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return retryAdminActivityJobRecoveryBound<T>(url, options);
+}
+const revertAdminSystemUpdateBound = bindAdminOperation("revertAdminSystemUpdate");
+export async function revertAdminSystemUpdateRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return revertAdminSystemUpdateBound<T>(url, options);
 }
 const rotateAdminDawarichOidcSecretBound = bindAdminOperation("rotateAdminDawarichOidcSecret");
 export async function rotateAdminDawarichOidcSecretRequest<T>(

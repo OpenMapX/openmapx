@@ -533,6 +533,19 @@ describe("reconcileExtensionState", () => {
     expect(raiseAttention).not.toHaveBeenCalled();
   });
 
+  it.each(["queued", "running"])(
+    "waits while a return to the previous release is %s",
+    async (status) => {
+      installed([{ id: "maps", name: "Maps", enabled: true }]);
+      requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
+      activeJobs([{ type: "system.revert", status }]);
+      await expect(reconcileExtensionState()).resolves.toMatchObject({ retry: true });
+      expect(findActive).toHaveBeenCalledWith("system.revert");
+      expect(readCommunityServices).not.toHaveBeenCalled();
+      expect(enqueue).not.toHaveBeenCalled();
+    },
+  );
+
   it("waits while release.status reports an open update", async () => {
     installed([{ id: "maps", name: "Maps", enabled: true }]);
     requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);

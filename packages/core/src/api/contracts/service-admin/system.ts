@@ -94,6 +94,14 @@ export const adminSystemUpdateInputSchema = z.strictObject({
   releaseId: releaseIdSchema,
   expectedDigest: digestSchema,
 });
+export const ADMIN_SYSTEM_REVERT_CONFIRMATION = "REVERT OPENMAPX";
+/** Finishes the open update this id names. */
+export const adminSystemUpdateFinishInputSchema = z.strictObject({ updateId: z.uuid() });
+/** Returns to the release before the open update this id names, restoring the update's backup. */
+export const adminSystemRevertInputSchema = z.strictObject({
+  updateId: z.uuid(),
+  confirmation: z.literal(ADMIN_SYSTEM_REVERT_CONFIRMATION),
+});
 /** An active maintenance job (named when known) or host maintenance being unavailable. */
 export const adminSystemConflictSchema = z.union([
   z.strictObject({ error: z.string(), jobId: z.string().optional() }),
@@ -134,6 +142,20 @@ export const systemAdminOperations = {
     path: "/api/admin/system/updates/apply",
     auth: "admin",
     request: { body: adminSystemUpdateInputSchema },
+    responses: maintenanceResponses,
+  },
+  finishAdminSystemUpdate: {
+    method: "POST",
+    path: "/api/admin/system/updates/finish",
+    auth: "admin",
+    request: { body: adminSystemUpdateFinishInputSchema },
+    responses: maintenanceResponses,
+  },
+  revertAdminSystemUpdate: {
+    method: "POST",
+    path: "/api/admin/system/updates/revert",
+    auth: "admin",
+    request: { body: adminSystemRevertInputSchema },
     responses: maintenanceResponses,
   },
   runAdminSystemDiagnostics: {

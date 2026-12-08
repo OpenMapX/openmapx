@@ -70,6 +70,7 @@ import { ApiOpsError, OpsObservationPending } from "./ops-client";
 import { guardedSystemReleasePayloadSchema } from "./platform-configuration-job";
 import { retainedMaintenanceJob } from "./retained-maintenance-authorization";
 import { type RetainedMaintenanceJobType, retainMaintenanceJob } from "./retained-maintenance-job";
+import { hasRetainedReleaseAttempt } from "./system-revert";
 import { apiRestartCheckpoint } from "./system-update-state";
 import {
   completeTrustedConfigurationApply,
@@ -188,6 +189,8 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "compose.render",
   "compose.start",
   "system.update",
+  "system.converge",
+  "system.revert",
   "release.clear",
   "service.image.pull",
   "backup.prune",
@@ -1339,18 +1342,22 @@ class AdminJobRunner {
       retainedExtension =
         observe && hasRetainedExtensionWorkflow({ type, result: checkpointResult }),
       retainedMaintenance = observe && retainedMaintenanceJob({ type, payload }),
+      // A finish or revert polls the attempt it launched; its handler resumes from the checkpoint.
+      retainedReleaseAttempt = observe && hasRetainedReleaseAttempt({ type, payload }),
       retainedConfiguration =
         retainedImmediate ||
         retainedQueuedCoordinator ||
         retainedStandalone ||
         retainedMaintenance ||
-        retainedExtension,
+        retainedExtension ||
+        retainedReleaseAttempt,
       handler = retainedImmediate
         ? (ctx: JobContext) => this.resumeImmediateConfiguration(ctx)
         : retainedQueuedCoordinator ||
             retainedStandalone ||
             retainedMaintenance ||
-            retainedExtension
+            retainedExtension ||
+            retainedReleaseAttempt
           ? this.handlers.get(type)
           : observe
             ? (EXTENSION_WORKFLOW_JOB_TYPES as readonly string[]).includes(type)

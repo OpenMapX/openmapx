@@ -76,7 +76,10 @@ function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
         integrations * integrationBudget,
     );
   }
-  if (ctx.jobType === "system.update") return opsExecutionBudget("system.update").processMs;
+  // A revert's 26-hour root is admitted after the job starts, so its parent
+  // gets an update's longer budget rather than the root's own.
+  if (ctx.jobType === "system.update" || ctx.jobType === "system.revert")
+    return opsExecutionBudget("system.update").processMs;
   // A release selection pulls its images first, then runs its maintenance
   // under a full release root, which the release helper's attempts need.
   if (ctx.jobType === "platform.apply")

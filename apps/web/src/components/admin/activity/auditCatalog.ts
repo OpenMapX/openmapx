@@ -123,6 +123,8 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
     actions: [
       "system.update.check",
       "system.update",
+      "system.update.finish",
+      "system.revert",
       "system.diagnostics.collect",
       "safe_mode.leave",
       "attention.acknowledge",

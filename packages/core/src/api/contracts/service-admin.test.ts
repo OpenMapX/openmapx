@@ -52,6 +52,8 @@ const inventory = [
   ["getAdminSystemStorage", "GET", "/system/storage"],
   ["checkAdminSystemUpdates", "POST", "/system/updates/check"],
   ["applyAdminSystemUpdate", "POST", "/system/updates/apply"],
+  ["finishAdminSystemUpdate", "POST", "/system/updates/finish"],
+  ["revertAdminSystemUpdate", "POST", "/system/updates/revert"],
   ["runAdminSystemDiagnostics", "POST", "/system/diagnostics"],
   ["listAdminCoverageRegions", "GET", "/coverage/regions"],
   ["getAdminCoverageReport", "GET", "/coverage"],

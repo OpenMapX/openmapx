@@ -104,7 +104,9 @@ export const ADMIN_JOB_TYPES = [
   "standalone.install",
   "standalone.preview",
   "standalone.remove",
+  "system.converge",
   "system.diagnostics.collect",
+  "system.revert",
   "system.update",
 ] as const;
 export type AdminJobType = (typeof ADMIN_JOB_TYPES)[number];
@@ -112,6 +114,8 @@ export type AdminJobType = (typeof ADMIN_JOB_TYPES)[number];
 /** The job types that share the host's one maintenance writer slot. */
 export const SYSTEM_MAINTENANCE_JOB_TYPES = [
   "system.update",
+  "system.converge",
+  "system.revert",
   "system.diagnostics.collect",
 ] as const satisfies readonly AdminJobType[];
 
@@ -128,12 +132,16 @@ export type BackupJobType = (typeof BACKUP_JOB_TYPES)[number];
 /** Administrative job types that maintain their own attention items. */
 export const JOB_TYPES_WITH_OWN_ATTENTION = [
   "system.update",
+  "system.converge",
+  "system.revert",
   ...BACKUP_JOB_TYPES,
 ] as const satisfies readonly AdminJobType[];
 
 /** Administrative job types that pause host monitoring while active. */
 export const MONITORING_PAUSE_JOB_TYPES = [
   "system.update",
+  "system.converge",
+  "system.revert",
   "backup.operation.run",
 ] as const satisfies readonly AdminJobType[];
 

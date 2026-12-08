@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { HOST_MUTATING_JOB_TYPES } from "../api/contracts/host-maintenance";
 import {
   ADMIN_JOB_TYPES,
   BACKUP_JOB_TYPES,
@@ -6,6 +7,7 @@ import {
   MONITORING_PAUSE_JOB_TYPES,
   type MonitoringPauseCandidate,
   pausesMonitoring,
+  SYSTEM_MAINTENANCE_JOB_TYPES,
 } from "./vocabulary";
 
 const job = (
@@ -113,5 +115,21 @@ describe("administrative job vocabulary", () => {
 
   it("gives every backup job type its own attention", () => {
     for (const type of BACKUP_JOB_TYPES) expect(JOB_TYPES_WITH_OWN_ATTENTION).toContain(type);
+  });
+
+  it("puts converge and revert in every list the update system names", () => {
+    for (const list of [
+      ADMIN_JOB_TYPES,
+      HOST_MUTATING_JOB_TYPES,
+      SYSTEM_MAINTENANCE_JOB_TYPES,
+      JOB_TYPES_WITH_OWN_ATTENTION,
+      MONITORING_PAUSE_JOB_TYPES,
+    ])
+      expect(list).toEqual(expect.arrayContaining(["system.converge", "system.revert"]));
+  });
+
+  it.each(["system.converge", "system.revert"])("pauses monitoring while a %s job runs", (type) => {
+    expect(pausesMonitoring(job(type, {}))).toBe(true);
+    expect(pausesMonitoring(job(type, {}, { status: "queued" }))).toBe(false);
   });
 });

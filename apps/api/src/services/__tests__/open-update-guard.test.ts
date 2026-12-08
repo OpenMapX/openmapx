@@ -1,4 +1,3 @@
-import type { AdminJobType } from "@openmapx/core/jobs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const readReleaseStatus = vi.hoisted(() => vi.fn());
@@ -34,13 +33,22 @@ describe("refuseWhileUpdateOpen", () => {
       updateId,
       message: "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
     });
+    readReleaseStatus.mockClear();
     await expect(
-      refuseWhileUpdateOpen("system.update", { operation: "finish" }, "admin"),
+      refuseWhileUpdateOpen("system.update", { operation: "finish", updateId }, "admin"),
     ).resolves.toBeUndefined();
-    // Not yet a job type of this release; a later one adds it.
-    await expect(
-      refuseWhileUpdateOpen("system.revert" as AdminJobType, {}, "admin"),
-    ).resolves.toBeUndefined();
+    await expect(refuseWhileUpdateOpen("system.revert", { updateId }, "admin")).resolves.toBe(
+      undefined,
+    );
+    // The route checks that this update is the open one; the guard does not ask again.
+    expect(readReleaseStatus).not.toHaveBeenCalled();
+  });
+
+  it("refuses applying configuration drift while an update is open", async () => {
+    open();
+    await expect(refuseWhileUpdateOpen("system.converge", {}, "admin")).rejects.toBeInstanceOf(
+      UpdateOpenConflict,
+    );
   });
 
   it("refuses an update's check and apply while an update is open", async () => {

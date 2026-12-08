@@ -2,13 +2,20 @@ import { randomUUID } from "node:crypto";
 import { releaseHelperDeadlines } from "@openmapx/core/build-artifacts";
 import {
   CONFIGURATION_MAINTENANCE_BUDGET_MS,
+  normalizeExecutionAdmission,
   opsExecutionBudget,
+  opsOperationFingerprint,
   RELEASE_HELPER_BUDGET_MS,
   RELEASE_HELPER_STOP_GRACE_MS,
   RELEASE_MAINTENANCE_BUDGET_MS,
+  verifyApiJobParentExecution,
 } from "@openmapx/core/ops";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { prepareApiJobRoot } from "../admin-job-parent";
+import {
+  issueApiJobChildAssertion,
+  prepareApiJobChildAttempt,
+  prepareApiJobRoot,
+} from "../admin-job-parent";
 import type { JobContext } from "../job-runner";
 
 const now = 1_800_000_000_000;
@@ -91,6 +98,39 @@ describe("the API's maintenance root deadline", () => {
       stopAt: Date.now() + RELEASE_HELPER_BUDGET_MS + RELEASE_HELPER_STOP_GRACE_MS,
     });
   });
+
+  it.each([
+    ["system.revert", "release.revert", {}],
+    ["system.update", "release.finish", { operation: "finish" }],
+  ] as const)(
+    "gives a %s job a 48-hour parent over its 26-hour %s root",
+    (jobType, kind, payload) => {
+      const ctx = job(jobType);
+      ctx.payload = { ...payload, updateId: randomUUID() };
+      const root = prepareApiJobRoot(ctx, kind, `admin-job.${kind}`);
+      expect(root.parent.deadlineAt - now).toBe(48 * 3_600_000);
+      expect(root.requestedDeadlineAt - now).toBe(RELEASE_MAINTENANCE_BUDGET_MS);
+      // The agent admits the root for its whole 26 hours under that parent.
+      const operation = { kind, updateId: ctx.payload.updateId as string };
+      const attempt = prepareApiJobChildAttempt(ctx, operation, root.operationKey, root);
+      if (!attempt) throw new Error("no attempt");
+      const parent = verifyApiJobParentExecution(issueApiJobChildAssertion(attempt), {
+        operationKey: root.operationKey,
+        operationFingerprint: opsOperationFingerprint(operation),
+        requestedDeadlineAt: root.requestedDeadlineAt,
+      });
+      expect(
+        normalizeExecutionAdmission({
+          kind,
+          operationKey: root.operationKey,
+          operationFingerprint: opsOperationFingerprint(operation),
+          admittedAt: now,
+          requestedDeadlineAt: root.requestedDeadlineAt,
+          parent,
+        }).deadlineAt,
+      ).toBe(now + RELEASE_MAINTENANCE_BUDGET_MS);
+    },
+  );
 
   it("never requests past the retained parent", () => {
     const ctx = job();

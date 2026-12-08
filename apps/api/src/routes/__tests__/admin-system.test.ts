@@ -444,6 +444,121 @@ describe("admin system routes", () => {
     });
   });
 
+  describe("finishing or reverting an open update", () => {
+    const updateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
+    const openRelease = {
+      update: { updateId, from: { releaseId: "1.0.0" }, to: { releaseId: "1.1.0" } },
+      progress: null,
+      open: true,
+    };
+    const post = (url: string, payload: Record<string, unknown>) =>
+      app.inject({ method: "POST", url: `/admin/system/updates/${url}`, payload });
+    const revertBody = { updateId, confirmation: "REVERT OPENMAPX" };
+
+    it("queues and audits the finish of the open update", async () => {
+      readReleaseStatus.mockResolvedValue(openRelease);
+      const response = await post("finish", { updateId });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ ok: true, jobId: "job-system-1" });
+      expect(readReleaseStatus).toHaveBeenCalledWith({ updateId });
+      expect(enqueue).toHaveBeenCalledWith(
+        "system.update",
+        { operation: "finish", updateId },
+        session.user.id,
+      );
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "system.update.finish", details: { updateId } }),
+      );
+    });
+
+    it("queues and audits the return to the previous release", async () => {
+      readReleaseStatus.mockResolvedValue(openRelease);
+      const response = await post("revert", revertBody);
+      expect(response.statusCode).toBe(200);
+      expect(enqueue).toHaveBeenCalledWith("system.revert", { updateId }, session.user.id);
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "system.revert", details: { updateId } }),
+      );
+    });
+
+    it("refuses revert without the confirmation and for an update that is not open", async () => {
+      readReleaseStatus.mockResolvedValue(openRelease);
+      expect((await post("revert", { updateId })).statusCode).toBe(400);
+      expect((await post("revert", { ...revertBody, confirmation: "revert" })).statusCode).toBe(
+        400,
+      );
+      readReleaseStatus.mockResolvedValue({ ...openRelease, open: false });
+      const response = await post("revert", revertBody);
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({
+        error: "The update to 1.1.0 is not open, so it cannot be reverted.",
+      });
+      expect(enqueue).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it("refuses to finish an update that is not open, or not recorded", async () => {
+      readReleaseStatus.mockResolvedValue({ ...openRelease, open: false });
+      const closed = await post("finish", { updateId });
+      expect(closed.statusCode).toBe(409);
+      expect(closed.json()).toEqual({
+        error: "The update to 1.1.0 is not open, so it cannot be finished.",
+      });
+      readReleaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
+      const missing = await post("finish", { updateId });
+      expect(missing.statusCode).toBe(409);
+      expect(missing.json()).toEqual({
+        error: `No update ${updateId} is recorded, so it cannot be finished.`,
+      });
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it("refuses when the agent does not say whether the update is open", async () => {
+      readReleaseStatus.mockResolvedValue({ unavailable: true });
+      const response = await post("finish", { updateId });
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({
+        error: "The operations agent did not report whether an update is open; try again.",
+      });
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["finish", { updateId }],
+      ["revert", revertBody],
+    ])("refuses an impersonated %s before asking the agent", async (url, payload) => {
+      session.session.impersonatedBy = "another-admin";
+      try {
+        const response = await post(url, payload);
+        expect(response.statusCode).toBe(403);
+        expect(readReleaseStatus).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
+      } finally {
+        session.session.impersonatedBy = null;
+      }
+    });
+
+    it.each([
+      ["finish", { updateId: "not-a-uuid" }],
+      ["finish", { updateId, operation: "apply" }],
+      ["revert", { ...revertBody, createBackup: false }],
+    ])("rejects a malformed %s body", async (url, payload) => {
+      expect((await post(url, payload)).statusCode).toBe(400);
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it("refuses while another host-changing job is active", async () => {
+      readReleaseStatus.mockResolvedValue(openRelease);
+      findActive.mockImplementation(async (type: string) =>
+        type === "backup.operation.run" ? { id: "backup-running", status: "running" } : null,
+      );
+      const response = await post("revert", revertBody);
+      expect(response.statusCode).toBe(409);
+      expect(response.json().jobId).toBe("backup-running");
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+  });
+
   it("names the deployment state when host maintenance is unavailable", async () => {
     executeAndWait.mockResolvedValueOnce({ ...systemInspection, maintenanceReady: false });
     const response = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });

@@ -8,6 +8,7 @@ import { extensionManifestIncompatibilities } from "../services/extension-compat
 import { jobRunner } from "../services/job-runner";
 import { UpdateOpenConflict, UpdateOpenUnknown } from "../services/open-update-guard";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
+import { readReleaseStatus } from "../services/release-status";
 import { readStorageStatus } from "../services/storage-status";
 import { updatePreflight } from "../services/update-preflight";
 import { writeAuditLog } from "../utils/audit-log";
@@ -145,6 +146,27 @@ function updateOpenConflict(reply: FastifyReply, refusal: UpdateOpenConflict | U
   return { error: refusal.message };
 }
 
+/**
+ * Refuses to finish or revert an update that is not the open one, with a
+ * sentence the admin can act on; null when it is open. The agent refuses such
+ * a request too, but only with a generic conflict.
+ */
+async function refuseUnlessOpen(
+  reply: FastifyReply,
+  updateId: string,
+  action: "finished" | "reverted",
+): Promise<{ error: string } | null> {
+  const status = await readReleaseStatus({ updateId });
+  if ("unavailable" in status) return updateOpenConflict(reply, new UpdateOpenUnknown());
+  if (status.open && status.update?.updateId === updateId) return null;
+  reply.status(409);
+  return {
+    error: status.update
+      ? `The update to ${status.update.to.releaseId} is not open, so it cannot be ${action}.`
+      : `No update ${updateId} is recorded, so it cannot be ${action}.`,
+  };
+}
+
 /** The pre-check gives the common case a precise answer; the job table's
  * unique active-maintenance index decides concurrent requests. While an update
  * is open `jobRunner.enqueue` refuses the request, answered here with 409. */
@@ -255,6 +277,72 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
         targetId: "openmapx",
         action: "system.update",
         details: { createBackup, releaseId, expectedDigest },
+        request,
+      });
+      return { ok: true, jobId: admitted.jobId };
+    },
+    { preHandler: [systemMaintenanceLimit.preHandler()] },
+  );
+
+  registerServiceAdminRoute(
+    app,
+    "finishAdminSystemUpdate",
+    async (request, reply) => {
+      const unavailable = await rejectUnavailable(request, reply);
+      if (unavailable) return unavailable;
+      const active = await activeMaintenanceJob();
+      if (active) return maintenanceConflict(reply, active);
+      const admin = getAdminSession(request);
+      if (admin.session.impersonatedBy)
+        return reply.code(403).send({ error: "A real full administrator session is required" });
+      const { updateId } = request.body;
+      const notOpen = await refuseUnlessOpen(reply, updateId, "finished");
+      if (notOpen) return notOpen;
+      const admitted = await enqueueMaintenance(
+        reply,
+        "system.update",
+        { operation: "finish", updateId },
+        admin.user.id,
+      );
+      if ("conflict" in admitted) return admitted.conflict;
+      await writeAuditLog({
+        actorId: admin.user.id,
+        targetId: "openmapx",
+        action: "system.update.finish",
+        details: { updateId },
+        request,
+      });
+      return { ok: true, jobId: admitted.jobId };
+    },
+    { preHandler: [systemMaintenanceLimit.preHandler()] },
+  );
+
+  registerServiceAdminRoute(
+    app,
+    "revertAdminSystemUpdate",
+    async (request, reply) => {
+      const unavailable = await rejectUnavailable(request, reply);
+      if (unavailable) return unavailable;
+      const active = await activeMaintenanceJob();
+      if (active) return maintenanceConflict(reply, active);
+      const admin = getAdminSession(request);
+      if (admin.session.impersonatedBy)
+        return reply.code(403).send({ error: "A real full administrator session is required" });
+      const { updateId } = request.body;
+      const notOpen = await refuseUnlessOpen(reply, updateId, "reverted");
+      if (notOpen) return notOpen;
+      const admitted = await enqueueMaintenance(
+        reply,
+        "system.revert",
+        { updateId },
+        admin.user.id,
+      );
+      if ("conflict" in admitted) return admitted.conflict;
+      await writeAuditLog({
+        actorId: admin.user.id,
+        targetId: "openmapx",
+        action: "system.revert",
+        details: { updateId },
         request,
       });
       return { ok: true, jobId: admitted.jobId };

@@ -51,10 +51,7 @@ const ADMITTED_WHILE_OPEN = new Set<string>([
 
 /** The jobs that end an open update. */
 function endsOpenUpdate(type: AdminJobType, payload: Record<string, unknown>): boolean {
-  return (
-    (type === "system.update" && payload.operation === "finish") ||
-    (type as string) === "system.revert"
-  );
+  return (type === "system.update" && payload.operation === "finish") || type === "system.revert";
 }
 
 /**
