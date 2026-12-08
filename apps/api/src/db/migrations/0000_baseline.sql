@@ -912,7 +912,7 @@ CREATE TABLE "platform_update_check" (
 	"last_error" text,
 	"last_reported_update_id" text,
 	"resolve_operation_key" text,
-	CONSTRAINT "platform_update_check_singleton" CHECK ("platform_update_check"."id" = 1)
+	CONSTRAINT "platform_update_check_singleton_check" CHECK ("platform_update_check"."id" = 1)
 );
 --> statement-breakpoint
 CREATE TABLE "saved_list" (

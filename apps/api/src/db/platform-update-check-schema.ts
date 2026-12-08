@@ -17,5 +17,5 @@ export const platformUpdateCheck = pgTable(
     lastReportedUpdateId: text("last_reported_update_id"),
     resolveOperationKey: text("resolve_operation_key"),
   },
-  (t) => [check("platform_update_check_singleton", sql`${t.id} = 1`)],
+  (t) => [check("platform_update_check_singleton_check", sql`${t.id} = 1`)],
 );

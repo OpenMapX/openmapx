@@ -1,6 +1,6 @@
 {
-  "id": "52a5c407-2042-492e-989f-f895e4919f21",
-  "prevId": "a78c102c-ae58-4d48-996c-4a561b8f7f2a",
+  "id": "f297c4cd-2f64-4129-9b31-b1ca82519195",
+  "prevId": "d9965d13-0589-44ae-acd5-ebd2cf7f7379",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7756,8 +7756,8 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "platform_update_check_singleton": {
-          "name": "platform_update_check_singleton",
+        "platform_update_check_singleton_check": {
+          "name": "platform_update_check_singleton_check",
           "value": "\"platform_update_check\".\"id\" = 1"
         }
       },

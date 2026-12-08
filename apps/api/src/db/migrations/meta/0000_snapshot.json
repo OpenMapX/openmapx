@@ -1,5 +1,5 @@
 {
-  "id": "a78c102c-ae58-4d48-996c-4a561b8f7f2a",
+  "id": "d9965d13-0589-44ae-acd5-ebd2cf7f7379",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -7756,8 +7756,8 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "platform_update_check_singleton": {
-          "name": "platform_update_check_singleton",
+        "platform_update_check_singleton_check": {
+          "name": "platform_update_check_singleton_check",
           "value": "\"platform_update_check\".\"id\" = 1"
         }
       },
