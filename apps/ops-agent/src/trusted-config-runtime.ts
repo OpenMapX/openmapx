@@ -381,7 +381,8 @@ function operatorProblem(error: unknown): OperatorProblem | null {
       return { problem: cause.message, missingSettings: cause.missing };
     if (
       cause instanceof coreServices.ServiceFileError ||
-      cause instanceof coreServices.DeploymentUserError
+      cause instanceof coreServices.DeploymentUserError ||
+      cause instanceof coreServices.EngineImageUnreadableError
     )
       return { problem: cause.message, missingSettings: null };
   }

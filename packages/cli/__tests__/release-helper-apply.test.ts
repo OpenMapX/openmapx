@@ -893,6 +893,30 @@ it("commits postgis held at G0's image while its volume holds only the previous 
   expect(docker.recreated()).not.toContain("postgis");
 });
 
+it("ends contained before the commit when postgis's new image cannot be inspected", async () => {
+  installed();
+  const g0Postgis = coreServices.readGenerationServiceVolumes(infraDir, G0).postgis?.image ?? "";
+  const candidatePostgis = `ghcr.io/baosystems/postgis:19-3.6@sha256:${"6".repeat(64)}`;
+  editService(rootDir, "postgis", (manifest) => {
+    manifest.container.tag = "19-3.6";
+    manifest.container.digest = `sha256:${"6".repeat(64)}`;
+  });
+  docker.engines = {
+    majors: { [g0Postgis]: 18 },
+    volumes: ["openmapx_openmapx-pgdata"],
+    listing: "18\n",
+  };
+  docker.missing.add(candidatePostgis);
+  await expect(runApply()).resolves.toBe("contained");
+  expect(currentGeneration()).toBe(G0);
+  expect(readProgress()).toMatchObject({
+    outcome: "contained",
+    committedRevisionId: null,
+    message: expect.stringContaining(`The image ${candidatePostgis} of postgis cannot be read`),
+  });
+  expect(docker.calls.some((args) => args[0] === "run" && args.includes("--network"))).toBe(false);
+});
+
 it("records no hold when nothing is held", async () => {
   installed();
   await expect(runApply()).resolves.toBe("committed");

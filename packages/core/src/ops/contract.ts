@@ -1924,6 +1924,7 @@ export function parseOpsResult<K extends OpsOperationKind>(
  * The agent's own output check and its journal keep the strict schemas.
  */
 const receivedReleaseRootHold = ignoringUnknownKeys(releaseRootHoldSchema);
+const receivedEngineHold = ignoringUnknownKeys(engineHoldSchema);
 const receivedResultSchemas = {
   ...OPS_RESULT_SCHEMAS,
   "release.status": OPS_RESULT_SCHEMAS["release.status"].extend({
@@ -1939,6 +1940,19 @@ const receivedResultSchemas = {
             ? value.filter((entry) => receivedReleaseRootHold.safeParse(entry).success)
             : value,
         z.array(releaseRootHoldSchema).max(64),
+      )
+      .optional(),
+    /**
+     * Information too: the guard decides from the volume, not from this list.
+     * A hold a later agent describes with wider bounds is left out.
+     */
+    engineHolds: z
+      .preprocess(
+        (value) =>
+          Array.isArray(value)
+            ? value.filter((entry) => receivedEngineHold.safeParse(entry).success)
+            : value,
+        z.array(engineHoldSchema).max(64),
       )
       .optional(),
   }),

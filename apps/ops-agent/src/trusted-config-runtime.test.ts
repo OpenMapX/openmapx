@@ -1176,6 +1176,9 @@ describe("ops-agent trusted configuration runtime", () => {
     let listing = "18\n";
     const execFile = async (_file: string, args: readonly string[]) => {
       calls.push([...args]);
+      // The image of major 20 was never pulled, or was pruned.
+      if (args[0] === "image" && args.at(-1) === "example/postgis:20")
+        throw Error("No such image: example/postgis:20");
       if (args[0] === "image" && args.includes("{{json .Config.Env}}"))
         return {
           stdout: JSON.stringify([`PG_MAJOR=${args.at(-1) === "example/postgis:19" ? 19 : 18}`]),
@@ -1183,11 +1186,13 @@ describe("ops-agent trusted configuration runtime", () => {
         };
       if (args[0] === "image") throw Error("No such image");
       if (args[0] === "volume") return { stdout: "openmapx_openmapx-pgdata\n", stderr: "" };
+      if (args[0] === "ps") return { stdout: "", stderr: "" };
       if (args[0] === "run") return { stdout: listing, stderr: "" };
       throw Error(`Unexpected docker ${args.join(" ")}`);
     };
+    let runtime = createUnavailableRuntime();
     const apply = async (tag: string, revisionId: string) => {
-      const runtime = createUnavailableRuntime();
+      runtime = createUnavailableRuntime();
       installTrustedConfigurationRuntime(runtime, {
         services: [database(tag)],
         integrationSchemas: new Map(),
@@ -1236,6 +1241,116 @@ describe("ops-agent trusted configuration runtime", () => {
     });
     expect(readFileSync(paths.compose, "utf8")).toContain("image: example/postgis:19");
     expect(services.readEngineHolds(paths.infraDir)).toEqual([]);
+    // A candidate it cannot inspect is never taken for an image without PostgreSQL.
+    const committedBefore = services.currentConfigurationGeneration(paths.infraDir);
+    const refused = `cfg1_${"d".repeat(43)}`;
+    await expect(apply("20", refused)).resolves.toMatchObject({
+      outcome: "not_committed",
+      reason: "failed",
+    });
+    expect(services.currentConfigurationGeneration(paths.infraDir)).toBe(committedBefore);
+    expect(readFileSync(paths.compose, "utf8")).toContain("image: example/postgis:19");
+    const inspect = {
+      kind: "configuration.failure.inspect" as const,
+      attemptedRevisionId: refused,
+    };
+    await expect(
+      dispatchOpsOperation(runtime, inspect, {
+        execution: testExecution(),
+        signal: new AbortController().signal,
+        emitLog: vi.fn(),
+        claim: {
+          fingerprint: opsOperationFingerprint(inspect),
+          operation: inspect,
+          source: "registry",
+          capability: { revisionId: refused, values: {} },
+        },
+      }),
+    ).resolves.toEqual({
+      attemptedRevisionId: refused,
+      problem:
+        "The image example/postgis:20 of postgis cannot be read to check its PostgreSQL major. Pull it and apply again.",
+      missingSettings: null,
+    });
+  });
+
+  it("labels and hardens the volume probe, and removes a probe container a killed caller left behind", async () => {
+    const paths = fixture();
+    select(paths.infraDir, ["postgis"]);
+    const database = (tag: string): services.LoadedService => ({
+      manifest: {
+        id: "postgis",
+        name: "postgis",
+        version: "1.0.0",
+        quality: "built-in",
+        container: { image: "example/postgis", tag },
+        volumes: [{ name: "openmapx-pgdata", mountAt: "/var/lib/postgresql" }],
+      },
+      directory: "/trusted/services/postgis",
+      isBuiltIn: true,
+      enabled: true,
+    });
+    const calls: string[][] = [];
+    const execFile = async (_file: string, args: readonly string[]) => {
+      calls.push([...args]);
+      if (args[0] === "image" && args.includes("{{json .Config.Env}}"))
+        return {
+          stdout: JSON.stringify([`PG_MAJOR=${args.at(-1) === "example/postgis:19" ? 19 : 18}`]),
+          stderr: "",
+        };
+      if (args[0] === "image") throw Error("No such image");
+      if (args[0] === "volume") return { stdout: "openmapx_openmapx-pgdata\n", stderr: "" };
+      if (args[0] === "ps") return { stdout: "0123456789ab\n", stderr: "" };
+      if (args[0] === "rm") return { stdout: "", stderr: "" };
+      if (args[0] === "run") return { stdout: "18\n", stderr: "" };
+      throw Error(`Unexpected docker ${args.join(" ")}`);
+    };
+    const apply = async (tag: string, revisionId: string) => {
+      const runtime = createUnavailableRuntime();
+      installTrustedConfigurationRuntime(runtime, {
+        services: [database(tag)],
+        integrationSchemas: new Map(),
+        infraDir: paths.infraDir,
+        env: {},
+        execFile,
+      });
+      const operation = {
+        ...(await configurationSource(runtime, paths.infraDir)),
+        expectedCurrentRevisionId: services.currentConfigurationGeneration(paths.infraDir),
+        kind: "stack.render" as const,
+        revisionId,
+        payloadDigest: "d".repeat(64),
+      };
+      return dispatchOpsOperation(runtime, operation, {
+        execution: testExecution(),
+        signal: new AbortController().signal,
+        emitLog: vi.fn(),
+        claim: claim(operation, payload({ serviceConfigs: [], integrationConfigs: [] })),
+      });
+    };
+    await apply("18", `cfg1_${"a".repeat(43)}`);
+    await expect(apply("19", `cfg1_${"b".repeat(43)}`)).resolves.toMatchObject({
+      outcome: "committed",
+    });
+    const probing = calls.filter((args) => ["ps", "rm", "run"].includes(args[0] ?? ""));
+    expect(probing.map((args) => args.slice(0, 5))).toEqual([
+      ["ps", "--all", "--quiet", "--filter", "label=openmapx.engine-probe=postgis"],
+      ["rm", "--force", "0123456789ab"],
+      ["run", "--rm", "--pull", "never", "--label"],
+    ]);
+    expect(probing[2]).toEqual(
+      expect.arrayContaining([
+        "openmapx.engine-probe=postgis",
+        "--cap-drop",
+        "ALL",
+        "--cap-add",
+        "DAC_READ_SEARCH",
+        "--security-opt",
+        "no-new-privileges",
+        "--read-only",
+      ]),
+    );
+    expect(probing[2]?.at(-1)).toMatch(/^timeout \d+ find /);
   });
 
   it("leaves the selection to the operator's override while it is set", async () => {

@@ -1753,11 +1753,31 @@ describe("ops contract", () => {
           engineHolds: [{ ...hold, extra: 1 }],
         }),
       ).toEqual({ ...base, engineHolds: [hold] });
+    });
+
+    it("drops an engine hold it cannot read, such as wider bounds a later agent sends, and keeps the rest", () => {
+      const base = { update: null, progress: null, open: false };
+      const hold = { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: "img" };
+      const status = {
+        ...base,
+        engineHolds: [
+          hold,
+          { ...hold, imageMajor: 0 },
+          { ...hold, serviceId: "Later_Service" },
+          { ...hold, foundMajors: Array.from({ length: 17 }, (_, index) => index + 1) },
+          { ...hold, heldImage: "later image" },
+          { serviceId: "redis" },
+          { ...hold, serviceId: "postgis-two", laterField: 1 },
+        ],
+      };
+      expect(OPS_RESULT_SCHEMAS["release.status"].safeParse(status).success).toBe(false);
+      expect(parseReceivedOpsResult("release.status", status)).toEqual({
+        ...base,
+        engineHolds: [hold, { ...hold, serviceId: "postgis-two" }],
+      });
+      expect(parseReceivedOpsResult("release.status", base)).not.toHaveProperty("engineHolds");
       expect(() =>
-        parseReceivedOpsResult("release.status", {
-          ...base,
-          engineHolds: [{ ...hold, imageMajor: 0 }],
-        }),
+        parseReceivedOpsResult("release.status", { ...base, engineHolds: "none" }),
       ).toThrow();
     });
 
@@ -1855,7 +1875,19 @@ describe("ops contract", () => {
         foundMajors: Array.from({ length: 16 }, () => Number.MAX_SAFE_INTEGER),
         heldImage: `r${"i".repeat(511)}`,
       }));
-      const status = { update, progress, open: true, hardlinks: "unchanged", engineHolds };
+      const heldRoots = Array.from({ length: 64 }, (_, index) => ({
+        leaseId: `${String(index).padStart(8, "0")}-4444-4444-8444-444444444444`,
+        reason: "maintenance_unreadable",
+        since: "2026-12-01T00:00:00.000000000+14:00",
+      }));
+      const status = {
+        update,
+        progress,
+        open: true,
+        hardlinks: "unchanged",
+        engineHolds,
+        heldRoots,
+      };
       const bytes = new TextEncoder().encode(
         JSON.stringify(parseOpsResult("release.status", status)),
       ).byteLength;

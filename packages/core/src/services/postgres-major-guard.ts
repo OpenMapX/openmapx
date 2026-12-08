@@ -23,11 +23,29 @@ export type { EngineHold };
 /** Runs `docker` with these arguments and returns its standard output; rejects when it fails. */
 export type DockerRunner = (args: string[]) => Promise<string>;
 
-/** Lists every `PG_VERSION` one or two directories below the volume's mount. */
-const FIND_PG_VERSION = "find /data -mindepth 2 -maxdepth 3 -name PG_VERSION -exec cat {} +";
+/**
+ * Prints the first line of every `PG_VERSION` one or two directories below
+ * the volume's mount, each ended by a newline of its own so that files
+ * without one do not join, and stops after 30 seconds on slow storage.
+ */
+const FIND_PG_VERSION = `timeout 30 find /data -mindepth 2 -maxdepth 3 -name PG_VERSION -exec sh -c 'for f; do head -n 1 "$f"; echo; done' _ {} +`;
+/** Marks the probe containers, so that one a killed caller left behind is removed before the next. */
+const PROBE_LABEL = "openmapx.engine-probe";
 const PG_MAJOR = /^PG_MAJOR=(\d{1,4})$/;
 const PG_VERSION = /^(\d{1,4})(?:\.\d{1,4})?$/;
 const MAX_FOUND_MAJORS = 16;
+
+/** An image whose configuration cannot be read: absent, a Docker error, or output that is not one. */
+export class EngineImageUnreadableError extends Error {
+  constructor(
+    readonly image: string,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = "EngineImageUnreadableError";
+  }
+}
 
 /** Held when the volumes hold a cluster and none of the image's major; a fresh volume is never held. */
 export function postgresMajorHold(
@@ -38,7 +56,11 @@ export function postgresMajorHold(
   return { held: foundMajors.length > 0 && !foundMajors.includes(imageMajor) };
 }
 
-/** The `PG_MAJOR` the image's configuration sets, or null when it sets none or is not present locally. */
+/**
+ * The `PG_MAJOR` the image's configuration sets, or null when it sets none.
+ * Throws `EngineImageUnreadableError` when the configuration cannot be read,
+ * so that an absent image is never taken for one without PostgreSQL.
+ */
 export async function readImagePostgresMajor(
   image: string,
   run: DockerRunner,
@@ -46,35 +68,74 @@ export async function readImagePostgresMajor(
   let env: unknown;
   try {
     env = JSON.parse(await run(["image", "inspect", "--format", "{{json .Config.Env}}", image]));
-  } catch {
-    return null;
+  } catch (error) {
+    throw new EngineImageUnreadableError(image, `The image ${image} cannot be inspected`, {
+      cause: error,
+    });
   }
-  if (!Array.isArray(env)) return null;
+  if (!Array.isArray(env))
+    throw new EngineImageUnreadableError(image, `The image ${image} has no readable environment`);
   const entry = env.find(
     (value): value is string => typeof value === "string" && value.startsWith("PG_MAJOR="),
   );
-  const major = entry === undefined ? null : PG_MAJOR.exec(entry);
-  return major ? Number(major[1]) || null : null;
+  if (entry === undefined) return null;
+  const major = Number(PG_MAJOR.exec(entry)?.[1]);
+  if (!(major > 0))
+    throw new EngineImageUnreadableError(image, `The image ${image} sets an unreadable PG_MAJOR`);
+  return major;
+}
+
+/**
+ * Removes the probe containers of the service an earlier probe left behind,
+ * for instance when its caller was killed. Idempotent: a container removed
+ * meanwhile by someone else is not an error, one that remains is.
+ */
+async function removeLeftoverProbes(serviceId: string, run: DockerRunner): Promise<void> {
+  const list = async () =>
+    (await run(["ps", "--all", "--quiet", "--filter", `label=${PROBE_LABEL}=${serviceId}`]))
+      .split(/\r?\n/)
+      .map((id) => id.trim())
+      .filter(Boolean);
+  const leftovers = await list();
+  if (leftovers.length === 0) return;
+  try {
+    await run(["rm", "--force", ...leftovers]);
+  } catch (error) {
+    if ((await list()).length > 0)
+      throw new Error(`A probe container of ${serviceId} cannot be removed`, { cause: error });
+  }
 }
 
 /**
  * The majors of the clusters in a volume: every `PG_VERSION` in a directory
  * one or two levels below its mount, read by a throwaway container of
- * `inspectImage` without network, with the volume mounted read-only.
+ * `inspectImage` without network or capabilities beyond reading, with its
+ * root file system and the volume mounted read-only.
  */
 export async function readVolumePostgresMajors(input: {
+  serviceId: string;
   volumeName: string;
   inspectImage: string;
   run: DockerRunner;
 }): Promise<number[]> {
+  await removeLeftoverProbes(input.serviceId, input.run);
   const output = await input.run([
     "run",
     "--rm",
     "--pull",
     "never",
+    "--label",
+    `${PROBE_LABEL}=${input.serviceId}`,
     "--network",
     "none",
     "--read-only",
+    "--cap-drop",
+    "ALL",
+    // Root reads the data directory, which only its owner may list.
+    "--cap-add",
+    "DAC_READ_SEARCH",
+    "--security-opt",
+    "no-new-privileges",
     "-v",
     `${input.volumeName}:/data:ro`,
     "--entrypoint",
@@ -94,6 +155,19 @@ export async function readVolumePostgresMajors(input: {
   return [...majors].sort((a, b) => a - b);
 }
 
+/** The image's `PG_MAJOR`, null when it sets none, and undefined when it cannot be read. */
+async function readOptionalPostgresMajor(
+  image: string,
+  run: DockerRunner,
+): Promise<number | null | undefined> {
+  try {
+    return await readImagePostgresMajor(image, run);
+  } catch (error) {
+    if (error instanceof EngineImageUnreadableError) return undefined;
+    throw error;
+  }
+}
+
 /** Whether Docker has a volume of exactly this name; `docker run` would create a missing one. */
 async function volumeExists(volumeName: string, run: DockerRunner): Promise<boolean> {
   const names = await run(["volume", "ls", "--quiet", "--filter", `name=${volumeName}`]);
@@ -105,11 +179,18 @@ async function volumeExists(volumeName: string, run: DockerRunner): Promise<bool
  * `candidateImages`, by service id. Only a service whose candidate image sets
  * another `PG_MAJOR` than the image the current generation pins can be held,
  * so only then are its volumes read. A held service keeps that image.
+ *
+ * A candidate image that cannot be inspected refuses the render (it throws
+ * `EngineImageUnreadableError`) unless the current image is readable and sets
+ * no `PG_MAJOR`. With `unreadableCandidate: "undecided"`, as a plan passes
+ * before its images are pulled, such a service is neither held nor refused;
+ * apply and commit then decide with the pulled image.
  */
 export async function engineHolds(input: {
   infraDir: string;
   candidateImages: Readonly<Record<string, string>>;
   run: DockerRunner;
+  unreadableCandidate?: "refuse" | "undecided";
 }): Promise<EngineHold[]> {
   const revisionId = currentConfigurationGeneration(input.infraDir);
   if (revisionId === null) return [];
@@ -127,14 +208,29 @@ export async function engineHolds(input: {
       before.volumes.length === 0
     )
       continue;
-    const imageMajor = await readImagePostgresMajor(candidate, input.run);
+    let imageMajor: number | null;
+    try {
+      imageMajor = await readImagePostgresMajor(candidate, input.run);
+    } catch (error) {
+      if (!(error instanceof EngineImageUnreadableError)) throw error;
+      if (input.unreadableCandidate === "undecided") continue;
+      // A service that does not run PostgreSQL today has no cluster to lose.
+      if ((await readOptionalPostgresMajor(before.image, input.run)) === null) continue;
+      throw new EngineImageUnreadableError(
+        candidate,
+        `The image ${candidate} of ${serviceId} cannot be read to check its PostgreSQL major. Pull it and apply again.`,
+        { cause: error },
+      );
+    }
     if (imageMajor === null) continue;
-    if ((await readImagePostgresMajor(before.image, input.run)) === imageMajor) continue;
+    // A current image that cannot be read is taken as another major: its volumes are read.
+    if ((await readOptionalPostgresMajor(before.image, input.run)) === imageMajor) continue;
     const found = new Set<number>();
     for (const volumeName of before.volumes) {
       if (!(await volumeExists(volumeName, input.run))) continue;
       // The candidate image is present: its configuration was just read.
       for (const major of await readVolumePostgresMajors({
+        serviceId,
         volumeName,
         inspectImage: candidate,
         run: input.run,

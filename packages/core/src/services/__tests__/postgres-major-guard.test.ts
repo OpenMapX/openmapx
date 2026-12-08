@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -12,6 +13,7 @@ import {
 } from "../configuration-generation";
 import {
   type DockerRunner,
+  EngineImageUnreadableError,
   engineHolds,
   holdEngineServices,
   postgresMajorHold,
@@ -23,24 +25,32 @@ import type { LoadedService } from "../types";
 
 interface FakeDocker extends DockerRunner {
   calls(): string[][];
-  respondWhen(matches: (argv: string[]) => boolean, stdout: string): void;
+  respondWhen(matches: (argv: string[]) => boolean, stdout: string | Error): void;
 }
 
 function fakeDocker(): FakeDocker {
   const calls: string[][] = [];
-  const answers: { matches: (argv: string[]) => boolean; stdout: string }[] = [];
+  const answers: { matches: (argv: string[]) => boolean; stdout: string | Error }[] = [];
   const run = async (args: string[]) => {
     calls.push([...args]);
     const answer = answers.find((entry) => entry.matches(args));
     if (!answer) throw Error(`Unexpected docker ${args.join(" ")}`);
+    if (answer.stdout instanceof Error) throw answer.stdout;
     return answer.stdout;
   };
   return Object.assign(run, {
     calls: () => calls,
-    respondWhen: (matches: (argv: string[]) => boolean, stdout: string) => {
+    respondWhen: (matches: (argv: string[]) => boolean, stdout: string | Error) => {
       answers.push({ matches, stdout });
     },
   });
+}
+
+const isLeftoverListing = (argv: string[]) => argv[0] === "ps";
+
+/** No probe container is left from an earlier probe. */
+function noLeftovers(docker: FakeDocker): void {
+  docker.respondWhen(isLeftoverListing, "");
 }
 
 const roots: string[] = [];
@@ -102,8 +112,21 @@ function engines(listing: string, volumes = "openmapx_openmapx-pgdata\n"): void 
   run.respondWhen(isInspectOf(candidate), env(19));
   run.respondWhen(isInspectOf(current), env(18));
   run.respondWhen((argv) => argv[0] === "volume" && argv[1] === "ls", volumes);
+  noLeftovers(run);
   run.respondWhen((argv) => argv.join(" ").includes("-mindepth 2 -maxdepth 3"), listing);
 }
+
+const noSuchImage = () => Error("Error response from daemon: No such image: example/postgis:19");
+const daemonDown = () =>
+  Error("Cannot connect to the Docker daemon at unix:///var/run/docker.sock");
+/** Reads volume `v` of postgis with the current image. */
+const probeVolume = (docker: FakeDocker = run) =>
+  readVolumePostgresMajors({
+    serviceId: "postgis",
+    volumeName: "v",
+    inspectImage: current,
+    run: docker,
+  });
 
 describe("postgresMajorHold", () => {
   it.each([
@@ -117,45 +140,119 @@ describe("postgresMajorHold", () => {
 });
 
 describe("reading the majors", () => {
-  it("finds PG_VERSION in the PostgreSQL 18 layout, read-only and without network", async () => {
+  it("finds PG_VERSION in the PostgreSQL 18 layout from a labelled, hardened container without network", async () => {
+    noLeftovers(run);
     run.respondWhen((argv) => argv.join(" ").includes("-mindepth 2 -maxdepth 3"), "18\n");
     await expect(
       readVolumePostgresMajors({
+        serviceId: "postgis",
         volumeName: "openmapx_openmapx-pgdata",
         inspectImage: current,
         run,
       }),
     ).resolves.toEqual([18]);
-    expect(run.calls()[0]).toEqual(
-      expect.arrayContaining([
-        "--network",
-        "none",
-        "--read-only",
-        "-v",
-        "openmapx_openmapx-pgdata:/data:ro",
-      ]),
+    const probe = run.calls().find((argv) => argv[0] === "run") ?? [];
+    expect(probe.slice(0, probe.indexOf(current))).toEqual([
+      "run",
+      "--rm",
+      "--pull",
+      "never",
+      "--label",
+      "openmapx.engine-probe=postgis",
+      "--network",
+      "none",
+      "--read-only",
+      "--cap-drop",
+      "ALL",
+      "--cap-add",
+      "DAC_READ_SEARCH",
+      "--security-opt",
+      "no-new-privileges",
+      "-v",
+      "openmapx_openmapx-pgdata:/data:ro",
+      "--entrypoint",
+      "sh",
+    ]);
+    const script = probe.at(-1) ?? "";
+    expect(probe.slice(probe.indexOf(current))).toEqual([current, "-c", script]);
+    // The container ends itself when the read hangs, whether or not its caller is still there.
+    expect(script).toMatch(/^timeout \d+ find \/data -mindepth 2 -maxdepth 3 -name PG_VERSION /);
+  });
+
+  it("removes probe containers an earlier probe of the service left behind before it starts one", async () => {
+    run.respondWhen(isLeftoverListing, "aaaaaaaaaaaa\nbbbbbbbbbbbb\n");
+    run.respondWhen((argv) => argv[0] === "rm", "");
+    run.respondWhen((argv) => argv[0] === "run", "18\n");
+    await expect(probeVolume()).resolves.toEqual([18]);
+    expect(run.calls().map((argv) => argv.join(" "))).toEqual([
+      "ps --all --quiet --filter label=openmapx.engine-probe=postgis",
+      "rm --force aaaaaaaaaaaa bbbbbbbbbbbb",
+      expect.stringMatching(/^run /),
+    ]);
+  });
+
+  it("removes nothing when nothing is left, and tolerates a leftover that is already gone", async () => {
+    noLeftovers(run);
+    run.respondWhen((argv) => argv[0] === "run", "18\n");
+    await probeVolume();
+    expect(run.calls().some((argv) => argv[0] === "rm")).toBe(false);
+
+    // Another caller removed the leftover between the listing and the removal.
+    const raced = fakeDocker();
+    let listings = 0;
+    raced.respondWhen((argv) => isLeftoverListing(argv) && listings++ === 0, "aaaaaaaaaaaa\n");
+    raced.respondWhen(isLeftoverListing, "");
+    raced.respondWhen((argv) => argv[0] === "rm", Error("No such container: aaaaaaaaaaaa"));
+    raced.respondWhen((argv) => argv[0] === "run", "18\n");
+    await expect(probeVolume(raced)).resolves.toEqual([18]);
+  });
+
+  it("refuses to probe while a leftover it cannot remove remains", async () => {
+    run.respondWhen(isLeftoverListing, "aaaaaaaaaaaa\n");
+    run.respondWhen(
+      (argv) => argv[0] === "rm",
+      Error("removal of container is already in progress"),
     );
-    expect(run.calls()[0]).toEqual(expect.arrayContaining(["--rm", "--pull", "never"]));
+    await expect(probeVolume()).rejects.toThrow(/probe container/);
+    expect(run.calls().some((argv) => argv[0] === "run")).toBe(false);
   });
 
   it("reads every cluster's major, an old-style version among them, and refuses an unreadable one", async () => {
+    noLeftovers(run);
     run.respondWhen(() => true, "9.6\n18\n18\n");
-    await expect(
-      readVolumePostgresMajors({ volumeName: "v", inspectImage: current, run }),
-    ).resolves.toEqual([9, 18]);
+    await expect(probeVolume()).resolves.toEqual([9, 18]);
     const other = fakeDocker();
+    noLeftovers(other);
     other.respondWhen(() => true, "eighteen\n");
-    await expect(
-      readVolumePostgresMajors({ volumeName: "v", inspectImage: current, run: other }),
-    ).rejects.toThrow(/unreadable PG_VERSION/);
+    await expect(probeVolume(other)).rejects.toThrow(/unreadable PG_VERSION/);
   });
 
-  it("reads PG_MAJOR from the image's configuration, and null without it or without the image", async () => {
+  it("reads each PG_VERSION on a line of its own, so files without a final newline do not join into one major", async () => {
+    // The probe's own script, run by a shell over a directory standing in for the volume.
+    const volume = mkdtempSync(join(tmpdir(), "openmapx-pg-guard-volume-"));
+    roots.push(volume);
+    mkdirSync(join(volume, "18", "docker"), { recursive: true });
+    mkdirSync(join(volume, "19", "docker"), { recursive: true });
+    writeFileSync(join(volume, "18", "docker", "PG_VERSION"), "18");
+    writeFileSync(join(volume, "19", "docker", "PG_VERSION"), "19");
+    const shell = fakeDocker();
+    noLeftovers(shell);
+    const viaShell: FakeDocker = Object.assign(
+      async (args: string[]) => {
+        if (args[0] !== "run") return shell(args);
+        const script = (args.at(-1) ?? "").replace(" /data ", ` ${volume} `);
+        return execFileSync("sh", ["-c", script], { encoding: "utf8" });
+      },
+      { calls: shell.calls, respondWhen: shell.respondWhen },
+    );
+    await expect(probeVolume(viaShell)).resolves.toEqual([18, 19]);
+  });
+
+  it("reads PG_MAJOR from the image's configuration, and null when the configuration sets none", async () => {
     run.respondWhen(isInspectOf(candidate), env(19));
     run.respondWhen(isInspectOf("example/redis:8"), JSON.stringify(["PATH=/usr/bin"]));
     await expect(readImagePostgresMajor(candidate, run)).resolves.toBe(19);
     await expect(readImagePostgresMajor("example/redis:8", run)).resolves.toBeNull();
-    await expect(readImagePostgresMajor("example/missing:1", run)).resolves.toBeNull();
     expect(run.calls()[0]).toEqual([
       "image",
       "inspect",
@@ -163,6 +260,19 @@ describe("reading the majors", () => {
       "{{json .Config.Env}}",
       candidate,
     ]);
+  });
+
+  it.each([
+    ["an image Docker does not have", noSuchImage()],
+    ["a daemon error", daemonDown()],
+    ["output that is not JSON", "<no value>"],
+    ["output that is not a list", JSON.stringify({ PG_MAJOR: "19" })],
+    ["a PG_MAJOR that is not a number", JSON.stringify(["PG_MAJOR=nineteen"])],
+  ])("refuses to read an image's major from %s", async (_kind, answer) => {
+    run.respondWhen(isInspectOf(candidate), answer);
+    await expect(readImagePostgresMajor(candidate, run)).rejects.toBeInstanceOf(
+      EngineImageUnreadableError,
+    );
   });
 });
 
@@ -221,6 +331,92 @@ describe("engineHolds", () => {
     await expect(
       engineHolds({ infraDir: empty, candidateImages: { postgis: candidate }, run }),
     ).resolves.toEqual([]);
+  });
+
+  describe.each([
+    ["an image Docker does not have", noSuchImage()],
+    ["a daemon error", daemonDown()],
+    ["unreadable output", "<no value>"],
+  ])("when the candidate cannot be inspected (%s)", (_kind, answer) => {
+    it("refuses the render of a service whose current image is a PostgreSQL image", async () => {
+      run.respondWhen(isInspectOf(candidate), answer);
+      run.respondWhen(isInspectOf(current), env(18));
+      const refused = engineHolds({ infraDir, candidateImages: { postgis: candidate }, run });
+      await expect(refused).rejects.toBeInstanceOf(EngineImageUnreadableError);
+      await expect(refused).rejects.toThrow(
+        "The image example/postgis:19 of postgis cannot be read to check its PostgreSQL major. Pull it and apply again.",
+      );
+      expect(run.calls().some((argv) => argv[0] === "run")).toBe(false);
+    });
+
+    it("refuses it as well when the current image cannot be read either", async () => {
+      run.respondWhen(isInspectOf(candidate), answer);
+      run.respondWhen(isInspectOf(current), noSuchImage());
+      await expect(
+        engineHolds({ infraDir, candidateImages: { postgis: candidate }, run }),
+      ).rejects.toBeInstanceOf(EngineImageUnreadableError);
+    });
+
+    it("does not refuse a service whose current image sets no PG_MAJOR", async () => {
+      run.respondWhen(isInspectOf(candidate), answer);
+      run.respondWhen(isInspectOf(current), JSON.stringify(["PATH=/usr/bin"]));
+      await expect(
+        engineHolds({ infraDir, candidateImages: { postgis: candidate }, run }),
+      ).resolves.toEqual([]);
+    });
+
+    it("leaves it undecided for a plan, which pulls the candidate before apply decides", async () => {
+      run.respondWhen(isInspectOf(candidate), answer);
+      await expect(
+        engineHolds({
+          infraDir,
+          candidateImages: { postgis: candidate },
+          run,
+          unreadableCandidate: "undecided",
+        }),
+      ).resolves.toEqual([]);
+      expect(run.calls()).toEqual([
+        ["image", "inspect", "--format", "{{json .Config.Env}}", candidate],
+      ]);
+    });
+  });
+
+  it("still reads the volume when the current image cannot be read", async () => {
+    run.respondWhen(isInspectOf(candidate), env(19));
+    run.respondWhen(isInspectOf(current), noSuchImage());
+    run.respondWhen(
+      (argv) => argv[0] === "volume" && argv[1] === "ls",
+      "openmapx_openmapx-pgdata\n",
+    );
+    noLeftovers(run);
+    run.respondWhen((argv) => argv[0] === "run", "18\n");
+    await expect(
+      engineHolds({ infraDir, candidateImages: { postgis: candidate }, run }),
+    ).resolves.toEqual([
+      { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: current },
+    ]);
+  });
+
+  it("decides a plan's readable candidate as apply does", async () => {
+    engines("18\n");
+    await expect(
+      engineHolds({
+        infraDir,
+        candidateImages: { postgis: candidate },
+        run,
+        unreadableCandidate: "undecided",
+      }),
+    ).resolves.toEqual([
+      { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: current },
+    ]);
+  });
+
+  it("refuses a commit of the agent whose candidate cannot be inspected", async () => {
+    run.respondWhen(isInspectOf(candidate), noSuchImage());
+    run.respondWhen(isInspectOf(current), env(18));
+    await expect(holdEngineServices(commitOptions([database("19")]), run)).rejects.toBeInstanceOf(
+      EngineImageUnreadableError,
+    );
   });
 
   it("renders a held service at the image the current generation pins, and commits the record", async () => {

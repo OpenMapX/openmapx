@@ -354,6 +354,8 @@ export async function fakeExeca(
   }
   if (args[0] === "volume" && args[1] === "ls")
     return { stdout: docker.engines.volumes.join("\n") };
+  // No probe container is left from an earlier probe.
+  if (args[0] === "ps" && args.includes("--filter")) return { stdout: "" };
   if (args[0] === "run" && args.includes("--network")) return { stdout: docker.engines.listing };
   if (args[0] === "compose") {
     const command = subcommand(args);

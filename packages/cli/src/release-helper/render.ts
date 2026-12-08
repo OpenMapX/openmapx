@@ -44,13 +44,21 @@ export async function helperDocker(args: readonly string[]): Promise<string> {
 
 /**
  * The services the PostgreSQL major guard holds for the candidate: its render
- * without holds names the images each enabled service would run.
+ * without holds names the images each enabled service would run. A
+ * candidate image that cannot be inspected refuses apply and resolve; a plan,
+ * which runs before the images are pulled, passes `undecided` and leaves it
+ * to apply.
  */
 export async function candidateEngineHolds(input: {
   rootDir: string;
   update: Pick<ReleaseUpdateRecord, "to">;
+  unreadableCandidate?: "refuse" | "undecided";
 }): Promise<coreServices.EngineHold[]> {
-  const render = await renderCandidate({ ...input, commit: false });
+  const render = await renderCandidate({
+    rootDir: input.rootDir,
+    update: input.update,
+    commit: false,
+  });
   try {
     return await coreServices.engineHolds({
       infraDir: repoPaths(input.rootDir).infraDir,
@@ -58,6 +66,7 @@ export async function candidateEngineHolds(input: {
         render.enabledServiceIds.map((id, index) => [id, render.imageReferences[index] ?? ""]),
       ),
       run: helperDocker,
+      unreadableCandidate: input.unreadableCandidate ?? "refuse",
     });
   } finally {
     rmSync(dirname(render.composeFile), { recursive: true, force: true });

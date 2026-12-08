@@ -370,6 +370,7 @@ export {
 export {
   type DockerRunner,
   type EngineHold,
+  EngineImageUnreadableError,
   engineHolds,
   heldServiceContainer,
   holdEngineServices,

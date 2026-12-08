@@ -87,7 +87,15 @@ export async function runPlanMode(input: {
 }): Promise<ReleasePlanRecord> {
   const infraDir = join(input.rootDir, "infra", "docker");
   const update = { to: input.attempt.to };
-  const engineHolds = await candidateEngineHolds({ rootDir: input.rootDir, update });
+  // The images are pulled after the plan, so a changed image is usually not
+  // local yet. Its service is left undecided: the plan lists the image to pull
+  // and names the service in `recreate`. Apply decides the hold with the pulled
+  // image; for such a service this plan is only a preview.
+  const engineHolds = await candidateEngineHolds({
+    rootDir: input.rootDir,
+    update,
+    unreadableCandidate: "undecided",
+  });
   const render = await renderCandidate({
     rootDir: input.rootDir,
     update,
