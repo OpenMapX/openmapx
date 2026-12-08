@@ -416,6 +416,10 @@
       "types": "./src/ops/control-root-key.ts",
       "default": "./src/ops/control-root-key.ts"
     },
+    "./ops/release-helper-records": {
+      "types": "./src/ops/release-helper-records.ts",
+      "default": "./src/ops/release-helper-records.ts"
+    },
     "./catalog-pins": {
       "types": "./src/catalog-pins/index.ts",
       "default": "./src/catalog-pins/index.ts"

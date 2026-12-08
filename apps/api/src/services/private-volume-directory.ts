@@ -39,6 +39,6 @@ export function privateVolumeDirectory(mount: string, volume: string): string {
   if (stats.uid === 0 && (stats.mode & 0o1777) === 0o1777) return join(mount, `uid-${uid}`);
   const gid = process.getegid?.() ?? uid;
   throw new Error(
-    `${mount} (volume ${volume}) belongs to uid ${stats.uid} (mode ${(stats.mode & 0o7777).toString(8)}), not to uid ${uid}, which the API runs as. Keep its data and change its owner in place: stop the API (pnpm openmapx services stop api), run \`docker run --rm -v ${volume}:/v alpine chown -R ${uid}:${gid} /v\`, and start the API again`,
+    `${mount} (volume ${volume}) belongs to uid ${stats.uid} (mode ${(stats.mode & 0o7777).toString(8)}), not to uid ${uid}, which the API runs as. Keep its data and change its owner in place: stop the API (openmapx services stop api), run \`docker run --rm -v ${volume}:/v alpine chown -R ${uid}:${gid} /v\`, and start the API again`,
   );
 }

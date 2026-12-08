@@ -212,7 +212,32 @@ if (command === "gh") {
     writeFileSync(args.at(-1), JSON.stringify(state.manifests[state.containerDigest]));
     out("");
   } else if (args[0] === "rm") out("");
-  else if (args[1] === "build") {
+  else if (args[0] === "run") {
+    // The release image's CLI printing its launcher, run as the launcher runs it.
+    const image = args[9];
+    const expected = [
+      "run",
+      "--rm",
+      "--pull",
+      "never",
+      "--network",
+      "none",
+      "--read-only",
+      "--entrypoint",
+      "/sbin/tini",
+      image,
+      "--",
+      "node",
+      "/app/apps/ops-agent/dist/cli.mjs",
+      "launcher",
+      "print",
+      "--image",
+      image,
+    ];
+    if (JSON.stringify(args) !== JSON.stringify(expected)) fail("Unsupported synthetic docker run");
+    save();
+    process.stdout.write(`#!/bin/sh\nset -eu\nBOOTSTRAP_IMAGE='${image}'\nexit 0\n`);
+  } else if (args[1] === "build") {
     const tag = args[args.indexOf("--tag") + 1];
     const manifestBytes = readFileSync(join(args.at(-1), "release-manifest.json"), "utf8");
     const manifest = JSON.parse(manifestBytes);

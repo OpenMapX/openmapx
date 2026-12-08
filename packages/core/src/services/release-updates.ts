@@ -202,6 +202,20 @@ export function listReleaseUpdates(infraDir: string): ReleaseUpdateRecord[] {
   return scanReleaseUpdates(infraDir).updates;
 }
 
+/**
+ * The update a release maintenance wrote, or null when it wrote none. Throws
+ * {@link ReleaseUpdateUnreadableError} when no readable update is the
+ * maintenance's and an update's `update.json` cannot be read: that one may be
+ * the maintenance's, so a caller that decides "no update" refuses instead.
+ */
+export function releaseUpdateOfMaintenance(infraDir: string, maintenanceId: string): string | null {
+  const { updates, unreadable } = scanReleaseUpdates(infraDir);
+  const found = updates.find((update) => update.maintenanceId === maintenanceId);
+  if (found) return found.updateId;
+  if (unreadable.length > 0) throw new ReleaseUpdateUnreadableError(unreadable);
+  return null;
+}
+
 function attemptNumbers(infraDir: string, updateId: string): number[] {
   const directory = releaseUpdateDirectory(infraDir, updateId);
   try {
@@ -232,6 +246,39 @@ export function newestReleaseAttempt(
 ): ReleaseAttemptRecord | null {
   const newest = attemptNumbers(infraDir, updateId).at(-1);
   return newest === undefined ? null : readAttempt(infraDir, updateId, newest);
+}
+
+/** Every attempt of the update, oldest first. Throws when one cannot be read. */
+export function listReleaseAttempts(infraDir: string, updateId: string): ReleaseAttemptRecord[] {
+  return attemptNumbers(infraDir, updateId).map((number) =>
+    readAttempt(infraDir, updateId, number),
+  );
+}
+
+/**
+ * Whether a release helper container in this Docker state counts as running:
+ * `running`, and `restarting`, which runs again.
+ */
+export function releaseHelperContainerRunning(state: string): boolean {
+  return state === "running" || state === "restarting";
+}
+
+/**
+ * Whether a helper of the update runs: one of `runningAttemptIds`, the
+ * `openmapx.release-helper` label values of containers that count as running
+ * ({@link releaseHelperContainerRunning}), is the
+ * `attemptId` of one of the update's attempt files. A plan-mode helper names
+ * no attempt of an update, so it never counts. Throws when an attempt cannot
+ * be read, so a caller that fences on it refuses.
+ */
+export function releaseHelperRunning(
+  infraDir: string,
+  updateId: string,
+  runningAttemptIds: Iterable<string>,
+): boolean {
+  const running = new Set(runningAttemptIds);
+  if (running.size === 0) return false;
+  return listReleaseAttempts(infraDir, updateId).some((attempt) => running.has(attempt.attemptId));
 }
 
 export function nextAttemptNumber(infraDir: string, updateId: string): number {
@@ -391,12 +438,19 @@ export function releaseUpdateGenerations(infraDir: string): string[] | null {
   return committed && committed !== from ? [from, committed] : [from];
 }
 
+/**
+ * The last update check and the last update. `lastCheck.outcome` may gain
+ * values in a later release; a reader treats one it does not know as
+ * unknown, and accepts fields it does not know.
+ */
 export interface UpdateSummary {
   lastCheck: {
     at: string;
-    outcome: "succeeded" | "failed";
+    outcome: "succeeded" | "failed" | "checking";
     selector: string;
     releaseId: string | null;
+    lastSuccessAt: string | null;
+    error: string | null;
   } | null;
   lastUpdate: {
     updateId: string;

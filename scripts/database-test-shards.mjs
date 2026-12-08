@@ -8,10 +8,26 @@ import { join, relative } from "node:path";
  * @typedef {DatabaseShard & { source: string, all: string[], selected: string[] }} ShardReceipt
  */
 
+/** Groups that run only from their own scheduled workflow, never in a pull
+ * request, the merge queue or `pnpm test:database` without a group. */
+export const nightlyDatabaseGroups = ["crash-points-nightly"];
+
 /** @type {DatabaseShard[]} */
 export const databaseMatrix = JSON.parse(
   readFileSync(new URL("./database-test-shards.json", import.meta.url)),
 );
+for (const { group } of databaseMatrix)
+  if (nightlyDatabaseGroups.includes(group))
+    throw new Error(`${group} runs only on its schedule, never in the database matrix`);
+
+/** The shards a nightly group's own workflow runs, never part of the required
+ * matrix or its receipt verification.
+ * @type {DatabaseShard[]} */
+export const nightlyDatabaseShards = [1, 2].map((part) => ({
+  group: "crash-points-nightly",
+  part,
+  total: 2,
+}));
 const timings = JSON.parse(readFileSync(new URL("./database-test-timings.json", import.meta.url)));
 const lexical = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const unique = (items) =>
@@ -107,7 +123,7 @@ export function shardDatabaseCommand({
   if (!match) throw new Error("Database shard must be <part>/<total>");
   const [part, total] = match.slice(1).map(Number);
   if (
-    !databaseMatrix.some(
+    ![...databaseMatrix, ...nightlyDatabaseShards].some(
       (entry) => entry.group === group && entry.part === part && entry.total === total,
     )
   )

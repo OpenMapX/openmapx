@@ -150,7 +150,10 @@ import { retentionDays } from "./services/retention-settings";
 import { startPeriodicTasks, stopPeriodicTasks } from "./services/scheduler";
 import { initServiceRegistry } from "./services/service-registry";
 import { assertSettingsEnvironment, invalidStoredSettings } from "./services/settings";
+import { handleSystemConvergeJob } from "./services/system-converge";
 import { handleSystemDiagnosticsJob, handleSystemUpdateJob } from "./services/system-maintenance";
+import { handleSystemRevertJob } from "./services/system-revert";
+import { registerUpdateCheck } from "./services/update-check";
 import { readJournalKey } from "./services/user-erasure.js";
 import { applyRequiredMigrations } from "./startup-migrations";
 import { configuredTrustedWebOrigins, makeCsrfGuardHook } from "./utils/csrf";
@@ -607,6 +610,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   jobRunner.register("artifact.export", handlePreparedArtifactExportJob);
   jobRunner.register("system.update", handleSystemUpdateJob);
   jobRunner.register("system.diagnostics.collect", handleSystemDiagnosticsJob);
+  jobRunner.register("system.revert", handleSystemRevertJob);
+  jobRunner.register("system.converge", handleSystemConvergeJob);
 
   jobRunner.register("integration.reload", async (ctx) => {
     await ctx.log("Reloading all integrations...");
@@ -723,6 +728,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     startAdminJobReconciliation();
     if (stopping) return;
     registerExtensionRevocationCheck();
+    registerUpdateCheck();
     startPeriodicTasks();
     // Extensions this release cannot run are disabled once no system update is
     // active. An update completes through the job observation pass started

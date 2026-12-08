@@ -119,6 +119,22 @@ export function collectToolchainPinViolations(
     }
   }
 
+  // Service drift compares Compose config hashes, which another Compose version
+  // may compute differently: the operations agent installs one upstream
+  // version and checks it after the install.
+  const opsAgentDockerfile = read("apps/ops-agent/Dockerfile");
+  const install = opsAgentDockerfile.match(/^RUN apk add .*$/m)?.[0] ?? "";
+  const composePin = install.match(/\sdocker-cli-compose~(\d+\.\d+\.\d+)\s/)?.[1];
+  if (!composePin) {
+    errors.push(
+      "apps/ops-agent/Dockerfile: docker-cli-compose must be installed as docker-cli-compose~<major.minor.patch>",
+    );
+  } else if (!opsAgentDockerfile.includes(`test "\${compose%-r*}" = ${composePin} `)) {
+    errors.push(
+      `apps/ops-agent/Dockerfile: the installed docker-cli-compose is not checked against ${composePin}`,
+    );
+  }
+
   // Third-party production services must retain a readable tag and an immutable
   // multi-architecture manifest digest. First-party OpenMapX images are released
   // by this repository and intentionally follow the separately gated digest

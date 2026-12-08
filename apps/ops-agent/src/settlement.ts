@@ -3,6 +3,7 @@ import {
   cancelArtifactTargetLease,
   cancelControlExecution,
   type ExecutionHandle,
+  executionEffectStarted,
   inspectConfigurationPreEffectRefusal,
   inspectFeedProxyValidationFailure,
   releaseArtifactTargetLease,
@@ -39,6 +40,8 @@ import type { OpsExecutionContext, OpsRuntime } from "./runtime";
  */
 export const LEASED_KINDS = new Set<OpsOperationKind>([
   "configurationMaintenance.prepare",
+  "release.finish",
+  "release.revert",
   "artifactTransfer.import",
   "artifactTransfer.export",
   "stack.start",
@@ -103,7 +106,8 @@ interface KindSettlement {
     committed: boolean;
     deps: SettlementDeps;
   }) => KindVerdict | undefined | Promise<KindVerdict | undefined>;
-  /** The maintenance record, not the operation, settles and releases the root lease. */
+  /** The maintenance record, or the observer of the attempt the operation
+   * launched, settles and releases the root lease, not the operation. */
   keepsRootLease?: true;
   /** A released root reconciles the kind's prepared files. */
   reconcilesAfterRelease?: true;
@@ -124,6 +128,21 @@ const onlyFor =
     job.role === role;
 const always = () => true;
 const motisLeaf: KindSettlement = { completesAfterCancel: onlyFor("data-manager") };
+const releaseRoot = (): KindSettlement => ({
+  beginsOwnEffect: always,
+  keepsRootLease: true,
+  // The effect begins immediately before the attempt is written: a run that
+  // ended without it refused before anything happened, and its root goes.
+  verdict: async ({ state, authority }) => {
+    if (state === "succeeded" || (await executionEffectStarted(authority))) return undefined;
+    await retainControlEffectReceipt(authority, {
+      outcome: "failed_without_effect",
+      publication: "not_started",
+      receipt: { kind: "not-started" },
+    });
+    return { type: "unstarted" };
+  },
+});
 
 const KIND_SETTLEMENT: Partial<Record<OpsOperationKind, KindSettlement>> = {
   "coreService.restart": { beginsOwnEffect: always },
@@ -150,6 +169,11 @@ const KIND_SETTLEMENT: Partial<Record<OpsOperationKind, KindSettlement>> = {
     keepsRootLease: true,
     verdict: ({ committed }) => (committed ? undefined : { type: "own" }),
   },
+  // The operation ends once its helper attempt is launched; the agent's
+  // observer of that attempt settles and releases the root after its outcome.
+  // A refusal before any attempt was written releases the root here.
+  "release.finish": releaseRoot(),
+  "release.revert": releaseRoot(),
   "artifactTransfer.import": {
     // This fixed publisher begins only after validation, destination
     // materialization and compatibility checks, immediately before its
@@ -385,7 +409,10 @@ export function createTerminalSettlement(options: {
               },
         );
       let releaseUnstartedRoot = false;
-      if (lease && !entry?.keepsRootLease) {
+      // A kept root that recorded its own refusal before any effect ran has
+      // nothing for anyone else to settle.
+      const keepsRoot = entry?.keepsRootLease === true && !unstarted;
+      if (lease && !keepsRoot) {
         await settleArtifactTargetLeaseChild(
           lease,
           await verifyControlEffectSettlement(resolved.installation, authority.execution),

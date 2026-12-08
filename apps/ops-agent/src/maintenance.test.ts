@@ -1,12 +1,14 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type ControlInstallation,
   closeControlInstallation,
   controlChildOperationKey,
+  leaseNodeForward,
   openControlInstallation,
   provisionControlDirectories,
+  releaseCommitRevisionId,
   writePrivateRecord,
 } from "@openmapx/core/build-artifacts";
 import { DataManagerHttpError } from "@openmapx/core/data-manager-sdk";
@@ -16,12 +18,22 @@ import {
   type HandoffProgress,
   MaintenanceTransitionRefused,
   opsOperationFingerprint,
+  toMaintenanceResult,
 } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { settleMaintenanceFence } from "../../../packages/cli/src/lib/control-resolve";
 import { buildFixedConfigurationMaintenancePlan } from "../../../packages/core/src/build-artifacts/fixed-configuration-maintenance";
 import { installationState } from "../../../packages/core/src/build-artifacts/private-records";
 import { ownedServiceHost } from "./__fixtures__/owned-service-host";
+import {
+  fromRevision,
+  helperRevision,
+  type ReleaseHost,
+  apiJobId as releaseApiJobId,
+  releaseHost,
+  maintenanceId as releaseMaintenanceId,
+} from "./__fixtures__/release-maintenance";
 import {
   ConfigurationMaintenance,
   createMaintenance,
@@ -36,9 +48,14 @@ import {
   writeHandoffProgress,
 } from "./maintenance";
 import { applyFailure, maintenanceFailure } from "./maintenance-runtime";
-import type { MaintenancePlanning } from "./maintenance-source";
+import {
+  type MaintenancePlanning,
+  planConfigurationMaintenance,
+  registerConfigurationMaintenanceSource,
+  type Source,
+} from "./maintenance-source";
 import type { OwnedServiceSnapshot } from "./owned-services";
-import { OpsExecutionFailure } from "./runtime";
+import { OpsExecutionFailure, type OpsRuntime } from "./runtime";
 
 vi.mock("@openmapx/core/data-manager-sdk", async (original) => ({
   ...(await original<typeof import("@openmapx/core/data-manager-sdk")>()),
@@ -54,7 +71,7 @@ const revisionId = `cfg1_${"a".repeat(43)}`;
 const oldContainer = "1".repeat(64);
 const image = `sha256:${"2".repeat(64)}`;
 
-function plan(options: { handoff?: boolean; maintenanceId?: string } = {}) {
+function plan(options: { handoff?: boolean; maintenanceId?: string; hardlinks?: boolean } = {}) {
   const id = options.maintenanceId ?? maintenanceId;
   const deadlineAt = Date.now() + 600_000,
     root = createControlRootOperationKey({ notAfter: deadlineAt, nonce: Buffer.alloc(16, 9) });
@@ -114,7 +131,19 @@ function plan(options: { handoff?: boolean; maintenanceId?: string } = {}) {
     previewDigest: "d".repeat(64),
     serviceIds: ["api", "data-manager", "motis"],
     recreateServiceIds: options.handoff ? [] : ["motis"],
-    hardlinkPlan: { prune: true, plan: [] },
+    hardlinkPlan: {
+      prune: true,
+      plan: options.hardlinks
+        ? [
+            {
+              source: "data/source-osm",
+              target: "data/motis/osm",
+              consumerService: "motis",
+              dataType: "osm-pbf",
+            },
+          ]
+        : [],
+    },
     ...(options.handoff
       ? {
           handoff: {
@@ -1241,5 +1270,860 @@ describe("maintenance records the agent keeps", () => {
     );
     await expect(maintenance.tick(AbortSignal.timeout(5000))).resolves.toBeUndefined();
     warn.mockRestore();
+  });
+
+  it("still observes finish and revert roots while a record cannot be read", async () => {
+    admit();
+    writePrivateRecord(
+      installationState(installation),
+      "maintenance",
+      "33333333-3333-4333-8333-000000000099.json",
+      { version: 99 },
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const observeAgentAttempts = vi.fn(async () => {});
+    const maintenance = new ConfigurationMaintenance(installation, {
+      ...adapters,
+      release: { ...adapters.release, observeAgentAttempts } as NonNullable<
+        typeof adapters.release
+      >,
+    });
+    await maintenance.tick(AbortSignal.timeout(5000));
+    expect(observeAgentAttempts).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+});
+
+describe("a release maintenance", () => {
+  let release: ReleaseHost;
+  const releaseId = releaseMaintenanceId;
+  const signal = () => AbortSignal.timeout(5000);
+  const record = () => readMaintenance(release.installation, releaseId).record;
+  const apply = () => release.maintenance.applySteps(releaseId, releaseApiJobId, signal());
+  const tick = () => release.maintenance.tick(signal());
+  const helperChildren = () =>
+    release.leases
+      .readSync(release.leaseId)
+      ?.children.filter((child) => child.phase === "release-helper")
+      .map((child) => child.state);
+  const warn = () => vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  beforeEach(async () => {
+    release = await releaseHost();
+  });
+  afterEach(() => {
+    release.close();
+    vi.restoreAllMocks();
+  });
+
+  it("launches the candidate's helper and closes admissions while it runs", async () => {
+    const applied = await apply();
+    expect(applied).toMatchObject({ outcome: "running", generation: null });
+    expect(record()).toMatchObject({
+      state: "applying",
+      steps: [{ phase: "release-handoff", state: "attempted" }],
+      release: { attemptNumber: 1, resolveAttempts: 0, outcome: null },
+    });
+    expect(record().release?.containerId).toMatch(/^[a-f0-9]{64}$/);
+    expect(pendingHandoffs(release.installation).has(releaseId)).toBe(true);
+    // A helper still running is observed and left alone.
+    await tick();
+    expect(record().state).toBe("applying");
+    expect(release.docker.calls.filter((call) => call[0] === "run")).toHaveLength(1);
+  });
+
+  it("settles contained, closes the update and releases the root when docker run fails", async () => {
+    release.docker.failRun = true;
+    await apply();
+    expect(record()).toMatchObject({
+      state: "settled",
+      generation: "not_committed",
+      fenceOutcome: "contained",
+      release: { outcome: "contained" },
+    });
+    expect(services.openReleaseUpdate(release.infraDir)).toBeNull();
+    expect(services.readReleaseProgress(release.infraDir, release.updateId())).toMatchObject({
+      outcome: "contained",
+      phase: "launcher",
+    });
+    expect(release.leases.readSync(release.leaseId)).toBeUndefined();
+    expect(pendingHandoffs(release.installation).has(releaseId)).toBe(false);
+  });
+
+  it("launches nothing and writes no update.json when data-manager refuses the fence", async () => {
+    release.close();
+    release = await releaseHost({ refuseFence: true });
+    expect(record().state).toBe("settled");
+    await expect(apply()).rejects.toThrow(MaintenanceTransitionRefused);
+    expect(services.listReleaseUpdates(release.infraDir)).toEqual([]);
+    expect(release.docker.ran()).toBe(false);
+  });
+
+  it("fails the step without effect when the candidate's helper speaks no common version", async () => {
+    warn();
+    release.docker.label = "2";
+    const applied = await apply();
+    expect(applied.outcome).toBe("contained");
+    expect(record()).toMatchObject({
+      state: "applying",
+      generation: "not_committed",
+      release: null,
+      steps: [{ state: "terminal", outcome: "failed_without_effect" }],
+    });
+    expect(services.listReleaseUpdates(release.infraDir)).toEqual([]);
+    const settled = await release.maintenance.settle(releaseId, "complete", signal());
+    expect(settled).toMatchObject({ state: "settled", fenceOutcome: "contained" });
+  });
+
+  it("settles a helper that ended contained at verify with the previous generation current and the fence contained", async () => {
+    await apply();
+    release.helperExits({ outcome: "contained", phase: "verifying" });
+    await tick();
+    expect(record()).toMatchObject({
+      state: "settled",
+      generation: "not_committed",
+      appliedRevisionId: null,
+      fenceOutcome: "contained",
+    });
+    expect(release.generation.current).toBe(fromRevision);
+    expect(release.order).toEqual(["fence_settled:contained", "release_lease"]);
+    expect(release.leases.readSync(release.leaseId)).toBeUndefined();
+    expect(release.docker.containers.size).toBe(0);
+  });
+
+  it("settles a committed update with the helper's generation and applies nothing unchanged", async () => {
+    await apply();
+    release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    await tick();
+    expect(record()).toMatchObject({
+      state: "settled",
+      generation: "committed",
+      appliedRevisionId: helperRevision,
+      followUp: "complete",
+      fenceOutcome: "applied",
+      release: {
+        outcome: "committed",
+        committedRevisionId: helperRevision,
+        hardlinks: "unchanged",
+      },
+    });
+    expect(release.order).toEqual(["fence_settled:applied", "release_lease"]);
+    expect(services.openReleaseUpdate(release.infraDir)).toBeNull();
+  });
+
+  it("launches exactly one resolve attempt after a helper that exited without an outcome", async () => {
+    await apply();
+    release.helperExits({ outcome: null });
+    await tick();
+    await tick();
+    const updateId = release.updateId();
+    expect(services.listReleaseAttempts(release.infraDir, updateId).map((a) => a.mode)).toEqual([
+      "apply",
+      "resolve",
+    ]);
+    expect(helperChildren()).toEqual(["settled", "held"]);
+    expect(record()).toMatchObject({
+      state: "applying",
+      release: { attemptNumber: 2, resolveAttempts: 1, outcome: null },
+    });
+    // The resolve attempt's helper finishes what the interrupted one began.
+    release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    await tick();
+    expect(record()).toMatchObject({ state: "settled", generation: "committed" });
+  });
+
+  it("records unknown after the resolve attempt also ends without an outcome, and releases the root", async () => {
+    await apply();
+    release.helperExits({ outcome: null });
+    await tick();
+    release.helperExits({ outcome: null });
+    await tick();
+    const updateId = release.updateId();
+    expect(services.readReleaseProgress(release.infraDir, updateId)).toMatchObject({
+      outcome: "unknown",
+      phase: "launcher",
+    });
+    expect(record()).toMatchObject({
+      state: "settled",
+      generation: "unknown",
+      fenceOutcome: "contained",
+    });
+    expect(release.leases.readSync(release.leaseId)).toBeUndefined();
+    // The open update record, not the lease, fences an unknown outcome.
+    expect(services.openReleaseUpdate(release.infraDir)?.reason).toBe("unknown");
+    expect(
+      await release.leases.acquire({
+        owner: { ...release.file.plan.prepare, operationKey: "opk1_anotherRootOperation01" },
+        ownerKind: "service.restart",
+        targets: ["martin"],
+      }),
+    ).toMatchObject({ targets: ["martin"] });
+  });
+
+  it("records a commit the helper made under its derived revision when no progress names it", async () => {
+    await apply();
+    const updateId = release.updateId();
+    const [first] = services.listReleaseAttempts(release.infraDir, updateId);
+    if (!first) throw Error("No attempt");
+    release.generation.current = releaseCommitRevisionId(updateId, first.attemptId);
+    release.helperExits({ outcome: null });
+    await tick();
+    release.helperExits({ outcome: null });
+    await tick();
+    expect(record()).toMatchObject({
+      state: "settled",
+      generation: "unknown",
+      fenceOutcome: "applied",
+      release: { outcome: "unknown", committedRevisionId: release.generation.current },
+    });
+  });
+
+  it("stops a helper still running one hour after its child's deadline and records unknown when no resolve fits the root", async () => {
+    warn();
+    await apply();
+    const [attempt] = services.listReleaseAttempts(release.infraDir, release.updateId());
+    if (!attempt) throw Error("No attempt");
+    release.clock.now = Date.parse(attempt.deadlineAt) + 3_600_000 + 1;
+    await tick();
+    expect(release.docker.calls).toContainEqual([
+      "stop",
+      "-t",
+      "60",
+      `openmapx-release-helper-${attempt.attemptId}`,
+    ]);
+    expect(services.readReleaseProgress(release.infraDir, release.updateId())?.outcome).toBe(
+      "unknown",
+    );
+    expect(services.listReleaseAttempts(release.infraDir, release.updateId())).toHaveLength(1);
+    expect(record()).toMatchObject({ state: "settled", generation: "unknown" });
+  });
+
+  it("applies the committed generation's data links after the fence settled, under the root lease, and records a failure", async () => {
+    warn();
+    release.generation.plans[helperRevision] = [
+      { source: "data/source-osm", target: "data/motis/osm" },
+    ];
+    release.links.fail = true;
+    await apply();
+    release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    await tick();
+    expect(release.order).toEqual([
+      "fence_settled:applied",
+      "applyAgentGenerationLinks",
+      "release_lease",
+    ]);
+    expect(release.links.calls).toEqual([{ revisionId: helperRevision, leaseId: release.leaseId }]);
+    expect(record()).toMatchObject({
+      state: "settled",
+      release: { outcome: "committed", hardlinks: "failed" },
+    });
+  });
+
+  it("applies the links once across a restart between the fence and the links", async () => {
+    release.generation.plans[helperRevision] = [
+      { source: "data/source-osm", target: "data/motis/osm" },
+    ];
+    await apply();
+    release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    const host = release.adapters.release;
+    if (!host) throw Error("No release adapters");
+    // The agent stops after the fence settled and before the links applied:
+    // its application never returns.
+    const applyHardlinks = host.applyHardlinks;
+    host.applyHardlinks = () => new Promise(() => {});
+    void tick();
+    for (let wait = 0; record().fence?.state !== "settled" && wait < 100; wait++)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(record()).toMatchObject({ state: "settling", release: { hardlinks: null } });
+    host.applyHardlinks = applyHardlinks;
+    const restarted = new ConfigurationMaintenance(release.installation, release.adapters);
+    await restarted.recover(signal());
+    await restarted.tick(signal());
+    expect(release.links.calls).toHaveLength(1);
+    expect(record()).toMatchObject({ state: "settled", release: { hardlinks: "applied" } });
+    expect(release.leases.readSync(release.leaseId)).toBeUndefined();
+  });
+
+  it("retries the fence settlement while data-manager does not answer, then releases the root", async () => {
+    warn();
+    await apply();
+    release.helperExits({ outcome: "rolled_back", failedService: "api" });
+    release.dataManager.silent = 2;
+    await tick();
+    expect(record()).toMatchObject({ state: "settling", fenceOutcome: "contained" });
+    await tick();
+    await tick();
+    expect(record()).toMatchObject({
+      state: "settled",
+      fenceOutcome: "contained",
+      release: { outcome: "rolled_back", failedService: "api" },
+    });
+    expect(release.leases.readSync(release.leaseId)).toBeUndefined();
+  });
+
+  it("keeps settling without sending a settlement data-manager refused for good", async () => {
+    warn();
+    await apply();
+    release.helperExits({ outcome: "rolled_back" });
+    release.dataManager.refuse = true;
+    await tick();
+    expect(record()).toMatchObject({ state: "settling", settlementRefusedAt: expect.any(String) });
+    release.dataManager.refuse = false;
+    await tick();
+    expect(record().state).toBe("settling");
+    expect(release.order).toEqual([]);
+  });
+
+  it("observes the helper again after the agent restarts", async () => {
+    await apply();
+    const restarted = new ConfigurationMaintenance(release.installation, release.adapters);
+    await restarted.recover(signal());
+    expect(record().state).toBe("applying");
+    release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    const again = new ConfigurationMaintenance(release.installation, release.adapters);
+    await again.recover(signal());
+    expect(record()).toMatchObject({ state: "settled", generation: "committed" });
+  });
+
+  it("keeps the fields a later release wrote into the record and leaves them out of results", async () => {
+    await apply();
+    const file = readMaintenance(release.installation, releaseId);
+    writePrivateRecord(
+      installationState(release.installation),
+      "maintenance",
+      `${releaseId}.json`,
+      { ...file, record: { ...file.record, observedBy: "ops-agent" } },
+    );
+    release.helperExits({ outcome: "rolled_back" });
+    await tick();
+    expect(readMaintenance(release.installation, releaseId).record).toMatchObject({
+      state: "settled",
+      observedBy: "ops-agent",
+    });
+    const settled = await release.maintenance.settle(releaseId, "complete", signal());
+    expect(settled).toHaveProperty("observedBy");
+    expect(toMaintenanceResult(settled)).not.toHaveProperty("observedBy");
+  });
+
+  it("finds an update a stopped agent wrote but did not record", async () => {
+    await apply();
+    const file = readMaintenance(release.installation, releaseId);
+    writePrivateRecord(
+      installationState(release.installation),
+      "maintenance",
+      `${releaseId}.json`,
+      {
+        ...file,
+        record: { ...file.record, release: null },
+      },
+    );
+    release.helperExits({ outcome: "rolled_back" });
+    await tick();
+    expect(record()).toMatchObject({
+      state: "settled",
+      release: { updateId: release.updateId(), outcome: "rolled_back" },
+    });
+  });
+
+  /** The record as an agent that stopped before recording its launch left it. */
+  const forgetLaunch = () => {
+    const file = readMaintenance(release.installation, releaseId);
+    writePrivateRecord(
+      installationState(release.installation),
+      "maintenance",
+      `${releaseId}.json`,
+      {
+        ...file,
+        record: { ...file.record, release: null },
+      },
+    );
+  };
+
+  it("keeps the root and the children held while the update record cannot be read", async () => {
+    warn();
+    await apply();
+    forgetLaunch();
+    const updateFile = join(
+      services.releaseUpdateDirectory(release.infraDir, release.updateId()),
+      "update.json",
+    );
+    writeFileSync(updateFile, "{", { mode: 0o600 });
+    await tick();
+    await tick();
+    expect(record()).toMatchObject({
+      state: "applying",
+      release: null,
+      steps: [{ state: "attempted" }],
+    });
+    expect(release.leases.readSync(release.leaseId)?.children.map((child) => child.state)).toEqual([
+      "held",
+      "held",
+    ]);
+    expect(release.order).toEqual([]);
+  });
+
+  it("ends an update written without its attempt contained when the candidate's helper is refused", async () => {
+    warn();
+    const host = release.adapters.release;
+    if (!host) throw Error("No release adapters");
+    const launch = host.launch;
+    const updateId = "37777777-7777-4777-8777-777777777777";
+    // The agent stopped after writing update.json and before the attempt.
+    host.launch = async (file) => {
+      const candidate = file.plan.release;
+      if (!candidate) throw Error("No release");
+      services.writeReleaseRecordAtomically(
+        join(services.releaseUpdateDirectory(release.infraDir, updateId), "update.json"),
+        {
+          version: 1,
+          updateId,
+          apiJobId: releaseApiJobId,
+          maintenanceId: releaseId,
+          from: {
+            releaseId: "1.0.0",
+            manifestDigest: `sha256:${"9".repeat(64)}`,
+            ociDigest: null,
+            revisionId: fromRevision,
+            agentImageId: `sha256:${"a".repeat(64)}`,
+          },
+          to: {
+            releaseId: candidate.releaseId,
+            manifestDigest: `sha256:${candidate.manifestDigest}`,
+            ociDigest: null,
+            imagePrefix: candidate.imagePrefix,
+            manifest: candidate.canonicalManifest,
+            helperImageId: `sha256:${"b".repeat(64)}`,
+          },
+          backupId: null,
+          createdAt: new Date(release.clock.now).toISOString(),
+        },
+      );
+      throw Error("The agent stopped");
+    };
+    await apply();
+    expect(record()).toMatchObject({ state: "applying", release: null });
+    host.launch = launch;
+    release.docker.label = "2";
+    await tick();
+    expect(record()).toMatchObject({
+      state: "settled",
+      generation: "not_committed",
+      release: { updateId, outcome: "contained", attemptNumber: 1 },
+    });
+    expect(record().release?.message).toMatch(/cannot be applied by the running release's updater/);
+    expect(services.openReleaseUpdate(release.infraDir)).toBeNull();
+    expect(release.leases.readSync(release.leaseId)).toBeUndefined();
+  });
+
+  it("records the refusal of a helper launch refused before any update record", async () => {
+    warn();
+    release.docker.label = "2";
+    await apply();
+    expect(record()).toMatchObject({
+      release: null,
+      releaseRefusal: expect.stringMatching(/cannot be applied by the running release's updater/),
+    });
+  });
+
+  it("does not let a check's own timeout end a resolve launch waiting for other operations", async () => {
+    warn();
+    await apply();
+    release.helperExits({ outcome: null });
+    let others = 1;
+    release.deps.otherActiveOperations = () => others;
+    await release.maintenance.tick(AbortSignal.timeout(30));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(record()).toMatchObject({ state: "applying", release: { resolveAttempts: 0 } });
+    others = 0;
+    await tick();
+    expect(record()).toMatchObject({
+      state: "applying",
+      release: { attemptNumber: 2, resolveAttempts: 1, outcome: null },
+    });
+    expect(services.readReleaseProgress(release.infraDir, release.updateId())?.outcome).toBeNull();
+  });
+
+  it("records no outcome when the agent stops while a resolve launch waits", async () => {
+    warn();
+    await apply();
+    release.helperExits({ outcome: null });
+    const lifetime = new AbortController();
+    const agent = new ConfigurationMaintenance(
+      release.installation,
+      release.adapters,
+      lifetime.signal,
+    );
+    release.deps.otherActiveOperations = () => 1;
+    const check = agent.tick(signal());
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    lifetime.abort();
+    await check;
+    expect(record()).toMatchObject({
+      state: "applying",
+      release: { resolveAttempts: 0, outcome: null },
+    });
+    expect(services.readReleaseProgress(release.infraDir, release.updateId())?.outcome).toBeNull();
+  });
+
+  it("leaves the data links owed when the agent stops or data-manager is busy, and applies them later", async () => {
+    warn();
+    release.generation.plans[helperRevision] = [
+      { source: "data/source-osm", target: "data/motis/osm" },
+    ];
+    const lifetime = new AbortController();
+    const agent = new ConfigurationMaintenance(
+      release.installation,
+      release.adapters,
+      lifetime.signal,
+    );
+    const applyLinks = release.deps.applyLinks;
+    release.deps.applyLinks = async () => {
+      lifetime.abort();
+      throw Error("aborted");
+    };
+    await agent.applySteps(releaseId, releaseApiJobId, signal());
+    release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    await agent.tick(signal());
+    expect(record()).toMatchObject({ state: "settling", release: { hardlinks: null } });
+    release.deps.applyLinks = async () => {
+      throw Object.assign(new OpsExecutionFailure("busy", {}), {});
+    };
+    await tick();
+    expect(record()).toMatchObject({ state: "settling", release: { hardlinks: null } });
+    release.deps.applyLinks = applyLinks;
+    await tick();
+    expect(record()).toMatchObject({ state: "settled", release: { hardlinks: "applied" } });
+    expect(release.leases.readSync(release.leaseId)).toBeUndefined();
+  });
+
+  it("removes an exited helper container a stop left behind after its outcome was recorded", async () => {
+    await apply();
+    const [attempt] = services.listReleaseAttempts(release.infraDir, release.updateId());
+    if (!attempt) throw Error("No attempt");
+    const host = release.adapters.release;
+    if (!host) throw Error("No release adapters");
+    const remove = host.remove;
+    host.remove = async () => {
+      throw Error("the agent stopped");
+    };
+    release.helperExits({ outcome: "rolled_back" });
+    await tick();
+    expect(record().state).toBe("settled");
+    expect(release.docker.containers.get(attempt.attemptId)?.state).toBe("exited");
+    host.remove = remove;
+    const restarted = new ConfigurationMaintenance(release.installation, release.adapters);
+    await restarted.recover(signal());
+    expect(release.docker.containers.size).toBe(0);
+    const calls = release.docker.calls.length;
+    await restarted.tick(signal());
+    expect(release.docker.calls).toHaveLength(calls);
+  });
+
+  describe("the data links a converge applies", () => {
+    const linkEntry = { source: "data/source-osm", target: "data/motis/osm" };
+    /** The agent that ran the last converge. */
+    let converging: ConfigurationMaintenance | undefined;
+    /** A configuration maintenance, as a converge's, run to settled; its links step ends `links`. */
+    const converge = async (links: "committed" | "failed_without_effect" = "committed") => {
+      const file = createMaintenance(release.installation, {
+        plan: plan({ hardlinks: true }),
+        originalContainers: [],
+        apiJobId,
+        leaseId: "88888888-8888-4888-8888-888888888888",
+        now: new Date(release.clock.now),
+      });
+      const receipt = (state: "prepared" | "settled") => ({
+        ...fence(state, file),
+        hardlinkPlanDigest: file.plan.dmPrepare.hardlinkPlanDigest,
+      });
+      const steps: string[] = [];
+      converging = new ConfigurationMaintenance(release.installation, {
+        ...release.adapters,
+        prepareFence: async () => receipt("prepared"),
+        settleFence: async () => receipt("settled"),
+        runStep: async (current, ordinal) => {
+          const phase = current.record.steps[ordinal]?.phase ?? "";
+          steps.push(phase);
+          return phase === "configuration-commit"
+            ? { outcome: "committed" as const, appliedRevisionId: revisionId, result: {} }
+            : { outcome: phase === "maintenance-hardlinks" ? links : ("committed" as const) };
+        },
+        leaseHeld: () => false,
+        releaseLease: async () => {},
+      });
+      await converging.prepare(maintenanceId, signal());
+      await converging.applySteps(maintenanceId, apiJobId, signal());
+      await converging.settle(maintenanceId, "complete", signal());
+      expect(readMaintenance(release.installation, maintenanceId).record).toMatchObject({
+        state: "settled",
+        generation: "committed",
+      });
+      return steps;
+    };
+    /** A finish the host CLI ran that committed the update. */
+    const hostFinishCommitted = () => {
+      const updateId = release.updateId();
+      services.writeReleaseRecordAtomically(
+        join(
+          services.releaseUpdateDirectory(release.infraDir, updateId),
+          `attempt-${services.nextAttemptNumber(release.infraDir, updateId)}.json`,
+        ),
+        {
+          version: 1,
+          updateId,
+          attemptId: "3a111111-1111-4111-8111-111111111111",
+          mode: "finish",
+          leaseId: "3b111111-1111-4111-8111-111111111111",
+          leaseChild: null,
+          deadlineAt: new Date(release.clock.now + 600_000).toISOString(),
+          launchedBy: "host-cli",
+          launcherContainerId: null,
+        },
+      );
+      release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    };
+
+    it("records them applied on a committed update whose own links failed", async () => {
+      warn();
+      release.generation.plans[helperRevision] = [linkEntry];
+      release.links.fail = true;
+      await apply();
+      release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+      await tick();
+      expect(record().release?.hardlinks).toBe("failed");
+      expect(await converge()).toContain("maintenance-hardlinks");
+      expect(record()).toMatchObject({
+        state: "settled",
+        release: { outcome: "committed", hardlinks: "applied" },
+      });
+    });
+
+    it("records them on a partial update once a host finish committed it, and not before", async () => {
+      await apply();
+      release.helperExits({ outcome: "partial", committedRevisionId: helperRevision });
+      await tick();
+      expect(record()).toMatchObject({ state: "settled", release: { hardlinks: null } });
+      hostFinishCommitted();
+      await converge();
+      expect(record().release).toMatchObject({ outcome: "partial", hardlinks: "applied" });
+    });
+
+    it("leaves a partial update's links to the finish the agent observes", async () => {
+      await apply();
+      release.helperExits({ outcome: "partial", committedRevisionId: helperRevision });
+      await tick();
+      await converge();
+      expect(record().release).toMatchObject({ outcome: "partial", hardlinks: null });
+    });
+
+    it("keeps them owed when the converge's own links step failed", async () => {
+      await apply();
+      release.helperExits({ outcome: "partial", committedRevisionId: helperRevision });
+      await tick();
+      hostFinishCommitted();
+      await converge("failed_without_effect");
+      expect(record().release?.hardlinks).toBe("failed");
+    });
+
+    it("changes nothing on an update that owes none", async () => {
+      await apply();
+      release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+      await tick();
+      const before = record();
+      expect(before.release?.hardlinks).toBe("unchanged");
+      await converge();
+      expect(record()).toEqual(before);
+    });
+
+    it("records them when the settled converge is settled again, as after a restart", async () => {
+      warn();
+      release.generation.plans[helperRevision] = [linkEntry];
+      release.links.fail = true;
+      await apply();
+      release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+      await tick();
+      expect(record().release?.hardlinks).toBe("failed");
+      // The agent stops before it records them: the first reading fails.
+      const host = release.adapters.release;
+      if (!host) throw Error("No release adapters");
+      const attempts = host.attempts;
+      host.attempts = () => {
+        host.attempts = attempts;
+        throw Error("the agent stopped");
+      };
+      await converge();
+      expect(record().release?.hardlinks).toBe("failed");
+      await converging?.settle(maintenanceId, "complete", signal());
+      expect(record().release?.hardlinks).toBe("applied");
+    });
+
+    it("never records them for an update that settled after the converge", async () => {
+      warn();
+      await converge();
+      release.clock.now += 60_000;
+      release.generation.plans[helperRevision] = [linkEntry];
+      release.links.fail = true;
+      await apply();
+      release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+      await tick();
+      expect(record().release?.hardlinks).toBe("failed");
+      await converging?.settle(maintenanceId, "complete", signal());
+      expect(record().release?.hardlinks).toBe("failed");
+    });
+
+    it("records an empty link plan as unchanged, as nothing is sent for it", async () => {
+      warn();
+      release.generation.plans[helperRevision] = [linkEntry];
+      release.links.fail = true;
+      await apply();
+      release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+      await tick();
+      const file = createMaintenance(release.installation, {
+        plan: plan(),
+        originalContainers: [],
+        apiJobId,
+        leaseId: "88888888-8888-4888-8888-888888888888",
+        now: new Date(release.clock.now),
+      });
+      const receipt = (state: "prepared" | "settled") => ({
+        ...fence(state, file),
+        hardlinkPlanDigest: file.plan.dmPrepare.hardlinkPlanDigest,
+      });
+      const empty = new ConfigurationMaintenance(release.installation, {
+        ...release.adapters,
+        prepareFence: async () => receipt("prepared"),
+        settleFence: async () => receipt("settled"),
+        runStep: async () => ({
+          outcome: "committed" as const,
+          appliedRevisionId: revisionId,
+          result: {},
+        }),
+        leaseHeld: () => false,
+        releaseLease: async () => {},
+      });
+      await empty.prepare(maintenanceId, signal());
+      await empty.applySteps(maintenanceId, apiJobId, signal());
+      await empty.settle(maintenanceId, "complete", signal());
+      expect(
+        readMaintenance(release.installation, maintenanceId).record.steps.map((step) => step.phase),
+      ).not.toContain("maintenance-hardlinks");
+      expect(record().release?.hardlinks).toBe("unchanged");
+    });
+  });
+
+  describe("while an update is open", () => {
+    /** Helper containers by attempt id, with their Docker state. */
+    const helpers: [string, string][] = [];
+    const plan = async (infraDir: string) => {
+      const runtime = {} as OpsRuntime;
+      registerConfigurationMaintenanceSource(runtime, {
+        infraDir,
+        candidateSource: { directory: join(infraDir, "missing-candidates") },
+        stack: {} as Source["stack"],
+        execFile: (async () => ({
+          stdout: helpers.map(([id, state]) => `${id} ${state}\n`).join(""),
+          stderr: "",
+        })) as unknown as Source["execFile"],
+        loadAuthority: async () => {
+          throw Error("not reached");
+        },
+        ownedServices: {} as Source["ownedServices"],
+      });
+      const file = readMaintenance(release.installation, releaseId);
+      return planConfigurationMaintenance(runtime, {
+        installation: release.installation,
+        execution: file.plan.prepare,
+        operation: file.plan.operation,
+        apiParent: file.plan.apiParent,
+        journal: { records: () => [] },
+        signal: signal(),
+      });
+    };
+    beforeEach(() => {
+      helpers.length = 0;
+    });
+
+    it("refuses a prepare of either mode with a conflict naming the update", async () => {
+      await apply();
+      release.helperExits({ outcome: "partial", committedRevisionId: helperRevision });
+      await tick();
+      const refusal = await plan(release.infraDir).catch((error: unknown) => error);
+      expect(refusal).toBeInstanceOf(OpsExecutionFailure);
+      expect(refusal).toMatchObject({ errorClass: "conflict" });
+      expect((refusal as Error).message).toBe(
+        `Update ${release.updateId()} is open; finish or revert it first`,
+      );
+    });
+
+    it("does not count an update whose helper still runs, or restarts, as open", async () => {
+      await apply();
+      const [attempt] = services.listReleaseAttempts(release.infraDir, release.updateId());
+      helpers.push([attempt?.attemptId ?? "", "restarting"]);
+      // Past the refusal, the candidate is read: there is none here.
+      await expect(plan(release.infraDir)).rejects.toThrow("Configuration candidate missing");
+      helpers[0] = [attempt?.attemptId ?? "", "exited"];
+      await expect(plan(release.infraDir)).rejects.toMatchObject({ errorClass: "conflict" });
+    });
+
+    it("refuses as needing recovery when an update record cannot be read", async () => {
+      await apply();
+      writeFileSync(
+        join(services.releaseUpdateDirectory(release.infraDir, release.updateId()), "update.json"),
+        "{",
+        { mode: 0o600 },
+      );
+      await expect(plan(release.infraDir)).rejects.toMatchObject({
+        errorClass: "recovery_required",
+      });
+    });
+  });
+
+  it("cancels the root and the held children, and settles with the helper's restore", async () => {
+    await apply();
+    const cancelled = await release.maintenance.settle(releaseId, "abandon", signal());
+    expect(cancelled.cancelRequestedAt).not.toBeNull();
+    expect(release.leases.readSync(release.leaseId)?.children.map((child) => child.state)).toEqual([
+      "cancel_pending",
+      "cancel_pending",
+    ]);
+    release.helperExits({ outcome: "rolled_back" });
+    await tick();
+    expect(record()).toMatchObject({ state: "settled", release: { outcome: "rolled_back" } });
+  });
+
+  it("answers a cancelled job's calls while its helper restores, and reports the helper's outcome once it exited", async () => {
+    // The apply returns while the helper replaces the services; the job's
+    // cancel then abandons the maintenance.
+    expect((await apply()).outcome).toBe("running");
+    const abandoned = await release.maintenance.settle(releaseId, "abandon", signal());
+    expect(abandoned).toMatchObject({ state: "applying", cancelRequestedAt: expect.any(String) });
+    const lease = release.leases.readSync(release.leaseId);
+    const helper = lease?.children.find((child) => child.phase === "release-helper");
+    if (!lease || !helper) throw Error("The helper's lease child is not recorded");
+    // The helper's forward check refuses from here; its restoring effects stay covered.
+    expect(leaseNodeForward(lease, helper.key, release.clock.now)).toBe(false);
+    expect(helper.state).toBe("cancel_pending");
+    // The job's calls while the helper restores neither wait for it nor change anything.
+    expect(await release.maintenance.settle(releaseId, "abandon", signal())).toMatchObject({
+      state: "applying",
+      cancelRequestedAt: abandoned.cancelRequestedAt,
+    });
+    expect(await release.maintenance.inspect(releaseId)).toMatchObject({ state: "applying" });
+    expect(release.order).toEqual([]);
+    release.helperExits({ outcome: "rolled_back", failedService: "api" });
+    await tick();
+    // What the resumed job reads: the helper's outcome, settled, with the root released.
+    for (const settled of [
+      await release.maintenance.inspect(releaseId),
+      await release.maintenance.settle(releaseId, "abandon", signal()),
+      await release.maintenance.settle(releaseId, "complete", signal()),
+    ])
+      expect(toMaintenanceResult(settled)).toMatchObject({
+        state: "settled",
+        steps: [{ state: "terminal" }],
+        fenceOutcome: "contained",
+        release: { outcome: "rolled_back", failedService: "api" },
+      });
+    expect(release.leases.readSync(release.leaseId)).toBeUndefined();
+    expect(release.docker.calls.filter((call) => call[0] === "run")).toHaveLength(1);
   });
 });

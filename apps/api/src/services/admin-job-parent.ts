@@ -1,12 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   apiJobChildAttemptSchema,
+  CONFIGURATION_MAINTENANCE_BUDGET_MS,
   canonicalJson,
   createControlRootOperationKey,
   type OpsOperation,
   type OpsOperationKind,
   opsExecutionBudget,
   opsOperationFingerprint,
+  RELEASE_MAINTENANCE_BUDGET_MS,
 } from "@openmapx/core/ops";
 import { HEALTH_WAIT_DEADLINE_MS } from "./extension-health-wait";
 import type { JobContext } from "./job-runner";
@@ -75,7 +77,17 @@ function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
         integrations * integrationBudget,
     );
   }
-  if (ctx.jobType === "system.update") return opsExecutionBudget("system.update").processMs;
+  // A revert's 26-hour root is admitted after the job starts, so its parent
+  // gets an update's longer budget rather than the root's own.
+  if (ctx.jobType === "system.update" || ctx.jobType === "system.revert")
+    return opsExecutionBudget("system.update").processMs;
+  // A converge reads the drift first, then runs a configuration maintenance
+  // under its own root, which the first, short read must not bound.
+  if (ctx.jobType === "system.converge") return 2 * CONFIGURATION_MAINTENANCE_BUDGET_MS;
+  // A release selection pulls its images first, then runs its maintenance
+  // under a full release root, which the release helper's attempts need.
+  if (ctx.jobType === "platform.apply")
+    return opsExecutionBudget("release.images.pull").processMs + RELEASE_MAINTENANCE_BUDGET_MS;
   if (ctx.jobType === "service.start" || ctx.jobType === "service.apply") {
     // Fixed current workflow: render, inspect, start the coordinator, await its
     // one-minute readiness window, apply hardlinks, then start/recreate service.

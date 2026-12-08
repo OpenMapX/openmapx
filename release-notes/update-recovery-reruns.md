@@ -44,7 +44,7 @@ configuration queue, so the field was always `false`.
 
 ## Who is affected
 
-Operators who update through the admin panel or `openmapx system update`, and
+Operators who update through the admin panel or `openmapx update apply`, and
 clients of the administration API that read `publisherCleanupFailed` from
 configuration results (integration credentials and bindings, transit feed
 credentials and configuration job results).

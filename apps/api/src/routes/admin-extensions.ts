@@ -72,6 +72,11 @@ import {
 import { ExtensionStoreError } from "../services/extension-store-error";
 import { jobRunner } from "../services/job-runner";
 import {
+  refuseWhileUpdateOpen,
+  UpdateOpenConflict,
+  UpdateOpenUnknown,
+} from "../services/open-update-guard";
+import {
   lookupMaintenanceJob,
   MaintenanceRequestConflict,
 } from "../services/retained-maintenance-job";
@@ -977,6 +982,14 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     const digest = extensionSettingsRequestDigest(manifest.id, values);
     const intent = (serviceId: string) => ({ service: serviceId, request: digest });
     try {
+      // A retry of a recorded request returns its jobs, even while an update
+      // is open. A new one is checked before the request's transaction opens,
+      // since the check asks the agent.
+      if (
+        applied.length > 0 &&
+        !(await findRecordedExtensionSettingsRequest(actorId, idempotencyKey, digest))
+      )
+        await refuseWhileUpdateOpen("service.apply", {}, actorId);
       const jobIds = await withExtensionSettingsRequestLock(actorId, idempotencyKey, async (tx) => {
         let earlier = await findRecordedExtensionSettingsRequest(
           actorId,
@@ -1049,7 +1062,11 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       reply.status(202);
       return { jobIds };
     } catch (error) {
-      if (error instanceof ExtensionSettingsRequestBusy)
+      if (
+        error instanceof ExtensionSettingsRequestBusy ||
+        error instanceof UpdateOpenConflict ||
+        error instanceof UpdateOpenUnknown
+      )
         return reply.status(409).send({ error: error.message });
       if (
         error instanceof MaintenanceRequestConflict ||

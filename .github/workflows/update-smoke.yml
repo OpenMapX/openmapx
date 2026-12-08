@@ -1,11 +1,14 @@
 name: Update smoke
 
 # Installs a release built from the checkout through a local registry and
-# updates it to later releases with an authenticated `system update`, also
+# updates it to later releases with an authenticated `update apply`, also
 # through the failures the update system must contain
 # (scripts/ci/update-smoke.sh). It is expensive and not a required check, so
 # pull requests run it only when they touch what an update executes; main and
-# a nightly run cover everything else.
+# a nightly run cover everything else. Only the nightly and manual runs add the
+# lifecycle cases (migrations, failed and slow migrations, revert, changed
+# definitions, the launcher, the PostgreSQL major guard, the published release)
+# in a job of their own, so no pull request or main run takes longer for them.
 on:
   workflow_dispatch:
   push:
@@ -75,6 +78,54 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: update-smoke-diagnostics
+          path: ${{ runner.temp }}/update-smoke-diagnostics
+          if-no-files-found: warn
+          retention-days: 7
+
+  # The lifecycle cases take over an hour together, so they run in two shards,
+  # each on a fresh runner. The run step's own timeout ends a stalled shard as a
+  # failure before the job's, so its diagnostics are still uploaded.
+  update-smoke-lifecycle:
+    name: lifecycle (${{ matrix.shard }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: migrations
+            cases: migration failing_migration slow_migration unhealthy_after_migration
+          - shard: engines
+            cases: definition_change postgres_major real_previous_release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install, update and check the stack
+        timeout-minutes: 80
+        env:
+          UPDATE_SMOKE_DIAGNOSTICS_DIR: ${{ runner.temp }}/update-smoke-diagnostics
+          UPDATE_SMOKE_INCOMPATIBLE_EXTENSION: ""
+          UPDATE_SMOKE_LIFECYCLE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '' }}
+          UPDATE_SMOKE_CASES: ${{ matrix.cases }}
+        run: bash scripts/ci/update-smoke.sh
+
+      - name: Preserve the diagnostics of a failed or stopped shard
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-smoke-diagnostics-${{ matrix.shard }}
           path: ${{ runner.temp }}/update-smoke-diagnostics
           if-no-files-found: warn
           retention-days: 7

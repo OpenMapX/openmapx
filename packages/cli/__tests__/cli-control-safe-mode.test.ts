@@ -198,7 +198,7 @@ describe("openmapx control safe-mode", () => {
     expect(dockerCalls()).toEqual([]);
     expect(printed.join("\n")).toContain("OPENMAPX_SAFE_MODE=1");
     expect(printed.join("\n")).toContain(
-      "Remove it, then run `pnpm openmapx compose up`, which recreates the api container with the changed environment",
+      "Remove it, then run `openmapx compose up`, which recreates the api container with the changed environment",
     );
   });
 

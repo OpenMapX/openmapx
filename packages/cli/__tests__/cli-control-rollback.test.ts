@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { leaseStoreDirectory, openLeaseStore } from "@openmapx/core/build-artifacts";
@@ -10,7 +18,10 @@ import { renderComposeForRepo } from "../src/commands/compose";
 import { registerControlCommands } from "../src/commands/control";
 import { dockerCompose, dockerComposeStream } from "../src/lib/docker";
 import { applyGeneratedHardlinksBeforeStart } from "../src/lib/hardlinks";
+import { imagePresent, pullGenerationImage } from "../src/lib/host-release-attempt";
 import { assertDatabaseAllowsRollback, planRollback, type RollbackPlan } from "../src/lib/rollback";
+import { readRollbackDrift } from "../src/lib/rollback-host";
+import { generationImages } from "../src/release-helper/revert";
 
 vi.setConfig({ testTimeout: 60000 });
 
@@ -26,12 +37,28 @@ vi.mock("../src/lib/hardlinks", async (original) => ({
   ...(await original<typeof import("../src/lib/hardlinks")>()),
   applyGeneratedHardlinksBeforeStart: vi.fn(async () => undefined),
 }));
+vi.mock("../src/lib/rollback-host", async (original) => ({
+  ...(await original<typeof import("../src/lib/rollback-host")>()),
+  readRollbackDrift: vi.fn(),
+}));
+vi.mock("../src/release-helper/revert", async (original) => ({
+  ...(await original<typeof import("../src/release-helper/revert")>()),
+  generationImages: vi.fn(),
+}));
+vi.mock("../src/lib/host-release-attempt", async (original) => ({
+  ...(await original<typeof import("../src/lib/host-release-attempt")>()),
+  imagePresent: vi.fn(),
+  pullGenerationImage: vi.fn(),
+}));
 
-const ids = ["alpha", "api", "data-manager", "ops-agent", "postgis"];
+const ids = ["alpha", "api", "community-tiles", "data-manager", "ops-agent", "postgis", "web"];
 let root: string;
 let infraDir: string;
 let printed: string[];
+/** What the rollback did, in order, with the generation current when it did it. */
+let events: Array<{ event: string; current: string | null }>;
 
+/** A release manifest; a higher digit is a later release. */
 function manifest(release: string, digit: string, when?: number): services.ReleaseManifest {
   return {
     schemaVersion: 1,
@@ -44,7 +71,33 @@ function manifest(release: string, digit: string, when?: number): services.Relea
     ) as services.ReleaseManifest["images"],
     ...releaseProvenance(),
     ...(when ? { databaseMigrationHead: { tag: `00${digit}0_release`, when } } : {}),
+    sourceSequence: Number(digit),
   };
+}
+
+function record(event: string) {
+  events.push({ event, current: services.currentConfigurationGeneration(infraDir) });
+}
+
+/** The services the rollback recreated, in order. */
+function recreated(): string[] {
+  return vi
+    .mocked(dockerComposeStream)
+    .mock.calls.map((call) => call[0])
+    .filter((args) => args[0] === "up")
+    .map((args) => args.at(-1) ?? "");
+}
+
+function generations(): string[] {
+  return readdirSync(join(infraDir, services.CONFIGURATION_GENERATIONS)).filter((name) =>
+    name.startsWith("cfg1_"),
+  );
+}
+
+function rollbackLeases() {
+  return openLeaseStore({ directory: leaseStoreDirectory(infraDir), purpose: "test" })
+    .list()
+    .filter((lease) => lease.ownerKind === "control.rollback");
 }
 
 function newestAppliedMigration(value: number | "fails") {
@@ -91,9 +144,27 @@ beforeEach(() => {
   vi.spyOn(process, "exit").mockImplementation((code) => {
     throw Error(`exit:${code}`);
   });
-  vi.mocked(dockerComposeStream).mockReset().mockResolvedValue(0);
+  events = [];
+  vi.mocked(dockerComposeStream)
+    .mockReset()
+    .mockImplementation(async (args) => {
+      record(`recreate ${args.at(-1)}`);
+      return 0;
+    });
   vi.mocked(dockerCompose).mockReset();
-  vi.mocked(applyGeneratedHardlinksBeforeStart).mockClear();
+  vi.mocked(applyGeneratedHardlinksBeforeStart)
+    .mockReset()
+    .mockImplementation(async () => {
+      record("applyGeneratedHardlinksBeforeStart");
+    });
+  vi.mocked(readRollbackDrift).mockReset().mockResolvedValue({});
+  vi.mocked(generationImages).mockReset().mockResolvedValue([]);
+  vi.mocked(imagePresent).mockReset().mockResolvedValue(true);
+  vi.mocked(pullGenerationImage)
+    .mockReset()
+    .mockImplementation(async (reference) => {
+      record(`pull ${reference}`);
+    });
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -116,7 +187,7 @@ describe("rollback plan", () => {
   it("targets the configuration applied with the previous release", async () => {
     expect(() => planRollback(infraDir)).toThrow(/No configuration/);
     const first = await render(["alpha"], manifest("release-1", "1", 100));
-    expect(() => planRollback(infraDir)).toThrow(/No retained configuration pins another release/);
+    expect(() => planRollback(infraDir)).toThrow(/No retained configuration pins an older release/);
     const second = await render(["alpha", "api"], manifest("release-2", "2", 200));
     // A later render keeps release-2, so the target stays the first generation.
     const third = await render(["alpha", "api"], manifest("release-2", "2", 200));
@@ -224,34 +295,36 @@ describe("openmapx control rollback", () => {
     expect(dockerComposeStream).not.toHaveBeenCalled();
   });
 
-  it("renders the previous configuration and release again and recreates in self-update order", async () => {
-    const previous = await render(["alpha", "data-manager"], manifest("release-1", "1", 100));
-    const current = await render(
-      ["alpha", "api", "data-manager", "ops-agent", "postgis"],
-      manifest("release-2", "2", 200),
-    );
+  it("makes the previous generation current without rendering and recreates drifted services agent first", async () => {
+    const roots = ["api", "ops-agent", "postgis", "web"];
+    const previous = await render(roots, manifest("release-1", "1", 100));
+    const current = await render(roots, manifest("release-2", "2", 200));
+    const before = generations();
     newestAppliedMigration(90);
+    vi.mocked(readRollbackDrift).mockResolvedValue({
+      "ops-agent": "image",
+      api: "image",
+      web: "current",
+      postgis: "definition",
+    });
     await expect(rollback("--yes")).rejects.toThrow("exit:0");
-    const applied = services.currentConfigurationGeneration(infraDir);
-    expect(applied).not.toBe(current);
-    assert.isNotNull(applied);
-    // A second rollback goes forward again.
-    expect(services.readPreviousReleaseGeneration(infraDir, applied)).toBe(current);
+    expect(generations().sort()).toEqual(before.sort());
+    expect(services.currentConfigurationGeneration(infraDir)).toBe(previous);
     expect(services.readAppliedRelease(infraDir)?.manifest.release).toBe("release-1");
-    expect(services.readGenerationConfiguration(infraDir, applied).selectedRoots).toEqual(
-      services.readGenerationConfiguration(infraDir, previous).selectedRoots,
-    );
-    expect(services.readDesiredSelection(infraDir).roots).toEqual(["alpha", "data-manager"]);
-    const compose = readFileSync(
-      join(infraDir, services.CURRENT_CONFIGURATION, "docker-compose.generated.yml"),
-      "utf8",
-    );
-    expect(compose).toContain(manifest("release-1", "1").images["data-manager"]);
-    expect(applyGeneratedHardlinksBeforeStart).toHaveBeenCalled();
-    expect(vi.mocked(dockerComposeStream).mock.calls.map((call) => call[0])).toEqual([
-      ["up", "-d", "--no-deps", "alpha"],
-      ["up", "-d", "--no-deps", "data-manager"],
+    expect(vi.mocked(readRollbackDrift).mock.calls).toEqual([[infraDir, previous]]);
+    expect(recreated()).toEqual(["ops-agent", "api", "postgis"]);
+    expect(vi.mocked(dockerComposeStream).mock.calls[0]?.[0]).toEqual([
+      "up",
+      "-d",
+      "--force-recreate",
+      "--no-deps",
+      "--pull",
+      "never",
+      "ops-agent",
     ]);
+    // Every recreate ran from the previous generation.
+    expect(events.every(({ current: at }) => at === previous)).toBe(true);
+    expect(rollbackLeases()).toEqual([]);
     const audit = readFileSync(join(infraDir, "state/ops-agent/control-audit.jsonl"), "utf8");
     const lastAudit = audit.trim().split("\n").at(-1);
     assert.isDefined(lastAudit);
@@ -263,35 +336,183 @@ describe("openmapx control rollback", () => {
     });
   });
 
-  it("stops at the first service that fails to recreate and releases the lease", async () => {
-    await render(["alpha", "postgis"], manifest("release-1", "1", 100));
-    await render(["alpha", "postgis", "ops-agent"], manifest("release-2", "2", 200));
-    newestAppliedMigration(100);
-    vi.mocked(dockerComposeStream).mockResolvedValueOnce(0).mockResolvedValueOnce(3);
-    await expect(rollback("--yes")).rejects.toThrow("exit:3");
-    expect(vi.mocked(dockerComposeStream).mock.calls.map((call) => call[0])).toEqual([
-      ["up", "-d", "--no-deps", "alpha"],
-      ["up", "-d", "--no-deps", "postgis"],
-    ]);
-    expect(printed.join("\n")).toContain("Recreating postgis failed (exit 3)");
-    expect(printed.join("\n")).toContain("run `pnpm openmapx compose up` to finish");
-    expect(
-      openLeaseStore({ directory: leaseStoreDirectory(infraDir), purpose: "test" }).list(),
-    ).toEqual([]);
+  it("recreates a service without a drift reading, and a missing one", async () => {
+    await render(["alpha", "api", "postgis"], manifest("release-1", "1", 100));
+    await render(["alpha", "api", "postgis"], manifest("release-2", "2", 200));
+    newestAppliedMigration(90);
+    vi.mocked(readRollbackDrift).mockResolvedValue({ api: "current", postgis: "missing" });
+    await expect(rollback("--yes")).rejects.toThrow("exit:0");
+    expect(recreated()).toEqual(["postgis", "alpha"]);
   });
-  it("records the rollback in the audit file when it fails after its commit", async () => {
+
+  it("recreates every service the previous configuration enables when drift cannot be read", async () => {
+    await render(["alpha", "api"], manifest("release-1", "1", 100));
+    await render(["alpha", "api"], manifest("release-2", "2", 200));
+    newestAppliedMigration(90);
+    vi.mocked(readRollbackDrift).mockRejectedValue(new Error("docker is gone"));
+    await expect(rollback("--yes")).rejects.toThrow("exit:0");
+    expect(recreated()).toEqual(["api", "alpha"]);
+    expect(printed.join("\n")).toContain("docker is gone");
+  });
+
+  it("refuses to roll forward after a revert", async () => {
+    const older = await render(["alpha"], manifest("release-1", "1", 100));
+    const newer = await render(["alpha"], manifest("release-2", "2", 200));
+    // A revert makes the older generation current again and keeps the newer one.
+    await services.makeGenerationCurrent(infraDir, older);
+    newestAppliedMigration(90);
+    await expect(rollback("--yes")).rejects.toThrow(
+      "No retained configuration pins an older release",
+    );
+    expect(services.currentConfigurationGeneration(infraDir)).toBe(older);
+    expect(generations()).toContain(newer);
+    expect(dockerComposeStream).not.toHaveBeenCalled();
+  });
+
+  it("applies the target's hardlink plan before the recreates", async () => {
+    const previous = await render(["alpha"], manifest("release-1", "1", 100));
+    await render(["alpha"], manifest("release-2", "2", 200));
+    newestAppliedMigration(90);
+    await expect(rollback("--yes")).rejects.toThrow("exit:0");
+    expect(events.map(({ event }) => event)).toEqual([
+      "applyGeneratedHardlinksBeforeStart",
+      "recreate alpha",
+    ]);
+    expect(events[0]?.current).toBe(previous);
+  });
+
+  it("pulls a removed engine image before moving the pointer", async () => {
+    const previous = await render(["alpha"], manifest("release-1", "1", 100));
+    const current = await render(["alpha"], manifest("release-2", "2", 200));
+    newestAppliedMigration(90);
+    const engine = "fixture/martin:0.9";
+    vi.mocked(generationImages).mockResolvedValue(["fixture/alpha:1", engine]);
+    const pulled = new Set<string>();
+    vi.mocked(imagePresent).mockImplementation(
+      async (reference) => reference !== engine || pulled.has(reference),
+    );
+    vi.mocked(pullGenerationImage).mockImplementation(async (reference) => {
+      record(`pull ${reference}`);
+      pulled.add(reference);
+    });
+    await expect(rollback("--yes")).rejects.toThrow("exit:0");
+    expect(vi.mocked(generationImages).mock.calls).toEqual([[infraDir, previous]]);
+    expect(events[0]).toEqual({ event: `pull ${engine}`, current });
+    expect(events.slice(1).every(({ current: at }) => at === previous)).toBe(true);
+    expect(vi.mocked(pullGenerationImage).mock.calls.map((call) => call[0])).toEqual([engine]);
+  });
+
+  it("refuses with the image named and changes nothing when a pull fails", async () => {
+    await render(["alpha"], manifest("release-1", "1", 100));
+    const current = await render(["alpha"], manifest("release-2", "2", 200));
+    newestAppliedMigration(90);
+    vi.mocked(generationImages).mockResolvedValue(["fixture/martin:0.9"]);
+    vi.mocked(imagePresent).mockResolvedValue(false);
+    vi.mocked(pullGenerationImage).mockRejectedValue(new Error("manifest unknown"));
+    await expect(rollback("--yes")).rejects.toThrow(
+      "The image fixture/martin:0.9 could not be pulled, so nothing was rolled back: manifest unknown",
+    );
+    expect(services.currentConfigurationGeneration(infraDir)).toBe(current);
+    expect(dockerComposeStream).not.toHaveBeenCalled();
+    expect(rollbackLeases()).toEqual([]);
+  });
+
+  it("restores retired services through the target's selection", async () => {
+    await render(["alpha", "community-tiles"], manifest("release-1", "1", 100));
+    // The newer release retired community-tiles.
+    await render(["alpha"], manifest("release-2", "2", 200));
+    expect(services.readServiceSelectionFile(infraDir)).not.toContain("community-tiles");
+    newestAppliedMigration(90);
+    await expect(rollback("--yes")).rejects.toThrow("exit:0");
+    expect(services.readServiceSelectionFile(infraDir)).toContain("community-tiles");
+    expect(recreated()).toContain("community-tiles");
+  });
+
+  it("keeps the host lease held when a recreate fails, and attempts the rest", async () => {
+    await render(["alpha", "api", "postgis"], manifest("release-1", "1", 100));
+    await render(["alpha", "api", "postgis"], manifest("release-2", "2", 200));
+    newestAppliedMigration(90);
+    vi.mocked(dockerComposeStream).mockImplementation(async (args) =>
+      args.at(-1) === "api" ? 3 : 0,
+    );
+    await expect(rollback("--yes")).rejects.toThrow("exit:1");
+    expect(recreated()).toEqual(["api", "postgis", "alpha"]);
+    const output = printed.join("\n");
+    expect(output).toContain("Recreating api failed (exit 3)");
+    expect(output).toContain("did not start from it");
+    expect(output).toContain("openmapx control resolve --op");
+    // Its outcome is unknown: the targets stay held until the operator resolves it.
+    const leases = rollbackLeases();
+    expect(leases).toHaveLength(1);
+    expect(leases[0]?.state).toBe("recovery_required");
+  });
+
+  it("says so when the previous configuration kept no Traefik routes", async () => {
+    const previous = await render(["alpha"], manifest("release-1", "1", 100));
+    await render(["alpha"], manifest("release-2", "2", 200));
+    rmSync(join(infraDir, services.CONFIGURATION_GENERATIONS, previous, "traefik"), {
+      recursive: true,
+    });
+    newestAppliedMigration(90);
+    await expect(rollback("--yes")).rejects.toThrow("exit:0");
+    expect(services.currentConfigurationGeneration(infraDir)).toBe(previous);
+    expect(printed.join("\n")).toContain(
+      "That configuration was applied before its Traefik routes were kept with it, so the routes stay as they are now.",
+    );
+  });
+
+  it("warns with variable names when .env changed since the target", async () => {
+    await render(["alpha"], manifest("release-1", "1", 100));
+    await render(["alpha"], manifest("release-2", "2", 200));
+    const envFile = join(infraDir, ".env");
+    writeFileSync(envFile, "NEW_VAR=1\n");
+    chmodSync(envFile, 0o600);
+    newestAppliedMigration(90);
+    await expect(rollback()).rejects.toThrow("exit:0");
+    const output = printed.join("\n");
+    expect(output).toContain(
+      "`.env` has changed since this configuration was applied. The services will start with today's `.env`.",
+    );
+    expect(output).toContain("Added since: NEW_VAR");
+  });
+
+  it("keeps the services held and audits the rollback when it fails after its commit", async () => {
     await render(["alpha"], manifest("release-1", "1", 100));
     const current = await render(["alpha"], manifest("release-2", "2", 200));
     newestAppliedMigration(100);
     vi.mocked(applyGeneratedHardlinksBeforeStart).mockRejectedValueOnce(new Error("links failed"));
-    await expect(rollback("--yes")).rejects.toThrow("links failed");
+    await expect(rollback("--yes")).rejects.toThrow("exit:1");
     expect(services.currentConfigurationGeneration(infraDir)).not.toBe(current);
+    const output = printed.join("\n");
+    expect(output).toContain("links failed");
+    expect(output).toContain("The previous configuration is current, but the rollback stopped");
+    expect(output).toContain("openmapx control resolve --op");
+    const leases = rollbackLeases();
+    expect(leases).toHaveLength(1);
+    expect(leases[0]?.state).toBe("recovery_required");
     const audit = readFileSync(join(infraDir, "state/ops-agent/control-audit.jsonl"), "utf8");
     expect(JSON.parse(audit.trim().split("\n").at(-1) ?? "")).toMatchObject({
       action: "rollback",
       from: current,
-      exitCode: null,
+      exitCode: 1,
       error: "links failed",
     });
+  });
+
+  it("attempts the remaining recreates when one cannot be started, and keeps the services held", async () => {
+    await render(["alpha", "api", "postgis"], manifest("release-1", "1", 100));
+    await render(["alpha", "api", "postgis"], manifest("release-2", "2", 200));
+    newestAppliedMigration(90);
+    vi.mocked(dockerComposeStream).mockImplementation(async (args) => {
+      if (args.at(-1) === "api") throw new Error("spawn docker ENOENT");
+      return 0;
+    });
+    await expect(rollback("--yes")).rejects.toThrow("exit:1");
+    expect(recreated()).toEqual(["api", "postgis", "alpha"]);
+    const output = printed.join("\n");
+    expect(output).toContain("Recreating api failed (spawn docker ENOENT)");
+    expect(output).toContain("did not start from it");
+    expect(output).toContain("openmapx control resolve --op");
+    expect(rollbackLeases()[0]?.state).toBe("recovery_required");
   });
 });

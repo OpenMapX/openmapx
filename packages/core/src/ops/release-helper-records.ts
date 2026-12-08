@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import z from "zod/v4";
 import { COMPONENT_ID_PATTERN } from "../component-id";
 import { RELEASE_ID_PATTERN } from "../services/release-manifest";
+import { knownFields } from "./known-fields";
 
 /** Interface versions this release can launch and accept. */
 export const RELEASE_HELPER_INTERFACE_VERSIONS = [1] as const;
@@ -262,6 +263,48 @@ export function parseReleaseProgress(raw: unknown): ReleaseProgress {
   };
 }
 
+const { manifest: _manifest, ...releaseTargetStatusShape } = releaseTarget.shape;
+
+/**
+ * `update.json` as the agent reports it in `release.status`: only the fields
+ * this release knows, and the target without its manifest. A reporter picks
+ * these fields with `knownFields` before it sends them.
+ */
+export const releaseUpdateStatusSchema = z.strictObject({
+  ...releaseUpdateRecordSchema.shape,
+  from: z.strictObject(releaseUpdateRecordSchema.shape.from.shape),
+  to: z.strictObject(releaseTargetStatusShape),
+});
+export type ReleaseUpdateStatus = z.infer<typeof releaseUpdateStatusSchema>;
+
+/**
+ * `progress.json` as the agent reports it in `release.status`: the fields
+ * {@link parseReleaseProgress} returns, so a phase it could not read is the
+ * empty text.
+ */
+export const releaseProgressStatusSchema = z.strictObject({
+  ...releaseProgressSchema.shape,
+  phase: z.string().max(RELEASE_PROGRESS_PHASE_LENGTH),
+  fingerprintBefore: z
+    .strictObject({
+      newestMigrationAt: databaseFingerprint.shape.newestMigrationAt,
+      extensionMigrations: z.strictObject(databaseFingerprint.shape.extensionMigrations.shape),
+    })
+    .nullable(),
+  services: z.array(z.strictObject(progressService.shape)).max(RELEASE_PLAN_ENTRIES),
+});
+export type ReleaseProgressStatus = z.infer<typeof releaseProgressStatusSchema>;
+
+/** The update as `release.status` reports it: its known fields, without the manifest. */
+export function reportedReleaseUpdate(update: ReleaseUpdateRecord): ReleaseUpdateStatus {
+  return releaseUpdateStatusSchema.parse(knownFields(releaseUpdateStatusSchema, update));
+}
+
+/** Parsed progress as `release.status` reports it: its known fields only. */
+export function reportedReleaseProgress(progress: ReleaseProgress): ReleaseProgressStatus {
+  return releaseProgressStatusSchema.parse(knownFields(releaseProgressStatusSchema, progress));
+}
+
 export const UPDATE_STATUS_STATES = ["updating", "failed", "none"] as const;
 export type UpdateStatusState = (typeof UPDATE_STATUS_STATES)[number];
 
@@ -300,35 +343,6 @@ export function parseUpdateStatusFile(raw: unknown): UpdateStatusFile {
   return updateStatusFileReader.parse(raw);
 }
 
-type Shaped = { _zod: { def: { type: string; [key: string]: unknown } } };
-
-/** The value with only the keys `schema` declares, at every depth. */
-function knownFields(schema: Shaped, value: unknown): unknown {
-  if (value === null || typeof value !== "object") return value;
-  const def = schema._zod.def;
-  switch (def.type) {
-    case "object": {
-      const shape = def.shape as Record<string, Shaped>;
-      const record = value as Record<string, unknown>;
-      return Object.fromEntries(
-        Object.entries(shape)
-          .filter(([key]) => record[key] !== undefined)
-          .map(([key, inner]) => [key, knownFields(inner, record[key])]),
-      );
-    }
-    case "array":
-      return (value as unknown[]).map((entry) => knownFields(def.element as Shaped, entry));
-    case "nullable":
-    case "optional":
-    case "readonly":
-      return knownFields(def.innerType as Shaped, value);
-    case "pipe":
-      return knownFields(def.in as Shaped, value);
-    default:
-      return value;
-  }
-}
-
 /**
  * The bytes a writer stores for `value`: validated against the record's
  * schema, bounds included, with only the fields that schema declares, as
@@ -336,5 +350,5 @@ function knownFields(schema: Shaped, value: unknown): unknown {
  */
 export function encodeReleaseRecord(schema: z.ZodType, value: unknown): string {
   const parsed = schema.parse(value);
-  return `${JSON.stringify(knownFields(schema as unknown as Shaped, parsed), null, 2)}\n`;
+  return `${JSON.stringify(knownFields(schema, parsed), null, 2)}\n`;
 }

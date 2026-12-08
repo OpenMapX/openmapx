@@ -33,7 +33,7 @@ export type { ApplyHardlinkResult, HardlinkEntry };
 export class DataManagerUnavailableError extends Error {
   constructor(baseUrl: string, entries: number) {
     super(
-      `The hardlink plan (${entries} ${entries === 1 ? "entry" : "entries"}) was not applied: data-manager applies it inside its container, whose mounts confine every link to the data directory, and it is not reachable at ${baseUrl}. Start data-manager (pnpm openmapx services start data-manager), then run pnpm openmapx data link.`,
+      `The hardlink plan (${entries} ${entries === 1 ? "entry" : "entries"}) was not applied: data-manager applies it inside its container, whose mounts confine every link to the data directory, and it is not reachable at ${baseUrl}. Start data-manager (openmapx services start data-manager), then run openmapx data link.`,
     );
     this.name = "DataManagerUnavailableError";
   }
@@ -43,7 +43,7 @@ export class DataManagerUnavailableError extends Error {
 export class DataManagerBusyError extends Error {
   constructor(entries?: number) {
     super(
-      `The hardlink plan${entries === undefined ? "" : ` (${entries} ${entries === 1 ? "entry" : "entries"})`} was not applied: data-manager is running another data job or a configuration change. Run pnpm openmapx data link once it has finished.`,
+      `The hardlink plan${entries === undefined ? "" : ` (${entries} ${entries === 1 ? "entry" : "entries"})`} was not applied: data-manager is running another data job or a configuration change. Run openmapx data link once it has finished.`,
     );
     this.name = "DataManagerBusyError";
   }
@@ -221,7 +221,7 @@ async function applyCurrentHardlinks(
     if (error instanceof control.GenerationLinkNotApplied && error.reason === "unavailable")
       throw new DataManagerUnavailableError(baseUrl, plan.length);
     if (error instanceof control.GenerationLinkUnknown)
-      error.message = `Data-manager did not report whether it applied the hardlink plan (${plan.length} ${plan.length === 1 ? "entry" : "entries"}). Applying the plan again links nothing twice: run pnpm openmapx data link once data-manager answers.`;
+      error.message = `Data-manager did not report whether it applied the hardlink plan (${plan.length} ${plan.length === 1 ? "entry" : "entries"}). Applying the plan again links nothing twice: run openmapx data link once data-manager answers.`;
     throw error;
   }
   return { ...result, applied: true, planPath, via: "data-manager" };

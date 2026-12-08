@@ -139,6 +139,13 @@ export async function completeAdminReauthenticationRequest<T>(
 ): Promise<T> {
   return completeAdminReauthenticationBound<T>(url, options);
 }
+const convergeAdminSystemBound = bindAdminOperation("convergeAdminSystem");
+export async function convergeAdminSystemRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return convergeAdminSystemBound<T>(url, options);
+}
 const createAdminAccountBound = bindAdminOperation("createAdminAccount");
 export async function createAdminAccountRequest<T>(
   url: string,
@@ -300,6 +307,13 @@ export async function extendPrivacyAdminCaseRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return extendPrivacyAdminCaseBound<T>(url, options);
+}
+const finishAdminSystemUpdateBound = bindAdminOperation("finishAdminSystemUpdate");
+export async function finishAdminSystemUpdateRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return finishAdminSystemUpdateBound<T>(url, options);
 }
 const getAdminAccountDeliveryBound = bindAdminOperation("getAdminAccountDelivery");
 export async function getAdminAccountDeliveryRequest<T>(
@@ -1142,6 +1156,13 @@ export async function retryAdminActivityJobRecoveryRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return retryAdminActivityJobRecoveryBound<T>(url, options);
+}
+const revertAdminSystemUpdateBound = bindAdminOperation("revertAdminSystemUpdate");
+export async function revertAdminSystemUpdateRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return revertAdminSystemUpdateBound<T>(url, options);
 }
 const rotateAdminDawarichOidcSecretBound = bindAdminOperation("rotateAdminDawarichOidcSecret");
 export async function rotateAdminDawarichOidcSecretRequest<T>(

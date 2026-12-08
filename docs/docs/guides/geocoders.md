@@ -86,8 +86,8 @@ source data from data-manager and has no CLI build step.
 Enable and start:
 
 ```bash
-pnpm openmapx services enable photon
-pnpm openmapx services start photon
+openmapx services enable photon
+openmapx services start photon
 ```
 
 On first boot the container downloads the selected index (`planet` by default) into its
@@ -95,7 +95,7 @@ bind-mounted data directory (`data/photon/`) and stays in Docker's `starting`
 state until it's ready. Allow time for both download and extraction; index size and bandwidth vary. Watch it:
 
 ```bash
-pnpm openmapx services logs photon --follow
+openmapx services logs photon --follow
 ```
 
 Subsequent starts reuse the cached index.
@@ -110,8 +110,8 @@ PHOTON_REGION=germany
 ```
 
 ```bash
-pnpm openmapx compose render
-pnpm openmapx services start photon
+openmapx compose render
+openmapx services start photon
 ```
 
 The container has an 8 GiB memory ceiling. Measure use for your index and query
@@ -142,11 +142,11 @@ Nominatim _consumes_ an `osm-pbf`, so download the
 extract and link it into place before starting:
 
 ```bash
-pnpm openmapx data download osm europe/germany   # or "planet" for worldwide
-pnpm openmapx services enable nominatim
-pnpm openmapx compose render
-pnpm openmapx data link
-pnpm openmapx services start nominatim
+openmapx data download osm europe/germany   # or "planet" for worldwide
+openmapx services enable nominatim
+openmapx compose render
+openmapx data link
+openmapx services start nominatim
 ```
 
 The link step supplies `data.osm.pbf` under the container's input mount. The
@@ -155,7 +155,7 @@ outlast the ten-minute health-check startup grace. Follow the logs and query
 readiness instead of treating grace expiry as proof of failure:
 
 ```bash
-pnpm openmapx services logs nominatim --follow
+openmapx services logs nominatim --follow
 ```
 
 The manifest sets a 64 GiB memory ceiling. This is not a measured import peak
@@ -198,9 +198,9 @@ Pelias build, which stages the PBF, downloads Who's On First, imports both into 
 temporary Elasticsearch node, and builds the Placeholder database:
 
 ```bash
-pnpm openmapx data download osm europe/germany   # or "planet"
-pnpm openmapx services enable pelias
-pnpm openmapx services build pelias --region europe/germany
+openmapx data download osm europe/germany   # or "planet"
+openmapx services enable pelias
+openmapx services build pelias --region europe/germany
 ```
 
 The build writes its prepared data under `data/pelias/` (the OSM PBF, Who's On
@@ -219,9 +219,9 @@ live consumers don't mix.
 Start the runtime services:
 
 ```bash
-pnpm openmapx compose render
-pnpm openmapx data link
-pnpm openmapx services start --preset pelias
+openmapx compose render
+openmapx data link
+openmapx services start --preset pelias
 ```
 
 The link step wires the Placeholder and PIP services to the data the build
@@ -252,8 +252,8 @@ app and inspect the attribution beneath suggestions to identify the provider.
 You can also check container health directly:
 
 ```bash
-pnpm openmapx services status photon       # or another single service ID
-pnpm openmapx check                        # one-shot status across the stack
+openmapx services status photon       # or another single service ID
+openmapx check                        # one-shot status across the stack
 ```
 
 To rule the orchestrator out and confirm the engine itself is serving, query its

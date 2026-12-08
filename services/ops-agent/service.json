@@ -16,7 +16,7 @@
     "tag": "main",
     "stopGracePeriod": "45s",
     "expose": [4300],
-    "user": "${UID:?UID must be set, run pnpm openmapx compose render}:${GID:?GID must be set, run pnpm openmapx compose render}",
+    "user": "${UID:?UID must be set, run openmapx compose render}:${GID:?GID must be set, run openmapx compose render}",
     "environment": {
       "HOME": "/home/node",
       "HOST": "0.0.0.0",

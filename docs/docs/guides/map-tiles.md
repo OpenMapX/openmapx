@@ -60,7 +60,7 @@ their shared sprite sheet itself.
 ### 1. Download glyphs
 
 ```bash
-pnpm openmapx data download fonts
+openmapx data download fonts
 ```
 
 This installs the OpenMapTiles glyph PBF tree atomically at
@@ -73,8 +73,8 @@ package generation uses the self-hosted OpenMapX dataset.
 Download an OSM extract and build the OpenMapTiles-schema MBTiles archive:
 
 ```bash
-pnpm openmapx data download osm europe/germany
-pnpm openmapx services build tileserver --region europe/germany
+openmapx data download osm europe/germany
+openmapx services build tileserver --region europe/germany
 ```
 
 Planetiler writes `data/tile-mbtiles/tiles.mbtiles` and, in a second run from
@@ -91,17 +91,17 @@ either. To build on a bigger machine and serve from this one, see
 Stop TileServer GL before replacing a running archive:
 
 ```bash
-pnpm openmapx services stop tileserver
-pnpm openmapx services build tileserver --region europe/germany
+openmapx services stop tileserver
+openmapx services build tileserver --region europe/germany
 ```
 
 ### 3. Enable and link the service
 
 ```bash
-pnpm openmapx services enable tileserver
-pnpm openmapx compose render
-pnpm openmapx data link
-pnpm openmapx services start tileserver
+openmapx services enable tileserver
+openmapx compose render
+openmapx data link
+openmapx services start tileserver
 ```
 
 `data link` hardlinks the two producer trees into the read-only consumer paths.
@@ -131,7 +131,7 @@ source. `NEXT_PUBLIC_MAP_STYLE_URL` supplies `/fonts`; despite its historical
 name, it is not a style JSON endpoint. The sprites remain same-origin web-app
 assets. Offline package preparation, polling, archives, and glyph downloads use
 `NEXT_PUBLIC_API_URL` as well; this matters in local development where the web
-app and API normally use different origins. Apply changed container values with `pnpm openmapx services start web`,
+app and API normally use different origins. Apply changed container values with `openmapx services start web`,
 then reload the page. An in-place restart does not reload environment values.
 
 `NEXT_PUBLIC_STYLE_PROVIDER=maptiler` selects MapTiler's complete hosted style
@@ -267,12 +267,12 @@ storage, validation, and navigation-continuation behavior.
 To refresh glyphs or the regional tile archive:
 
 ```bash
-pnpm openmapx data download fonts
-pnpm openmapx data download osm europe/germany
-pnpm openmapx services stop tileserver
-pnpm openmapx services build tileserver --region europe/germany
-pnpm openmapx data link
-pnpm openmapx services start tileserver
+openmapx data download fonts
+openmapx data download osm europe/germany
+openmapx services stop tileserver
+openmapx services build tileserver --region europe/germany
+openmapx data link
+openmapx services start tileserver
 ```
 
 `openmapx data update` includes glyphs but builds every installed buildable
@@ -293,10 +293,10 @@ its next start:
 # Generate a value, then set MARTIN_DB_PASSWORD once in infra/docker/.env:
 openssl rand -hex 32
 # In a planned database maintenance window:
-pnpm openmapx services start postgis
-pnpm openmapx services enable martin
-pnpm openmapx compose render
-pnpm openmapx services start martin
+openmapx services start postgis
+openmapx services enable martin
+openmapx compose render
+openmapx services start martin
 curl -sf http://localhost:3002/health
 ```
 

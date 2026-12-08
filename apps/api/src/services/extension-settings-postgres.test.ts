@@ -442,6 +442,12 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
         lookupMaintenanceJob.mockImplementation(actual.lookupMaintenanceJob);
         return { ...actual, lookupMaintenanceJob };
       });
+      // No operations agent runs here. Without this answer the open-update
+      // check reads the agent as unavailable and refuses every new request
+      // before it reaches the request's lock.
+      vi.doMock("./release-status", () => ({
+        readReleaseStatus: vi.fn().mockResolvedValue({ update: null, progress: null, open: false }),
+      }));
       vi.doMock("./extension-installer", () => ({ previewExtensionInstall: vi.fn() }));
       vi.doMock("../integration-host", () => ({ getAllIntegrations: () => [] }));
       vi.doMock("./service-registry", () => ({
@@ -481,6 +487,7 @@ dbDescribe("extension settings on migrated PostgreSQL", () => {
         "../utils/rate-limit",
         "./job-runner",
         "./retained-maintenance-job",
+        "./release-status",
         "./extension-installer",
         "../integration-host",
         "./service-registry",

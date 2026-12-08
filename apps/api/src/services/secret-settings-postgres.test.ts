@@ -223,7 +223,7 @@ dbDescribe("secret settings encrypted at rest", () => {
     );
     vi.stubEnv("OPENMAPX_SECRETS_KEY_FILE", join(keys, "absent"));
     await expect(secretValues(settings, ALL_SECRETS, fixture.db)).rejects.toThrow(
-      /smtp\.password cannot be read: Secrets key file is missing or unreadable \(OPENMAPX_SECRETS_KEY_FILE\)\..*run `pnpm openmapx compose render`/,
+      /smtp\.password cannot be read: Secrets key file is missing or unreadable \(OPENMAPX_SECRETS_KEY_FILE\)\..*run `openmapx compose render`/,
     );
     await expect(
       settings.saveSystemSettings([{ key: "smtp.password", value: "new" }], null, fixture.db),
@@ -232,7 +232,7 @@ dbDescribe("secret settings encrypted at rest", () => {
     vi.stubEnv("OPENMAPX_SECRETS_KEY_FILE", undefined);
     await expect(
       settings.saveSystemSettings([{ key: "smtp.password", value: "new" }], null, fixture.db),
-    ).rejects.toThrow(/secrets key is not configured: run `pnpm openmapx compose render`/);
+    ).rejects.toThrow(/secrets key is not configured: run `openmapx compose render`/);
   });
 
   it("refuses a ciphertext copied into another setting's row", async () => {

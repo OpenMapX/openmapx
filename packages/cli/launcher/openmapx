@@ -1,0 +1,255 @@
+#!/bin/sh
+# OpenMapX launcher, interface version 1.
+#
+# Runs the OpenMapX CLI of an ops-agent image in a container:
+#
+#   openmapx <command> [arguments]
+#   openmapx --release <version|digest> <command> [arguments]
+#
+# The instance directory is $OPENMAPX_ROOT_DIR, else the nearest directory
+# upward from the working directory that holds infra/docker, else the working
+# directory. `openmapx init <directory>` creates an instance in a directory
+# that already exists, which is then the instance directory; an
+# $OPENMAPX_ROOT_DIR must name the same one. The image is the one the
+# instance's current configuration generation names in cli-image, else the
+# bootstrap image below. The CLI runs as the owner of infra/docker/state, or
+# of the instance directory before that exists, in the instance directory. It
+# resolves relative paths against the working directory, passed as INIT_CWD,
+# which is mounted as well when it lies outside the instance. A working
+# directory of /, in a directory the image itself uses or a parent of one is
+# neither mounted nor passed. Nothing of this shell's
+# environment is passed into the container; the CLI reads the deployment's
+# settings from infra/docker/.env. The CLI drives the Docker daemon of
+# /var/run/docker.sock, so DOCKER_HOST or DOCKER_CONTEXT naming another daemon
+# is refused.
+#
+# Every later release's CLI is started with these arguments: they do not change
+# within interface version 1. Replace this file with `openmapx launcher install`.
+set -eu
+set -f
+unset CDPATH
+
+BOOTSTRAP_IMAGE=''
+
+DOCKER_SOCKET=/var/run/docker.sock
+CLI_ENTRY=/app/apps/ops-agent/dist/cli.mjs
+NEWLINE='
+'
+
+fail() {
+  printf 'openmapx: %s\n' "$1" >&2
+  exit 1
+}
+
+# Whether $1 is an image named by its digest, <repository>@sha256:<64 hex>.
+is_image() {
+  case $1 in
+    *"$NEWLINE"*) return 1 ;;
+  esac
+  printf '%s\n' "$1" | grep -Eq '^[^[:space:]@]+@sha256:[a-f0-9]{64}$'
+}
+
+# A directory Docker can bind-mount at its own path.
+mountable() {
+  case $1 in
+    /*) ;;
+    *) fail "The $2 $1 is not an absolute path." ;;
+  esac
+  case $1 in
+    *[:,]* | *"$NEWLINE"*) fail "The $2 $1 contains a character Docker cannot mount." ;;
+  esac
+}
+
+# Whether the working directory $1 can be mounted at its own path without
+# hiding a directory the image uses.
+reachable() {
+  case $1 in
+    *[:,]* | *"$NEWLINE"*) return 1 ;;
+    / | /app | /app/* | /usr | /usr/* | /bin | /bin/* | /sbin | /sbin/* | /lib | /lib/*) return 1 ;;
+    /lib64 | /lib64/* | /etc | /etc/* | /proc | /proc/* | /sys | /sys/* | /dev | /dev/*) return 1 ;;
+    /run | /run/* | /var/run | /var/run/* | /root | /root/* | /home/node | /home/node/*) return 1 ;;
+    # Their parents: a mount there would hide them as well.
+    /home | /var) return 1 ;;
+  esac
+  return 0
+}
+
+# The numeric owner of $2 as "<uid>:<gid>", read with ls $1.
+owner_of() {
+  listing=$(ls "$1" "$2" 2>/dev/null) || return 1
+  # Split into ls's fields; globbing is off.
+  # shellcheck disable=SC2086
+  set -- $listing
+  [ $# -ge 4 ] || return 1
+  case $3:$4 in
+    *[!0-9:]* | :* | *:) return 1 ;;
+  esac
+  printf '%s:%s\n' "$3" "$4"
+}
+
+# Runs `docker run` of the CLI. $1: "exec" replaces this shell, "probe" runs it
+# without stdin; $2: image; $3: release digest or empty; $4: 1 for a terminal;
+# the remaining arguments go to the CLI.
+launch() {
+  mode=$1
+  run_image=$2
+  run_release=$3
+  run_tty=$4
+  shift 4
+  set -- --entrypoint /sbin/tini "$run_image" -- node "$CLI_ENTRY" "$@"
+  if [ -n "$run_release" ]; then
+    set -- -e "OPENMAPX_LAUNCHER_RELEASE=$run_release" "$@"
+  fi
+  if [ -n "$init_cwd" ]; then
+    set -- -e "INIT_CWD=$init_cwd" "$@"
+  fi
+  set -- -w "$instance" -e "OPENMAPX_ROOT_DIR=$instance" -e OPENMAPX_LAUNCHER_VERSION=1 \
+    -e "OPENMAPX_LAUNCHER_IMAGE=$run_image" "$@"
+  if [ -n "$cwd_mount" ]; then
+    set -- -v "$cwd_mount:$cwd_mount" "$@"
+  fi
+  set -- --network host --user "$user" --group-add "$socket_gid" \
+    -v "$DOCKER_SOCKET:$DOCKER_SOCKET" -v "$instance:$instance" "$@"
+  if [ "$run_tty" = 1 ]; then
+    set -- -t "$@"
+  fi
+  set -- run --rm -i "$@"
+  if [ "$mode" = exec ]; then
+    exec docker "$@"
+  fi
+  docker "$@" </dev/null
+}
+
+case ${DOCKER_HOST:-unix://$DOCKER_SOCKET} in
+  "unix://$DOCKER_SOCKET") ;;
+  *) fail "DOCKER_HOST names $DOCKER_HOST, but the CLI drives the Docker daemon of $DOCKER_SOCKET. Unset DOCKER_HOST to run openmapx." ;;
+esac
+case ${DOCKER_CONTEXT:-default} in
+  default) ;;
+  *) fail "DOCKER_CONTEXT names $DOCKER_CONTEXT, but the CLI drives the Docker daemon of $DOCKER_SOCKET. Unset DOCKER_CONTEXT to run openmapx." ;;
+esac
+# A context chosen with `docker context use` lives in the client's
+# configuration, not the environment; pin the default one for this script's
+# own docker calls so they reach the daemon of the mounted socket.
+DOCKER_CONTEXT=default
+export DOCKER_CONTEXT
+
+release_selector=
+if [ "${1:-}" = --release ]; then
+  [ $# -ge 2 ] && [ -n "$2" ] || fail "--release needs a version or a digest."
+  release_selector=$2
+  shift 2
+fi
+
+# The directory `init` names: its first argument that is not an option.
+init_dir=
+if [ "${1:-}" = init ]; then
+  first=1
+  for arg in "$@"; do
+    if [ "$first" = 1 ]; then
+      first=0
+      continue
+    fi
+    case $arg in
+      -*) ;;
+      *)
+        init_dir=$arg
+        break
+        ;;
+    esac
+  done
+fi
+
+cwd=$(pwd -P) || fail "The working directory cannot be read."
+
+if [ -n "$init_dir" ]; then
+  [ -d "$init_dir" ] ||
+    fail "The directory $init_dir does not exist. Create it as the account that runs OpenMapX, for example with mkdir $init_dir, then run openmapx init again."
+  instance=$(cd -P "$init_dir" && pwd -P) || fail "The directory $init_dir cannot be read."
+  if [ -n "${OPENMAPX_ROOT_DIR:-}" ]; then
+    root_dir=$(cd -P "$OPENMAPX_ROOT_DIR" 2>/dev/null && pwd -P) || root_dir=
+    [ "$root_dir" = "$instance" ] ||
+      fail "openmapx init names $instance, but OPENMAPX_ROOT_DIR names $OPENMAPX_ROOT_DIR. Unset OPENMAPX_ROOT_DIR, or name the same directory."
+  fi
+elif [ -n "${OPENMAPX_ROOT_DIR:-}" ]; then
+  [ -d "$OPENMAPX_ROOT_DIR" ] || fail "The instance directory $OPENMAPX_ROOT_DIR does not exist."
+  instance=$(cd -P "$OPENMAPX_ROOT_DIR" && pwd -P) ||
+    fail "The instance directory $OPENMAPX_ROOT_DIR cannot be read."
+else
+  instance=$cwd
+  dir=$cwd
+  while :; do
+    if [ -d "${dir%/}/infra/docker" ]; then
+      instance=$dir
+      break
+    fi
+    [ "$dir" != / ] || break
+    dir=${dir%/*}
+    [ -n "$dir" ] || dir=/
+  done
+fi
+mountable "$instance" "instance directory"
+[ "$instance" != / ] ||
+  fail "The instance directory cannot be /. Set OPENMAPX_ROOT_DIR to the instance directory, or run openmapx in it."
+
+init_cwd=
+cwd_mount=
+case $cwd in
+  "$instance" | "$instance"/*) init_cwd=$cwd ;;
+  *)
+    if reachable "$cwd"; then
+      init_cwd=$cwd
+      cwd_mount=$cwd
+    fi
+    ;;
+esac
+
+cli_image_file=$instance/infra/docker/state/ops-agent/configuration/current/cli-image
+if [ -e "$cli_image_file" ]; then
+  image=
+  IFS= read -r image <"$cli_image_file" || [ -n "$image" ] ||
+    fail "$cli_image_file cannot be read or is empty."
+  if [ "$image" = local ]; then
+    fail "This instance runs from a source checkout, so its configuration names no release image to run. Use pnpm openmapx in the checkout; the launcher runs only instances that pin a release."
+  fi
+  is_image "$image" || fail "$cli_image_file does not name an image by its digest."
+elif [ -n "$BOOTSTRAP_IMAGE" ]; then
+  image=$BOOTSTRAP_IMAGE
+  is_image "$image" || fail "This launcher's bootstrap image is not named by its digest."
+else
+  fail "The instance has no configuration yet and this launcher names no bootstrap image. Install the launcher of a release."
+fi
+
+state=$instance/infra/docker/state
+if [ -e "$state" ]; then
+  user=$(owner_of -ldn "$state") || fail "The owner of $state cannot be read."
+else
+  user=$(owner_of -ldn "$instance") || fail "The owner of $instance cannot be read."
+fi
+caller=$(id -u)
+if [ "$caller" != 0 ] && [ "$caller" != "${user%%:*}" ]; then
+  fail "Run openmapx as ${user%%:*} or root"
+fi
+
+socket_owner=$(owner_of -ldLn "$DOCKER_SOCKET") ||
+  fail "The Docker socket $DOCKER_SOCKET is missing."
+socket_gid=${socket_owner#*:}
+
+tty=0
+if [ -t 0 ] && [ -t 1 ]; then
+  tty=1
+fi
+
+if [ -z "$release_selector" ]; then
+  launch exec "$image" "" "$tty" "$@"
+fi
+
+answer=$(launch probe "$image" "" 0 release cli-image "$release_selector") || exit $?
+line=${answer##*"$NEWLINE"}
+release_image=${line%% *}
+release_digest=${line#* }
+if ! is_image "$release_image" ||
+  ! printf '%s\n' "$release_digest" | grep -Eq '^sha256:[a-f0-9]{64}$'; then
+  fail "release cli-image $release_selector printed no release image."
+fi
+launch exec "$release_image" "$release_digest" "$tty" "$@"

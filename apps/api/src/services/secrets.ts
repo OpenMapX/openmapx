@@ -17,7 +17,7 @@ const KEY_FILE_VARIABLE = "OPENMAPX_SECRETS_KEY_FILE";
 const KEY_UID_VARIABLE = "OPENMAPX_SECRETS_KEY_UID";
 const KEY_VARIABLE = "OPENMAPX_SECRETS_KEY";
 const KEY_FORMAT =
-  "32 random bytes as 43 base64url characters, the format `pnpm openmapx compose render` " +
+  "32 random bytes as 43 base64url characters, the format `openmapx compose render` " +
   "generates; the former 64-character hex format is not accepted";
 
 /** The secrets key is absent, unreadable or not in the one accepted format. */
@@ -69,7 +69,7 @@ function getSecretsKey(): Buffer {
   }
   if (!path && !inline) {
     throw new SecretsKeyError(
-      `The secrets key is not configured: run \`pnpm openmapx compose render\`, which generates it and gives the api service ${KEY_FILE_VARIABLE}`,
+      `The secrets key is not configured: run \`openmapx compose render\`, which generates it and gives the api service ${KEY_FILE_VARIABLE}`,
     );
   }
   const source = path ? `file:${path}` : `env:${inline}`;
@@ -81,7 +81,7 @@ function getSecretsKey(): Buffer {
       key = readGeneratedKeyFile(path, "Secrets key file", process.env[KEY_UID_VARIABLE]);
     } catch (error) {
       throw new SecretsKeyError(
-        `${(error as Error).message} (${KEY_FILE_VARIABLE}). It must hold ${KEY_FORMAT}, with no newline; restore it byte for byte or run \`pnpm openmapx compose render\` to generate it`,
+        `${(error as Error).message} (${KEY_FILE_VARIABLE}). It must hold ${KEY_FORMAT}, with no newline; restore it byte for byte or run \`openmapx compose render\` to generate it`,
       );
     }
   } else {

@@ -1,14 +1,18 @@
-/** Drives the existing real-admin producer. No host mutation or new principal. */
+/**
+ * `update check`, `update apply` and `system converge`: drive the
+ * administrator's own update and converge jobs through the API, as the admin
+ * panel does. No host mutation or new principal; the update job takes the
+ * pre-update backup itself.
+ */
 import { createHash } from "node:crypto";
 import {
+  ADMIN_SYSTEM_UPDATE_CONFIRMATION,
   adminActivityJobDetailSchema,
   adminActivityJobsResponseSchema,
-  adminPlatformApplyInputSchema,
   adminPlatformConfigurationSchema,
-  adminPlatformPreviewInputSchema,
-  adminPlatformPreviewRetainedSchema,
   adminServiceAcceptedSchema,
   adminSystemStatusSchema,
+  adminSystemUpdateInputSchema,
   HOST_MUTATING_JOB_TYPES,
   publicSessionSchema,
 } from "@openmapx/core/api-contracts";
@@ -32,30 +36,38 @@ class HttpFailure extends Error {
   }
 }
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const releaseFields = adminSystemStatusSchema.shape.release.shape;
+const incompatibleEntry = releaseFields.availableIncompatibleExtensions.unwrap().element;
+/**
+ * The admin status fields this CLI reads, validated as the API declares
+ * them; other fields are ignored, so an API of a later release can add some.
+ */
+const systemStatusReadSchema = z.looseObject({
+  release: z.looseObject({
+    currentReleaseId: releaseFields.currentReleaseId,
+    availableReleaseId: releaseFields.availableReleaseId,
+    availableDigest: releaseFields.availableDigest,
+    refusal: z.looseObject({ message: z.string().min(1).max(512) }).optional(),
+    availableExtensionProtocols: z
+      .looseObject(releaseFields.availableExtensionProtocols.unwrap().shape)
+      .optional(),
+    availableIncompatibleExtensions: z.array(z.looseObject(incompatibleEntry.shape)).optional(),
+  }),
+});
 /** The configured release selection, so a resumed update notices that it changed. */
 const selectionIdentity = (infraDir: string) =>
   createHash("sha256")
     .update(JSON.stringify(services.readAppliedReleaseSelection(infraDir)))
     .digest("hex");
-/** A release update replaces exactly the pinned services; compared sorted, like the preview's IDs. */
-const targets = [...services.RELEASE_PINNED_SERVICE_IDS].sort();
-export interface SystemUpdateOptions extends AdminSessionOptions {
-  infraDir: string;
-  receipt: string;
-  releaseId: string;
-  manifestDigest: string;
-  resume?: boolean;
-  createBackup?: boolean;
+
+interface AdminClientOptions extends AdminSessionOptions {
   timeoutMs?: number;
   pollMs?: number;
-  /** Where information for the administrator goes; standard output by default. */
-  print?: (line: string) => void;
 }
-const EXTENSION_COMPATIBILITY_UNKNOWN =
-  "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.";
-export async function runSystemUpdate(options: SystemUpdateOptions): Promise<{ jobId: string }> {
+
+/** The administrator's session against the API, bounded by one deadline. */
+function adminClient(options: AdminClientOptions) {
   const { origin, headers: session } = adminSessionRequest(options);
-  const store = new SystemUpdateReceiptStore(options.receipt);
   const deadline = Date.now() + Math.min(options.timeoutMs ?? 60 * 60_000, 60 * 60_000);
   const poll = Math.max(1, Math.min(options.pollMs ?? 2000, 5000));
   const available = () => {
@@ -126,9 +138,100 @@ export async function runSystemUpdate(options: SystemUpdateOptions): Promise<{ j
       return schema.parse(data);
     }
   }
-  const actor = await get("/api/me", publicSessionSchema);
-  if (actor.user.role !== "admin" || Date.parse(actor.session.expiresAt) < Date.now() + 120000)
-    throw Error("A full administrator session with at least two minutes remaining is required");
+  async function administrator() {
+    const actor = await get("/api/me", publicSessionSchema);
+    if (actor.user.role !== "admin" || Date.parse(actor.session.expiresAt) < Date.now() + 120000)
+      throw Error("A full administrator session with at least two minutes remaining is required");
+    return actor;
+  }
+  /** `next` names what the administrator inspects Activity before, when the job fails. */
+  async function observe(
+    id: string,
+    type: AdminJobType,
+    actorId: string,
+    next = "starting another update",
+  ) {
+    for (;;) {
+      const job = await get(
+        `/api/admin/jobs/${encodeURIComponent(id)}?source=application`,
+        adminActivityJobDetailSchema,
+      );
+      if (
+        job.source !== "application" ||
+        job.id !== id ||
+        job.type !== type ||
+        job.createdBy !== actorId
+      )
+        throw Error("Administrative job identity changed");
+      if (job.status === "succeeded") return job;
+      if (job.status === "failed" || job.status === "cancelled") {
+        const reason = (job as { error?: unknown }).error;
+        throw Error(
+          `Original administrative job failed${typeof reason === "string" && reason ? `: ${reason}` : ""}; inspect Activity before ${next}`,
+        );
+      }
+      await pause();
+    }
+  }
+  return { origin, request, get, pause, administrator, observe };
+}
+
+export interface UpdateCheckOptions extends AdminClientOptions {
+  print?: (line: string) => void;
+}
+
+/**
+ * Runs the admin panel's update check and prints the release it found, with
+ * the `update apply` command for it.
+ */
+export async function runUpdateCheck(options: UpdateCheckOptions): Promise<{ jobId: string }> {
+  const print = options.print ?? ((line: string) => console.log(line));
+  const client = adminClient(options);
+  const actor = await client.administrator();
+  const accepted = adminServiceAcceptedSchema.parse(
+    await client.request("/api/admin/system/updates/check", "POST", {}),
+  );
+  await client.observe(accepted.jobId, "system.update", actor.user.id);
+  const { release } = await client.get("/api/admin/system", systemStatusReadSchema);
+  if (!release.availableReleaseId || !release.availableDigest) {
+    print("The check found no release.");
+    return { jobId: accepted.jobId };
+  }
+  print(`Checked release: ${release.availableReleaseId}`);
+  print(`Manifest digest: ${release.availableDigest}`);
+  if (release.currentReleaseId) print(`Running release: ${release.currentReleaseId}`);
+  if (release.refusal) print(`This release cannot be applied: ${release.refusal.message}`);
+  else
+    print(
+      `Apply it: openmapx update apply --release-id ${release.availableReleaseId} --digest ${release.availableDigest} --session-file <file> --receipt <new private path>`,
+    );
+  return { jobId: accepted.jobId };
+}
+
+export interface UpdateApplyOptions extends AdminClientOptions {
+  infraDir: string;
+  receipt: string;
+  releaseId: string;
+  manifestDigest: string;
+  resume?: boolean;
+  createBackup?: boolean;
+  /** Where information for the administrator goes; standard output by default. */
+  print?: (line: string) => void;
+}
+const EXTENSION_COMPATIBILITY_UNKNOWN =
+  "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.";
+
+/**
+ * Sends the exact checked release to the admin panel's update job, which
+ * downloads it, takes the pre-update backup unless declined, and applies it,
+ * then observes that job. The receipt keeps the one request, so `--resume`
+ * replays it with the same key and observes the same job.
+ */
+export async function runUpdateApply(options: UpdateApplyOptions): Promise<{ jobId: string }> {
+  const client = adminClient(options);
+  const { origin, request, get } = client;
+  const store = new SystemUpdateReceiptStore(options.receipt);
+  const actor = await client.administrator();
   const selection = services.readAppliedReleaseSelection(options.infraDir);
   if (selection.kind === "local") throw new services.ReleaseChannelDisabledError();
   const identity = {
@@ -162,8 +265,6 @@ export async function runSystemUpdate(options: SystemUpdateOptions): Promise<{ j
     );
     receipt = await store.create(identity);
   }
-  if (!receipt.createBackup && receipt.steps.backup.body !== null)
-    throw Error("Receipt contains a backup request; preserve the original backup choice");
   async function guard() {
     services.readCheckedConfigurationRelease(
       options.infraDir,
@@ -187,7 +288,6 @@ export async function runSystemUpdate(options: SystemUpdateOptions): Promise<{ j
       active.jobs.some((job) => (HOST_MUTATING_JOB_TYPES as readonly string[]).includes(job.type))
     )
       throw Error("Another host maintenance job is active; inspect Activity");
-    return configuration;
   }
   async function post<T>(
     step: UpdateStep,
@@ -220,7 +320,7 @@ export async function runSystemUpdate(options: SystemUpdateOptions): Promise<{ j
           });
           throw error;
         }
-        await pause();
+        await client.pause();
         continue;
       }
       // A successful response which cannot be decoded is an unknown POST outcome.
@@ -235,27 +335,6 @@ export async function runSystemUpdate(options: SystemUpdateOptions): Promise<{ j
       return parsed;
     }
   }
-  async function observe(id: string, type: AdminJobType) {
-    for (;;) {
-      const job = await get(
-        `/api/admin/jobs/${encodeURIComponent(id)}?source=application`,
-        adminActivityJobDetailSchema,
-      );
-      if (
-        job.source !== "application" ||
-        job.id !== id ||
-        job.type !== type ||
-        job.createdBy !== identity.actorId
-      )
-        throw Error("Administrative job identity changed");
-      if (job.status === "succeeded") return job;
-      if (job.status === "failed" || job.status === "cancelled")
-        throw Error(
-          "Original administrative job failed; inspect Activity before starting another update",
-        );
-      await pause();
-    }
-  }
   /**
    * What the checked release cannot run among the installed extensions. It
    * informs and never stops the update; without an answer, or for another
@@ -263,10 +342,10 @@ export async function runSystemUpdate(options: SystemUpdateOptions): Promise<{ j
    */
   async function printExtensionCompatibility() {
     const print = options.print ?? ((line: string) => console.log(line));
-    let release: z.infer<typeof adminSystemStatusSchema>["release"] | undefined;
+    let release: z.infer<typeof systemStatusReadSchema>["release"] | undefined;
     try {
       const response = await request("/api/admin/system");
-      release = adminSystemStatusSchema.parse(response).release;
+      release = systemStatusReadSchema.parse(response).release;
     } catch {
       release = undefined;
     }
@@ -290,108 +369,127 @@ export async function runSystemUpdate(options: SystemUpdateOptions): Promise<{ j
         `${entry.extensionId ?? entry.id} ${entry.kind} ${entry.id} needs ${entry.reason} ${entry.required}`,
       );
   }
-  if (receipt.createBackup) {
-    if (receipt.steps.backup.body === null) await guard();
-    await store.freeze("backup", { name: receipt.backupName });
-    const backup = await post("backup", "/api/admin/services/backups", adminServiceAcceptedSchema);
-    const backupJob = await observe(backup.jobId, "backup.operation.run");
-    if (
-      !backupJob.result ||
-      typeof backupJob.result !== "object" ||
-      Array.isArray(backupJob.result) ||
-      backupJob.result.backupId !== receipt.backupName
-    )
-      throw Error("Backup completion did not identify the requested backup");
-  }
-  receipt = store.read();
-  if (receipt.steps.preview.body === null) {
-    const baseline = await guard();
-    await store.change((value) => {
-      value.baseline = baseline;
-    });
-    await store.freeze(
-      "preview",
-      adminPlatformPreviewInputSchema.parse({
-        expectedCurrentRevisionId: baseline.expectedCurrentRevisionId,
-        changes: { version: 1 },
-        release: identity.release,
-      }),
-    );
-  }
-  receipt = store.read();
-  if (!receipt.baseline) throw Error("Preview baseline unavailable");
-  await store.freeze(
-    "preview",
-    adminPlatformPreviewInputSchema.parse({
-      expectedCurrentRevisionId: receipt.baseline.expectedCurrentRevisionId,
-      changes: { version: 1 },
-      release: identity.release,
-    }),
-  );
-  await printExtensionCompatibility();
-  const reviewed = await post(
-    "preview",
-    "/api/admin/platform/configuration/preview",
-    adminPlatformPreviewRetainedSchema,
-  );
-  receipt = store.read();
-  const preview = reviewed.preview,
-    baseline = receipt.baseline;
-  if (
-    !baseline ||
-    preview.actorId !== identity.actorId ||
-    preview.expectedCurrentRevisionId !== baseline.expectedCurrentRevisionId ||
-    !equal(preview.configuration, baseline.configuration) ||
-    !equal(preview.values, baseline.values) ||
-    !equal(preview.sources, baseline.sources) ||
-    preview.values.releaseSelector !== identity.configuredSelector ||
-    preview.oldOrigin !== origin ||
-    preview.newOrigin !== origin ||
-    !equal(preview.release, identity.release) ||
-    preview.reconcileServiceIds !== undefined ||
-    !equal([...preview.affectedServiceIds].sort(), targets) ||
-    Object.values(preview.requiredConfirmation).some(Boolean)
-  )
-    throw Error(
-      "Reviewed update would change more than the exact checked release; apply was not sent",
-    );
-  if (receipt.steps.apply.body === null) {
-    if (Date.parse(reviewed.expiresAt) < Date.now() + 30000)
-      throw Error("Preview expired or too close to expiry; use a new receipt");
-    const fresh = await guard();
-    if (!equal(fresh, baseline))
-      throw Error("Platform configuration changed after preview; apply was not sent");
-    await store.freeze(
-      "apply",
-      adminPlatformApplyInputSchema.parse({
-        expectedCurrentRevisionId: preview.expectedCurrentRevisionId,
-        previewFingerprint: preview.previewFingerprint,
-        confirmations: preview.requiredConfirmation,
-      }),
-    );
-  }
-  await store.freeze(
-    "apply",
-    adminPlatformApplyInputSchema.parse({
-      expectedCurrentRevisionId: preview.expectedCurrentRevisionId,
-      previewFingerprint: preview.previewFingerprint,
-      confirmations: preview.requiredConfirmation,
-    }),
-  );
-  const applied = await post(
-    "apply",
-    "/api/admin/platform/configuration/apply",
+  const body = adminSystemUpdateInputSchema.parse({
+    confirmation: ADMIN_SYSTEM_UPDATE_CONFIRMATION,
+    createBackup: receipt.createBackup,
+    releaseId: identity.release.releaseId,
+    expectedDigest: identity.release.manifestDigest,
+  });
+  if (receipt.steps.update.body === null) await guard();
+  await store.freeze("update", body);
+  if (store.read().steps.update.response === undefined) await printExtensionCompatibility();
+  const accepted = await post(
+    "update",
+    "/api/admin/system/updates/apply",
     adminServiceAcceptedSchema,
   );
-  const job = await observe(applied.jobId, "platform.apply");
-  if (
-    !job.result ||
-    typeof job.result !== "object" ||
-    Array.isArray(job.result) ||
-    !completeTrustedConfigurationApply(
-      parseTrustedConfigurationApplyOutcome(job.result.configuration),
-    )
-  )
+  const job = await client.observe(accepted.jobId, "system.update", identity.actorId);
+  if (!updateCommitted(job.result))
     throw Error("Configuration outcome requires inspection; update is not confirmed complete");
   return { jobId: job.id };
+}
+
+export interface SystemConvergeOptions extends AdminClientOptions {
+  /** Where information for the administrator goes; standard output by default. */
+  print?: (line: string) => void;
+}
+
+/** A service the converge did not recreate, and why; a reason this release does not know is shown as sent. */
+const convergeNoteSchema = z.object({
+  id: z.string().max(128),
+  reason: z.string().max(64),
+});
+const convergeNotesSchema = z
+  .array(z.unknown())
+  .max(256)
+  .catch([])
+  .transform((notes) =>
+    notes.flatMap((note) => {
+      const parsed = convergeNoteSchema.safeParse(note);
+      return parsed.success ? [parsed.data] : [];
+    }),
+  );
+/** What a converge job's result says, read tolerantly: a field this release does not know is left out. */
+const convergeResultSchema = z.object({
+  converged: z.array(z.string().max(128)).max(256).catch([]),
+  deferred: convergeNotesSchema.optional(),
+  leftAlone: convergeNotesSchema.optional(),
+  links: z.enum(["unchanged", "applied", "failed", "unknown"]).optional().catch(undefined),
+});
+type ConvergeNote = z.infer<typeof convergeNoteSchema>;
+const KNOWN_CONVERGE_REASONS: readonly string[] = [
+  "no-container",
+  "stopped",
+  "paused",
+  "state-unknown",
+  "not-running",
+  "unread",
+  "coordinator",
+] satisfies services.ConvergeNoteReason[];
+const noteLine = (note: ConvergeNote) =>
+  `${note.id}: ${
+    KNOWN_CONVERGE_REASONS.includes(note.reason)
+      ? services.convergeNoteText(note.reason as services.ConvergeNoteReason)
+      : note.reason
+  }`;
+
+/**
+ * Starts the admin panel's converge job, which recreates the services whose
+ * container drifted from the current configuration and applies the data
+ * links the last update still owed, then observes it and prints what it did,
+ * what it left for a later converge, and what it left alone.
+ */
+export async function runSystemConverge(options: SystemConvergeOptions): Promise<{
+  jobId: string;
+  converged: string[];
+  deferred: ConvergeNote[];
+  leftAlone: ConvergeNote[];
+  links?: "unchanged" | "applied" | "failed" | "unknown";
+}> {
+  const print = options.print ?? ((line: string) => console.log(line));
+  const client = adminClient(options);
+  const actor = await client.administrator();
+  const accepted = adminServiceAcceptedSchema.parse(
+    await client.request("/api/admin/system/converge", "POST", {}),
+  );
+  const job = await client.observe(
+    accepted.jobId,
+    "system.converge",
+    actor.user.id,
+    "converging again",
+  );
+  const parsed = convergeResultSchema.safeParse(job.result);
+  const { converged, links } = parsed.success ? parsed.data : { converged: [], links: undefined };
+  const deferred = (parsed.success && parsed.data.deferred) || [];
+  const leftAlone = (parsed.success && parsed.data.leftAlone) || [];
+  print(
+    converged.length
+      ? `Recreated the drifted services: ${converged.join(", ")}`
+      : deferred.length || leftAlone.length
+        ? "No drifted service was recreated."
+        : "No service had drifted; nothing was recreated.",
+  );
+  for (const note of deferred) print(`Deferred, ${noteLine(note)}`);
+  if (deferred.length) print("Run `openmapx system converge` again to recreate it.");
+  for (const note of leftAlone) print(`Left alone, ${noteLine(note)}`);
+  if (links === "applied") print("Applied the data links the last update still owed.");
+  else if (links === "unchanged") print("The data links the last update owed needed no change.");
+  else if (links === "unknown")
+    print("Whether the last update's data links are applied could not be read; see the job log.");
+  return { jobId: job.id, converged, deferred, leftAlone, ...(links ? { links } : {}) };
+}
+
+/**
+ * Whether a succeeded update job committed the release: its update outcome,
+ * or, for a job that recorded no update, a complete configuration outcome.
+ */
+function updateCommitted(result: unknown): boolean {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return false;
+  const { outcome, configuration } = result as { outcome?: unknown; configuration?: unknown };
+  if (outcome !== undefined) return outcome === "committed";
+  try {
+    return completeTrustedConfigurationApply(parseTrustedConfigurationApplyOutcome(configuration));
+  } catch {
+    return false;
+  }
 }

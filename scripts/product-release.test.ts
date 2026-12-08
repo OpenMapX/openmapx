@@ -19,6 +19,9 @@ import {
   sha256,
 } from "./product-release-plan.mjs";
 
+/** What `launcher print --image <image>` of the release's ops-agent image writes. */
+const launcherFor = (image: string) => `#!/bin/sh\nBOOTSTRAP_IMAGE='${image}'\n`;
+
 type Draft = {
   id?: number;
   version: string;
@@ -55,6 +58,9 @@ function setup() {
   const ports = {
     async verifyEnvironment() {
       fail("environment");
+    },
+    async launcher(image: string) {
+      return launcherFor(image);
     },
     repository: input.repository,
     ref: "refs/heads/main",
@@ -161,6 +167,46 @@ describe("publication state machine (synthetic registries only)", () => {
     expect(t.state.draft.assets.SHA256SUMS).toContain("candidate.json");
     expect(t.state.draft.target).toBe(t.candidate.sourceRevision);
   });
+  it("attaches the launcher of the release's ops-agent image, covered by SHA256SUMS", async () => {
+    const t = setup();
+    await t.stage();
+    const launcher = launcherFor(t.candidate.manifest.images["ops-agent"]);
+    expect(t.state.draft.assets.openmapx).toBe(launcher);
+    expect(t.state.draft.assets.SHA256SUMS).toContain(`${sha256(launcher)}  openmapx\n`);
+  });
+  it("describes a clean installation through the launcher, without a checkout", async () => {
+    const t = setup();
+    await t.stage();
+    const install = t.state.draft.assets["INSTALL.md"];
+    expect(install).toContain("openmapx launcher asset");
+    expect(install).toContain("SHA256SUMS");
+    expect(install).toContain(
+      "sudo install -d -o <account> -g <group> <instance directory>; a service account cannot create a directory under /srv itself",
+    );
+    expect(install).toContain("needs access to the Docker socket");
+    expect(install).toContain("or with sudo openmapx init <instance directory>");
+    expect(install).toContain(
+      "fill in POSTGRES_PASSWORD and BETTER_AUTH_SECRET and check DOCKER_GID",
+    );
+    expect(install).not.toMatch(/Check out|pnpm openmapx/);
+  });
+  it("refuses a staged launcher that differs from what the image prints now", async () => {
+    const t = setup();
+    await prepareProductRelease({ sourceRunId: 123 }, t.ports);
+    t.ports.launcher = async (image: string) => `${launcherFor(image)}# changed\n`;
+    await expect(prepareProductRelease({ sourceRunId: 123 }, t.ports)).rejects.toThrow(
+      /Conflicting draft asset/,
+    );
+  });
+  it("refuses a launcher that does not name the release's ops-agent image", async () => {
+    const t = setup();
+    t.ports.launcher = async () =>
+      launcherFor(`ghcr.io/openmapx/ops-agent@sha256:${"0".repeat(64)}`);
+    await expect(prepareProductRelease({ sourceRunId: 123 }, t.ports)).rejects.toThrow(
+      /printed no launcher/,
+    );
+    expect(t.state.draft.version).toBe("");
+  });
   it("publishes exact content then advances preview and retries without changing assets", async () => {
     const t = setup();
     const approved = await t.stage();
@@ -213,21 +259,25 @@ describe("publication state machine (synthetic registries only)", () => {
     );
     expect(t.state.preview.version).toBe("v0.1.0-alpha.2");
   });
-  it.each(["candidate.json", "release-manifest.json", "readiness.json", "notes.md", "SHA256SUMS"])(
-    "rejects %s mutation while approval is paused",
-    async (name) => {
-      const t = setup();
-      const approved = await t.stage();
-      t.state.draft.assets[name] += "mutated";
-      await expect(
-        publishProductRelease(
-          { ...approved, expectedCandidateHash: candidateHash(t.candidate) },
-          t.ports,
-        ),
-      ).rejects.toThrow();
-      expect(t.state.tags.size).toBe(0);
-    },
-  );
+  it.each([
+    "candidate.json",
+    "release-manifest.json",
+    "readiness.json",
+    "notes.md",
+    "openmapx",
+    "SHA256SUMS",
+  ])("rejects %s mutation while approval is paused", async (name) => {
+    const t = setup();
+    const approved = await t.stage();
+    t.state.draft.assets[name] += "mutated";
+    await expect(
+      publishProductRelease(
+        { ...approved, expectedCandidateHash: candidateHash(t.candidate) },
+        t.ports,
+      ),
+    ).rejects.toThrow();
+    expect(t.state.tags.size).toBe(0);
+  });
   it("requires rehearsal evidence and main orchestration", async () => {
     const t = setup();
     await prepareProductRelease({ sourceRunId: 123 }, t.ports);
@@ -403,6 +453,11 @@ describe("prerelease promotion to stable", () => {
       repository: input.repository,
       ref: "refs/heads/main",
       async verifyEnvironment() {},
+      launcherImages: [] as string[],
+      async launcher(image: string) {
+        this.launcherImages.push(image);
+        return launcherFor(image);
+      },
       async resolveManifestDigest(tag: string) {
         return tags.get(`ghcr.io/openmapx/release-manifest:${tag}`) ?? null;
       },
@@ -550,6 +605,19 @@ describe("prerelease promotion to stable", () => {
         },
       ),
     ).toBe("promoted");
+  });
+
+  it("a promotion attaches the launcher covered by SHA256SUMS", async () => {
+    const { ports, releases } = promotionSetup();
+    await promoteProductRelease({ from: "1.4.0-rc.2", version: "1.4.0" }, ports);
+    const promoted = releases.get("v1.4.0");
+    const image = ports.manifest("v1.4.0").images as Record<string, string>;
+    const launcher = launcherFor(image["ops-agent"] ?? "");
+    expect(ports.launcherImages).toEqual([image["ops-agent"]]);
+    expect(Object.keys(promoted?.assets ?? {})).toContain("openmapx");
+    expect(promoted?.assets.openmapx).toBe(launcher);
+    expect(promoted?.assets.SHA256SUMS).toMatch(/ openmapx$/m);
+    expect(promoted?.assets.SHA256SUMS).toContain(`${sha256(launcher)}  openmapx\n`);
   });
 
   it("never moves stable or preview backwards", async () => {

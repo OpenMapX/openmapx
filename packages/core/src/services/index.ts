@@ -58,11 +58,6 @@ export {
   capabilitySecretKey,
   PLATFORM_CAPABILITY_CONSUMERS,
 } from "./capability-endpoints";
-export {
-  type CheckoutDifference,
-  checkoutDifferencesFromRelease,
-  describeCheckoutDifferences,
-} from "./checkout-differences";
 export { checkoutMountedAt } from "./checkout-layout";
 export { communityServiceManifestProblems } from "./community-manifest";
 export {
@@ -125,6 +120,7 @@ export {
   type EnvironmentDifference,
   environmentDifference,
   GENERATION_CLI_IMAGE_FILE,
+  GENERATION_ENGINE_HOLDS_FILE,
   GENERATION_ENV_RECORD_FILE,
   type GenerationEnvironmentRecord,
   type GenerationRelease,
@@ -146,9 +142,11 @@ export {
   readAppliedTransitCredentialsRevision,
   readGenerationCliImage,
   readGenerationConfiguration,
+  readGenerationEngineHolds,
   readGenerationEnvironmentRecord,
   readGenerationImageIds,
   readGenerationRelease,
+  readGenerationServiceVolumes,
   readPreviousReleaseGeneration,
   renderConfiguration,
   withConfigurationGenerationWriter,
@@ -165,6 +163,7 @@ export {
   PLATFORM_CONFIGURATION_FIELDS,
   validateTrustedConfigurationValues,
 } from "./configuration-schema";
+export { inspectListedContainers, isNoSuchContainerError } from "./container-inspection";
 export {
   type ContainerBindMounts,
   readContainerBindMounts,
@@ -364,6 +363,19 @@ export {
   buildPlatformConfigurationPreview,
   type PlatformConfigurationPreview,
 } from "./platform-preview";
+export {
+  type DockerRunner,
+  type EngineHold,
+  EngineImageUnreadableError,
+  engineHolds,
+  heldServiceContainer,
+  holdEngineServices,
+  holdServices,
+  postgresMajorHold,
+  readEngineHolds,
+  readImagePostgresMajor,
+  readVolumePostgresMajors,
+} from "./postgres-major-guard";
 export { expandPresets, PRESETS, type PresetName, UnknownPresetError } from "./presets";
 export {
   databaseSecretKey,
@@ -374,6 +386,7 @@ export {
 } from "./provisioned-secrets";
 export {
   clearRecoverableLock,
+  dockerContainerRunning,
   LockBusyError,
   readLockHolder,
   withRecoverableLock,
@@ -453,6 +466,11 @@ export {
   releaseRelation,
 } from "./release-order";
 export {
+  type ReleaseResolutionDocker,
+  type ResolvedReleaseManifest,
+  resolveReleaseManifest,
+} from "./release-resolution";
+export {
   parseReleaseServiceFiles,
   type ReleaseServiceFile,
   type ReleaseServiceFiles,
@@ -464,6 +482,7 @@ export {
   serviceFileReferences,
 } from "./release-service-files";
 export {
+  listReleaseAttempts,
   listReleaseUpdates,
   newestReleaseAttempt,
   nextAttemptNumber,
@@ -475,9 +494,12 @@ export {
   readReleaseProgress,
   readReleaseRecord,
   readReleaseUpdate,
+  releaseHelperContainerRunning,
+  releaseHelperRunning,
   releasePlanDirectory,
   releaseUpdateDirectory,
   releaseUpdateGenerations,
+  releaseUpdateOfMaintenance,
   releaseUpdatesDirectory,
   type UpdateSummary,
   writeLauncherOutcome,
@@ -520,7 +542,12 @@ export { selfUpdateServiceOrder } from "./self-update-order";
 export {
   type ComposeConfigHashReader,
   type ConfigHashReader,
+  type ConvergeNote,
+  type ConvergeNoteReason,
+  type ConvergeTargets,
   composeConfigHashReader,
+  convergeNoteText,
+  convergeTargets,
   type DockerComposeRun,
   type DriftContainer,
   generationComposeArgs,

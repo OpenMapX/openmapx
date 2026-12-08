@@ -138,6 +138,7 @@ import {
   parseTrustedConfigurationApplyOutcome,
   type TrustedConfigurationApplyOutcome,
 } from "./trusted-config-outcome";
+import { releaseMaintenanceOutcome } from "./update-banners";
 
 export type BoundedConfigValue =
   TrustedConfigurationPayload["serviceConfigs"][number]["values"][string];
@@ -799,6 +800,45 @@ async function applyPhase(candidate: ValidatedConfigurationCandidate): Promise<v
     return;
   }
   const { applied, settled } = await applySavedConfigurationMaintenance(candidate);
+  // A release is applied by the candidate's release helper, which renders and
+  // commits its own generation: the outcome and the revision are the helper's,
+  // never this candidate's, which only carried the preparation.
+  const platform = record.privatePlatformIntent;
+  if (platform?.release) {
+    const release = releaseMaintenanceOutcome(settled);
+    if (!release) throw new JobObservationPending("recovery_required");
+    let enabledServiceIds: string[] = [];
+    try {
+      enabledServiceIds = getServiceRegistry()
+        .enabled()
+        .map((service) => service.manifest.id)
+        .sort();
+    } catch {
+      enabledServiceIds = [];
+    }
+    const application: TrustedConfigurationApplyOutcome = release.revisionId
+      ? {
+          outcome: "committed",
+          revisionId: release.revisionId,
+          enabledServiceIds,
+          followUp: release.outcome === "committed" ? "complete" : "failed",
+          cleanupFailed: false,
+          registryUpdateFailed: false,
+        }
+      : notCommitted("failed");
+    await recordOutcome(application, {
+      platformConfiguration: {
+        previewFingerprint: platform.previewFingerprint,
+        handoffId: platform.handoffId,
+        revisionId: release.revisionId,
+        followUp: release.outcome === "committed" ? "complete" : "contained",
+      },
+      _release: release,
+    });
+    await writePhase(candidate, "generation_applied");
+    await retireSettledProspectiveConfiguration(candidate);
+    return;
+  }
   // A cancel, or an apply the agent refused, before the maintenance applied
   // anything leaves the generation as it was.
   if (!applied.generation) {
@@ -855,6 +895,10 @@ async function applyPhase(candidate: ValidatedConfigurationCandidate): Promise<v
             followUp,
           },
         }
+      : {}),
+    // A converge's targets are the agent's own: what its maintenance recreated.
+    ...(record.privatePlatformIntent?.converge
+      ? { _convergeRecreated: recreatedServiceIds(settled) }
       : {}),
   });
   await writePhase(candidate, "generation_applied");
@@ -1916,7 +1960,7 @@ export async function prepareProspectiveConfiguration(input: {
           )
             throw Error("Configuration coordinator prerequisite unavailable");
           preflightStage = "capacity";
-          assertMaintenanceIntentCapacity(state, owner.job.protocol);
+          assertMaintenanceIntentCapacity(state, owner.job.protocol, owner.job.checkpointResult);
         } catch (error) {
           // The preview is read-only and nothing was admitted for this candidate.
           await discardConfigurationCandidate(record.operationKey);
@@ -2027,27 +2071,36 @@ async function reusePreparedCandidate(input: {
 
 /** Local count arithmetic only. No future decision body/root is allocated.
  * All exact known middle-owner addresses plus the two original controls must
- * fit the existing shared64 map before helper/pull; later CAS still rechecks. */
-function assertMaintenanceIntentCapacity(state: CandidateState, protocol: unknown): void {
+ * fit the existing shared64 map before helper/pull; later CAS still rechecks.
+ * A converge selects no services of its own: the drifted services its job
+ * found (`checkpoint`) stand for the ones the agent recreates. */
+export function assertMaintenanceIntentCapacity(
+  state: Pick<CandidateState, "record" | "preview">,
+  protocol: unknown,
+  checkpoint?: Record<string, unknown> | null,
+): void {
   const record = state.record;
   if (!record.maintenanceId || !record.prepareOperationKey) return;
   const projection = readProjection(protocol),
     keys = new Set<string>([record.prepareOperationKey]);
   const platform = record.privatePlatformIntent;
+  let targets = record.affectedServiceIds;
+  if (platform?.converge) {
+    const fixed = z
+      .object({ converged: z.array(z.string()).max(256) })
+      .safeParse(checkpoint?._systemConverge);
+    if (!fixed.success) throw Error("Converge targets unavailable");
+    targets = fixed.data.converged;
+  }
   const recreate = platform
-    ? record.affectedServiceIds.filter(
-        (id) => !protectedConfigurationServiceIdSchema.safeParse(id).success,
-      )
+    ? targets.filter((id) => !protectedConfigurationServiceIdSchema.safeParse(id).success)
     : record.apiFollowUp === "service-apply" ||
         record.privateCoordinatorLifecycle ||
         record.privateIntegrationReload?.stagedMigration
       ? record.affectedServiceIds
       : [];
   const handoff =
-    !!platform &&
-    record.affectedServiceIds.some(
-      (id) => protectedConfigurationServiceIdSchema.safeParse(id).success,
-    );
+    !!platform && targets.some((id) => protectedConfigurationServiceIdSchema.safeParse(id).success);
   const count = 1 + (state.preview?.entries ? 1 : 0) + recreate.length + (handoff ? 1 : 0);
   if (count > 32) throw Error("Prospective maintenance effect capacity exceeded");
   keys.add(controlChildOperationKey(record.prepareOperationKey, "configuration-commit", 0));
@@ -2734,6 +2787,23 @@ async function settleJobMaintenance(
   );
 }
 
+/** The services a maintenance's committed recreate and handoff steps replaced, sorted. */
+export function recreatedServiceIds(record: MaintenanceRecord): string[] {
+  const ids = new Set<string>();
+  for (const step of record.steps) {
+    if (step.state !== "terminal" || step.outcome !== "committed") continue;
+    const operation = step.operation;
+    if (
+      step.phase === "maintenance-recreate" &&
+      (operation.kind === "service.recreate" || operation.kind === "service.recreateIsolated")
+    )
+      ids.add(operation.serviceId);
+    if (step.phase === "maintenance-handoff" && operation.kind === "configurationHandoff.prepare")
+      for (const id of operation.serviceIds) ids.add(id);
+  }
+  return [...ids].sort();
+}
+
 /** Applies a saved maintenance candidate: every step at the agent, then, once
  * the handoff (if any) ended, the settlement. A cancel stops the maintenance
  * after the step in flight; the job then ends without success. */
@@ -2792,6 +2862,9 @@ async function applySavedConfigurationMaintenance(candidate: ValidatedConfigurat
   // Data-manager has not answered the fence settlement yet; the agent sends it
   // again itself, and the job reads the record until it is settled.
   while (settled.state === "settling") {
+    // Data-manager refused a release maintenance's settlement for good: it
+    // stays settling until the operator resolves the fence.
+    if (settled.settlementRefusedAt !== null) throw new JobObservationPending("recovery_required");
     job.signal.throwIfAborted();
     await new Promise((resolve) => setTimeout(resolve, 1000));
     settled = await inspectConfigurationMaintenance(maintenanceId);

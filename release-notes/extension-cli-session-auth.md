@@ -11,7 +11,7 @@ administrator's session, and audit entries always name that administrator.
 `OPENMAPX_LOCAL_ADMIN_TOKEN` and `OPENMAPX_DISABLE_LOCALHOST_AUTH` are removed.
 
 `pnpm openmapx ext browse|list|preview|install|update|remove` authenticate
-like `pnpm openmapx system update`. Each takes `--session-file <path>`: a
+like `pnpm openmapx update apply`. Each takes `--session-file <path>`: a
 private file (owned by you, mode `0600`, one link) that contains only a signed-in
 full administrator's Better Auth session cookie. The cookie goes only to the
 HTTPS API origin, `https://DOMAIN` unless `--api-origin` names another, and
@@ -32,6 +32,6 @@ the local-admin header.
 
 Remove `OPENMAPX_LOCAL_ADMIN_TOKEN` and `OPENMAPX_DISABLE_LOCALHOST_AUTH` from
 `infra/docker/.env`. Run `ext` commands with `--session-file`, using the same
-private session file `system update` takes (see Upgrading). Scripts that called
+private session file `update apply` takes (see Upgrading). Scripts that called
 admin endpoints with the header must send an administrator's session cookie
 instead.

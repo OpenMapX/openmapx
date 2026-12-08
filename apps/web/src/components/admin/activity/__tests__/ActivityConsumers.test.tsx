@@ -255,7 +255,7 @@ describe("Activity generated SDK consumers", () => {
     expect(await screen.findByText("database role demo_writer")).toBeInTheDocument();
     expect(screen.getByText("Automatic retries have ended.")).toBeInTheDocument();
     expect(
-      screen.getByText(new RegExp(`openmapx extensions recover ${jobId}`)),
+      screen.getByText(new RegExp(`“openmapx extensions recover ${jobId}”`)),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry recovery" }));
     expect(await screen.findByText("It is tried again within a minute.")).toBeInTheDocument();

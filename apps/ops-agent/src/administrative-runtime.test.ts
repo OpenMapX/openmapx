@@ -41,6 +41,46 @@ function temporaryRoot(): string {
   return root;
 }
 
+/** The size Docker reports for each release image, by image name. */
+const imageSizes: Record<string, number> = {
+  api: 100,
+  web: 200,
+  "data-manager": 300,
+  "ops-agent": 400,
+  "transitous-runner": 500,
+};
+
+/** Commits `release` as the applied configuration with `selected` as its services. */
+async function commitWithServices(
+  infraDir: string,
+  release: services.ReleaseManifest,
+  selected: readonly string[],
+) {
+  await coreServices.commitConfigurationGeneration({
+    infraDir,
+    services: selected.map((id) => ({
+      manifest: {
+        id,
+        name: id,
+        version: "1.0.0",
+        quality: "built-in" as const,
+        container: { image: `example/${id}`, tag: "1" },
+      },
+      directory: `/trusted/services/${id}`,
+      isBuiltIn: true,
+      enabled: false,
+    })),
+    input: {
+      domain: "localhost",
+      selectedRoots: [...selected],
+      serviceConfigs: [],
+      integrationConfigs: [],
+      serviceSecrets: [],
+    },
+    release,
+  });
+}
+
 function context(kind: string) {
   return {
     execution: testExecution(),
@@ -1237,18 +1277,7 @@ describe("administrative release runtime", () => {
       createdAt: "2026-12-01T00:00:00.000Z",
       migrationWhen: 1_700_000_000_000,
     });
-    await coreServices.commitConfigurationGeneration({
-      infraDir,
-      services: [],
-      input: {
-        domain: "localhost",
-        selectedRoots: [],
-        serviceConfigs: [],
-        integrationConfigs: [],
-        serviceSecrets: [],
-      },
-      release: running,
-    });
+    await commitWithServices(infraDir, running, ["api", "web", "data-manager", "ops-agent"]);
 
     const older = makeRelease({
       version: "1.1.0",
@@ -1267,24 +1296,29 @@ describe("administrative release runtime", () => {
       checkedAt: "2026-12-02T00:00:00.000Z",
     });
 
+    const inspected: string[] = [];
     const effects = createDefaultReleaseEffects(rootDir, {
       runDocker: async (args) => {
         if (args.includes("psql")) return "1700000000000|0|\n";
         if (args[0] === "image" && args[1] === "inspect" && args.includes("{{.Size}}")) {
-          return "100\n200\n300\n400\n500\n";
+          const reference = args.at(-1) ?? "";
+          inspected.push(reference);
+          return `${imageSizes[reference.split("@")[0]?.split("/").at(-1) ?? ""]}\n`;
         }
         throw new Error(`Unexpected docker: ${args.join(" ")}`);
       },
     });
     const olderInspect = await effects.inspect();
+    // The transit runner is not selected, so its image is not counted.
     expect(olderInspect).toMatchObject({
       relation: "older",
       refusal: { code: "older" },
       currentSequence: 12,
       availableSequence: 11,
       migratesDatabase: false,
-      currentImagesBytes: 1500,
+      currentImagesBytes: 1000,
     });
+    expect(inspected.some((reference) => reference.includes("transitous-runner"))).toBe(false);
     expect(() => parseOpsResult("release.inspect", olderInspect)).not.toThrow();
 
     const middle = makeRelease({
@@ -1322,10 +1356,65 @@ describe("administrative release runtime", () => {
       availableReleases: ["1.3.0", "1.4.0"],
       availableCreatedAt: "2026-12-04T00:00:00.000Z",
       availableSourceRevision: "a".repeat(40),
-      currentImagesBytes: 1500,
+      currentSourceRevision: "a".repeat(40),
+      currentCreatedAt: "2026-12-01T00:00:00.000Z",
+      currentImagesBytes: 1000,
     });
     expect(newerInspect.refusal).toBeUndefined();
     expect(() => parseOpsResult("release.inspect", newerInspect)).not.toThrow();
+  });
+
+  it("leaves an absent image out of the running images' size, and reports none when Docker answers for none", async () => {
+    const rootDir = temporaryRoot();
+    const infraDir = join(rootDir, "infra", "docker");
+    const release = (version: string, digit: string, sourceSequence: number) =>
+      services.parseReleaseManifest(
+        JSON.stringify({
+          schemaVersion: 1,
+          release: `v${version}`,
+          images: Object.fromEntries(
+            services.RELEASE_IMAGE_NAMES.map((name) => [
+              name,
+              `ghcr.io/openmapx/${name}@sha256:${digit.repeat(64)}`,
+            ]),
+          ),
+          ...releaseProvenance(),
+          sourceSequence,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          databaseMigrationHead: { tag: "0001_init", when: 1_700_000_000_000 },
+          product: { version },
+        }),
+      );
+    await commitWithServices(infraDir, release("1.2.0", "1", 12), [
+      "api",
+      "web",
+      "data-manager",
+      "ops-agent",
+    ]);
+    const candidate = services.cacheReleaseManifest(infraDir, release("1.3.0", "3", 13), {
+      ociDigest: `sha256:${"b".repeat(64)}`,
+    });
+    services.recordReleaseCheck(infraDir, {
+      selector: "stable",
+      manifestDigest: candidate.manifestDigest,
+      ociDigest: candidate.ociDigest,
+      checkedAt: "2026-12-02T00:00:00.000Z",
+    });
+    let absent = new Set(["web"]);
+    const effects = createDefaultReleaseEffects(rootDir, {
+      runDocker: async (args) => {
+        if (args.includes("psql")) return "1700000000000|0|\n";
+        if (args[0] === "image" && args[1] === "inspect" && args.includes("{{.Size}}")) {
+          const name = (args.at(-1) ?? "").split("@")[0]?.split("/").at(-1) ?? "";
+          if (absent.has(name)) throw new Error("Contained process failed");
+          return `${imageSizes[name]}\n`;
+        }
+        throw new Error(`Unexpected docker: ${args.join(" ")}`);
+      },
+    });
+    expect((await effects.inspect()).currentImagesBytes).toBe(800);
+    absent = new Set(["api", "web", "data-manager", "ops-agent"]);
+    expect((await effects.inspect()).currentImagesBytes).toBeUndefined();
   });
 
   it("lists a promoted candidate's own version", async () => {

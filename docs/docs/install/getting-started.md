@@ -7,45 +7,89 @@ sidebar_position: 2
 # Getting started
 
 These steps deploy OpenMapX on one Linux host using release images and generated
-Docker Compose configuration. Complete the [requirements](./requirements.md)
-first. Run commands from the repository root as the deployment owner, with
-access to the local Docker daemon.
+Docker Compose configuration, without a source checkout. Complete the
+[requirements](./requirements.md) first. Run commands in the instance directory
+as the account that runs the stack, with access to the local Docker daemon.
 
 The first deployment starts the default application services. Optional engines
 can be added after you have signed in and checked the application.
 
-## 1. Clone and install
+## 1. Install the launcher
+
+The host's `openmapx` command is a launcher: a small shell script that runs the
+CLI of an OpenMapX release image in a container. Download the `openmapx` asset
+and `SHA256SUMS` of the release you install from its GitHub release page, check
+the launcher against `SHA256SUMS`, and install it:
 
 ```bash
-git clone https://github.com/OpenMapX/openmapx.git
-cd openmapx
-# Protect the ancestors of the durable host-control keys and journal.
-chmod go-w . infra infra/docker infra/docker/secrets
-pnpm install --frozen-lockfile
+sha256sum --check --ignore-missing SHA256SUMS
+sudo install -m 0755 openmapx /usr/local/bin/openmapx
 ```
 
-Use the Node.js and pnpm versions declared in `package.json`. Only the
-deployment owner's account may write the checkout; see
-[requirements](./requirements.md).
+The launcher's container mounts the Docker socket, the instance directory and
+the working directory, and runs as the owner of `infra/docker/state`, or of the
+instance directory before `state` exists; it refuses any other caller than that
+account or root. Before the first configuration exists it runs the release image
+it was produced for; afterwards, the image the current configuration names, so
+an update changes the CLI with it. A later release's launcher replaces it with
+`openmapx launcher print > openmapx.new && sudo install -m 0755 openmapx.new /usr/local/bin/openmapx`
+([Replacing the openmapx launcher](./upgrading.md#replacing-the-openmapx-launcher)).
 
-## 2. Configure your environment
+For development from a source checkout, run the same commands as
+`pnpm openmapx` from the repository root instead; see
+[Development setup](../developer/development-setup.md).
+
+## 2. Create the instance directory
+
+The instance directory holds the deployment's configuration, state, data and
+backups. Create it for the account that runs the stack (here `openmapx`; a
+service account cannot create a directory under `/srv` by itself), then let the
+launcher lay it out:
 
 ```bash
-cp infra/docker/.env.example infra/docker/.env
-chmod 600 infra/docker/.env
+sudo install -d -o openmapx -g openmapx /srv/openmapx
+cd /srv/openmapx
+sudo -u openmapx openmapx init .
 ```
 
-Edit the file before rendering. Supply these values:
+The account that runs `openmapx init` needs access to the Docker socket, for
+example through the `docker` group, since the launcher starts a container.
+`sudo openmapx init .` works as well: the launcher runs the CLI as the
+directory's owner.
 
-| Setting                | Value to provide                                       |
-| ---------------------- | ------------------------------------------------------ |
-| `DOMAIN`               | Public hostname pointing to this host                  |
-| `ACME_EMAIL`           | Certificate contact email                              |
-| `POSTGRES_PASSWORD`    | Unique database superuser password, 24+ characters     |
-| `BETTER_AUTH_SECRET`   | Unique signing secret, at least 32 characters          |
-| `OPENMAPX_HOST_DIR`    | Absolute checkout path, as printed by `pwd`            |
-| `DOCKER_GID`           | Socket group ID from `stat -c %g /var/run/docker.sock` |
-| `TRANSITOUS_COUNTRIES` | Explicit country codes, for example `de`               |
+`openmapx init` runs in the directory it names, which must already exist and
+must not belong to root. It creates `infra/docker` with its `state`, `data`,
+`secrets`, `backups`, `overrides` and `catalog-pins` directories and writes
+`infra/docker/.env` (mode `0600`) from the release's `.env.example`, with
+`OPENMAPX_HOST_DIR` (the directory's real path), `UID` and `GID` of its owner
+and `DOCKER_GID`, the group of `/var/run/docker.sock`, already set. When it
+cannot read that group it refuses and writes nothing; create `.env` by hand
+with `DOCKER_GID` set to `stat -c %g /var/run/docker.sock` and run
+`openmapx init . --no-env`. It refuses an existing `.env`, and a directory
+whose path holds whitespace, control characters or any of
+``# $ " ' ` \ : ,``, which `.env` cannot hold. `--no-env` creates the
+directories only, for a host being rebuilt from a backup.
+
+Later commands find the instance from any directory inside it, or from
+`OPENMAPX_ROOT_DIR`. Under the launcher, every path a command takes must lie in
+the instance directory or the working directory, the two directories the
+launcher mounts.
+
+## 3. Configure your environment
+
+Edit `infra/docker/.env` before rendering. Supply these values:
+
+| Setting                | Value to provide                                   |
+| ---------------------- | -------------------------------------------------- |
+| `DOMAIN`               | Public hostname pointing to this host              |
+| `ACME_EMAIL`           | Certificate contact email                          |
+| `POSTGRES_PASSWORD`    | Unique database superuser password, 24+ characters |
+| `BETTER_AUTH_SECRET`   | Unique signing secret, at least 32 characters      |
+| `TRANSITOUS_COUNTRIES` | Explicit country codes, for example `de`           |
+
+Check that `DOCKER_GID` is the group of `/var/run/docker.sock`
+(`stat -c %g /var/run/docker.sock`) and that `OPENMAPX_HOST_DIR` is the instance
+directory.
 
 Generate a separate value for each secret with `openssl rand -hex 32`. The
 renderer rejects known placeholders and weak database/application secrets.
@@ -59,12 +103,13 @@ format is not accepted.
 
 `UID` and `GID` name the deployment's user: the stack's own containers
 (`api`, `ops-agent`, `data-manager`, the MOTIS and Transitous services)
-run as `UID:GID` and own the files they write. Leave them unset: the first
-render writes them into `infra/docker/.env` from the checkout's owner. Only a
-render on the host writes them; the operations agent and the admin panel read
-them and never change `.env`. Set them
-only to run the stack as another account, and run renders as that account; a
-render refuses to run as any other uid, and refuses a checkout root owns. A
+run as `UID:GID` and own the files they write. `openmapx init` sets them to
+the instance directory's owner; in a development checkout the first render
+writes them from the checkout's owner. Only the host CLI writes them; the
+operations agent and the admin panel read them and never change `.env`. Change
+them only to run the stack as another account, and run renders as that
+account; a render refuses to run as any other uid, and refuses a directory root
+owns. A
 root-only Docker credentials directory will not be readable by that user;
 configure `OPENMAPX_DOCKER_CONFIG_DIR` accordingly if needed.
 
@@ -84,12 +129,12 @@ See [Configuration](./configuration.md) for optional settings and provider keys.
 The CLI loads `.env` into its process; it does not export those values to your
 shell. Use a literal hostname in shell examples such as `curl`.
 
-## 3. Enable a minimal set of services
+## 4. Enable a minimal set of services
 
 Inspect the default selection:
 
 ```bash
-pnpm openmapx services selected
+openmapx services selected
 ```
 
 It includes API, web, PostGIS, Valkey, proxy, well-known files, data-manager,
@@ -101,17 +146,16 @@ For optional engines later, use `services enable <id>`. The command retains the
 existing roots and adds dependencies. A manually supplied selection replaces
 the defaults, so do not copy a file containing only optional engines.
 
-## 4. Render the compose stack
+## 5. Render the compose stack
 
 ```bash
-pnpm openmapx compose release
-pnpm openmapx compose release --status
+openmapx compose release
+openmapx compose release --status
 ```
 
 `compose release` resolves the release and renders the first configuration
-generation pinning it. Render takes the services' files from the pinned release,
-not from the checkout, and refuses while the checkout's built-in services differ
-from that release's. Render creates platform secret files and a configuration generation under
+generation pinning it. Render takes the services' files from the pinned release.
+Render creates platform secret files and a configuration generation under
 `infra/docker/state/ops-agent/configuration/generations/`. The
 `infra/docker/state/ops-agent/configuration/current` pointer selects the generated Compose
 file and hardlink plan. Keep these deployment files; do not edit generated YAML.
@@ -122,11 +166,11 @@ If the registry cannot be reached, restore access before continuing. `--status`
 reports the applied configuration's pins; it does not inspect running containers. See [Upgrading](./upgrading.md) for channel and pin
 changes.
 
-## 5. Bring up the infrastructure first
+## 6. Bring up the infrastructure first
 
 ```bash
-pnpm openmapx services start postgis redis traefik api data-manager
-pnpm openmapx services status
+openmapx services start postgis redis traefik api data-manager
+openmapx services status
 curl --fail --silent --show-error http://localhost:4000/status
 ```
 
@@ -138,22 +182,22 @@ Use `DATA_MANAGER_HOST_PORT` if you moved its loopback port.
 If startup fails, inspect the affected service:
 
 ```bash
-pnpm openmapx services logs ops-agent --tail 100
-pnpm openmapx services logs api --tail 100
-pnpm openmapx services logs data-manager --tail 100
+openmapx services logs ops-agent --tail 100
+openmapx services logs api --tail 100
+openmapx services logs data-manager --tail 100
 ```
 
-Correct missing secrets, socket access, checkout permissions, or transit scope
+Correct missing secrets, socket access, instance directory permissions, or transit scope
 before retrying. If you configured an external proxy, omit `traefik` from the
 start command because it is excluded from that selection.
 
-## 6. Download source data
+## 7. Download source data
 
 Source downloads are needed only for local engines. For a regional OSRM router:
 
 ```bash
-pnpm openmapx services enable osrm
-pnpm openmapx data download osm europe/germany
+openmapx services enable osrm
+openmapx data download osm europe/germany
 ```
 
 Set `OPENMAPX_REGION=europe/germany` to reuse this default in later download and
@@ -163,12 +207,12 @@ Hosted-only deployments can skip this step. TileServer GL and offline packages
 also need `data download fonts`; transit preparation has additional prerequisites
 in [Preparing data](./preparing-data.md).
 
-## 7. Build prepared artifacts
+## 8. Build prepared artifacts
 
 For the optional OSRM router:
 
 ```bash
-pnpm openmapx services build osrm --region europe/germany
+openmapx services build osrm --region europe/germany
 ```
 
 This prepares the graph, renders configuration, and links its output. An existing
@@ -178,10 +222,10 @@ Use explicit service IDs. `services build-all` builds **every installed buildabl
 service**, including unselected engines. It is not a shortcut for building only
 the small stack chosen here.
 
-## 8. Apply the hardlink plan
+## 9. Apply the hardlink plan
 
 ```bash
-pnpm openmapx data link
+openmapx data link
 ```
 
 This renders and applies producer-to-consumer hardlinks under
@@ -194,19 +238,19 @@ Data-manager makes the links inside its container, so a plan with links to make
 or prune needs it running; with no prepared data there is nothing to link. While
 another data job or a configuration change runs, `data link` fails with a message
 to retry, and `compose up` warns and starts the stack anyway; run
-`pnpm openmapx data link` once it has finished.
+`openmapx data link` once it has finished.
 :::
 
-## 9. Bring up the full stack
+## 10. Bring up the full stack
 
 ```bash
-pnpm openmapx compose up
-pnpm openmapx services status
+openmapx compose up
+openmapx services status
 ```
 
 This starts all services in the current selection with the release pins of the applied configuration.
-With prepared data from steps 6 and 7, it stops on the `/link` refusal described
-in step 8; start the stack with `services start` and the service ids instead.
+With prepared data from steps 7 and 8, it stops on the `/link` refusal described
+in step 9; start the stack with `services start` and the service ids instead.
 If you added a first-import engine such as Nominatim or Valhalla, expect a long
 preparation period and monitor its logs. Start heavy engines individually if
 concurrent imports would exceed the host's capacity.
@@ -215,19 +259,19 @@ Open `https://your-domain`. Confirm the application loads with a valid
 certificate. Certificate failures usually require checking DNS, inbound port 80,
 proxy routing, and Traefik logs.
 
-## 10. Create your first admin user
+## 11. Create your first admin user
 
 Sign up in the web application, then promote that account:
 
 ```bash
-pnpm openmapx users promote you@example.com
+openmapx users promote you@example.com
 ```
 
 If email is not configured and sign-in is waiting for verification, verify your
 bootstrap account from the host:
 
 ```bash
-pnpm openmapx users verify you@example.com
+openmapx users verify you@example.com
 ```
 
 Sign in and open `/admin`. Configure email delivery for later users. Choose your

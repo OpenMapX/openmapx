@@ -41,7 +41,7 @@ afterEach(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-it("reports the service files: the overrides in use and a host render's refusal", async () => {
+it("reports the overrides in use without comparing the checkout to the release", async () => {
   const directory = join(tmp, "services", "martin");
   mkdirSync(join(directory, "config"), { recursive: true });
   const manifest = {
@@ -78,24 +78,8 @@ it("reports the service files: the overrides in use and a host render's refusal"
   };
   const lines = () => errors.mock.calls.flat().map(String);
   try {
-    // A changed checkout file without an override: a host render refuses it.
+    // A checkout file and manifest that differ from the release's are not compared.
     writeFileSync(join(directory, "config", "martin.yaml"), "listen_addresses: 0.0.0.0:3001\n");
-    rmSync(join(override, "martin.yaml"));
-    await check();
-    expect(lines()).toContainEqual(
-      expect.stringContaining(
-        "A host render refuses until this is resolved. The checkout's built-in services differ from the selected release r1",
-      ),
-    );
-    expect(lines()).toContainEqual(
-      expect.stringContaining("services/martin/config/martin.yaml (changed)"),
-    );
-    writeFileSync(join(directory, "config", "martin.yaml"), "listen_addresses: 0.0.0.0:3000\n");
-    writeFileSync(join(override, "martin.yaml"), "users: ['op:$2y$05$secret-hash']\n");
-    chmodSync(join(override, "martin.yaml"), 0o644);
-    errors.mockClear();
-    infos.mockClear();
-
     await check();
     // How things are, with nothing to do: information, on stdout, without ⚠.
     const information = infos.mock.calls.flat().map(String);
@@ -103,11 +87,8 @@ it("reports the service files: the overrides in use and a host render's refusal"
       "Service file overrides in use, in place of the release's files (infra/docker/overrides/services): martin/config/martin.yaml.",
     );
     expect(lines().join("\n")).not.toContain("Service file overrides in use");
-    // The overridden file is not a difference; the manifest the release doesn't have is.
-    expect(lines().join("\n")).not.toContain("services/martin/config/martin.yaml");
-    expect(lines()).toContainEqual(
-      expect.stringContaining("services/martin/service.json (changed)"),
-    );
+    expect(lines().join("\n")).not.toContain("services/martin");
+    expect(lines().join("\n")).not.toContain("host render refuses");
     expect([...lines(), ...information].join("\n")).not.toContain("secret-hash");
   } finally {
     vi.mocked(selectedReleaseServiceFiles).mockResolvedValue("none");

@@ -1,10 +1,18 @@
-import { existsSync, rmSync } from "node:fs";
-import { closeControlInstallation, openControlInstallation } from "@openmapx/core/build-artifacts";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  closeControlInstallation,
+  type LeaseStore,
+  openControlInstallation,
+  openLeaseStore,
+} from "@openmapx/core/build-artifacts";
 import {
   OPS_ENVELOPE_SCHEMAS,
   OPS_PUBLIC_ERROR_MESSAGES,
   type OpsOperation,
   type OpsResourcePolicy,
+  opsOperationFingerprint,
   parseControlRootOperationKey,
 } from "@openmapx/core/ops";
 import { assert, describe, expect, it, vi } from "vitest";
@@ -584,6 +592,73 @@ describe("retained execution deadlines", () => {
       expect(dispatch).not.toHaveBeenCalled();
     } finally {
       await app.close();
+    }
+  });
+});
+
+describe("admission after the requested deadline", () => {
+  it("records nothing when the deadline passes while the target lease is taken", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "openmapx-late-admission-"));
+    const store = openLeaseStore({ directory, purpose: "test" });
+    const requestedDeadlineAt = baseTime + 60_000;
+    let clock = baseTime;
+    // Taking the lease is the last step before the job is recorded; the
+    // deadline passes meanwhile.
+    const leaseStore: LeaseStore = {
+      directory: store.directory,
+      list: () => store.list(),
+      get: (leaseId) => store.get(leaseId),
+      update: (change) => {
+        clock = requestedDeadlineAt + 1;
+        return store.update(change);
+      },
+    };
+    const recorded: unknown[] = [];
+    const dispatch = vi.fn(async () => ({ changed: true }));
+    const app = await buildOpsAgentServer({
+      tokens: { api: apiToken, "data-manager": dataManagerToken },
+      resourcePolicy: allowAll,
+      leaseStore,
+      now: () => new Date(clock),
+      journal: {
+        records: () => [],
+        foreignRecords: () => [],
+        replace: async (jobs) => {
+          recorded.push(...jobs);
+        },
+      },
+      dispatch,
+    });
+    const operation = { kind: "service.stop", serviceId: "alpha" } as const;
+    const operationKey = controlTestKey("opk1_lateAdmission0000", requestedDeadlineAt);
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/operations",
+        headers: auth(apiToken),
+        payload: {
+          ...envelope(operation, "ops1_lateAdmission0000", operationKey),
+          execution: { requestedDeadlineAt },
+        },
+      });
+      expect(response.statusCode).toBe(504);
+      expect(response.json().error.class).toBe("timeout");
+      expect(recorded).toEqual([]);
+      expect(store.list()).toEqual([]);
+      expect(dispatch).not.toHaveBeenCalled();
+      const lookup = await app.inject({
+        method: "GET",
+        url: `/v1/operation-keys/${operationKey}`,
+        headers: {
+          ...auth(apiToken),
+          "x-ops-body-fingerprint": opsOperationFingerprint(operation),
+        },
+      });
+      expect(lookup.statusCode).toBe(404);
+      expect(lookup.json().error.class).toBe("not_found");
+    } finally {
+      await app.close();
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 });

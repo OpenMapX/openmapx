@@ -49,7 +49,19 @@ import { createMigratedPostgresFixture } from "../../test/postgres-fixture";
 const state = vi.hoisted(() => ({
   fixture: null as unknown as Awaited<ReturnType<typeof createMigratedPostgresFixture>>,
   services: [] as services.LoadedService[],
+  /** Answers `release.status` for a scenario that runs no agent. */
+  releaseStatus: null as null | (() => Promise<unknown>),
 }));
+vi.mock("../release-status", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../release-status")>();
+  return {
+    ...actual,
+    readReleaseStatus: (...args: Parameters<typeof actual.readReleaseStatus>) =>
+      state.releaseStatus
+        ? (state.releaseStatus() as ReturnType<typeof actual.readReleaseStatus>)
+        : actual.readReleaseStatus(...args),
+  };
+});
 vi.mock("../../db", () => ({
   get db() {
     return state.fixture.db;
@@ -714,6 +726,8 @@ dbDescribe("retained finite maintenance requests", () => {
         headers: { "idempotency-key": key },
         payload: { action: "apply" },
       };
+    // No agent runs here to say whether an update is open; none is.
+    state.releaseStatus = async () => ({ update: null, progress: null, open: false });
     try {
       adminMocks.writeAuditLog.mockRejectedValueOnce(Error("audit acknowledgement lost"));
       expect((await api.inject(request)).statusCode).toBe(500);
@@ -737,6 +751,7 @@ dbDescribe("retained finite maintenance requests", () => {
         409,
       );
     } finally {
+      state.releaseStatus = null;
       await api.close();
       const { jobRunner } = await import("../job-runner"),
         runner = jobRunner as unknown as { active: Map<string, unknown>; pumping: boolean };

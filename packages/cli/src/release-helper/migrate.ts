@@ -54,6 +54,66 @@ async function stopMigration(updateId: string, lease: AttemptLease): Promise<voi
   if (ids.length > 0) await helperDocker(["stop", "-t", STOP_SECONDS, ...ids]);
 }
 
+/** The migration containers of the stack, of any update and the installed CLI's. */
+export function leftoverMigrations(): Promise<string[]> {
+  return containersWith([`label=${API_MIGRATION}`]);
+}
+
+/** Stops and removes every leftover migration container; returns their ids. */
+async function stopLeftoverMigrations(): Promise<string[]> {
+  const leftovers = await leftoverMigrations();
+  if (leftovers.length > 0) {
+    await helperDocker(["stop", "-t", STOP_SECONDS, ...leftovers]);
+    await helperDocker(["rm", "-f", ...leftovers]).catch(() => undefined);
+  }
+  return leftovers;
+}
+
+/**
+ * The API container an interrupted migration step stopped: the stack's
+ * exited `api` service container, when the progress records the API as
+ * stopped. Null otherwise.
+ */
+export async function stoppedApiContainer(
+  services: readonly { id: string; phase: string }[],
+): Promise<string | null> {
+  if (services.find((service) => service.id === API)?.phase !== "stopped") return null;
+  const ids = await containersWith([
+    `label=com.docker.compose.service=${API}`,
+    "label=com.docker.compose.oneoff=False",
+    "status=exited",
+  ]);
+  if (ids.length > 1) throw Error("The stopped API containers cannot be told apart");
+  return ids[0] ?? null;
+}
+
+/**
+ * Decides a migration an earlier attempt left interrupted: stops leftover
+ * migration containers, then reads the fingerprint with the five-minute
+ * retry. Unchanged is `restored`, at the candidate's head `migrated`,
+ * anything else, or unreadable, `unknown`.
+ */
+export async function decideInterruptedMigration(input: {
+  infraDir: string;
+  update: ReleaseUpdateRecord;
+  before: coreServices.DatabaseFingerprint;
+  lease: AttemptLease;
+  progress: ProgressWriter;
+  clock: HelperClock;
+}): Promise<MigrationResult> {
+  const { infraDir, update, before, progress, clock } = input;
+  input.lease.restoring();
+  await stopLeftoverMigrations();
+  const after = await readDecidingFingerprint(infraDir, update, clock);
+  if (!after) return "unknown";
+  if (coreServices.sameFingerprint(before, after)) return "restored";
+  if (coreServices.fingerprintAtHead(after, candidateHead(update))) {
+    progress.record({ phase: "migrated" });
+    return "migrated";
+  }
+  return "unknown";
+}
+
 /**
  * Migrates when the database is behind the candidate's head: stops leftover
  * migration containers (of any update, and the installed CLI's), stops the
@@ -83,11 +143,7 @@ export async function migrateDatabase(input: {
     signal.throwIfAborted();
   };
 
-  const leftovers = await containersWith([`label=${API_MIGRATION}`]);
-  if (leftovers.length > 0) {
-    await helperDocker(["stop", "-t", STOP_SECONDS, ...leftovers]);
-    await helperDocker(["rm", "-f", ...leftovers]).catch(() => undefined);
-  }
+  await stopLeftoverMigrations();
   progress.record({ phase: "migrating" });
 
   forward();

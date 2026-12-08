@@ -109,6 +109,7 @@ export async function commitPlatformConfigurationIntent(
     ![
       "platform.apply",
       "system.update",
+      "system.converge",
       "configuration.migration.apply",
       "credential.import",
     ].includes(job.type) ||

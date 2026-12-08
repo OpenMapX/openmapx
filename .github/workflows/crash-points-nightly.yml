@@ -1,0 +1,99 @@
+name: Crash points (nightly)
+
+# Process-level crash-point scenarios that take too long for every pull request
+# and merge-queue entry. They run once a night and on demand, and are not a
+# required check. The required `crash-points` group stays in CI.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 2 * * *"
+
+# One run per ref at a time: a manual run queues behind the nightly one, and
+# neither cancels the other.
+concurrency:
+  group: crash-points-nightly-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: 1
+
+jobs:
+  crash-points-nightly:
+    name: test (database, crash-points-nightly, ${{ matrix.part }}/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    # The group runs as the two shards `nightlyDatabaseShards` configures, so
+    # each runner stays well inside its timeout. A failed shard leaves the
+    # other running.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    services:
+      postgis:
+        # Match the production PostGIS line and pin the reviewed multi-arch
+        # manifest rather than trusting a mutable registry tag.
+        image: ghcr.io/baosystems/postgis:18-3.6@sha256:dd7515b7d8b8b8bac3516a9c3e12584df5890b0864c29295c1b934ecd1db81a7
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: openmapx_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d openmapx_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/openmapx_test
+      # Every scenario is enabled by this variable.
+      OPENMAPX_RUN_DATABASE_TESTS: "1"
+      # A missing sandbox prerequisite fails the suite instead of skipping it.
+      OPENMAPX_RUN_CRASH_POINT_TESTS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-workspace # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form
+
+      - name: Apply the production database migrations
+        run: pnpm --filter @openmapx/api exec drizzle-kit migrate
+
+      # The crash-point suite runs each role in mount and PID namespaces, which
+      # needs passwordless sudo, and reads Compose files with the Docker CLI.
+      # The log shows that the prerequisites were present.
+      - name: Check the crash-point sandbox prerequisites
+        run: |
+          sudo -n true
+          unshare --version
+          setpriv --version
+          docker compose version
+
+      - name: Run the nightly crash-point scenarios
+        # Below the job's limit: a hung scenario fails this step, and the job
+        # still has time to upload its evidence.
+        timeout-minutes: 75
+        env:
+          # A failed crash-point scenario keeps its role logs, Docker trace and
+          # release update records here, never its environment files or tokens.
+          OPENMAPX_CRASH_LOG_DIR: ${{ runner.temp }}/crash-point-logs
+        run: pnpm test:database crash-points-nightly ${{ matrix.part }}/2
+
+      # A cancelled run (a manual cancel or the job's own timeout) keeps its
+      # evidence too.
+      - name: Preserve the logs of failed crash-point scenarios
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-point-nightly-logs-${{ matrix.part }}
+          path: ${{ runner.temp }}/crash-point-logs
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7

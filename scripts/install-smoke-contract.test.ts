@@ -291,10 +291,10 @@ describe("extension cases behind their switches", () => {
       };
       const steps = Object.values(parsed.jobs).flatMap((job) => job.steps);
       const run = steps.filter((step) => step.run === `bash scripts/ci/${file}.sh`);
-      expect(run).toHaveLength(1);
-      expect(run[0]?.env).toHaveProperty(variable, "");
+      expect(run.length).toBeGreaterThan(0);
+      for (const step of run) expect(step.env).toHaveProperty(variable, "");
       // No other step, and no workflow-wide value, turns the case on.
-      expect(text.split(variable)).toHaveLength(2);
+      expect(text.split(variable)).toHaveLength(run.length + 1);
     },
   );
 

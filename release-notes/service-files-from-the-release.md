@@ -58,6 +58,6 @@ their commit is published.
 - **Update before checking out.** The documented host update applies the
   release first and moves the checkout after it: back up,
   `pnpm openmapx compose release --check`, apply through **Admin → System →
-  Updates** or `pnpm openmapx system update`, then check out the applied
+  Updates** or `pnpm openmapx update apply`, then check out the applied
   release's source revision and run `pnpm install --frozen-lockfile`. A first
   installation runs `compose release` before `compose render`.

@@ -68,6 +68,9 @@ vi.mock("../../services/extension-preview", () => ({
 }));
 const enqueue = vi.fn();
 const audit = vi.fn();
+vi.mock("../../services/release-status", () => ({
+  readReleaseStatus: async () => ({ update: null, progress: null, open: false }),
+}));
 vi.mock("../../services/job-runner", () => ({
   jobRunner: {
     enqueue: (...a: unknown[]) => enqueue(...a),

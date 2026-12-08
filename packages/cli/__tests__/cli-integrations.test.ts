@@ -25,7 +25,7 @@ import {
   restoreInstalledIntegration,
 } from "@openmapx/integration-framework/installer";
 import { Command } from "commander";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   formatIntegrationsTable,
   installIntegration,
@@ -34,6 +34,12 @@ import {
   removeIntegration,
   validateIntegration,
 } from "../src/commands/integrations";
+
+vi.mock("../src/lib/agent-integrations", async (original) => ({
+  ...(await original<typeof import("../src/lib/agent-integrations")>()),
+  runsInAgent: () => false,
+  agentContainerRunning: async () => false,
+}));
 
 let tmp: string;
 
@@ -254,6 +260,33 @@ describe("integrations command policy", () => {
     expect(commandNames).not.toContain("build");
     expect(install?.options.map((option) => option.long)).not.toContain("--no-build");
     expect(packageCommand?.options.map((option) => option.long)).not.toContain("--no-build");
+  });
+});
+
+describe("integrations install without the operations agent", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("resolves a local directory source against the operator's directory", async () => {
+    const operator = join(tmp, "home-op");
+    mkdirSync(join(operator, "src-int"), { recursive: true });
+    writeFileSync(
+      join(operator, "src-int", "manifest.json"),
+      JSON.stringify({ ...baseManifest, id: "from-operator" }),
+    );
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    vi.stubEnv("INIT_CWD", operator);
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const program = new Command();
+    program.exitOverride();
+    registerIntegrationsCommands(program);
+    await program.parseAsync(["integrations", "install", "src-int"], { from: "user" });
+    expect(existsSync(join(tmp, "custom_integrations", "from-operator", "manifest.json"))).toBe(
+      true,
+    );
   });
 });
 

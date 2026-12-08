@@ -51,6 +51,7 @@ import {
   prepareArtifactImportAdmission,
   retainArtifactImportPlan,
 } from "./artifact-transfer/import-runtime";
+import { configurationHandoffBlocksReplacement } from "./configuration-handoff";
 import { prepareDataUpdateAdmission, resolveDataDefaultRegion } from "./data-workflow-runtime";
 import type { JobRunner, OpsAudit } from "./job-run";
 import { executionFor, type JobRecord, type JobTable } from "./job-table";
@@ -61,6 +62,7 @@ import type { MaintenanceRuntime } from "./maintenance-runtime";
 import { planConfigurationMaintenance } from "./maintenance-source";
 import type { OpsResourceClaimer } from "./policy";
 import { productionRegisteredServiceIds } from "./production-runtime";
+import { agentReleaseRootHeld } from "./release-recovery-runtime";
 import {
   OpsAgentBusyError,
   type OpsExecutionContext,
@@ -78,7 +80,7 @@ export const CANDIDATE_BODY_LIMIT = 800 * 1024;
 const DEFAULT_CLAIM_TIMEOUT_MS = 5_000;
 const MAX_JOB_ID_ATTEMPTS = 8;
 // Conservative read-only surface while the release cache cannot be read safely.
-const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
+export const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "configurationMaintenance.inspect",
   "system.diagnostics",
   "docker.status",
@@ -90,6 +92,7 @@ const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "service.logs.follow",
   "dawarich.provisioning.inspect",
   "release.inspect",
+  "release.status",
   "backup.list",
   "system.inspect",
   "host.storage.inspect",
@@ -105,16 +108,39 @@ const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   // The API's recovery reads its prepared candidate while a handoff is pending.
   "configuration.candidate.read",
 ]);
-const MONITORING_READ_KINDS = new Set<OpsOperationKind>([
+export const MONITORING_READ_KINDS = new Set<OpsOperationKind>([
   "services.inspect",
   "system.inspect",
   "backup.list",
   "host.storage.inspect",
+  "release.status",
 ]);
 const FALLBACK_REQUEST_ID = "ops1_unavailable000000";
 const OPERATION_KIND_SET = new Set<string>(OPS_OPERATION_KINDS);
 const REQUEST_ID_PATTERN = /^ops1_[A-Za-z0-9_-]{16,64}$/;
 export const OPERATION_ID_PATTERN = /^job1_[A-Za-z0-9_-]{16,64}$/;
+
+/**
+ * The operations a helper that may replace the agent waits for: every queued
+ * or running job of the admission table except a maintenance's own apply and
+ * settle and the finish or revert that launches it, and every open byte
+ * stream. The helper launches once it is zero.
+ */
+export function otherActiveOperations(
+  table: Pick<JobTable, "count">,
+  activeStreams: () => number,
+): number {
+  return (
+    table.count(
+      (job) =>
+        job.operation.kind !== "configurationMaintenance.apply" &&
+        job.operation.kind !== "configurationMaintenance.settle" &&
+        job.operation.kind !== "release.finish" &&
+        job.operation.kind !== "release.revert" &&
+        configurationHandoffBlocksReplacement(job.operation.kind, job.state),
+    ) + activeStreams()
+  );
+}
 
 function digest(value: string): Buffer {
   return createHash("sha256").update(value).digest();
@@ -501,6 +527,14 @@ export function createAdmission(options: {
         )
       )
         throw new RequestGuardError("busy", 409);
+      // An attempt launched by a finish or revert may replace the agent and
+      // the services it runs: only recovery reads are admitted meanwhile.
+      if (
+        options.leaseStore &&
+        !RELEASE_RECOVERY_READ_KINDS.has(kind) &&
+        agentReleaseRootHeld(options.leaseStore)
+      )
+        throw new RequestGuardError("busy", 409);
       // The agent keeps a bounded number of maintenance records: a new
       // preparation past that bound is refused before anything is written.
       if (
@@ -755,6 +789,14 @@ export function createAdmission(options: {
                   throw new RequestGuardError("busy", 409, error.message);
                 }
               }
+          }
+          // Planning and the lease may outlast the deadline. Nothing is recorded
+          // once it has passed, so a caller that looks the key up afterwards and
+          // finds nothing knows the operation was never admitted.
+          if (normalized.deadlineAt <= now().getTime()) {
+            if (admittedLease && options.leaseStore)
+              await abandonUnstartedLease(options.leaseStore, admittedLease, executionFor(job));
+            throw new RequestGuardError("timeout", 504);
           }
           if (planningRefusal) {
             job.state = "failed";

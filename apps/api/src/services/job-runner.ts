@@ -65,22 +65,19 @@ import { extensionJobPendingRecovery, isPendingRecoveryRow } from "./extension-r
 import { EXTENSION_WORKFLOW_JOB_TYPES, hasRetainedExtensionWorkflow } from "./extension-workflow";
 import { IntegrationBindingConflict as RetainedBindingConflict } from "./integration-binding-participant";
 import { type JobStatusEvent, jobEventBus, TERMINAL_JOB_STATUSES } from "./job-events";
+import { refuseWhileUpdateOpen } from "./open-update-guard";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
-import { guardedSystemReleasePayloadSchema } from "./platform-configuration-job";
+import {
+  guardedSystemReleasePayloadSchema,
+  systemConvergePayloadSchema,
+} from "./platform-configuration-job";
 import { retainedMaintenanceJob } from "./retained-maintenance-authorization";
 import { type RetainedMaintenanceJobType, retainMaintenanceJob } from "./retained-maintenance-job";
-import { apiRestartCheckpoint } from "./system-update-state";
+import { hasRetainedReleaseAttempt } from "./system-revert";
 import {
   completeTrustedConfigurationApply,
   parseTrustedConfigurationApplyOutcome,
 } from "./trusted-config-outcome";
-
-type ApiReplacementOutcome = "applied" | "rolled-back" | "failed";
-interface ApiRuntimeInfo {
-  containerId: string;
-  imageId: string;
-  updateJobId: string | null;
-}
 
 export interface JobContext {
   jobId: string;
@@ -187,6 +184,8 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "compose.render",
   "compose.start",
   "system.update",
+  "system.converge",
+  "system.revert",
   "release.clear",
   "service.image.pull",
   "backup.prune",
@@ -222,7 +221,7 @@ function hasRetainedImmediateConfiguration(job: {
   );
 }
 /** Routing only: a queued job that carries a configuration candidate, a
- * service batch or a release runs its handler again on reclaim. Every step it
+ * service batch, a release or a converge runs its handler again on reclaim. Every step it
  * takes is keyed by the job, so a step already sent to the agent returns its
  * original operation, and its candidate continues from the recorded phase. */
 function hasRetainedQueuedCoordinator(job: {
@@ -237,6 +236,7 @@ function hasRetainedQueuedCoordinator(job: {
   if (job.type === "service.batch.run" && payload.action === "update" && batch) return true;
   if (job.type === "system.update")
     return guardedSystemReleasePayloadSchema.safeParse(payload).success;
+  if (job.type === "system.converge") return systemConvergePayloadSchema.safeParse(payload).success;
   return readAdminJobProtocol(job.protocol).candidate !== undefined;
 }
 
@@ -284,14 +284,19 @@ class AdminJobRunner {
   /**
    * Queues a job. Given a caller's transaction, the row is written in it and
    * no pump is scheduled: a pump before the commit would not see the row, so
-   * the caller calls `wake()` once its transaction has committed.
+   * the caller calls `wake()` once its transaction has committed. Without one,
+   * a host change an actor asks for is refused while an update is open
+   * (`refuseWhileUpdateOpen`); a caller with a transaction checks before it
+   * opens it, since the check asks the operations agent.
    */
   async enqueue(
     type: AdminJobType,
     payload: Record<string, unknown>,
     createdBy?: string | null,
     transaction?: Pick<typeof db, "insert">,
+    protocol?: AdminJobProtocol,
   ): Promise<string> {
+    if (!transaction) await refuseWhileUpdateOpen(type, payload, createdBy ?? null);
     const durablePayload =
       type === "extension.install" ? normalizeExtensionInstallPayload(payload) : payload;
     let created: { id: string } | undefined;
@@ -303,6 +308,7 @@ class AdminJobRunner {
           status: "queued",
           payload: durablePayload,
           createdByUserId: actorUserIdOrNull(createdBy),
+          ...(protocol ? { protocol: protocol as Record<string, unknown> } : {}),
         })
         .returning({ id: adminJob.id });
     } catch (error) {
@@ -432,6 +438,8 @@ class AdminJobRunner {
         )
         .limit(2);
     const prior = await find(db);
+    // A new host change waits for an open update; a retained request is observed as it is.
+    if (!prior.length) await refuseWhileUpdateOpen(options.type, {}, options.actorId ?? null);
     const retained = prior.length
       ? prior
       : await db.transaction(async (tx) => {
@@ -1048,78 +1056,13 @@ class AdminJobRunner {
     return job ?? null;
   }
 
-  async initialize(
-    options: {
-      completeRestartedUpdates?: boolean;
-      currentApiRuntime?: ApiRuntimeInfo | null;
-      resolveReplacementOutcome?: (outcomeFile: string) => Promise<ApiReplacementOutcome | null>;
-      cleanupReplacementOutcome?: (outcomeFile: string) => Promise<void>;
-    } = {},
-  ): Promise<void> {
-    // An application update deliberately replaces the API as its final step.
-    // The server calls this only after it is listening. Finalize only jobs that
-    // wrote the explicit pre-restart checkpoint, passed the migration gate,
-    // and are now running the exact image that the update pulled. Any other
-    // interrupted job retains uncertainty until its original effect is observed.
-    const interruptedUpdates = await db
-      .select({
-        id: adminJob.id,
-        result: adminJob.result,
-        protocol: adminJob.protocol,
-        status: adminJob.status,
-      })
-      .from(adminJob)
-      .where(
-        and(adminJobStatusIn(adminJob.status, ["running"]), eq(adminJob.type, "system.update")),
-      );
-    const checkpointedUpdates = interruptedUpdates.flatMap((job) => {
-      const checkpoint = apiRestartCheckpoint(job.result);
-      return checkpoint ? [{ ...job, checkpoint }] : [];
-    });
-    for (const candidate of checkpointedUpdates) {
-      const claimed = await claimAdminJob({ ...candidate, status: candidate.status ?? "running" });
-      if (!claimed) continue;
-      const execution = readJobExecution(claimed.protocol);
-      const outcome = await (options.resolveReplacementOutcome ?? (async () => null))(
-        candidate.checkpoint.outcomeFile,
-      );
-      const runtime = options.currentApiRuntime;
-      const migrationsFailed = options.completeRestartedUpdates === false;
-      if (!migrationsFailed && (outcome === null || (outcome === "applied" && !runtime))) continue;
-      const complete =
-        !migrationsFailed &&
-        outcome === "applied" &&
-        runtime?.imageId === candidate.checkpoint.expectedImageId &&
-        runtime.containerId !== candidate.checkpoint.previousContainerId &&
-        runtime.updateJobId === candidate.id;
-      const error = migrationsFailed
-        ? "Update replaced the API, but database migrations did not complete"
-        : outcome === "rolled-back"
-          ? "Update failed; the previous API image was restored"
-          : outcome === "failed"
-            ? "Update failed and the API rollback did not complete"
-            : "Update restarted the API with an unexpected container identity or image";
-      const rows = await db
-        .update(adminJob)
-        .set({
-          status: complete ? "succeeded" : "failed",
-          finishedAt: new Date(),
-          ...(complete
-            ? {
-                progress: 100,
-                result: {
-                  ...(claimed.result as Record<string, unknown>),
-                  phase: "complete",
-                  completedAfterRestart: true,
-                },
-              }
-            : { error }),
-        })
-        .where(jobOwnership(candidate.id, execution))
-        .returning({ id: adminJob.id });
-      if (rows.length) await options.cleanupReplacementOutcome?.(candidate.checkpoint.outcomeFile);
-    }
-
+  /**
+   * Settles the jobs an earlier API process left running, once this one
+   * listens: a job that is redone fails plainly, an agent-backed job (an
+   * update among them) is marked for observation through the agent, and any
+   * other job keeps its evidence for operator recovery. No handler is replayed.
+   */
+  async initialize(): Promise<void> {
     // Interrupted jobs that are redone fail plainly instead of being parked for observation.
     await db
       .update(adminJob)
@@ -1332,18 +1275,22 @@ class AdminJobRunner {
       retainedExtension =
         observe && hasRetainedExtensionWorkflow({ type, result: checkpointResult }),
       retainedMaintenance = observe && retainedMaintenanceJob({ type, payload }),
+      // A finish or revert polls the attempt it launched; its handler resumes from the checkpoint.
+      retainedReleaseAttempt = observe && hasRetainedReleaseAttempt({ type, payload }),
       retainedConfiguration =
         retainedImmediate ||
         retainedQueuedCoordinator ||
         retainedStandalone ||
         retainedMaintenance ||
-        retainedExtension,
+        retainedExtension ||
+        retainedReleaseAttempt,
       handler = retainedImmediate
         ? (ctx: JobContext) => this.resumeImmediateConfiguration(ctx)
         : retainedQueuedCoordinator ||
             retainedStandalone ||
             retainedMaintenance ||
-            retainedExtension
+            retainedExtension ||
+            retainedReleaseAttempt
           ? this.handlers.get(type)
           : observe
             ? (EXTENSION_WORKFLOW_JOB_TYPES as readonly string[]).includes(type)

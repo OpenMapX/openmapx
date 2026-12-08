@@ -49,7 +49,8 @@ export type ConfigurationMaintenanceBinding = z.infer<typeof configurationMainte
 export type ConfigurationMaintenancePrepare = z.infer<typeof configurationMaintenancePrepareSchema>;
 export type ConfigurationMaintenanceSettle = z.infer<typeof configurationMaintenanceSettleSchema>;
 /** A maintenance step's operation: a trusted apply, the hardlinks owner, a
- * recreate, or the handoff the agent runs through its helper. */
+ * recreate, the handoff the agent runs through its helper, or the release
+ * helper of a release maintenance. */
 export type ConfigurationMaintenanceEffect = z.infer<
   typeof configurationMaintenanceEffectOperationSchema
 >;
@@ -66,6 +67,7 @@ export const configurationMaintenanceStepSchema = z.strictObject({
     "maintenance-hardlinks",
     "maintenance-recreate",
     "maintenance-handoff",
+    "release-handoff",
   ]),
   ordinal: z.number().int().min(0).max(31),
   operation: effectSchema,

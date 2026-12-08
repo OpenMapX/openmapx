@@ -45,7 +45,7 @@ or applied service selection, then test the actual feature.
 ## Enabling Overpass
 
 ```bash
-pnpm openmapx services enable overpass
+openmapx services enable overpass
 ```
 
 Prepare the data and replication settings below before starting. The image has
@@ -58,8 +58,8 @@ grace period, not a guarantee every import will finish within it.
 For Germany:
 
 ```bash
-pnpm openmapx data download osm europe/germany
-pnpm openmapx data convert overpass europe/germany
+openmapx data download osm europe/germany
+openmapx data convert overpass europe/germany
 ```
 
 Conversion writes bzip2-compressed OSM XML to
@@ -80,10 +80,10 @@ scope. Use a feed compatible with the extract and its replication state.
 Then link and start:
 
 ```bash
-pnpm openmapx data link
-pnpm openmapx services start overpass
-pnpm openmapx services start api
-pnpm openmapx services logs overpass --follow
+openmapx data link
+openmapx services start overpass
+openmapx services start api
+openmapx services logs overpass --follow
 ```
 
 The converted input is mounted read-only at `/osm`; the live database is a
@@ -107,7 +107,7 @@ allocate more host memory. See the
 
 `OVERPASS_FASTCGI_PROCESSES` defaults to `4`. More workers can increase concurrent
 memory and CPU pressure. The manifest sets a 300-second maximum FastCGI timeout.
-Apply `.env` changes with `pnpm openmapx services start overpass`; an in-place
+Apply `.env` changes with `openmapx services start overpass`; an in-place
 restart does not reload the environment.
 
 ## Verifying it works
@@ -141,13 +141,13 @@ until the replacement is verified. With enough disk for both and no existing
 `db.before-reimport` directory:
 
 ```bash
-pnpm openmapx services stop overpass
+openmapx services stop overpass
 mv infra/docker/data/overpass/db infra/docker/data/overpass/db.before-reimport
 mkdir -p infra/docker/data/overpass/db
-pnpm openmapx data download osm europe/germany
-pnpm openmapx data convert overpass europe/germany
-pnpm openmapx data link
-pnpm openmapx services start overpass
+openmapx data download osm europe/germany
+openmapx data convert overpass europe/germany
+openmapx data link
+openmapx services start overpass
 ```
 
 Confirm replication settings still match. If the new import fails, stop Overpass

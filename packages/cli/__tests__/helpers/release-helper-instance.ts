@@ -19,6 +19,12 @@ import { services as coreServices } from "@openmapx/core/server";
 
 export const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..", "..");
 export const GENERATION_FIXTURE = resolve(import.meta.dirname, "..", "fixtures", "generation-v1");
+export const ENGINE_HOLDS_FIXTURE = resolve(
+  import.meta.dirname,
+  "..",
+  "fixtures",
+  "generation-engine-holds-v1",
+);
 const RELEASE_MANIFEST_FIXTURE = join(
   REPO_ROOT,
   "packages/core/src/services/__fixtures__/release-manifest-v1.json",

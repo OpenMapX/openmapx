@@ -11,6 +11,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ADMIN_REAUTH_COOKIE_NAME } from "../../account/admin-reauthentication";
 import { AdminJobFailure } from "../../services/admin-job-failure";
+import { UpdateOpenConflict, UpdateOpenUnknown } from "../../services/open-update-guard";
 import { mockAdminSession } from "../../test/auth";
 
 const mocks = vi.hoisted(() => ({
@@ -214,6 +215,33 @@ it("reports a changed retained mutation as a conflict without exposing internal 
   expect(result.body).not.toContain("private internal");
 });
 
+it.each([
+  [
+    new UpdateOpenConflict("0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f", "1.0.0", "1.1.0"),
+    "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
+  ],
+  [
+    new UpdateOpenUnknown(),
+    "The operations agent did not report whether an update is open; try again.",
+  ],
+])(
+  "answers an apply refused while an update is open with 409 and its sentence (%s)",
+  async (refusal, sentence) => {
+    mocks.apply.mockRejectedValue(refusal);
+    const result = await app.inject({
+      method: "POST",
+      url: "/api/admin/platform/configuration/apply",
+      headers: { "idempotency-key": "platform-update-open-001" },
+      payload: {
+        expectedCurrentRevisionId: null,
+        previewFingerprint: preview.previewFingerprint,
+        confirmations: preview.requiredConfirmation,
+      },
+    });
+    expect(result.statusCode).toBe(409);
+    expect(result.json()).toEqual({ error: sentence });
+  },
+);
 it("transports a checked-release preview identity without accepting caller image or path authority", async () => {
   const release = { releaseId: "checked-release-01", manifestDigest: "b".repeat(64) };
   mocks.preview.mockResolvedValueOnce({

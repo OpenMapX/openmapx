@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { platformJobMatchesPreview } from "../platform-configuration-job";
+import {
+  guardedSystemReleasePayloadSchema,
+  platformJobMatchesPreview,
+} from "../platform-configuration-job";
 
 const release = { releaseId: "release-checked", manifestDigest: "a".repeat(64) };
 const job = {
@@ -35,6 +38,18 @@ it("refuses legacy, extra-field and unrelated job selectors", () => {
     ),
   ).toBe(false);
   expect(platformJobMatchesPreview({ ...job, type: "service.apply" }, { release })).toBe(false);
+});
+// A later release resumes this release's update jobs, so it must keep accepting
+// every payload this release queues.
+it("keeps accepting an update job carrying the largest preflight log", () => {
+  const preflightLog = Array.from({ length: 8 }, () => "x".repeat(512));
+  expect(guardedSystemReleasePayloadSchema.parse({ ...job.payload, preflightLog })).toEqual({
+    ...job.payload,
+    preflightLog,
+  });
+  expect(
+    platformJobMatchesPreview({ ...job, payload: { ...job.payload, preflightLog } }, { release }),
+  ).toBe(true);
 });
 it("preserves the existing platform job path", () => {
   expect(platformJobMatchesPreview({ type: "platform.apply", payload: {} }, {})).toBe(true);

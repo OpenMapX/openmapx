@@ -637,7 +637,7 @@ function CredentialsTab({
         <Alert severity="warning" variant="outlined">
           {t.rich("vaultNotConfiguredSecrets", {
             variable: "OPENMAPX_SECRETS_KEY_FILE",
-            command: "pnpm openmapx compose render",
+            command: "openmapx compose render",
             code: (chunks) => <code>{chunks}</code>,
           })}
         </Alert>

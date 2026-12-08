@@ -6,10 +6,11 @@ sidebar_position: 1
 
 # Requirements
 
-OpenMapX runs a generated Docker Compose stack from a repository checkout. Start
-with the default application services and add routing, geocoding, transit, and
-tile services as needed. Each engine adds its own data preparation and storage
-requirements.
+OpenMapX runs a generated Docker Compose stack from release images. The host
+needs Docker and the `openmapx` launcher, which runs the CLI of the release in a
+container; it needs no source checkout, Node.js or pnpm. Start with the default
+application services and add routing, geocoding, transit, and tile services as
+needed. Each engine adds its own data preparation and storage requirements.
 
 Each OpenMapX instance runs exactly one API process against its database; the
 generated stack gives every service a fixed container name, so the API cannot be
@@ -21,53 +22,74 @@ both. A CDN in front of the API can serve cacheable responses such as tiles.
 
 ## Software prerequisites
 
-| Software       | Requirement                                                         |
-| -------------- | ------------------------------------------------------------------- |
-| Docker Engine  | A current supported release with access to the local Docker socket  |
-| Docker Compose | Compose v2 (`docker compose`)                                       |
-| Node.js        | `>=24.22.2`, as declared in the root `package.json`                 |
-| pnpm           | The version in the root `packageManager` field, currently `12.16.1` |
-| Git            | Needed for the checkout and community service repositories          |
-| OpenSSL        | Used in the setup examples to generate random secrets               |
+| Software       | Requirement                                                        |
+| -------------- | ------------------------------------------------------------------ |
+| Docker Engine  | A current supported release with access to the local Docker socket |
+| Docker Compose | Compose v2 (`docker compose`)                                      |
+| POSIX shell    | `/bin/sh`, which runs the `openmapx` launcher                      |
+| `sha256sum`    | Checks the downloaded launcher against the release's `SHA256SUMS`  |
+| OpenSSL        | Used in the setup examples to generate random secrets              |
 
-Install the locked workspace dependencies with `pnpm install --frozen-lockfile`.
-Run the CLI as `pnpm openmapx <command>` from the repository root. It loads
-`infra/docker/.env`; existing shell variables take precedence for the CLI, but
-Compose reads stack settings only from `infra/docker/.env`.
+[Getting started](./getting-started.md) installs the launcher and creates the
+instance directory with `openmapx init`. The CLI loads `infra/docker/.env`;
+Compose reads stack settings only from that file, and the launcher passes none of
+your shell's variables into the CLI (see the
+[CLI reference](../developer/cli-reference.md)).
 
 Docker helper images provide the OSM conversion and engine build tools. You do
-not need to install `osmium` on the host. Artifact export and import use host
-`tar`; streaming to another host also needs SSH. Diagnostic examples use `curl`
-and, where shown, `jq`.
+not need to install `osmium` on the host. Streaming artifacts to another host
+needs SSH. Diagnostic examples use `curl` and, where shown, `jq`.
+
+### Development checkout
+
+Developing OpenMapX, building its images or writing first-party integrations
+needs a source checkout instead of the launcher, with:
+
+| Software | Requirement                                                         |
+| -------- | ------------------------------------------------------------------- |
+| Node.js  | `>=24.22.2`, as declared in the root `package.json`                 |
+| pnpm     | The version in the root `packageManager` field, currently `12.16.1` |
+| Git      | Clones the repository                                               |
+
+There the CLI runs as `pnpm openmapx <command>` from the repository root after
+`pnpm install --frozen-lockfile`; see
+[Development setup](../developer/development-setup.md). A production instance
+does not use these.
 
 ### Operating system
 
 Use a 64-bit Linux host for the managed deployment. The ops-agent needs a local
-Docker socket, the checkout's `infra/docker` directory mounted at the same
+Docker socket, the instance's `infra/docker` directory mounted at the same
 absolute host path (read-only, with its `state`, `data`, `secrets`, `backups`
 and `catalog-pins` directories writable), and Unix file ownership and
-permissions. It does not mount the rest of the checkout. A remote Docker context, Kubernetes, or a
-split-host deployment is not the managed Compose workflow described here.
+permissions. A remote Docker context, Kubernetes, or a split-host deployment is
+not the managed Compose workflow described here; the launcher refuses a
+`DOCKER_HOST` or `DOCKER_CONTEXT` that names another daemon.
 
 Docker Desktop can be useful for exploration, but check image support for the
 host architecture and allocate memory and disk to its Linux VM. Do not assume
 that successful local startup establishes production readiness on Linux.
 
-The stack's own containers run as the checkout's owner: the first render writes
-that account's IDs into `infra/docker/.env` as `UID` and `GID`, and renders and
-stack commands run as it. Any uid other than root works. That user also needs to
-read the registry credentials directory if private images are used.
+The stack's own containers run as the instance directory's owner: `openmapx
+init` writes that account's IDs into `infra/docker/.env` as `UID` and `GID`, and
+the launcher runs the CLI as it. Any uid other than root works; `openmapx init`
+refuses a directory root owns. The account needs access to the Docker socket,
+for example through the `docker` group, and to the registry credentials
+directory if private images are used.
 
-Only the operator's account may write the checkout: services mount
-configuration files from it, `services build` uses its build contexts, and
-`infra/docker/.env` lives in it. A private group per
-user, the Debian and Ubuntu default, meets this even with their umask of `002`.
-Where the account's group has other members, clone and pull with umask `022`.
+Only that account may write the instance directory: services mount
+configuration files and overrides from it, and `infra/docker/.env` lives in it.
+A private group per user, the Debian and Ubuntu default, meets this even with
+their umask of `002`. Where the account's group has other members, work with
+umask `022`.
 
 The durable host-control keys require non-group-writable authority ancestors,
-even when the account has a private group. After cloning, run
-`chmod go-w . infra infra/docker infra/docker/secrets` before the first render.
-Existing unsafe control directories are refused rather than silently repaired.
+even when the account has a private group: the instance directory, `infra`,
+`infra/docker` and `infra/docker/secrets`. `openmapx init` creates them that
+way; if you created or changed them by hand, run
+`chmod go-w . infra infra/docker infra/docker/secrets` in the instance directory
+before the first render. Existing unsafe control directories are refused rather
+than silently repaired.
 
 ## Hardware
 
@@ -91,16 +113,16 @@ your infrastructure. See [Cost optimization](../guides/cost-optimization.md).
 ### Building the images from source
 
 Deployments pull release images and need none of this. Building the API and web
-images from a checkout with `docker build` runs the type-check, bundle and
-Next.js build inside Docker, with Node's heap capped at 5632 MiB in those
-builder stages. Memory outside the heap comes on top, so give the Docker daemon
-at least 8 GiB, and on Docker Desktop raise the VM's memory in its settings
-first. With less, the build can run out of memory. Other builds running at the
-same time count against the same budget.
+images from a development checkout with `docker build` runs the type-check,
+bundle and Next.js build inside Docker, with Node's heap capped at 5632 MiB in
+those builder stages. Memory outside the heap comes on top, so give the Docker
+daemon at least 8 GiB, and on Docker Desktop raise the VM's memory in its
+settings first. With less, the build can run out of memory. Other builds running
+at the same time count against the same budget.
 
 ### Engine sizing
 
-Current defaults in `services/<id>/service.json`:
+Current defaults in each service's `service.json`:
 
 | Service or bundle | Container memory ceiling | Capacity considerations                                                                      |
 | ----------------- | ------------------------ | -------------------------------------------------------------------------------------------- |
@@ -155,14 +177,13 @@ builds.
 
 ## What the operator must provide
 
-Copy `infra/docker/.env.example` to `infra/docker/.env` and configure:
+`openmapx init` writes `infra/docker/.env` from the release's `.env.example`,
+with `OPENMAPX_HOST_DIR`, `UID`, `GID` and `DOCKER_GID` already set. Configure:
 
 - a public `DOMAIN` and `ACME_EMAIL`, with DNS and inbound TCP 80/443 reaching
   Traefik; publish an AAAA record only if IPv6 works end to end;
 - unique `POSTGRES_PASSWORD` and `BETTER_AUTH_SECRET` values (the render
   generates the API's secrets key);
-- `OPENMAPX_HOST_DIR` as the absolute checkout path and `DOCKER_GID` as the local
-  Docker socket's group ID;
 - explicit `TRANSITOUS_COUNTRIES` or a MOTIS feed allow-list for the default
   regional profile, even if you do not enable a transit engine.
 

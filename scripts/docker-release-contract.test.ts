@@ -14,6 +14,7 @@ import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { RELEASE_STATE_EPOCH } from "../packages/core/src/services/release-manifest";
+import { dockerIgnoreExcludes } from "./dockerignore";
 
 const root = resolve(import.meta.dirname, "..");
 
@@ -683,5 +684,19 @@ describe("the operations agent image labels", () => {
     expect(read("apps/ops-agent/Dockerfile")).toContain(
       "COPY --chown=node:node --from=bundle /app/apps/ops-agent/dist ./apps/ops-agent/dist\n",
     );
+  });
+
+  it("embeds infra/docker/.env.example, which openmapx init copies, and no other .env file", () => {
+    const rules = read(".dockerignore").split(/\r?\n/);
+    expect(rules).toContain("!infra/docker/.env.example");
+    expect(dockerIgnoreExcludes("infra/docker/.env.example", rules)).toBe(false);
+    for (const path of ["infra/docker/.env", "infra/docker/.env.local", "apps/api/.env"])
+      expect(dockerIgnoreExcludes(path, rules)).toBe(true);
+    const dockerfile = read("apps/ops-agent/Dockerfile");
+    const bundle = dockerfile.slice(
+      dockerfile.indexOf(" AS bundle\n"),
+      dockerfile.indexOf(" AS runtime-packages\n"),
+    );
+    expect(bundle).toMatch(/\n {4}infra\/docker\/\.env\.example \\\n/);
   });
 });

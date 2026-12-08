@@ -34,7 +34,7 @@ import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { leaseStoreRecordSchema } from "../../core/src/ops/lease-records";
 import { runApplyMode } from "../src/release-helper/apply";
-import { HELPER_FORWARD_MARGIN_MS } from "../src/release-helper/attempt";
+import { commitRevisionId, HELPER_FORWARD_MARGIN_MS } from "../src/release-helper/attempt";
 import { ProgressWriter } from "../src/release-helper/progress";
 import { renderCandidate } from "../src/release-helper/render";
 import {
@@ -61,6 +61,7 @@ vi.mock("execa", async (original) => ({
 
 const U = "3d0f7c2e-5b8a-4e1f-9c6d-2a7b8e9f0a1b";
 const A = "8a2b4c6d-1e3f-4a5b-8c7d-9e0f1a2b3c4d";
+const EARLIER = "5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d1c";
 const T0 = 1_800_000_000_000;
 const HOUR = 3_600_000;
 const childDeadline = T0 + 24 * HOUR;
@@ -227,6 +228,17 @@ function runApply(options: ApplyOptions = {}) {
     signal: new AbortController().signal,
     clock: testClock,
   });
+}
+
+/** An earlier attempt of the update, as its launcher recorded it beside this one. */
+function writeEarlierAttempt(): void {
+  const directory = coreServices.releaseUpdateDirectory(infraDir, U);
+  coreServices.writeReleaseRecordAtomically(join(directory, "attempt-1.json"), {
+    ...attempt,
+    attemptId: EARLIER,
+    leaseChild: EARLIER,
+  });
+  coreServices.writeReleaseRecordAtomically(join(directory, "attempt-2.json"), attempt);
 }
 
 const currentGeneration = () => coreServices.currentConfigurationGeneration(infraDir);
@@ -401,11 +413,13 @@ it("ends unknown and leaves a generation made current after its commit when it r
 });
 
 it("ends unknown, never contained, when its own committed generation is already current", async () => {
+  writeEarlierAttempt();
   const G1 = await renderCandidate({
     rootDir,
     update: { to: candidate },
     commit: true,
     expectedCurrentRevisionId: G0,
+    revisionId: commitRevisionId(U, EARLIER),
   });
   await expect(runApply()).resolves.toBe("unknown");
   expect(currentGeneration()).toBe(G1.revisionId);
@@ -419,13 +433,45 @@ it("ends unknown, never contained, when its own committed generation is already 
   expect(readUpdateStatus()).toMatchObject({ state: "failed", outcome: "unknown" });
 });
 
+it("does not take another generation pinning the candidate for its own commit", async () => {
+  writeEarlierAttempt();
+  const G2 = await renderCandidate({
+    rootDir,
+    update: { to: candidate },
+    commit: true,
+    expectedCurrentRevisionId: G0,
+  });
+  await expect(runApply()).resolves.toBe("contained");
+  expect(currentGeneration()).toBe(G2.revisionId);
+  expect(readProgress()).toMatchObject({ outcome: "contained", committedRevisionId: null });
+  expect(readProgress().message).toMatch(/not the update's original/);
+});
+
+it("does not take a generation pinning the candidate for its own commit when an earlier attempt recorded another", async () => {
+  writeEarlierAttempt();
+  const recorded = await commitGeneration(rootDir, current);
+  await coreServices.makeGenerationCurrent(infraDir, G0, { expectedCurrentRevisionId: recorded });
+  const G2 = await renderCandidate({
+    rootDir,
+    update: { to: candidate },
+    commit: true,
+    expectedCurrentRevisionId: G0,
+    revisionId: commitRevisionId(U, EARLIER),
+  });
+  new ProgressWriter(infraDir, { ...attempt, attemptId: EARLIER }, testClock).record({
+    committedRevisionId: recorded,
+    phase: "committed",
+  });
+  await expect(runApply()).resolves.toBe("contained");
+  expect(currentGeneration()).toBe(G2.revisionId);
+});
+
 it("ends unknown when an earlier attempt's progress names the current generation as its commit", async () => {
   const G2 = await commitGeneration(rootDir, current);
-  new ProgressWriter(
-    infraDir,
-    { ...attempt, attemptId: "5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d1c" },
-    testClock,
-  ).record({ committedRevisionId: G2, phase: "committed" });
+  new ProgressWriter(infraDir, { ...attempt, attemptId: EARLIER }, testClock).record({
+    committedRevisionId: G2,
+    phase: "committed",
+  });
   await expect(runApply()).resolves.toBe("unknown");
   expect(currentGeneration()).toBe(G2);
   expect(readProgress()).toMatchObject({ outcome: "unknown", committedRevisionId: G2 });
@@ -820,8 +866,115 @@ it("commits, settles the child and exits 0 when everything is healthy", async ()
   expect(readUpdateStatus()).toMatchObject({ state: "none", outcome: "committed" });
   expect(readProgress()).toMatchObject({ outcome: "committed", failedService: null });
   expect(currentGeneration()).toBe(committedGeneration());
+  expect(committedGeneration()).toBe(commitRevisionId(U, A));
   expect(docker.recreated().at(-1)).toBe("ops-agent");
   expect(clock.t - T0).toBeGreaterThanOrEqual(60_000);
+});
+
+it("commits when a container listed for an observation is removed before Docker inspects it", async () => {
+  installed();
+  const oneOff = {
+    ...serviceContainer(
+      "api",
+      realpathSync(coreServices.configurationGenerationComposeFile(infraDir, G0)),
+    ),
+    id: containerIdOf("api one-off"),
+    labels: {
+      "com.docker.compose.project": "openmapx",
+      "com.docker.compose.service": "api",
+      "com.docker.compose.oneoff": "True",
+    },
+  };
+  let removals = 0;
+  // Every listing finds the one-off and every inspect after it finds it gone,
+  // as a finished `compose run --rm` or a recreated service's old container.
+  docker.onCall = (args) => {
+    if (args[0] !== "container") return;
+    if (args[1] === "ls" && !docker.containers.includes(oneOff)) docker.containers.push(oneOff);
+    if (args[1] === "inspect" && args.includes(oneOff.id)) {
+      docker.containers = docker.containers.filter((container) => container !== oneOff);
+      removals++;
+    }
+  };
+  await expect(runApply()).resolves.toBe("committed");
+  expect(removals).toBeGreaterThan(0);
+  expect(readProgress()).toMatchObject({ outcome: "committed", message: null });
+  const services = readProgress().services as { id: string; containerId: string | null }[];
+  expect(services.find((service) => service.id === "api")?.containerId).not.toBe(oneOff.id);
+  expect(services.every((service) => service.containerId !== null)).toBe(true);
+});
+
+it("observes a service without a healthcheck with no health instead of failing the observation", async () => {
+  installed();
+  const unchecked = docker.containers.filter((container) => container.health === undefined);
+  expect(unchecked.length).toBeGreaterThan(0);
+  await expect(runApply()).resolves.toBe("committed");
+  const services = readProgress().services as { id: string; health: string | null }[];
+  for (const container of unchecked)
+    if (services.some((service) => service.id === container.serviceId))
+      expect(services.find((service) => service.id === container.serviceId)?.health).toBeNull();
+});
+
+it("commits postgis held at G0's image while its volume holds only the previous major, and records the hold", async () => {
+  installed();
+  const g0Postgis = coreServices.readGenerationServiceVolumes(infraDir, G0).postgis?.image ?? "";
+  const candidatePostgis = `ghcr.io/baosystems/postgis:19-3.6@sha256:${"6".repeat(64)}`;
+  editService(rootDir, "postgis", (manifest) => {
+    manifest.container.tag = "19-3.6";
+    manifest.container.digest = `sha256:${"6".repeat(64)}`;
+  });
+  docker.engines = {
+    majors: { [g0Postgis]: 18, [candidatePostgis]: 19 },
+    volumes: ["openmapx_openmapx-pgdata"],
+    listing: "18\n",
+  };
+  await expect(runApply()).resolves.toBe("committed");
+  const g1 = committedGeneration() ?? "";
+  expect(coreServices.readGenerationServiceVolumes(infraDir, g1).postgis?.image).toBe(g0Postgis);
+  expect(coreServices.readEngineHolds(infraDir)).toEqual([
+    { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: g0Postgis },
+  ]);
+  expect(docker.recreated()).not.toContain("postgis");
+});
+
+it("ends contained before the commit when postgis's new image cannot be inspected", async () => {
+  installed();
+  const g0Postgis = coreServices.readGenerationServiceVolumes(infraDir, G0).postgis?.image ?? "";
+  const candidatePostgis = `ghcr.io/baosystems/postgis:19-3.6@sha256:${"6".repeat(64)}`;
+  editService(rootDir, "postgis", (manifest) => {
+    manifest.container.tag = "19-3.6";
+    manifest.container.digest = `sha256:${"6".repeat(64)}`;
+  });
+  docker.engines = {
+    majors: { [g0Postgis]: 18 },
+    volumes: ["openmapx_openmapx-pgdata"],
+    listing: "18\n",
+  };
+  docker.missing.add(candidatePostgis);
+  await expect(runApply()).resolves.toBe("contained");
+  expect(currentGeneration()).toBe(G0);
+  expect(readProgress()).toMatchObject({
+    outcome: "contained",
+    committedRevisionId: null,
+    message: expect.stringContaining(`The image ${candidatePostgis} of postgis cannot be read`),
+  });
+  expect(docker.calls.some((args) => args[0] === "run" && args.includes("--network"))).toBe(false);
+});
+
+it("records no hold when nothing is held", async () => {
+  installed();
+  await expect(runApply()).resolves.toBe("committed");
+  const g1 = committedGeneration() ?? "";
+  expect(coreServices.readGenerationEngineHolds(infraDir, g1)).toEqual([]);
+  expect(
+    readFileSync(
+      join(
+        dirname(coreServices.configurationGenerationComposeFile(infraDir, g1)),
+        coreServices.GENERATION_ENGINE_HOLDS_FILE,
+      ),
+      "utf8",
+    ),
+  ).toContain('"holds": []');
 });
 
 it("fails the soak and rolls back when a replaced service restarts", async () => {

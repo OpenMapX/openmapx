@@ -63,6 +63,12 @@ export const platformConfigurationIntentSchema = z
     affectedServiceIds: z.array(id).max(256).refine(strictlyAscending),
     reconcileServiceIds: protectedConfigurationReconcileIdsSchema.optional(),
     release: configurationReleaseSelectionSchema.optional(),
+    /**
+     * A converge: an apply without changes whose recreated services the agent
+     * takes from their drift against the current generation, not from
+     * `affectedServiceIds`, which is then empty.
+     */
+    converge: z.literal(true).optional(),
     expectedDesiredRowVersion: z
       .string()
       .regex(/^\d{1,10}$/)

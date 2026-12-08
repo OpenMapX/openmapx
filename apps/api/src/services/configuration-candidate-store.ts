@@ -2,7 +2,8 @@ import {
   inspectPreparedConfigurationRecord,
   type PreparedConfigurationRecord,
 } from "@openmapx/core/ops";
-import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
+import { JobObservationPending } from "./admin-job-failure";
+import { ApiOpsError, createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
 
 /**
  * Prepared configuration candidates live in the agent's own state; the API
@@ -16,15 +17,29 @@ export async function retainConfigurationCandidate(record: PreparedConfiguration
   );
 }
 
+/**
+ * An unanswered read proves nothing. A job reads its candidate back first when
+ * it resumes, and an update recreates the agent while the API it runs in
+ * restarts: the job observes again later instead of failing.
+ */
 async function read(lookup: { operationKey: string } | { candidateId: string }) {
-  const { record } = await executeAndWait(
-    createApiOpsClient(),
-    { kind: "configuration.candidate.read", lookup },
-    createDurableOpsKey(
-      "configuration.candidate.read",
-      "operationKey" in lookup ? lookup.operationKey : lookup.candidateId,
-    ),
-  );
+  let record: PreparedConfigurationRecord | null;
+  try {
+    ({ record } = await executeAndWait(
+      createApiOpsClient(),
+      { kind: "configuration.candidate.read", lookup },
+      createDurableOpsKey(
+        "configuration.candidate.read",
+        "operationKey" in lookup ? lookup.operationKey : lookup.candidateId,
+      ),
+    ));
+  } catch (error) {
+    if (error instanceof ApiOpsError && error.errorClass === "busy")
+      throw new JobObservationPending("busy");
+    if (error instanceof ApiOpsError && ["runtime", "timeout"].includes(error.errorClass))
+      throw new JobObservationPending("transport");
+    throw error;
+  }
   return record ? inspectPreparedConfigurationRecord(record) : undefined;
 }
 

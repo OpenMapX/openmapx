@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import {
   createControlRootOperationKey,
   OpsClient,
@@ -13,7 +13,7 @@ import {
 import { services as coreServices, gitShallowClone } from "@openmapx/core/server";
 import { packageIntegration } from "@openmapx/integration-framework/installer";
 import { dockerCompose } from "./docker";
-import { repoPaths } from "./paths";
+import { repoPaths, resolveInvocationPath } from "./paths";
 
 /**
  * Installed integrations belong to the operations agent: it alone writes
@@ -24,9 +24,17 @@ import { repoPaths } from "./paths";
 
 type IntegrationSource = coreServices.IntegrationSource;
 
-/** Whether this is the operations agent's fixed CLI, inside its container. */
+/**
+ * Whether this is the operations agent's fixed CLI, inside its container. The
+ * host's `openmapx` launcher runs the same bundled CLI from the same image,
+ * but as the host CLI: it names itself in `OPENMAPX_LAUNCHER_VERSION`, which
+ * the agent never sets.
+ */
 export function runsInAgent(): boolean {
-  return coreServices.embeddedBuiltInIntegrationManifests() !== null;
+  return (
+    coreServices.embeddedBuiltInIntegrationManifests() !== null &&
+    process.env.OPENMAPX_LAUNCHER_VERSION === undefined
+  );
 }
 
 function localAgentClient(): OpsClient {
@@ -170,19 +178,18 @@ export async function installThroughAgentContainer(options: HostInstallOptions):
   try {
     let archive: string;
     if (options.artifact) {
-      archive = resolve(options.source);
+      archive = resolveInvocationPath(options.source);
       if (!statSync(archive).isFile()) throw new Error(`${options.source} is not a file`);
     } else {
-      let directory = resolve(options.source);
-      if (/^(github:|https:\/\/|git@)/.test(options.source)) {
-        directory = await gitShallowClone({
-          url: options.source.startsWith("github:")
-            ? `https://github.com/${options.source.slice("github:".length)}.git`
-            : options.source,
-          ref: options.ref,
-          targetDir: join(work, "clone"),
-        });
-      }
+      const directory = /^(github:|https:\/\/|git@)/.test(options.source)
+        ? await gitShallowClone({
+            url: options.source.startsWith("github:")
+              ? `https://github.com/${options.source.slice("github:".length)}.git`
+              : options.source,
+            ref: options.ref,
+            targetDir: join(work, "clone"),
+          })
+        : resolveInvocationPath(options.source);
       archive = join(work, "integration.tar.gz");
       await packageIntegration({ rootDir: repoPaths().root, source: directory, outFile: archive });
     }

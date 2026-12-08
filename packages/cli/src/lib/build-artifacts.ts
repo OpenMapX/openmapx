@@ -426,7 +426,7 @@ export async function importBuildBundle(opts: ImportBuildBundleOptions): Promise
           cause = cause.cause;
         if (cause instanceof control.GenerationLinkUnknown)
           throw Error(
-            "Artifacts committed; data-manager did not report whether it applied the hardlink plan. Check `pnpm openmapx control status`, then resolve the import's operation.",
+            "Artifacts committed; data-manager did not report whether it applied the hardlink plan. Check `openmapx control status`, then resolve the import's operation.",
             { cause },
           );
         followUp = "failed";

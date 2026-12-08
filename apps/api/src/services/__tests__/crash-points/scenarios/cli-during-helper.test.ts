@@ -1,10 +1,10 @@
 import { expect } from "vitest";
 import { crashScenario } from "../scenario";
 
-// An operator runs host lifecycle commands while the helper replaces services.
+// An operator runs host lifecycle commands while the release helper replaces services.
 crashScenario({
   title: "host lifecycle commands while the helper runs",
-  name: "exit busy without a Compose effect and succeed after the update",
+  name: "exit busy without a Compose effect while the helper's lease child is held and succeed after the update",
   enabled: process.env.OPENMAPX_RUN_DATABASE_TESTS === "1",
   timeout: 600_000,
   run: async (host) => {
@@ -25,6 +25,7 @@ crashScenario({
     apiRecreate.release();
     const job = await host.waitForJob(submitted.jobId as string);
     expect(job.status).toBe("succeeded");
+    expect(job.outcome).toBe("committed");
     for (const action of ["start", "restart"]) {
       const cli = await host.cli(["services", action, "web"]);
       expect(cli.code, `services ${action}: ${cli.stderr}`).toBe(0);

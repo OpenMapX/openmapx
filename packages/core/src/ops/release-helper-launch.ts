@@ -272,6 +272,19 @@ export function releaseLeaseTree(input: {
 }
 
 /**
+ * The revision id under which an attempt of an update commits the
+ * candidate's generation. It depends on the update and the attempt alone, so
+ * a later attempt, and the launcher, recognise that commit when no progress
+ * recorded it.
+ */
+export function releaseCommitRevisionId(updateId: string, attemptId: string): string {
+  const digest = createHash("sha256")
+    .update(`openmapx-release-commit\0${updateId}\0${attemptId}`)
+    .digest("base64url");
+  return `cfg1_${digest}`;
+}
+
+/**
  * The settlement of a helper child, the step child above it, and a host-CLI
  * release root: always known, with the release outcome in the receipt. An
  * unknown release outcome is fenced by the open update record, never by the

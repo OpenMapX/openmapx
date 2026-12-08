@@ -580,7 +580,20 @@ jobs:
           OPENMAPX_RUN_CRASH_POINT_TESTS: ${{ matrix.group == 'crash-points' && '1' || '0' }}
           # The full-state-filesystem scenario mounts a tmpfs with sudo.
           OPENMAPX_RUN_CRASH_DISK_TESTS: ${{ matrix.group == 'crash-points' && '1' || '0' }}
+          # A failed crash-point scenario keeps its role logs, Docker trace and
+          # release update records here, never its environment files or tokens.
+          OPENMAPX_CRASH_LOG_DIR: ${{ matrix.group == 'crash-points' && format('{0}/crash-point-logs', runner.temp) || '' }}
         run: pnpm test:database "${TEST_DB_GROUP}" "${TEST_DB_PART}/${TEST_DB_TOTAL}"
+
+      - name: Preserve the logs of failed crash-point scenarios
+        if: failure() && matrix.group == 'crash-points'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-point-logs-${{ matrix.part }}
+          path: ${{ runner.temp }}/crash-point-logs
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
 
       - name: Preserve the exact database shard inventory
         if: always()

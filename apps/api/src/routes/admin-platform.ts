@@ -6,6 +6,7 @@ import {
   parseDirectOpsIdempotency,
 } from "../services/direct-ops-idempotency";
 import { jobRunner } from "../services/job-runner";
+import { UpdateOpenConflict, UpdateOpenUnknown } from "../services/open-update-guard";
 import {
   inspectPlatformConfiguration,
   previewPlatformConfiguration,
@@ -32,18 +33,20 @@ export async function adminPlatformRoute(app: FastifyInstance) {
   });
   app.addHook("onClose", async () => limits.destroy());
   const failure = (error: unknown) =>
-    error instanceof PlatformPreviewConflict ||
-    error instanceof AdminReauthenticationError ||
-    (error instanceof AdminJobFailure && error.result.errorCode === "CONFLICT")
-      ? {
-          status: 409,
-          error: "Platform preview, source or authorization changed; create a new preview",
-        }
-      : {
-          status: 503,
-          error:
-            "Platform configuration is unavailable; inspect Activity and host recovery guidance",
-        };
+    error instanceof UpdateOpenConflict || error instanceof UpdateOpenUnknown
+      ? { status: error.statusCode, error: error.message }
+      : error instanceof PlatformPreviewConflict ||
+          error instanceof AdminReauthenticationError ||
+          (error instanceof AdminJobFailure && error.result.errorCode === "CONFLICT")
+        ? {
+            status: 409,
+            error: "Platform preview, source or authorization changed; create a new preview",
+          }
+        : {
+            status: 503,
+            error:
+              "Platform configuration is unavailable; inspect Activity and host recovery guidance",
+          };
   registerServiceAdminRoute(app, "getAdminPlatformConfiguration", async (_request, reply) => {
     try {
       return await inspectPlatformConfiguration();

@@ -355,6 +355,9 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   },
   "release.inspect": { kind: "release.inspect" },
   "release.clear": { kind: "release.clear", releaseId: "checked-release" },
+  "release.status": { kind: "release.status", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
+  "release.finish": { kind: "release.finish", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
+  "release.revert": { kind: "release.revert", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
   "backup.list": { kind: "backup.list" },
   "backup.create": { kind: "backup.create", backupId: "pre-update-20260823" },
   "backup.restore": {
@@ -1654,6 +1657,313 @@ describe("ops contract", () => {
       ).toThrow();
     });
 
+    it("the agent's own result check refuses an unknown release.status field, and only update, progress and open are required", () => {
+      const schema = OPS_RESULT_SCHEMAS["release.status"];
+      expect(
+        schema.safeParse({ update: null, progress: null, open: false, extra: 1 }).success,
+      ).toBe(false);
+      expect(schema.safeParse({ update: null, progress: null, open: false }).success).toBe(true);
+      const update = {
+        version: 1,
+        updateId: "11111111-1111-4111-8111-111111111111",
+        apiJobId: null,
+        maintenanceId: null,
+        from: {
+          releaseId: "1.0.0",
+          manifestDigest: `sha256:${"1".repeat(64)}`,
+          ociDigest: null,
+          revisionId: `cfg1_${"0".repeat(43)}`,
+          agentImageId: `sha256:${"2".repeat(64)}`,
+        },
+        to: {
+          releaseId: "1.1.0",
+          manifestDigest: `sha256:${"3".repeat(64)}`,
+          ociDigest: null,
+          imagePrefix: "ghcr.io/openmapx",
+          helperImageId: `sha256:${"4".repeat(64)}`,
+        },
+        backupId: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+      };
+      const progress = {
+        version: 1,
+        updateId: update.updateId,
+        attemptId: "22222222-2222-4222-8222-222222222222",
+        outcome: "partial",
+        phase: "",
+        fingerprintBefore: null,
+        committedRevisionId: null,
+        failedService: null,
+        message: null,
+        services: [
+          {
+            id: "api",
+            phase: "replaced",
+            imageId: null,
+            containerId: null,
+            generation: null,
+            state: null,
+            health: null,
+          },
+        ],
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      };
+      const status = { update, progress, open: true, hardlinks: "failed" };
+      expect(parseOpsResult("release.status", status)).toEqual(status);
+      expect(
+        schema.safeParse({ ...status, update: { ...update, to: { ...update.to, manifest: "{}" } } })
+          .success,
+      ).toBe(false);
+      expect(
+        schema.safeParse({ ...status, progress: { ...progress, laterField: 1 } }).success,
+      ).toBe(false);
+      const received = parseReceivedOpsResult("release.status", {
+        ...status,
+        laterStatusField: [],
+        update: { ...update, laterField: 1 },
+      });
+      expect(received).toEqual(status);
+      expect("laterStatusField" in received).toBe(false);
+      expect(() =>
+        parseReceivedOpsResult("release.status", { ...status, hardlinks: "skipped" }),
+      ).toThrow();
+      expect(() =>
+        parseReceivedOpsResult("release.status", {
+          ...status,
+          progress: { ...progress, outcome: "sideways" },
+        }),
+      ).toThrow();
+    });
+
+    it("accepts release.status with engineHolds and still refuses an unknown field", () => {
+      const base = { update: null, progress: null, open: false };
+      const hold = { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: "img" };
+      expect(
+        OPS_RESULT_SCHEMAS["release.status"].safeParse({ ...base, engineHolds: [hold] }).success,
+      ).toBe(true);
+      expect(
+        OPS_RESULT_SCHEMAS["release.status"].safeParse({
+          ...base,
+          engineHolds: [{ ...hold, extra: 1 }],
+        }).success,
+      ).toBe(false);
+      expect(
+        parseReceivedOpsResult("release.status", {
+          ...base,
+          engineHolds: [{ ...hold, extra: 1 }],
+        }),
+      ).toEqual({ ...base, engineHolds: [hold] });
+    });
+
+    it("accepts release.status with environmentChanged and refuses a non-boolean", () => {
+      const base = { update: null, progress: null, open: false };
+      expect(
+        OPS_RESULT_SCHEMAS["release.status"].safeParse({ ...base, environmentChanged: true })
+          .success,
+      ).toBe(true);
+      expect(
+        OPS_RESULT_SCHEMAS["release.status"].safeParse({ ...base, environmentChanged: "yes" })
+          .success,
+      ).toBe(false);
+      expect(
+        parseReceivedOpsResult("release.status", { ...base, environmentChanged: false }),
+      ).toEqual({ ...base, environmentChanged: false });
+      expect(() =>
+        parseReceivedOpsResult("release.status", { ...base, environmentChanged: "yes" }),
+      ).toThrow();
+    });
+
+    it("accepts the running release's source revision in release.inspect and system.inspect", () => {
+      const currentSourceRevision = "c".repeat(40);
+      expect(
+        OPS_RESULT_SCHEMAS["release.inspect"].safeParse({ currentSourceRevision }).success,
+      ).toBe(true);
+      expect(
+        OPS_RESULT_SCHEMAS["release.inspect"].safeParse({ currentSourceRevision: "main" }).success,
+      ).toBe(false);
+      const inspection = {
+        dockerReachable: true,
+        composeReady: true,
+        maintenanceReady: true,
+        release: { currentSourceRevision },
+        services: [],
+      };
+      expect(parseOpsResult("system.inspect", inspection)).toEqual(inspection);
+    });
+
+    it("accepts the running release's creation time in release.inspect and system.inspect", () => {
+      const currentCreatedAt = "2026-11-01T00:00:00.000Z";
+      expect(OPS_RESULT_SCHEMAS["release.inspect"].safeParse({ currentCreatedAt }).success).toBe(
+        true,
+      );
+      expect(
+        OPS_RESULT_SCHEMAS["release.inspect"].safeParse({ currentCreatedAt: "yesterday" }).success,
+      ).toBe(false);
+      const inspection = {
+        dockerReachable: true,
+        composeReady: true,
+        maintenanceReady: true,
+        release: { currentCreatedAt },
+        services: [],
+      };
+      expect(parseOpsResult("system.inspect", inspection)).toEqual(inspection);
+    });
+
+    it("accepts release.status with revertEnvironmentChanged and refuses a non-boolean", () => {
+      const base = { update: null, progress: null, open: false };
+      expect(
+        OPS_RESULT_SCHEMAS["release.status"].safeParse({ ...base, revertEnvironmentChanged: true })
+          .success,
+      ).toBe(true);
+      expect(
+        parseReceivedOpsResult("release.status", { ...base, revertEnvironmentChanged: false }),
+      ).toEqual({ ...base, revertEnvironmentChanged: false });
+      expect(() =>
+        parseReceivedOpsResult("release.status", { ...base, revertEnvironmentChanged: "yes" }),
+      ).toThrow();
+    });
+
+    it("drops an engine hold it cannot read, such as wider bounds a later agent sends, and keeps the rest", () => {
+      const base = { update: null, progress: null, open: false };
+      const hold = { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: "img" };
+      const status = {
+        ...base,
+        engineHolds: [
+          hold,
+          { ...hold, imageMajor: 0 },
+          { ...hold, serviceId: "Later_Service" },
+          { ...hold, foundMajors: Array.from({ length: 17 }, (_, index) => index + 1) },
+          { ...hold, heldImage: "later image" },
+          { serviceId: "redis" },
+          { ...hold, serviceId: "postgis-two", laterField: 1 },
+        ],
+      };
+      expect(OPS_RESULT_SCHEMAS["release.status"].safeParse(status).success).toBe(false);
+      expect(parseReceivedOpsResult("release.status", status)).toEqual({
+        ...base,
+        engineHolds: [hold, { ...hold, serviceId: "postgis-two" }],
+      });
+      expect(parseReceivedOpsResult("release.status", base)).not.toHaveProperty("engineHolds");
+      expect(() =>
+        parseReceivedOpsResult("release.status", { ...base, engineHolds: "none" }),
+      ).toThrow();
+    });
+
+    it("drops a held root it cannot read, such as a later reason, and keeps the rest of release.status", () => {
+      const known = {
+        leaseId: "33333333-3333-4333-8333-333333333333",
+        reason: "attempts_unreadable",
+        since: "2026-12-08T10:00:00.000Z",
+      };
+      const status = {
+        update: null,
+        progress: null,
+        open: false,
+        heldRoots: [
+          known,
+          { ...known, leaseId: "44444444-4444-4444-8444-444444444444", reason: "later_reason" },
+          { leaseId: "not-a-uuid" },
+          { ...known, leaseId: "55555555-5555-4555-8555-555555555555", laterField: 1 },
+        ],
+      };
+      expect(OPS_RESULT_SCHEMAS["release.status"].safeParse(status).success).toBe(false);
+      expect(parseReceivedOpsResult("release.status", status)).toEqual({
+        update: null,
+        progress: null,
+        open: false,
+        heldRoots: [known, { ...known, leaseId: "55555555-5555-4555-8555-555555555555" }],
+      });
+      expect(
+        parseReceivedOpsResult("release.status", { update: null, progress: null, open: false }),
+      ).not.toHaveProperty("heldRoots");
+      expect(() =>
+        parseReceivedOpsResult("release.status", { ...status, heldRoots: "none" }),
+      ).toThrow();
+    });
+
+    it("fits the largest release.status the schemas allow within its result budget", () => {
+      // Control characters cost six bytes each once encoded as JSON.
+      const escaped = (length: number) => "\u0001".repeat(length);
+      const longId = (fill: string) => `a${fill.repeat(127)}`;
+      const updateId = "11111111-1111-4111-8111-111111111111";
+      const update = {
+        version: 1,
+        updateId,
+        apiJobId: escaped(128),
+        maintenanceId: "33333333-3333-4333-8333-333333333333",
+        from: {
+          releaseId: longId("1"),
+          manifestDigest: `sha256:${"1".repeat(64)}`,
+          ociDigest: `sha256:${"5".repeat(64)}`,
+          revisionId: `cfg1_${"0".repeat(43)}`,
+          agentImageId: `sha256:${"2".repeat(64)}`,
+        },
+        to: {
+          releaseId: longId("2"),
+          manifestDigest: `sha256:${"3".repeat(64)}`,
+          ociDigest: `sha256:${"6".repeat(64)}`,
+          imagePrefix: `ghcr.io/${"o".repeat(247)}`,
+          helperImageId: `sha256:${"4".repeat(64)}`,
+        },
+        backupId: longId("b"),
+        createdAt: "2026-12-01T00:00:00.000Z",
+      };
+      const serviceId = (index: number) =>
+        `${String(index).padStart(3, "0")}${"s".repeat(45)}`.slice(0, 48);
+      const progress = {
+        version: 1,
+        updateId,
+        attemptId: "22222222-2222-4222-8222-222222222222",
+        outcome: "partial",
+        phase: escaped(64),
+        fingerprintBefore: {
+          newestMigrationAt: Number.MAX_SAFE_INTEGER,
+          extensionMigrations: {
+            count: Number.MAX_SAFE_INTEGER,
+            newestAppliedAt: Number.MAX_SAFE_INTEGER,
+          },
+        },
+        committedRevisionId: `cfg1_${"9".repeat(43)}`,
+        failedService: serviceId(0),
+        message: escaped(1024),
+        services: Array.from({ length: 128 }, (_, index) => ({
+          id: serviceId(index),
+          phase: escaped(64),
+          imageId: `sha256:${"7".repeat(64)}`,
+          containerId: "c".repeat(64),
+          generation: `cfg1_${"8".repeat(43)}`,
+          state: escaped(16),
+          health: escaped(16),
+        })),
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      };
+      const engineHolds = Array.from({ length: 64 }, (_, index) => ({
+        serviceId: `${String(index).padStart(2, "0")}${"h".repeat(62)}`,
+        imageMajor: Number.MAX_SAFE_INTEGER,
+        foundMajors: Array.from({ length: 16 }, () => Number.MAX_SAFE_INTEGER),
+        heldImage: `r${"i".repeat(511)}`,
+      }));
+      const heldRoots = Array.from({ length: 64 }, (_, index) => ({
+        leaseId: `${String(index).padStart(8, "0")}-4444-4444-8444-444444444444`,
+        reason: "maintenance_unreadable",
+        since: "2026-12-01T00:00:00.000000000+14:00",
+      }));
+      const status = {
+        update,
+        progress,
+        open: true,
+        hardlinks: "unchanged",
+        engineHolds,
+        heldRoots,
+      };
+      const bytes = new TextEncoder().encode(
+        JSON.stringify(parseOpsResult("release.status", status)),
+      ).byteLength;
+      expect(bytes).toBeGreaterThan(64 * 1024);
+      expect(bytes).toBeLessThanOrEqual(OPS_KIND_POLICIES["release.status"].maxResultBytes);
+      expect(parseBoundedOpsResult("release.status", status)).toEqual(status);
+    });
+
     it("reads a pull result with or without the helper's plan, and refuses an unpinned plan image", () => {
       const images = [{ image: "api" as const, imageId: `sha256:${"a".repeat(64)}` }];
       const plan = {
@@ -1674,6 +1984,16 @@ describe("ops contract", () => {
           plan: { ...plan, images: ["busybox:latest"] },
         }),
       ).toThrow();
+    });
+
+    it("the agent's own result check refuses an unknown field of a finish or revert, which the API drops", () => {
+      const attemptId = "3a111111-1111-4111-8111-111111111111";
+      for (const kind of ["release.finish", "release.revert"] as const) {
+        expect(parseOpsResult(kind, { attemptId })).toEqual({ attemptId });
+        expect(() => parseOpsResult(kind, { attemptId, extra: 1 })).toThrow();
+        expect(parseReceivedOpsResult(kind, { attemptId, extra: 1 })).toEqual({ attemptId });
+        expect(() => parseReceivedOpsResult(kind, { attemptId: "not-a-uuid" })).toThrow();
+      }
     });
 
     it("reads service state without the container details added later", () => {

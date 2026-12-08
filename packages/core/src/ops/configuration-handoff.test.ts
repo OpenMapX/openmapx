@@ -29,20 +29,19 @@ describe("handoff step body", () => {
     ])
       expect(configurationHandoffPrepareOperationSchema.safeParse(value).success).toBe(false);
   });
-  it("keeps release identity distinct from observed old image IDs without accepting caller pins", () => {
-    const body = {
-      ...operation(),
-      serviceIds: ["motis"],
-      expectedImageIdentities: { motis: `sha256:${"2".repeat(64)}` },
-      mode: { kind: "release", releaseId: "v0.1.0-beta.1", manifestDigest: "d".repeat(64) },
-    };
-    expect(configurationHandoffPrepareOperationSchema.safeParse(body).success).toBe(true);
-    expect(
-      configurationHandoffPrepareOperationSchema.safeParse({
-        ...body,
-        mode: { ...body.mode, imageReferences: { motis: "arbitrary/image" } },
-      }).success,
-    ).toBe(false);
+  it("refuses a release: the candidate's release helper applies it, never this handoff", () => {
+    expect(configurationHandoffPrepareOperationSchema.safeParse(operation()).success).toBe(true);
+    for (const serviceIds of [["api"], ["motis"]])
+      expect(
+        configurationHandoffPrepareOperationSchema.safeParse({
+          ...operation(),
+          serviceIds,
+          expectedImageIdentities: Object.fromEntries(
+            serviceIds.map((id) => [id, `sha256:${"2".repeat(64)}`]),
+          ),
+          mode: { kind: "release", releaseId: "v0.1.0-beta.1", manifestDigest: "d".repeat(64) },
+        }).success,
+      ).toBe(false);
   });
 });
 

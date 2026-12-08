@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   type BigIntStats,
+  chmodSync,
   closeSync,
   constants,
   existsSync,
@@ -23,7 +24,7 @@ import { JSON_SCHEMA, load as loadYaml } from "js-yaml";
 import z from "zod/v4";
 import { isComponentId } from "../component-id";
 import { canonicalJson, configurationProjectionFingerprint, type OpsResultFor } from "../ops";
-import type { ConfigurationApplyResult } from "../ops/contract";
+import { type ConfigurationApplyResult, type EngineHold, engineHoldSchema } from "../ops/contract";
 import {
   type TrustedConfigurationPayload,
   trustedConfigurationPayloadSchema,
@@ -65,6 +66,7 @@ import {
   readDeploymentSetting,
   readOwnedStateFile,
   SERVICE_SELECTION_FILE,
+  STACK_PROJECT,
   writeServiceSelectionFile,
 } from "./deployment";
 import { EXTENSIONS_SUBNET_ENV } from "./extension-networks";
@@ -88,6 +90,7 @@ import {
   releaseManifestDigest,
   releaseServiceImages,
 } from "./release-manifest";
+import { releaseRelation } from "./release-order";
 import { normalizeReleaseSelection } from "./release-selection";
 import {
   type ReleaseServiceFiles,
@@ -147,6 +150,8 @@ const GENERATION_IMAGES_FILE = "images.json";
 export const GENERATION_CLI_IMAGE_FILE = "cli-image";
 /** Hash and sorted variable names of `infra/docker/.env` at the time the generation was committed. */
 export const GENERATION_ENV_RECORD_FILE = "env.json";
+/** The services the PostgreSQL major guard held at an earlier image when the generation was committed. */
+export const GENERATION_ENGINE_HOLDS_FILE = "engine-holds.json";
 const REVISION = /^cfg1_[A-Za-z0-9_-]{43}$/;
 const CLI_IMAGE_REFERENCE = /^(?:local|[a-z0-9._:/-]+@sha256:[a-f0-9]{64})$/;
 
@@ -251,6 +256,12 @@ export interface CommitConfigurationOptions {
    * release is recorded, if it has one.
    */
   releaseOciDigest?: string | null;
+  /**
+   * The services held at an earlier image, which `services` already render
+   * at it, recorded in the generation. Omitted, no record is written, which
+   * reads as no hold.
+   */
+  engineHolds?: readonly EngineHold[];
 }
 
 export interface CommittedConfiguration {
@@ -1253,6 +1264,82 @@ export function readGenerationEnvironmentRecord(
   return parsed.data;
 }
 
+const generationEngineHoldsSchema = z.object({
+  version: z.literal(1),
+  holds: z.array(z.object(engineHoldSchema.shape)).max(64),
+});
+
+/**
+ * The services a retained generation holds at an earlier image; empty for a
+ * generation without the record. Unknown fields written by a later release
+ * are ignored.
+ */
+export function readGenerationEngineHolds(infraDir: string, revisionId: string): EngineHold[] {
+  const directory = dirname(configurationGenerationComposeFile(infraDir, revisionId));
+  let raw: string;
+  try {
+    raw = readOwnGenerationFile(join(directory, GENERATION_ENGINE_HOLDS_FILE), [0o400n, 0o600n]);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new Error(UNSAFE);
+  }
+  const parsed = generationEngineHoldsSchema.safeParse(value);
+  if (!parsed.success) throw new Error(UNSAFE);
+  return parsed.data.holds;
+}
+
+/**
+ * The image reference and the Docker names of the named volumes of each
+ * service a retained generation renders, by service id.
+ */
+export function readGenerationServiceVolumes(
+  infraDir: string,
+  revisionId: string,
+): Record<string, { image: string | null; volumes: string[] }> {
+  const file = configurationGenerationComposeFile(infraDir, revisionId);
+  const parsed = loadYaml(readOwnGenerationFile(file, [0o400n, 0o600n]), {
+    schema: JSON_SCHEMA,
+  }) as
+    | {
+        name?: unknown;
+        services?: Record<string, { image?: unknown; volumes?: unknown }>;
+        volumes?: Record<string, { name?: unknown } | null>;
+      }
+    | undefined;
+  const project = typeof parsed?.name === "string" ? parsed.name : STACK_PROJECT;
+  const declared = parsed?.volumes ?? {};
+  const dockerName = (key: string): string | null => {
+    if (!Object.hasOwn(declared, key)) return null;
+    const name = declared[key]?.name;
+    return typeof name === "string" ? name : `${project}_${key}`;
+  };
+  const services: Record<string, { image: string | null; volumes: string[] }> = {};
+  for (const [serviceId, definition] of Object.entries(parsed?.services ?? {})) {
+    const entries = Array.isArray(definition?.volumes) ? definition.volumes : [];
+    const volumes = entries.flatMap((entry: unknown) => {
+      const source =
+        typeof entry === "string"
+          ? entry.split(":")[0]
+          : entry && typeof entry === "object" && (entry as { type?: unknown }).type === "volume"
+            ? (entry as { source?: unknown }).source
+            : undefined;
+      const name = typeof source === "string" ? dockerName(source) : null;
+      return name === null ? [] : [name];
+    });
+    services[serviceId] = {
+      image: typeof definition?.image === "string" ? definition.image : null,
+      volumes: [...new Set(volumes)],
+    };
+  }
+  return services;
+}
+
 /** Reports whether `infra/docker/.env` changed since a generation and which variable names were added or removed. */
 export function environmentDifference(infraDir: string, revisionId: string): EnvironmentDifference {
   const recorded = readGenerationEnvironmentRecord(infraDir, revisionId);
@@ -1267,15 +1354,17 @@ export function environmentDifference(infraDir: string, revisionId: string): Env
 }
 
 /**
- * The newest retained generation, other than `revisionId`, that pins another
- * release than it does, or null when none is retained or `revisionId` pins
- * none: the configuration that was applied with the previous release.
+ * The newest retained generation, other than `revisionId`, that pins a
+ * release older than the one it pins (`releaseRelation` is `older`), or null
+ * when none is retained or `revisionId` pins none: the configuration that was
+ * applied with the previous release. A generation of a newer release, such as
+ * the one a revert left, is never the target, so this never goes forward.
  * Generations without pins, left by clearing the pin, are skipped. A
  * generation's age is that of its rendered files, which are never written again.
  */
 export function readPreviousReleaseGeneration(infraDir: string, revisionId: string): string | null {
-  const digest = readGenerationRelease(infraDir, revisionId)?.manifestDigest;
-  if (!digest) return null;
+  const current = readGenerationRelease(infraDir, revisionId);
+  if (!current) return null;
   const generations = join(infraDir, CONFIGURATION_GENERATIONS);
   const candidates = readdirSync(generations)
     .filter((name) => REVISION.test(name) && name !== revisionId)
@@ -1285,8 +1374,8 @@ export function readPreviousReleaseGeneration(infraDir: string, revisionId: stri
     }))
     .sort((a, b) => b.writtenAt - a.writtenAt || a.name.localeCompare(b.name));
   for (const { name } of candidates) {
-    const other = readGenerationRelease(infraDir, name)?.manifestDigest;
-    if (other && other !== digest) return name;
+    const other = readGenerationRelease(infraDir, name);
+    if (other && releaseRelation(current, other) === "older") return name;
   }
   return null;
 }
@@ -1674,11 +1763,14 @@ function renderStackRoutes(enabled: readonly LoadedService[], context: RenderCon
   return renderTraefikDynamicYaml(traefik);
 }
 
+/** The directory of the update status the release helper writes and the web app reads. */
+const UPDATE_STATUS_BIND_SOURCE = "@infra:state/web";
+
 /**
  * Files outside the generation that follow it: Traefik's dynamic directory,
- * with `routes`, the writable copies of files their containers rewrite, and
- * the writable data directories Compose would otherwise create as root.
- * Returns what render reports about them.
+ * with `routes`, the writable copies of files their containers rewrite, the
+ * writable data directories Compose would otherwise create as root, and the
+ * update status directory. Returns what render reports about them.
  */
 function writeStackFiles(
   infraDir: string,
@@ -1691,11 +1783,33 @@ function writeStackFiles(
   // never rewritten in place.
   writeTraefikDynamicDirectory(infraDir, serviceFiles.traefik.dynamic, routes);
   for (const dir of writableBindDirs) mkdirSync(dir, { recursive: true });
+  // Compose would create a missing directory as root, and the release helper,
+  // running as the deployment's user, could not write the status into it. The
+  // web container reads it as another uid, so it stays readable by all.
+  const problems: string[] = [];
+  if (
+    enabled.some((service) =>
+      service.manifest.bindMounts?.some((mount) => mount.source === UPDATE_STATUS_BIND_SOURCE),
+    )
+  ) {
+    const statusDirectory = join(infraDir, "state", "web");
+    try {
+      mkdirSync(statusDirectory, { recursive: true, mode: 0o755 });
+      chmodSync(statusDirectory, 0o755);
+    } catch (error) {
+      problems.push(
+        `The update status directory ${statusDirectory} could not be prepared: ${(error as Error).message}`,
+      );
+    }
+  }
   const enabledIds = new Set(enabled.map((service) => service.manifest.id));
-  return seedWritableCopies(
-    infraDir,
-    serviceFiles.writableCopies.filter((seed) => enabledIds.has(seed.serviceId)),
-  );
+  return [
+    ...problems,
+    ...seedWritableCopies(
+      infraDir,
+      serviceFiles.writableCopies.filter((seed) => enabledIds.has(seed.serviceId)),
+    ),
+  ];
 }
 
 export type RenderConfigurationOptions = Pick<
@@ -2090,6 +2204,14 @@ async function commitOwnedConfigurationFiles(
       `${JSON.stringify(environmentRecord, null, 2)}\n`,
       0o400,
     );
+    if (options.engineHolds) {
+      const holds = options.engineHolds.map((hold) => engineHoldSchema.parse(hold));
+      await writeDurable(
+        join(temporary, GENERATION_ENGINE_HOLDS_FILE),
+        `${JSON.stringify({ version: 1, holds }, null, 2)}\n`,
+        0o400,
+      );
+    }
     if (options.imageIds) {
       const composed =
         (

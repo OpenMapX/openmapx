@@ -20,7 +20,7 @@ describe("trusted configuration deployment handoff", () => {
     const api = manifest("api");
     const agent = manifest("ops-agent");
     // Both run as UID:GID from .env, with no fallback uid: every render writes them.
-    const user = `\${UID:?UID must be set, run pnpm openmapx compose render}:\${GID:?GID must be set, run pnpm openmapx compose render}`;
+    const user = `\${UID:?UID must be set, run openmapx compose render}:\${GID:?GID must be set, run openmapx compose render}`;
     expect(api.manifest.container.user).toBe(user);
     expect(agent.manifest.container.user).toBe(user);
     // The payload travels in the authenticated request; the API mounts no

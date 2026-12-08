@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import {
   type ArtifactTargetLease,
   adoptArtifactTargetLease,
+  beginControlEffect,
   bindBorrowedControlExecution,
   bindControlChildPhase,
   type ControlInstallation,
@@ -19,6 +20,7 @@ import {
   localLeases,
   lookupControlChildPhaseAttempt,
   lookupControlChildPhaseBinding,
+  readGenerationHardlinkPlan,
   releaseArtifactTargetLease,
   restoreAdmittedControlExecution,
   restoreArtifactTargetLeaseForSettlement,
@@ -51,20 +53,27 @@ import {
   type OpsOperation,
   type OpsResultFor,
   type TrustedConfigurationPayload,
+  toMaintenanceResult,
 } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
 import {
   executionSettled,
   inspectConfigurationGenerationNonCommit,
 } from "../../../packages/core/src/build-artifacts/execution-record";
-import type { ControlChildReservation } from "../../../packages/core/src/build-artifacts/lease-store";
 import { installationState } from "../../../packages/core/src/build-artifacts/private-records";
+import { readBackupLabels } from "./administrative-runtime";
 import { readConfigurationCandidate } from "./configuration-candidate-source";
 import {
   CONFIGURATION_HANDOFF_LABEL,
   configurationHandoffRunArgs,
   inspectConfigurationHandoffPrerequisite,
 } from "./configuration-handoff";
-import { configurationDataManagerTransport } from "./configuration-hardlinks-runtime";
+import {
+  applyAgentGenerationLinks,
+  assertConfigurationCoordinatorReady,
+  configurationDataManagerTransport,
+} from "./configuration-hardlinks-runtime";
+import { inspectConfigurationReleaseImages } from "./configuration-release-images";
 import { isReportedProcessFailure } from "./docker-runtime";
 import type { OpsJobJournal } from "./journal";
 import {
@@ -73,9 +82,34 @@ import {
   MaintenanceFenceRefused,
   type MaintenanceFile,
   MaintenanceSettlementRefused,
+  type ReleaseMaintenanceAdapters,
   readMaintenance,
+  readMaintenanceRelease,
+  releaseMaintenanceLeaseIds,
 } from "./maintenance";
-import { maintenanceSource, planConfigurationMaintenance } from "./maintenance-source";
+import {
+  maintenanceSource,
+  planConfigurationMaintenance,
+  runningReleaseHelperAttempts,
+} from "./maintenance-source";
+import { agentLaunchFacts } from "./release-helper-plan";
+import type { DockerCommandRunner } from "./release-images";
+import {
+  type AgentReleaseObserverDeps,
+  createReleaseMaintenanceAdapters,
+  hostGenerationState,
+  observeAgentReleaseAttempts,
+  ReleaseLinksDeferred,
+  type ReleaseMaintenanceDeps,
+  reservedChildExecution,
+} from "./release-launcher";
+import {
+  controlReleaseRoots,
+  hostGenerationImages,
+  hostImagePuller,
+  type ReleaseRecoveryDeps,
+  startReleaseRecovery,
+} from "./release-recovery-runtime";
 import { type OpsExecutionContext, OpsExecutionFailure, type OpsRuntime } from "./runtime";
 
 /** What the server gives the maintenance: its installation, lease store and a
@@ -93,7 +127,14 @@ export interface MaintenanceRuntimeDeps {
   /** Operations other than the running apply that replacing the agent would end. */
   otherActiveOperations(): number;
   now?: () => Date;
+  /** Aborts when the agent stops. */
+  lifetime?: AbortSignal;
+  /** Whether the operation with this key is still queued or running in the agent's job table. */
+  rootOperationActive?(operationKey: string): boolean;
 }
+
+/** The release helper's launcher, its observer and the finish and revert operations over the host. */
+type HostReleaseDeps = ReleaseMaintenanceDeps & ReleaseRecoveryDeps & AgentReleaseObserverDeps;
 
 /** The candidate source the installed maintenance source must carry. */
 function candidateSourceOf(runtime: Parameters<typeof maintenanceSource>[0]) {
@@ -111,18 +152,7 @@ function derivedKey(handoffId: string, purpose: string): string {
 }
 
 /** A reserved child's execution, for a child recorded in the store directly. */
-function reservedExecution(reservation: ControlChildReservation, deadlineAt: number): ExecutionRef {
-  return {
-    ...reservation.execution,
-    operationFingerprint: reservation.operationFingerprint,
-    deadlineAt,
-    fingerprint: controlDigest({
-      kind: reservation.kind,
-      operationFingerprint: reservation.operationFingerprint,
-      deadlineAt,
-    }),
-  };
-}
+const reservedExecution = reservedChildExecution;
 
 /** Repeats one idempotent data-manager call while it answers a server error or
  * nothing, until the deadline; any other answer is final. */
@@ -227,7 +257,144 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
     return evidence.outcome;
   }
 
+  /** The release helper's launcher over the host, built once the maintenance source is installed. */
+  let releaseHostDeps: HostReleaseDeps | undefined;
+  let releaseHost: ReleaseMaintenanceAdapters | undefined;
+  const release = (): ReleaseMaintenanceAdapters => {
+    releaseHost ??= createReleaseMaintenanceAdapters(releaseDeps());
+    return releaseHost;
+  };
+  const releaseDeps = (): HostReleaseDeps => {
+    if (releaseHostDeps) return releaseHostDeps;
+    const source = maintenanceSource(deps.runtime);
+    const rootDir = source.rootDir;
+    if (!rootDir) throw Error("The release helper needs the instance directory");
+    const runDocker: DockerCommandRunner = async (args, context) =>
+      (
+        await source.execFile("docker", args, {
+          signal: context.signal,
+          timeout: 120_000,
+          maxBuffer: 1024 * 1024,
+        })
+      ).stdout;
+    const runCompose = async (args: readonly string[], signal: AbortSignal) =>
+      (
+        await source.execFile("docker", args, {
+          signal,
+          timeout: 120_000,
+          maxBuffer: 1024 * 1024,
+          env: services.composeEnvironment(),
+        })
+      ).stdout;
+    /** Restores a finish or revert root's own authority, kept while its lease is held. */
+    const rootAuthority = (owner: unknown) =>
+      restoreAdmittedControlExecution(installation, executionRefSchema.parse(owner));
+    releaseHostDeps = {
+      ...hostGenerationState(source.infraDir),
+      infraDir: source.infraDir,
+      rootDir,
+      runDocker,
+      leases: leaseBackend(),
+      launchFacts: (signal) =>
+        agentLaunchFacts(runDocker, source.ownedServices, rootDir, {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+          emitLog: () => {},
+        }),
+      otherActiveOperations: deps.otherActiveOperations,
+      now: () => (deps.now ?? (() => new Date()))().getTime(),
+      async helperImageId(snapshot, signal) {
+        const [observed] = await inspectConfigurationReleaseImages({
+          downloads: snapshot.downloads,
+          image: "ops-agent",
+          execFile: source.execFile,
+          signal,
+        });
+        if (!observed) throw Error("The candidate's operations-agent image is not on the host");
+        return observed.imageId;
+      },
+      readBackupLabels: (backupId) => readBackupLabels(rootDir, backupId),
+      async applyLinks({ file, revisionId, signal }) {
+        // The fence settled; data-manager admits the plan under the lease the
+        // maintenance still holds on it.
+        const lease = restoreArtifactTargetLeaseForSettlement(await root(file));
+        try {
+          if (readGenerationHardlinkPlan(source.infraDir, revisionId).plan.length)
+            await assertConfigurationCoordinatorReady(signal);
+          await applyAgentGenerationLinks({
+            infraDir: source.infraDir,
+            revisionId,
+            execution: file.plan.prepare,
+            lease,
+            signal,
+          });
+        } finally {
+          closeArtifactTargetLeaseHandle(lease);
+        }
+      },
+      runningHelperAttempts: (signal) => runningReleaseHelperAttempts(source.execFile, signal),
+      generationImages: (revisionId, signal) =>
+        hostGenerationImages(runCompose, source.infraDir, revisionId, signal),
+      maintenanceLeaseIds: () => releaseMaintenanceLeaseIds(installation),
+      pullImage: hostImagePuller(source.execFile),
+      // Without the job table, every root's operation counts as still running.
+      rootOperationActive: deps.rootOperationActive ?? (() => true),
+      ...controlReleaseRoots(installation),
+      maintenanceRelease: (maintenanceId) => readMaintenanceRelease(installation, maintenanceId),
+      async applyRootLinks({ owner, revisionId, signal }) {
+        const lease = restoreArtifactTargetLeaseForSettlement(await rootAuthority(owner));
+        try {
+          if (readGenerationHardlinkPlan(source.infraDir, revisionId).plan.length)
+            try {
+              await assertConfigurationCoordinatorReady(signal);
+            } catch (error) {
+              // Data-manager a finish recreated may still be starting.
+              signal.throwIfAborted();
+              throw new ReleaseLinksDeferred(error);
+            }
+          await applyAgentGenerationLinks({
+            infraDir: source.infraDir,
+            revisionId,
+            execution: owner,
+            lease,
+            signal,
+          });
+        } finally {
+          closeArtifactTargetLeaseHandle(lease);
+        }
+      },
+      recordFinishLinks: (maintenanceId, result) =>
+        maintenance.recordFinishLinks(maintenanceId, result),
+    };
+    return releaseHostDeps;
+  };
+  const releaseAdapters: ReleaseMaintenanceAdapters = {
+    launch: (file, input) => release().launch(file, input),
+    findUpdate: (file) => release().findUpdate(file),
+    attempts: (updateId) => release().attempts(updateId),
+    observe: (file, updateId, attempt) => release().observe(file, updateId, attempt),
+    stop: (attemptId) => release().stop(attemptId),
+    remove: (attemptId) => release().remove(attemptId),
+    settleChildren: (file, attempt, outcome, options) =>
+      release().settleChildren(file, attempt, outcome, options),
+    writeLauncherOutcome: (input) => release().writeLauncherOutcome(input),
+    readProgress: (updateId) => release().readProgress(updateId),
+    currentRevisionId: () => release().currentRevisionId(),
+    applyHardlinks: (file, revisionId, signal) =>
+      release().applyHardlinks(file, revisionId, signal),
+    async observeAgentAttempts(signal) {
+      let host: HostReleaseDeps;
+      try {
+        host = releaseDeps();
+      } catch {
+        // An agent without the instance's sources launches no release helper.
+        return;
+      }
+      await observeAgentReleaseAttempts(host, signal);
+    },
+  };
+
   const adapters: MaintenanceAdapters = {
+    release: releaseAdapters,
     now: deps.now ?? (() => new Date()),
     async fenceDelegated(file) {
       return !!(await lookupControlChildPhaseBinding(
@@ -668,13 +835,13 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
       }
     },
   };
-  const maintenance = new ConfigurationMaintenance(installation, adapters);
+  const maintenance = new ConfigurationMaintenance(installation, adapters, deps.lifetime);
 
   /** Turns a record a handler cannot return into the operation's failure. */
   const failIf = (record: MaintenanceRecord) => {
     if (record.state === "recovery_required")
       throw new OpsExecutionFailure("recovery_required", {});
-    return record;
+    return toMaintenanceResult(record);
   };
   /** Runs a handler; a transition the record refuses fails with its own class. */
   const refusals = async <T>(work: () => Promise<T>): Promise<T> => {
@@ -699,7 +866,8 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
       } finally {
         preparing.delete(operation.maintenanceId);
       }
-      if (record.state === "prepared") return record;
+      // Results carry the fields this release knows, whichever release wrote the record.
+      if (record.state === "prepared") return toMaintenanceResult(record);
       // Nothing was prepared and the lease is released: the targets were busy.
       if (record.state === "settled") throw new OpsExecutionFailure("busy", {});
       throw new OpsExecutionFailure("recovery_required", {});
@@ -733,7 +901,7 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
         if (out.outcome === "unknown") throw new OpsExecutionFailure("recovery_required", {});
         return {
           outcome: out.outcome,
-          record: out.record,
+          record: toMaintenanceResult(out.record),
           generation: (out.generation as ConfigurationApplyResult | null) ?? null,
         };
       } finally {
@@ -753,7 +921,23 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
     async inspect(
       operation: Extract<OpsOperation, { kind: "configurationMaintenance.inspect" }>,
     ): Promise<OpsResultFor<"configurationMaintenance.inspect">> {
-      return maintenance.inspect(operation.maintenanceId);
+      return toMaintenanceResult(await maintenance.inspect(operation.maintenanceId));
+    },
+    /** `release.finish` or `release.revert` under the operation's own root lease. */
+    async releaseRecovery(
+      operation: Extract<OpsOperation, { kind: "release.finish" | "release.revert" }>,
+      context: OpsExecutionContext,
+    ): Promise<OpsResultFor<"release.finish" | "release.revert">> {
+      const lease = context.ownedTargetLease;
+      const authority = context.controlAuthority;
+      if (!lease || !authority) throw Error("Release root lease unavailable");
+      return startReleaseRecovery(releaseDeps(), operation, {
+        execution: context.execution,
+        lease,
+        signal: context.signal,
+        emitLog: (stream, message) => context.emitLog(stream, message),
+        beginEffect: () => beginControlEffect(authority),
+      });
     },
   };
 }

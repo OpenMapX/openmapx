@@ -74,7 +74,8 @@ into linked tasks with independently verifiable outcomes.
 Follow [Development setup](docs/docs/developer/development-setup.md) for the
 pinned Node and pnpm versions, environment files, local database, and API/web
 processes. The [self-hosting guide](docs/docs/install/getting-started.md) covers
-running the managed Docker deployment; it is a separate workflow.
+running the managed Docker deployment through the `openmapx` launcher, without a
+checkout; it is a separate workflow.
 
 ## Quality bar
 
@@ -287,7 +288,8 @@ pnpm test:database export-restore    # migrated disposable PostGIS + Docker requ
 pnpm test:database configuration-recovery # native configuration recovery
 pnpm test:database coordinator-recovery   # native coordinator recovery
 pnpm test:database crash-points      # process-level crash points (Linux, sudo)
-pnpm test:database                   # full union, serially
+pnpm test:database crash-points-nightly   # nightly crash points (Linux, sudo)
+pnpm test:database                   # every CI group, serially (not crash-points-nightly)
 pnpm test:database coordinator-recovery 1/4 # one complete scenario partition
 pnpm build                           # production app/service/package outputs
 pnpm check-packed-packages           # clean tarball consumer smoke test

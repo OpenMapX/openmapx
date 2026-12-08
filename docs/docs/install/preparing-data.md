@@ -7,7 +7,8 @@ sidebar_position: 5
 # Preparing data
 
 Complete [Getting started](./getting-started.md) before running network downloads.
-The data-manager must be healthy for downloads, transit sync, and hardlink
+Run the commands below in the instance directory, as the account that runs the
+stack. The data-manager must be healthy for downloads, transit sync, and hardlink
 application. Build helpers also need local Docker access.
 
 Choose explicit service IDs and the smallest useful region. `build-all` and
@@ -52,9 +53,9 @@ their own regional downloads, and transit scope uses country codes or feed IDs.
 ### OpenStreetMap extracts
 
 ```bash
-pnpm openmapx data download osm europe/germany
+openmapx data download osm europe/germany
 # With OPENMAPX_REGION set:
-pnpm openmapx data download osm
+openmapx data download osm
 ```
 
 A successful transfer publishes the PBF under `data/osm/`. Interrupted downloads
@@ -73,8 +74,8 @@ which is the feed to give Nominatim (below).
 For a configured MOTIS deployment, sync the requested country subset:
 
 ```bash
-pnpm openmapx data sync --countries de,at,ch
-pnpm openmapx data source list
+openmapx data sync --countries de,at,ch
+openmapx data source list
 ```
 
 Sync queues an asynchronous job. It builds a complete candidate dataset in an
@@ -91,14 +92,14 @@ stop/build/start sequence for routine feed updates.
 Use IDs from `data source list` to disable or re-enable catalog entries:
 
 ```bash
-pnpm openmapx data source disable catalog:de:vbb
-pnpm openmapx data source enable catalog:de:vbb
+openmapx data source disable catalog:de:vbb
+openmapx data source enable catalog:de:vbb
 ```
 
 Add an operator source with its provenance and license:
 
 ```bash
-pnpm openmapx data source add https://example.org/agency-gtfs.zip \
+openmapx data source add https://example.org/agency-gtfs.zip \
   --name "Example Transit" \
   --region de-be \
   --attribution "Example Transit" \
@@ -126,9 +127,9 @@ Configure authenticated catalog feeds
 through the API-key file:
 
 ```bash
-pnpm openmapx data generate-api-keys
+openmapx data generate-api-keys
 # Edit infra/docker/secrets/transitous-api-keys/api-keys.json, then:
-pnpm openmapx data sync --countries de
+openmapx data sync --countries de
 ```
 
 Generation reads the exact active paired pins and cached catalog without
@@ -141,7 +142,7 @@ and credential-bearing runner inputs stay private. It is not ordinary source dat
 ### Map glyphs
 
 ```bash
-pnpm openmapx data download fonts
+openmapx data download fonts
 ```
 
 This installs OpenMapTiles glyph PBFs atomically under `data/tile-fonts/`.
@@ -152,7 +153,7 @@ need this step. OpenMapX styles and sprites already ship with the web app.
 ## Building prepared artifacts
 
 ```bash
-pnpm openmapx services build osrm --region europe/germany
+openmapx services build osrm --region europe/germany
 ```
 
 The build prepares files, records provenance, renders configuration, and applies
@@ -168,9 +169,9 @@ hardlinks. Stop **all** consumers before building or importing:
 For example:
 
 ```bash
-pnpm openmapx services stop osrm
-pnpm openmapx services build osrm --region europe/germany
-pnpm openmapx services start osrm
+openmapx services stop osrm
+openmapx services build osrm --region europe/germany
+openmapx services start osrm
 ```
 
 OSRM, OTP, Pelias, and TileServer builds stage into sibling `.next` directories
@@ -207,8 +208,8 @@ failure.
 Overpass needs bzip2-compressed OSM XML:
 
 ```bash
-pnpm openmapx data convert overpass europe/germany
-pnpm openmapx data link
+openmapx data convert overpass europe/germany
+openmapx data link
 ```
 
 Conversion reads the matching PBF and writes `data/osm-bz2/data.osm.bz2`.
@@ -220,18 +221,18 @@ not run this conversion. See [OSM data queries](../guides/osm-data-queries.md).
 The following examples use Germany; replace it with your prepared region:
 
 ```bash
-pnpm openmapx data search-index build europe/germany
-pnpm openmapx data search-index status
-pnpm openmapx data notable-places build
-pnpm openmapx data notable-places status
+openmapx data search-index build europe/germany
+openmapx data search-index status
+openmapx data notable-places build
+openmapx data notable-places status
 
 # Regional or planet Overture Places synchronization and conflation
-pnpm openmapx data overture-sync [region]     # end-to-end pull, ingest, and conflation
-pnpm openmapx data overture-pull [region]     # pull Parquet partitions from STAC catalog
-pnpm openmapx data overture-ingest [region]   # ingest the newest completed local partition
-pnpm openmapx data overture-conflate [region] # rebuild OSM <-> Overture GERS entity links
-pnpm openmapx data overture-status            # inspect active and staging Overture snapshots
-pnpm openmapx data overture-extract [region]  # extract regional POIs from OSM PBF
+openmapx data overture-sync [region]     # end-to-end pull, ingest, and conflation
+openmapx data overture-pull [region]     # pull Parquet partitions from STAC catalog
+openmapx data overture-ingest [region]   # ingest the newest completed local partition
+openmapx data overture-conflate [region] # rebuild OSM <-> Overture GERS entity links
+openmapx data overture-status            # inspect active and staging Overture snapshots
+openmapx data overture-extract [region]  # extract regional POIs from OSM PBF
 
 ```
 
@@ -271,7 +272,7 @@ successful inventory.
 `data link` renders the current selection and applies its producer/consumer plan:
 
 ```bash
-pnpm openmapx data link
+openmapx data link
 ```
 
 Data-manager applies the plan inside its container, so a plan with links to make
@@ -289,26 +290,27 @@ are refreshed. Restart consumers after a completed refresh where required.
 
 Prepare artifacts on a larger machine with the same OpenMapX revision and
 runtime image pins. Build records under `data/.openmapx-builds/` record inputs,
-images, the selected release and, for a build the host CLI ran, the checkout's
-commit. Bundles include file checksums; import verifies them and
+images, the selected release and, for a build run from a development checkout,
+its commit. Bundles include file checksums; import verifies them and
 runtime image compatibility before swapping data.
 
 ```bash
 # Build host, with source data already downloaded:
-pnpm openmapx services build tileserver --region europe/germany
-pnpm openmapx data export tileserver tiles-germany.tar
+openmapx services build tileserver --region europe/germany
+openmapx data export tileserver tiles-germany.tar
 
 # Serving host, after transferring the bundle:
-pnpm openmapx services stop tileserver
-pnpm openmapx data import tiles-germany.tar
-pnpm openmapx services start tileserver
+openmapx services stop tileserver
+openmapx data import tiles-germany.tar
+openmapx services start tileserver
 ```
 
-For direct streaming, both hosts need SSH and the remote checkout path:
+For direct streaming, both hosts need SSH, the `openmapx` launcher and the
+remote instance directory's path:
 
 ```bash
-pnpm --silent openmapx data export tileserver - \
-  | ssh serve-host 'cd openmapx && pnpm --silent openmapx data import -'
+openmapx data export tileserver - \
+  | ssh serve-host 'cd /srv/openmapx && openmapx data import -'
 ```
 
 Stop the target consumers before streaming. Export also refuses running
@@ -346,8 +348,8 @@ stopped and inspect the original operation before starting them. See
 ## Checking what you have
 
 ```bash
-pnpm openmapx data status
-pnpm openmapx data status --offline
+openmapx data status
+openmapx data status --offline
 ```
 
 The default view reads data-manager inventory. `--offline` scans local storage
@@ -357,7 +359,7 @@ For transit desired versus active state, also use `data source list`.
 ## A full refresh in one command
 
 ```bash
-pnpm openmapx data update europe/germany --countries de --fail-fast
+openmapx data update europe/germany --countries de --fail-fast
 ```
 
 This downloads OSM, queues a transit sync, downloads glyphs, builds all installed
@@ -381,7 +383,7 @@ After stopping affected consumers and verifying backups, remove a specific
 reproducible data type if needed:
 
 ```bash
-pnpm openmapx data clean fonts
+openmapx data clean fonts
 ```
 
 Type cleanup removes matching producer and consumer paths and prunes dataset

@@ -36,6 +36,8 @@ const raiseAttention = vi.hoisted(() => vi.fn());
 const resolveAttention = vi.hoisted(() => vi.fn());
 const enqueue = vi.hoisted(() => vi.fn());
 const findActive = vi.hoisted(() => vi.fn());
+const readReleaseStatus = vi.hoisted(() => vi.fn());
+vi.mock("../release-status", () => ({ readReleaseStatus }));
 vi.mock("../extension-state", () => ({
   installedExtensionManifests: async () => manifests,
   installedExtensionRecord: async (id: string) => {
@@ -111,8 +113,10 @@ function resetState(): void {
     resolveAttention,
     enqueue,
     findActive,
+    readReleaseStatus,
   ])
     mock.mockReset();
+  readReleaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
   readCommunityServices.mockImplementation(async () => structuredClone(community));
   activeExtensionJobIds.mockResolvedValue(new Set<string>());
   raiseAttention.mockResolvedValue("inserted");
@@ -529,6 +533,40 @@ describe("reconcileExtensionState", () => {
     expect(raiseAttention).not.toHaveBeenCalled();
   });
 
+  it.each(["queued", "running"])(
+    "waits while a return to the previous release is %s",
+    async (status) => {
+      installed([{ id: "maps", name: "Maps", enabled: true }]);
+      requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
+      activeJobs([{ type: "system.revert", status }]);
+      await expect(reconcileExtensionState()).resolves.toMatchObject({ retry: true });
+      expect(findActive).toHaveBeenCalledWith("system.revert");
+      expect(readCommunityServices).not.toHaveBeenCalled();
+      expect(enqueue).not.toHaveBeenCalled();
+    },
+  );
+
+  it("waits while release.status reports an open update", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: true }]);
+    requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
+    readReleaseStatus.mockResolvedValue({
+      update: { updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
+      progress: null,
+      open: true,
+    });
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ retry: true });
+    expect(readCommunityServices).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("waits while the agent does not report whether an update is open", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: true }]);
+    requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
+    readReleaseStatus.mockResolvedValue({ unavailable: true });
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ retry: true });
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
   it("does not disable while an install of the same extension is active", async () => {
     installed([
       { id: "maps", name: "Maps", enabled: true },
@@ -706,7 +744,7 @@ describe("reconcileExtensionState", () => {
       source: "extensions",
       title: "OPENMAPX_ENABLED_SERVICES names services this release cannot run",
       detail:
-        'Remove maps-tiles, wx-radar from OPENMAPX_ENABLED_SERVICES in infra/docker/.env (or remove the variable, so the selection saved on the Services page applies), then run "pnpm openmapx compose up" on the host. It recreates the operations agent with the edited value; a restart keeps the old one. Until then every configuration change is refused, an extension\'s disable included.',
+        'Remove maps-tiles, wx-radar from OPENMAPX_ENABLED_SERVICES in infra/docker/.env (or remove the variable, so the selection saved on the Services page applies), then run "openmapx compose up" on the host. It recreates the operations agent with the edited value; a restart keeps the old one. Until then every configuration change is refused, an extension\'s disable included.',
       action: { label: "Open Services", href: "/admin/system/services" },
     });
   });

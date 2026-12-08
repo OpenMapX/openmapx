@@ -11,6 +11,7 @@ import { dockerComposeStream, localImageIds, pulledImageIds } from "../lib/docke
 import { assertCliExecutionAvailable } from "../lib/execution-deadline";
 import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
 import { leasedHostEffect } from "../lib/host-effect";
+import { openUpdateRefusal } from "../lib/open-update-guard";
 import { log } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import {
@@ -61,8 +62,6 @@ export interface RenderRepoOptions {
   redisAuthHooks?: RedisAuthReconciliationHooks;
   /** The release to pin; omitted, the applied generation's pins are kept. */
   release?: coreServices.ReleaseManifest | null;
-  /** A retained generation whose saved configuration to render instead of the applied one's. */
-  configurationFrom?: string;
   /** Pull the images this host lacks before the generation records them (`compose up`). */
   pullMissingImages?: boolean;
 }
@@ -208,6 +207,12 @@ export function rotateRedisPasswordForRepo(
 export async function renderComposeForRepo(opts: RenderRepoOptions): Promise<RenderRepoResult> {
   assertCliExecutionAvailable();
   const paths = repoPaths(opts.rootDir);
+  // The agent fences its own renders; on the host, only finish and revert
+  // commit a generation while an update is open.
+  if (!runsInAgent()) {
+    const refusal = openUpdateRefusal(paths.infraDir, "compose render");
+    if (refusal) throw new Error(refusal);
+  }
   coreServices.assertDeploymentEnvironmentFile(join(paths.infraDir, ".env"));
   coreServices.readAppliedReleaseSelection(paths.infraDir);
   assertCliDeploymentSecrets();
@@ -236,7 +241,7 @@ export async function renderComposeWithWriter(
     coreServices.assertRunningAsDeploymentUser(deploymentUser);
     if (deploymentUser.derived.length > 0) {
       log.info(
-        `Set the deployment's user in infra/docker/.env from the checkout's owner: UID=${deploymentUser.uid} GID=${deploymentUser.gid}`,
+        `Set the deployment's user in infra/docker/.env from the instance directory's owner: UID=${deploymentUser.uid} GID=${deploymentUser.gid}`,
       );
     }
   }
@@ -322,9 +327,7 @@ export async function renderComposeWithWriter(
     : loadIntegrationSchemas(paths.root);
   // The database is the admin panel's: what it saved arrives through the
   // generation it last applied. The env layer is this host's.
-  const saved = opts.configurationFrom
-    ? coreServices.readGenerationConfiguration(paths.infraDir, opts.configurationFrom)
-    : readAppliedConfiguration(paths.infraDir);
+  const saved = readAppliedConfiguration(paths.infraDir);
   const savedConfigs = new Map(saved.serviceConfigs.map((entry) => [entry.serviceId, entry]));
   const serviceConfigs = services.flatMap((service) => {
     const { id } = service.manifest;
@@ -360,9 +363,8 @@ export async function renderComposeWithWriter(
     return [{ serviceId: id, values, ...(envKeys.length > 0 ? { envKeys } : {}) }];
   });
   const mounts = await containerBindMounts();
-  // Run from the checkout with a release pinned, render uses that release's
-  // service files, read from its image, and refuses while the checkout's
-  // built-in services differ from them.
+  // With a release pinned, render uses that release's service files, read
+  // from its image.
   const release =
     opts.release === undefined
       ? (coreServices.readAppliedRelease(paths.infraDir)?.manifest ?? null)
@@ -372,24 +374,6 @@ export async function renderComposeWithWriter(
     log.dim(
       "No release is pinned: the services' files come from this checkout. Select one with `pnpm openmapx compose release`.",
     );
-  } else if (selected) {
-    const overrides = coreServices.readServiceOverrides(paths.infraDir, selected.files);
-    const differences = coreServices.checkoutDifferencesFromRelease({
-      rootDir: paths.root,
-      services,
-      release: selected.files,
-      overrides: new Map(
-        overrides.active.map((entry) => [`${entry.serviceId}/${entry.path}`, entry.bytes]),
-      ),
-    });
-    if (differences.length > 0) {
-      throw new Error(
-        coreServices.describeCheckoutDifferences(differences, {
-          name: selected.release,
-          revision: selected.revision,
-        }),
-      );
-    }
   }
   assertCliExecutionAvailable();
   const committed = await writer.commit({
@@ -584,7 +568,7 @@ export function registerComposeCommands(program: Command): void {
         const r = await renderComposeForRepo({ release: manifest });
         log.ok(`Pinned release ${manifest.release} → ${r.revisionId}`);
         log.dim(
-          "Start it with `pnpm openmapx compose up`. Existing installations update through System → Updates or authenticated `system update`.",
+          "Start it with `openmapx compose up`. Existing installations update through System → Updates or authenticated `update apply`.",
         );
       } catch (err) {
         log.err(`Release operation failed: ${(err as Error).message}`);

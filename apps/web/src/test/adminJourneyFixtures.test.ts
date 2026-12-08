@@ -9,6 +9,7 @@ import {
 } from "@openmapx/core/api-contracts";
 import { describe, expect, it } from "vitest";
 import fixtures from "../../e2e/admin-fixtures.json";
+import updateStates from "../../e2e/admin-update-states.json";
 
 type Operation = {
   method: string;
@@ -24,6 +25,19 @@ const operations = Object.values({
   ...integrationAdminOperations,
   ...serviceAdminOperations,
 }) as unknown as readonly Operation[];
+
+/** `base` with `overrides` merged in, as the fixture server merges an update state. */
+function merged(base: unknown, overrides: unknown): unknown {
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+  if (!isRecord(base) || !isRecord(overrides)) return overrides;
+  return Object.fromEntries(
+    [...new Set([...Object.keys(base), ...Object.keys(overrides)])].map((key) => [
+      key,
+      key in overrides ? merged(base[key], overrides[key]) : base[key],
+    ]),
+  );
+}
 
 /** Answers that come from the auth service rather than an admin operation contract. */
 const AUTH_ROUTES = new Set(["/api/me", "/api/auth/get-session", "/api/auth/admin/list-users"]);
@@ -43,6 +57,23 @@ describe("admin journey fixtures", () => {
       expect(() => operation?.responses[200]?.schema?.parse(body)).not.toThrow();
     },
   );
+
+  it.each(
+    Object.entries(updateStates).flatMap(([state, answers]) =>
+      Object.entries(answers).map(([path, overrides]) => [state, path, overrides] as const),
+    ),
+  )("answers %s's %s with a body its admin contract accepts", (_state, path, overrides) => {
+    const operation = operations.find((entry) => entry.method === "GET" && entry.path === path);
+    const body = merged((fixtures as Record<string, unknown>)[path], overrides);
+    expect(operation?.responses[200]?.schema).toBeDefined();
+    expect(() => operation?.responses[200]?.schema?.parse(body)).not.toThrow();
+  });
+
+  it("offers every state the Updates page is shown in", () => {
+    expect(Object.keys(updateStates).sort()).toEqual(
+      ["available", "checking", "none", "open", "unreadable", "updating"].sort(),
+    );
+  });
 
   it("answers the safe-mode state the integration list asks for, with safe mode off", () => {
     expect((fixtures as Record<string, unknown>)["/api/admin/safe-mode"]).toEqual({

@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -171,6 +172,33 @@ describe("configuration generations", () => {
     expect(existsSync(join(root, "services/traefik/config/dynamic"))).toBe(false);
     // Installed integrations are no longer kept in the checkout.
     expect(existsSync(join(root, "custom_integrations"))).toBe(false);
+  });
+
+  it("creates the update status directory, readable by every user, once a service mounts it", async () => {
+    const { infraDir } = checkout();
+    const web = service("web");
+    web.manifest.bindMounts = [
+      { source: "@infra:state/web", target: "/var/lib/openmapx/update-status", readOnly: true },
+    ];
+    const statusDirectory = join(infraDir, "state", "web");
+
+    await commitConfigurationGeneration({ infraDir, services: [...services, web], input: input() });
+    expect(existsSync(statusDirectory)).toBe(false);
+
+    await commitConfigurationGeneration({
+      infraDir,
+      services: [...services, web],
+      input: input({ selectedRoots: ["alpha", "web"] }),
+    });
+    expect(statSync(statusDirectory).mode & 0o777).toBe(0o755);
+
+    chmodSync(statusDirectory, 0o700);
+    await commitConfigurationGeneration({
+      infraDir,
+      services: [...services, web],
+      input: input({ selectedRoots: ["alpha", "web"] }),
+    });
+    expect(statSync(statusDirectory).mode & 0o777).toBe(0o755);
   });
 
   it("retains commit evidence even if the owner callback fails while its write is settling", async () => {
@@ -1063,6 +1091,8 @@ describe("release pins in the generation", () => {
     ) as ReleaseManifest["images"],
     ...releaseProvenance(),
     databaseMigrationHead: { tag: "0064_example", when: 1794754360788 },
+    // A later digit is a later release.
+    sourceSequence: Number(digit),
   });
   const compose = (infraDir: string) =>
     parseYaml(
@@ -1138,7 +1168,7 @@ describe("release pins in the generation", () => {
     });
   });
 
-  it("targets the newest generation applied with another release, and what it was rendered from", async () => {
+  it("targets the newest generation applied with an older release, and what it was rendered from", async () => {
     const { infraDir } = checkout();
     const first = await commit(infraDir, manifest("release-1", "1"));
     expect(readPreviousReleaseGeneration(infraDir, first.revisionId)).toBeNull();
@@ -1153,11 +1183,12 @@ describe("release pins in the generation", () => {
       release: manifest("release-1", "1"),
     });
     expect(readGenerationRelease(infraDir, first.revisionId)?.manifest.release).toBe("release-1");
-    // A rollback is a release change itself, so the next one goes forward again.
+    // Back on the older release, the newer generations are never a target.
     const rolledBack = await commit(infraDir, manifest("release-1", "1"));
-    expect(readPreviousReleaseGeneration(infraDir, rolledBack.revisionId)).toBe(
-      rendered.revisionId,
-    );
+    expect(readPreviousReleaseGeneration(infraDir, rolledBack.revisionId)).toBeNull();
+    // A third release targets the newest generation of an older one.
+    const third = await commit(infraDir, manifest("release-3", "3"));
+    expect(readPreviousReleaseGeneration(infraDir, third.revisionId)).toBe(rolledBack.revisionId);
   });
 
   it("finds no target when every retained generation pins the applied release", async () => {

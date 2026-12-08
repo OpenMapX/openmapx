@@ -13,6 +13,7 @@ import {
   controlTerminalReceiptDigest,
   createControlRootOperationKey,
   isTrustedConfigurationApplyOperation,
+  OPS_KIND_POLICIES,
   OpsClientError,
   type OpsJobStatus,
   type OpsOperation,
@@ -58,6 +59,12 @@ import {
 const ADMIN_EVENT_LIMIT = ADMIN_JOB_LOG_LIMITS.events;
 const ADMIN_EVENT_BYTE_LIMIT = ADMIN_JOB_LOG_LIMITS.bytes;
 const CANCEL_POLL_ATTEMPTS = 8;
+/**
+ * How long after an operation's requested deadline a lookup that finds no
+ * record means it was never admitted. The agent records nothing once that
+ * deadline has passed; this covers the write it had begun just before.
+ */
+export const NEVER_ADMITTED_GRACE_MS = 60_000;
 const MAX_SETTLE_LOOKUP_CONCURRENCY = 8;
 const ADMISSION_REFUSALS = new Set([
   "authentication",
@@ -299,7 +306,12 @@ async function observeOperation(
   preserveCheckpointResult = false,
 ): Promise<unknown> {
   if (projected.terminal) await checkpointTerminalCopy(context, projection, projected);
-  if (!projected.terminal) context.signal.throwIfAborted();
+  // A cancelled job may still settle its own maintenance, and its cancellation
+  // waits for every operation it reserved, which it can only look up at the
+  // agent. A reserved settlement is therefore sent even when a cancel aborted
+  // the job meanwhile: left unsent, the agent would never know it.
+  const sendDespiteAbort = fresh && projected.kind === "configurationMaintenance.settle";
+  if (!projected.terminal && !sendDespiteAbort) context.signal.throwIfAborted();
   let terminalStatus: OpsJobStatus | undefined;
   const observer = new AbortController();
   const signal = AbortSignal.any([context.signal, observer.signal]);
@@ -402,7 +414,7 @@ async function observeOperation(
         projected.operation,
         projected.operationKey,
         {
-          signal,
+          signal: sendDespiteAbort ? observer.signal : signal,
           admissionAlreadyAttempted: !fresh,
           recoveryTimeoutMs: 2_000,
           ...(projected.attempt
@@ -905,6 +917,7 @@ export interface CancelAdminJobOperationsOptions {
   signal?: AbortSignal;
   jobId?: string;
   onEvidence?: (evidence: Record<string, unknown>) => Promise<void>;
+  now?: () => number;
 }
 
 /** Per-operation reconciliation outcome. */
@@ -1022,6 +1035,12 @@ export async function cancelAdminJobOperations(
     if (options.signal?.aborted) return "pending";
     if (options.jobId && operation.attempt && operation.attempt.apiJobId !== options.jobId)
       return "pending";
+    // A synchronous operation ended with the answer the job recorded: the
+    // agent keeps no record of it to look up, cancel or observe.
+    if (operation.terminal && OPS_KIND_POLICIES[operation.kind]?.execution === "sync") {
+      outcomes.push(operation.errorClass === undefined ? "succeeded" : "already_terminal");
+      continue;
+    }
     if (!operation.operationId) {
       if (!operation.operation) return "pending";
       try {
@@ -1036,8 +1055,30 @@ export async function cancelAdminJobOperations(
         operation.operationId = found.operationId;
         operation.fingerprint = found.fingerprint;
         operation.deadlineAt = found.deadlineAt;
-      } catch {
-        return "pending";
+      } catch (error) {
+        // A reservation the job never sent, for instance because the cancel
+        // aborted it first: the agent does not know it, and once its deadline
+        // has passed it never will. Nothing ran, so the cancel contained it.
+        const deadlineAt = entryRequestedDeadlineAt(operation);
+        if (
+          !(error instanceof OpsClientError) ||
+          error.errorClass !== "not_found" ||
+          deadlineAt === undefined ||
+          (options.now ?? Date.now)() < deadlineAt + NEVER_ADMITTED_GRACE_MS
+        )
+          return "pending";
+        operation.phase = "refused";
+        operation.terminal = true;
+        operation.errorClass = "expired";
+        delete operation.outcome;
+        if (!options.context) return "pending";
+        try {
+          await persistProjection(options.context, projection);
+        } catch {
+          return "pending";
+        }
+        outcomes.push("contained");
+        continue;
       }
     }
     // The agent enters `termination_pending` only from a cancellation request,

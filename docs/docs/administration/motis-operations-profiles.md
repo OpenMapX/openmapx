@@ -7,7 +7,9 @@ description: Choose a transit acquisition profile, validate capacity and promote
 
 Choose a profile before acquiring transit data. The default is regional;
 an empty country list never means planet. Use a full administrator account for
-web operations and the deployment checkout for host CLI commands.
+web operations and the host's `openmapx` CLI, in the instance directory, for
+host commands. The canaries further below are development tests and run from a
+source checkout.
 
 ## Profiles
 

@@ -15,7 +15,7 @@ Self-hosted operators updating OpenMapX from the command line.
 ## Required action
 
 Use System → Updates or `compose release --check` followed by authenticated
-`system update` from a current checkout. The CLI requires an operator-provided
+`update apply` from a current checkout. The CLI requires an operator-provided
 private full-administrator session file and a private receipt; it never discovers
 browser credentials. Resume the same receipt after connection loss and inspect
 Activity before starting a different operation. Image selection does not reverse

@@ -24,6 +24,12 @@
       "matchManagers": ["custom.regex"],
       "matchPackageNames": ["redis"],
       "allowedVersions": "/^8\\./"
+    },
+    {
+      "description": "A PostgreSQL major needs its cluster dumped and restored, so PostGIS stays on the 18 line until that is done deliberately",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["ghcr.io/baosystems/postgis"],
+      "allowedVersions": "/^18-/"
     }
   ],
   "customManagers": [

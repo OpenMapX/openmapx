@@ -198,7 +198,7 @@ OpenMapX.
    contents. An incomplete pair requires investigation; do not insert completion
    records by hand. Journal identifiers are HMAC-pseudonyms, not raw user IDs or
    emails.
-4. Run `pnpm openmapx backup prune --retention-days <configured-days>` and verify
+4. Run `openmapx backup prune --retention-days <configured-days>` and verify
    off-host lifecycle rules.
 5. Complete any Dawarich/processor action and communicate the external Mangrove
    boundary.

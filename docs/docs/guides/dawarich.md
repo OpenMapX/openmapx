@@ -210,7 +210,7 @@ substantial temporary space and processing time. The watched-import directory
 `/var/app/tmp/imports/watched` is a **container path** in the
 `openmapx-dawarich-watched` named volume, not a host directory. Use the upstream
 watched-import layout and resolve the actual Compose volume before copying
-files; do not drop a personal archive into the repository checkout.
+files; do not drop a personal archive into the instance directory.
 
 ## Viewing your timeline in OpenMapX
 
@@ -261,9 +261,9 @@ available. Wait before retrying rather than repeatedly reconnecting the same key
 | `TIMELINE_RESPONSE_INVALID`     | Check API compatibility with the managed 1.19.0 baseline and bounded response limits. |
 
 ```bash
-pnpm openmapx services status dawarich-app
-pnpm openmapx services logs dawarich-app --tail 200
-pnpm openmapx services logs dawarich-sidekiq --tail 200
+openmapx services status dawarich-app
+openmapx services logs dawarich-app --tail 200
+openmapx services logs dawarich-sidekiq --tail 200
 ```
 
 For an interrupted OIDC change, restore vault access and run **Provision/reconcile**
@@ -280,8 +280,8 @@ public, watched, and storage volumes as tar archives. Dawarich Redis is excluded
 Protect snapshots and retain an off-host copy:
 
 ```bash
-pnpm openmapx backup create --name dawarich-pre-upgrade
-pnpm openmapx backup list
+openmapx backup create --name dawarich-pre-upgrade
+openmapx backup list
 ```
 
 Restore only after reviewing [Backup and restore](../administration/backup-and-restore.md),
@@ -289,10 +289,10 @@ with matching service versions and preserved deployment keys. Include both the
 app file volumes and the database, and stop all Dawarich writers first:
 
 ```bash
-pnpm openmapx services stop dawarich-sidekiq dawarich-app
-pnpm openmapx backup restore dawarich-pre-upgrade \
+openmapx services stop dawarich-sidekiq dawarich-app
+openmapx backup restore dawarich-pre-upgrade \
   --services dawarich-app dawarich-postgis --stop-running
-pnpm openmapx services start dawarich-app dawarich-sidekiq
+openmapx services start dawarich-app dawarich-sidekiq
 ```
 
 Verify all four services, browser sign-in, and a synthetic point/import after a

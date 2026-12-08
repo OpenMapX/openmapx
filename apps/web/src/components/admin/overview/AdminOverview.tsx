@@ -278,7 +278,7 @@ export function AdminOverview() {
             <CompactAlert severity="warning" variant="outlined" sx={{ mb: 1.25 }}>
               {t.rich("credentialsVaultNotConfigured", {
                 variable: "OPENMAPX_SECRETS_KEY_FILE",
-                command: "pnpm openmapx compose render",
+                command: "openmapx compose render",
                 code: (chunks) => <code>{chunks}</code>,
               })}
             </CompactAlert>

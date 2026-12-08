@@ -343,7 +343,7 @@ describe("syncSafeModeAttention", () => {
 
   it.each([
     [{ OPENMAPX_SAFE_MODE: "1" }, null, "Safe mode is on", "OPENMAPX_SAFE_MODE"],
-    [{ OPENMAPX_SAFE_MODE: "1" }, null, "Safe mode is on", "then run pnpm openmapx compose up"],
+    [{ OPENMAPX_SAFE_MODE: "1" }, null, "Safe mode is on", "then run openmapx compose up"],
     [{}, '{"mode":"operator"}', "Safe mode is on", "openmapx control safe-mode off"],
     [
       {},

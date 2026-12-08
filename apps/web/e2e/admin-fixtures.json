@@ -1489,13 +1489,29 @@
         "status": "up-to-date"
       }
     ],
+    "update": null,
+    "drift": { "count": 0 },
+    "environmentChanged": false,
+    "revertEnvironmentChanged": null,
+    "lastCheck": {
+      "at": "2026-12-08T05:14:00.000Z",
+      "outcome": "succeeded",
+      "lastSuccessAt": "2026-12-08T05:14:00.000Z",
+      "error": null
+    },
+    "nextCheckAt": "2026-12-09T05:41:00.000Z",
     "release": {
       "configuredSelector": "main",
       "currentReleaseId": "2026.11.1",
       "availableReleaseId": "2026.11.2",
       "currentVersion": "2026.11.1",
       "availableVersion": "2026.11.2",
-      "availableDigest": "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+      "availableDigest": "ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+      "checkedSelector": "main",
+      "relation": "newer",
+      "availableSourceRevision": "9f2c4e1b7a3d5c8e0f1a2b3c4d5e6f708192a3b4",
+      "currentSourceRevision": "1e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a291807",
+      "currentCreatedAt": "2026-11-28T14:05:00.000Z"
     }
   },
   "/api/admin/settings": {

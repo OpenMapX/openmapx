@@ -1,6 +1,8 @@
+import { AUDIT_ACTION_NAMES } from "@openmapx/core/api-contracts";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ActiveMaintenanceConflict } from "../../services/active-maintenance-conflict";
+import { UpdateOpenConflict, UpdateOpenUnknown } from "../../services/open-update-guard";
 import { mockAdminSession } from "../../test/auth.js";
 
 const session = mockAdminSession();
@@ -27,14 +29,65 @@ const systemInspection = {
     availableReleaseId: "release-123",
     availableVersion: "0.1.0-alpha.1",
     availableDigest: "a".repeat(64),
+    currentSourceRevision: "c".repeat(40),
+    currentCreatedAt: "2026-11-01T00:00:00.000Z",
   },
   services: [apiService],
 };
+const runningRelease = { currentReleaseId: "release-old", currentImagesBytes: 3e9 };
+const serviceDrift: { services: Array<{ serviceId: string; drift?: string }> } = {
+  services: [
+    { serviceId: "api", drift: "current" },
+    { serviceId: "web", drift: "definition" },
+    { serviceId: "redis", drift: "missing" },
+    { serviceId: "traefik" },
+  ],
+};
+const backupInventory = {
+  backups: [
+    { backupId: "pre-update-0", createdAt: "2026-11-30T04:23:00.000Z" },
+    { backupId: "pre-update-1", createdAt: "2026-12-01T04:23:00.000Z" },
+  ],
+};
 const executeAndWait = vi.fn(
-  async (_client: unknown, _operation: { kind: string }) => systemInspection,
+  async (_client: unknown, operation: { kind: string }): Promise<unknown> =>
+    operation.kind === "release.inspect"
+      ? runningRelease
+      : operation.kind === "services.inspect"
+        ? serviceDrift
+        : operation.kind === "backup.list"
+          ? backupInventory
+          : systemInspection,
 );
+const checkRow = vi.fn(async (): Promise<unknown> => null);
+const resolveSetting = vi.fn(async (_key: string): Promise<unknown> => true);
+const nextCheck = new Date("2026-12-09T05:12:00.000Z");
+const scheduledUpdateCheckAt = vi.fn((_lastAttemptAt: Date | null) => nextCheck);
+vi.mock("../../services/update-check-store", () => ({
+  readUpdateCheck: () => checkRow(),
+  readSavedPlatformConfiguration: async () => undefined,
+}));
+vi.mock("../../services/settings", () => ({
+  resolveSetting: (key: string) => resolveSetting(key),
+}));
+vi.mock("../../services/update-check", () => ({
+  scheduledUpdateCheckAt: (lastAttemptAt: Date | null) => scheduledUpdateCheckAt(lastAttemptAt),
+}));
 const opsClient = {};
-const readStorageStatus = vi.fn();
+const roomyFilesystem = (id: string, sharedWith: string[] = []) => ({
+  id,
+  totalBytes: 100e9,
+  freeBytes: 50e9,
+  totalInodes: null,
+  freeInodes: null,
+  sharedWith,
+  level: "ok",
+});
+const roomyStorage = {
+  measuredAt: "2026-12-08T10:00:00.000Z",
+  filesystems: [roomyFilesystem("data", ["docker"]), roomyFilesystem("state")],
+};
+const readStorageStatus = vi.fn().mockResolvedValue(roomyStorage);
 
 vi.mock("../../utils/require-admin", () => ({
   requireAdmin: (...args: unknown[]) => requireAdmin(...args),
@@ -66,6 +119,47 @@ vi.mock("../../services/job-runner", () => ({
 vi.mock("../../services/storage-status", () => ({
   readStorageStatus: () => readStorageStatus(),
 }));
+const closedRelease = { update: null, progress: null, open: false };
+const readReleaseStatus = vi.fn().mockResolvedValue(closedRelease);
+vi.mock("../../services/release-status", () => ({
+  readReleaseStatus: (...args: unknown[]) => readReleaseStatus(...args),
+}));
+
+type RetainedRow = {
+  id: string;
+  type: string;
+  protocol: { updateRequest?: { actorId: string; key: string } };
+};
+/** Jobs another request retained, which this route's enqueue calls do not show. */
+const concurrentRequests: RetainedRow[] = [];
+/** The jobs enqueued with a request identity, as the job table keeps them. */
+function retainedRequests(): RetainedRow[] {
+  return [
+    ...concurrentRequests,
+    ...enqueue.mock.calls.flatMap((call, index) => {
+      const protocol = call[4] as RetainedRow["protocol"] | undefined;
+      const result = enqueue.mock.settledResults[index];
+      return protocol?.updateRequest && result?.type === "fulfilled"
+        ? [{ id: result.value as string, type: call[0] as string, protocol }]
+        : [];
+    }),
+  ];
+}
+vi.mock("../../services/system-update-request", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../services/system-update-request")>();
+  return {
+    ...actual,
+    findSystemUpdateRequest: async (request: { actorId: string; key: string; digest: string }) =>
+      actual.matchSystemUpdateRequest(
+        request,
+        retainedRequests().filter(
+          (row) =>
+            row.protocol.updateRequest?.actorId === request.actorId &&
+            row.protocol.updateRequest?.key === request.key,
+        ),
+      ),
+  };
+});
 
 let app: FastifyInstance;
 
@@ -79,15 +173,65 @@ beforeAll(async () => {
 afterAll(() => app?.close());
 afterEach(() => {
   enqueue.mockClear();
+  concurrentRequests.length = 0;
   findActive.mockReset().mockResolvedValue(null);
   audit.mockClear();
-  readStorageStatus.mockReset();
+  readStorageStatus.mockReset().mockResolvedValue(roomyStorage);
+  readReleaseStatus.mockReset().mockResolvedValue(closedRelease);
+  checkRow.mockReset().mockResolvedValue(null);
+  resolveSetting.mockReset().mockResolvedValue(true);
+  scheduledUpdateCheckAt.mockClear();
+  executeAndWait.mockClear();
 });
 
 describe("admin system routes", () => {
   it.each([
+    ["/admin/system/updates/check", {}],
+    ["/admin/system/diagnostics", {}],
+    ["/admin/system/converge", {}],
+    [
+      "/admin/system/updates/apply",
+      {
+        confirmation: "UPDATE OPENMAPX",
+        createBackup: true,
+        releaseId: "release-123",
+        expectedDigest: "a".repeat(64),
+      },
+    ],
+  ])("answers the enqueue's open-update refusal of %s with 409", async (url, payload) => {
+    enqueue.mockRejectedValueOnce(
+      new UpdateOpenConflict("0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f", "1.0.0", "1.1.0"),
+    );
+    const response = await app.inject({ method: "POST", url, payload });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({
+      error: "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
+    });
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("answers the enqueue's refusal with 409 when the agent does not report whether an update is open", async () => {
+    enqueue.mockRejectedValueOnce(new UpdateOpenUnknown());
+    const response = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({
+      error: "The operations agent did not report whether an update is open; try again.",
+    });
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("leaves the open-update check to the enqueue, asking the agent at most once", async () => {
+    const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
+    expect(response.statusCode).toBe(200);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(readReleaseStatus).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ["/admin/system/updates/check", { image: "attacker/image:latest" }],
     ["/admin/system/diagnostics", { argv: ["--host", "/"] }],
+    ["/admin/system/converge", { serviceIds: ["api"] }],
     [
       "/admin/system/updates/apply",
       { confirmation: "UPDATE OPENMAPX", createBackup: true, container: "api" },
@@ -104,6 +248,9 @@ describe("admin system routes", () => {
     expect(response.statusCode).toBe(200);
     expect(response.json().deployment.maintenanceReady).toBe(true);
     expect(response.json().release).toEqual(systemInspection.release);
+    // The running release's revision and build time survive the response schema.
+    expect(response.json().release.currentSourceRevision).toBe("c".repeat(40));
+    expect(response.json().release.currentCreatedAt).toBe("2026-11-01T00:00:00.000Z");
     expect(response.json().images[0]).toEqual({
       id: "api",
       name: "api",
@@ -115,9 +262,248 @@ describe("admin system routes", () => {
       releaseMember: true,
       status: "update-available",
     });
-    expect(executeAndWait.mock.calls.map((call) => (call[1] as { kind: string }).kind)).toEqual([
-      "system.inspect",
-    ]);
+    // No update is recorded, so the backup list is not read.
+    expect(
+      executeAndWait.mock.calls.map((call) => (call[1] as { kind: string }).kind).sort(),
+    ).toEqual(["services.inspect", "system.inspect"]);
+  });
+
+  describe("the update state the Updates page shows", () => {
+    const updateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
+    const recordedUpdate = (backupId: string | null) => ({
+      updateId,
+      apiJobId: null,
+      maintenanceId: null,
+      from: { releaseId: "1.0.0" },
+      to: { releaseId: "1.1.0" },
+      backupId,
+      createdAt: "2026-12-01T04:20:00.000Z",
+    });
+    const progressOf = (outcome: string | null, phase = "replacing") => ({
+      outcome,
+      phase,
+      failedService: "api",
+      message: "api did not become healthy",
+      updatedAt: "2026-12-01T04:40:00.000Z",
+    });
+
+    it("accepts every outcome the agent reports", async () => {
+      const { ADMIN_SYSTEM_UPDATE_OUTCOMES } = await import("@openmapx/core/api-contracts");
+      const { RELEASE_OUTCOMES } = await import("@openmapx/core/ops");
+      expect(ADMIN_SYSTEM_UPDATE_OUTCOMES).toEqual(RELEASE_OUTCOMES);
+    });
+
+    it("fills environmentChanged from release.status, false when the agent leaves it out", async () => {
+      readReleaseStatus.mockResolvedValueOnce({ ...closedRelease, environmentChanged: true });
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        environmentChanged: true,
+      });
+      readReleaseStatus.mockResolvedValueOnce(closedRelease);
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        environmentChanged: false,
+      });
+    });
+
+    it("reports no update, the drift count and the scheduled check", async () => {
+      checkRow.mockResolvedValueOnce({
+        lastAttemptAt: new Date("2026-12-08T05:00:00.000Z"),
+        lastSuccessAt: new Date("2026-12-07T05:00:00.000Z"),
+        lastError: "The registry did not answer",
+        lastReportedUpdateId: null,
+        resolveOperationKey: null,
+      });
+      const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+      expect(body).toMatchObject({
+        update: null,
+        drift: { count: 2 },
+        environmentChanged: false,
+        lastCheck: {
+          at: "2026-12-08T05:00:00.000Z",
+          outcome: "failed",
+          lastSuccessAt: "2026-12-07T05:00:00.000Z",
+          error: "The registry did not answer",
+        },
+        nextCheckAt: nextCheck.toISOString(),
+      });
+      expect(body).not.toHaveProperty("lastUpdateUnreadable");
+      expect(body).not.toHaveProperty("lastCheckUnreadable");
+      expect(scheduledUpdateCheckAt).toHaveBeenCalledWith(new Date("2026-12-08T05:00:00.000Z"));
+    });
+
+    it("reports a running check as checking and keeps the last finished attempt's error", async () => {
+      checkRow.mockResolvedValueOnce({
+        lastAttemptAt: new Date("2026-12-08T05:00:00.000Z"),
+        lastSuccessAt: null,
+        lastError: "The registry did not answer",
+        lastReportedUpdateId: null,
+        resolveOperationKey: `opk1_${"b".repeat(43)}`,
+      });
+      const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+      expect(body.lastCheck).toEqual({
+        at: "2026-12-08T05:00:00.000Z",
+        outcome: "checking",
+        lastSuccessAt: null,
+        error: "The registry did not answer",
+      });
+    });
+
+    it("has no next check while automatic checks are off, and none known when the check cannot be read", async () => {
+      resolveSetting.mockResolvedValueOnce(false);
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        lastCheck: null,
+        nextCheckAt: null,
+      });
+      checkRow.mockRejectedValueOnce(new Error("database unavailable"));
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        lastCheck: null,
+        lastCheckUnreadable: true,
+        nextCheckAt: null,
+      });
+    });
+
+    it("reports the update state as unreadable, never as no update, when the agent does not say", async () => {
+      readReleaseStatus.mockResolvedValueOnce({ unavailable: true, unreadable: true });
+      const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+      expect(body).toMatchObject({ update: null, lastUpdateUnreadable: true });
+    });
+
+    it("reports an open update with its backup's time, its held roots and engine holds", async () => {
+      const heldRoot = {
+        leaseId: "33333333-3333-4333-8333-333333333333",
+        reason: "attempts_unreadable",
+        since: "2026-12-08T10:00:00.000Z",
+      };
+      const engineHold = {
+        serviceId: "postgis",
+        imageMajor: 19,
+        foundMajors: [18],
+        heldImage: `ghcr.io/baosystems/postgis:18-3.6@sha256:${"d".repeat(64)}`,
+      };
+      readReleaseStatus.mockResolvedValueOnce({
+        update: recordedUpdate("pre-update-1"),
+        progress: progressOf("partial"),
+        open: true,
+        heldRoots: [heldRoot],
+        engineHolds: [engineHold],
+        environmentChanged: true,
+      });
+      const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+      expect(body).toMatchObject({
+        update: {
+          updateId,
+          fromRelease: "1.0.0",
+          toRelease: "1.1.0",
+          outcome: "partial",
+          phase: "replacing",
+          open: true,
+          failedService: "api",
+          message: "api did not become healthy",
+          backup: { name: "pre-update-1", createdAt: "2026-12-01T04:23:00.000Z" },
+        },
+        heldRoots: [heldRoot],
+        engineHolds: [engineHold],
+        environmentChanged: true,
+      });
+    });
+
+    it("reports the revert's .env comparison while open, and null when the agent cannot compare", async () => {
+      const open = {
+        update: recordedUpdate("pre-update-1"),
+        progress: progressOf("partial"),
+        open: true,
+      };
+      readReleaseStatus.mockResolvedValueOnce({ ...open, revertEnvironmentChanged: true });
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        revertEnvironmentChanged: true,
+      });
+      readReleaseStatus.mockResolvedValueOnce({ ...open, revertEnvironmentChanged: false });
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        revertEnvironmentChanged: false,
+      });
+      readReleaseStatus.mockResolvedValueOnce(open);
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        revertEnvironmentChanged: null,
+      });
+      readReleaseStatus.mockResolvedValueOnce({ unavailable: true, unreadable: true });
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        revertEnvironmentChanged: null,
+      });
+    });
+
+    it.each(["partial", "unknown"])(
+      "reports a closed update's earlier %s outcome as none while the next attempt starts",
+      async (outcome) => {
+        // Right after Finish or Return the agent wrote the new attempt, whose
+        // helper has not written progress yet: the progress is the earlier
+        // attempt's, and the update reads as closed.
+        readReleaseStatus.mockResolvedValueOnce({
+          update: recordedUpdate("pre-update-1"),
+          progress: progressOf(outcome),
+          open: false,
+        });
+        const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+        expect(body.update).toMatchObject({
+          outcome: null,
+          phase: null,
+          open: false,
+          failedService: null,
+          message: null,
+        });
+      },
+    );
+
+    it("keeps a closed update's final outcome", async () => {
+      readReleaseStatus.mockResolvedValueOnce({
+        update: recordedUpdate("pre-update-1"),
+        progress: progressOf("rolled_back"),
+        open: false,
+      });
+      const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+      expect(body.update).toMatchObject({ outcome: "rolled_back", failedService: "api" });
+    });
+
+    it("names the backup without a time when the backup list cannot be read or lacks it", async () => {
+      readReleaseStatus.mockResolvedValueOnce({
+        update: recordedUpdate("pre-update-9"),
+        progress: progressOf("unknown"),
+        open: true,
+      });
+      expect(
+        (await app.inject({ method: "GET", url: "/admin/system" })).json().update,
+      ).toMatchObject({ backup: { name: "pre-update-9", createdAt: null } });
+    });
+
+    it("reads no backup list for an update in progress, and reports its phase without an outcome", async () => {
+      readReleaseStatus.mockResolvedValueOnce({
+        update: recordedUpdate("pre-update-1"),
+        progress: progressOf(null, "migrating"),
+        open: false,
+      });
+      const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+      expect(body.update).toMatchObject({
+        outcome: null,
+        phase: "migrating",
+        open: false,
+        backup: { name: "pre-update-1", createdAt: null },
+      });
+      expect(
+        executeAndWait.mock.calls.map((call) => (call[1] as { kind: string }).kind),
+      ).not.toContain("backup.list");
+    });
+
+    it("reports the drift as unknown when the agent cannot inspect the services", async () => {
+      executeAndWait.mockImplementationOnce(async (_client, operation) => {
+        if (operation.kind === "services.inspect") throw new Error("agent unavailable");
+        return systemInspection;
+      });
+      executeAndWait.mockImplementationOnce(async (_client, operation) => {
+        if (operation.kind === "services.inspect") throw new Error("agent unavailable");
+        return systemInspection;
+      });
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        drift: null,
+      });
+    });
   });
 
   it("adds the installed extensions' own requirements the checked release does not meet", async () => {
@@ -247,6 +633,98 @@ describe("admin system routes", () => {
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: "system.update" }));
   });
 
+  describe("with an Idempotency-Key", () => {
+    const key = "update:0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
+    const body = {
+      confirmation: "UPDATE OPENMAPX",
+      createBackup: true,
+      releaseId: "release-123",
+      expectedDigest: "a".repeat(64),
+    };
+    const apply = (payload: Record<string, unknown>, idempotencyKey = key) =>
+      app.inject({
+        method: "POST",
+        url: "/admin/system/updates/apply",
+        headers: { "idempotency-key": idempotencyKey },
+        payload,
+      });
+
+    it("answers a replay with the job the first request started, while that job runs", async () => {
+      const first = await apply(body);
+      expect(first.statusCode).toBe(200);
+      expect(enqueue).toHaveBeenCalledWith(
+        "system.update",
+        expect.objectContaining({ operation: "apply", releaseId: "release-123" }),
+        session.user.id,
+        undefined,
+        {
+          updateRequest: {
+            actorId: session.user.id,
+            key,
+            digest: expect.stringMatching(/^[a-f0-9]{64}$/),
+          },
+        },
+      );
+      findActive.mockImplementation(async (type: string) =>
+        type === "system.update" ? { id: first.json().jobId } : null,
+      );
+
+      const replay = await apply(body);
+      expect(replay.statusCode).toBe(200);
+      expect(replay.json()).toEqual({ ok: true, jobId: first.json().jobId });
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(audit).toHaveBeenCalledTimes(1);
+    });
+
+    it("answers a replay with the first job after that job ended, without a second update", async () => {
+      const first = await apply(body);
+      const replay = await apply(body);
+      expect(replay.json()).toEqual({ ok: true, jobId: first.json().jobId });
+      expect(enqueue).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses the key with another body", async () => {
+      await apply(body);
+      const response = await apply({ ...body, createBackup: false });
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({
+        error: "Idempotency-Key belongs to another update request",
+      });
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(audit).toHaveBeenCalledTimes(1);
+    });
+
+    it("starts a new job for another key", async () => {
+      await apply(body);
+      const response = await apply(body, "update:1c8e9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f70");
+      expect(response.statusCode).toBe(200);
+      expect(enqueue).toHaveBeenCalledTimes(2);
+    });
+
+    it("answers with the job a concurrent request under the same key started", async () => {
+      enqueue.mockImplementationOnce(async (...args: unknown[]) => {
+        // The concurrent request's job is retained before this one's insert fails.
+        concurrentRequests.push({
+          id: "job-concurrent",
+          type: "system.update",
+          protocol: args[4] as { updateRequest: { actorId: string; key: string } },
+        });
+        throw new ActiveMaintenanceConflict();
+      });
+      findActive.mockResolvedValueOnce(null);
+      const response = await apply(body);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ ok: true, jobId: "job-concurrent" });
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it("refuses a malformed key before enqueue", async () => {
+      const response = await apply(body, "short");
+      expect(response.statusCode).toBe(400);
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+  });
+
   it.each([
     ["/admin/system/updates/check", { image: "attacker/image:latest" }],
     ["/admin/system/diagnostics", { argv: ["--host", "/"] }],
@@ -313,6 +791,257 @@ describe("admin system routes", () => {
         details: { createBackup: false, releaseId: "release-123", expectedDigest: "a".repeat(64) },
       }),
     );
+  });
+
+  describe("the update's free-space preflight", () => {
+    const apply = () =>
+      app.inject({
+        method: "POST",
+        url: "/admin/system/updates/apply",
+        payload: {
+          confirmation: "UPDATE OPENMAPX",
+          createBackup: true,
+          releaseId: "release-123",
+          expectedDigest: "a".repeat(64),
+        },
+      });
+    const enqueued = () => enqueue.mock.calls;
+
+    it("answers 409 with the preflight message before enqueuing", async () => {
+      readStorageStatus.mockResolvedValue({ unavailable: "timeout" });
+      const response = await apply();
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({
+        error: "The update was refused: the host's free space could not be read (timeout).",
+      });
+      expect(enqueued()).toEqual([]);
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 naming the space docker lacks for twice the running release's images", async () => {
+      readStorageStatus.mockResolvedValue({
+        ...roomyStorage,
+        filesystems: [
+          { ...roomyFilesystem("data", ["docker"]), totalBytes: 10e9, freeBytes: 5e9 },
+          roomyFilesystem("state"),
+        ],
+      });
+      const response = await apply();
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error).toContain("5.0 GB free and needs 6.0 GB");
+      expect(enqueued()).toEqual([]);
+    });
+
+    it("hands the preflight's log to the job when docker was not measured", async () => {
+      readStorageStatus.mockResolvedValue({
+        ...roomyStorage,
+        filesystems: [roomyFilesystem("data"), roomyFilesystem("state")],
+      });
+      const response = await apply();
+      expect(response.statusCode).toBe(200);
+      expect(enqueue).toHaveBeenCalledWith(
+        "system.update",
+        expect.objectContaining({
+          preflightLog: [
+            "The docker filesystem was not measured; the image-size check was skipped.",
+          ],
+        }),
+        session.user.id,
+      );
+    });
+
+    it("runs no preflight for an update check", async () => {
+      readStorageStatus.mockResolvedValue({ unavailable: "timeout" });
+      const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
+      expect(response.statusCode).toBe(200);
+      expect(readStorageStatus).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("converging drifted services", () => {
+    const post = (payload: Record<string, unknown>) =>
+      app.inject({ method: "POST", url: "/admin/system/converge", payload });
+
+    it("enqueues system.converge and records the audit action system.converge", async () => {
+      const response = await post({});
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ ok: true, jobId: expect.any(String) });
+      expect(enqueue).toHaveBeenCalledWith(
+        "system.converge",
+        { actorId: session.user.id },
+        session.user.id,
+      );
+      expect(audit).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: "system.converge", targetId: "openmapx" }),
+      );
+      expect(AUDIT_ACTION_NAMES).toContain("system.converge");
+    });
+
+    it("refuses while another maintenance job holds the maintenance slot", async () => {
+      findActive.mockImplementation(async (type: string) =>
+        type === "system.update" ? { id: "update-running", status: "running" } : null,
+      );
+      const response = await post({});
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({
+        error: "A maintenance operation is already active",
+        jobId: "update-running",
+      });
+      expect(enqueue).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it("refuses while a backup runs", async () => {
+      findActive.mockImplementation(async (type: string) =>
+        type === "backup.operation.run" ? { id: "backup-running", status: "running" } : null,
+      );
+      const response = await post({});
+      expect(response.statusCode).toBe(409);
+      expect(response.json().jobId).toBe("backup-running");
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it("refuses with 409 while an update is open, and records nothing", async () => {
+      enqueue.mockRejectedValueOnce(
+        new UpdateOpenConflict("0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f", "1.0.0", "1.1.0"),
+      );
+      const response = await post({});
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({
+        error: "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
+      });
+      expect(enqueue).toHaveBeenCalledWith(
+        "system.converge",
+        { actorId: session.user.id },
+        session.user.id,
+      );
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it("refuses an impersonated converge before enqueue", async () => {
+      session.session.impersonatedBy = "another-admin";
+      try {
+        expect((await post({})).statusCode).toBe(403);
+        expect(enqueue).not.toHaveBeenCalled();
+      } finally {
+        session.session.impersonatedBy = null;
+      }
+    });
+  });
+
+  describe("finishing or reverting an open update", () => {
+    const updateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
+    const openRelease = {
+      update: { updateId, from: { releaseId: "1.0.0" }, to: { releaseId: "1.1.0" } },
+      progress: null,
+      open: true,
+    };
+    const post = (url: string, payload: Record<string, unknown>) =>
+      app.inject({ method: "POST", url: `/admin/system/updates/${url}`, payload });
+    const revertBody = { updateId, confirmation: "REVERT OPENMAPX" };
+
+    it("queues and audits the finish of the open update", async () => {
+      readReleaseStatus.mockResolvedValue(openRelease);
+      const response = await post("finish", { updateId });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ ok: true, jobId: "job-system-1" });
+      expect(readReleaseStatus).toHaveBeenCalledWith({ updateId });
+      expect(enqueue).toHaveBeenCalledWith(
+        "system.update",
+        { operation: "finish", updateId },
+        session.user.id,
+      );
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "system.update.finish", details: { updateId } }),
+      );
+    });
+
+    it("queues and audits the return to the previous release", async () => {
+      readReleaseStatus.mockResolvedValue(openRelease);
+      const response = await post("revert", revertBody);
+      expect(response.statusCode).toBe(200);
+      expect(enqueue).toHaveBeenCalledWith("system.revert", { updateId }, session.user.id);
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "system.revert", details: { updateId } }),
+      );
+    });
+
+    it("refuses revert without the confirmation and for an update that is not open", async () => {
+      readReleaseStatus.mockResolvedValue(openRelease);
+      expect((await post("revert", { updateId })).statusCode).toBe(400);
+      expect((await post("revert", { ...revertBody, confirmation: "revert" })).statusCode).toBe(
+        400,
+      );
+      readReleaseStatus.mockResolvedValue({ ...openRelease, open: false });
+      const response = await post("revert", revertBody);
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({
+        error: "The update to 1.1.0 is not open, so it cannot be reverted.",
+      });
+      expect(enqueue).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it("refuses to finish an update that is not open, or not recorded", async () => {
+      readReleaseStatus.mockResolvedValue({ ...openRelease, open: false });
+      const closed = await post("finish", { updateId });
+      expect(closed.statusCode).toBe(409);
+      expect(closed.json()).toEqual({
+        error: "The update to 1.1.0 is not open, so it cannot be finished.",
+      });
+      readReleaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
+      const missing = await post("finish", { updateId });
+      expect(missing.statusCode).toBe(409);
+      expect(missing.json()).toEqual({
+        error: `No update ${updateId} is recorded, so it cannot be finished.`,
+      });
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it("refuses when the agent does not say whether the update is open", async () => {
+      readReleaseStatus.mockResolvedValue({ unavailable: true });
+      const response = await post("finish", { updateId });
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({
+        error: "The operations agent did not report whether an update is open; try again.",
+      });
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["finish", { updateId }],
+      ["revert", revertBody],
+    ])("refuses an impersonated %s before asking the agent", async (url, payload) => {
+      session.session.impersonatedBy = "another-admin";
+      try {
+        const response = await post(url, payload);
+        expect(response.statusCode).toBe(403);
+        expect(readReleaseStatus).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
+      } finally {
+        session.session.impersonatedBy = null;
+      }
+    });
+
+    it.each([
+      ["finish", { updateId: "not-a-uuid" }],
+      ["finish", { updateId, operation: "apply" }],
+      ["revert", { ...revertBody, createBackup: false }],
+    ])("rejects a malformed %s body", async (url, payload) => {
+      expect((await post(url, payload)).statusCode).toBe(400);
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it("refuses while another host-changing job is active", async () => {
+      readReleaseStatus.mockResolvedValue(openRelease);
+      findActive.mockImplementation(async (type: string) =>
+        type === "backup.operation.run" ? { id: "backup-running", status: "running" } : null,
+      );
+      const response = await post("revert", revertBody);
+      expect(response.statusCode).toBe(409);
+      expect(response.json().jobId).toBe("backup-running");
+      expect(enqueue).not.toHaveBeenCalled();
+    });
   });
 
   it("names the deployment state when host maintenance is unavailable", async () => {

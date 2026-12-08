@@ -6,8 +6,8 @@
  * engine and a real PostgreSQL database. The API, the operations agent and the
  * data-manager run as their production entrypoints in OS processes, each in a
  * mount namespace that reproduces its Compose bind mounts, and reach each other
- * through fault proxies. The configuration helper runs the same way when the
- * agent starts it with `docker run`.
+ * through fault proxies. The candidate's release helper (and the configuration
+ * helper) runs the same way when the agent starts it with `docker run`.
  *
  * What may change here when the update system is rewritten: entrypoint paths,
  * environment, how an update or configuration change is submitted, and the
@@ -32,19 +32,27 @@ import { createServer as createHttpServer, request as httpRequest, type Server }
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createControlRootOperationKey, OPS_PROTOCOL_VERSION } from "@openmapx/core/ops";
+import {
+  createControlRootOperationKey,
+  OPS_PROTOCOL_VERSION,
+  OPS_PUBLIC_ERROR_MESSAGES,
+  RELEASE_HELPER_IMAGE_LABEL,
+} from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import postgres from "postgres";
 import { type RuntimeBundles, runtimeBundles } from "./support/bundles";
-import { changesStack } from "./support/effects";
+import { changesStack, releaseHelperLaunch } from "./support/effects";
 import {
   type ContainerRecord,
+  DUMP_MARKER,
   FakeDockerEngine,
   type FaultRule,
   type Invocation,
+  ROLE_SERVICES,
 } from "./support/engine";
+import { copyKeptEvidence } from "./support/evidence";
 import {
   FaultProxy,
   type HeldRequest,
@@ -70,6 +78,10 @@ const TSX = createRequire(import.meta.url).resolve("tsx/esm");
 const REGISTRY = "registry.crash.test/openmapx";
 const MANIFEST_REPOSITORY = `${REGISTRY}/release-manifest`;
 const RELEASE_IMAGES = ["api", "web", "data-manager", "ops-agent", "transitous-runner"] as const;
+/** How long a job is waited for by default: a committed update includes the
+ * helper's 60 s soak and two API restarts, each followed by the job's
+ * re-observation backoff of up to 60 s. */
+const JOB_WAIT_MS = 420_000;
 const SERVICE_OF_ROLE: Record<Role, string> = {
   api: "api",
   agent: "ops-agent",
@@ -189,11 +201,19 @@ export interface Submission {
   body: unknown;
 }
 
+/** The error a job carries when the agent refused a release it cannot apply. */
+export const RELEASE_REFUSED_MESSAGE = OPS_PUBLIC_ERROR_MESSAGES.release_refused;
+/** The image label in which a candidate's release helper lists its interface versions. */
+export const HELPER_VERSIONS_LABEL = RELEASE_HELPER_IMAGE_LABEL;
+
 export interface JobView {
   id: string;
   status: string;
   error?: string;
   errorCode?: string;
+  /** The outcome an update job ended with (`committed`, `contained`,
+   * `rolled_back`, `partial`, `unknown`), as its result names it. */
+  outcome?: string;
   terminal: boolean;
 }
 
@@ -206,6 +226,9 @@ export interface DockerMatch {
     | "compose start"
     | "pull"
     | "run"
+    /** A `docker run` of the candidate's release helper for an update's
+     * attempt (`apply` or `resolve`), never a plan's. */
+    | "helper launch"
     | "container inspect"
     | "container ls"
     | "manifest inspect"
@@ -264,6 +287,9 @@ function matches(
     case "run":
       if (!(words[0] === "run" || (words[0] === "container" && words[1] === "run"))) return false;
       break;
+    case "helper launch":
+      if (!releaseHelperLaunch(words)) return false;
+      break;
     case "container inspect":
       if (!((words[0] === "container" && words[1] === "inspect") || words[0] === "inspect"))
         return false;
@@ -299,7 +325,49 @@ function matches(
 export interface HostOptions {
   /** Mount the agent's state directory on a small tmpfs the test can fill. */
   smallStateFilesystem?: boolean;
+  /** Release N+1 names a newer database migration head than release N, so
+   * its update migrates the database before it replaces any service. */
+  migrates?: boolean;
 }
+
+/** An update as its records on the host name it. */
+export interface UpdateView {
+  updateId: string;
+  /** The configuration generation the update started from (G0). */
+  fromRevisionId: string;
+  /** The generation the update committed (G1), once it did. */
+  committedRevisionId: string | null;
+  /** Whether the update is still open: no outcome, or one that leaves it open. */
+  open: boolean;
+  /** The outcome its newest attempt recorded, or null while it has none. */
+  outcome: string | null;
+  phase: string | null;
+  failedService: string | null;
+  /** Its attempts in order: the mode, who launched it and the lease it ran under. */
+  attempts: Array<{ mode: string; launchedBy: string; leaseId: string }>;
+}
+
+/** A Compose service's container as `docker inspect` reports it. */
+export interface ServiceContainer {
+  id: string;
+  /** `running`, `exited`, `restarting`, ... */
+  status: string;
+  /** The healthcheck's status, or undefined without one. */
+  health?: string;
+  imageId: string;
+  /** The configuration generation whose Compose file created it. */
+  revisionId: string | undefined;
+}
+
+/** A fault in the next migration of the database. */
+type MigrationFault =
+  | { kind: "fail" }
+  | {
+      kind: "hold";
+      /** Whether the migration commits before it is held. */
+      committed: boolean;
+      started: PromiseWithResolvers<void>;
+    };
 
 export class CrashHost {
   readonly root: string;
@@ -342,6 +410,9 @@ export class CrashHost {
       roleState: (service) => this.roleState(roleOf(service)),
       runContainer: (container, request) => this.runContainer(container, request.env),
       queryDatabase: (sql, options) => this.queryDatabase(sql, options),
+      runOneOff: (container) => this.runOneOff(container),
+      dumpDatabase: () => this.dumpLedger(),
+      restoreDatabase: (archive) => this.restoreLedger(archive),
     });
     this.proxies = {
       "api->agent": new FaultProxy(`http://127.0.0.1:${ports.agent}`),
@@ -382,7 +453,7 @@ export class CrashHost {
     this.writeDockerShims();
     for (const proxy of Object.values(this.proxies)) await proxy.listen();
     await this.createDatabase();
-    this.publishReleases();
+    this.publishReleases(options);
     this.writeEnvironment();
     this.step("select release N");
     await this.cliOk(["compose", "release"]);
@@ -612,7 +683,18 @@ export class CrashHost {
 
   private releaseSequence = 1000;
 
-  private releaseManifest(release: string, images: Record<string, string>) {
+  /** The migration head each release names: the checkout's newest migration,
+   * and for N+1 of a migrating host one a minute newer. */
+  private readonly migrationHeads = {
+    current: { tag: "", when: 0 },
+    next: { tag: "", when: 0 },
+  };
+
+  private releaseManifest(
+    release: string,
+    images: Record<string, string>,
+    head: { tag: string; when: number },
+  ) {
     this.releaseSequence += 1;
     const sourceSequence = this.releaseSequence;
     const builtAt = new Date(
@@ -632,11 +714,7 @@ export class CrashHost {
         version: 1,
       },
       createdAt: builtAt,
-      databaseMigrationHead: (({ tag, when }) => ({ tag, when }))(
-        JSON.parse(
-          readFileSync(join(REPO, "apps/api/src/db/migrations/meta/_journal.json"), "utf8"),
-        ).entries.at(-1),
-      ),
+      databaseMigrationHead: head,
       images: Object.fromEntries(Object.entries(images).sort(([a], [b]) => a.localeCompare(b))),
       producer: {
         event: "push",
@@ -654,8 +732,18 @@ export class CrashHost {
   }
 
   /** Release N is selected at install; N+1 is what `main` points at afterwards. */
-  private publishReleases() {
-    const publish = (release: string) => {
+  private publishReleases(options: HostOptions) {
+    const newest = JSON.parse(
+      readFileSync(join(REPO, "apps/api/src/db/migrations/meta/_journal.json"), "utf8"),
+    ).entries.at(-1) as { tag: string; when: number };
+    Object.assign(this.migrationHeads.current, { tag: newest.tag, when: newest.when });
+    Object.assign(
+      this.migrationHeads.next,
+      options.migrates
+        ? { tag: "9999_crash_point_migration", when: newest.when + 60_000 }
+        : this.migrationHeads.current,
+    );
+    const publish = (release: string, head: { tag: string; when: number }) => {
       const images: Record<string, string> = {};
       for (const name of RELEASE_IMAGES) {
         const { digest, imageId } = this.engine.publishImage([`${REGISTRY}/${name}:${release}`], {
@@ -668,7 +756,7 @@ export class CrashHost {
         this.imageNames.set(imageId, name);
         images[name] = `${REGISTRY}/${name}@${digest}`;
       }
-      const manifest = this.releaseManifest(release, images);
+      const manifest = this.releaseManifest(release, images, head);
       const published = this.engine.publishImage([`${MANIFEST_REPOSITORY}:${release}`], {
         files: { "/release-manifest.json": manifest },
         healthcheck: false,
@@ -677,8 +765,8 @@ export class CrashHost {
     };
     this.release.current = "crash-release-n";
     this.release.next = "crash-release-n1";
-    const current = publish(this.release.current);
-    const next = publish(this.release.next);
+    const current = publish(this.release.current, { ...this.migrationHeads.current });
+    const next = publish(this.release.next, { ...this.migrationHeads.next });
     this.engine.retag(`${MANIFEST_REPOSITORY}:main`, current.imageId);
     this.nextManifestImage = next.imageId;
   }
@@ -708,9 +796,19 @@ export class CrashHost {
     const model = JSON.parse(config) as { services: Record<string, { image: string }> };
     for (const spec of Object.values(model.services)) {
       if (spec.image.startsWith(`${REGISTRY}/`)) continue;
+      if (!this.thirdPartyImages.includes(spec.image)) this.thirdPartyImages.push(spec.image);
       this.engine.publishImage([spec.image]);
       this.engine.preload(spec.image);
     }
+    this.thirdPartyImages.sort((a, b) => a.localeCompare(b));
+  }
+
+  private readonly thirdPartyImages: string[] = [];
+
+  /** The images of release N's generation outside the release: the engines and
+   * other third-party services, as their references name them. */
+  engineImages(): readonly string[] {
+    return this.thirdPartyImages;
   }
 
   private writeEnvironment() {
@@ -963,6 +1061,7 @@ export class CrashHost {
           stdout: "",
           stderr: `crash-point engine runs only the operations-agent image's commands\n`,
         }),
+        kill: () => {},
       };
     const argv = command.map((value, index) =>
       index === 0 && value === "node"
@@ -986,7 +1085,7 @@ export class CrashHost {
       this.helpers.delete(launched);
       return { code: code ?? 137, stdout: launched.stdout(), stderr: launched.stderr() };
     });
-    return { exited };
+    return { exited, kill: (signal: "SIGTERM" | "SIGKILL") => launched.kill(signal) };
   }
 
   private async waitReady(roles: Role[], timeoutMs = 180_000) {
@@ -1074,11 +1173,13 @@ export class CrashHost {
     await this.waitReady([role]);
   }
 
-  /** Holds the first matching Docker invocation until released. */
-  blockDocker(match: DockerMatch, options: { skip?: number } = {}): HeldEffect {
+  /** Holds the first matching Docker invocation until released. `timeoutMs`
+   * (180 s by default) bounds how long `entered` waits for it. */
+  blockDocker(match: DockerMatch, options: { skip?: number; timeoutMs?: number } = {}): HeldEffect {
+    const { timeoutMs = 180_000, ...holding } = options;
     const rule: FaultRule = this.engine.hold(
       (invocation) => matches(match, invocation, (args) => this.changes(args)),
-      options,
+      holding,
     );
     // A run that never reaches the effect fails with what the engine saw last,
     // instead of hanging until the suite's own timeout.
@@ -1089,7 +1190,7 @@ export class CrashHost {
           () =>
             reject(
               new Error(
-                `No Docker invocation matched ${JSON.stringify(match)} within 180 s; last calls:\n${this.engine.trace
+                `No Docker invocation matched ${JSON.stringify(match)} within ${timeoutMs / 1000} s; last calls:\n${this.engine.trace
                   .slice(-12)
                   .map(
                     (call) =>
@@ -1098,7 +1199,7 @@ export class CrashHost {
                   .join("\n")}`,
               ),
             ),
-          180_000,
+          timeoutMs,
         );
         void rule.entered.then(() => clearTimeout(timer));
       }),
@@ -1117,6 +1218,303 @@ export class CrashHost {
     this.engine.unhealthyServices.add(service);
   }
 
+  /** The service's container from release N+1's image reports unhealthy once
+   * the database migration committed: every one started until `remove`, as
+   * a broken image keeps failing. A container of release N's image stays
+   * healthy. */
+  unhealthyAfterMigration(service: (typeof RELEASE_IMAGES)[number]): { remove(): void } {
+    const image = this.releaseImageId("next", service);
+    const accepts = (container: ContainerRecord) =>
+      this.migrationCommitted && container.service === service && container.Image === image;
+    this.engine.unhealthyWhen.add(accepts);
+    return { remove: () => this.engine.unhealthyWhen.delete(accepts) };
+  }
+
+  /** The next container started for the service fails one healthcheck probe
+   * `delayMs` after it became healthy, while it keeps running. */
+  failProbeAfter(service: string, delayMs: number) {
+    this.engine.probeFailures.set(service, delayMs);
+  }
+
+  private migrationFault?: MigrationFault;
+  private migrationCommitted = false;
+
+  /** The next database migration fails before it commits anything. */
+  failMigration() {
+    this.migrationFault = { kind: "fail" };
+  }
+
+  /**
+   * Kills every running release helper once the update's attempt reaches
+   * `phase`, as `docker kill` would, and returns how many it killed. For
+   * `migrating`, the next migration is held running (after it committed, with
+   * `migrationCommitted`, or before, so stopping it rolls its transaction
+   * back) and the helper is killed while it runs; the migration container
+   * keeps running until it is stopped, as Docker's would. Call it before the
+   * update is submitted.
+   */
+  async killHelperDuringPhase(
+    phase: string,
+    options: { migrationCommitted?: boolean } = {},
+  ): Promise<number> {
+    if (phase === "migrating") {
+      const started = Promise.withResolvers<void>();
+      this.migrationFault = {
+        kind: "hold",
+        committed: options.migrationCommitted ?? false,
+        started,
+      };
+      let ran = false;
+      void started.promise.then(() => {
+        ran = true;
+      });
+      await waitFor(() => (ran ? true : undefined), {
+        timeoutMs: JOB_WAIT_MS,
+        what: "the database migration to run",
+      });
+    } else
+      await waitFor(() => (this.update()?.phase === phase ? true : undefined), {
+        timeoutMs: JOB_WAIT_MS,
+        what: `the update's attempt to reach ${phase}`,
+      });
+    return this.killHelpers();
+  }
+
+  /** A `docker compose run` the release helper starts: only the API's migration
+   * runs, against the host's database, as the fault set for it says. */
+  private runOneOff(container: ContainerRecord) {
+    const refused = (stderr: string) => ({
+      exited: Promise.resolve({ code: 127, stdout: "", stderr }),
+      kill: () => {},
+    });
+    if (!container.Config.Cmd.includes("dist/migrate.js"))
+      return refused("crash-point engine runs only the API's migration in a one-off container\n");
+    const fault = this.migrationFault;
+    this.migrationFault = undefined;
+    if (fault?.kind === "fail")
+      return {
+        exited: Promise.resolve({
+          code: 1,
+          stdout: "",
+          stderr: "Database migration failed: injected failure\n",
+        }),
+        kill: () => {},
+      };
+    const ended = Promise.withResolvers<{ code: number; stdout: string; stderr: string }>();
+    // A stop ends the migration: one still open rolls its transaction back,
+    // one that already committed keeps its rows and only exits.
+    const kill = (signal: "SIGTERM" | "SIGKILL") =>
+      ended.resolve({
+        code: signal === "SIGKILL" ? 137 : 143,
+        stdout: "",
+        stderr: fault?.committed
+          ? "Database migration stopped after it committed\n"
+          : "Database migration stopped before it finished; it rolled back\n",
+      });
+    void (async () => {
+      try {
+        if (!fault || fault.committed) await this.commitMigration();
+        if (fault) fault.started.resolve();
+        else ended.resolve({ code: 0, stdout: "", stderr: "" });
+      } catch (error) {
+        ended.resolve({ code: 1, stdout: "", stderr: `${(error as Error).message}\n` });
+      }
+    })();
+    return { exited: ended.promise, kill };
+  }
+
+  /** What the candidate's migration leaves in the ledger: a row at its head. */
+  private async commitMigration() {
+    const database = postgres(this.databaseUrl, { max: 1, onnotice: () => {} });
+    try {
+      await database`
+        INSERT INTO drizzle.__drizzle_migrations (hash, created_at)
+        VALUES (${`crash-point-${this.migrationHeads.next.tag}`}, ${this.migrationHeads.next.when})`;
+    } finally {
+      await database.end({ timeout: 2 });
+    }
+    this.migrationCommitted = true;
+  }
+
+  /** A backup's `pg_dump`: the migration ledger's rows, which is what the
+   * database fingerprint and a restore's version check read. */
+  private async dumpLedger(): Promise<string> {
+    const database = postgres(this.databaseUrl, { max: 1, onnotice: () => {} });
+    try {
+      const rows = await database<{ hash: string; created_at: string }[]>`
+        SELECT hash, created_at::text AS created_at FROM drizzle.__drizzle_migrations ORDER BY id`;
+      return `${DUMP_MARKER}\n${JSON.stringify(rows.map((row) => [row.hash, row.created_at]))}\n`;
+    } finally {
+      await database.end({ timeout: 2 });
+    }
+  }
+
+  /** A restore's swap: the ledger becomes the archive's rows again. */
+  private async restoreLedger(archive: string) {
+    const rows = JSON.parse(archive.slice(DUMP_MARKER.length + 1)) as [string, string][];
+    const database = postgres(this.databaseUrl, { max: 1, onnotice: () => {} });
+    try {
+      await database.begin(async (transaction) => {
+        await transaction`DELETE FROM drizzle.__drizzle_migrations`;
+        for (const [hash, createdAt] of rows)
+          await transaction`
+            INSERT INTO drizzle.__drizzle_migrations (hash, created_at)
+            VALUES (${hash}, ${createdAt}::bigint)`;
+      });
+    } finally {
+      await database.end({ timeout: 2 });
+    }
+  }
+
+  /** The newest migration the database's ledger records (`created_at`), as
+   * the database fingerprint reads it; null when it records none. */
+  async migrationHead(): Promise<number | null> {
+    const database = postgres(this.databaseUrl, { max: 1, onnotice: () => {} });
+    try {
+      const [row] = await database<{ newest: string | null }[]>`
+        SELECT max(created_at)::text AS newest FROM drizzle.__drizzle_migrations`;
+      return row?.newest ? Number(row.newest) : null;
+    } finally {
+      await database.end({ timeout: 2 });
+    }
+  }
+
+  /** The migration head a release's manifest names (`when`). */
+  releaseMigrationHead(release: "current" | "next"): number {
+    return this.migrationHeads[release].when;
+  }
+
+  /** Lists `label` as the interface versions of release N+1's release helper,
+   * on its operations-agent image's `openmapx.release-helper.versions`. */
+  candidateHelperVersions(label: string) {
+    const image = this.engine.images.get(this.releaseImageId("next", "ops-agent"));
+    if (!image) throw new Error("Release N+1's operations-agent image is unknown");
+    image.Labels[RELEASE_HELPER_IMAGE_LABEL] = label;
+  }
+
+  /** Removes a local image, as `docker image rm --force` would; the registry keeps it. */
+  removeImage(reference: string) {
+    this.engine.removeImage(reference);
+  }
+
+  /** Whether the host has the image a reference names. */
+  hasImage(reference: string): boolean {
+    return this.engine.references.has(reference);
+  }
+
+  /**
+   * Runs the host CLI as an operator does on the host. With `apiDown`, the
+   * API's container is stopped first and the call waits until the API no
+   * longer answers.
+   */
+  async runHostCli(argv: string[], options: { apiDown?: boolean } = {}): Promise<CliResult> {
+    if (options.apiDown) {
+      await this.engine.stop(this.containerId("api"));
+      await waitFor(async () => ((await this.answers("api")) ? undefined : true), {
+        timeoutMs: 30_000,
+        what: "the API to stop answering",
+      });
+    }
+    return this.cli(argv);
+  }
+
+  /** Whether a role's readiness route answers 200 now. */
+  async answers(role: Role): Promise<boolean> {
+    try {
+      const response = await fetch(`http://127.0.0.1:${this.ports[role]}${READINESS[role]}`, {
+        signal: AbortSignal.timeout(2000),
+      });
+      return response.status === 200;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * The host restarts: every process ends at once, the roles' and the
+   * helpers', as the machine goes down. Docker then starts again the role
+   * containers that were up, as their restart policy says; a container
+   * `docker run` started without one stays exited. Resolves once the roles
+   * answer again.
+   */
+  async restartHost(): Promise<void> {
+    const up = [...this.engine.containers.values()].filter(
+      (container) =>
+        container.service !== undefined &&
+        ROLE_SERVICES.has(container.service) &&
+        container.Config.Labels["com.docker.compose.oneoff"] !== "True" &&
+        container.State.Status !== "exited" &&
+        container.State.Status !== "created",
+    );
+    const roles = [...this.roles.values()];
+    this.roles.clear();
+    for (const role of roles) {
+      role.killedByTest = true;
+      role.process.kill("SIGKILL");
+    }
+    await this.killHelpers();
+    await Promise.all(roles.map((role) => role.process.exited));
+    for (const container of up)
+      await this.startRoleProcess(roleOf(container.service as string), container);
+    await this.waitReady(up.map((container) => roleOf(container.service as string)));
+  }
+
+  /** The configuration generation the host's pointer names now. */
+  currentRevision(): string | null {
+    return services.currentConfigurationGeneration(this.infraDir);
+  }
+
+  /** The newest update the host's records name, or null when there is none. */
+  update(): UpdateView | null {
+    const update = services.listReleaseUpdates(this.infraDir)[0];
+    if (!update) return null;
+    const progress = services.readReleaseProgress(this.infraDir, update.updateId);
+    const attempts = services.listReleaseAttempts(this.infraDir, update.updateId);
+    const newest = attempts.at(-1);
+    const open = services.openReleaseUpdate(this.infraDir);
+    return {
+      updateId: update.updateId,
+      fromRevisionId: update.from.revisionId,
+      committedRevisionId: progress?.committedRevisionId ?? null,
+      open: open?.update.updateId === update.updateId,
+      outcome:
+        newest !== undefined && progress?.attemptId === newest.attemptId
+          ? (progress.outcome ?? null)
+          : null,
+      phase: progress?.phase ?? null,
+      failedService: progress?.failedService ?? null,
+      attempts: attempts.map((attempt) => ({
+        mode: attempt.mode,
+        launchedBy: attempt.launchedBy,
+        leaseId: attempt.leaseId,
+      })),
+    };
+  }
+
+  /** The leases the agent's lease store holds, by id and the kind of their owner. */
+  heldLeases(): Array<{ leaseId: string; ownerKind: string }> {
+    const file = join(this.infraDir, "state", "ops-agent", "leases.json");
+    if (!existsSync(file)) return [];
+    const store = JSON.parse(readFileSync(file, "utf8")) as {
+      leases?: Array<{ leaseId: string; ownerKind: string }>;
+    };
+    return (store.leases ?? []).map(({ leaseId, ownerKind }) => ({ leaseId, ownerKind }));
+  }
+
+  /** The container a Compose service runs in now, or undefined without one. */
+  serviceContainer(service: string): ServiceContainer | undefined {
+    const container = this.engine.serviceContainer(service);
+    if (!container) return undefined;
+    const files = container.Config.Labels["com.docker.compose.project.config_files"] ?? "";
+    return {
+      id: container.Id,
+      status: container.State.Status,
+      ...(container.State.Health ? { health: container.State.Health.Status } : {}),
+      imageId: container.Image,
+      revisionId: files && !files.includes(",") ? basename(dirname(files)) : undefined,
+    };
+  }
+
   registryOutage(down: boolean) {
     this.engine.registryDown = down;
   }
@@ -1130,7 +1528,7 @@ export class CrashHost {
     return this.proxies[link].holdRequest(requestMatch(match));
   }
 
-  /** Kills every running configuration helper, as `docker kill` would. */
+  /** Kills every running helper container, as `docker kill` would. */
   async killHelpers(): Promise<number> {
     const running = [...this.helpers];
     for (const helper of running) helper.kill("SIGKILL");
@@ -1516,7 +1914,7 @@ export class CrashHost {
       id: string;
       status: string;
       error?: string | null;
-      result?: { errorCode?: string } | null;
+      result?: { errorCode?: string; outcome?: unknown } | null;
       logs?: unknown;
     };
     this.lastJobs.set(id, job);
@@ -1525,6 +1923,7 @@ export class CrashHost {
       status: job.status,
       ...(job.error ? { error: job.error } : {}),
       ...(job.result?.errorCode ? { errorCode: job.result.errorCode } : {}),
+      ...(typeof job.result?.outcome === "string" ? { outcome: job.result.outcome } : {}),
       terminal: ["succeeded", "failed", "cancelled"].includes(job.status),
     };
   }
@@ -1561,7 +1960,7 @@ export class CrashHost {
           const view = await this.job(id);
           return until(view) ? view : undefined;
         },
-        { timeoutMs: options.timeoutMs ?? 240_000, what: `job ${id}`, intervalMs: 500 },
+        { timeoutMs: options.timeoutMs ?? JOB_WAIT_MS, what: `job ${id}`, intervalMs: 500 },
       );
       this.step(
         `job ${id}: ${JSON.stringify(this.lastJobs.get(id)).slice(0, 8000)}\nunsupported docker: ${this.engine.unsupported.join("\n")}`,
@@ -1574,18 +1973,30 @@ export class CrashHost {
     }
   }
 
+  /** Copies the host into a private staging directory, then keeps only what
+   * holds no token or password of the run (`support/evidence.ts`). */
   private keepEvidence(testName: string) {
     const name = `${testName.replace(/[^a-z0-9]+/gi, "-").slice(0, 80)}-${Date.now()}`;
     const target = join(evidenceRoot(), name);
-    copyEvidence(this.workDir, join(target, "work"));
-    copyEvidence(join(this.infraDir, "state"), join(target, "state"));
-    process.stderr.write(`[crash-points] kept the logs and state of "${testName}" in ${target}\n`);
+    const staging = mkdtempSync(join(tmpdir(), "openmapx-crash-host-"));
+    try {
+      copyEvidence(this.workDir, join(staging, "work"));
+      copyEvidence(join(this.infraDir, "state"), join(staging, "state"));
+      copyKeptEvidence(staging, target);
+    } finally {
+      try {
+        rmSync(staging, { recursive: true, force: true });
+      } catch {
+        spawnSync("sudo", ["-n", "rm", "-rf", staging], { stdio: "ignore" });
+      }
+    }
+    process.stderr.write(`[crash-points] kept the logs of "${testName}" in ${target}\n`);
   }
 
   /** Stops every role and removes the host. `keepAs` names a failed test:
-   * its role logs and the agent's state are copied first to
-   * `OPENMAPX_CRASH_LOG_DIR`, or by default to one new private directory per
-   * run under the system temp directory. */
+   * its role logs, Docker trace and release update records are copied first
+   * to `OPENMAPX_CRASH_LOG_DIR`, or by default to one new private directory
+   * per run under the system temp directory. */
   async close(keepAs?: string): Promise<void> {
     if (this.closed) return;
     this.closed = true;

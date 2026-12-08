@@ -35,6 +35,7 @@ import {
   DEFAULT_BODY_LIMIT,
   immutableSnapshot,
   OPERATION_ID_PATTERN,
+  otherActiveOperations,
   ReplayCache,
   requestIdFromBody,
   resolveRole,
@@ -46,7 +47,6 @@ import { registerArtifactTransferLifecycle } from "./artifact-transfer/lifecycle
 import { registerArtifactTransferRoutes } from "./artifact-transfer/routes";
 import type { ArtifactTransferStore } from "./artifact-transfer/store";
 import { readCommittedCatalogApproval } from "./catalog-approval-runtime";
-import { configurationHandoffBlocksReplacement } from "./configuration-handoff";
 import {
   type DawarichSubjectExportRouteOptions,
   registerDawarichSubjectExportRoute,
@@ -201,6 +201,8 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
   if (options.controlInstallation)
     keepExecutionRowsIn(options.controlInstallation, table.executionRows());
   const activeStreams = () => options.artifactTransfers?.activeStreams ?? 0;
+  /** Aborts as the agent closes: a release helper's observation and data links run until then. */
+  const maintenanceLifetime = new AbortController();
   /** The configuration maintenance runs its steps through the same claim and
    * dispatch as any operation, each under its own lease child. */
   const maintenanceRuntime = options.controlInstallation
@@ -208,13 +210,15 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
         runtime,
         installation: options.controlInstallation,
         journal,
+        lifetime: maintenanceLifetime.signal,
         ...(options.now ? { now: options.now } : {}),
-        otherActiveOperations: () =>
+        otherActiveOperations: () => otherActiveOperations(table, activeStreams),
+        rootOperationActive: (operationKey) =>
           table.count(
             (job) =>
-              job.operation.kind !== "configurationMaintenance.apply" &&
-              configurationHandoffBlocksReplacement(job.operation.kind, job.state),
-          ) + activeStreams(),
+              job.operationKey === operationKey &&
+              ["queued", "running", "termination_pending"].includes(job.state),
+          ) > 0,
         async runStepOperation(operation, context, payload) {
           const fingerprint = opsOperationFingerprint(operation);
           const claimed = await resourceClaimer.claim(operation, fingerprint, context.signal, {
@@ -252,6 +256,11 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
     }
     if (maintenanceRuntime && operation.kind === "configurationMaintenance.settle")
       return maintenanceRuntime.settle(operation, context);
+    if (
+      maintenanceRuntime &&
+      (operation.kind === "release.finish" || operation.kind === "release.revert")
+    )
+      return maintenanceRuntime.releaseRecovery(operation, context);
     return dispatch(operation, runtime, context);
   };
   const audit = (
@@ -301,6 +310,7 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
   let maintenanceCheck: ReturnType<typeof setInterval> | undefined;
   app.addHook("preClose", async () => {
     clearInterval(maintenanceCheck);
+    maintenanceLifetime.abort();
     await stopControlPrune?.();
   });
   app.addHook("onClose", () => table.close());

@@ -1,13 +1,27 @@
-import { HOST_MUTATING_JOB_TYPES } from "@openmapx/core/api-contracts";
+import { type AdminSystemStatus, HOST_MUTATING_JOB_TYPES } from "@openmapx/core/api-contracts";
 import type { SYSTEM_MAINTENANCE_JOB_TYPES } from "@openmapx/core/jobs";
 import type { ReceivedOpsResultFor } from "@openmapx/core/ops";
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
 import { ActiveMaintenanceConflict } from "../services/active-maintenance-conflict";
+import type { AdminJobProtocol } from "../services/admin-job-state";
 import { hostControlConfigured } from "../services/deployment-mode";
+import { DIRECT_OPS_IDEMPOTENCY_HEADER } from "../services/direct-ops-idempotency";
 import { extensionManifestIncompatibilities } from "../services/extension-compatibility";
 import { jobRunner } from "../services/job-runner";
+import { UpdateOpenConflict, UpdateOpenUnknown } from "../services/open-update-guard";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
+import { readReleaseStatus } from "../services/release-status";
+import { resolveSetting } from "../services/settings";
 import { readStorageStatus } from "../services/storage-status";
+import {
+  findSystemUpdateRequest,
+  type SystemUpdateRequest,
+  SystemUpdateRequestConflict,
+  systemUpdateRequest,
+} from "../services/system-update-request";
+import { scheduledUpdateCheckAt } from "../services/update-check";
+import { updatePreflight } from "../services/update-preflight";
+import { readUpdateCheckState } from "../services/update-summary";
 import { writeAuditLog } from "../utils/audit-log";
 import { systemMaintenanceLimit, systemUpdateCheckLimit } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
@@ -106,6 +120,121 @@ function coreImages(
   }));
 }
 
+type StatusUpdateFields = Pick<
+  AdminSystemStatus,
+  | "update"
+  | "lastUpdateUnreadable"
+  | "heldRoots"
+  | "engineHolds"
+  | "environmentChanged"
+  | "revertEnvironmentChanged"
+>;
+
+/** The pre-update backup's time from the agent's backup list; null when it cannot be read there. */
+async function backupCreatedAt(backupId: string, identity: string): Promise<string | null> {
+  try {
+    const inventory = await executeAndWait(
+      createApiOpsClient(),
+      { kind: "backup.list" },
+      createDurableOpsKey("admin.system.backup.list", identity),
+      { signal: AbortSignal.timeout(30_000) },
+    );
+    return inventory.backups.find((backup) => backup.backupId === backupId)?.createdAt ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The newest update as the Updates page shows it, from `release.status`. The
+ * backup list is read only when the page names the backup's time: while the
+ * update is open, and after a return to the previous release.
+ *
+ * An update whose newest attempt ended `partial` or `unknown` stays open. A
+ * closed one reporting such an outcome therefore has a newer finish or revert
+ * attempt whose helper has not written progress yet, and the progress is the
+ * earlier attempt's: it is reported as running, without that outcome.
+ */
+async function updateState(identity: string): Promise<StatusUpdateFields> {
+  const status = await readReleaseStatus();
+  if ("unavailable" in status)
+    return {
+      update: null,
+      lastUpdateUnreadable: true,
+      environmentChanged: false,
+      revertEnvironmentChanged: null,
+    };
+  const { update } = status;
+  const stale =
+    !status.open &&
+    (status.progress?.outcome === "partial" || status.progress?.outcome === "unknown");
+  const progress = stale ? null : status.progress;
+  const outcome = progress?.outcome ?? null;
+  const backupId = update?.backupId ?? null;
+  const createdAt =
+    backupId && (status.open || outcome === "reverted")
+      ? await backupCreatedAt(backupId, identity)
+      : null;
+  return {
+    update: update
+      ? {
+          updateId: update.updateId,
+          fromRelease: update.from.releaseId,
+          toRelease: update.to.releaseId,
+          outcome,
+          phase: progress?.phase ? progress.phase : null,
+          open: status.open,
+          failedService: progress?.failedService ?? null,
+          message: progress?.message ?? null,
+          backup: backupId ? { name: backupId, createdAt } : null,
+        }
+      : null,
+    ...(status.heldRoots?.length ? { heldRoots: status.heldRoots } : {}),
+    ...(status.engineHolds?.length ? { engineHolds: status.engineHolds } : {}),
+    environmentChanged: status.environmentChanged ?? false,
+    revertEnvironmentChanged: status.open ? (status.revertEnvironmentChanged ?? null) : null,
+  };
+}
+
+/** How many services differ from the current configuration; null when the agent cannot say. */
+async function driftCount(identity: string): Promise<{ count: number } | null> {
+  try {
+    const inspection = await executeAndWait(
+      createApiOpsClient(),
+      { kind: "services.inspect" },
+      createDurableOpsKey("admin.system.services.inspect", identity),
+      { signal: AbortSignal.timeout(30_000) },
+    );
+    return {
+      count: inspection.services.filter(
+        (service) => service.drift !== undefined && service.drift !== "current",
+      ).length,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** The scheduled check and, while it is turned on, when it is next due. */
+async function checkState(): Promise<
+  Pick<AdminSystemStatus, "lastCheck" | "lastCheckUnreadable" | "nextCheckAt">
+> {
+  const { lastAttemptAt, ...check } = await readUpdateCheckState();
+  let automatic: boolean;
+  try {
+    automatic = (await resolveSetting("updates.automaticCheck")) === true;
+  } catch {
+    automatic = false;
+  }
+  return {
+    ...check,
+    nextCheckAt:
+      automatic && !check.lastCheckUnreadable
+        ? scheduledUpdateCheckAt(lastAttemptAt).toISOString()
+        : null,
+  };
+}
+
 function requestIdentity(request: {
   id: string;
   adminSession?: { user?: { id?: string } };
@@ -138,17 +267,77 @@ function maintenanceConflict(reply: FastifyReply, active: { id: string } | null)
   return { error: "A maintenance operation is already active", jobId: active?.id };
 }
 
+function updateOpenConflict(reply: FastifyReply, refusal: UpdateOpenConflict | UpdateOpenUnknown) {
+  reply.status(409);
+  return { error: refusal.message };
+}
+
+/**
+ * Refuses to finish or revert an update that is not the open one, with a
+ * sentence the admin can act on; null when it is open. The agent refuses such
+ * a request too, but only with a generic conflict.
+ */
+async function refuseUnlessOpen(
+  reply: FastifyReply,
+  updateId: string,
+  action: "finished" | "reverted",
+): Promise<{ error: string } | null> {
+  const status = await readReleaseStatus({ updateId });
+  if ("unavailable" in status) return updateOpenConflict(reply, new UpdateOpenUnknown());
+  if (status.open && status.update?.updateId === updateId) return null;
+  reply.status(409);
+  return {
+    error: status.update
+      ? `The update to ${status.update.to.releaseId} is not open, so it cannot be ${action}.`
+      : `No update ${updateId} is recorded, so it cannot be ${action}.`,
+  };
+}
+
+/**
+ * Answers a request whose administrator and Idempotency-Key started a job
+ * before: with that job when the body is the same, with 409 when it is not.
+ * Null when the key started nothing yet.
+ */
+async function replayedUpdate(
+  reply: FastifyReply,
+  request: SystemUpdateRequest,
+): Promise<{ ok: true; jobId: string } | { error: string } | null> {
+  try {
+    const jobId = await findSystemUpdateRequest(request);
+    if (jobId === null) return null;
+    reply.status(200);
+    return { ok: true, jobId };
+  } catch (error) {
+    if (!(error instanceof SystemUpdateRequestConflict)) throw error;
+    reply.status(409);
+    return { error: error.message };
+  }
+}
+
 /** The pre-check gives the common case a precise answer; the job table's
- * unique active-maintenance index decides concurrent requests. */
+ * unique active-maintenance index decides concurrent requests. While an update
+ * is open `jobRunner.enqueue` refuses the request, answered here with 409. */
 async function enqueueMaintenance(
   reply: FastifyReply,
   type: (typeof SYSTEM_MAINTENANCE_JOB_TYPES)[number],
   payload: Record<string, unknown>,
   actorId: string,
-): Promise<{ jobId: string } | { conflict: ReturnType<typeof maintenanceConflict> }> {
+  protocol?: AdminJobProtocol,
+): Promise<
+  | { jobId: string }
+  | {
+      conflict: ReturnType<typeof maintenanceConflict> | ReturnType<typeof updateOpenConflict>;
+    }
+> {
   try {
-    return { jobId: await jobRunner.enqueue(type, payload, actorId) };
+    return {
+      jobId: await (protocol
+        ? jobRunner.enqueue(type, payload, actorId, undefined, protocol)
+        : jobRunner.enqueue(type, payload, actorId)),
+    };
   } catch (error) {
+    if (error instanceof UpdateOpenConflict || error instanceof UpdateOpenUnknown)
+      return { conflict: updateOpenConflict(reply, error) };
     if (!(error instanceof ActiveMaintenanceConflict)) throw error;
     return { conflict: maintenanceConflict(reply, await activeMaintenanceJob()) };
   }
@@ -162,10 +351,19 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
   });
 
   registerServiceAdminRoute(app, "getAdminSystemStatus", async (request) => {
-    const { deployment, inspection } = await deploymentState(requestIdentity(request));
+    const identity = requestIdentity(request);
+    const [{ deployment, inspection }, update, drift, check] = await Promise.all([
+      deploymentState(identity),
+      updateState(identity),
+      driftCount(identity),
+      checkState(),
+    ]);
     return {
       deployment,
       images: coreImages(inspection.services),
+      ...update,
+      drift,
+      ...check,
       release: await withExtensionManifestRequirements(inspection.release, request.log),
     };
   });
@@ -207,15 +405,27 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
     app,
     "applyAdminSystemUpdate",
     async (request, reply) => {
+      const admin = getAdminSession(request);
+      if (admin.session.impersonatedBy)
+        return reply.code(403).send({ error: "A real full administrator session is required" });
+      const key = request.headers[DIRECT_OPS_IDEMPOTENCY_HEADER];
+      const retained =
+        typeof key === "string" ? systemUpdateRequest(admin.user.id, key, request.body) : null;
+      // A replay observes the job its first request started before any check
+      // of the current state, which that job itself may have changed.
+      const replayed = retained ? await replayedUpdate(reply, retained) : null;
+      if (replayed) return replayed;
       const unavailable = await rejectUnavailable(request, reply);
       if (unavailable) return unavailable;
       const active = await activeMaintenanceJob();
       if (active) return maintenanceConflict(reply, active);
-      const admin = getAdminSession(request);
-      if (admin.session.impersonatedBy)
-        return reply.code(403).send({ error: "A real full administrator session is required" });
       const { releaseId, expectedDigest } = request.body;
       const createBackup = request.body.createBackup !== false;
+      const preflight = await updatePreflight();
+      if (preflight.refusal) {
+        reply.status(409);
+        return { error: preflight.refusal.message };
+      }
       const admitted = await enqueueMaintenance(
         reply,
         "system.update",
@@ -225,15 +435,116 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
           createBackup,
           releaseId,
           expectedDigest,
+          ...(preflight.log.length > 0 ? { preflightLog: preflight.log } : {}),
         },
+        admin.user.id,
+        retained ? { updateRequest: retained } : undefined,
+      );
+      if ("conflict" in admitted) {
+        // A concurrent request with the same key may have started the job.
+        const concurrent = retained ? await replayedUpdate(reply, retained) : null;
+        return concurrent ?? admitted.conflict;
+      }
+      await writeAuditLog({
+        actorId: admin.user.id,
+        targetId: "openmapx",
+        action: "system.update",
+        details: { createBackup, releaseId, expectedDigest },
+        request,
+      });
+      return { ok: true, jobId: admitted.jobId };
+    },
+    { preHandler: [systemMaintenanceLimit.preHandler()] },
+  );
+
+  registerServiceAdminRoute(
+    app,
+    "finishAdminSystemUpdate",
+    async (request, reply) => {
+      const unavailable = await rejectUnavailable(request, reply);
+      if (unavailable) return unavailable;
+      const active = await activeMaintenanceJob();
+      if (active) return maintenanceConflict(reply, active);
+      const admin = getAdminSession(request);
+      if (admin.session.impersonatedBy)
+        return reply.code(403).send({ error: "A real full administrator session is required" });
+      const { updateId } = request.body;
+      const notOpen = await refuseUnlessOpen(reply, updateId, "finished");
+      if (notOpen) return notOpen;
+      const admitted = await enqueueMaintenance(
+        reply,
+        "system.update",
+        { operation: "finish", updateId },
         admin.user.id,
       );
       if ("conflict" in admitted) return admitted.conflict;
       await writeAuditLog({
         actorId: admin.user.id,
         targetId: "openmapx",
-        action: "system.update",
-        details: { createBackup, releaseId, expectedDigest },
+        action: "system.update.finish",
+        details: { updateId },
+        request,
+      });
+      return { ok: true, jobId: admitted.jobId };
+    },
+    { preHandler: [systemMaintenanceLimit.preHandler()] },
+  );
+
+  registerServiceAdminRoute(
+    app,
+    "revertAdminSystemUpdate",
+    async (request, reply) => {
+      const unavailable = await rejectUnavailable(request, reply);
+      if (unavailable) return unavailable;
+      const active = await activeMaintenanceJob();
+      if (active) return maintenanceConflict(reply, active);
+      const admin = getAdminSession(request);
+      if (admin.session.impersonatedBy)
+        return reply.code(403).send({ error: "A real full administrator session is required" });
+      const { updateId } = request.body;
+      const notOpen = await refuseUnlessOpen(reply, updateId, "reverted");
+      if (notOpen) return notOpen;
+      const admitted = await enqueueMaintenance(
+        reply,
+        "system.revert",
+        { updateId },
+        admin.user.id,
+      );
+      if ("conflict" in admitted) return admitted.conflict;
+      await writeAuditLog({
+        actorId: admin.user.id,
+        targetId: "openmapx",
+        action: "system.revert",
+        details: { updateId },
+        request,
+      });
+      return { ok: true, jobId: admitted.jobId };
+    },
+    { preHandler: [systemMaintenanceLimit.preHandler()] },
+  );
+
+  registerServiceAdminRoute(
+    app,
+    "convergeAdminSystem",
+    async (request, reply) => {
+      const unavailable = await rejectUnavailable(request, reply);
+      if (unavailable) return unavailable;
+      const active = await activeMaintenanceJob();
+      if (active) return maintenanceConflict(reply, active);
+      const admin = getAdminSession(request);
+      if (admin.session.impersonatedBy)
+        return reply.code(403).send({ error: "A real full administrator session is required" });
+      const admitted = await enqueueMaintenance(
+        reply,
+        "system.converge",
+        { actorId: admin.user.id },
+        admin.user.id,
+      );
+      if ("conflict" in admitted) return admitted.conflict;
+      await writeAuditLog({
+        actorId: admin.user.id,
+        targetId: "openmapx",
+        action: "system.converge",
         request,
       });
       return { ok: true, jobId: admitted.jobId };

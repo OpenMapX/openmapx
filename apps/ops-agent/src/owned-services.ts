@@ -122,13 +122,26 @@ export function createOwnedServiceResolver(options: {
           "{{.ID}}",
         ])
       ).trim();
-      const ids = listing ? listing.split(/\r?\n/) : [];
-      if (ids.length > 256 || ids.some((id) => !ID.test(id)) || new Set(ids).size !== ids.length)
+      const listed = listing ? listing.split(/\r?\n/) : [];
+      if (
+        listed.length > 256 ||
+        listed.some((id) => !ID.test(id)) ||
+        new Set(listed).size !== listed.length
+      )
         throw new Error(FAILED);
+      // A container removed since the listing (a recreated service's old
+      // container, a finished one-off) is left out instead of failing the read.
+      const inspected = await services.inspectListedContainers(
+        listed,
+        (present) => run(["container", "inspect", "--format", FORMAT, ...present]),
+        async (id) =>
+          (
+            await run(["container", "ls", "--all", "--no-trunc", "--quiet", "--filter", `id=${id}`])
+          ).trim() !== "",
+      );
+      const ids = inspected.ids;
       if (!ids.length) return { services: [], observedContainerIds: [], unverifiedServiceIds: [] };
-      const rows = (await run(["container", "inspect", "--format", FORMAT, ...ids]))
-        .trim()
-        .split(/\r?\n/);
+      const rows = inspected.output.trim().split(/\r?\n/);
       if (rows.length !== ids.length) throw new Error(FAILED);
       const infra = realpathSync(options.stack.infraDir);
       const configuredInfra = resolve(options.stack.infraDir);

@@ -25,6 +25,9 @@ export interface AdminJobProtocol {
   /** A job the API ran for an HTTP request: who asked, and a keyed digest of
    * the intent, so the same key with another intent is refused. */
   immediate?: { actorId: string; intentDigest: string };
+  /** An update request's administrator, Idempotency-Key and body digest
+   * (`system-update-request.ts`), so a replay finds the job it started. */
+  updateRequest?: { actorId: string; key: string; digest: string };
   /** The handler's own recovery state (its underscore checkpoint keys), kept
    * beside the public result. Handlers see both merged as their checkpoint. */
   handler?: Record<string, unknown>;

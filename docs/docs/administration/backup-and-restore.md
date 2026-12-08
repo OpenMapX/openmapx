@@ -6,7 +6,7 @@ sidebar_position: 7
 
 # Backup & restore
 
-Use `pnpm openmapx backup` from the deployment checkout, or
+Use `openmapx backup` in the instance directory, or
 **System → Backups** with a full administrator account. You need the generated
 Compose configuration, Docker access on the host or through the operations agent,
 and enough disk for the selected volumes.
@@ -130,9 +130,9 @@ that waited for a backup.
 
 | Operation during a backup                                                                                                         | What happens                                                                                                                                                                                                                                                                | Retried                                                                                                                                                                                                                                                                                                                                                         |
 | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Publishing a search index                                                                                                         | Fails after about two minutes. The build drops its staging schema; the published index stays searchable.                                                                                                                                                                    | Not automatically. Run `pnpm openmapx data search-index build <region>` again after the backup.                                                                                                                                                                                                                                                                 |
-| Publishing notable places                                                                                                         | Fails after about two minutes; the published index stays searchable.                                                                                                                                                                                                        | At the next scheduled refresh (`NOTABLE_PLACES_REFRESH_CRON`, monthly by default), or when data-manager starts without a published index. Run `pnpm openmapx data notable-places build` to retry sooner.                                                                                                                                                        |
-| Activating an Overture release                                                                                                    | Fails after about two minutes; the published release stays in service.                                                                                                                                                                                                      | With `OVERTURE_ENABLED`, the next scheduled sync (`OVERTURE_SYNC_CRON`, weekly by default) still finds the newer release and runs again; it rebuilds the staging schema. Run `pnpm openmapx data overture-sync` sooner.                                                                                                                                         |
+| Publishing a search index                                                                                                         | Fails after about two minutes. The build drops its staging schema; the published index stays searchable.                                                                                                                                                                    | Not automatically. Run `openmapx data search-index build <region>` again after the backup.                                                                                                                                                                                                                                                                      |
+| Publishing notable places                                                                                                         | Fails after about two minutes; the published index stays searchable.                                                                                                                                                                                                        | At the next scheduled refresh (`NOTABLE_PLACES_REFRESH_CRON`, monthly by default), or when data-manager starts without a published index. Run `openmapx data notable-places build` to retry sooner.                                                                                                                                                             |
+| Activating an Overture release                                                                                                    | Fails after about two minutes; the published release stays in service.                                                                                                                                                                                                      | With `OVERTURE_ENABLED`, the next scheduled sync (`OVERTURE_SYNC_CRON`, weekly by default) still finds the newer release and runs again; it rebuilds the staging schema. Run `openmapx data overture-sync` sooner.                                                                                                                                              |
 | Publishing an OSM POI snapshot or the conflation links                                                                            | Fails after about two minutes; the published snapshot and links stay in service.                                                                                                                                                                                            | With `OVERTURE_ENABLED`, the conflation retry (`OVERTURE_CONFLATION_RETRY_CRON`, every 15 minutes by default, and once when data-manager starts) resumes the run from the phase it recorded. A failed OSM POI snapshot publication is still in that phase, so its retry extracts the POIs from the OSM file again, which takes as long as the first extraction. |
 | Emptying the conflation workspace (starting to score, starting to assign, restarting a run, or cleaning up after a completed run) | Waits until the backup ends. The dump keeps the workspace tables' definitions and so holds them, and conflation waits for them without a time limit. No reader uses these tables.                                                                                           | Not needed                                                                                                                                                                                                                                                                                                                                                      |
 | Publishing nearby places, regional, Germany or planet, including a planet candidate's final attach                                | Does not wait. Each generation is a new partition the backup does not read, and backups leave planet candidates out.                                                                                                                                                        | Not needed                                                                                                                                                                                                                                                                                                                                                      |
@@ -194,7 +194,7 @@ before the API starts against the restored database; a render never replaces an
 existing key, and one generated afresh cannot open the restored values. The API
 and the render accept only the 43 characters with no trailing newline, in a
 file with one link, mode `0444` and the deployment's user as owner. As that
-user, from the repository root, replace any key a render already generated
+user, in the instance directory, replace any key a render already generated
 (the read-only file cannot be copied over) and copy the backup byte for byte:
 
 ```sh
@@ -266,15 +266,15 @@ restore a backup into production to answer such a request.
 
 ### Manual backup export for a privacy request
 
-Run these steps from the OpenMapX checkout on the deployment host. They
-restore one snapshot into a throwaway database that has no network, export the
+Run these steps on the deployment host, in the instance directory unless a step
+says otherwise. They restore one snapshot into a throwaway database that has no network, export the
 person from it, and remove everything again. Never restore into production,
 and never mount production secrets, the erasure journal or its key into the
 scratch container. The export reaches the scratch database through a bind-mounted
 Unix socket, which needs a Linux host running Docker Engine; Docker Desktop on
 macOS or Windows cannot connect through such a socket.
 
-1. **List the backups.** `pnpm openmapx backup list` prints each snapshot
+1. **List the backups.** `openmapx backup list` prints each snapshot
    under `infra/docker/backups/` with its creation time.
 2. **Pick a snapshot within retention and check it.** Choose a snapshot whose
    manifest `expiresAt` has not passed. Its `manifest.json` names each dump
@@ -287,12 +287,11 @@ macOS or Windows cannot connect through such a socket.
    ```
 
 3. **Start the scratch database.** Use the PostGIS image that production
-   runs. Its name, tag and digest are pinned in `services/postgis/service.json`
-   under `container.image`, `container.tag` and `container.digest`; read them
-   from there rather than copying a digest from this page:
+   runs: read it from the running `openmapx-postgis` container rather than
+   copying a digest from this page:
 
    ```bash
-   POSTGIS_IMAGE=$(node -p 'const c = require("./services/postgis/service.json").container; `${c.image}:${c.tag}@${c.digest}`')
+   POSTGIS_IMAGE=$(docker inspect --format '{{.Image}}' openmapx-postgis)
    SCRATCH=$(mktemp -d /srv/privacy-scratch.XXXXXX)   # mode 0700, yours only
    mkdir "$SCRATCH/socket"
    docker run -d --name openmapx-privacy-scratch --network none \
@@ -326,7 +325,7 @@ macOS or Windows cannot connect through such a socket.
      'pg_restore --exit-on-error --no-owner --no-privileges -U postgres -d openmapx /snapshot/postgis__*.dump'
    ```
 
-   Unlike `pnpm openmapx backup restore`, which restores each object as the
+   Unlike `openmapx backup restore`, which restores each object as the
    role that owns it, this restore runs every role's check constraints and
    index expressions as the scratch database's superuser. Keep the container
    without network, secrets or other mounts, and remove it afterwards.
@@ -339,6 +338,12 @@ macOS or Windows cannot connect through such a socket.
    streaming export as the self-service download, against the scratch socket
    only, and writes the ZIP to a file. It needs no secrets: it never reads
    `DATABASE_URL` or the secrets key, and it does not contact the ops agent.
+
+   The script is part of the OpenMapX source, not of the release images. Run
+   this step from a source checkout at the tag of the release the instance
+   runs, after `pnpm install --frozen-lockfile` (see
+   [Development setup](../developer/development-setup.md)), never from the
+   instance directory, and keep `SCRATCH` from step 3.
 
    The response report names the controller. The script reads each legal fact
    from its `LEGAL_*` environment variable when that is set, and otherwise
@@ -385,11 +390,11 @@ macOS or Windows cannot connect through such a socket.
 
 ## Creating a backup
 
-From the repo root, the CLI snapshots every backup-enabled volume in one command:
+In the instance directory, the CLI snapshots every backup-enabled volume in one command:
 
 ```bash
-pnpm openmapx backup create                    # timestamp-named snapshot
-pnpm openmapx backup create --name weekly      # explicit name
+openmapx backup create                    # timestamp-named snapshot
+openmapx backup create --name weekly      # explicit name
 ```
 
 With no `--name` the snapshot is named after the current timestamp. A custom name
@@ -450,7 +455,7 @@ Pruning and restore both honor the earlier of the current policy and stored expi
 ## Listing and inspecting backups
 
 ```bash
-pnpm openmapx backup list
+openmapx backup list
 ```
 
 This prints every snapshot under `infra/docker/backups/` with its creation time,
@@ -464,8 +469,8 @@ Restoring overwrites the current contents of the targeted volumes with what's in
 the snapshot, so treat it as a destructive operation.
 
 ```bash
-pnpm openmapx backup list                       # find the snapshot name
-pnpm openmapx backup restore weekly             # restore everything in it
+openmapx backup list                       # find the snapshot name
+openmapx backup restore weekly             # restore everything in it
 ```
 
 For an OpenMapX database, four checks happen before any data is touched: the
@@ -479,13 +484,13 @@ snapshot's recorded migration is newer than the running release's
 `databaseMigrationHead` (the rule rollback applies), and the message names the
 snapshot's release: apply that release first, then restore. When the
 configuration pins no release, the API migration journal of the code it runs
-stands in for the release: the checkout's, or for a backup or restore the
+stands in for the release: a development checkout's, or for a backup or restore the
 operations agent runs, the one its CLI was built with. If a targeted tar-volume service is running, or if a client of the
 OpenMapX database being restored is running, the restore refuses unless you opt
 in:
 
 ```bash
-pnpm openmapx backup restore weekly --stop-running
+openmapx backup restore weekly --stop-running
 ```
 
 With `--stop-running`, the CLI stops the required tar targets and, for an
@@ -503,7 +508,7 @@ every service and volume as it was. What an operator needs to know:
 - **The database's roles must exist first.** The roles belong to the PostgreSQL
   server, not to any database, and are not in the dump. PostGIS creates the
   platform's roles each time it starts, so to restore onto a new host or an
-  empty volume, render and start `postgis` from this checkout first, then
+  empty volume, render and start `postgis` on the new instance first, then
   restore. A community service's own role (see
   [Community extensions](./community-extensions.md)) must likewise exist, and
   be able to log in, before its database is restored. A backup with objects of
@@ -568,7 +573,7 @@ so later increases in backup retention do not re-enable unsafe older backups.
 To restore only part of a snapshot, name the services:
 
 ```bash
-pnpm openmapx backup restore weekly --services postgis --stop-running
+openmapx backup restore weekly --services postgis --stop-running
 ```
 
 The admin UI mirrors all of this. Click the restore action on a row, optionally
@@ -595,8 +600,8 @@ startup and are forward-only. Choose a unique name, save configuration and
 recovery keys separately, then verify the snapshot before updating:
 
 ```bash
-pnpm openmapx backup create --name pre-upgrade-20261023
-pnpm openmapx backup list
+openmapx backup create --name pre-upgrade-20261023
+openmapx backup list
 ```
 
 The update dialog in **System → Updates** offers a database backup by default and permits

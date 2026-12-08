@@ -39,6 +39,9 @@ const inventory = [
   ["getAdminSystemStorage", "GET", "/system/storage"],
   ["checkAdminSystemUpdates", "POST", "/system/updates/check"],
   ["applyAdminSystemUpdate", "POST", "/system/updates/apply"],
+  ["finishAdminSystemUpdate", "POST", "/system/updates/finish"],
+  ["revertAdminSystemUpdate", "POST", "/system/updates/revert"],
+  ["convergeAdminSystem", "POST", "/system/converge"],
   ["runAdminSystemDiagnostics", "POST", "/system/diagnostics"],
   ["listAdminCoverageRegions", "GET", "/coverage/regions"],
   ["getAdminCoverageReport", "GET", "/coverage"],
@@ -75,14 +78,14 @@ const inventory = [
   ["rotateAdminDawarichOidcSecret", "POST", "/dawarich/rotate-oidc-secret"],
 ] as const;
 
-it("collects exactly 68 actual service producers with complete statuses, media, headers and auth", async () => {
+it("collects exactly 71 actual service producers with complete statuses, media, headers and auth", async () => {
   const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("Network denied"));
   try {
     const document = JSON.parse(await generateDocument());
     const tagged = Object.values(document.paths)
       .flatMap((item) => Object.values(item as object))
       .filter((value) => (value as { tags?: string[] }).tags?.includes("service-admin"));
-    expect(tagged).toHaveLength(68);
+    expect(tagged).toHaveLength(71);
     expect(Object.keys(serviceAdminOperations).sort()).toEqual(inventory.map(([id]) => id).sort());
     for (const [id, method, path] of inventory) {
       const contract = serviceAdminOperations[id];

@@ -2,7 +2,7 @@ import { executeAdminJobOperation } from "./admin-job-ops";
 import type { JobContext } from "./job-runner";
 export async function handleSystemUpdateJob(ctx: JobContext): Promise<Record<string, unknown>> {
   const payload = ctx.payload as {
-    operation?: "check" | "apply";
+    operation?: "check" | "apply" | "finish";
     createBackup?: boolean;
     releaseId?: string;
     expectedDigest?: string;
@@ -24,6 +24,10 @@ export async function handleSystemUpdateJob(ctx: JobContext): Promise<Record<str
     );
     await ctx.setProgress(100);
     return { operation: "check", release: release.releaseId, ...inspection };
+  }
+  if (payload.operation === "finish") {
+    const { runSystemUpdateFinish } = await import("./system-revert");
+    return runSystemUpdateFinish(ctx);
   }
   if (payload.operation !== "apply") throw new Error("Unsupported system update operation");
 

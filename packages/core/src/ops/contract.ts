@@ -70,7 +70,13 @@ import { ignoringUnknownKeys } from "./ignore-unknown-keys";
 import { dataWorkflowReceiptSchema } from "./job-evidence";
 import { type OpsSettlement, opsSettlementSchema } from "./journal-settlement";
 import { leaseOperationSchemas, leaseResultSchemas } from "./lease-records";
-import { RELEASE_MAINTENANCE_BUDGET_MS, releasePlanRecordSchema } from "./release-helper-records";
+import {
+  RELEASE_MAINTENANCE_BUDGET_MS,
+  releasePlanRecordSchema,
+  releaseProgressStatusSchema,
+  releaseUpdateStatusSchema,
+} from "./release-helper-records";
+import { engineHoldSchema, releaseRootHoldSchema } from "./release-holds";
 import {
   standaloneIntegrationOperationSchemas,
   standaloneIntegrationResultSchemas,
@@ -82,6 +88,14 @@ import {
 } from "./trusted-config";
 
 export { configurationGenerationRevisionSchema } from "./configuration-operation-records";
+export {
+  type EngineHold,
+  engineHoldSchema,
+  RELEASE_ROOT_HOLD_REASONS,
+  type ReleaseRootHold,
+  type ReleaseRootHoldReason,
+  releaseRootHoldSchema,
+} from "./release-holds";
 
 import z from "zod/v4";
 import {
@@ -176,6 +190,9 @@ export const OPS_OPERATION_KINDS = [
   "release.images.pull",
   "release.inspect",
   "release.clear",
+  "release.status",
+  "release.finish",
+  "release.revert",
   "backup.list",
   "backup.create",
   "backup.restore",
@@ -336,6 +353,12 @@ export const OPS_KIND_POLICIES = {
   "release.images.pull": asyncEffect("api", 60 * 60_000),
   "release.inspect": sync("api", 30_000, 256 * 1024),
   "release.clear": asyncEffect("api", 30_000),
+  "release.status": sync("api", 15_000, 256 * 1024),
+  // The operation launches a helper attempt and ends; its root stays held
+  // until the attempt's outcome is known, for up to 26 hours. Never lowered:
+  // every later agent re-validates a root an earlier agent admitted against it.
+  "release.finish": asyncEffect("api", RELEASE_MAINTENANCE_BUDGET_MS, 65536),
+  "release.revert": asyncEffect("api", RELEASE_MAINTENANCE_BUDGET_MS, 65536),
   "backup.list": sync("api", 30_000, 256 * 1024),
   "backup.create": asyncEffect("api", 30 * 60_000),
   "backup.restore": asyncEffect("api", 30 * 60_000),
@@ -636,6 +659,11 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   }),
   kindOnly("release.inspect"),
   z.strictObject({ kind: z.literal("release.clear"), releaseId: stableIdSchema }),
+  // The newest update, or the one named.
+  z.strictObject({ kind: z.literal("release.status"), updateId: z.uuid().optional() }),
+  // Finishes or reverts the open update with an attempt of the candidate's helper.
+  z.strictObject({ kind: z.literal("release.finish"), updateId: z.uuid() }),
+  z.strictObject({ kind: z.literal("release.revert"), updateId: z.uuid() }),
   kindOnly("backup.list"),
   z.strictObject({
     kind: z.literal("backup.create"),
@@ -1510,10 +1538,53 @@ export const OPS_RESULT_SCHEMAS = {
       .string()
       .regex(/^[a-f0-9]{40}$/)
       .optional(),
+    /** The running release's source commit, for the link that compares it with the candidate's. */
+    currentSourceRevision: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/)
+      .optional(),
+    /** When the running release was built, from its manifest. */
+    currentCreatedAt: timestampSchema.optional(),
     currentImagesBytes: z.number().int().nonnegative().safe().optional(),
     ...availableExtensionCompatibilityShape,
   }),
   "release.clear": z.strictObject({ releaseId: stableIdSchema, cleared: z.literal(true) }),
+  "release.status": z.strictObject({
+    /** The update's record without the candidate's manifest; null when no update was recorded. */
+    update: releaseUpdateStatusSchema.nullable(),
+    /** The helper's progress as the agent parsed it; null before any was written. */
+    progress: releaseProgressStatusSchema.nullable(),
+    /** Whether this update is the open one: finishing or reverting it is the only way on. */
+    open: z.boolean(),
+    /**
+     * Whether the committed generation's data links were applied after the
+     * update's maintenance settled; null until then, absent when that
+     * maintenance cannot be read.
+     */
+    hardlinks: z.enum(["unchanged", "applied", "failed"]).nullable().optional(),
+    /**
+     * The finish and revert roots of this update the agent keeps held
+     * because something it needs to settle them cannot be read, and roots
+     * whose update is not known for that reason. Absent when there are none.
+     */
+    heldRoots: z.array(releaseRootHoldSchema).max(64).optional(),
+    /** The services the current generation holds at an earlier image. Absent when there are none. */
+    engineHolds: z.array(engineHoldSchema).max(64).optional(),
+    /**
+     * Whether `.env` differs from what the current generation recorded of it.
+     * Absent when no generation is current or its record cannot be read.
+     */
+    environmentChanged: z.boolean().optional(),
+    /**
+     * Whether `.env` differs from what the generation a revert returns to,
+     * the open update's starting one, recorded of it. Present only while the
+     * update is open and that record can be read.
+     */
+    revertEnvironmentChanged: z.boolean().optional(),
+  }),
+  /** The attempt the agent launched; its outcome is read through `release.status`. */
+  "release.finish": z.strictObject({ attemptId: z.uuid() }),
+  "release.revert": z.strictObject({ attemptId: z.uuid() }),
   "backup.list": z.strictObject({
     backups: z.array(backupInventoryEntry).max(OPS_MAX_BACKUP_INVENTORY_ENTRIES),
     warningCount: z.number().int().min(0).max(OPS_MAX_BACKUP_INVENTORY_ENTRIES),
@@ -1569,6 +1640,11 @@ export const OPS_RESULT_SCHEMAS = {
         .string()
         .regex(/^[a-f0-9]{40}$/)
         .optional(),
+      currentSourceRevision: z
+        .string()
+        .regex(/^[a-f0-9]{40}$/)
+        .optional(),
+      currentCreatedAt: timestampSchema.optional(),
       currentImagesBytes: z.number().int().nonnegative().safe().optional(),
       ...availableExtensionCompatibilityShape,
     }),
@@ -1840,8 +1916,39 @@ export function parseOpsResult<K extends OpsOperationKind>(
  *
  * The agent's own output check and its journal keep the strict schemas.
  */
+const receivedReleaseRootHold = ignoringUnknownKeys(releaseRootHoldSchema);
+const receivedEngineHold = ignoringUnknownKeys(engineHoldSchema);
 const receivedResultSchemas = {
   ...OPS_RESULT_SCHEMAS,
+  "release.status": OPS_RESULT_SCHEMAS["release.status"].extend({
+    /**
+     * Information whose absence is the safe case: an entry this release cannot
+     * read, such as one with a reason a later agent added, is left out rather
+     * than refusing the whole status.
+     */
+    heldRoots: z
+      .preprocess(
+        (value) =>
+          Array.isArray(value)
+            ? value.filter((entry) => receivedReleaseRootHold.safeParse(entry).success)
+            : value,
+        z.array(releaseRootHoldSchema).max(64),
+      )
+      .optional(),
+    /**
+     * Information too: the guard decides from the volume, not from this list.
+     * A hold a later agent describes with wider bounds is left out.
+     */
+    engineHolds: z
+      .preprocess(
+        (value) =>
+          Array.isArray(value)
+            ? value.filter((entry) => receivedEngineHold.safeParse(entry).success)
+            : value,
+        z.array(engineHoldSchema).max(64),
+      )
+      .optional(),
+  }),
   "serviceRepository.inspect": serviceRepositoryInspectResultSchema.extend({
     missingHostPaths: serviceRepositoryInspectResultSchema.shape.missingHostPaths.optional(),
   }),

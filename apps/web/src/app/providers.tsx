@@ -18,6 +18,7 @@ import { AuthPromptHost } from "../components/auth/AuthPromptHost";
 import { MutationErrorNotice } from "../components/MutationErrorNotice";
 import { SavedPlacesMirror } from "../components/pwa/SavedPlacesMirror";
 import { ThemeColorSync } from "../components/pwa/ThemeColorSync";
+import { UpdateMaintenanceGate } from "../components/UpdateMaintenancePage";
 import { createAppQueryClient } from "../lib/appQueryClient";
 import { appTheme } from "../lib/appTheme";
 import { CarDestinationsPublisher } from "../lib/mobile/CarDestinationsPublisher";
@@ -57,10 +58,16 @@ registerBuiltinIdSchemeViews();
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  return pathname === "/car" ? (
-    <CarProviders>{children}</CarProviders>
-  ) : (
-    <PhoneProviders>{children}</PhoneProviders>
+  // Outermost, so the maintenance page replaces the whole app while an
+  // update keeps the API down, on the phone and the car display alike.
+  return (
+    <UpdateMaintenanceGate>
+      {pathname === "/car" ? (
+        <CarProviders>{children}</CarProviders>
+      ) : (
+        <PhoneProviders>{children}</PhoneProviders>
+      )}
+    </UpdateMaintenanceGate>
   );
 }
 

@@ -179,7 +179,7 @@ describe("Compose generated consumers", () => {
     mount(<ComposePreview />);
     await screen.findByText(/synthetic: \{\}/);
     expect(screen.queryByRole("button", { name: "Compose Down" })).toBeNull();
-    expect(screen.getByText("pnpm openmapx compose down")).toBeVisible();
+    expect(screen.getByText("openmapx compose down")).toBeVisible();
     expect(screen.getByRole("link", { name: "Shutdown and recovery guidance" })).toBeVisible();
     expect(paths).toEqual([]);
   });

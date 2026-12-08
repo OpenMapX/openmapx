@@ -1,10 +1,13 @@
-import { readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { renderCandidate } from "../src/release-helper/render";
 import {
   candidateOf,
+  ENGINE_HOLDS_FIXTURE,
   GENERATION_FIXTURE,
   instanceFrom,
   releaseWith,
@@ -52,5 +55,75 @@ describe("generation files, version 1", () => {
     // The platform section.
     expect(environment("api")).toMatchObject({ RETENTION_BACKUP_DAYS: "14" });
     expect(environment("data-manager")).toMatchObject({ OPENMAPX_REGION: "europe/germany" });
+  });
+});
+
+describe("engine-holds.json, version 1", () => {
+  const holdsFixture = join(ENGINE_HOLDS_FIXTURE, "engine-holds.json");
+  const fixtureHolds = () => JSON.parse(readFileSync(holdsFixture, "utf8")).holds;
+
+  it("a generation recording the version-1 fixture reads its holds", () => {
+    // Frozen once released: a later release reads the holds this release committed.
+    expect(sha256SumsOf(ENGINE_HOLDS_FIXTURE)).toBe(
+      readFileSync(join(ENGINE_HOLDS_FIXTURE, "SHA256SUMS"), "utf8"),
+    );
+    const rootDir = instanceFrom(GENERATION_FIXTURE);
+    roots.push(rootDir);
+    const infraDir = join(rootDir, "infra", "docker");
+    const revisionId = coreServices.currentConfigurationGeneration(infraDir) ?? "";
+    writeFileSync(
+      join(
+        dirname(coreServices.configurationGenerationComposeFile(infraDir, revisionId)),
+        coreServices.GENERATION_ENGINE_HOLDS_FILE,
+      ),
+      readFileSync(holdsFixture),
+      { mode: 0o400 },
+    );
+    expect(coreServices.readEngineHolds(infraDir)).toEqual([
+      {
+        serviceId: "postgis",
+        imageMajor: 19,
+        foundMajors: [18],
+        heldImage: expect.stringMatching(/^ghcr\.io\/baosystems\/postgis:18-/),
+      },
+    ]);
+  });
+
+  it("a commit writes the fixture's bytes for the same holds", async () => {
+    const root = mkdtempSync(join(tmpdir(), "openmapx-engine-holds-"));
+    roots.push(root);
+    const infraDir = join(root, "infra", "docker");
+    mkdirSync(infraDir, { recursive: true });
+    const { revisionId } = await coreServices.commitConfigurationGeneration({
+      infraDir,
+      services: [
+        {
+          manifest: {
+            id: "postgis",
+            name: "postgis",
+            version: "1.0.0",
+            quality: "built-in",
+            container: { image: "example/postgis", tag: "18" },
+          },
+          directory: "/trusted/services/postgis",
+          isBuiltIn: true,
+          enabled: true,
+        },
+      ],
+      input: {
+        domain: "maps.example.org",
+        selectedRoots: ["postgis"],
+        serviceConfigs: [],
+        integrationConfigs: [],
+        serviceSecrets: [],
+      },
+      release: null,
+      engineHolds: fixtureHolds(),
+    });
+    const written = join(
+      dirname(coreServices.configurationGenerationComposeFile(infraDir, revisionId)),
+      coreServices.GENERATION_ENGINE_HOLDS_FILE,
+    );
+    expect(readFileSync(written, "utf8")).toBe(readFileSync(holdsFixture, "utf8"));
   });
 });

@@ -1,10 +1,12 @@
 /** The attempt a launcher wrote for this helper, read as interface version 1, and its lease. */
+import { readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
   leaseNodeForward,
   leaseRules,
   leaseStoreDirectory,
   openLeaseStore,
+  releaseCommitRevisionId,
   releaseLeaseSettlement,
   type StoredLeaseRecord,
 } from "@openmapx/core/build-artifacts";
@@ -13,6 +15,7 @@ import {
   type ReleaseAttemptRecord,
   type ReleaseOutcome,
   type ReleasePlanAttempt,
+  type ReleaseProgress,
   type ReleaseUpdateRecord,
   releaseAttemptRecordSchema,
   releasePlanAttemptSchema,
@@ -131,11 +134,121 @@ export async function adoptAttemptLease(input: {
   };
 }
 
+/**
+ * The revision id under which an attempt of an update commits the
+ * candidate's generation. It depends on the update and the attempt alone, so
+ * a later attempt recognises that commit when no progress recorded it.
+ */
+export function commitRevisionId(updateId: string, attemptId: string): string {
+  return releaseCommitRevisionId(updateId, attemptId);
+}
+
+/**
+ * The update's attempts, oldest first, from its `attempt-<n>.json` files.
+ * Throws when one cannot be read or names another update.
+ */
+export function updateAttempts(infraDir: string, updateId: string): ReleaseAttemptRecord[] {
+  const directory = coreServices.releaseUpdateDirectory(infraDir, updateId);
+  return readdirSync(directory)
+    .flatMap((name) => {
+      const number = ATTEMPT_FILE.exec(name)?.[1];
+      return number === undefined ? [] : [{ number: Number(number), name }];
+    })
+    .sort((a, b) => a.number - b.number)
+    .map(({ name }) => {
+      const attempt = releaseAttemptRecordSchema.parse(
+        coreServices.readReleaseRecord(join(directory, name)),
+      );
+      if (attempt.updateId !== updateId) throw Error(`${name} names another update`);
+      return attempt;
+    });
+}
+
+/**
+ * The attempt the `resolve` attempt `attemptId` continues: the newest attempt
+ * of the update before it that is not itself a `resolve`. Throws when there
+ * is none.
+ */
+export function interruptedAttempt(
+  infraDir: string,
+  updateId: string,
+  attemptId: string,
+): ReleaseAttemptRecord {
+  const attempts = updateAttempts(infraDir, updateId);
+  const own = attempts.findIndex((entry) => entry.attemptId === attemptId);
+  if (own < 0) throw Error("The resolve attempt is not among the update's attempts");
+  const earlier = attempts
+    .slice(0, own)
+    .reverse()
+    .find((entry) => entry.mode !== "resolve");
+  if (!earlier) throw Error("The update has no interrupted attempt to resolve");
+  return earlier;
+}
+
+export type RevertStep = 1 | 2 | 3 | 4 | 5 | 6;
+
+/** A revert's phases, each mapped to the first step not yet done when it is the last one recorded. */
+const REVERT_STEPS: Readonly<Record<string, RevertStep>> = {
+  reverting: 1,
+  "revert-engines": 2,
+  "revert-restore": 3,
+  "revert-restored": 4,
+  "revert-release-services": 4,
+  "revert-start": 5,
+  soaking: 6,
+};
+
+/** The first revert step not yet done after a revert recorded `phase`; null for any other phase. */
+function revertStepAfter(phase: string | null): RevertStep | null {
+  return phase !== null && Object.hasOwn(REVERT_STEPS, phase)
+    ? (REVERT_STEPS[phase] ?? null)
+    : null;
+}
+
+/**
+ * The phase the update's revert reached, from the progress an earlier
+ * attempt left: a phase only a revert records counts as it is; `soaking`,
+ * which an apply or finish records too, counts when the attempt that
+ * recorded it was a revert, or a `resolve` of one; null otherwise. Throws
+ * when the attempt files cannot be read.
+ */
+export function revertPhaseOf(
+  infraDir: string,
+  updateId: string,
+  progress: Readonly<ReleaseProgress> | null,
+): string | null {
+  if (progress === null || revertStepAfter(progress.phase) === null) return null;
+  if (progress.phase !== "soaking") return progress.phase;
+  const owner = updateAttempts(infraDir, updateId).find(
+    (attempt) => attempt.attemptId === progress.attemptId,
+  );
+  if (owner?.mode === "revert") return progress.phase;
+  if (
+    owner?.mode === "resolve" &&
+    interruptedAttempt(infraDir, updateId, owner.attemptId).mode === "revert"
+  )
+    return progress.phase;
+  return null;
+}
+
+/**
+ * The first step the update's revert has not done, from the progress an
+ * earlier attempt left (see `revertPhaseOf`); step 1 when no revert recorded
+ * it. Throws when the attempt files cannot be read.
+ */
+export function earlierRevertStep(
+  infraDir: string,
+  updateId: string,
+  progress: Readonly<ReleaseProgress> | null,
+): RevertStep {
+  return revertStepAfter(revertPhaseOf(infraDir, updateId, progress)) ?? 1;
+}
+
 export type LoadedAttempt =
   | { kind: "plan"; attempt: ReleasePlanAttempt }
   | { kind: "update"; attempt: ReleaseAttemptRecord; update: ReleaseUpdateRecord };
 
-const ATTEMPT_FILE = /^attempt-[1-9][0-9]{0,5}\.json$/;
+const ATTEMPT_FILE = /^attempt-([1-9][0-9]{0,5})\.json$/;
 
 /**
  * Reads `plans/<canonical hex>/attempt.json` or `<updateId>/attempt-<n>.json`

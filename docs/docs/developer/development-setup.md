@@ -7,8 +7,12 @@ sidebar_position: 2
 # Development setup
 
 Run the Next.js web app and Fastify API on your host with hot reload, backed by
-local PostGIS and Valkey containers. This setup is for developing OpenMapX.
-For a container deployment, follow [Getting started](../install/getting-started.md).
+local PostGIS and Valkey containers. This setup is for developing OpenMapX: it
+works in a source checkout and runs the CLI as `pnpm openmapx`. A production
+instance needs no checkout, Node.js or pnpm: it runs the release's CLI through
+the `openmapx` launcher in an instance directory that `openmapx init` creates,
+and is updated with `openmapx update`. For a deployment, follow
+[Getting started](../install/getting-started.md).
 
 For the runtime model, read [How it works](../overview/how-it-works.md).
 
@@ -357,7 +361,8 @@ for full local verification and checks that run separately.
   the typed contracts integrations implement.
 - [Writing an integration](./writing-an-integration.md): a hands-on guide
   to building your own feature.
-- [CLI reference](./cli-reference.md): every `pnpm openmapx` command,
+- [CLI reference](./cli-reference.md): every CLI command (`pnpm openmapx` in a
+  checkout, `openmapx` on an instance),
   including the data and service-lifecycle ones this page only touched on.
 
 ## API migrations

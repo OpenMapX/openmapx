@@ -32,6 +32,15 @@
     },
     "memory": "512m",
     "restart": "unless-stopped",
+    "healthcheck": {
+      "type": "http",
+      "path": "/healthz",
+      "port": 3000,
+      "interval": "15s",
+      "timeout": "3s",
+      "retries": 5,
+      "startPeriod": "20s"
+    },
     "dependsOn": [
       {
         "service": "api",
@@ -39,6 +48,13 @@
       }
     ]
   },
+  "bindMounts": [
+    {
+      "source": "@infra:state/web",
+      "target": "/var/lib/openmapx/update-status",
+      "readOnly": true
+    }
+  ],
   "exposure": {
     "proxy": {
       "enabled": true,

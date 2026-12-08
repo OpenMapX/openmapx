@@ -352,7 +352,7 @@ describe("applyGeneratedHardlinks", () => {
 
     await expect(attempt).rejects.toBeInstanceOf(DataManagerUnavailableError);
     await expect(attempt).rejects.toThrow(
-      /not applied: data-manager applies it inside its container.*not reachable at http:\/\/127\.0\.0\.1:1\. Start data-manager.*then run pnpm openmapx data link/,
+      /not applied: data-manager applies it inside its container.*not reachable at http:\/\/127\.0\.0\.1:1\. Start data-manager.*then run openmapx data link/,
     );
     expect(existsSync(join(dataRoot(), "valhalla"))).toBe(false);
     expect(readdirSync(dataRoot()).sort()).toEqual(["osm"]);
@@ -421,7 +421,7 @@ describe("applyGeneratedHardlinksBeforeStart", () => {
     expect(ok).not.toHaveBeenCalled();
     const output = warn.mock.calls.flat().join("\n");
     expect(output).toMatch(/hardlink plan \(1 entry\) was not applied/);
-    expect(output).toMatch(/pnpm openmapx data link/);
+    expect(output).toMatch(/[Rr]un openmapx data link/);
     expect(existsSync(join(dataRoot(), "valhalla"))).toBe(false);
   });
 

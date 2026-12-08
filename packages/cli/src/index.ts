@@ -8,14 +8,20 @@ import { registerComposeCommands } from "./commands/compose";
 import { registerControlCommands } from "./commands/control";
 import { registerDataCommands } from "./commands/data";
 import { registerExtCommands } from "./commands/ext";
+import { registerInitCommand } from "./commands/init";
 import { registerIntegrationsCommands } from "./commands/integrations";
+import { registerLauncherCommands } from "./commands/launcher";
+import { registerReleaseCommands } from "./commands/release";
 import { registerServicesCommands } from "./commands/services";
 import { registerSystemCommands } from "./commands/system";
 import { registerTransitousCommands } from "./commands/transitous-bump";
+import { registerUpdateCommands } from "./commands/update";
 import { registerUsersCommands } from "./commands/users";
 import { fixedCliCommandExitCode } from "./lib/control-context";
 import { assertCliExecutionAvailable, withCliExecutionDeadline } from "./lib/execution-deadline";
 import { loadInfraEnv } from "./lib/infra-env";
+import { assertSupportedLauncherVersion } from "./lib/launcher-reexec";
+import { installOpenUpdateGuard } from "./lib/open-update-guard";
 import { log } from "./lib/output";
 
 // Mirror Docker Compose's behaviour: auto-load infra/docker/.env so that
@@ -32,6 +38,7 @@ program
   .version("1.0.0");
 
 registerServicesCommands(program);
+registerUpdateCommands(program);
 registerSystemCommands(program);
 registerIntegrationsCommands(program);
 registerComposeCommands(program);
@@ -43,11 +50,25 @@ registerUsersCommands(program);
 registerCheckCommand(program);
 registerCacheCommands(program);
 registerTransitousCommands(program);
+registerReleaseCommands(program);
+registerLauncherCommands(program);
+registerInitCommand(program);
 
 try {
   await withCliExecutionDeadline(process.argv.slice(2), async () => {
     loadInfraEnv();
-    program.hook("preAction", () => assertCliExecutionAvailable());
+    program.hook("preAction", (_command, action) => {
+      // `launcher` stays available under any launcher: it is how one replaces it.
+      if (action.parent?.name() !== "launcher") {
+        try {
+          assertSupportedLauncherVersion();
+        } catch (error) {
+          action.error((error as Error).message);
+        }
+      }
+      assertCliExecutionAvailable();
+    });
+    installOpenUpdateGuard(program);
     await program.parseAsync(process.argv);
   });
 } catch (error) {

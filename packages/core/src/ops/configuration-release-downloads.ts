@@ -4,7 +4,6 @@ import {
   RELEASE_PINNED_SERVICE_IDS,
   type ReleasePinnedServiceId,
 } from "../services/core-service-ids";
-import { configurationHandoffModeSchema } from "./configuration-handoff-records";
 export const CONFIGURATION_RELEASE_IMAGE_NAMES = [
   "api",
   "web",
@@ -44,8 +43,13 @@ export const configurationReleaseDownloadsSchema = z
       context.addIssue({ code: "custom", message: "Inconsistent release download metadata" });
   });
 export type ConfigurationReleaseDownloads = z.infer<typeof configurationReleaseDownloadsSchema>;
-export const configurationReleaseSelectionSchema = configurationHandoffModeSchema.options[1].omit({
-  kind: true,
+export const configurationReleaseSelectionSchema = z.strictObject({
+  releaseId: z
+    .string()
+    .min(1)
+    .max(128)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
+  manifestDigest: z.string().regex(/^[a-f0-9]{64}$/),
 });
 /** The image each pinned service runs, keyed by service ID. */
 export const configurationReleaseServiceImagesSchema = z.strictObject(

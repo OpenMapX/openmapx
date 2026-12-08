@@ -14,12 +14,34 @@ import {
   validateReadiness,
 } from "./product-release-plan.mjs";
 
-const fixedAssets = ["candidate.json", "release-manifest.json", "INSTALL.md", "notes.md"];
-const promotedFixedAssets = ["release-manifest.json", "notes.md"];
+const fixedAssets = [
+  "candidate.json",
+  "release-manifest.json",
+  "INSTALL.md",
+  "notes.md",
+  "openmapx",
+];
+const promotedFixedAssets = ["release-manifest.json", "notes.md", "openmapx"];
 function main(ports) {
   assert(ports.ref === "refs/heads/main", "Named release orchestration must run on main");
 }
-function assetsFor(candidate, digest, notes) {
+/** The host launcher the release's own ops-agent image prints, with that image as its bootstrap image. */
+async function launcherFor(manifest, ports) {
+  const image = manifest.images["ops-agent"];
+  assert(
+    typeof image === "string" && /^[^\s@]+@sha256:[a-f0-9]{64}$/.test(image),
+    "The release's ops-agent image is not named by its digest",
+  );
+  const script = await ports.launcher(image);
+  assert(
+    typeof script === "string" &&
+      script.startsWith("#!/bin/sh\n") &&
+      script.includes(`\nBOOTSTRAP_IMAGE='${image}'\n`),
+    "The ops-agent image printed no launcher for itself",
+  );
+  return script;
+}
+function assetsFor(candidate, digest, notes, launcher) {
   const envelope = {
     candidate,
     candidateHash: candidateHash(candidate),
@@ -29,15 +51,17 @@ function assetsFor(candidate, digest, notes) {
     "candidate.json": `${canonicalCandidate(envelope)}\n`,
     "release-manifest.json": `${canonicalCandidate(candidate.manifest)}\n`,
     "notes.md": notes,
-    "INSTALL.md": `# Candidate ${candidate.version}\n\nNot published until the owner approves the protected publishing job.\n\nCheck out ${candidate.repository} at exact source ${candidate.sourceRevision}. Use the installation instructions at that source. Set OPENMAPX_RELEASE=${digest} and OPENMAPX_RELEASE_MANIFEST_REPOSITORY=ghcr.io/${candidate.repository.toLowerCase().split("/")[0]}/release-manifest, then run pnpm openmapx compose release for a clean installation. For an existing installation, use compose release --check and the authenticated system update workflow in the upgrading guide; do not replace its running Data Manager pin with bare compose release. Both resolve the exact staged candidate; no preview fallback is permitted.\n\nRehearse clean installation${candidate.manifest.product.upgradeOrigins.length > 0 ? ` and ${candidate.manifest.product.upgradeOrigins.join(", ")} upgrade` : ""}, selected service health and critical flows. openmapx control rollback refuses to return to a release older than the database's newest migration; restore a backup for that. Record actual recovery limits and evidence in readiness.json; no backups are created automatically by these instructions.\n`,
+    openmapx: launcher,
+    "INSTALL.md": `# Candidate ${candidate.version}\n\nNot published until the owner approves the protected publishing job.\n\nFor a clean installation, download this release's openmapx launcher asset, check it against SHA256SUMS, install it with sudo install -m 0755 openmapx /usr/local/bin/openmapx, create the instance directory for the account that runs the stack (sudo install -d -o <account> -g <group> <instance directory>; a service account cannot create a directory under /srv itself), and run openmapx init <instance directory> as that account, which needs access to the Docker socket, or with sudo openmapx init <instance directory> (the launcher runs it as the directory's owner). In the instance's infra/docker/.env fill in POSTGRES_PASSWORD and BETTER_AUTH_SECRET and check DOCKER_GID, which init sets to the group of /var/run/docker.sock; set OPENMAPX_RELEASE=${digest} and OPENMAPX_RELEASE_MANIFEST_REPOSITORY=ghcr.io/${candidate.repository.toLowerCase().split("/")[0]}/release-manifest, then run openmapx compose release in the instance directory. For an existing installation, install this release's openmapx launcher asset after checking it against SHA256SUMS, then use openmapx update check and the authenticated openmapx update apply workflow in the upgrading guide; do not replace its running Data Manager pin with bare compose release. Both resolve the exact staged candidate; no preview fallback is permitted.\n\nRehearse clean installation${candidate.manifest.product.upgradeOrigins.length > 0 ? ` and ${candidate.manifest.product.upgradeOrigins.join(", ")} upgrade` : ""}, selected service health and critical flows. openmapx control rollback refuses to return to a release older than the database's newest migration; restore a backup for that. Record actual recovery limits and evidence in readiness.json; no backups are created automatically by these instructions.\n`,
   };
   assets.SHA256SUMS = fixedAssets.map((name) => `${sha256(assets[name])}  ${name}\n`).join("");
   return assets;
 }
-function promotedAssetsFor(manifest, notes) {
+function promotedAssetsFor(manifest, notes, launcher) {
   const assets = {
     "release-manifest.json": `${canonicalCandidate(manifest)}\n`,
     "notes.md": notes,
+    openmapx: launcher,
   };
   assets.SHA256SUMS = promotedFixedAssets
     .map((name) => `${sha256(assets[name])}  ${name}\n`)
@@ -89,6 +113,7 @@ export async function prepareProductRelease({ sourceRunId }, ports) {
   );
   const candidate = planProductRelease(input);
   await ports.verifyTagTarget(candidate.version, candidate.sourceRevision, "check");
+  const launcher = await launcherFor(candidate.manifest, ports);
   const existing = await ports.draft(candidate.version);
   if (existing?.assets["candidate.json"]) {
     const prior = JSON.parse(existing.assets["candidate.json"]);
@@ -103,7 +128,7 @@ export async function prepareProductRelease({ sourceRunId }, ports) {
           canonicalCandidate(candidate.manifest),
       "Existing candidate metadata mismatch",
     );
-    const expected = assetsFor(candidate, prior.candidateManifestDigest, input.notes);
+    const expected = assetsFor(candidate, prior.candidateManifestDigest, input.notes, launcher);
     for (const [name, bytes] of Object.entries(existing.assets))
       if (name !== "readiness.json")
         assert(expected[name] === bytes, `Conflicting draft asset ${name}`);
@@ -127,7 +152,7 @@ export async function prepareProductRelease({ sourceRunId }, ports) {
     target: candidate.sourceRevision,
     draft: true,
     prerelease: true,
-    assets: assetsFor(candidate, digest, input.notes),
+    assets: assetsFor(candidate, digest, input.notes, launcher),
   });
   return {
     version: candidate.version,
@@ -179,7 +204,12 @@ async function inspect({ version, expectedCandidateHash }, ports) {
     draft.target === candidate.sourceRevision && /^[a-f0-9]{40}$/.test(draft.target),
     "Draft source target mismatch",
   );
-  const expected = assetsFor(candidate, envelope.candidateManifestDigest, draft.assets["notes.md"]);
+  const expected = assetsFor(
+    candidate,
+    envelope.candidateManifestDigest,
+    draft.assets["notes.md"],
+    await launcherFor(candidate.manifest, ports),
+  );
   assert(
     sha256(draft.assets["notes.md"]) === candidate.notesSha256 &&
       draft.body === source.notes &&
@@ -419,7 +449,11 @@ export async function promoteProductRelease({ from, version }, ports) {
     promotedManifest = buildPromotedManifest(sourceManifest, targetTag, targetVersion, createdAt);
   }
 
-  const expectedAssets = promotedAssetsFor(promotedManifest, notes);
+  const expectedAssets = promotedAssetsFor(
+    promotedManifest,
+    notes,
+    await launcherFor(promotedManifest, ports),
+  );
   let manifestDigest;
   if (existingTarget && !existingTarget.draft) {
     manifestDigest = await ports.resolveManifestDigest(targetTag);

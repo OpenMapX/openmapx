@@ -198,7 +198,9 @@ export async function replaceServices(input: {
     }
   };
   progress.record({ phase: "replacing" });
-  for (const serviceId of coreServices.selfUpdateServiceOrder(input.serviceIds)) {
+  const order =
+    input.serviceIds.length === 0 ? [] : coreServices.selfUpdateServiceOrder(input.serviceIds);
+  for (const serviceId of order) {
     forward();
     progress.recordService(serviceId, "recreate_attempted");
     try {
@@ -225,6 +227,38 @@ export async function replaceServices(input: {
     }
   }
   return { replaced, verifiedAt, restartCounts, containerIds, failed: null, message: null };
+}
+
+/**
+ * The containers of services an earlier attempt verified, as a soak takes
+ * them: each one's current container and `RestartCount`, verified now. A
+ * service without a readable container is left out, so the soak fails it.
+ */
+export async function observeVerified(
+  serviceIds: readonly string[],
+  clock: HelperClock = systemClock,
+): Promise<{
+  verifiedAt: Record<string, string>;
+  restartCounts: Record<string, number>;
+  containerIds: Record<string, string>;
+}> {
+  const verifiedAt: Record<string, string> = {};
+  const restartCounts: Record<string, number> = {};
+  const containerIds: Record<string, string> = {};
+  for (const serviceId of serviceIds) {
+    let state: ContainerState;
+    try {
+      const containerId = await containerOf(serviceId);
+      if (!containerId) continue;
+      state = await inspectState(containerId);
+    } catch {
+      continue;
+    }
+    verifiedAt[serviceId] = isoAt(clock.now());
+    restartCounts[serviceId] = state.restartCount;
+    containerIds[serviceId] = state.id;
+  }
+  return { verifiedAt, restartCounts, containerIds };
 }
 
 /** Why a replaced service fails the soak, or null while it holds. */
@@ -318,6 +352,8 @@ export async function rollbackServices(input: {
   progress: ProgressWriter;
   signal: AbortSignal;
   clock?: HelperClock;
+  /** The attempt's phase while it rolls back; null leaves the phase the caller recorded. */
+  phase?: string | null;
 }): Promise<boolean> {
   const { infraDir, lease, progress } = input;
   const clock = input.clock ?? systemClock;
@@ -330,7 +366,8 @@ export async function rollbackServices(input: {
   }
   const committed = progress.current.committedRevisionId;
   let restored = true;
-  progress.record({ phase: "rolling_back" });
+  const phase = input.phase === undefined ? "rolling_back" : input.phase;
+  if (phase !== null) progress.record({ phase });
   for (const serviceId of coreServices.selfUpdateServiceOrder(input.serviceIds).reverse()) {
     try {
       if (original.has(serviceId)) {

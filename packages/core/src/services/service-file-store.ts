@@ -448,7 +448,7 @@ export function appliedServiceFilePath(
     : null;
   if (!absolute || !existsSync(absolute)) {
     throw new ServiceFileError(
-      `The applied configuration has no copy of services/${serviceId}/${path}. Render the stack first: pnpm openmapx compose render.`,
+      `The applied configuration has no copy of services/${serviceId}/${path}. Render the stack first: openmapx compose render.`,
     );
   }
   return absolute;

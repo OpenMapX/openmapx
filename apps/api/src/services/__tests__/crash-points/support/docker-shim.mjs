@@ -21,8 +21,24 @@ if (!engine) {
 
 const stdinCommands = new Set(["load", "login"]);
 
+/** A restore's `compose exec` that reads its input: `pg_restore` of an archive,
+ * or `psql` of a script. A backup's `pg_dump` keeps its stdin open until it
+ * ends, so no other `compose exec` is read. */
+function composeExecReadsStdin() {
+  return (
+    args[0] === "compose" &&
+    args.includes("exec") &&
+    (args.includes("pg_restore") || (args.includes("psql") && !args.includes("-c")))
+  );
+}
+
 async function readStdin() {
-  if (!stdinCommands.has(args[0]) && !(args[0] === "exec" && args.includes("-i"))) return "";
+  if (
+    !stdinCommands.has(args[0]) &&
+    !(args[0] === "exec" && args.includes("-i")) &&
+    !composeExecReadsStdin()
+  )
+    return "";
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
   return Buffer.concat(chunks).toString("base64");

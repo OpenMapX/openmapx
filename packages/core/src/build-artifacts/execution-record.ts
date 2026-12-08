@@ -279,6 +279,8 @@ function requestedAdmission(
       "transit-maintenance",
       ...LOCAL_DATA_EXECUTION_KINDS,
       "configurationMaintenance.prepare",
+      "release.finish",
+      "release.revert",
       "configurationHandoff.prepare",
       "configuration-helper",
     ].includes(input.kind) ||
@@ -577,6 +579,8 @@ const effectObservationSchema = z.discriminatedUnion("kind", [
     exitCode: z.literal(0),
   }),
   z.strictObject({ kind: z.literal("not-started") }),
+  /** A finish or revert whose effect began and whose update has no attempt under its root. */
+  z.strictObject({ kind: z.literal("release-attempt-not-written"), updateId: uuid, leaseId: uuid }),
   z.strictObject({ kind: z.literal("unresolved") }),
   z.strictObject({ kind: z.literal("reported-failure") }),
 ]);
@@ -814,6 +818,20 @@ function receiptSettlement(
       if (progress.effectStartedAt !== null)
         throw Error("Started effects require containment evidence");
       return { outcome: "failed_without_effect", publication: "not_started" };
+    case "release-attempt-not-written": {
+      // The root's effect begins immediately before its attempt file is
+      // written, and nothing else of it happens before that file exists.
+      const operation = opsOperationSchema.parse(handle.operation);
+      if (
+        handle.installation.fixedChildId ||
+        handle.installation.installation.role !== "ops-agent" ||
+        (operation.kind !== "release.finish" && operation.kind !== "release.revert") ||
+        handle.kind !== operation.kind ||
+        operation.updateId !== receipt.updateId
+      )
+        throw Error("Only an agent's finish or revert root writes no attempt");
+      return { outcome: "failed_without_effect", publication: "not_started" };
+    }
     case "ops-result": {
       receipt.result = parseBoundedOpsResult(handle.kind as OpsOperationKind, receipt.result);
       const result = receipt.result as { outcome?: string };
@@ -1014,6 +1032,7 @@ const PREPARED_MAINTENANCE_PHASES: readonly string[] = [
   "maintenance-hardlinks",
   "maintenance-recreate",
   "maintenance-handoff",
+  "release-handoff",
 ];
 /** Whether `phase` may still issue: only the protocol's prepared edges outlive the worker. */
 function assertDelegationForward(

@@ -33,6 +33,7 @@ import {
   isIntegrationFilePath,
   isMapLibreRuntimeAssetPath,
   isNetworkOnlyApiPath,
+  isNetworkOnlyAppPath,
   isOfflinePackageArchivePath,
   isOnlineStyleReachabilityProbe,
   isStalePrecacheName,
@@ -245,6 +246,14 @@ const serwist = new Serwist({
         matcher: ({ request, url }: { request: Request; url: URL }) =>
           url.pathname.startsWith("/api/") &&
           (request.method !== "GET" || isNetworkOnlyApiPath(url.pathname)),
+        handler: ({ request }: { request: Request }) => fetch(request),
+      },
+
+      // The update status and health probe answer `no-store`, which Serwist's
+      // same-origin default rule would still store.
+      {
+        matcher: ({ url }: { url: URL }) =>
+          url.origin === self.location.origin && isNetworkOnlyAppPath(url.pathname),
         handler: ({ request }: { request: Request }) => fetch(request),
       },
 

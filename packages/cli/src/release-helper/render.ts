@@ -4,9 +4,9 @@
  * desired selection less the services this release cannot run, the
  * candidate's release pins and the images the PostgreSQL guard holds.
  */
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
@@ -42,22 +42,50 @@ export async function helperDocker(args: readonly string[]): Promise<string> {
   return typeof result.stdout === "string" ? result.stdout : "";
 }
 
-/** `repository[:tag][@sha256:digest]` as a container definition's image fields. */
-function heldContainer(
-  container: coreServices.ServiceManifest["container"],
-  reference: string,
-): coreServices.ServiceManifest["container"] {
-  const [named = "", digest, ...extra] = reference.split("@");
-  const colon = named.lastIndexOf(":");
-  const tagged = colon > named.lastIndexOf("/");
-  if (extra.length > 0 || !named) throw new Error(`Invalid held image reference ${reference}`);
-  const { digest: _previous, ...rest } = container;
-  return {
-    ...rest,
-    image: tagged ? named.slice(0, colon) : named,
-    tag: tagged ? named.slice(colon + 1) : "latest",
-    ...(digest ? { digest } : {}),
-  };
+/**
+ * Inspects containers listed before with `format`, leaving out each one
+ * removed since: one `docker container inspect` line per container that
+ * still exists.
+ */
+export async function inspectListedContainers(
+  ids: readonly string[],
+  format: string,
+): Promise<string[]> {
+  const { output } = await coreServices.inspectListedContainers(ids, (listed) =>
+    helperDocker(["container", "inspect", "--format", format, ...listed]),
+  );
+  return output.split(/\r?\n/).filter((line) => line.trim());
+}
+
+/**
+ * The services the PostgreSQL major guard holds for the candidate: its render
+ * without holds names the images each enabled service would run. A
+ * candidate image that cannot be inspected refuses apply and resolve; a plan,
+ * which runs before the images are pulled, passes `undecided` and leaves it
+ * to apply.
+ */
+export async function candidateEngineHolds(input: {
+  rootDir: string;
+  update: Pick<ReleaseUpdateRecord, "to">;
+  unreadableCandidate?: "refuse" | "undecided";
+}): Promise<coreServices.EngineHold[]> {
+  const render = await renderCandidate({
+    rootDir: input.rootDir,
+    update: input.update,
+    commit: false,
+  });
+  try {
+    return await coreServices.engineHolds({
+      infraDir: repoPaths(input.rootDir).infraDir,
+      candidateImages: Object.fromEntries(
+        render.enabledServiceIds.map((id, index) => [id, render.imageReferences[index] ?? ""]),
+      ),
+      run: helperDocker,
+      unreadableCandidate: input.unreadableCandidate ?? "refuse",
+    });
+  } finally {
+    rmSync(dirname(render.composeFile), { recursive: true, force: true });
+  }
 }
 
 export async function renderCandidate(input: {
@@ -65,12 +93,16 @@ export async function renderCandidate(input: {
   update: Pick<ReleaseUpdateRecord, "to">;
   commit: boolean;
   holds?: Readonly<Record<string, string>>;
+  /** The guard's holds: each service renders its held image, and a commit records them. */
+  engineHolds?: readonly coreServices.EngineHold[];
   /**
    * For a commit: the generation that must still be current when the
    * pointer moves. Another generation made current meanwhile refuses the
    * commit instead of being replaced by one rendered from older inputs.
    */
   expectedCurrentRevisionId?: string;
+  /** For a commit: the revision id the generation is committed under; omitted, a fresh one. */
+  revisionId?: string;
 }): Promise<CandidateRender> {
   const paths = repoPaths(input.rootDir);
   const { infraDir } = paths;
@@ -96,16 +128,21 @@ export async function renderCandidate(input: {
   // the helper's own environment holds none of them.
   const env = readInfraEnv(paths.root);
   const applied = applyServiceSelection(registry, { rootDir: paths.root, env });
+  if (input.holds !== undefined && input.engineHolds !== undefined)
+    throw new Error("A render takes either holds or the guard's holds");
+  const holds =
+    input.holds ??
+    Object.fromEntries((input.engineHolds ?? []).map((hold) => [hold.serviceId, hold.heldImage]));
   const held: Record<string, string> = {};
   const services = registry.list().map((service) => {
-    const reference = input.holds?.[service.manifest.id];
+    const reference = holds[service.manifest.id];
     if (reference === undefined) return service;
     held[service.manifest.id] = reference;
     return {
       ...service,
       manifest: {
         ...service.manifest,
-        container: heldContainer(service.manifest.container, reference),
+        container: coreServices.heldServiceContainer(service.manifest.container, reference),
       },
     };
   });
@@ -150,7 +187,9 @@ export async function renderCandidate(input: {
       ...(input.expectedCurrentRevisionId === undefined
         ? {}
         : { expectedCurrentRevisionId: input.expectedCurrentRevisionId }),
+      ...(input.revisionId === undefined ? {} : { revisionId: input.revisionId }),
       ...(to.ociDigest === null ? {} : { releaseOciDigest: to.ociDigest }),
+      ...(input.engineHolds === undefined ? {} : { engineHolds: input.engineHolds }),
       imageIds: (references) =>
         coreServices.inspectLocalImageIds(references, (args) => helperDocker(args)),
     });

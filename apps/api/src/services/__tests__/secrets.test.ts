@@ -201,7 +201,7 @@ describe("crypto layer", () => {
     it("returns false when the key is unset", () => {
       vi.stubEnv("OPENMAPX_SECRETS_KEY", undefined);
       expect(isSecretsConfigured()).toBe(false);
-      expect(() => encrypt("x", AAD)).toThrow(/run `pnpm openmapx compose render`/);
+      expect(() => encrypt("x", AAD)).toThrow(/run `openmapx compose render`/);
     });
 
     it("reads the key from the file OPENMAPX_SECRETS_KEY_FILE names", () => {
@@ -243,7 +243,7 @@ describe("crypto layer", () => {
     it("names a missing key and how to generate it", () => {
       vi.stubEnv("OPENMAPX_SECRETS_KEY", undefined);
       vi.stubEnv("OPENMAPX_SECRETS_KEY_FILE", undefined);
-      expect(secretsKeyProblem()).toMatch(/not configured.*pnpm openmapx compose render/);
+      expect(secretsKeyProblem()).toMatch(/not configured.*openmapx compose render/);
     });
 
     it("names both variables when both are set", () => {
@@ -282,7 +282,7 @@ describe("crypto layer", () => {
         vi.stubEnv("OPENMAPX_SECRETS_KEY_UID", undefined);
         vi.stubEnv("OPENMAPX_SECRETS_KEY_FILE", join(directory, "absent-key"));
         expect(secretsKeyProblem()).toMatch(
-          /^Secrets key file is missing or unreadable.*pnpm openmapx compose render/,
+          /^Secrets key file is missing or unreadable.*openmapx compose render/,
         );
       } finally {
         rmSync(directory, { recursive: true, force: true });

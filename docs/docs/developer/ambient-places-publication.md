@@ -195,11 +195,11 @@ Planet publication is an explicit workload, not an API boot task. On the chosen
 preparation host, use the existing authenticated data-manager/CLI workflow in order:
 
 ```bash
-pnpm openmapx data download osm planet
-pnpm openmapx data search-index build planet
-pnpm openmapx data search-index status
-pnpm openmapx data overture-sync planet
-pnpm openmapx data overture-status
+openmapx data download osm planet
+openmapx data search-index build planet
+openmapx data search-index status
+openmapx data overture-sync planet
+openmapx data overture-status
 ```
 
 Wait for each job to finish before the next command. Keep the same downloaded

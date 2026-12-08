@@ -256,13 +256,13 @@ Full shutdown stops the panel and its agent, so the page shows a copyable host
 command instead of a nonfunctional stop button:
 
 ```bash
-pnpm openmapx compose down
+openmapx compose down
 ```
 
 Volumes remain intact. Destructive volume removal and recovery while the agent is
 unavailable are host procedures; see [Managing services](../install/managing-services.md).
 There is no generated Compose file to hand-edit. The host render command remains
-`pnpm openmapx compose render`.
+`openmapx compose render`.
 
 ## Platform ownership
 
@@ -330,7 +330,7 @@ sync/resume. Destructive cleanup requires confirmation. See
 Choose a downloaded region and build explicitly, or run:
 
 ```bash
-pnpm openmapx data search-index build [region]
+openmapx data search-index build [region]
 ```
 
 The job requires PostGIS and Osmium Tool. It streams into staging, builds
@@ -370,7 +370,7 @@ older release wrote, and refreshes monthly.
 Choose **Rebuild now**, or run:
 
 ```bash
-pnpm openmapx data notable-places build
+openmapx data notable-places build
 ```
 
 The job queries SPARQL, stages and validates the result, then swaps the
@@ -508,23 +508,23 @@ that requested such an operation ends failed with the error code
 If a service reports a busy target, writer or lock after a crash, recover from the
 host:
 
-1. Run `pnpm openmapx control status`. It lists the held leases with their
+1. Run `openmapx control status`. It lists the held leases with their
    operation keys and children, the agent operations without a final outcome, and
    the holders of the configuration writer, lease store and backup store locks.
 2. For an operation whose outcome is unknown, check the containers (the command
    prints what Docker reports for the held services), then record the outcome
-   with `pnpm openmapx control resolve --op <key> --as committed|failed`. This
+   with `openmapx control resolve --op <key> --as committed|failed`. This
    releases the lease; for a configuration maintenance it also settles Data
    Manager's configuration fence. Data Manager settles its own jobs when it
    starts and during recovery, so `control resolve` refuses a lease Data Manager
    owns; `control clear` is the explicit release for one it cannot settle.
-3. For a lease whose holder is gone, `pnpm openmapx control clear --op <key>`
+3. For a lease whose holder is gone, `openmapx control clear --op <key>`
    drops it. A cleared configuration maintenance leaves the fence prepared until
    you resolve the same operation.
 4. A lock is reclaimed automatically when its holder is provably gone. When it is
    not (on macOS, or a host CLI holder seen from a container), first check that
    the named process has exited, then run
-   `pnpm openmapx control clear --lock writer|leases|backups`.
+   `openmapx control clear --lock writer|leases|backups`.
 
 Every clear and resolve is appended to
 `infra/docker/state/ops-agent/control-audit.jsonl` and printed. Do not delete the

@@ -111,6 +111,8 @@ export { mangroveKeypair, mangroveKeypairWrap } from "./mangrove-keypair-schema"
 // Short-lived system-browser → WebView session handoff
 export { mobileAuthHandoff } from "./mobile-auth-handoff-schema";
 export { platformConfigurationPreview } from "./platform-configuration-preview-schema";
+// The scheduled update check's single row
+export { platformUpdateCheck } from "./platform-update-check-schema";
 // Export-download authentication assurance and purpose-bound challenges
 export { sessionAuthAssurance } from "./privacy-auth-schema";
 // GDPR subject-access request lifecycle and encrypted artifact metadata

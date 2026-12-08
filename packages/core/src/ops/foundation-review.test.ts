@@ -46,6 +46,7 @@ const requiredKinds = [
   "serviceConfig.apply",
   "integrationConfig.apply",
   "vault.apply",
+  "release.status",
 ] as const;
 
 describe("reviewed ops foundation contract", () => {
@@ -59,6 +60,8 @@ describe("reviewed ops foundation contract", () => {
     const extendedBudgets: Record<string, number> = {
       "release.images.pull": 3600_000,
       "configurationMaintenance.prepare": RELEASE_MAINTENANCE_BUDGET_MS,
+      "release.finish": RELEASE_MAINTENANCE_BUDGET_MS,
+      "release.revert": RELEASE_MAINTENANCE_BUDGET_MS,
       "configurationMaintenance.apply": 3600_000,
       "artifactTransfer.validate": 72 * 3600_000,
       "artifactTransfer.import": 72 * 3600_000,
@@ -93,6 +96,12 @@ describe("reviewed ops foundation contract", () => {
       timeoutMs: RELEASE_MAINTENANCE_BUDGET_MS,
     });
     expect(OPS_KIND_POLICIES["configurationMaintenance.apply"].timeoutMs).toBe(60 * 60_000);
+    expect(OPS_KIND_POLICIES["release.status"]).toMatchObject({
+      role: "api",
+      execution: "sync",
+      timeoutMs: 15_000,
+      maxResultBytes: 256 * 1024,
+    });
     for (const kind of [
       "service.logs.follow",
       "service.pull",

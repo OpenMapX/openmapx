@@ -12,7 +12,10 @@ import { dirname, isAbsolute, join } from "node:path";
 import { services as coreServices } from "@openmapx/core/server";
 import { runApplyMode } from "./apply";
 import { type LoadedAttempt, loadAttempt } from "./attempt";
+import { runFinishMode } from "./finish";
 import { runPlanMode } from "./plan";
+import { runResolveMode } from "./resolve";
+import { runRevertMode } from "./revert";
 
 const MESSAGE_LENGTH = 512;
 
@@ -55,25 +58,27 @@ export async function runReleaseHelper(env: NodeJS.ProcessEnv = process.env): Pr
       await runPlanMode({ rootDir, attempt: loaded.attempt });
       return 0;
     }
-    if (loaded.attempt.mode === "apply") {
-      // `docker stop` cancels forward work; restoring and the outcome still follow.
-      const cancel = new AbortController();
-      const stop = () => cancel.abort();
-      process.once("SIGTERM", stop);
-      try {
-        await runApplyMode({
-          rootDir,
-          attempt: loaded.attempt,
-          update: loaded.update,
-          signal: cancel.signal,
-        });
-      } finally {
-        process.off("SIGTERM", stop);
-      }
-      return 0;
+    const run = {
+      apply: runApplyMode,
+      resolve: runResolveMode,
+      finish: runFinishMode,
+      revert: runRevertMode,
+    }[loaded.attempt.mode];
+    // `docker stop` cancels forward work; restoring and the outcome still follow.
+    const cancel = new AbortController();
+    const stop = () => cancel.abort();
+    process.once("SIGTERM", stop);
+    try {
+      await run({
+        rootDir,
+        attempt: loaded.attempt,
+        update: loaded.update,
+        signal: cancel.signal,
+      });
+    } finally {
+      process.off("SIGTERM", stop);
     }
-    process.stderr.write(`release_helper_failed: mode ${loaded.attempt.mode} is not available\n`);
-    return 1;
+    return 0;
   } catch (error) {
     process.stderr.write(`release_helper_failed: ${failureLine(error)}\n`);
     return 1;

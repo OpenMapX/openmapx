@@ -96,6 +96,19 @@ export const vaultApplyOperationSchema = z.strictObject({
   payloadDigest: z.string().regex(/^[a-f0-9]{64}$/),
   expectedCurrentRevisionId: configurationGenerationRevisionSchema.nullable(),
 });
+/** The release maintenance's one step: the agent launches the candidate's
+ * release helper, which applies the release and reports its outcome. */
+export const releaseHelperOperationSchema = z.strictObject({
+  kind: z.literal("release-helper"),
+  maintenanceId: z.uuid(),
+  candidateId: z.uuid(),
+  releaseId: stableIdSchema,
+  manifestDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  planDigest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+});
 export const configurationMaintenanceEffectOperationSchema = z.discriminatedUnion("kind", [
   configurationHardlinksApplyOperationSchema,
   stackRenderOperationSchema,
@@ -106,4 +119,5 @@ export const configurationMaintenanceEffectOperationSchema = z.discriminatedUnio
   integrationConfigApplyOperationSchema,
   vaultApplyOperationSchema,
   configurationHandoffPrepareOperationSchema,
+  releaseHelperOperationSchema,
 ]);

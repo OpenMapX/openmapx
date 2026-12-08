@@ -1,8 +1,14 @@
 import z from "zod/v4";
+import type { ReleaseOutcome } from "../../../ops/release-helper-records";
+import { engineHoldSchema, releaseRootHoldSchema } from "../../../ops/release-holds";
 import { RELEASE_REFUSAL_CODES, RELEASE_RELATIONS } from "../../../services/release-selection";
 import { storageStatusSchema, unavailableSchema } from "../../../storage/storage-schema";
 import { type AdminOperation, adminCommonResponses, adminJson } from "../admin";
-import { adminServiceAcceptedSchema, adminServiceEmptyMutationSchema } from "./common";
+import {
+  adminServiceAcceptedSchema,
+  adminServiceEmptyMutationSchema,
+  adminServiceIdempotencyHeadersSchema,
+} from "./common";
 
 export const ADMIN_SYSTEM_UPDATE_CONFIRMATION = "UPDATE OPENMAPX";
 const releaseIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
@@ -24,9 +30,78 @@ export const adminSystemImageSchema = z.strictObject({
   releaseMember: z.boolean(),
   status: z.enum(["up-to-date", "update-available", "not-running", "unknown"]),
 });
+const isoTimeSchema = z.iso.datetime({ offset: true });
+/** The outcomes of an update, as `release.status` reports them. */
+export const ADMIN_SYSTEM_UPDATE_OUTCOMES = [
+  "committed",
+  "contained",
+  "rolled_back",
+  "partial",
+  "reverted",
+  "unknown",
+] as const satisfies readonly ReleaseOutcome[];
+/**
+ * The newest recorded update. `outcome` and `phase` are null before its
+ * helper wrote progress; `open` means finishing it or returning to
+ * `fromRelease` is the only way on. `backup` is the pre-update backup the
+ * return restores; its `createdAt` is null when the backup list could not be
+ * read or no longer holds it.
+ */
+export const adminSystemUpdateSchema = z.strictObject({
+  updateId: z.uuid(),
+  fromRelease: z.string().max(128),
+  toRelease: z.string().max(128),
+  outcome: z.enum(ADMIN_SYSTEM_UPDATE_OUTCOMES).nullable(),
+  phase: z.string().max(64).nullable(),
+  open: z.boolean(),
+  failedService: z.string().max(128).nullable(),
+  message: z.string().max(1024).nullable(),
+  backup: z
+    .strictObject({ name: z.string().max(128), createdAt: isoTimeSchema.nullable() })
+    .nullable(),
+});
+/**
+ * The scheduled update check. `outcome` is `checking` while an attempt runs;
+ * `error` is the error of the last finished attempt, kept while a later one
+ * runs, so it is the last failure rather than the running check's.
+ */
+export const adminSystemUpdateCheckSchema = z.strictObject({
+  at: isoTimeSchema,
+  outcome: z.enum(["succeeded", "failed", "checking"]),
+  lastSuccessAt: isoTimeSchema.nullable(),
+  error: z.string().max(1000).nullable(),
+});
 export const adminSystemStatusSchema = z.strictObject({
   deployment: adminSystemDeploymentSchema,
   images: z.array(adminSystemImageSchema),
+  /**
+   * Null when no update was recorded; see `lastUpdateUnreadable`. This and the
+   * other update fields are always sent; they are optional so that a host CLI
+   * of a newer release can still read the status of the API it updates.
+   */
+  update: adminSystemUpdateSchema.nullable().optional(),
+  /** Present, with `update` null, when the agent did not say: unknown, not "no update". */
+  lastUpdateUnreadable: z.literal(true).optional(),
+  /** Finish or revert roots the agent keeps held because their state cannot be read. */
+  heldRoots: z.array(releaseRootHoldSchema).max(64).optional(),
+  /** Services the PostgreSQL major guard keeps at an earlier image. */
+  engineHolds: z.array(engineHoldSchema).max(64).optional(),
+  /** How many services differ from the current configuration; null when unknown. */
+  drift: z.strictObject({ count: z.number().int().nonnegative() }).nullable().optional(),
+  /** Whether `.env` changed since the last apply; false when the agent does not say. */
+  environmentChanged: z.boolean().optional(),
+  /**
+   * Whether `.env` differs from what the generation a return to the open
+   * update's previous release starts with recorded of it; null when no update
+   * is open or the agent could not compare them.
+   */
+  revertEnvironmentChanged: z.boolean().nullable().optional(),
+  /** Null before the first scheduled check; see `lastCheckUnreadable`. */
+  lastCheck: adminSystemUpdateCheckSchema.nullable().optional(),
+  /** Present, with `lastCheck` null, when the check's record could not be read. */
+  lastCheckUnreadable: z.literal(true).optional(),
+  /** When the next scheduled check is due; null when automatic checks are off or unknown. */
+  nextCheckAt: isoTimeSchema.nullable().optional(),
   release: z.strictObject({
     configuredSelector: z.string().optional(),
     /** The release the applied configuration pins, which the services run. */
@@ -61,6 +136,12 @@ export const adminSystemStatusSchema = z.strictObject({
       .string()
       .regex(/^[a-f0-9]{40}$/)
       .optional(),
+    currentSourceRevision: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/)
+      .optional(),
+    /** When the running release was built. */
+    currentCreatedAt: isoTimeSchema.optional(),
     currentImagesBytes: z.number().int().nonnegative().safe().optional(),
     /**
      * The checked release's extension protocols. Absent when it publishes
@@ -93,6 +174,14 @@ export const adminSystemUpdateInputSchema = z.strictObject({
   createBackup: z.boolean().optional(),
   releaseId: releaseIdSchema,
   expectedDigest: digestSchema,
+});
+export const ADMIN_SYSTEM_REVERT_CONFIRMATION = "REVERT OPENMAPX";
+/** Finishes the open update this id names. */
+export const adminSystemUpdateFinishInputSchema = z.strictObject({ updateId: z.uuid() });
+/** Returns to the release before the open update this id names, restoring the update's backup. */
+export const adminSystemRevertInputSchema = z.strictObject({
+  updateId: z.uuid(),
+  confirmation: z.literal(ADMIN_SYSTEM_REVERT_CONFIRMATION),
 });
 /** An active maintenance job (named when known) or host maintenance being unavailable. */
 export const adminSystemConflictSchema = z.union([
@@ -129,11 +218,38 @@ export const systemAdminOperations = {
     request: { body: adminServiceEmptyMutationSchema },
     responses: maintenanceResponses,
   },
+  /** With an Idempotency-Key, the same administrator, key and body answer with
+   * the job the first request started; the key with another body is refused. */
   applyAdminSystemUpdate: {
     method: "POST",
     path: "/api/admin/system/updates/apply",
     auth: "admin",
-    request: { body: adminSystemUpdateInputSchema },
+    request: {
+      headers: adminServiceIdempotencyHeadersSchema.partial(),
+      body: adminSystemUpdateInputSchema,
+    },
+    responses: maintenanceResponses,
+  },
+  finishAdminSystemUpdate: {
+    method: "POST",
+    path: "/api/admin/system/updates/finish",
+    auth: "admin",
+    request: { body: adminSystemUpdateFinishInputSchema },
+    responses: maintenanceResponses,
+  },
+  revertAdminSystemUpdate: {
+    method: "POST",
+    path: "/api/admin/system/updates/revert",
+    auth: "admin",
+    request: { body: adminSystemRevertInputSchema },
+    responses: maintenanceResponses,
+  },
+  /** Recreates the services whose container drifted from the current configuration. */
+  convergeAdminSystem: {
+    method: "POST",
+    path: "/api/admin/system/converge",
+    auth: "admin",
+    request: { body: adminServiceEmptyMutationSchema },
     responses: maintenanceResponses,
   },
   runAdminSystemDiagnostics: {
@@ -147,3 +263,4 @@ export const systemAdminOperations = {
 
 export type AdminSystemStatus = z.infer<typeof adminSystemStatusSchema>;
 export type AdminSystemImage = z.infer<typeof adminSystemImageSchema>;
+export type AdminSystemUpdate = z.infer<typeof adminSystemUpdateSchema>;

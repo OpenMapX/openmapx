@@ -23,6 +23,7 @@ import {
   serializeExtensionChecks,
 } from "./extension-state";
 import { jobRunner } from "./job-runner";
+import { readReleaseStatus } from "./release-status";
 import { getServiceRegistry } from "./service-registry";
 
 /**
@@ -262,7 +263,7 @@ async function reportRetiredEnvironmentSelection(named: readonly string[]): Prom
     severity: "critical",
     source: "extensions",
     title: `${variable} names services this release cannot run`,
-    detail: `Remove ${named.join(", ")} from ${variable} in infra/docker/.env (or remove the variable, so the selection saved on the Services page applies), then run "pnpm openmapx compose up" on the host. It recreates the operations agent with the edited value; a restart keeps the old one. Until then every configuration change is refused, an extension's disable included.`,
+    detail: `Remove ${named.join(", ")} from ${variable} in infra/docker/.env (or remove the variable, so the selection saved on the Services page applies), then run "openmapx compose up" on the host. It recreates the operations agent with the edited value; a restart keeps the old one. Until then every configuration change is refused, an extension's disable included.`,
     action: { label: "Open Services", href: "/admin/system/services" },
   });
 }
@@ -294,9 +295,14 @@ export function reconcileExtensionState(): Promise<ExtensionReconciliation> {
 async function reconcileNow(): Promise<ExtensionReconciliation> {
   const notNow: ExtensionReconciliation = { disabled: [], resumed: [], retry: true };
   try {
-    // This process is still completing the update, and the agent may still
-    // hold its maintenance lease.
+    // This process is still completing the update or returning to the
+    // release before it, and the agent may still hold its lease.
     if (await jobRunner.findActive("system.update")) return notNow;
+    if (await jobRunner.findActive("system.revert")) return notNow;
+    // An open update is finished or reverted first; one the agent cannot
+    // report on may be open.
+    const release = await readReleaseStatus();
+    if ("unavailable" in release || release.open) return notNow;
     const community = await readCommunityServices();
     const selection = await getServiceSelectionSummary(getServiceRegistry());
     const result: ExtensionReconciliation = { disabled: [], resumed: [], retry: false };

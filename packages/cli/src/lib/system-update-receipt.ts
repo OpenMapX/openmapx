@@ -9,12 +9,12 @@ import {
   openSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { adminPlatformConfigurationSchema } from "@openmapx/core/api-contracts";
+import { basename, dirname, join } from "node:path";
 import { atomicWrite, fsyncDirectory } from "@openmapx/core/release-files";
 import { services } from "@openmapx/core/server";
 import z from "zod/v4";
 import { readPrivateOperatorFile } from "./admin-session";
+import { resolveInvocationPath } from "./paths";
 
 const stepSchema = z.strictObject({
   key: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/),
@@ -33,19 +33,25 @@ const identitySchema = z.strictObject({
   configurationIdentity: z.string().regex(/^[a-f0-9]{64}$/),
   createBackup: z.boolean().default(true),
 });
+/**
+ * Version 2: one request, the update job, which takes the pre-update backup
+ * itself. A version-1 receipt also sent its own backup, preview and apply.
+ */
 const schema = identitySchema.extend({
-  version: z.literal(1),
+  version: z.literal(2),
   createdAt: z.iso.datetime(),
-  backupName: z.string().regex(/^pre-update-[a-f0-9-]{36}$/),
-  baseline: adminPlatformConfigurationSchema.optional(),
-  steps: z.strictObject({ backup: stepSchema, preview: stepSchema, apply: stepSchema }),
+  steps: z.strictObject({ update: stepSchema }),
 });
 export type SystemUpdateReceipt = z.infer<typeof schema>;
 export type UpdateStep = keyof SystemUpdateReceipt["steps"];
+
+const EARLIER_RECEIPT =
+  "This receipt was written by an earlier OpenMapX CLI, which took its own backup and sent its own preview and apply; it cannot be resumed. Inspect Activity, then run openmapx update apply with a new receipt.";
+
 export class SystemUpdateReceiptStore {
   readonly path: string;
   constructor(path: string) {
-    this.path = resolve(path);
+    this.path = resolveInvocationPath(path);
   }
   private parent() {
     const dir = dirname(this.path);
@@ -61,12 +67,17 @@ export class SystemUpdateReceiptStore {
     return dir;
   }
   read(): SystemUpdateReceipt {
+    let raw: unknown;
     try {
       this.parent();
-      return schema.parse(JSON.parse(readPrivateOperatorFile(this.path, 128 * 1024)));
+      raw = JSON.parse(readPrivateOperatorFile(this.path, 128 * 1024));
     } catch {
       throw Error("Update receipt unavailable or unsafe; preserve it for inspection");
     }
+    const parsed = schema.safeParse(raw);
+    if (parsed.success) return parsed.data;
+    if ((raw as { version?: unknown } | null)?.version === 1) throw Error(EARLIER_RECEIPT);
+    throw Error("Update receipt unavailable or unsafe; preserve it for inspection");
   }
   /** One writer at a time; a second update command is refused at once while one runs. */
   private async locked<T>(run: () => T): Promise<T> {
@@ -80,13 +91,11 @@ export class SystemUpdateReceiptStore {
   }
   async create(identity: z.input<typeof identitySchema>): Promise<SystemUpdateReceipt> {
     return this.locked(() => {
-      const step = () => ({ key: `update:${randomUUID()}`, body: null });
       const value = schema.parse({
         ...identity,
-        version: 1,
+        version: 2,
         createdAt: new Date().toISOString(),
-        backupName: `pre-update-${randomUUID()}`,
-        steps: { backup: step(), preview: step(), apply: step() },
+        steps: { update: { key: `update:${randomUUID()}`, body: null } },
       });
       const fd = openSync(
         this.path,
@@ -115,7 +124,7 @@ export class SystemUpdateReceiptStore {
   }
   async freeze(
     step: UpdateStep,
-    body: NonNullable<SystemUpdateReceipt["steps"]["backup"]["body"]>,
+    body: NonNullable<SystemUpdateReceipt["steps"]["update"]["body"]>,
   ): Promise<SystemUpdateReceipt> {
     return this.change((value) => {
       const before = value.steps[step].body;

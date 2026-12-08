@@ -17,13 +17,16 @@ unavailable on hosted deployments. The hosted Data workspace offers Transit and 
 | ------------------ | ------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Domain             | `DOMAIN`, otherwise `localhost`             | Coordinated routing, API/auth origin and web runtime configuration                             |
 | ACME contact email | `ACME_EMAIL`, otherwise `admin@example.com` | Applied certificate configuration                                                              |
-| Release selector   | `OPENMAPX_RELEASE`, otherwise `stable`      | The next explicit release check/selection; existing image pins stay selected                   |
+| Release channel    | `OPENMAPX_RELEASE`, otherwise `stable`      | The next explicit release check/selection; existing image pins stay selected                   |
 | Default region     | `OPENMAPX_REGION`, otherwise unset          | Subsequent data/build operations without an explicit region; deployment allowlists still apply |
 | Backup retention   | `RETENTION_BACKUP_DAYS`, otherwise 30 days  | Subsequent creation, restore validation and scheduled/manual pruning                           |
 
-The release selector accepts `stable`, `preview`, `main`, an exact version or digest,
-or `local`. The default `stable` fails, without falling back to a faster channel,
-while no stable release has been published. `preview` follows named prereleases. An
+The release channel is a select of `stable`, `preview` and `main`; its last option,
+**Exact version or digest**, opens a text field for an exact version, a digest or
+`local`. When the checked channel offers a release older than the running one, the
+instance stays on its release and takes the first newer release of that channel.
+The default `stable` fails, without falling back to a faster channel, while no
+stable release has been published. `preview` follows named prereleases. An
 instance that tracks `main` sets `OPENMAPX_RELEASE=main` in `infra/docker/.env`.
 
 Use **Preview changes** to review the exact origin, affected services and warnings.
@@ -62,7 +65,7 @@ mount or uncertain publication can leave the operation fenced as requiring recov
 The system does not claim a rollback from an error message or old image pins alone.
 It releases ownership only after proving the original operation settled.
 
-Inspect the original job and the host's `pnpm openmapx control status`. Do not delete
+Inspect the original job and the host's `openmapx control status`. Do not delete
 locks, fabricate completion, or submit repeated fresh updates while an outcome is
 unknown. Restore connectivity and observe the original operation; where exact recovery
 is unavailable, resolve the operation from the host with `openmapx control resolve`

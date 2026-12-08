@@ -11,7 +11,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { randomBytes } from "node:crypto";
 import {
+  RELEASE_HELPER_CONTAINER_LABEL,
   RELEASE_HELPER_IMAGE_LABEL,
   opsOperationFingerprint,
   prepareConfigurationCandidate,
@@ -36,7 +38,7 @@ import { testExecution } from "./execution";
 import { createDefaultFixedCli, inspectReleaseAuthority } from "../administrative-runtime";
 import { runContainedProcess } from "../docker-runtime";
 
-export async function ownedServiceHost(options: { configurationReleaseMetadata?:boolean; configurationHelperReleaseInventory?:boolean; configurationHelperLaunchResponseLoss?:boolean; selectedRoots?:string[]; configurationHelperVersion?:string; environment?:Record<string,Record<string,string>>; resources?:Record<string,{memory?:string;cpus?:string}>; capabilities?:Record<string,string[]>; extraServiceIds?:string[]; coordinatorDependency?:boolean; nestedRootSegments?:number; imageReferences?:Record<string,{image:string;tag:string;digest?:string}>; schemas?: Record<string, Record<string, unknown>>; withHardlinks?: boolean; withCoordinator?: boolean; defaultCliEntry?: string; competeAfterDefaultCli?: boolean; actualComposeConfig?: boolean; composeConfigIO?: DockerRuntimeOptions["execFile"]; leases?: Pick<LeaseStore, "list"> } = {}) {
+export async function ownedServiceHost(options: { configurationReleaseMetadata?:boolean; runningRelease?: services.ReleaseManifest;configurationHelperReleaseInventory?:boolean; configurationHelperLaunchResponseLoss?:boolean; selectedRoots?:string[]; configurationHelperVersion?:string; environment?:Record<string,Record<string,string>>; resources?:Record<string,{memory?:string;cpus?:string}>; capabilities?:Record<string,string[]>; extraServiceIds?:string[]; coordinatorDependency?:boolean; nestedRootSegments?:number; imageReferences?:Record<string,{image:string;tag:string;digest?:string}>; schemas?: Record<string, Record<string, unknown>>; withHardlinks?: boolean; withCoordinator?: boolean; defaultCliEntry?: string; competeAfterDefaultCli?: boolean; actualComposeConfig?: boolean; composeConfigIO?: DockerRuntimeOptions["execFile"]; leases?: Pick<LeaseStore, "list"> } = {}) {
   const withCoordinator = options.withHardlinks || options.withCoordinator;
   const cleanupRoot = mkdtempSync(join(tmpdir(), "openmapx-owned-"));
   const root=join(cleanupRoot,...Array.from({length:options.nestedRootSegments??0},(_,index)=>`${index}${"x".repeat(79)}`));
@@ -106,6 +108,8 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       serviceSecrets: [],
     },
     ownedServiceGenerations: [],
+    // An installation from a release pins it, as the release it runs.
+    ...(options.runningRelease ? { release: options.runningRelease } : {}),
     // The host's one local image, recorded as the CLI records what is present.
     imageIds: async (references) =>
       Object.fromEntries(Object.keys(references).map((id) => [id, `sha256:${"b".repeat(64)}`])),
@@ -174,16 +178,41 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
   const releaseMetadata = options.configurationReleaseMetadata;
   // Release helpers that ran a plan and have not been removed, by container name.
   const releaseHelpers = new Set<string>();
+  // Release helpers of an update's attempts, by container name.
+  const updateHelpers = new Map<string, { Id: string; attemptId: string; state: "running" | "exited" }>();
+  // Runs the release helper an update's `docker run` starts; resolves with its exit code.
+  let releaseHelperProcess: ((env: Record<string, string>) => Promise<number>) | undefined;
+  // The `--env` values of a `docker run`.
+  const runEnvironment = (args: readonly string[]) => {
+    const env: Record<string, string> = {};
+    args.forEach((value, index) => {
+      const pair = args[index - 1] === "--env" ? value.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s) : null;
+      if (pair) env[arg(pair, 1)] = arg(pair, 2);
+    });
+    return env;
+  };
   const execFile: NonNullable<DockerRuntimeOptions["execFile"]> = async (_file, args, options) => {
     calls.push([...args]);
     let stdout = "";
     if (releaseMetadata && args[0] === "run" && args.includes("--name") && valueAfter(args, "--name").startsWith("openmapx-release-helper-")) {
-      // The candidate's release helper in plan mode: it changes nothing but
-      // its plan, which names the candidate's pinned images and the
-      // release-pinned services the host runs.
       const attemptFile = args.find((value) => value.startsWith("OPENMAPX_RELEASE_HELPER_ATTEMPT="))?.slice("OPENMAPX_RELEASE_HELPER_ATTEMPT=".length);
       if (!attemptFile) throw Error("Release helper launch lacks its attempt");
       const attempt = JSON.parse(readFileSync(attemptFile, "utf8")) as { version: number; mode: string; to: { manifest: string; imagePrefix: string } };
+      if (attempt.mode === "apply" || attempt.mode === "resolve") {
+        // The helper of an update's attempt runs what the test gives it.
+        const name = valueAfter(args, "--name");
+        if (!releaseHelperProcess) throw Error("No release helper process for an update");
+        if (updateHelpers.has(name)) throw Error("Duplicate release helper launch");
+        const container = { Id: randomBytes(32).toString("hex"), attemptId: arg(valueAfter(args, "--label").split("="), 1), state: "running" as "running" | "exited" };
+        updateHelpers.set(name, container);
+        void releaseHelperProcess(runEnvironment(args)).catch(() => 1).then(() => {
+          container.state = "exited";
+        });
+        return { stdout: container.Id, stderr: "" };
+      }
+      // The candidate's release helper in plan mode: it changes nothing but
+      // its plan, which names the candidate's pinned images and the
+      // release-pinned services the host runs.
       if (attempt.mode !== "plan") throw Error("Unexpected release helper mode");
       const running = new Set(rows.map((value) => value.Labels["com.docker.compose.service"]));
       const pinned = services.RELEASE_PINNED_SERVICE_IDS.filter((id) => running.has(id));
@@ -198,6 +227,21 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       stdout = "0\n";
     } else if (args[0] === "container" && args[1] === "rm" && releaseHelpers.has(arg(args, -1))) {
       releaseHelpers.delete(arg(args, -1));
+    } else if (releaseMetadata && args[0] === "container" && args[1] === "ls" && args.some((value) => value.startsWith(`label=${RELEASE_HELPER_CONTAINER_LABEL}`))) {
+      // An update's release helpers by their label, as `{{.ID}} {{.State}}`
+      // or `{{.Label "…"}} {{.State}}` prints them.
+      const filter = valueAfter(args, "--filter").slice("label=".length);
+      const wanted = filter.includes("=") ? filter.slice(filter.indexOf("=") + 1) : undefined;
+      const byId = valueAfter(args, "--format").startsWith("{{.ID}}");
+      stdout = [...updateHelpers.values()]
+        .filter((value) => wanted === undefined || value.attemptId === wanted)
+        .map((value) => `${byId ? value.Id : value.attemptId} ${value.state}\n`)
+        .join("");
+    } else if (args[0] === "stop" && updateHelpers.has(arg(args, -1))) {
+      const stopped = updateHelpers.get(arg(args, -1));
+      if (stopped) stopped.state = "exited";
+    } else if (args[0] === "rm" && updateHelpers.has(arg(args, -1))) {
+      updateHelpers.delete(arg(args, -1));
     } else if (configurationHelperVersion !== undefined && args[0] === "run") {
       const name = valueAfter(args, "--name"), label = valueAfter(args, "--label");
       if (!name.startsWith("openmapx-configuration-handoff-") || !label.startsWith("openmapx.configuration-handoff=")) throw Error("Unexpected helper launch");
@@ -206,12 +250,7 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       const container = { Id, Image: imageId, State: { Running: helperProcess !== undefined, ExitCode: 0 }, Config: { Labels: { "openmapx.configuration-handoff": arg(label.split("="), 1) } } };
       helperContainers.set(name, container);
       if (helperProcess) {
-        const env: Record<string, string> = {};
-        args.forEach((value, index) => {
-          const pair = args[index - 1] === "--env" ? value.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s) : null;
-          if (pair) env[arg(pair, 1)] = arg(pair, 2);
-        });
-        void helperProcess(env).catch(() => 1).then((code) => {
+        void helperProcess(runEnvironment(args)).catch(() => 1).then((code) => {
           container.State = { Running: false, ExitCode: code };
         });
       }
@@ -244,6 +283,9 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
     } else if (args[0] === "container" && args[1] === "ls" && args.includes("label=com.docker.compose.service=ops-agent")) {
       // The agent looks up its own running service container.
       stdout = rows.filter((value) => value.Labels["com.docker.compose.service"] === "ops-agent" && value.State === "running").map((value) => value.Id).join("\n");
+    } else if (args[0] === "container" && args[1] === "ls" && args.some((value) => value.startsWith("id="))) {
+      const id = args.find((value) => value.startsWith("id="))?.slice(3) ?? "";
+      stdout = rows.filter((row) => row.Id.startsWith(id)).map((row) => row.Id).join("\n");
     } else if (args[0] === "container" && args[1] === "ls") {
       stdout = rawListing ?? rows.map((r) => r.Id).join("\n");
       const pending = inventoryProcess;
@@ -254,6 +296,13 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       // containers report none unless a test gives one a healthcheck state.
       const inspected = (runtimeInspections[arg(args, 4)] ?? rows.find((row) => row.Id === args[4])) as { State?: { Health?: { Status?: string } } } | undefined;
       stdout = inspected?.State?.Health?.Status ?? "none";
+    } else if (args[0] === "container" && args[1] === "inspect" && !malformedInspect && args[3]?.startsWith('{"Id":{{json .Id}}')) {
+      // The inventory's inspect: Docker exits 1 when a listed container no
+      // longer exists, which the agent's contained runner reports without
+      // Docker's output.
+      const ids = args.slice(4);
+      if (ids.some((id) => !rows.some((row) => row.Id === id))) throw Error("Contained process failed");
+      stdout = ids.flatMap((id) => rows.filter((row) => row.Id === id)).map((r) => JSON.stringify(r)).join("\n");
     } else if (args[0] === "container" && args[1] === "inspect")
       stdout = malformedInspect ? "{" : args[3] === "{{json .}}"
         ? args.slice(4).map(id => JSON.stringify(runtimeInspections[id] ?? null)).join("\n") : rows.map((r) => JSON.stringify(r)).join("\n");
@@ -447,6 +496,18 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
     infraDir,
     loaded,
     initial,
+    /**
+     * The image the initial generation names for `serviceId`: the running
+     * release's pin for a release-pinned service, else the manifest's own
+     * reference. The owned-service inventory owns a container only when its
+     * configured image is this one.
+     */
+    serviceImage(serviceId: string) {
+      const service = loaded.find((value) => value.manifest.id === serviceId);
+      if (!service) throw Error("Named fixture service unavailable");
+      const pins: Readonly<Record<string, string>> = options.runningRelease ? services.releaseServiceImages(options.runningRelease) : {};
+      return pins[serviceId] ?? services.serviceContainerImageReference(service.manifest.container);
+    },
     get competingRevisionId() { return competingRevisionId; },
     firstCompose,
     stack,
@@ -471,6 +532,30 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
     /** Runs the configuration helper each helper `docker run` starts. */
     setHelperProcess(value: typeof helperProcess) { helperProcess = value; },
     helperContainers: () => [...helperContainers.values()],
+    /** Runs the release helper each update attempt's `docker run` starts. */
+    setReleaseHelperProcess(value: typeof releaseHelperProcess) { releaseHelperProcess = value; },
+    /** An update's release helper containers that were not removed. */
+    releaseHelperContainers: () => [...updateHelpers.values()],
+    /**
+     * Commits a release's generation as its helper does: the current
+     * generation's configuration with the release's pins, under `revisionId`,
+     * while `expectedCurrentRevisionId` is still current.
+     */
+    async commitReleaseGeneration(input: { release: services.ReleaseManifest; revisionId: string; expectedCurrentRevisionId: string; ociDigest: string | null }) {
+      const current = services.currentConfigurationGeneration(infraDir);
+      if (!current) throw Error("No configuration generation is current");
+      const { release: _previous, ...saved } = services.readGenerationConfiguration(infraDir, current);
+      return services.commitConfigurationGeneration({
+        infraDir,
+        services: loaded,
+        input: saved,
+        release: input.release,
+        revisionId: input.revisionId,
+        expectedCurrentRevisionId: input.expectedCurrentRevisionId,
+        releaseOciDigest: input.ociDigest,
+        imageIds: async (references) => Object.fromEntries(Object.keys(references).map((id) => [id, imageId])),
+      });
+    },
     setInventoryProcess(value: typeof inventoryProcess) {
       inventoryProcess = value;
     },

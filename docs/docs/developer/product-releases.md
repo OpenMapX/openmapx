@@ -72,6 +72,14 @@ Every release manifest the Docker producer publishes carries `sourceSequence`, `
 
 These manifest fields, and `databaseMigrationHead` and `stateEpoch`, are frozen once a release that reads them is published: installed releases parse and compare them, so a later release may add fields but never rename, remove or reinterpret these.
 
+## Deprecations and the upgrade floor
+
+- A renamed or removed environment variable, setting key, service configuration key of a built-in service, host CLI command or flag, admin API route or request field keeps working, mapped to its replacement, for at least two named minor releases and six months after the release that deprecates it, whichever is longer. This matches the extension platform's promise for SDK exports ([Extension compatibility](./extension-compatibility.md#deprecation-promise)).
+- A release that removes a deprecated name raises `upgradeFloor` in `release-floor.json` to at least the release that introduced the replacement ([Ordering fields and the upgrade floor](#ordering-fields-and-the-upgrade-floor)), so an instance can never skip the releases that warned it.
+- Exceptions: a security necessity, or a new `stateEpoch`. Both are marked `breaking`. Names stored in the database are migrated by SQL migrations.
+- Experimental surfaces may be marked so in the documentation and are exempt.
+- The first release that deprecates a name adds `packages/core/src/deprecations.ts` and a warning where the name is read. The policy is published in the [upgrading guide](../install/upgrading.md#how-long-renamed-names-keep-working) and here.
+
 ## When GitHub requires maintainer workflow authority
 
 GitHub's [Create and Update release endpoints](https://docs.github.com/en/rest/releases/releases?apiVersion=latest) require Workflows write permission when the target's workflow files differ from the default branch. `GITHUB_TOKEN` cannot receive that permission. An existing exact-source tag is not a documented exemption. Eligible older candidates remain supported without rebuilding or changing their source.
@@ -97,7 +105,7 @@ GitHub authorization errors remain errors. They are never treated as a missing d
 
 An exact version may also be stable semver such as `v1.0.0`. The optional trusted repository setting is `OPENMAPX_RELEASE_MANIFEST_REPOSITORY`, default `ghcr.io/openmapx/release-manifest`. The default channel is `stable` with no automatic fallback to a faster channel; set `OPENMAPX_RELEASE=preview` for named prereleases or `OPENMAPX_RELEASE=main` for development builds. See [configuration migration](../install/configuration.md#changing-release-selection).
 
-Use `pnpm openmapx compose release --status` to inspect deliberate pins. For existing installations, `compose release --check` caches a candidate without changing selected pins; System → Updates or authenticated `system update` applies the exact checked ID/digest through the coordinated producer. Bare `compose release` refuses to change a running Data Manager's pin and is limited to bootstrap or exact-match recovery. Normal service commands keep the applied configuration's release pins. A configuration change requires a new check. See [Upgrading](../install/upgrading.md).
+Use `openmapx compose release --status` to inspect deliberate pins. For existing installations, `compose release --check` caches a candidate without changing selected pins; System → Updates or authenticated `update apply` applies the exact checked ID/digest through the coordinated producer. Bare `compose release` refuses to change a running Data Manager's pin and is limited to bootstrap or exact-match recovery. Normal service commands keep the applied configuration's release pins. A configuration change requires a new check. See [Upgrading](../install/upgrading.md).
 
 ## Verification boundaries
 

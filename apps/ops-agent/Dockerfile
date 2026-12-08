@@ -52,9 +52,9 @@ COPY --parents \
     ./
 COPY apps/ops-agent/ apps/ops-agent/
 # The bundle embeds every built-in service and integration manifest, the files
-# those services mount (scripts/service-files.mjs lists them) and the release's
-# catalog pins: the agent and its CLI run the release's, not the host
-# checkout's.
+# those services mount (scripts/service-files.mjs lists them), the release's
+# catalog pins and the .env.example openmapx init copies: the agent and its
+# CLI run the release's, not the host checkout's.
 COPY --parents \
     services/data-manager/src/jobs/transitous-feeds-overlay.ts \
     services/data-manager/src/utils/atomic-write.ts \
@@ -77,6 +77,7 @@ COPY --parents \
     integrations/*/manifest.json \
     infra/docker/transitous.lock.json \
     infra/docker/gbfs-catalog.lock.json \
+    infra/docker/.env.example \
     ./
 # The CLI's backup and restore name and compare the database schema by the API
 # migration journal of the release they were built with.
@@ -115,13 +116,20 @@ WORKDIR /app
 # then. The version floors checked after the upgrade change this instruction,
 # which keeps such a layer from being reused; they also fail the build on a
 # mirror that doesn't have the fixes yet.
-RUN apk add --no-cache ca-certificates curl docker-cli docker-cli-compose git tini && \
+# Docker Compose is pinned to one upstream version (any Alpine revision of it),
+# checked after the install: service drift compares each container's
+# `com.docker.compose.config-hash` label with the hash this Compose computes,
+# and another Compose version may compute it differently, so that every
+# service reads as drifted. Bump it on purpose, with a release note.
+RUN apk add --no-cache ca-certificates curl docker-cli docker-cli-compose~5.7.2 git tini && \
     apk upgrade --no-cache libcrypto3 libssl3 libexpat curl libcurl docker-cli git git-init-template \
       busybox busybox-binsh ssl_client && \
     busybox="$(apk query --fields version busybox)" && busybox="${busybox#Version: }" && \
     test -n "$busybox" && test "$(apk version -t "$busybox" 1.37.0-r32)" != "<" && \
     docker_cli="$(apk query --fields version docker-cli)" && docker_cli="${docker_cli#Version: }" && \
     test -n "$docker_cli" && test "$(apk version -t "$docker_cli" 29.9.3-r0)" != "<" && \
+    compose="$(apk query --fields version docker-cli-compose)" && compose="${compose#Version: }" && \
+    test "${compose%-r*}" = 5.7.2 && \
     libcurl="$(apk query --fields version libcurl)" && libcurl="${libcurl#Version: }" && \
     test -n "$libcurl" && test "$(apk version -t "$libcurl" 8.23.0-r0)" != "<" && \
     libexpat="$(apk query --fields version libexpat)" && libexpat="${libexpat#Version: }" && \

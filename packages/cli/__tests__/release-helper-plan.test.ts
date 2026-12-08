@@ -16,6 +16,7 @@ import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { runPlanMode } from "../src/release-helper/plan";
+import { renderCandidate } from "../src/release-helper/render";
 import { runReleaseHelper } from "../src/release-helper/run";
 import {
   candidateOf,
@@ -40,9 +41,12 @@ const docker = vi.hoisted(() => {
       hash: string;
       file: string;
     }[],
+    /** The `PG_MAJOR` each local image sets, the volumes Docker has and what the volume probe lists. */
+    engines: null as { majors: Record<string, number>; volumes: string[]; listing: string } | null,
     reset() {
       calls.length = 0;
       this.containers = [];
+      this.engines = null;
     },
   };
 });
@@ -65,6 +69,16 @@ vi.mock("execa", async (original) => ({
       const ids = (args[hashAt + 1] ?? "").split(",");
       return { stdout: ids.map((id) => `${id} ${serviceHash(file, id)}`).join("\n") };
     }
+    const engines = docker.engines;
+    if (engines && args[0] === "image" && args[1] === "inspect") {
+      const major = engines.majors[args.at(-1) ?? ""];
+      if (major === undefined) throw Error("No such image");
+      return { stdout: JSON.stringify([`PG_MAJOR=${major}`]) };
+    }
+    if (engines && args[0] === "volume" && args[1] === "ls")
+      return { stdout: engines.volumes.join("\n") };
+    if (engines && args[0] === "ps") return { stdout: "" };
+    if (engines && args[0] === "run") return { stdout: engines.listing };
     if (args[0] === "container" && args[1] === "ls")
       return { stdout: docker.containers.map((container) => container.id).join("\n") };
     if (args[0] === "container" && args[1] === "inspect")
@@ -213,6 +227,80 @@ it("writes the images and the services the update will recreate, and commits not
   expect(
     docker.calls().some(({ args }) => (args[args.indexOf("-f") + 1] ?? "").startsWith(renderedIn)),
   ).toBe(true);
+});
+
+/** The postgis image the current generation pins. */
+function currentPostgis(): string {
+  const revisionId = coreServices.currentConfigurationGeneration(infraDir) ?? "";
+  const file = coreServices.configurationGenerationComposeFile(infraDir, revisionId);
+  return String(parseYaml(readFileSync(file, "utf8")).services.postgis.image);
+}
+
+/**
+ * A candidate whose postgis image sets major 19, over a volume holding the
+ * listed clusters. The candidate is not local unless `pulled`: a plan runs
+ * before its images are pulled.
+ */
+function nextPostgisMajor(listing: string, { pulled = false } = {}): string {
+  const candidatePostgis = `ghcr.io/baosystems/postgis:19-3.6@sha256:${"6".repeat(64)}`;
+  editService(rootDir, "postgis", (manifest) => {
+    manifest.container.tag = "19-3.6";
+    manifest.container.digest = `sha256:${"6".repeat(64)}`;
+  });
+  docker.engines = {
+    majors: { [currentPostgis()]: 18, ...(pulled ? { [candidatePostgis]: 19 } : {}) },
+    volumes: ["openmapx_openmapx-pgdata"],
+    listing,
+  };
+  return candidatePostgis;
+}
+
+it("renders a held service with the current pin", async () => {
+  const currentPostgisImage = currentPostgis();
+  editService(rootDir, "postgis", (manifest) => {
+    manifest.container.tag = "19-3.6";
+  });
+  const render = await renderCandidate({
+    rootDir,
+    update: { to: candidateOf(current) },
+    commit: false,
+    holds: { postgis: currentPostgisImage },
+  });
+  roots.push(dirname(render.composeFile));
+  expect(render.imageReferences).toContain(currentPostgisImage);
+  expect(render.held).toEqual({ postgis: currentPostgisImage });
+});
+
+it("leaves a new PostgreSQL major that is not pulled yet undecided, so the plan pulls it for apply to decide", async () => {
+  const candidatePostgis = nextPostgisMajor("18\n");
+  const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(nextRelease())) });
+  expect(plan.images).toContain(candidatePostgis);
+  expect(plan.recreate).toContain("postgis");
+  expect(docker.calls().some(({ args }) => args[0] === "run")).toBe(false);
+  expect(docker.calls().some(({ args }) => args[0] === "volume")).toBe(false);
+  expect(planTemporaries()).toEqual([]);
+});
+
+it("plans a service the PostgreSQL major guard holds at the image the current generation pins once the candidate is local", async () => {
+  const currentPostgisImage = currentPostgis();
+  // Pulled by an earlier plan of the same update, whose apply did not finish.
+  const candidatePostgis = nextPostgisMajor("18\n", { pulled: true });
+  const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(nextRelease())) });
+  expect(plan.images).toContain(currentPostgisImage);
+  expect(plan.images).not.toContain(candidatePostgis);
+  expect(plan.recreate).not.toContain("postgis");
+  const probe = docker.calls().find(({ args }) => args[0] === "run")?.args ?? [];
+  expect(probe).toEqual(
+    expect.arrayContaining(["--network", "none", "-v", "openmapx_openmapx-pgdata:/data:ro"]),
+  );
+  expect(planTemporaries()).toEqual([]);
+});
+
+it("plans the new major once the volume holds a cluster of it", async () => {
+  const candidatePostgis = nextPostgisMajor("18\n19\n", { pulled: true });
+  const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(nextRelease())) });
+  expect(plan.images).toContain(candidatePostgis);
+  expect(plan.recreate).toContain("postgis");
 });
 
 it("a plan render of an unchanged candidate reports only the release-pinned services in recreate", async () => {

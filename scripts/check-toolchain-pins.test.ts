@@ -50,6 +50,33 @@ describe("collectToolchainPinViolations", () => {
     expect(violations[0]).toContain("does not match .nvmrc");
   });
 
+  it("rejects an operations agent image whose Compose version is not pinned", () => {
+    const rel = "apps/ops-agent/Dockerfile";
+    expect(
+      violationsFor(
+        rel,
+        withChange(rel, (contents) =>
+          contents.replace(/docker-cli-compose~[\d.]+ /, "docker-cli-compose "),
+        ),
+      ),
+    ).toEqual([
+      "apps/ops-agent/Dockerfile: docker-cli-compose must be installed as docker-cli-compose~<major.minor.patch>",
+    ]);
+  });
+
+  it("rejects an operations agent image that does not check the Compose version it installed", () => {
+    const rel = "apps/ops-agent/Dockerfile";
+    const [, pin] = read(rel).match(/docker-cli-compose~([\d.]+) /) ?? [];
+    expect(
+      violationsFor(
+        rel,
+        withChange(rel, (contents) => contents.replace(`= ${pin} `, "= 0.0.0 ")),
+      ),
+    ).toEqual([
+      `apps/ops-agent/Dockerfile: the installed docker-cli-compose is not checked against ${pin}`,
+    ]);
+  });
+
   it("rejects a mobile release pnpm version that differs from the root package manager", () => {
     const rel = "apps/mobile/release/toolchains.json";
     const violations = violationsFor(

@@ -47,6 +47,7 @@ const GROUP_LABELS: Record<string, string> = {
   policy: "Data-Use Policy",
   legal: "Legal",
   extensions: "Extensions",
+  updates: "Updates",
 };
 
 const DEFS_BY_KEY: ReadonlyMap<string, SettingDef> = new Map(

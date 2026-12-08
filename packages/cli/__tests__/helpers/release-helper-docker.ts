@@ -51,6 +51,7 @@ function filtersOf(args: readonly string[]): string[] {
 
 function matches(container: FakeContainer, filter: string): boolean {
   if (filter === "status=running") return container.running;
+  if (filter === "status=exited") return !container.running;
   if (!filter.startsWith("label=")) throw Error(`Unexpected filter ${filter}`);
   const label = filter.slice("label=".length);
   const at = label.indexOf("=");
@@ -101,7 +102,20 @@ export const docker = {
   failingRecreates: [] as { revisionId: string | null; serviceId: string }[],
   failFirstRecreate: false,
   recreates: [] as { serviceId: string; composeFile: string }[],
+  /** The services of each `compose up` without a recreate. */
+  ups: [] as string[][],
+  /** What `docker info --format {{.Driver}}` prints. */
+  driver: "",
+  /** The `PG_MAJOR` each image sets, the volumes Docker has and what the volume probe lists. */
+  engines: { majors: {}, volumes: [], listing: "" } as {
+    majors: Record<string, number>;
+    volumes: string[];
+    listing: string;
+  },
   reset() {
+    this.engines = { majors: {}, volumes: [], listing: "" };
+    this.ups = [];
+    this.driver = "";
     this.calls = [];
     this.missing = new Set();
     this.containers = [];
@@ -259,6 +273,40 @@ function composeRecreate(args: string[]): { stdout: string } {
   return { stdout: "" };
 }
 
+/** `compose up -d --no-deps <id>…` without a recreate: starts each service's container, creating one when it has none. */
+function composeStart(args: string[]): { stdout: string } {
+  const composeFile = args[args.indexOf("-f") + 1] ?? "";
+  const rest = args.slice(args.indexOf("up") + 1);
+  const ids = rest.filter((arg, index) => !arg.startsWith("-") && rest[index - 1] !== "--pull");
+  docker.ups.push(ids);
+  for (const serviceId of ids) {
+    const existing = serviceContainers(serviceId);
+    if (existing.length > 0) {
+      for (const container of existing) container.running = true;
+      continue;
+    }
+    const definition = definitionOf(composeFile, serviceId);
+    if (!definition) throw Error(`no such service: ${serviceId}`);
+    docker.containers.push({
+      id: containerIdOf(`${serviceId}+${docker.ups.length}`),
+      serviceId,
+      image: imageIdOf(String(definition.image)),
+      running: true,
+      labels: {
+        "com.docker.compose.project": "openmapx",
+        "com.docker.compose.service": serviceId,
+        "com.docker.compose.oneoff": "False",
+        "com.docker.compose.project.config_files": composeFile,
+        "com.docker.compose.config-hash": serviceHash(composeFile, serviceId),
+      },
+      ...(definition.healthcheck !== undefined ? { health: "healthy" } : {}),
+      restartCount: 0,
+      startedAt: new Date(clock.t).toISOString(),
+    });
+  }
+  return { stdout: "" };
+}
+
 function inspected(container: FakeContainer, format: string): string {
   if (format.includes(".RestartCount"))
     return JSON.stringify({
@@ -287,6 +335,38 @@ function inspected(container: FakeContainer, format: string): string {
   });
 }
 
+/**
+ * `docker container inspect --format <template> <id>…` as Docker answers it:
+ * every container it can render is printed, and the call exits 1, naming each
+ * id that no longer exists and each container the template fails for. A
+ * template naming `.Id` runs against the container's raw JSON, where a key
+ * the container lacks (`State.Health` without a healthcheck) fails it, unless
+ * `index` reads that key.
+ */
+function inspectContainers(args: readonly string[]): { stdout: string } {
+  const formatAt = args.indexOf("--format");
+  const format = args[formatAt + 1] ?? "";
+  const ids = args.slice(formatAt + 2);
+  const lines: string[] = [];
+  const errors: string[] = [];
+  for (const id of ids) {
+    const container = docker.containers.find((entry) => entry.id === id);
+    if (!container) errors.push(`Error response from daemon: No such container: ${id}`);
+    else if (format.includes(".Id") && /\.State\.Health\b/.test(format) && !container.health)
+      errors.push(
+        'template parsing error: template: :1: executing "" at <.State.Health>: map has no entry for key "Health"',
+      );
+    else lines.push(inspected(container, format));
+  }
+  const stdout = lines.join("\n");
+  if (errors.length === 0) return { stdout };
+  const stderr = errors.join("\n");
+  throw Object.assign(
+    Error(`Command failed with exit code 1: docker ${args.join(" ")}\n\n${stderr}\n\n${stdout}`),
+    { exitCode: 1, stdout, stderr },
+  );
+}
+
 /** The `execa` stand-in: answers every Docker call a release helper makes. */
 export async function fakeExeca(
   name: string,
@@ -298,13 +378,35 @@ export async function fakeExeca(
   if (args[0] === "image" && args[1] === "inspect") {
     const reference = args.at(-1) ?? "";
     if (docker.missing.has(reference)) throw Error(`No such image: ${reference}`);
+    if (args.includes("{{json .Config.Env}}")) {
+      const major = docker.engines.majors[reference];
+      return { stdout: JSON.stringify(major === undefined ? [] : [`PG_MAJOR=${major}`]) };
+    }
     return { stdout: `${imageIdOf(reference)}\n` };
   }
+  if (args[0] === "volume" && args[1] === "ls")
+    return { stdout: docker.engines.volumes.join("\n") };
+  // No probe container is left from an earlier probe.
+  if (args[0] === "ps" && args.includes("--filter")) return { stdout: "" };
+  if (args[0] === "run" && args.includes("--network")) return { stdout: docker.engines.listing };
   if (args[0] === "compose") {
     const command = subcommand(args);
     if (command === "exec") return { stdout: `${readFingerprint()}\n` };
     if (command === "run") return composeRun(args);
-    if (command === "up") return composeRecreate(args);
+    if (command === "up")
+      return args.includes("--force-recreate") ? composeRecreate(args) : composeStart(args);
+    if (command === "config" && args.includes("--images")) {
+      const file = args[args.indexOf("-f") + 1] ?? "";
+      const services = parseYaml(readFileSync(file, "utf8")).services as Record<
+        string,
+        Record<string, unknown>
+      >;
+      return {
+        stdout: Object.values(services)
+          .map((definition) => String(definition.image))
+          .join("\n"),
+      };
+    }
     if (command === "rm") {
       const serviceId = args.at(-1) ?? "";
       docker.containers = docker.containers.filter(
@@ -329,15 +431,7 @@ export async function fakeExeca(
         .join("\n"),
     };
   }
-  if (args[0] === "container" && args[1] === "inspect") {
-    const format = args[args.indexOf("--format") + 1] ?? "";
-    return {
-      stdout: docker.containers
-        .filter((container) => args.includes(container.id))
-        .map((container) => inspected(container, format))
-        .join("\n"),
-    };
-  }
+  if (args[0] === "container" && args[1] === "inspect") return inspectContainers(args);
   if (args[0] === "stop") {
     for (const container of docker.containers)
       if (args.includes(container.id)) container.running = false;
@@ -367,6 +461,7 @@ export async function fakeExeca(
     docker.containers = docker.containers.filter((container) => !args.includes(container.id));
     return { stdout: "" };
   }
+  if (args[0] === "info") return { stdout: `${docker.driver}\n` };
   throw Error(`Unexpected docker ${args.join(" ")}`);
 }
 
