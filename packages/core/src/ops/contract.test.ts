@@ -1735,6 +1735,38 @@ describe("ops contract", () => {
       ).toThrow();
     });
 
+    it("drops a held root it cannot read, such as a later reason, and keeps the rest of release.status", () => {
+      const known = {
+        leaseId: "33333333-3333-4333-8333-333333333333",
+        reason: "attempts_unreadable",
+        since: "2026-12-08T10:00:00.000Z",
+      };
+      const status = {
+        update: null,
+        progress: null,
+        open: false,
+        heldRoots: [
+          known,
+          { ...known, leaseId: "44444444-4444-4444-8444-444444444444", reason: "later_reason" },
+          { leaseId: "not-a-uuid" },
+          { ...known, leaseId: "55555555-5555-4555-8555-555555555555", laterField: 1 },
+        ],
+      };
+      expect(OPS_RESULT_SCHEMAS["release.status"].safeParse(status).success).toBe(false);
+      expect(parseReceivedOpsResult("release.status", status)).toEqual({
+        update: null,
+        progress: null,
+        open: false,
+        heldRoots: [known, { ...known, leaseId: "55555555-5555-4555-8555-555555555555" }],
+      });
+      expect(
+        parseReceivedOpsResult("release.status", { update: null, progress: null, open: false }),
+      ).not.toHaveProperty("heldRoots");
+      expect(() =>
+        parseReceivedOpsResult("release.status", { ...status, heldRoots: "none" }),
+      ).toThrow();
+    });
+
     it("fits the largest release.status the schemas allow within its result budget", () => {
       // Control characters cost six bytes each once encoded as JSON.
       const escaped = (length: number) => "\u0001".repeat(length);

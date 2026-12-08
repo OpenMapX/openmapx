@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { ZodError } from "zod";
 import { executionRowAdmitSchema, journalExecutionAdmitSchema } from ".";
 import { controlDigest } from "./control-records";
 import { verifyControlEffectSettlement } from "./execution-record";
@@ -190,9 +191,13 @@ describe("execution rows version 1", () => {
       settlement.terminalReceiptDigest = controlDigest(settlement.receipt);
       const { installation, row } = await agentRecords(JSON.stringify(journal));
       expect(row.progress.settlement?.receipt.kind).toBe("release-attempt-later-kind");
-      await expect(
-        verifyControlEffectSettlement(installation, row.admission.execution),
-      ).rejects.toThrow();
+      const refused = await verifyControlEffectSettlement(
+        installation,
+        row.admission.execution,
+      ).catch((error: unknown) => error);
+      // The receipt's kind is what is refused, not the row or its digest.
+      expect(refused).toBeInstanceOf(ZodError);
+      expect((refused as ZodError).issues).toEqual([expect.objectContaining({ path: ["kind"] })]);
     });
   });
 

@@ -552,6 +552,39 @@ describe("observing the attempts a finish or revert launched", () => {
     expect(recovery.recovery.rootNotes.list()).toEqual([]);
   });
 
+  it("keeps the links' retry window of a running agent whose tries take longer than a restart's gap", async () => {
+    warn();
+    recovery = await recoveryHost("partial");
+    recovery.generation.plans[helperRevision] = [{ source: "osm", target: "planet" }];
+    const busy = Object.assign(Error("busy"), { errorClass: "busy" });
+    const applyRootLinks = recovery.recovery.applyRootLinks;
+    // Each failing try stalls for five minutes, longer than a restart's gap.
+    recovery.recovery.applyRootLinks = async (input) => {
+      await applyRootLinks(input).catch(() => undefined);
+      recovery.clock.now += 5 * 60_000;
+      throw busy;
+    };
+    const { root } = await launch("release.finish");
+    recovery.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    const firstTryAt = recovery.clock.now;
+    await observe();
+    expect(recovery.recovery.rootNotes.read(root.leaseId)?.links).toMatchObject({ failures: 1 });
+    const firstFailureAt = recovery.clock.now;
+    expect(firstFailureAt).toBe(firstTryAt + 5 * 60_000);
+    while (maintenanceRelease()?.hardlinks === null) {
+      recovery.clock.now += 60_000;
+      await observe();
+    }
+    expect(maintenanceRelease()?.hardlinks).toBe("failed");
+    // The window ran from the first failure: about three tries, never one per call forever.
+    expect(recovery.linkCalls.length).toBeLessThanOrEqual(4);
+    expect(recovery.clock.now).toBeGreaterThanOrEqual(firstFailureAt + OWED_LINKS_RETRY_WINDOW_MS);
+    expect(recovery.clock.now).toBeLessThanOrEqual(
+      firstFailureAt + OWED_LINKS_RETRY_WINDOW_MS + 2 * 60_000 + 5 * 60_000,
+    );
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
   it("continues the links' retry window across a restart, and starts it again after a longer stop", async () => {
     warn();
     recovery = await recoveryHost("partial");

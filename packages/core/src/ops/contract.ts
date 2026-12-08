@@ -1899,8 +1899,25 @@ export function parseOpsResult<K extends OpsOperationKind>(
  *
  * The agent's own output check and its journal keep the strict schemas.
  */
+const receivedReleaseRootHold = ignoringUnknownKeys(releaseRootHoldSchema);
 const receivedResultSchemas = {
   ...OPS_RESULT_SCHEMAS,
+  "release.status": OPS_RESULT_SCHEMAS["release.status"].extend({
+    /**
+     * Information whose absence is the safe case: an entry this release cannot
+     * read, such as one with a reason a later agent added, is left out rather
+     * than refusing the whole status.
+     */
+    heldRoots: z
+      .preprocess(
+        (value) =>
+          Array.isArray(value)
+            ? value.filter((entry) => receivedReleaseRootHold.safeParse(entry).success)
+            : value,
+        z.array(releaseRootHoldSchema).max(64),
+      )
+      .optional(),
+  }),
   "serviceRepository.inspect": serviceRepositoryInspectResultSchema.extend({
     missingHostPaths: serviceRepositoryInspectResultSchema.shape.missingHostPaths.optional(),
   }),

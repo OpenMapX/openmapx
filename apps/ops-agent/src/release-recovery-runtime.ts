@@ -84,11 +84,15 @@ export function agentReleaseRootHeld(leases: {
 /** The root effects and notes of finish and revert roots, over the agent's control records. */
 export function controlReleaseRoots(
   installation: ControlInstallation,
-): Pick<AgentReleaseObserverDeps, "rootEffect" | "settleRoot" | "releaseRoot" | "rootNotes"> {
+): Pick<
+  AgentReleaseObserverDeps,
+  "rootEffect" | "settleRoot" | "releaseRoot" | "rootNotes" | "linkRootsTried"
+> {
   const authority = (owner: unknown) =>
     restoreAdmittedControlExecution(installation, executionRefSchema.parse(owner));
   return {
     rootNotes: releaseRootNotes(installation),
+    linkRootsTried: new Set(),
     async rootEffect(owner) {
       const handle = await authority(owner);
       const operation = opsOperationSchema.parse(handle.operation);

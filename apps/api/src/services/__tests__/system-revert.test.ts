@@ -160,6 +160,62 @@ describe("returning to the previous release", () => {
     });
   });
 
+  it("stops polling a silent agent after the attempt root's deadline and fails as unknown", async () => {
+    const attemptId = randomUUID();
+    const requestedAt = 1_800_000_000_000;
+    let clock = requestedAt;
+    const { ctx } = context(
+      { updateId },
+      { _releaseAttempt: { updateId, requestedAt, attemptId } },
+    );
+    readReleaseStatus.mockResolvedValue({ unavailable: true });
+    // Each poll waits a minute on the fake clock.
+    const tick = vi.fn(async () => {
+      clock += 60_000;
+    });
+    const failure = await handleSystemRevertJob(ctx, { sleep: tick, now: () => clock }).catch(
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(AdminJobFailure);
+    expect((failure as InstanceType<typeof AdminJobFailure>).message).toBe(
+      "The update's outcome is unknown. Run `openmapx update status` on the host.",
+    );
+    expect((failure as InstanceType<typeof AdminJobFailure>).result).toEqual({
+      updateId,
+      attemptId,
+      outcome: "unknown",
+    });
+    // 26 hours of budget plus the grace, one poll per minute.
+    expect(clock).toBe(requestedAt + 26 * 3_600_000 + 15 * 60_000);
+    const silentLines = vi
+      .mocked(ctx.log)
+      .mock.calls.filter(([line]) =>
+        String(line).startsWith("The operations agent does not answer"),
+      );
+    // Named again every five minutes while it stays silent.
+    expect(silentLines).toHaveLength((26 * 60 + 15) / 5);
+  });
+
+  it("finishes as unknown after the deadline also when the agent answers without an outcome", async () => {
+    const attemptId = randomUUID();
+    const requestedAt = 1_800_000_000_000;
+    let clock = requestedAt + 26 * 3_600_000;
+    const { ctx } = context(
+      { operation: "finish", updateId },
+      { _releaseAttempt: { updateId, requestedAt, attemptId } },
+    );
+    readReleaseStatus.mockResolvedValue({ update, progress: null, open: true });
+    const tick = vi.fn(async () => {
+      clock += 5 * 60_000;
+    });
+    await expect(
+      runSystemUpdateFinish(ctx, { sleep: tick, now: () => clock }),
+    ).rejects.toMatchObject({
+      result: { operation: "finish", updateId, attemptId, outcome: "unknown" },
+    });
+    expect(tick).toHaveBeenCalledTimes(3);
+  });
+
   it("refuses a saved attempt of another update", async () => {
     const { ctx } = context(
       { updateId },

@@ -731,6 +731,8 @@ export interface AgentReleaseObserverDeps
   recordFinishLinks(maintenanceId: string, result: LinksResult): Promise<void>;
   /** Why a root is held and its owed links' failures, kept beside the maintenance records. */
   rootNotes: ReleaseRootNotes;
+  /** The roots whose owed links this agent process has tried; empty in a process that just started. */
+  linkRootsTried: Set<string>;
 }
 
 const AGENT_ROOT_KINDS: ReadonlySet<string> = new Set(["release.finish", "release.revert"]);
@@ -740,8 +742,8 @@ const AGENT_ROOT_KINDS: ReadonlySet<string> = new Set(["release.finish", "releas
 export const OWED_LINKS_RETRY_WINDOW_MS = 15 * 60_000;
 const OWED_LINKS_FIRST_DELAY_MS = 5_000;
 const OWED_LINKS_MAX_DELAY_MS = 2 * 60_000;
-/** A pause between two failures longer than this means no agent tried
- * meanwhile (it was stopped): the retry window starts again. */
+/** An agent that just started and finds the last failure older than this was
+ * stopped meanwhile: the retry window starts again. */
 const OWED_LINKS_RESUME_GAP_MS = 2 * OWED_LINKS_MAX_DELAY_MS;
 
 const owedLinksDelay = (failures: number) =>
@@ -886,7 +888,12 @@ async function applyOwedFinishLinks(
     result = "failed";
   } else if (canonicalJson(current) === canonicalJson(deps.hardlinkPlan(update.from.revisionId)))
     result = "unchanged";
-  else
+  else {
+    // Whether this process tried before is decided before the call, so a
+    // slow call never restarts the window of a running agent.
+    const triedHere = deps.linkRootsTried.has(root.leaseId);
+    deps.linkRootsTried.add(root.leaseId);
+    const triedAt = deps.now();
     try {
       await deps.applyRootLinks({ owner: root.owner, revisionId, signal });
       result = "applied";
@@ -894,7 +901,9 @@ async function applyOwedFinishLinks(
       // The agent stops: the restarted agent applies them.
       if (signal.aborted) throw error;
       const now = deps.now();
-      const continued = pending !== null && now - pending.lastFailureAt <= OWED_LINKS_RESUME_GAP_MS;
+      const continued =
+        pending !== null &&
+        (triedHere || triedAt - pending.lastFailureAt <= OWED_LINKS_RESUME_GAP_MS);
       const firstFailureAt = continued ? pending.firstFailureAt : now;
       const deadline = Math.min(root.owner.deadlineAt, firstFailureAt + OWED_LINKS_RETRY_WINDOW_MS);
       if (linksDeferrable(error) && now < deadline) {
@@ -915,6 +924,7 @@ async function applyOwedFinishLinks(
       console.warn("The finished generation's data links could not be applied", error);
       result = "failed";
     }
+  }
   await deps.recordFinishLinks(maintenanceId, result);
   if (pending) {
     const current = rootNote(deps, root.leaseId);
