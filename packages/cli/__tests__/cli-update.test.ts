@@ -248,6 +248,13 @@ describe("the CLI entry", () => {
     expect(help.output).not.toMatch(/^\s+update\b/m);
   });
 
+  it("refuses a host render while an update is open", async () => {
+    open();
+    const result = await cli(["compose", "render"]);
+    expect(result.code).toBe(1);
+    expect(result.output).toContain(`openmapx compose render is refused: update ${U} to v1.0.2`);
+  });
+
   it("offers check, apply, status, finish and revert under update", async () => {
     const result = await cli(["update", "--help"]);
     expect(result.code).toBe(0);

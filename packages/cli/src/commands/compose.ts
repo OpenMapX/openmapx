@@ -11,6 +11,7 @@ import { dockerComposeStream, localImageIds, pulledImageIds } from "../lib/docke
 import { assertCliExecutionAvailable } from "../lib/execution-deadline";
 import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
 import { leasedHostEffect } from "../lib/host-effect";
+import { openUpdateRefusal } from "../lib/open-update-guard";
 import { log } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import {
@@ -206,6 +207,12 @@ export function rotateRedisPasswordForRepo(
 export async function renderComposeForRepo(opts: RenderRepoOptions): Promise<RenderRepoResult> {
   assertCliExecutionAvailable();
   const paths = repoPaths(opts.rootDir);
+  // The agent fences its own renders; on the host, only finish and revert
+  // commit a generation while an update is open.
+  if (!runsInAgent()) {
+    const refusal = openUpdateRefusal(paths.infraDir, "compose render");
+    if (refusal) throw new Error(refusal);
+  }
   coreServices.assertDeploymentEnvironmentFile(join(paths.infraDir, ".env"));
   coreServices.readAppliedReleaseSelection(paths.infraDir);
   assertCliDeploymentSecrets();

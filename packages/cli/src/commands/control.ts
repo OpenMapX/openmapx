@@ -25,6 +25,7 @@ import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
 import { leasedHostEffect } from "../lib/host-effect";
 import { environmentWarning } from "../lib/host-release-attempt";
 import { readInfraEnv } from "../lib/infra-env";
+import { openUpdateRefusal } from "../lib/open-update-guard";
 import { log } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { ensurePlatformPrivateDirectory } from "../lib/platform-secret-files";
@@ -464,6 +465,11 @@ export function registerControlCommands(program: Command): void {
     .option("--yes", "Roll back; without it the plan is printed and nothing changes")
     .action(async (options: { yes?: boolean }) => {
       const infraDir = repoPaths().infraDir;
+      const refusal = openUpdateRefusal(infraDir, "control rollback");
+      if (refusal) {
+        log.err(refusal);
+        completeCliCommand(1);
+      }
       const plan = planRollback(infraDir);
       log.info(
         `Applied configuration: ${plan.currentRevisionId} (release ${plan.current.manifest.release})`,

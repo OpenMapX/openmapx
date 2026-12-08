@@ -21,6 +21,7 @@ import { fixedCliCommandExitCode } from "./lib/control-context";
 import { assertCliExecutionAvailable, withCliExecutionDeadline } from "./lib/execution-deadline";
 import { loadInfraEnv } from "./lib/infra-env";
 import { assertSupportedLauncherVersion } from "./lib/launcher-reexec";
+import { installOpenUpdateGuard } from "./lib/open-update-guard";
 import { log } from "./lib/output";
 
 // Mirror Docker Compose's behaviour: auto-load infra/docker/.env so that
@@ -67,6 +68,7 @@ try {
       }
       assertCliExecutionAvailable();
     });
+    installOpenUpdateGuard(program);
     await program.parseAsync(process.argv);
   });
 } catch (error) {
