@@ -35,11 +35,13 @@ instance returns to the previous release:
   the host, without the API. `control status` names an open update.
 
 `openmapx system converge` (and `POST /api/admin/system/converge`) applies the
-current configuration without changes and recreates the running services whose
-container drifted from it. It starts no service without a container or with a
-stopped one, recreates none whose drift cannot be read, and names each of them
-in the job log. It also applies the data links an earlier update still owes,
-which `update finish` names when it leaves them owed.
+current configuration without changes and recreates the services whose
+container drifted from it, including ones caught restarting. It starts no
+service without a container or with a stopped one, recreates none whose drift
+cannot be read, and names each of them with its reason. A drifted data-manager
+waits while other services drift: run the converge again to recreate it. It
+also applies the data links an earlier update still owes, which `update finish`
+names when it leaves them owed.
 
 A receipt written by `system update` of an earlier release cannot be resumed:
 `update apply --resume` refuses it as written by an earlier CLI.

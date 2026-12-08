@@ -530,8 +530,11 @@ export { selfUpdateServiceOrder } from "./self-update-order";
 export {
   type ComposeConfigHashReader,
   type ConfigHashReader,
+  type ConvergeNote,
+  type ConvergeNoteReason,
   type ConvergeTargets,
   composeConfigHashReader,
+  convergeNoteText,
   convergeTargets,
   type DockerComposeRun,
   type DriftContainer,

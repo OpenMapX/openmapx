@@ -742,16 +742,22 @@ export class ConfigurationMaintenance {
    * (`releaseLinksOwed`), the links this configuration maintenance applied once
    * it settled with its generation committed, as a converge does: its links
    * step applies the whole current link plan. Without a links step the plan is
-   * empty and nothing changed. A record that cannot be read keeps them owed.
+   * empty: as for every generation, an empty plan is never sent to data-manager
+   * and prunes nothing, so `unchanged` is recorded. Only an update maintenance
+   * that settled before this one is recorded on, so a settlement repeated
+   * after a restart never answers for a later update. A record that cannot be
+   * read keeps them owed.
    */
   private async recordConvergedLinks(maintenanceId: string): Promise<void> {
     const { record } = this.read(maintenanceId);
     const release = this.adapters.release;
+    const settledAt = record.settledAt;
     if (
       !release ||
       isReleaseMaintenance(record) ||
       record.state !== "settled" ||
-      record.generation !== "committed"
+      record.generation !== "committed" ||
+      settledAt === null
     )
       return;
     const step = record.steps.find((value) => value.phase === "maintenance-hardlinks");
@@ -769,7 +775,12 @@ export class ConfigurationMaintenance {
     }
     for (const file of owed) {
       const updateId = file.record.release?.updateId;
-      if (!updateId) continue;
+      if (
+        !updateId ||
+        file.record.settledAt === null ||
+        Date.parse(file.record.settledAt) > Date.parse(settledAt)
+      )
+        continue;
       try {
         if (!releaseLinksOwed(file.record, finishedByHost(release, updateId))) continue;
         await this.change(file.record.maintenanceId, { type: "converge_hardlinks", result });
@@ -804,7 +815,12 @@ export class ConfigurationMaintenance {
     if (current.state === "settled") {
       const running = this.settling.get(maintenanceId);
       if (running) await waitWithSignal(running, signal);
-      else await this.finish(file);
+      else {
+        // The agent may have stopped between the settlement and recording the
+        // links it applied; recording is idempotent.
+        await this.recordConvergedLinks(maintenanceId);
+        await this.finish(file);
+      }
       return current;
     }
     if (current.handoff && current.state === "applying") await this.observeHelper(maintenanceId);

@@ -126,7 +126,13 @@ function adminClient(options: AdminClientOptions) {
       throw Error("A full administrator session with at least two minutes remaining is required");
     return actor;
   }
-  async function observe(id: string, type: AdminJobType, actorId: string) {
+  /** `next` names what the administrator inspects Activity before, when the job fails. */
+  async function observe(
+    id: string,
+    type: AdminJobType,
+    actorId: string,
+    next = "starting another update",
+  ) {
     for (;;) {
       const job = await get(
         `/api/admin/jobs/${encodeURIComponent(id)}?source=application`,
@@ -143,7 +149,7 @@ function adminClient(options: AdminClientOptions) {
       if (job.status === "failed" || job.status === "cancelled") {
         const reason = (job as { error?: unknown }).error;
         throw Error(
-          `Original administrative job failed${typeof reason === "string" && reason ? `: ${reason}` : ""}; inspect Activity before starting another update`,
+          `Original administrative job failed${typeof reason === "string" && reason ? `: ${reason}` : ""}; inspect Activity before ${next}`,
         );
       }
       await pause();
@@ -370,37 +376,89 @@ export interface SystemConvergeOptions extends AdminClientOptions {
   print?: (line: string) => void;
 }
 
+/** A service the converge did not recreate, and why; a reason this release does not know is shown as sent. */
+const convergeNoteSchema = z.object({
+  id: z.string().max(128),
+  reason: z.string().max(64),
+});
+const convergeNotesSchema = z
+  .array(z.unknown())
+  .max(256)
+  .catch([])
+  .transform((notes) =>
+    notes.flatMap((note) => {
+      const parsed = convergeNoteSchema.safeParse(note);
+      return parsed.success ? [parsed.data] : [];
+    }),
+  );
 /** What a converge job's result says, read tolerantly: a field this release does not know is left out. */
 const convergeResultSchema = z.object({
   converged: z.array(z.string().max(128)).max(256).catch([]),
-  links: z.enum(["unchanged", "applied", "failed"]).optional().catch(undefined),
+  deferred: convergeNotesSchema.optional(),
+  leftAlone: convergeNotesSchema.optional(),
+  links: z.enum(["unchanged", "applied", "failed", "unknown"]).optional().catch(undefined),
 });
+type ConvergeNote = z.infer<typeof convergeNoteSchema>;
+const KNOWN_CONVERGE_REASONS: readonly string[] = [
+  "no-container",
+  "stopped",
+  "paused",
+  "state-unknown",
+  "not-running",
+  "unread",
+  "coordinator",
+] satisfies services.ConvergeNoteReason[];
+const noteLine = (note: ConvergeNote) =>
+  `${note.id}: ${
+    KNOWN_CONVERGE_REASONS.includes(note.reason)
+      ? services.convergeNoteText(note.reason as services.ConvergeNoteReason)
+      : note.reason
+  }`;
 
 /**
  * Starts the admin panel's converge job, which recreates the services whose
  * container drifted from the current configuration and applies the data
- * links the last update still owed, then observes it and prints what it did.
+ * links the last update still owed, then observes it and prints what it did,
+ * what it left for a later converge, and what it left alone.
  */
-export async function runSystemConverge(
-  options: SystemConvergeOptions,
-): Promise<{ jobId: string; converged: string[]; links?: "unchanged" | "applied" | "failed" }> {
+export async function runSystemConverge(options: SystemConvergeOptions): Promise<{
+  jobId: string;
+  converged: string[];
+  deferred: ConvergeNote[];
+  leftAlone: ConvergeNote[];
+  links?: "unchanged" | "applied" | "failed" | "unknown";
+}> {
   const print = options.print ?? ((line: string) => console.log(line));
   const client = adminClient(options);
   const actor = await client.administrator();
   const accepted = adminServiceAcceptedSchema.parse(
     await client.request("/api/admin/system/converge", "POST", {}),
   );
-  const job = await client.observe(accepted.jobId, "system.converge", actor.user.id);
+  const job = await client.observe(
+    accepted.jobId,
+    "system.converge",
+    actor.user.id,
+    "converging again",
+  );
   const parsed = convergeResultSchema.safeParse(job.result);
   const { converged, links } = parsed.success ? parsed.data : { converged: [], links: undefined };
+  const deferred = (parsed.success && parsed.data.deferred) || [];
+  const leftAlone = (parsed.success && parsed.data.leftAlone) || [];
   print(
     converged.length
       ? `Recreated the drifted services: ${converged.join(", ")}`
-      : "No service had drifted; nothing was recreated.",
+      : deferred.length || leftAlone.length
+        ? "No drifted service was recreated."
+        : "No service had drifted; nothing was recreated.",
   );
+  for (const note of deferred) print(`Deferred, ${noteLine(note)}`);
+  if (deferred.length) print("Run `openmapx system converge` again to recreate it.");
+  for (const note of leftAlone) print(`Left alone, ${noteLine(note)}`);
   if (links === "applied") print("Applied the data links the last update still owed.");
   else if (links === "unchanged") print("The data links the last update owed needed no change.");
-  return { jobId: job.id, converged, ...(links ? { links } : {}) };
+  else if (links === "unknown")
+    print("Whether the last update's data links are applied could not be read; see the job log.");
+  return { jobId: job.id, converged, deferred, leftAlone, ...(links ? { links } : {}) };
 }
 
 /**

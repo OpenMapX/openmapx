@@ -14,8 +14,12 @@ const host = {
   release: null as null | { outcome: string | null; hardlinks?: Hardlinks; open?: boolean },
   /** The data links a committed maintenance leaves on the update's record. */
   linksAfterMaintenance: "applied" as Hardlinks,
+  /** What the maintenance recreated, as the apply records it; unset records nothing. */
+  recreated: undefined as string[] | undefined,
   kinds: [] as string[],
 };
+/** The job the apply records its outcome on. */
+let running: JobContext | undefined;
 const executeAdminOperation = vi.fn(
   async (_ctx: JobContext, operation: { kind: string }, _namespace: string) => {
     host.kinds.push(operation.kind);
@@ -47,6 +51,8 @@ const applyIntent = vi.fn(async (_input: unknown) => {
       host.release.hardlinks === "applied" || host.release.hardlinks === "unchanged"
         ? host.release.hardlinks
         : host.linksAfterMaintenance;
+  if (host.recreated && running)
+    await running.checkpoint({ ...running.checkpointResult, _convergeRecreated: host.recreated });
   return { application: { outcome: "committed" } };
 });
 const previewConfiguration = vi.fn(async (input: { expectedCurrentRevisionId: string | null }) => {
@@ -142,14 +148,16 @@ function context(checkpointResult: Record<string, unknown> | null = null): JobCo
     }),
     checkpointResult,
   };
+  running = ctx;
   return ctx;
 }
 
-function drift(byService: Record<string, Drift | "stopped">, unread: string[] = []) {
+/** The host's services by drift; `stopped` and `restarting` are drifted containers in that state. */
+function drift(byService: Record<string, Drift | "stopped" | "restarting">, unread: string[] = []) {
   host.services = [
     ...Object.entries(byService).map(([serviceId, value]) =>
-      value === "stopped"
-        ? { serviceId, state: "stopped", drift: "definition" as const }
+      value === "stopped" || value === "restarting"
+        ? { serviceId, state: value, drift: "definition" as const }
         : {
             serviceId,
             state: value === "missing" ? "stopped" : "running",
@@ -169,6 +177,7 @@ beforeEach(() => {
   host.services = [];
   host.release = null;
   host.linksAfterMaintenance = "applied";
+  host.recreated = undefined;
   host.kinds = [];
   complete.mockImplementation(() => true);
 });
@@ -212,24 +221,69 @@ describe("converging drifted services", () => {
 
   it("lists, without starting or recreating them, missing, stopped and unread services", async () => {
     drift({ martin: "definition", pelias: "missing", valhalla: "stopped" }, ["osrm"]);
-    await expect(runConverge()).resolves.toEqual({ converged: ["martin"] });
+    await expect(runConverge()).resolves.toEqual({
+      converged: ["martin"],
+      leftAlone: [
+        { id: "osrm", reason: "unread" },
+        { id: "pelias", reason: "no-container" },
+        { id: "valhalla", reason: "stopped" },
+      ],
+    });
     expect(logged).toEqual(
       expect.arrayContaining([
         "Drifted services to recreate: martin",
-        "Not started, because they have no container: pelias",
-        "Not started, because their container is stopped: valhalla",
-        "Not recreated, because their drift could not be read: osrm",
+        "pelias: not started, because it has no container",
+        "valhalla: not started, because its container is stopped",
+        "osrm: not recreated, because its drift could not be read",
       ]),
     );
     expect(logged.join("\n")).not.toContain("disabled-extra");
   });
 
+  it("recreates a crash-looping service, and leaves a protected one that does not run alone", async () => {
+    drift({ martin: "restarting", api: "restarting" });
+    await expect(runConverge()).resolves.toEqual({
+      converged: ["martin"],
+      leftAlone: [{ id: "api", reason: "not-running" }],
+    });
+    expect(logged).toEqual(
+      expect.arrayContaining([
+        "Drifted services to recreate: martin",
+        "api: not recreated, because it is replaced only while its container runs",
+      ]),
+    );
+    expect(logged.join("\n")).not.toContain("stopped");
+  });
+
+  it("runs no maintenance when the only drifted services are left alone, and says so", async () => {
+    drift({ pelias: "missing", valhalla: "stopped" });
+    await expect(runConverge()).resolves.toEqual({
+      converged: [],
+      leftAlone: [
+        { id: "pelias", reason: "no-container" },
+        { id: "valhalla", reason: "stopped" },
+      ],
+    });
+    expect(agentCall("configurationMaintenance.prepare")).toBeUndefined();
+    expect(logged).toContain("No drifted service to recreate");
+  });
+
   it("leaves a drifted data-manager to a converge of its own while other services drift", async () => {
     drift({ "data-manager": "definition", martin: "image" });
-    await expect(runConverge()).resolves.toEqual({ converged: ["martin"] });
+    await expect(runConverge()).resolves.toEqual({
+      converged: ["martin"],
+      deferred: [{ id: "data-manager", reason: "coordinator" }],
+    });
     expect(logged).toContain(
-      "Recreated by a later converge, once no other service drifts: data-manager",
+      "data-manager: recreated by a later converge, once no other service drifts",
     );
+  });
+
+  it("reports the services the agent's maintenance recreated, not its own reading", async () => {
+    drift({ martin: "definition", api: "image" });
+    host.recreated = ["martin"];
+    await expect(runConverge()).resolves.toEqual({ converged: ["martin"] });
+    expect(logged).toContain("Drifted services to recreate: api, martin");
   });
 
   it("does not take a drift reading again when it runs again after a restart", async () => {
@@ -285,12 +339,40 @@ describe("the data links an update still owes", () => {
     expect(agentCall("configurationMaintenance.prepare")).toBeUndefined();
   });
 
-  it("reads them as not owed when the agent does not report the update", async () => {
+  it("says it could not read them when the agent does not report the update", async () => {
     drift({});
     readReleaseStatus.mockResolvedValueOnce({ unavailable: true } as never);
-    await expect(runConverge()).resolves.toEqual({ converged: [] });
+    await expect(runConverge()).resolves.toEqual({ converged: [], links: "unknown" });
     expect(logged).toContain(
       "Whether the newest update's data links are owed could not be read; they are not applied",
     );
+  });
+
+  it("says it could not read them when the update's maintenance record cannot be read", async () => {
+    drift({ martin: "image" });
+    host.release = { outcome: "committed" };
+    await expect(runConverge()).resolves.toEqual({ converged: ["martin"], links: "unknown" });
+    expect(logged).toContain(
+      "Whether the newest update's data links are owed could not be read; they are not applied",
+    );
+    expect(logged).not.toContain(
+      "The newest update's data links are owed; this converge applies them",
+    );
+  });
+
+  it("does not report owed links as applied when their record cannot be read afterwards", async () => {
+    drift({});
+    host.release = { outcome: "committed", hardlinks: "failed" };
+    readReleaseStatus.mockImplementationOnce(async () => {
+      host.kinds.push("release.status");
+      return {
+        update: { updateId, from: { releaseId: "1.0.0" }, to: { releaseId: "1.1.0" } },
+        progress: { updateId, attemptId: updateId, outcome: "committed" },
+        open: false,
+        hardlinks: "failed",
+      };
+    });
+    readReleaseStatus.mockResolvedValueOnce({ unavailable: true } as never);
+    await expect(runConverge()).resolves.toEqual({ converged: [], links: "unknown" });
   });
 });

@@ -1820,6 +1820,8 @@ describe("a release maintenance", () => {
 
   describe("the data links a converge applies", () => {
     const linkEntry = { source: "data/source-osm", target: "data/motis/osm" };
+    /** The agent that ran the last converge. */
+    let converging: ConfigurationMaintenance | undefined;
     /** A configuration maintenance, as a converge's, run to settled; its links step ends `links`. */
     const converge = async (links: "committed" | "failed_without_effect" = "committed") => {
       const file = createMaintenance(release.installation, {
@@ -1834,7 +1836,7 @@ describe("a release maintenance", () => {
         hardlinkPlanDigest: file.plan.dmPrepare.hardlinkPlanDigest,
       });
       const steps: string[] = [];
-      const converging = new ConfigurationMaintenance(release.installation, {
+      converging = new ConfigurationMaintenance(release.installation, {
         ...release.adapters,
         prepareFence: async () => receipt("prepared"),
         settleFence: async () => receipt("settled"),
@@ -1930,6 +1932,81 @@ describe("a release maintenance", () => {
       expect(before.release?.hardlinks).toBe("unchanged");
       await converge();
       expect(record()).toEqual(before);
+    });
+
+    it("records them when the settled converge is settled again, as after a restart", async () => {
+      warn();
+      release.generation.plans[helperRevision] = [linkEntry];
+      release.links.fail = true;
+      await apply();
+      release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+      await tick();
+      expect(record().release?.hardlinks).toBe("failed");
+      // The agent stops before it records them: the first reading fails.
+      const host = release.adapters.release;
+      if (!host) throw Error("No release adapters");
+      const attempts = host.attempts;
+      host.attempts = () => {
+        host.attempts = attempts;
+        throw Error("the agent stopped");
+      };
+      await converge();
+      expect(record().release?.hardlinks).toBe("failed");
+      await converging?.settle(maintenanceId, "complete", signal());
+      expect(record().release?.hardlinks).toBe("applied");
+    });
+
+    it("never records them for an update that settled after the converge", async () => {
+      warn();
+      await converge();
+      release.clock.now += 60_000;
+      release.generation.plans[helperRevision] = [linkEntry];
+      release.links.fail = true;
+      await apply();
+      release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+      await tick();
+      expect(record().release?.hardlinks).toBe("failed");
+      await converging?.settle(maintenanceId, "complete", signal());
+      expect(record().release?.hardlinks).toBe("failed");
+    });
+
+    it("records an empty link plan as unchanged, as nothing is sent for it", async () => {
+      warn();
+      release.generation.plans[helperRevision] = [linkEntry];
+      release.links.fail = true;
+      await apply();
+      release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+      await tick();
+      const file = createMaintenance(release.installation, {
+        plan: plan(),
+        originalContainers: [],
+        apiJobId,
+        leaseId: "88888888-8888-4888-8888-888888888888",
+        now: new Date(release.clock.now),
+      });
+      const receipt = (state: "prepared" | "settled") => ({
+        ...fence(state, file),
+        hardlinkPlanDigest: file.plan.dmPrepare.hardlinkPlanDigest,
+      });
+      const empty = new ConfigurationMaintenance(release.installation, {
+        ...release.adapters,
+        prepareFence: async () => receipt("prepared"),
+        settleFence: async () => receipt("settled"),
+        runStep: async () => ({
+          outcome: "committed" as const,
+          appliedRevisionId: revisionId,
+          result: {},
+        }),
+        leaseHeld: () => false,
+        releaseLease: async () => {},
+      });
+      await empty.prepare(maintenanceId, signal());
+      await empty.applySteps(maintenanceId, apiJobId, signal());
+      await empty.settle(maintenanceId, "complete", signal());
+      expect(
+        readMaintenance(release.installation, maintenanceId).record.steps.map((step) => step.phase),
+      ).not.toContain("maintenance-hardlinks");
+      expect(record().release?.hardlinks).toBe("unchanged");
     });
   });
 

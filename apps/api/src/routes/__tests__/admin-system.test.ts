@@ -619,6 +619,23 @@ describe("admin system routes", () => {
       expect(enqueue).not.toHaveBeenCalled();
     });
 
+    it("refuses with 409 while an update is open, and records nothing", async () => {
+      enqueue.mockRejectedValueOnce(
+        new UpdateOpenConflict("0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f", "1.0.0", "1.1.0"),
+      );
+      const response = await post({});
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({
+        error: "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
+      });
+      expect(enqueue).toHaveBeenCalledWith(
+        "system.converge",
+        { actorId: session.user.id },
+        session.user.id,
+      );
+      expect(audit).not.toHaveBeenCalled();
+    });
+
     it("refuses an impersonated converge before enqueue", async () => {
       session.session.impersonatedBy = "another-admin";
       try {

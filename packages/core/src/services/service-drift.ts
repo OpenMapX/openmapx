@@ -8,7 +8,7 @@ import {
   currentConfigurationGeneration,
   readGenerationImageIds,
 } from "./configuration-generation";
-import { CORE_SERVICE_ID } from "./core-service-ids";
+import { CORE_SERVICE_ID, PROTECTED_CONFIGURATION_SERVICE_IDS } from "./core-service-ids";
 import {
   composeEnvironment,
   readConfigurationGenerationBase,
@@ -287,43 +287,106 @@ export async function serviceDrift(
   return drift;
 }
 
-/** What a converge does with each service, by its drift; every list is sorted. */
+/**
+ * Why a converge does not recreate a service now:
+ * - `no-container`: enabled, without a container; an operator may have removed it, so it is not started.
+ * - `stopped`: drifted, its container stopped; an operator may have stopped it, so it is not started.
+ * - `paused`: drifted, its container paused; it is not recreated.
+ * - `state-unknown`: drifted, its container's state is not known; it is not recreated.
+ * - `not-running`: drifted, a protected service or data-manager whose container is
+ *   restarting or created; it is replaced only from a running container.
+ * - `unread`: its drift could not be read; it is not recreated.
+ * - `coordinator`: data-manager while other services drift too; it coordinates the
+ *   maintenance that recreates them, so a later converge recreates it alone.
+ */
+export type ConvergeNoteReason =
+  | "no-container"
+  | "stopped"
+  | "paused"
+  | "state-unknown"
+  | "not-running"
+  | "unread"
+  | "coordinator";
+export interface ConvergeNote {
+  id: string;
+  reason: ConvergeNoteReason;
+}
+
+/** What a converge does with each service, by its drift; every list is sorted by id. */
 export interface ConvergeTargets {
-  /** Running services whose definition or image drifted: recreated. */
+  /** Drifted services it recreates. */
   converge: string[];
-  /** Enabled services without a container: an operator may have removed them, so none is started. */
-  missing: string[];
-  /** Drifted services whose container does not run: an operator may have stopped them, so none is started. */
-  stopped: string[];
-  /** Services without a drift reading: whether they drifted is not known, so none is recreated. */
-  unread: string[];
-  /**
-   * data-manager while other services drift too: it coordinates the
-   * maintenance that recreates them, so a later converge recreates it alone.
-   */
-  deferred: string[];
+  /** data-manager, when a later converge recreates it (`coordinator`). */
+  deferred: ConvergeNote[];
+  /** Services it leaves alone, each with its reason. */
+  leftAlone: ConvergeNote[];
+}
+
+/** One line for an operator saying what a converge did not do with a service and why. */
+export function convergeNoteText(reason: ConvergeNoteReason): string {
+  switch (reason) {
+    case "no-container":
+      return "not started, because it has no container";
+    case "stopped":
+      return "not started, because its container is stopped";
+    case "paused":
+      return "not recreated, because its container is paused";
+    case "state-unknown":
+      return "not recreated, because its container's state is not known";
+    case "not-running":
+      return "not recreated, because it is replaced only while its container runs";
+    case "unread":
+      return "not recreated, because its drift could not be read";
+    case "coordinator":
+      return "recreated by a later converge, once no other service drifts";
+  }
 }
 
 /**
- * The services a converge recreates: those whose container runs and whose
- * drift is `definition` or `image`. `serviceIds` are the services a reading
- * covers; one of them without an entry in `drift` is unread.
+ * The services a converge recreates: those whose drift is `definition` or
+ * `image` and whose container runs, or, except for protected services and
+ * data-manager, restarts or was created without starting (a crash loop the
+ * drifted configuration may cause). `serviceIds` are the services a reading
+ * covers, one of them without an entry in `drift` being unread; `states` are
+ * their containers' Docker states (`running`,
+ * `restarting`, `created`, `stopped`, `paused`), any other state or none
+ * counting as not known.
  */
 export function convergeTargets(
   serviceIds: readonly string[],
   drift: Readonly<Record<string, ServiceDrift>>,
-  running: ReadonlySet<string>,
+  states: Readonly<Record<string, string>>,
 ): ConvergeTargets {
-  const ids = [...new Set([...serviceIds, ...Object.keys(drift)])].sort();
-  const drifted = ids.filter((id) => drift[id] === "definition" || drift[id] === "image");
-  const converge = drifted.filter((id) => running.has(id));
   const coordinator: string = CORE_SERVICE_ID.dataManager;
-  const deferred = converge.includes(coordinator) && converge.length > 1 ? [coordinator] : [];
+  const isProtected = (id: string) =>
+    (PROTECTED_CONFIGURATION_SERVICE_IDS as readonly string[]).includes(id);
+  const ids = [...new Set([...serviceIds, ...Object.keys(drift)])].sort();
+  const converge: string[] = [],
+    leftAlone: ConvergeNote[] = [];
+  for (const id of ids) {
+    if (!Object.hasOwn(drift, id)) {
+      leftAlone.push({ id, reason: "unread" });
+      continue;
+    }
+    const value = drift[id];
+    if (value === "missing") leftAlone.push({ id, reason: "no-container" });
+    if (value !== "definition" && value !== "image") continue;
+    const state = Object.hasOwn(states, id) ? states[id] : undefined;
+    if (state === "running") converge.push(id);
+    else if (state === "restarting" || state === "created")
+      if (isProtected(id) || id === coordinator) leftAlone.push({ id, reason: "not-running" });
+      else converge.push(id);
+    else if (state === "stopped") leftAlone.push({ id, reason: "stopped" });
+    else if (state === "paused") leftAlone.push({ id, reason: "paused" });
+    else leftAlone.push({ id, reason: "state-unknown" });
+  }
+  const deferred: ConvergeNote[] =
+    converge.includes(coordinator) && converge.length > 1
+      ? [{ id: coordinator, reason: "coordinator" }]
+      : [];
   return {
-    converge: converge.filter((id) => !deferred.includes(id)),
-    missing: ids.filter((id) => drift[id] === "missing"),
-    stopped: drifted.filter((id) => !running.has(id)),
-    unread: ids.filter((id) => !Object.hasOwn(drift, id)),
+    converge: converge.filter((id) => !deferred.length || id !== coordinator),
     deferred,
+    leftAlone,
   };
 }

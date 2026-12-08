@@ -177,12 +177,21 @@ container, so the next command prints the `openmapx control resolve --op <key>
 
 - `system converge`: run the admin panel's converge through the API and print
   what it did. It applies the current configuration without changes and
-  recreates the running services whose container drifted from it; a service
-  without a container, one whose container is stopped, and one whose drift
-  cannot be read are named in the job log and left alone. It also applies the
-  data links the last update still owes, which `update finish` names when it
-  leaves them owed. Refused while an update is open or another maintenance
-  runs. Takes the administrator session options of the
+  recreates the services whose container drifted from it: running ones, and
+  ones that restart or were created without starting, as a configuration that
+  crashes them does. It prints each service it leaves alone, with the reason:
+  one without a container or with a stopped or paused one is not started, one
+  whose drift cannot be read is not recreated, and a protected service (the
+  database, Redis, web, API, Traefik, the operations agent) or data-manager is
+  replaced only while its container runs. data-manager coordinates the
+  maintenance that recreates the others, so while other services drift too it
+  is deferred: run `openmapx system converge` again once the first one ended to
+  recreate it alone. The converge also applies the data links the last update
+  still owes, which `update finish` names when it leaves them owed; when the
+  current configuration links nothing, nothing is sent to data-manager and the
+  links already in place stay. When whether links are owed cannot be read, it
+  says so instead of reporting them applied. Refused while an update is open or
+  another maintenance runs. Takes the administrator session options of the
   [Environment](#environment) section.
 
 ## `control`

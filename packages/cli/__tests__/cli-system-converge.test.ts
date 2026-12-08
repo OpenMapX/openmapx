@@ -113,15 +113,70 @@ describe("openmapx system converge", () => {
     expect(printed).toEqual(["No service had drifted; nothing was recreated."]);
   });
 
-  it("fails with the job's error", async () => {
+  it("names what it deferred and left alone, and does not claim nothing drifted", async () => {
+    const f = await api({
+      status: "succeeded",
+      result: {
+        converged: ["martin"],
+        deferred: [{ id: "data-manager", reason: "coordinator" }],
+        leftAlone: [
+          { id: "pelias", reason: "no-container" },
+          { id: "valhalla", reason: "stopped" },
+          { id: "api", reason: "not-running" },
+          { id: "osrm", reason: "unread" },
+          { id: "photon", reason: "a-later-reason" },
+          { id: 7, reason: "stopped" },
+        ],
+      },
+    });
+    const printed: string[] = [];
+    const result = await runSystemConverge({ ...f.options, print: (line) => printed.push(line) });
+    expect(printed).toEqual([
+      "Recreated the drifted services: martin",
+      "Deferred, data-manager: recreated by a later converge, once no other service drifts",
+      "Run `openmapx system converge` again to recreate it.",
+      "Left alone, pelias: not started, because it has no container",
+      "Left alone, valhalla: not started, because its container is stopped",
+      "Left alone, api: not recreated, because it is replaced only while its container runs",
+      "Left alone, osrm: not recreated, because its drift could not be read",
+      "Left alone, photon: a-later-reason",
+    ]);
+    expect(result.leftAlone).toHaveLength(5);
+  });
+
+  it("says no drifted service was recreated when every drifted service was left alone", async () => {
+    const f = await api({
+      status: "succeeded",
+      result: { converged: [], leftAlone: [{ id: "valhalla", reason: "stopped" }] },
+    });
+    const printed: string[] = [];
+    await runSystemConverge({ ...f.options, print: (line) => printed.push(line) });
+    expect(printed).toEqual([
+      "No drifted service was recreated.",
+      "Left alone, valhalla: not started, because its container is stopped",
+    ]);
+  });
+
+  it("says when whether the owed data links are applied could not be read", async () => {
+    const f = await api({ status: "succeeded", result: { converged: [], links: "unknown" } });
+    const printed: string[] = [];
+    await runSystemConverge({ ...f.options, print: (line) => printed.push(line) });
+    expect(printed).toContain(
+      "Whether the last update's data links are applied could not be read; see the job log.",
+    );
+  });
+
+  it("fails with the job's error, pointing to Activity before converging again", async () => {
     const f = await api({
       status: "failed",
       result: { converged: [], links: "failed" },
       error: "The update's data links could not be applied",
     });
-    await expect(runSystemConverge(f.options)).rejects.toThrow(
-      "The update's data links could not be applied",
-    );
+    const failure = await runSystemConverge(f.options).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain("The update's data links could not be applied");
+    expect((failure as Error).message).toContain("inspect Activity before converging again");
+    expect((failure as Error).message).not.toContain("another update");
   });
 
   it("is the command the owed-links notice names", () => {

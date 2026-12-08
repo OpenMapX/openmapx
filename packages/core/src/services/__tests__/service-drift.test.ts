@@ -8,6 +8,7 @@ import { commitConfigurationGeneration } from "../configuration-generation";
 import { configurationGenerationBasePath } from "../deployment";
 import {
   composeConfigHashReader,
+  convergeNoteText,
   convergeTargets,
   type DriftContainer,
   readComposeConfigHashes,
@@ -412,22 +413,79 @@ describe("reading Compose config hashes", () => {
 });
 
 describe("convergeTargets", () => {
-  const running = (...ids: string[]) => new Set(ids);
+  const running = (...ids: string[]) =>
+    Object.fromEntries(ids.map((id) => [id, "running" as const]));
 
-  it("converges running services whose definition or image drifted, and nothing else", () => {
+  it("converges running services whose definition or image drifted, and lists the others", () => {
     expect(
       convergeTargets(
         ["api", "martin", "pelias", "redis", "valhalla", "web"],
         { martin: "definition", api: "image", web: "current", pelias: "missing", redis: "image" },
-        running("api", "martin", "web", "valhalla"),
+        { ...running("api", "martin", "web", "valhalla"), redis: "stopped" },
       ),
     ).toEqual({
       converge: ["api", "martin"],
-      missing: ["pelias"],
-      stopped: ["redis"],
-      unread: ["valhalla"],
       deferred: [],
+      leftAlone: [
+        { id: "pelias", reason: "no-container" },
+        { id: "redis", reason: "stopped" },
+        { id: "valhalla", reason: "unread" },
+      ],
     });
+  });
+
+  it("recreates a crash-looping service, but replaces a protected one only while it runs", () => {
+    expect(
+      convergeTargets(
+        ["api", "martin", "osrm", "photon", "valhalla", "web"],
+        {
+          martin: "definition",
+          osrm: "image",
+          api: "definition",
+          web: "image",
+          photon: "definition",
+          valhalla: "image",
+        },
+        {
+          martin: "restarting",
+          osrm: "created",
+          api: "restarting",
+          web: "created",
+          photon: "paused",
+          valhalla: "unknown",
+        },
+      ),
+    ).toEqual({
+      converge: ["martin", "osrm"],
+      deferred: [],
+      leftAlone: [
+        { id: "api", reason: "not-running" },
+        { id: "photon", reason: "paused" },
+        { id: "valhalla", reason: "state-unknown" },
+        { id: "web", reason: "not-running" },
+      ],
+    });
+  });
+
+  it("leaves a restarting data-manager alone, as the maintenance needs it running", () => {
+    expect(
+      convergeTargets(
+        ["data-manager"],
+        { "data-manager": "image" },
+        { "data-manager": "restarting" },
+      ),
+    ).toEqual({
+      converge: [],
+      deferred: [],
+      leftAlone: [{ id: "data-manager", reason: "not-running" }],
+    });
+  });
+
+  it("words each reason for the operator", () => {
+    expect(convergeNoteText("stopped")).toBe("not started, because its container is stopped");
+    expect(convergeNoteText("coordinator")).toBe(
+      "recreated by a later converge, once no other service drifts",
+    );
   });
 
   it("leaves data-manager to a converge of its own while other services drift", () => {
@@ -437,7 +495,10 @@ describe("convergeTargets", () => {
         { "data-manager": "definition", martin: "image" },
         running("data-manager", "martin"),
       ),
-    ).toMatchObject({ converge: ["martin"], deferred: ["data-manager"] });
+    ).toMatchObject({
+      converge: ["martin"],
+      deferred: [{ id: "data-manager", reason: "coordinator" }],
+    });
     expect(
       convergeTargets(
         ["data-manager", "martin"],

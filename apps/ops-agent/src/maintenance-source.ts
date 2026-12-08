@@ -225,11 +225,10 @@ async function refuseWhileUpdateOpen(source: Source, signal: AbortSignal): Promi
 
 /**
  * What a converge recreates, from the drift of the stack's containers against
- * the current generation: running services whose definition or image drifted.
- * Protected services go through the configuration handoff, the others through
- * the maintenance's recreate steps. A service without a container, one whose
- * container is stopped, and one without a drift reading are left alone; so is
- * data-manager while other services drift, as it coordinates their maintenance.
+ * the current generation (`services.convergeTargets`): drifted services whose
+ * container runs, or, unless protected, restarts or was created. Protected
+ * services go through the configuration handoff, the others through the
+ * maintenance's recreate steps.
  */
 export function convergeServiceTargets(
   drift: Readonly<Record<string, services.ServiceDrift>>,
@@ -238,11 +237,7 @@ export function convergeServiceTargets(
   const { converge } = services.convergeTargets(
     containers.map((container) => container.serviceId),
     drift,
-    new Set(
-      containers
-        .filter((container) => container.state === "running")
-        .map((container) => container.serviceId),
-    ),
+    Object.fromEntries(containers.map((container) => [container.serviceId, container.state])),
   );
   const isProtected = (id: string) => protectedConfigurationServiceIdSchema.safeParse(id).success;
   return {
