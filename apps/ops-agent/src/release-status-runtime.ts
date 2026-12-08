@@ -1,6 +1,7 @@
 /** `release.status`: the newest release update, or a named one, read from the update files. */
 import type { ControlInstallation } from "@openmapx/core/build-artifacts";
 import {
+  type EngineHold,
   type OpsOperation,
   type OpsResultFor,
   type ReleaseMaintenance,
@@ -62,7 +63,8 @@ export async function releaseStatus(
         update = null;
       }
     }
-    if (update === null) return { update: null, progress: null, open: false };
+    if (update === null)
+      return { update: null, progress: null, open: false, ...currentEngineHolds(deps.infraDir) };
     progress = services.readReleaseProgress(deps.infraDir, update.updateId);
     open = openUpdate?.update.updateId === update.updateId;
   } catch {
@@ -78,7 +80,19 @@ export async function releaseStatus(
     open,
     ...(hardlinks === undefined ? {} : { hardlinks }),
     ...(heldRoots.length ? { heldRoots } : {}),
+    ...currentEngineHolds(deps.infraDir),
   };
+}
+
+/** The services the current generation holds at an earlier image; nothing when there are none or they cannot be read. */
+function currentEngineHolds(infraDir: string): { engineHolds?: EngineHold[] } {
+  let engineHolds: EngineHold[];
+  try {
+    engineHolds = services.readEngineHolds(infraDir);
+  } catch {
+    return {};
+  }
+  return engineHolds.length ? { engineHolds } : {};
 }
 
 /** The data-link result of the maintenance's release; undefined when its record cannot be read. */

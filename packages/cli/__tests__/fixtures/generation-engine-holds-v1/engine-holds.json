@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "holds": [
+    {
+      "serviceId": "postgis",
+      "imageMajor": 19,
+      "foundMajors": [
+        18
+      ],
+      "heldImage": "ghcr.io/baosystems/postgis:18-3.6@sha256:dd7515b7d8b8b8bac3516a9c3e12584df5890b0864c29295c1b934ecd1db81a7"
+    }
+  ]
+}

@@ -1156,6 +1156,88 @@ describe("ops-agent trusted configuration runtime", () => {
     );
   });
 
+  it("holds a PostgreSQL service at the current generation's image while its volume holds only the previous major", async () => {
+    const paths = fixture();
+    select(paths.infraDir, ["postgis"]);
+    const database = (tag: string): services.LoadedService => ({
+      manifest: {
+        id: "postgis",
+        name: "postgis",
+        version: "1.0.0",
+        quality: "built-in",
+        container: { image: "example/postgis", tag },
+        volumes: [{ name: "openmapx-pgdata", mountAt: "/var/lib/postgresql" }],
+      },
+      directory: "/trusted/services/postgis",
+      isBuiltIn: true,
+      enabled: true,
+    });
+    const calls: string[][] = [];
+    let listing = "18\n";
+    const execFile = async (_file: string, args: readonly string[]) => {
+      calls.push([...args]);
+      if (args[0] === "image" && args.includes("{{json .Config.Env}}"))
+        return {
+          stdout: JSON.stringify([`PG_MAJOR=${args.at(-1) === "example/postgis:19" ? 19 : 18}`]),
+          stderr: "",
+        };
+      if (args[0] === "image") throw Error("No such image");
+      if (args[0] === "volume") return { stdout: "openmapx_openmapx-pgdata\n", stderr: "" };
+      if (args[0] === "run") return { stdout: listing, stderr: "" };
+      throw Error(`Unexpected docker ${args.join(" ")}`);
+    };
+    const apply = async (tag: string, revisionId: string) => {
+      const runtime = createUnavailableRuntime();
+      installTrustedConfigurationRuntime(runtime, {
+        services: [database(tag)],
+        integrationSchemas: new Map(),
+        infraDir: paths.infraDir,
+        env: {},
+        execFile,
+      });
+      const operation = {
+        ...(await configurationSource(runtime, paths.infraDir)),
+        expectedCurrentRevisionId: services.currentConfigurationGeneration(paths.infraDir),
+        kind: "stack.render" as const,
+        revisionId,
+        payloadDigest: "d".repeat(64),
+      };
+      return dispatchOpsOperation(runtime, operation, {
+        execution: testExecution(),
+        signal: new AbortController().signal,
+        emitLog: vi.fn(),
+        claim: claim(operation, payload({ serviceConfigs: [], integrationConfigs: [] })),
+      });
+    };
+    await expect(apply("18", `cfg1_${"a".repeat(43)}`)).resolves.toMatchObject({
+      outcome: "committed",
+    });
+    expect(calls.some((args) => args[0] === "run")).toBe(false);
+    await expect(apply("19", `cfg1_${"b".repeat(43)}`)).resolves.toMatchObject({
+      outcome: "committed",
+    });
+    expect(readFileSync(paths.compose, "utf8")).toContain("image: example/postgis:18");
+    expect(services.readEngineHolds(paths.infraDir)).toEqual([
+      { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: "example/postgis:18" },
+    ]);
+    expect(calls.find((args) => args[0] === "run")).toEqual(
+      expect.arrayContaining([
+        "--network",
+        "none",
+        "--read-only",
+        "-v",
+        "openmapx_openmapx-pgdata:/data:ro",
+      ]),
+    );
+    // The next render after the volume holds a cluster of the new major pins it.
+    listing = "18\n19\n";
+    await expect(apply("19", `cfg1_${"c".repeat(43)}`)).resolves.toMatchObject({
+      outcome: "committed",
+    });
+    expect(readFileSync(paths.compose, "utf8")).toContain("image: example/postgis:19");
+    expect(services.readEngineHolds(paths.infraDir)).toEqual([]);
+  });
+
   it("leaves the selection to the operator's override while it is set", async () => {
     const paths = fixture();
     const runtime = createUnavailableRuntime();

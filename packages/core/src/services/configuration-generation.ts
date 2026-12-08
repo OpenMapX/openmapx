@@ -24,7 +24,7 @@ import { JSON_SCHEMA, load as loadYaml } from "js-yaml";
 import z from "zod/v4";
 import { isComponentId } from "../component-id";
 import { canonicalJson, configurationProjectionFingerprint, type OpsResultFor } from "../ops";
-import type { ConfigurationApplyResult } from "../ops/contract";
+import { type ConfigurationApplyResult, type EngineHold, engineHoldSchema } from "../ops/contract";
 import {
   type TrustedConfigurationPayload,
   trustedConfigurationPayloadSchema,
@@ -66,6 +66,7 @@ import {
   readDeploymentSetting,
   readOwnedStateFile,
   SERVICE_SELECTION_FILE,
+  STACK_PROJECT,
   writeServiceSelectionFile,
 } from "./deployment";
 import { EXTENSIONS_SUBNET_ENV } from "./extension-networks";
@@ -148,6 +149,8 @@ const GENERATION_IMAGES_FILE = "images.json";
 export const GENERATION_CLI_IMAGE_FILE = "cli-image";
 /** Hash and sorted variable names of `infra/docker/.env` at the time the generation was committed. */
 export const GENERATION_ENV_RECORD_FILE = "env.json";
+/** The services the PostgreSQL major guard held at an earlier image when the generation was committed. */
+export const GENERATION_ENGINE_HOLDS_FILE = "engine-holds.json";
 const REVISION = /^cfg1_[A-Za-z0-9_-]{43}$/;
 const CLI_IMAGE_REFERENCE = /^(?:local|[a-z0-9._:/-]+@sha256:[a-f0-9]{64})$/;
 
@@ -252,6 +255,12 @@ export interface CommitConfigurationOptions {
    * release is recorded, if it has one.
    */
   releaseOciDigest?: string | null;
+  /**
+   * The services held at an earlier image, which `services` already render
+   * at it, recorded in the generation. Omitted, no record is written, which
+   * reads as no hold.
+   */
+  engineHolds?: readonly EngineHold[];
 }
 
 export interface CommittedConfiguration {
@@ -1254,6 +1263,82 @@ export function readGenerationEnvironmentRecord(
   return parsed.data;
 }
 
+const generationEngineHoldsSchema = z.object({
+  version: z.literal(1),
+  holds: z.array(z.object(engineHoldSchema.shape)).max(64),
+});
+
+/**
+ * The services a retained generation holds at an earlier image; empty for a
+ * generation without the record. Unknown fields written by a later release
+ * are ignored.
+ */
+export function readGenerationEngineHolds(infraDir: string, revisionId: string): EngineHold[] {
+  const directory = dirname(configurationGenerationComposeFile(infraDir, revisionId));
+  let raw: string;
+  try {
+    raw = readOwnGenerationFile(join(directory, GENERATION_ENGINE_HOLDS_FILE), [0o400n, 0o600n]);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new Error(UNSAFE);
+  }
+  const parsed = generationEngineHoldsSchema.safeParse(value);
+  if (!parsed.success) throw new Error(UNSAFE);
+  return parsed.data.holds;
+}
+
+/**
+ * The image reference and the Docker names of the named volumes of each
+ * service a retained generation renders, by service id.
+ */
+export function readGenerationServiceVolumes(
+  infraDir: string,
+  revisionId: string,
+): Record<string, { image: string | null; volumes: string[] }> {
+  const file = configurationGenerationComposeFile(infraDir, revisionId);
+  const parsed = loadYaml(readOwnGenerationFile(file, [0o400n, 0o600n]), {
+    schema: JSON_SCHEMA,
+  }) as
+    | {
+        name?: unknown;
+        services?: Record<string, { image?: unknown; volumes?: unknown }>;
+        volumes?: Record<string, { name?: unknown } | null>;
+      }
+    | undefined;
+  const project = typeof parsed?.name === "string" ? parsed.name : STACK_PROJECT;
+  const declared = parsed?.volumes ?? {};
+  const dockerName = (key: string): string | null => {
+    if (!Object.hasOwn(declared, key)) return null;
+    const name = declared[key]?.name;
+    return typeof name === "string" ? name : `${project}_${key}`;
+  };
+  const services: Record<string, { image: string | null; volumes: string[] }> = {};
+  for (const [serviceId, definition] of Object.entries(parsed?.services ?? {})) {
+    const entries = Array.isArray(definition?.volumes) ? definition.volumes : [];
+    const volumes = entries.flatMap((entry: unknown) => {
+      const source =
+        typeof entry === "string"
+          ? entry.split(":")[0]
+          : entry && typeof entry === "object" && (entry as { type?: unknown }).type === "volume"
+            ? (entry as { source?: unknown }).source
+            : undefined;
+      const name = typeof source === "string" ? dockerName(source) : null;
+      return name === null ? [] : [name];
+    });
+    services[serviceId] = {
+      image: typeof definition?.image === "string" ? definition.image : null,
+      volumes: [...new Set(volumes)],
+    };
+  }
+  return services;
+}
+
 /** Reports whether `infra/docker/.env` changed since a generation and which variable names were added or removed. */
 export function environmentDifference(infraDir: string, revisionId: string): EnvironmentDifference {
   const recorded = readGenerationEnvironmentRecord(infraDir, revisionId);
@@ -2116,6 +2201,14 @@ async function commitOwnedConfigurationFiles(
       `${JSON.stringify(environmentRecord, null, 2)}\n`,
       0o400,
     );
+    if (options.engineHolds) {
+      const holds = options.engineHolds.map((hold) => engineHoldSchema.parse(hold));
+      await writeDurable(
+        join(temporary, GENERATION_ENGINE_HOLDS_FILE),
+        `${JSON.stringify({ version: 1, holds }, null, 2)}\n`,
+        0o400,
+      );
+    }
     if (options.imageIds) {
       const composed =
         (

@@ -1719,11 +1719,11 @@ describe("ops contract", () => {
       ).toBe(false);
       const received = parseReceivedOpsResult("release.status", {
         ...status,
-        engineHolds: [],
+        laterStatusField: [],
         update: { ...update, laterField: 1 },
       });
       expect(received).toEqual(status);
-      expect("engineHolds" in received).toBe(false);
+      expect("laterStatusField" in received).toBe(false);
       expect(() =>
         parseReceivedOpsResult("release.status", { ...status, hardlinks: "skipped" }),
       ).toThrow();
@@ -1731,6 +1731,32 @@ describe("ops contract", () => {
         parseReceivedOpsResult("release.status", {
           ...status,
           progress: { ...progress, outcome: "sideways" },
+        }),
+      ).toThrow();
+    });
+
+    it("accepts release.status with engineHolds and still refuses an unknown field", () => {
+      const base = { update: null, progress: null, open: false };
+      const hold = { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: "img" };
+      expect(
+        OPS_RESULT_SCHEMAS["release.status"].safeParse({ ...base, engineHolds: [hold] }).success,
+      ).toBe(true);
+      expect(
+        OPS_RESULT_SCHEMAS["release.status"].safeParse({
+          ...base,
+          engineHolds: [{ ...hold, extra: 1 }],
+        }).success,
+      ).toBe(false);
+      expect(
+        parseReceivedOpsResult("release.status", {
+          ...base,
+          engineHolds: [{ ...hold, extra: 1 }],
+        }),
+      ).toEqual({ ...base, engineHolds: [hold] });
+      expect(() =>
+        parseReceivedOpsResult("release.status", {
+          ...base,
+          engineHolds: [{ ...hold, imageMajor: 0 }],
         }),
       ).toThrow();
     });
@@ -1823,7 +1849,13 @@ describe("ops contract", () => {
         })),
         updatedAt: "2026-12-01T00:00:00.000Z",
       };
-      const status = { update, progress, open: true, hardlinks: "unchanged" };
+      const engineHolds = Array.from({ length: 64 }, (_, index) => ({
+        serviceId: `${String(index).padStart(2, "0")}${"h".repeat(62)}`,
+        imageMajor: Number.MAX_SAFE_INTEGER,
+        foundMajors: Array.from({ length: 16 }, () => Number.MAX_SAFE_INTEGER),
+        heldImage: `r${"i".repeat(511)}`,
+      }));
+      const status = { update, progress, open: true, hardlinks: "unchanged", engineHolds };
       const bytes = new TextEncoder().encode(
         JSON.stringify(parseOpsResult("release.status", status)),
       ).byteLength;

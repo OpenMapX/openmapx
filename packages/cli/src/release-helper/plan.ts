@@ -12,7 +12,7 @@ import {
   releasePlanRecordSchema,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
-import { helperDocker, renderCandidate } from "./render";
+import { candidateEngineHolds, helperDocker, renderCandidate } from "./render";
 
 const PINNED_REFERENCE = releasePlanRecordSchema.shape.images.element;
 const CONFIG_HASH = /^[a-f0-9]{64}$/;
@@ -86,10 +86,13 @@ export async function runPlanMode(input: {
   attempt: ReleasePlanAttempt;
 }): Promise<ReleasePlanRecord> {
   const infraDir = join(input.rootDir, "infra", "docker");
+  const update = { to: input.attempt.to };
+  const engineHolds = await candidateEngineHolds({ rootDir: input.rootDir, update });
   const render = await renderCandidate({
     rootDir: input.rootDir,
-    update: { to: input.attempt.to },
+    update,
     commit: false,
+    engineHolds,
   });
   try {
     const currentFile = coreServices.configurationGenerationComposeFile(

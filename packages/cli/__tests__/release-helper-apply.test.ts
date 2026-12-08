@@ -871,6 +871,44 @@ it("commits, settles the child and exits 0 when everything is healthy", async ()
   expect(clock.t - T0).toBeGreaterThanOrEqual(60_000);
 });
 
+it("commits postgis held at G0's image while its volume holds only the previous major, and records the hold", async () => {
+  installed();
+  const g0Postgis = coreServices.readGenerationServiceVolumes(infraDir, G0).postgis?.image ?? "";
+  const candidatePostgis = `ghcr.io/baosystems/postgis:19-3.6@sha256:${"6".repeat(64)}`;
+  editService(rootDir, "postgis", (manifest) => {
+    manifest.container.tag = "19-3.6";
+    manifest.container.digest = `sha256:${"6".repeat(64)}`;
+  });
+  docker.engines = {
+    majors: { [g0Postgis]: 18, [candidatePostgis]: 19 },
+    volumes: ["openmapx_openmapx-pgdata"],
+    listing: "18\n",
+  };
+  await expect(runApply()).resolves.toBe("committed");
+  const g1 = committedGeneration() ?? "";
+  expect(coreServices.readGenerationServiceVolumes(infraDir, g1).postgis?.image).toBe(g0Postgis);
+  expect(coreServices.readEngineHolds(infraDir)).toEqual([
+    { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: g0Postgis },
+  ]);
+  expect(docker.recreated()).not.toContain("postgis");
+});
+
+it("records no hold when nothing is held", async () => {
+  installed();
+  await expect(runApply()).resolves.toBe("committed");
+  const g1 = committedGeneration() ?? "";
+  expect(coreServices.readGenerationEngineHolds(infraDir, g1)).toEqual([]);
+  expect(
+    readFileSync(
+      join(
+        dirname(coreServices.configurationGenerationComposeFile(infraDir, g1)),
+        coreServices.GENERATION_ENGINE_HOLDS_FILE,
+      ),
+      "utf8",
+    ),
+  ).toContain('"holds": []');
+});
+
 it("fails the soak and rolls back when a replaced service restarts", async () => {
   installed();
   docker.onCall = () => {

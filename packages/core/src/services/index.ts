@@ -125,6 +125,7 @@ export {
   type EnvironmentDifference,
   environmentDifference,
   GENERATION_CLI_IMAGE_FILE,
+  GENERATION_ENGINE_HOLDS_FILE,
   GENERATION_ENV_RECORD_FILE,
   type GenerationEnvironmentRecord,
   type GenerationRelease,
@@ -146,9 +147,11 @@ export {
   readAppliedTransitCredentialsRevision,
   readGenerationCliImage,
   readGenerationConfiguration,
+  readGenerationEngineHolds,
   readGenerationEnvironmentRecord,
   readGenerationImageIds,
   readGenerationRelease,
+  readGenerationServiceVolumes,
   readPreviousReleaseGeneration,
   renderConfiguration,
   withConfigurationGenerationWriter,
@@ -364,6 +367,18 @@ export {
   buildPlatformConfigurationPreview,
   type PlatformConfigurationPreview,
 } from "./platform-preview";
+export {
+  type DockerRunner,
+  type EngineHold,
+  engineHolds,
+  heldServiceContainer,
+  holdEngineServices,
+  holdServices,
+  postgresMajorHold,
+  readEngineHolds,
+  readImagePostgresMajor,
+  readVolumePostgresMajors,
+} from "./postgres-major-guard";
 export { expandPresets, PRESETS, type PresetName, UnknownPresetError } from "./presets";
 export {
   databaseSecretKey,

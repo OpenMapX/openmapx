@@ -106,7 +106,14 @@ export const docker = {
   ups: [] as string[][],
   /** What `docker info --format {{.Driver}}` prints. */
   driver: "",
+  /** The `PG_MAJOR` each image sets, the volumes Docker has and what the volume probe lists. */
+  engines: { majors: {}, volumes: [], listing: "" } as {
+    majors: Record<string, number>;
+    volumes: string[];
+    listing: string;
+  },
   reset() {
+    this.engines = { majors: {}, volumes: [], listing: "" };
     this.ups = [];
     this.driver = "";
     this.calls = [];
@@ -339,8 +346,15 @@ export async function fakeExeca(
   if (args[0] === "image" && args[1] === "inspect") {
     const reference = args.at(-1) ?? "";
     if (docker.missing.has(reference)) throw Error(`No such image: ${reference}`);
+    if (args.includes("{{json .Config.Env}}")) {
+      const major = docker.engines.majors[reference];
+      return { stdout: JSON.stringify(major === undefined ? [] : [`PG_MAJOR=${major}`]) };
+    }
     return { stdout: `${imageIdOf(reference)}\n` };
   }
+  if (args[0] === "volume" && args[1] === "ls")
+    return { stdout: docker.engines.volumes.join("\n") };
+  if (args[0] === "run" && args.includes("--network")) return { stdout: docker.engines.listing };
   if (args[0] === "compose") {
     const command = subcommand(args);
     if (command === "exec") return { stdout: `${readFingerprint()}\n` };

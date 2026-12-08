@@ -298,7 +298,11 @@
         "apps/api/src/services/system-maintenance.ts",
         "apps/ops-agent/src/configuration-release-images-pull.ts#planPulledRelease",
         "apps/ops-agent/src/release-helper-plan.ts#planCandidateRelease",
-        "packages/cli/src/release-helper/plan.ts#runPlanMode"
+        "packages/cli/src/release-helper/plan.ts#runPlanMode",
+        "packages/cli/src/release-helper/render.ts#candidateEngineHolds",
+        "apps/ops-agent/src/trusted-config-runtime.ts#commitGeneration",
+        "packages/core/src/services/postgres-major-guard.ts#engineHolds",
+        "packages/core/src/services/postgres-major-guard.ts#readVolumePostgresMajors"
       ],
       "typedKinds": [
         "stack.render",

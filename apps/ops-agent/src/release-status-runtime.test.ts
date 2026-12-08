@@ -171,6 +171,52 @@ describe("release.status", () => {
     expect(parseReceivedOpsResult("release.status", result).heldRoots).toEqual(result.heldRoots);
   });
 
+  it("reports the current generation's engine holds, and no field without holds", async () => {
+    const currentPostgisImage = `ghcr.io/baosystems/postgis:18-3.6@sha256:${"d".repeat(64)}`;
+    const hold = {
+      serviceId: "postgis",
+      imageMajor: 19,
+      foundMajors: [18],
+      heldImage: currentPostgisImage,
+    };
+    const writeEngineHolds = (holds: services.EngineHold[]) =>
+      services.commitConfigurationGeneration({
+        infraDir,
+        services: [
+          {
+            manifest: {
+              id: "postgis",
+              name: "postgis",
+              version: "1.0.0",
+              quality: "built-in",
+              container: { image: "example/postgis", tag: "18" },
+            },
+            directory: "/trusted/services/postgis",
+            isBuiltIn: true,
+            enabled: true,
+          },
+        ],
+        input: {
+          domain: "maps.example.test",
+          selectedRoots: ["postgis"],
+          serviceConfigs: [],
+          integrationConfigs: [],
+          serviceSecrets: [],
+        },
+        release: null,
+        engineHolds: holds,
+      });
+    await expect(status({})).resolves.not.toHaveProperty("engineHolds");
+    await writeEngineHolds([]);
+    await expect(status({})).resolves.not.toHaveProperty("engineHolds");
+    await writeEngineHolds([hold]);
+    await expect(status({})).resolves.toMatchObject({ engineHolds: [hold] });
+    writeUpdate(u1, progress("committed"));
+    const result = await status();
+    expect(result).toMatchObject({ engineHolds: [hold] });
+    expect(parseOpsResult("release.status", result)).toEqual(result);
+  });
+
   it("fails as needing recovery when an update record cannot be read", async () => {
     writeUpdate(u1, progress("partial"));
     writeFileSync(file(u1, "update.json"), "{", { mode: 0o600 });

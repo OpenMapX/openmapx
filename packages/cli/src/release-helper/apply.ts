@@ -42,7 +42,7 @@ import {
 } from "./outcome";
 import { stackContainers } from "./plan";
 import { ProgressWriter } from "./progress";
-import { helperDocker, renderCandidate } from "./render";
+import { candidateEngineHolds, helperDocker, renderCandidate } from "./render";
 import {
   affectedServices,
   agentHealthy,
@@ -347,11 +347,13 @@ async function renderAndCommit(run: AttemptRun, state: AttemptState): Promise<De
     run.progress.record({ committedRevisionId: revisionId, phase: "committed" });
   };
   let render: Awaited<ReturnType<typeof renderCandidate>>;
+  const engineHolds = await candidateEngineHolds({ rootDir: run.rootDir, update: run.update });
   try {
     render = await renderCandidate({
       rootDir: run.rootDir,
       update: run.update,
       commit: true,
+      engineHolds,
       expectedCurrentRevisionId: run.update.from.revisionId,
       revisionId: commitRevisionId(run.update.updateId, run.attemptId),
     });

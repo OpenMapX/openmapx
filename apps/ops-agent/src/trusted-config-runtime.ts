@@ -286,9 +286,27 @@ async function commitGeneration(
           }
         }
         const docker = options.execFile ?? runContainedProcess;
+        const integrationSchemas = authority?.integrationSchemas ?? options.integrationSchemas;
+        const input = { ...payload, selectedRoots };
+        // A service whose new image would start an empty cluster beside its
+        // volume's keeps the image the current generation pins.
+        const engines = await coreServices.holdEngineServices(
+          {
+            infraDir: options.infraDir,
+            services,
+            integrationSchemas,
+            input,
+            allowMissingSelected,
+            ...(release ? { release } : {}),
+          },
+          async (args) =>
+            (await docker("docker", args, { signal, timeout: 60_000, maxBuffer: 64 * 1024 }))
+              .stdout,
+        );
         const mounts = await options.containerBindMounts?.();
         const committed = await writer.commit({
           ...(release ? { release } : {}),
+          engineHolds: engines.holds,
           // What the generation's containers run, recorded while its references name it.
           imageIds: async (references) => {
             const ids = await coreServices.inspectLocalImageIds(
@@ -301,11 +319,11 @@ async function commitGeneration(
             return ids;
           },
           ...(mounts ? { containerBindMounts: mounts } : {}),
-          services,
+          services: engines.services,
           ownedServiceGenerations,
           observedServiceContainerIds: inventory?.observedContainerIds,
-          integrationSchemas: authority?.integrationSchemas ?? options.integrationSchemas,
-          input: { ...payload, selectedRoots },
+          integrationSchemas,
+          input,
           allowMissingSelected,
           revisionId: operation.revisionId,
           expectedCurrentRevisionId: operation.expectedCurrentRevisionId,

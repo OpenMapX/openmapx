@@ -1333,6 +1333,28 @@ export const releaseRootHoldSchema = z.strictObject({
 export type ReleaseRootHold = z.infer<typeof releaseRootHoldSchema>;
 export type ReleaseRootHoldReason = ReleaseRootHold["reason"];
 
+/**
+ * A service the PostgreSQL major guard holds at the image the generation
+ * before it pinned: its volume holds a cluster of other majors than the
+ * candidate image's.
+ */
+export const engineHoldSchema = z.strictObject({
+  serviceId: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9][a-z0-9-]*$/),
+  imageMajor: z.number().int().positive(),
+  foundMajors: z.array(z.number().int().positive()).max(16),
+  /** An image reference, `repository[:tag][@sha256:digest]`. */
+  heldImage: z
+    .string()
+    .min(1)
+    .max(512)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._:/@-]*$/),
+});
+export type EngineHold = z.infer<typeof engineHoldSchema>;
+
 export const OPS_RESULT_SCHEMAS = {
   ...standaloneIntegrationResultSchemas,
   ...artifactTransferResultSchemas,
@@ -1569,6 +1591,8 @@ export const OPS_RESULT_SCHEMAS = {
      * whose update is not known for that reason. Absent when there are none.
      */
     heldRoots: z.array(releaseRootHoldSchema).max(64).optional(),
+    /** The services the current generation holds at an earlier image. Absent when there are none. */
+    engineHolds: z.array(engineHoldSchema).max(64).optional(),
   }),
   /** The attempt the agent launched; its outcome is read through `release.status`. */
   "release.finish": z.strictObject({ attemptId: z.uuid() }),
