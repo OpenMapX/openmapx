@@ -3,8 +3,11 @@
  * observes. The pointer, the containers' generations, leftover migration
  * containers and the interrupted attempt's progress say where that attempt
  * stopped; the fingerprint, read with the five-minute retry, decides an
- * interrupted migration. Failures then end as an apply's do.
+ * interrupted migration. Failures then end as an apply's do. An interrupted
+ * finish continues from its own phase as a finish does, and an interrupted
+ * revert from its first step not yet done.
  */
+import { join } from "node:path";
 import type {
   ReleaseAttemptRecord,
   ReleaseOutcome,
@@ -25,8 +28,10 @@ import {
   pendingServices,
   unrecordedCommit,
 } from "./apply";
-import { type HelperClock, systemClock, updateAttempts } from "./attempt";
+import { type HelperClock, interruptedAttempt, systemClock } from "./attempt";
+import { continueFinish } from "./finish";
 import { leftoverMigrations, stoppedApiContainer } from "./migrate";
+import { continueRevert, type RevertStep, revertStepAfter } from "./revert";
 
 export type ResumePoint =
   /** The pointer is at the original generation and nothing was committed. */
@@ -41,44 +46,13 @@ export type ResumePoint =
   /** The interrupted attempt was restoring after a failure. */
   | { from: "restore" }
   /** The first step of an interrupted revert not yet done. */
-  | { from: "revert-step"; step: 1 | 2 | 3 | 4 | 5 | 6 };
+  | { from: "revert-step"; step: RevertStep };
 
 const ANOTHER_GENERATION = "another configuration generation is current";
 
-/** A revert's phases, each mapped to the first step not yet done when it is the last one recorded. */
-const REVERT_STEPS: Readonly<Record<string, 1 | 2 | 3 | 4 | 5 | 6>> = {
-  reverting: 1,
-  "revert-engines": 2,
-  "revert-restore": 3,
-  "revert-restored": 4,
-  "revert-release-services": 4,
-  "revert-start": 5,
-  soaking: 6,
-};
-
-/**
- * The attempt `attemptId` continues: the newest attempt of the update before
- * it that is not itself a `resolve`. Throws when there is none.
- */
-export function interruptedAttempt(
-  infraDir: string,
-  updateId: string,
-  attemptId: string,
-): ReleaseAttemptRecord {
-  const attempts = updateAttempts(infraDir, updateId);
-  const own = attempts.findIndex((entry) => entry.attemptId === attemptId);
-  if (own < 0) throw Error("The resolve attempt is not among the update's attempts");
-  const earlier = attempts
-    .slice(0, own)
-    .reverse()
-    .find((entry) => entry.mode !== "resolve");
-  if (!earlier) throw Error("The update has no interrupted attempt to resolve");
-  return earlier;
-}
-
 /**
  * Where the interrupted attempt stopped. For a revert: the step its last
- * phase leaves next. For an apply or finish, from the pointer and the
+ * phase leaves next. For an apply, from the pointer and the
  * progress: a pointer at the original generation with nothing committed is
  * `verify`; a pointer at a generation no progress recorded is
  * `commit-recorded` only when it is an unrecorded commit of this update;
@@ -95,7 +69,7 @@ export async function observeResumePoint(input: {
   const { infraDir, update, progress } = input;
   const phase = progress?.phase ?? null;
   if (input.interrupted.mode === "revert")
-    return { from: "revert-step", step: (phase !== null && REVERT_STEPS[phase]) || 1 };
+    return { from: "revert-step", step: revertStepAfter(phase) ?? 1 };
   if (phase === "restoring" || phase === "rolling_back") return { from: "restore" };
   const current = coreServices.currentConfigurationGeneration(infraDir);
   if (current === null) throw Error("No configuration generation is current");
@@ -130,10 +104,21 @@ export async function runResolveMode(input: {
   const { attempt, update } = input;
   if (attempt.mode !== "resolve") throw Error("Not a resolve attempt");
   const clock = input.clock ?? systemClock;
+  let interruptedMode: ReleaseAttemptRecord["mode"] | null = null;
+  try {
+    interruptedMode = interruptedAttempt(
+      join(input.rootDir, "infra", "docker"),
+      update.updateId,
+      attempt.attemptId,
+    ).mode;
+  } catch {
+    // Read again below, where a failure ends the attempt.
+  }
   const { run, earlier, unreadable } = await beginAttempt({
     ...input,
     clock,
-    phase: "resolving",
+    // An interrupted revert's phase says which step is next: it stays until a step records its own.
+    phase: interruptedMode === "revert" ? null : "resolving",
     seed: true,
   });
   // Only a missing progress means the interrupted attempt recorded nothing.
@@ -151,8 +136,7 @@ export async function runResolveMode(input: {
     if (earlier !== null && earlier.attemptId !== interrupted.attemptId)
       throw Error("The update's progress belongs to another attempt than the interrupted one");
     if (earlier?.outcome) return endAttempt(run, earlier.outcome, earlier.message);
-    if (interrupted.mode === "finish")
-      return endAttempt(run, "unknown", "This helper cannot continue an interrupted finish");
+    if (interrupted.mode === "finish") return continueFinish(run, earlier, { resumed: true });
     point = await observeResumePoint({
       infraDir: run.infraDir,
       update,
@@ -188,7 +172,12 @@ export async function runResolveMode(input: {
     case "verify":
       return continueFromVerify(run);
     case "revert-step":
-      return endAttempt(run, "unknown", "This helper cannot continue an interrupted revert");
+      try {
+        run.lease.restoring();
+      } catch (error) {
+        return endAttempt(run, "unknown", messageOf(error));
+      }
+      return continueRevert(run, point.step);
   }
   if (state === null) return endAttempt(run, "unknown", "The interrupted attempt is not readable");
   switch (point.from) {

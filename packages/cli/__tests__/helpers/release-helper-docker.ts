@@ -102,7 +102,13 @@ export const docker = {
   failingRecreates: [] as { revisionId: string | null; serviceId: string }[],
   failFirstRecreate: false,
   recreates: [] as { serviceId: string; composeFile: string }[],
+  /** The services of each `compose up` without a recreate. */
+  ups: [] as string[][],
+  /** What `docker info --format {{.Driver}}` prints. */
+  driver: "",
   reset() {
+    this.ups = [];
+    this.driver = "";
     this.calls = [];
     this.missing = new Set();
     this.containers = [];
@@ -260,6 +266,40 @@ function composeRecreate(args: string[]): { stdout: string } {
   return { stdout: "" };
 }
 
+/** `compose up -d --no-deps <id>…` without a recreate: starts each service's container, creating one when it has none. */
+function composeStart(args: string[]): { stdout: string } {
+  const composeFile = args[args.indexOf("-f") + 1] ?? "";
+  const rest = args.slice(args.indexOf("up") + 1);
+  const ids = rest.filter((arg, index) => !arg.startsWith("-") && rest[index - 1] !== "--pull");
+  docker.ups.push(ids);
+  for (const serviceId of ids) {
+    const existing = serviceContainers(serviceId);
+    if (existing.length > 0) {
+      for (const container of existing) container.running = true;
+      continue;
+    }
+    const definition = definitionOf(composeFile, serviceId);
+    if (!definition) throw Error(`no such service: ${serviceId}`);
+    docker.containers.push({
+      id: containerIdOf(`${serviceId}+${docker.ups.length}`),
+      serviceId,
+      image: imageIdOf(String(definition.image)),
+      running: true,
+      labels: {
+        "com.docker.compose.project": "openmapx",
+        "com.docker.compose.service": serviceId,
+        "com.docker.compose.oneoff": "False",
+        "com.docker.compose.project.config_files": composeFile,
+        "com.docker.compose.config-hash": serviceHash(composeFile, serviceId),
+      },
+      ...(definition.healthcheck !== undefined ? { health: "healthy" } : {}),
+      restartCount: 0,
+      startedAt: new Date(clock.t).toISOString(),
+    });
+  }
+  return { stdout: "" };
+}
+
 function inspected(container: FakeContainer, format: string): string {
   if (format.includes(".RestartCount"))
     return JSON.stringify({
@@ -305,7 +345,20 @@ export async function fakeExeca(
     const command = subcommand(args);
     if (command === "exec") return { stdout: `${readFingerprint()}\n` };
     if (command === "run") return composeRun(args);
-    if (command === "up") return composeRecreate(args);
+    if (command === "up")
+      return args.includes("--force-recreate") ? composeRecreate(args) : composeStart(args);
+    if (command === "config" && args.includes("--images")) {
+      const file = args[args.indexOf("-f") + 1] ?? "";
+      const services = parseYaml(readFileSync(file, "utf8")).services as Record<
+        string,
+        Record<string, unknown>
+      >;
+      return {
+        stdout: Object.values(services)
+          .map((definition) => String(definition.image))
+          .join("\n"),
+      };
+    }
     if (command === "rm") {
       const serviceId = args.at(-1) ?? "";
       docker.containers = docker.containers.filter(
@@ -368,6 +421,7 @@ export async function fakeExeca(
     docker.containers = docker.containers.filter((container) => !args.includes(container.id));
     return { stdout: "" };
   }
+  if (args[0] === "info") return { stdout: `${docker.driver}\n` };
   throw Error(`Unexpected docker ${args.join(" ")}`);
 }
 

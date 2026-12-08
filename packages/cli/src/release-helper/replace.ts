@@ -198,7 +198,9 @@ export async function replaceServices(input: {
     }
   };
   progress.record({ phase: "replacing" });
-  for (const serviceId of coreServices.selfUpdateServiceOrder(input.serviceIds)) {
+  const order =
+    input.serviceIds.length === 0 ? [] : coreServices.selfUpdateServiceOrder(input.serviceIds);
+  for (const serviceId of order) {
     forward();
     progress.recordService(serviceId, "recreate_attempted");
     try {
@@ -350,6 +352,8 @@ export async function rollbackServices(input: {
   progress: ProgressWriter;
   signal: AbortSignal;
   clock?: HelperClock;
+  /** The attempt's phase while it rolls back; null leaves the phase the caller recorded. */
+  phase?: string | null;
 }): Promise<boolean> {
   const { infraDir, lease, progress } = input;
   const clock = input.clock ?? systemClock;
@@ -362,7 +366,8 @@ export async function rollbackServices(input: {
   }
   const committed = progress.current.committedRevisionId;
   let restored = true;
-  progress.record({ phase: "rolling_back" });
+  const phase = input.phase === undefined ? "rolling_back" : input.phase;
+  if (phase !== null) progress.record({ phase });
   for (const serviceId of coreServices.selfUpdateServiceOrder(input.serviceIds).reverse()) {
     try {
       if (original.has(serviceId)) {

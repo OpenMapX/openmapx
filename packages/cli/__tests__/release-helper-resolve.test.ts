@@ -1,4 +1,12 @@
-import { readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
   type LeaseStore,
@@ -41,6 +49,14 @@ import {
 vi.mock("execa", async (original) => ({
   ...(await original<typeof import("execa")>()),
   execa: vi.fn((await import("./helpers/release-helper-docker")).fakeExeca),
+}));
+
+const restores = vi.hoisted(() => [] as unknown[]);
+vi.mock("../src/lib/backup-restore", () => ({
+  restoreBackup: vi.fn(async (_infraDir: string, input: unknown) => {
+    restores.push(input);
+    return { stopped: [] };
+  }),
 }));
 
 const U = "3d0f7c2e-5b8a-4e1f-9c6d-2a7b8e9f0a1b";
@@ -94,6 +110,7 @@ const owner: ExecutionRef = {
 };
 
 beforeEach(async () => {
+  restores.splice(0);
   docker.reset();
   clock.t = T0;
   rootDir = emptyInstance();
@@ -537,17 +554,47 @@ it("starts from verify only when no progress exists", async () => {
   expect(generationIds()).toContain(commitRevisionId(U, A2));
 });
 
-it("ends unknown for an interrupted finish", async () => {
+it("continues an interrupted finish with the services it had not verified", async () => {
+  await state({
+    pointer: "G1",
+    interruptedMode: "finish",
+    progress: {
+      phase: "replacing",
+      services: [
+        { id: "data-manager", phase: "verified" },
+        { id: "transitous-runner", phase: "verified" },
+        { id: "web", phase: "verified" },
+        { id: "api", phase: "recreate_attempted" },
+      ],
+    },
+  });
+  createdByG1(["data-manager", "transitous-runner", "web"]);
+  await expect(resolve()).resolves.toBe("committed");
+  expect(docker.recreated()).toEqual(["api", "ops-agent"]);
+  expect(currentConfigurationGeneration(infraDir)).toBe(G1);
+});
+
+it("makes the committed generation current again for a finish interrupted before it moved the pointer", async () => {
   await state({
     pointer: "G0",
     committed: true,
     interruptedMode: "finish",
-    progress: { phase: "committed" },
+    progress: { phase: "finishing" },
   });
-  await expect(resolve()).resolves.toBe("unknown");
-  expect(readProgress().message).toMatch(/cannot continue an interrupted finish/);
-  expect(currentConfigurationGeneration(infraDir)).toBe(G0);
-  expect(docker.recreates).toEqual([]);
+  await expect(resolve()).resolves.toBe("committed");
+  expect(currentConfigurationGeneration(infraDir)).toBe(G1);
+});
+
+it("keeps the committed generation when an interrupted finish fails again", async () => {
+  await state({
+    pointer: "G1",
+    interruptedMode: "finish",
+    progress: { phase: "replacing", services: [{ id: "api", phase: "recreate_attempted" }] },
+  });
+  docker.unhealthyAfterRecreate("api");
+  await expect(resolve()).resolves.toBe("partial");
+  expect(currentConfigurationGeneration(infraDir)).toBe(G1);
+  expect(docker.recreatedFrom(G0)).toEqual([]);
 });
 
 it("ends unknown when the progress belongs to another attempt than the interrupted one", async () => {
@@ -564,9 +611,30 @@ it("ends unknown when the progress belongs to another attempt than the interrupt
 });
 
 it("continues an interrupted revert at its first step not yet done", async () => {
+  update = { ...update, backupId: "pre-update-0193" };
+  writeAttempts();
   await state({ pointer: "G0", interruptedMode: "revert", progress: { phase: "revert-restore" } });
+  mkdirSync(join(infraDir, "backups", "pre-update-0193"), { recursive: true });
   await expect(observe()).resolves.toEqual({ from: "revert-step", step: 3 });
-  await expect(resolve()).resolves.toBe("unknown");
+  await expect(resolve()).resolves.toBe("reverted");
+  expect(restores).toEqual([
+    { backupId: "pre-update-0193", serviceIds: ["postgis"], stopRunning: true, leaveStopped: true },
+  ]);
+  expect(currentConfigurationGeneration(infraDir)).toBe(G0);
+  expect(docker.recreates).toEqual([]);
+  expect(readProgress()).toMatchObject({ attemptId: A2, outcome: "reverted" });
+});
+
+it("keeps an interrupted revert's phase until it records its own", async () => {
+  update = { ...update, backupId: "pre-update-0193" };
+  writeAttempts();
+  await state({ pointer: "G0", interruptedMode: "revert", progress: { phase: "revert-restored" } });
+  const phases = vi.spyOn(ProgressWriter.prototype, "record");
+  await expect(resolve()).resolves.toBe("reverted");
+  expect(phases.mock.calls.flatMap(([change]) => change.phase ?? [])[0]).toBe(
+    "revert-release-services",
+  );
+  expect(restores).toEqual([]);
 });
 
 it("keeps the outcome the interrupted attempt already recorded", async () => {

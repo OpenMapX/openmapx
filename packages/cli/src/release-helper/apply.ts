@@ -172,6 +172,12 @@ export interface AttemptRun {
   signal: AbortSignal;
   clock: HelperClock;
   observed: string[];
+  /**
+   * Whether a failure that leaves the database as it was restores the
+   * original generation. A finish keeps the committed generation instead and
+   * ends `partial`.
+   */
+  restoreOnFailure: boolean;
 }
 
 /**
@@ -220,8 +226,9 @@ function keepUnreadableProgress(infraDir: string, updateId: string, attemptId: s
 /**
  * Adopts the attempt's lease, reads the progress an earlier attempt left
  * (null when there is none or it cannot be read, `unreadable` telling the
- * two apart), and records `phase`. `seed` carries that progress over into
- * this attempt's.
+ * two apart), and records `phase` (nothing when null, so the earlier phase
+ * stays on disk until this attempt records its own). `seed` carries that
+ * progress over into this attempt's.
  */
 export async function beginAttempt(input: {
   rootDir: string;
@@ -229,7 +236,7 @@ export async function beginAttempt(input: {
   update: ReleaseUpdateRecord;
   signal: AbortSignal;
   clock: HelperClock;
-  phase: string;
+  phase: string | null;
   seed: boolean;
 }): Promise<{ run: AttemptRun; earlier: ReleaseProgress | null; unreadable: boolean }> {
   const { rootDir, attempt, update, clock } = input;
@@ -254,9 +261,10 @@ export async function beginAttempt(input: {
     signal: input.signal,
     clock,
     observed: [...coreServices.RELEASE_PINNED_SERVICE_IDS],
+    restoreOnFailure: true,
   };
   updateStatus(run, null);
-  run.progress.record({ phase: input.phase });
+  if (input.phase !== null) run.progress.record({ phase: input.phase });
   return { run, earlier, unreadable };
 }
 
@@ -554,7 +562,12 @@ async function conclude(
       message: messageOf(failure),
     };
   }
-  const { outcome, message } = decided;
+  const { message } = decided;
+  // A finish never moves the pointer back: the committed generation stays current.
+  const outcome =
+    !run.restoreOnFailure && (decided.outcome === "contained" || decided.outcome === "rolled_back")
+      ? "partial"
+      : decided.outcome;
   if (outcome === "contained" || outcome === "rolled_back") {
     progress.record({ phase: "restoring" });
     let restore: RestoreResult;

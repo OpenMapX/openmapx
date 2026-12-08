@@ -163,6 +163,27 @@ export function updateAttempts(infraDir: string, updateId: string): ReleaseAttem
     });
 }
 
+/**
+ * The attempt the `resolve` attempt `attemptId` continues: the newest attempt
+ * of the update before it that is not itself a `resolve`. Throws when there
+ * is none.
+ */
+export function interruptedAttempt(
+  infraDir: string,
+  updateId: string,
+  attemptId: string,
+): ReleaseAttemptRecord {
+  const attempts = updateAttempts(infraDir, updateId);
+  const own = attempts.findIndex((entry) => entry.attemptId === attemptId);
+  if (own < 0) throw Error("The resolve attempt is not among the update's attempts");
+  const earlier = attempts
+    .slice(0, own)
+    .reverse()
+    .find((entry) => entry.mode !== "resolve");
+  if (!earlier) throw Error("The update has no interrupted attempt to resolve");
+  return earlier;
+}
+
 export type LoadedAttempt =
   | { kind: "plan"; attempt: ReleasePlanAttempt }
   | { kind: "update"; attempt: ReleaseAttemptRecord; update: ReleaseUpdateRecord };

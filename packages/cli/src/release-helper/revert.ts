@@ -1,0 +1,563 @@
+/**
+ * `revert` mode: returns an open update to the release it started from, with
+ * the database of the backup taken before it. Every refusal is checked before
+ * any effect. The six steps each check whether they are done before acting,
+ * so a revert run again after `unknown`, or a `resolve` of an interrupted
+ * one, continues where it stopped:
+ *
+ * 1. `reverting`: the original generation becomes current.
+ * 2. `revert-engines`: services outside the release that the update replaced
+ *    are recreated from it, the agent's order reversed.
+ * 3. `revert-restore`: the database is restored from the backup, its clients
+ *    left stopped; `revert-restored` records that it is done.
+ * 4. `revert-release-services`: the release-pinned services are recreated
+ *    from it, the agent first.
+ * 5. `revert-start`: every service it enables that has no running container
+ *    is started.
+ * 6. `soaking`: the services are watched; success is `reverted`.
+ */
+import { dirname, join } from "node:path";
+import type {
+  ReleaseAttemptRecord,
+  ReleaseOutcome,
+  ReleaseProgress,
+  ReleaseUpdateRecord,
+} from "@openmapx/core/ops";
+import { services as coreServices } from "@openmapx/core/server";
+import {
+  filesystemFor,
+  instanceStorageRoots,
+  measureStorage,
+  type StorageStatus,
+  storageLevel,
+  type Unavailable,
+} from "@openmapx/core/storage";
+import {
+  assertValidBackupName,
+  type BackupManifest,
+  configuredBackupRetentionDays,
+  readBackupManifest,
+  resolveBackupDir,
+} from "../lib/backup-common";
+import { restoreBackup } from "../lib/backup-restore";
+import { readInfraEnv } from "../lib/infra-env";
+import { type AttemptRun, beginAttempt, endAttempt, messageOf } from "./apply";
+import { type HelperClock, interruptedAttempt, systemClock, updateAttempts } from "./attempt";
+import { stackContainers } from "./plan";
+import { helperDocker } from "./render";
+import { observeVerified, rollbackServices, soakServices } from "./replace";
+
+export type RevertStep = 1 | 2 | 3 | 4 | 5 | 6;
+
+export type RevertRefusal =
+  | "no_backup"
+  | "backup_missing"
+  | "backup_expired"
+  | "backup_release"
+  | "backup_generation"
+  | "generation_pruned"
+  | "images_missing"
+  | "storage_low";
+
+const POSTGIS = coreServices.CORE_SERVICE_ID.postgis;
+const PINNED: readonly string[] = coreServices.RELEASE_PINNED_SERVICE_IDS;
+const GENERATION_LABEL = coreServices.BACKUP_RESERVED_LABELS.generation;
+/** How many times the database dump the restore may take on the Docker filesystem. */
+const DUMP_FACTOR = 3;
+/** The service phases of a service an update replaced, or a rollback or revert recreated since. */
+const REPLACED_PHASES = new Set([
+  "recreate_attempted",
+  "verified",
+  "rollback_attempted",
+  "rollback_failed",
+  "rolled_back",
+  "removal_attempted",
+]);
+const LABELS_FORMAT = '{"labels":{{json .Config.Labels}}}';
+const NOT_MEASURED =
+  "The Docker filesystem is not measured, so the free-space check before the restore was skipped";
+
+/** A revert's phases, each mapped to the first step not yet done when it is the last one recorded. */
+const REVERT_STEPS: Readonly<Record<string, RevertStep>> = {
+  reverting: 1,
+  "revert-engines": 2,
+  "revert-restore": 3,
+  "revert-restored": 4,
+  "revert-release-services": 4,
+  "revert-start": 5,
+  soaking: 6,
+};
+
+/** The first revert step not yet done after a revert recorded `phase`; null for any other phase. */
+export function revertStepAfter(phase: string | null): RevertStep | null {
+  return phase !== null && Object.hasOwn(REVERT_STEPS, phase)
+    ? (REVERT_STEPS[phase] ?? null)
+    : null;
+}
+
+/**
+ * The first step the update's revert has not done, from the progress an
+ * earlier attempt left: its phase when that attempt was a revert, or a
+ * `resolve` of one; step 1 otherwise. Throws when the attempt files cannot
+ * be read.
+ */
+function earlierRevertStep(
+  infraDir: string,
+  updateId: string,
+  progress: Readonly<ReleaseProgress> | null,
+): RevertStep {
+  const step = revertStepAfter(progress?.phase ?? null);
+  if (progress === null || step === null) return 1;
+  const owner = updateAttempts(infraDir, updateId).find(
+    (attempt) => attempt.attemptId === progress.attemptId,
+  );
+  if (owner?.mode === "revert") return step;
+  if (
+    owner?.mode === "resolve" &&
+    interruptedAttempt(infraDir, updateId, owner.attemptId).mode === "revert"
+  )
+    return step;
+  return 1;
+}
+
+/** The sentence a revert is confirmed with. */
+export function revertConfirmation(manifest: BackupManifest): string {
+  return `The database returns to ${manifest.createdAt}. Everything written after that is lost.`;
+}
+
+/**
+ * The image reference of every service a generation enables, as `docker
+ * compose config --images` lists them for its compose file. Throws when the
+ * generation is not retained or Compose fails.
+ */
+export async function generationImages(infraDir: string, revisionId: string): Promise<string[]> {
+  const composePath = coreServices.configurationGenerationComposeFile(infraDir, revisionId);
+  const listed = await helperDocker([
+    ...coreServices.stackComposeArgs({ infraDir, composePath }),
+    "config",
+    "--images",
+  ]);
+  return [
+    ...new Set(
+      listed
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+/** The references of `images` that are not on the host. */
+async function absentImages(images: readonly string[]): Promise<string[]> {
+  const absent: string[] = [];
+  for (const reference of images) {
+    try {
+      await helperDocker(["image", "inspect", "--format", "{{.Id}}", reference]);
+    } catch {
+      absent.push(reference);
+    }
+  }
+  return absent;
+}
+
+function generationRetained(infraDir: string, revisionId: string): boolean {
+  try {
+    coreServices.configurationGenerationComposeFile(infraDir, revisionId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The bytes of the database dump the restore reads. */
+function dumpBytes(manifest: BackupManifest): number {
+  return manifest.services
+    .filter((service) => service.id === POSTGIS)
+    .flatMap((service) => service.volumes)
+    .filter((volume) => volume.mode === "pg_dump")
+    .reduce((total, volume) => total + volume.sizeBytes, 0);
+}
+
+/**
+ * Why the update cannot be reverted, or null when it can. With `restored`
+ * (the restore was done by an earlier attempt) only the original generation
+ * and its images are checked. The Docker filesystem's free space, less three
+ * times the database dump, must not be critical; a status that is unavailable
+ * refuses, one that does not measure `docker` skips the rule.
+ */
+export function revertRefusal(input: {
+  infraDir: string;
+  update: ReleaseUpdateRecord;
+  missingImages: readonly string[];
+  storage: StorageStatus | Unavailable;
+  now: Date;
+  restored?: boolean;
+}): { code: RevertRefusal; message: string } | null {
+  const { infraDir, update } = input;
+  const originalRevisionId = update.from.revisionId;
+  if (!input.restored) {
+    const backupId = update.backupId;
+    if (backupId === null)
+      return { code: "no_backup", message: "The update has no pre-update backup to revert to" };
+    const rootDir = dirname(dirname(infraDir));
+    let manifest: BackupManifest;
+    try {
+      assertValidBackupName(backupId);
+      manifest = readBackupManifest(join(resolveBackupDir(rootDir, backupId), "manifest.json"));
+    } catch {
+      return {
+        code: "backup_missing",
+        message: `The backup ${backupId} is missing or cannot be read`,
+      };
+    }
+    let expiresAt = manifest.expiresAt;
+    if (expiresAt === undefined)
+      try {
+        expiresAt = coreServices.backupRetentionExpiry(
+          manifest.createdAt,
+          configuredBackupRetentionDays(rootDir),
+        );
+      } catch {
+        // Without a readable retention, the backup's own expiry is all there is.
+      }
+    if (expiresAt !== undefined && Date.parse(expiresAt) <= input.now.getTime())
+      return {
+        code: "backup_expired",
+        message: `The backup ${backupId} expired at ${expiresAt}`,
+      };
+    if (manifest.release?.manifestDigest !== update.from.manifestDigest.slice("sha256:".length))
+      return {
+        code: "backup_release",
+        message: `The backup ${backupId} was not taken of release ${update.from.releaseId}`,
+      };
+    if (manifest.labels[GENERATION_LABEL] !== originalRevisionId)
+      return {
+        code: "backup_generation",
+        message: `The backup ${backupId} was not taken of the update's original configuration generation`,
+      };
+    if (!generationRetained(infraDir, originalRevisionId)) return pruned(originalRevisionId);
+    if (input.missingImages.length > 0) return missing(input.missingImages);
+    if ("unavailable" in input.storage)
+      return {
+        code: "storage_low",
+        message: `Free space could not be measured (${input.storage.unavailable})`,
+      };
+    const docker = filesystemFor(input.storage, "docker");
+    if (docker) {
+      const freeBytes = Math.max(0, docker.freeBytes - DUMP_FACTOR * dumpBytes(manifest));
+      if (storageLevel({ ...docker, freeBytes }) === "critical")
+        return {
+          code: "storage_low",
+          message: `The Docker filesystem would be critically full while the backup ${backupId} is restored: ${docker.freeBytes} bytes free, the database dump takes up to ${DUMP_FACTOR * dumpBytes(manifest)}`,
+        };
+    }
+    return null;
+  }
+  if (!generationRetained(infraDir, originalRevisionId)) return pruned(originalRevisionId);
+  if (input.missingImages.length > 0) return missing(input.missingImages);
+  return null;
+}
+
+function pruned(revisionId: string): { code: RevertRefusal; message: string } {
+  return {
+    code: "generation_pruned",
+    message: `The original configuration generation ${revisionId} is no longer retained`,
+  };
+}
+
+function missing(images: readonly string[]): { code: RevertRefusal; message: string } {
+  return {
+    code: "images_missing",
+    message: `These images of the original configuration generation are not on the host: ${images.join(", ")}`,
+  };
+}
+
+/** The instance's storage as the helper sees it, measuring `docker` when Docker's driver allows. */
+async function measureHelperStorage(infraDir: string): Promise<StorageStatus | Unavailable> {
+  let driver: string | null = null;
+  try {
+    driver = (await helperDocker(["info", "--format", "{{.Driver}}"])).trim() || null;
+  } catch {
+    driver = null;
+  }
+  try {
+    return await measureStorage(instanceStorageRoots(infraDir, driver));
+  } catch {
+    return { unavailable: "measurement_failed" };
+  }
+}
+
+/** The services of the stack with a running container. */
+async function runningServiceIds(): Promise<Set<string>> {
+  const ids = (
+    await helperDocker([
+      "container",
+      "ls",
+      "--no-trunc",
+      "--quiet",
+      "--filter",
+      `label=com.docker.compose.project=${coreServices.STACK_PROJECT}`,
+      "--filter",
+      "status=running",
+    ])
+  )
+    .split(/\s+/)
+    .filter(Boolean);
+  if (ids.some((id) => !/^[a-f0-9]{64}$/.test(id))) throw Error("Unreadable container list");
+  const running = new Set<string>();
+  if (ids.length === 0) return running;
+  for (const line of (
+    await helperDocker(["container", "inspect", "--format", LABELS_FORMAT, ...ids])
+  ).split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const labels = (JSON.parse(line) as { labels?: Record<string, unknown> | null }).labels ?? {};
+    const serviceId = labels["com.docker.compose.service"];
+    if (typeof serviceId === "string" && labels["com.docker.compose.oneoff"] !== "True")
+      running.add(serviceId);
+  }
+  return running;
+}
+
+/**
+ * The services outside the release that the update replaced and that still
+ * need the original generation: one it defines whose container it did not
+ * create, or one it does not define that still has a container.
+ */
+async function pendingEngines(
+  infraDir: string,
+  revisionId: string,
+  services: readonly { id: string; phase: string }[],
+): Promise<string[]> {
+  const pinned = new Set(PINNED);
+  const replaced = [
+    ...new Set(
+      services
+        .filter((service) => !pinned.has(service.id) && REPLACED_PHASES.has(service.phase))
+        .map((service) => service.id),
+    ),
+  ];
+  if (replaced.length === 0) return [];
+  const original = new Set(coreServices.readAppliedComposeServiceIds(infraDir, revisionId));
+  const containers = await stackContainers();
+  return replaced.filter((id) => {
+    const own = containers.filter((container) => container.serviceId === id);
+    return original.has(id)
+      ? !(own.length === 1 && own[0]?.revisionId === revisionId)
+      : own.length > 0;
+  });
+}
+
+/** The release-pinned services the original generation enables whose container it did not create from its own image. */
+async function pendingReleaseServices(infraDir: string, revisionId: string): Promise<string[]> {
+  const original = new Set(coreServices.readAppliedComposeServiceIds(infraDir, revisionId));
+  const images = coreServices.readGenerationImageIds(infraDir, revisionId);
+  const containers = await stackContainers();
+  return PINNED.filter((id) => original.has(id)).filter((id) => {
+    const own = containers.filter((container) => container.serviceId === id);
+    const container = own.length === 1 ? own[0] : undefined;
+    return !(
+      container?.revisionId === revisionId &&
+      (images[id] === undefined || container.imageId === images[id])
+    );
+  });
+}
+
+function observe(run: AttemptRun, serviceIds: readonly string[]): void {
+  run.observed = [...new Set([...run.observed, ...serviceIds])];
+}
+
+/**
+ * Runs the revert from `fromStep`, each step checking first whether it is
+ * done. Every effect is a restoring one, permitted while the attempt's lease
+ * covers the services; a cancel stops it between steps. A failed step ends
+ * `unknown` naming the phase it failed in.
+ */
+export async function continueRevert(
+  run: AttemptRun,
+  fromStep: RevertStep,
+): Promise<ReleaseOutcome> {
+  const { infraDir, update, lease, progress, clock } = run;
+  const originalRevisionId = update.from.revisionId;
+  run.restoreOnFailure = false;
+  let phase = "reverting";
+  const enter = (next: string) => {
+    if (run.signal.aborted) throw Error("The revert was stopped");
+    phase = next;
+    progress.record({ phase });
+  };
+  const started: string[] = [];
+  try {
+    if (fromStep <= 1) {
+      enter("reverting");
+      const current = coreServices.currentConfigurationGeneration(infraDir);
+      if (current !== originalRevisionId) {
+        lease.restoring();
+        await coreServices.makeGenerationCurrent(infraDir, originalRevisionId, {
+          expectedCurrentRevisionId: current,
+          env: readInfraEnv(run.rootDir),
+        });
+      }
+    }
+    if (fromStep <= 2) {
+      enter("revert-engines");
+      const engines = await pendingEngines(infraDir, originalRevisionId, progress.current.services);
+      observe(run, engines);
+      const recreated = await rollbackServices({
+        infraDir,
+        fromRevisionId: originalRevisionId,
+        serviceIds: engines,
+        lease,
+        progress,
+        signal: run.signal,
+        clock,
+        phase: null,
+      });
+      if (!recreated) throw Error("a service could not be recreated from the original generation");
+    }
+    if (fromStep <= 3) {
+      const backupId = update.backupId;
+      if (backupId === null) throw Error("The update has no pre-update backup");
+      enter("revert-restore");
+      lease.restoring();
+      await coreServices.withBackupStoreLock(infraDir, () =>
+        restoreBackup(infraDir, {
+          backupId,
+          serviceIds: [POSTGIS],
+          stopRunning: true,
+          leaveStopped: true,
+        }),
+      );
+      progress.record({ phase: "revert-restored" });
+    }
+    if (fromStep <= 4) {
+      enter("revert-release-services");
+      const pending = await pendingReleaseServices(infraDir, originalRevisionId);
+      const recreated = await rollbackServices({
+        infraDir,
+        fromRevisionId: originalRevisionId,
+        serviceIds: pending,
+        lease,
+        progress,
+        signal: run.signal,
+        clock,
+        phase: null,
+      });
+      if (!recreated) throw Error("a service could not be recreated from the original generation");
+    }
+    const enabled = coreServices.readAppliedComposeServiceIds(infraDir, originalRevisionId);
+    if (fromStep <= 5) {
+      enter("revert-start");
+      const running = await runningServiceIds();
+      const stopped = enabled.filter((id) => !running.has(id));
+      if (stopped.length > 0) {
+        lease.restoring();
+        await helperDocker([
+          ...coreServices.stackComposeArgs({
+            infraDir,
+            composePath: coreServices.configurationGenerationComposeFile(
+              infraDir,
+              originalRevisionId,
+            ),
+          }),
+          "up",
+          "-d",
+          "--no-deps",
+          "--pull",
+          "never",
+          ...stopped,
+        ]);
+        started.push(...stopped);
+      }
+    }
+    if (run.signal.aborted) throw Error("The revert was stopped");
+    phase = "soaking";
+    const original = new Set(enabled);
+    const recreated = progress.current.services
+      .filter((service) => service.phase === "rolled_back")
+      .map((service) => service.id);
+    const soaked = [...new Set([...PINNED, ...recreated, ...started])].filter((id) =>
+      original.has(id),
+    );
+    observe(run, soaked);
+    const verified = await observeVerified(soaked, clock);
+    const soak = await soakServices({
+      infraDir,
+      serviceIds: soaked,
+      ...verified,
+      beforePoll: () => lease.restoring(),
+      progress,
+      signal: run.signal,
+      clock,
+    });
+    if (soak.failed !== null) {
+      progress.record({ failedService: soak.failed });
+      throw Error(soak.message ?? `${soak.failed} failed`);
+    }
+  } catch (error) {
+    return endAttempt(
+      run,
+      "unknown",
+      messageOf(`The revert failed at ${phase}: ${messageOf(error)}`),
+    );
+  }
+  return endAttempt(run, "reverted", null);
+}
+
+export async function runRevertMode(input: {
+  rootDir: string;
+  attempt: ReleaseAttemptRecord;
+  update: ReleaseUpdateRecord;
+  signal: AbortSignal;
+  fromStep?: RevertStep;
+  clock?: HelperClock;
+}): Promise<ReleaseOutcome> {
+  const { update } = input;
+  if (input.attempt.mode !== "revert") throw Error("Not a revert attempt");
+  const clock = input.clock ?? systemClock;
+  // The phase an earlier revert recorded stays until this one records its own.
+  const { run, earlier, unreadable } = await beginAttempt({
+    ...input,
+    clock,
+    phase: null,
+    seed: true,
+  });
+  if (unreadable) return endAttempt(run, "unknown", "The update's progress is unreadable");
+  const originalRevisionId = update.from.revisionId;
+  let fromStep: RevertStep;
+  let refusal: ReturnType<typeof revertRefusal>;
+  let storage: StorageStatus | Unavailable;
+  try {
+    fromStep = input.fromStep ?? earlierRevertStep(run.infraDir, update.updateId, earlier);
+    const images = generationRetained(run.infraDir, originalRevisionId)
+      ? await generationImages(run.infraDir, originalRevisionId)
+      : [];
+    storage = await measureHelperStorage(run.infraDir);
+    refusal = revertRefusal({
+      infraDir: run.infraDir,
+      update,
+      missingImages: await absentImages(images),
+      storage,
+      now: new Date(clock.now()),
+      restored: fromStep >= 4,
+    });
+  } catch (error) {
+    return endAttempt(run, "unknown", messageOf(error));
+  }
+  if (refusal !== null)
+    return endAttempt(
+      run,
+      "unknown",
+      messageOf(`The revert was refused (${refusal.code}): ${refusal.message}`),
+    );
+  if (fromStep <= 3 && !("unavailable" in storage) && !filesystemFor(storage, "docker"))
+    run.progress.record({ message: NOT_MEASURED });
+  try {
+    if (fromStep === 1) {
+      run.lease.forward();
+      run.signal.throwIfAborted();
+    } else run.lease.restoring();
+  } catch (error) {
+    return endAttempt(run, "unknown", messageOf(error));
+  }
+  return continueRevert(run, fromStep);
+}

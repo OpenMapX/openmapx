@@ -1,0 +1,149 @@
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import type { ReleaseProgress } from "@openmapx/core/ops";
+import { services as coreServices } from "@openmapx/core/server";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { runFinishMode } from "../src/release-helper/finish";
+import { updateStatusPath } from "../src/release-helper/status-file";
+import { docker, testClock } from "./helpers/release-helper-docker";
+import {
+  atCandidateHead,
+  before,
+  createdBy,
+  leaveProgress,
+  nextAttempt,
+  type OpenUpdate,
+  openUpdate,
+  U,
+} from "./helpers/release-helper-update";
+
+vi.mock("execa", async (original) => ({
+  ...(await original<typeof import("execa")>()),
+  execa: vi.fn((await import("./helpers/release-helper-docker")).fakeExeca),
+}));
+
+const REPLACED = ["data-manager", "transitous-runner", "web"];
+let open: OpenUpdate;
+
+beforeEach(async () => {
+  open = await openUpdate();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  rmSync(open.rootDir, { recursive: true, force: true });
+});
+
+/**
+ * The update as an apply left it: `partial` after the migration, the API's
+ * replacement failed, the services before it replaced from the committed
+ * generation. `pointer: "G0"` is an update whose original generation became
+ * current again afterwards.
+ */
+async function state(input: {
+  outcome: "partial" | "unknown";
+  pointer: "G0" | "G1";
+  committed?: boolean;
+}): Promise<void> {
+  createdBy(open, open.G1, REPLACED);
+  leaveProgress(open, open.apply, {
+    outcome: input.outcome,
+    phase: "replacing",
+    failedService: "api",
+    message: "api is unhealthy",
+    ...(input.committed === false ? { committedRevisionId: null } : {}),
+    services: [
+      ...REPLACED.map((id) => ({ id, phase: "verified" })),
+      { id: "api", phase: "recreate_attempted" },
+    ],
+  });
+  if (input.pointer === "G0")
+    await coreServices.makeGenerationCurrent(open.infraDir, open.G0, {
+      expectedCurrentRevisionId: open.G1,
+    });
+}
+
+const finish = () =>
+  runFinishMode({
+    rootDir: open.rootDir,
+    attempt: nextAttempt(open, "finish"),
+    update: open.update,
+    signal: new AbortController().signal,
+    clock: testClock,
+  });
+const unhealthy = (serviceId: string) => docker.unhealthyAfterRecreate(serviceId);
+const readProgress = (): ReleaseProgress =>
+  JSON.parse(
+    readFileSync(
+      join(coreServices.releaseUpdateDirectory(open.infraDir, U), "progress.json"),
+      "utf8",
+    ),
+  );
+
+it("finishes a partial update when the failure was transient", async () => {
+  await state({ outcome: "partial", pointer: "G1" });
+  await expect(finish()).resolves.toBe("committed");
+  // The services the apply already replaced are not replaced again.
+  expect(docker.recreatedFrom(open.G1)).toEqual(["api", "ops-agent"]);
+  expect(docker.composeRuns()).toEqual([]);
+  expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G1);
+  expect(readProgress()).toMatchObject({
+    outcome: "committed",
+    committedRevisionId: open.G1,
+    failedService: null,
+    fingerprintBefore: before,
+  });
+  expect(JSON.parse(readFileSync(updateStatusPath(open.infraDir), "utf8"))).toMatchObject({
+    state: "none",
+    outcome: "committed",
+  });
+});
+
+it("ends partial again when the API stays unhealthy", async () => {
+  await state({ outcome: "partial", pointer: "G1" });
+  unhealthy("api");
+  await expect(finish()).resolves.toBe("partial");
+  expect(readProgress()).toMatchObject({ outcome: "partial", failedService: "api" });
+  expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G1);
+});
+
+it("makes the committed generation current again when it is not", async () => {
+  await state({ outcome: "unknown", pointer: "G0" });
+  await expect(finish()).resolves.toBe("committed");
+  expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G1);
+});
+
+it("migrates when the database is behind the candidate's head", async () => {
+  await state({ outcome: "unknown", pointer: "G1" });
+  docker.database = before;
+  docker.migration = { exit: 0, after: atCandidateHead };
+  await expect(finish()).resolves.toBe("committed");
+  expect(docker.composeRuns()).toHaveLength(1);
+  expect(docker.composeFileOf(0)).toContain(`/generations/${open.G1}/`);
+});
+
+it("keeps the committed generation when the migration fails and leaves the database unchanged", async () => {
+  await state({ outcome: "unknown", pointer: "G1" });
+  docker.database = before;
+  docker.migration = { exit: 1 };
+  await expect(finish()).resolves.toBe("partial");
+  expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G1);
+  expect(docker.recreates).toEqual([]);
+});
+
+it("ends partial and keeps the committed generation when a service fails after the migration", async () => {
+  await state({ outcome: "unknown", pointer: "G1" });
+  docker.database = before;
+  docker.migration = { exit: 0, after: atCandidateHead };
+  docker.failRecreateFrom(open.G1, "api");
+  await expect(finish()).resolves.toBe("partial");
+  expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G1);
+  expect(docker.recreatedFrom(open.G0)).toEqual([]);
+});
+
+it("ends unknown without an effect when the update committed no generation", async () => {
+  await state({ outcome: "unknown", pointer: "G1", committed: false });
+  await expect(finish()).resolves.toBe("unknown");
+  expect(readProgress().message).toMatch(/nothing to finish/);
+  expect(docker.recreates).toEqual([]);
+});
