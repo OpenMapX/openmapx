@@ -23,15 +23,18 @@ import {
   releaseLeaseSettlement,
   releaseLeaseTree,
   releaseStepKey,
+  type StoredLeaseRecord,
 } from "@openmapx/core/build-artifacts";
 import {
   canonicalJson,
   type ExecutionRef,
   executionRefSchema,
+  type MaintenanceRecord,
   RELEASE_HELPER_CONTAINER_LABEL,
   RELEASE_HELPER_IMAGE_LABEL,
   RELEASE_HELPER_STOP_GRACE_MS,
   type ReleaseAttemptRecord,
+  type ReleaseMaintenance,
   type ReleaseOutcome,
   type ReleaseProgress,
   type ReleaseUpdateRecord,
@@ -191,6 +194,8 @@ export async function launchReleaseAttempt(
     root: ReleaseRoot;
     cancelled(): boolean;
     signal: AbortSignal;
+    /** Runs once the launch is checked, immediately before its first record is written. */
+    beforeRecords?(): Promise<void>;
   },
 ): Promise<LaunchedReleaseAttempt> {
   const { root, signal } = input;
@@ -233,6 +238,7 @@ export async function launchReleaseAttempt(
     childDeadlineAt: deadlines.childDeadlineAt,
   });
   const directory = services.releaseUpdateDirectory(deps.infraDir, updateId);
+  await input.beforeRecords?.();
   if (!input.update) {
     services.writeReleaseRecordAtomically(join(directory, "update.json"), {
       ...input.create,
@@ -667,4 +673,236 @@ export function createReleaseMaintenanceAdapters(
       }
     },
   };
+}
+
+type LinksResult = "unchanged" | "applied" | "failed";
+
+/** What the agent's observer of finish and revert attempts needs besides the launcher. */
+export interface AgentReleaseObserverDeps
+  extends ReleaseLauncherDeps,
+    Pick<ReleaseGenerationState, "hardlinkPlan"> {
+  /** The root leases of release maintenances: the attempts under them are theirs to observe. */
+  maintenanceLeaseIds(): ReadonlySet<string>;
+  /** Settles a finish or revert root from its operation's receipt and releases it. */
+  releaseRoot(lease: StoredLeaseRecord): Promise<void>;
+  /** The update's maintenance record as the owed data links need it; null when it cannot be read. */
+  maintenanceRelease(
+    maintenanceId: string,
+  ): { state: MaintenanceRecord["state"]; release: ReleaseMaintenance | null } | null;
+  /** Applies a generation's data links under a finish root. */
+  applyRootLinks(input: {
+    owner: ExecutionRef;
+    revisionId: string;
+    signal: AbortSignal;
+  }): Promise<void>;
+  /** Records on the update's maintenance the data links a finish applied. */
+  recordFinishLinks(maintenanceId: string, result: LinksResult): Promise<void>;
+}
+
+const AGENT_ROOT_KINDS: ReadonlySet<string> = new Set(["release.finish", "release.revert"]);
+
+/**
+ * The data links a settled `partial` or `unknown` update maintenance still
+ * owes once a finish of its update ended `committed`, applied under the
+ * finish's root and recorded once on that maintenance. False when they were
+ * not applied for a passing reason (data-manager is busy before the root's
+ * deadline): the root stays held and the next check applies them.
+ */
+async function applyOwedFinishLinks(
+  deps: AgentReleaseObserverDeps,
+  update: ReleaseUpdateRecord,
+  progress: ReleaseProgress,
+  root: ReleaseRoot,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const maintenanceId = update.maintenanceId;
+  if (maintenanceId === null) return true;
+  const record = deps.maintenanceRelease(maintenanceId);
+  const release = record?.release;
+  if (
+    record?.state !== "settled" ||
+    !release ||
+    (release.outcome !== "partial" && release.outcome !== "unknown") ||
+    release.hardlinks !== null
+  )
+    return true;
+  const revisionId = progress.committedRevisionId ?? release.committedRevisionId;
+  if (revisionId === null) return true;
+  let result: LinksResult;
+  const current = deps.hardlinkPlan(revisionId);
+  if (current === null) {
+    console.warn("The finished generation's data links cannot be read", update.updateId);
+    result = "failed";
+  } else if (canonicalJson(current) === canonicalJson(deps.hardlinkPlan(update.from.revisionId)))
+    result = "unchanged";
+  else
+    try {
+      await deps.applyRootLinks({ owner: root.owner, revisionId, signal });
+      result = "applied";
+    } catch (error) {
+      // The agent stops: the restarted agent applies them.
+      if (signal.aborted) throw error;
+      if (
+        (error as { errorClass?: unknown }).errorClass === "busy" &&
+        deps.now() < root.owner.deadlineAt
+      ) {
+        console.warn("The finished generation's data links are applied again later", error);
+        return false;
+      }
+      console.warn("The finished generation's data links could not be applied", error);
+      result = "failed";
+    }
+  await deps.recordFinishLinks(maintenanceId, result);
+  return true;
+}
+
+/**
+ * Records what an attempt under a finish or revert root ended with: its lease
+ * children settle first, so a restart in between reads the same outcome again
+ * and settles what is left; then the data links a finish owes, the container
+ * and the root.
+ */
+async function concludeAgentAttempt(
+  deps: AgentReleaseObserverDeps,
+  input: {
+    update: ReleaseUpdateRecord;
+    own: readonly ReleaseAttemptRecord[];
+    attempt: ReleaseAttemptRecord;
+    progress: ReleaseProgress;
+    root: ReleaseRoot;
+  },
+  signal: AbortSignal,
+): Promise<void> {
+  const { update, own, attempt, progress, root } = input;
+  const outcome = progress.outcome;
+  if (outcome === null) throw Error("The release attempt has no outcome");
+  await settleReleaseAttemptChildren(deps, root, attempt, outcome, { step: true });
+  const finishes =
+    attempt.mode === "finish" ||
+    (attempt.mode === "resolve" && own.some((value) => value.mode === "finish"));
+  if (
+    outcome === "committed" &&
+    finishes &&
+    !(await applyOwedFinishLinks(deps, update, progress, root, signal))
+  )
+    return;
+  try {
+    await removeReleaseHelper(deps, attempt.attemptId);
+  } catch (error) {
+    console.warn("Release helper container removal failed", attempt.attemptId, error);
+  }
+  const lease = deps.leases.readSync(root.leaseId);
+  if (lease) await deps.releaseRoot(lease);
+}
+
+/**
+ * The agent's observer of the attempts it launched under a `release.finish`
+ * or `release.revert` root, run at startup and on every check by whichever
+ * agent runs, including one the attempt recreated. It looks at the newest
+ * attempt of the newest update only, and only when the agent launched it
+ * under a root that is not a release maintenance's (those observe their own).
+ * It watches the helper and stops it once overdue; an attempt that ended
+ * without an outcome is continued by one `resolve` under the same root, and
+ * is otherwise `unknown`. Once the outcome is known, the attempt's children,
+ * the data links a finish owes and the root are settled, and the root is
+ * released. An update record or attempt that cannot be read stops it, with
+ * every lease left held.
+ */
+export async function observeAgentReleaseAttempts(
+  deps: AgentReleaseObserverDeps,
+  signal: AbortSignal,
+): Promise<void> {
+  let update: ReleaseUpdateRecord | undefined;
+  let attempts: ReleaseAttemptRecord[];
+  try {
+    // Throws when an update record that may be the newest cannot be read.
+    services.openReleaseUpdate(deps.infraDir);
+    update = services.listReleaseUpdates(deps.infraDir)[0];
+    if (!update) return;
+    attempts = services.listReleaseAttempts(deps.infraDir, update.updateId);
+  } catch (error) {
+    console.warn("Release update records cannot be read; no attempt is observed", error);
+    return;
+  }
+  const attempt = attempts.at(-1);
+  if (
+    attempt?.launchedBy !== "ops-agent" ||
+    attempt.mode === "apply" ||
+    deps.maintenanceLeaseIds().has(attempt.leaseId)
+  )
+    return;
+  const own = attempts.filter((value) => value.leaseId === attempt.leaseId);
+  if (!own.some((value) => value.mode === "finish" || value.mode === "revert")) return;
+  const lease = deps.leases.readSync(attempt.leaseId);
+  if (!lease || !AGENT_ROOT_KINDS.has(lease.ownerKind)) {
+    // The root was released after the outcome was recorded; only a container may be left.
+    await removeReleaseHelper(deps, attempt.attemptId).catch((error: unknown) =>
+      console.warn("Release helper container removal failed", attempt.attemptId, error),
+    );
+    return;
+  }
+  const root: ReleaseRoot = {
+    leaseId: lease.leaseId,
+    owner: executionRefSchema.parse(lease.owner),
+    ownerKind: lease.ownerKind as ReleaseRootKind,
+    targets: lease.targets,
+    step: null,
+  };
+  const updateId = update.updateId;
+  const conclude = (target: ReleaseAttemptRecord, progress: ReleaseProgress) =>
+    concludeAgentAttempt(
+      deps,
+      { update: update as ReleaseUpdateRecord, own, attempt: target, progress, root },
+      signal,
+    );
+  let observation = await observeReleaseAttempt(deps, updateId, attempt, root.owner.deadlineAt);
+  if (observation.state === "overdue") {
+    await stopReleaseHelper(deps, attempt.attemptId);
+    observation = await observeReleaseAttempt(deps, updateId, attempt, root.owner.deadlineAt);
+  }
+  if (observation.state === "running" || observation.state === "overdue") return;
+  if (observation.state === "exited") return conclude(attempt, observation.progress);
+  await settleReleaseAttemptChildren(deps, root, attempt, "unknown", { step: false });
+  try {
+    await removeReleaseHelper(deps, attempt.attemptId);
+  } catch (error) {
+    console.warn("Release helper container removal failed", attempt.attemptId, error);
+  }
+  const unknown = async (target: ReleaseAttemptRecord, message: string) => {
+    services.writeLauncherOutcome(deps.infraDir, {
+      updateId,
+      attemptId: target.attemptId,
+      outcome: "unknown",
+      message,
+    });
+    const progress = services.readReleaseProgress(deps.infraDir, updateId);
+    if (!progress) throw Error("The release attempt's outcome is not recorded");
+    await conclude(target, progress);
+  };
+  // One resolve per root, counted from the attempt files.
+  if (!own.some((value) => value.mode === "resolve")) {
+    try {
+      await launchReleaseAttempt(deps, {
+        update,
+        mode: "resolve",
+        root,
+        cancelled: () => false,
+        signal,
+      });
+      return;
+    } catch (error) {
+      // The agent stops: nothing is final; the restarted agent observes the update again.
+      if (signal.aborted) throw error;
+      if (error instanceof ReleaseAttemptNotStarted) {
+        const resolve = services
+          .listReleaseAttempts(deps.infraDir, updateId)
+          .find((value) => value.attemptId === error.attempt.attemptId);
+        if (!resolve) throw Error("The resolve attempt is not recorded");
+        return unknown(resolve, "The resolve attempt's helper could not be started");
+      }
+      console.warn("No resolve attempt of the release update may start", updateId, error);
+    }
+  }
+  signal.throwIfAborted();
+  return unknown(attempt, "The release helper exited without an outcome");
 }

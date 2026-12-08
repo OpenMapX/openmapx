@@ -253,7 +253,10 @@ export type MaintenanceEvent =
       containerId: string | null;
     }
   /** The committed generation's data links, applied after the fence settled. */
-  | { type: "release_hardlinks"; result: "unchanged" | "applied" | "failed" };
+  | { type: "release_hardlinks"; result: "unchanged" | "applied" | "failed" }
+  /** The data links a settled `partial` or `unknown` release owed, applied once a
+   * later `finish` attempt of its update ended `committed`. */
+  | { type: "release_finish_hardlinks"; result: "unchanged" | "applied" | "failed" };
 
 export type MaintenanceEffect =
   | { type: "prepare_fence" }
@@ -731,6 +734,19 @@ export function transitionMaintenance(
         refuse("conflict");
       launched.hardlinks = event.result;
       settleRelease();
+      break;
+    }
+    case "release_finish_hardlinks": {
+      const launched = record.release;
+      if (
+        record.state !== "settled" ||
+        !launched ||
+        (launched.outcome !== "partial" && launched.outcome !== "unknown")
+      )
+        refuse("conflict");
+      // Recorded once: whatever a repeat reports, the first result stands.
+      if (launched.hardlinks !== null) return unchanged();
+      launched.hardlinks = event.result;
       break;
     }
     case "settlement_refused":

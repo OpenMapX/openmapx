@@ -279,6 +279,8 @@ function requestedAdmission(
       "transit-maintenance",
       ...LOCAL_DATA_EXECUTION_KINDS,
       "configurationMaintenance.prepare",
+      "release.finish",
+      "release.revert",
       "configurationHandoff.prepare",
       "configuration-helper",
     ].includes(input.kind) ||

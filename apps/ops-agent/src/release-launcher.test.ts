@@ -1,32 +1,37 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { releaseStepKey } from "@openmapx/core/build-artifacts";
-import { RELEASE_HELPER_IMAGE_LABEL } from "@openmapx/core/ops";
+import { RELEASE_HELPER_IMAGE_LABEL, RELEASE_HELPER_STOP_GRACE_MS } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   agentImageId,
   apiJobId,
   candidateAgentImageId,
   fromRevision,
+  helperRevision,
   maintenanceId,
   type ReleaseHost,
   releaseHost,
 } from "./__fixtures__/release-maintenance";
+import {
+  type RecoveryHost,
+  type RecoveryKind,
+  recoveryHost,
+} from "./__fixtures__/release-recovery";
 import { readBackupLabels } from "./administrative-runtime";
+import { readMaintenance } from "./maintenance";
 import {
   launchReleaseAttempt,
   maintenanceReleaseRoot,
+  observeAgentReleaseAttempts,
   observeReleaseAttempt,
   ReleaseAttemptNotStarted,
   settleReleaseAttemptChildren,
 } from "./release-launcher";
+import { startReleaseRecovery } from "./release-recovery-runtime";
 
 let host: ReleaseHost;
-beforeEach(async () => {
-  host = await releaseHost();
-});
-afterEach(() => host.close());
 
 const launchApply = (cancelled = () => false) => {
   const release = host.adapters.release;
@@ -36,6 +41,11 @@ const launchApply = (cancelled = () => false) => {
 const iso = (ms: number) => new Date(ms).toISOString();
 
 describe("the release helper's launcher", () => {
+  beforeEach(async () => {
+    host = await releaseHost();
+  });
+  afterEach(() => host.close());
+
   it("writes update.json once and the attempt, and delegates a step and a nested helper child before running the helper", async () => {
     let childrenAtRun: unknown[] = [];
     host.docker.onRun = () => {
@@ -296,5 +306,180 @@ describe("the release helper's launcher", () => {
       ["settled", "committed"],
       ["settled", "committed"],
     ]);
+  });
+});
+
+describe("observing the attempts a finish or revert launched", () => {
+  let recovery: RecoveryHost;
+  afterEach(() => {
+    recovery.close();
+    vi.restoreAllMocks();
+  });
+  const signal = () => AbortSignal.timeout(5000);
+  /** A check of whichever agent runs: the observer keeps nothing between checks. */
+  const observe = () => observeAgentReleaseAttempts(recovery.recovery, signal());
+  async function launch(kind: RecoveryKind) {
+    const root = await recovery.admitRoot(kind);
+    const { attemptId } = await startReleaseRecovery(
+      recovery.recovery,
+      { kind, updateId: recovery.updateId() },
+      {
+        execution: root.execution,
+        lease: { leaseId: root.leaseId, serviceIds: recovery.file.plan.serviceIds },
+        signal: signal(),
+        emitLog: () => {},
+        beginEffect: async () => {},
+      },
+    );
+    return { attemptId, root };
+  }
+  const attempts = () => services.listReleaseAttempts(recovery.infraDir, recovery.updateId());
+  const progress = () => services.readReleaseProgress(recovery.infraDir, recovery.updateId());
+  const maintenanceRelease = () =>
+    readMaintenance(recovery.installation, maintenanceId).record.release;
+  const warn = () => vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+  it("an agent restarted while an agent-launched revert runs observes it and releases the root after reverted", async () => {
+    recovery = await recoveryHost();
+    const { attemptId, root } = await launch("release.revert");
+    await observe();
+    expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+    recovery.helperExits({ outcome: "reverted" });
+    await observe();
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+    expect(recovery.docker.containers.has(attemptId)).toBe(false);
+    expect(recovery.docker.calls).toContainEqual(["rm", `openmapx-release-helper-${attemptId}`]);
+  });
+
+  it("an agent-launched revert killed at step 3 is continued by one resolve", async () => {
+    recovery = await recoveryHost();
+    const { attemptId, root } = await launch("release.revert");
+    recovery.helperExits({ outcome: null, phase: "revert-restore" });
+    await observe();
+    expect(attempts().map((attempt) => attempt.mode)).toEqual(["apply", "revert", "resolve"]);
+    expect(attempts().at(-1)).toMatchObject({ leaseId: root.leaseId, launchedBy: "ops-agent" });
+    const lease = recovery.leases.readSync(root.leaseId);
+    expect(lease?.children.find((child) => child.key === attemptId)?.state).toBe("settled");
+    // The resolve ends without an outcome too: no second one; the update's outcome is unknown.
+    recovery.helperExits({ outcome: null });
+    await observe();
+    expect(attempts()).toHaveLength(3);
+    expect(progress()).toMatchObject({
+      attemptId: attempts().at(-1)?.attemptId,
+      outcome: "unknown",
+      phase: "launcher",
+    });
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
+  it("stops an overdue helper and ends its attempt unknown when no resolve fits", async () => {
+    warn();
+    recovery = await recoveryHost();
+    const { attemptId, root } = await launch("release.finish");
+    const attempt = attempts().at(-1);
+    recovery.clock.now = Date.parse(attempt?.deadlineAt ?? "") + RELEASE_HELPER_STOP_GRACE_MS;
+    await observe();
+    expect(recovery.docker.calls).toContainEqual([
+      "stop",
+      "-t",
+      "60",
+      `openmapx-release-helper-${attemptId}`,
+    ]);
+    expect(attempts()).toHaveLength(2);
+    expect(progress()).toMatchObject({ attemptId, outcome: "unknown" });
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
+  it("leaves host-CLI attempts alone", async () => {
+    recovery = await recoveryHost();
+    recovery.writeAttempt({ mode: "revert", launchedBy: "host-cli" });
+    recovery.docker.calls.length = 0;
+    await observe();
+    expect(recovery.docker.calls).toEqual([]);
+  });
+
+  it("leaves the attempts of a maintenance to it", async () => {
+    recovery = await recoveryHost();
+    recovery.writeAttempt({ mode: "resolve", launchedBy: "ops-agent", leaseId: recovery.leaseId });
+    recovery.docker.calls.length = 0;
+    await observe();
+    expect(recovery.docker.calls).toEqual([]);
+  });
+
+  it("launches nothing and keeps the root held while an update record cannot be read", async () => {
+    warn();
+    recovery = await recoveryHost();
+    const { root } = await launch("release.finish");
+    recovery.helperExits({ outcome: null });
+    const unreadable = services.releaseUpdateDirectory(recovery.infraDir, crypto.randomUUID());
+    mkdirSync(unreadable, { mode: 0o700 });
+    writeFileSync(join(unreadable, "update.json"), "{", { mode: 0o600 });
+    recovery.docker.calls.length = 0;
+    await observe();
+    expect(recovery.docker.calls).toEqual([]);
+    expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+  });
+
+  it("applies the data links a partial update owes once its finish committed, exactly once", async () => {
+    recovery = await recoveryHost("partial");
+    expect(maintenanceRelease()).toMatchObject({ outcome: "partial", hardlinks: null });
+    recovery.generation.plans[helperRevision] = [{ source: "osm", target: "planet" }];
+    const { root } = await launch("release.finish");
+    recovery.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    await observe();
+    expect(recovery.linkCalls).toEqual([{ revisionId: helperRevision, owner: root.execution }]);
+    expect(maintenanceRelease()).toMatchObject({ outcome: "partial", hardlinks: "applied" });
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+    await observe();
+    expect(recovery.linkCalls).toHaveLength(1);
+  });
+
+  it("keeps the finish's root while data-manager is busy and applies the links on a later check", async () => {
+    warn();
+    recovery = await recoveryHost("partial");
+    recovery.generation.plans[helperRevision] = [{ source: "osm", target: "planet" }];
+    recovery.linkFailure = { error: Object.assign(Error("busy"), { errorClass: "busy" }) };
+    const { root } = await launch("release.finish");
+    recovery.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    await observe();
+    expect(maintenanceRelease()?.hardlinks).toBeNull();
+    expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+    recovery.linkFailure = null;
+    await observe();
+    expect(recovery.linkCalls).toHaveLength(2);
+    expect(maintenanceRelease()?.hardlinks).toBe("applied");
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
+  it("records links that did not change as unchanged, without applying them", async () => {
+    recovery = await recoveryHost("partial");
+    const { root } = await launch("release.finish");
+    recovery.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    await observe();
+    expect(recovery.linkCalls).toEqual([]);
+    expect(maintenanceRelease()?.hardlinks).toBe("unchanged");
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
+  it("applies no links after a revert, nor for a committed update, whose links are its maintenance's", async () => {
+    recovery = await recoveryHost("partial");
+    recovery.generation.plans[helperRevision] = [{ source: "osm", target: "planet" }];
+    await launch("release.revert");
+    recovery.helperExits({ outcome: "reverted" });
+    await observe();
+    expect(recovery.linkCalls).toEqual([]);
+    expect(maintenanceRelease()?.hardlinks).toBeNull();
+    recovery.close();
+
+    recovery = await recoveryHost("committed");
+    expect(maintenanceRelease()).toMatchObject({ outcome: "committed", hardlinks: "unchanged" });
+    recovery.generation.plans[helperRevision] = [{ source: "osm", target: "planet" }];
+    const root = await recovery.admitRoot("release.finish");
+    recovery.writeAttempt({ mode: "finish", launchedBy: "ops-agent", leaseId: root.leaseId });
+    recovery.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    await observe();
+    expect(recovery.linkCalls).toEqual([]);
+    expect(maintenanceRelease()?.hardlinks).toBe("unchanged");
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
   });
 });

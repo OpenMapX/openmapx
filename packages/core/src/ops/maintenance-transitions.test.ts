@@ -797,6 +797,36 @@ describe("release maintenance transitions", () => {
     expect(partial).toMatchObject({ state: "settled", release: { hardlinks: null } });
   });
 
+  it("records the data links a finish applied once, only on a settled partial or unknown release", () => {
+    const finished = (result: "unchanged" | "applied" | "failed"): MaintenanceEvent => ({
+      type: "release_finish_hardlinks",
+      result,
+    });
+    const partial = run(releaseRunning(), exited("partial", committedRevisionId), fenceSettled);
+    expect(partial.record).toMatchObject({ state: "settled", release: { hardlinks: null } });
+    const recorded = run(partial.record, finished("applied"));
+    expect(recorded.effects).toEqual([]);
+    expect(recorded.record).toMatchObject({
+      state: "settled",
+      release: { outcome: "partial", hardlinks: "applied" },
+    });
+    // Recorded once: a repeat changes nothing, whatever it reports.
+    expect(run(recorded.record, finished("failed")).changed).toBe(false);
+    const unknown = run(releaseRunning(), exited("unknown", committedRevisionId), fenceSettled);
+    expect(run(unknown.record, finished("failed")).record.release?.hardlinks).toBe("failed");
+    // A committed release's links are the maintenance's own, a reverted one owes none.
+    const committed = run(
+      releaseRunning(),
+      exited("committed", committedRevisionId),
+      fenceSettled,
+      hardlinks("unchanged"),
+    ).record;
+    expect(refusal(committed, finished("applied"))).toBe("conflict");
+    const settling = run(releaseRunning(), exited("partial", committedRevisionId)).record;
+    expect(refusal(settling, finished("applied"))).toBe("conflict");
+    expect(refusal(releaseRunning(), finished("applied"))).toBe("conflict");
+  });
+
   it("keeps a launch refusal's message, only in a release maintenance", () => {
     const refused = run(
       releaseRecord(),

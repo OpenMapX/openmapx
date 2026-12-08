@@ -101,9 +101,11 @@
       "integration.settle",
       "integrationConfig.apply",
       "release.clear",
+      "release.finish",
       "release.images.pull",
       "release.inspect",
       "release.resolve",
+      "release.revert",
       "release.status",
       "service.build",
       "service.image.stage",
@@ -465,6 +467,17 @@
         "apps/ops-agent/src/release-launcher.ts#createReleaseMaintenanceAdapters"
       ],
       "typedKinds": ["configurationMaintenance.apply"]
+    },
+    {
+      "id": "ops-agent.release-recovery",
+      "callSiteIds": [],
+      "semanticSources": [
+        "apps/ops-agent/src/release-recovery-runtime.ts#startReleaseRecovery",
+        "apps/ops-agent/src/release-recovery-runtime.ts#hostGenerationImages",
+        "apps/ops-agent/src/release-launcher.ts#observeAgentReleaseAttempts",
+        "apps/ops-agent/src/maintenance-runtime.ts#createMaintenanceRuntime"
+      ],
+      "typedKinds": ["release.finish", "release.revert"]
     },
     {
       "id": "api.transit-credentials",

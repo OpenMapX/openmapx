@@ -182,6 +182,8 @@ export const OPS_OPERATION_KINDS = [
   "release.inspect",
   "release.clear",
   "release.status",
+  "release.finish",
+  "release.revert",
   "backup.list",
   "backup.create",
   "backup.restore",
@@ -343,6 +345,11 @@ export const OPS_KIND_POLICIES = {
   "release.inspect": sync("api", 30_000, 256 * 1024),
   "release.clear": asyncEffect("api", 30_000),
   "release.status": sync("api", 15_000, 256 * 1024),
+  // The operation launches a helper attempt and ends; its root stays held
+  // until the attempt's outcome is known, for up to 26 hours. Never lowered:
+  // every later agent re-validates a root an earlier agent admitted against it.
+  "release.finish": asyncEffect("api", RELEASE_MAINTENANCE_BUDGET_MS, 65536),
+  "release.revert": asyncEffect("api", RELEASE_MAINTENANCE_BUDGET_MS, 65536),
   "backup.list": sync("api", 30_000, 256 * 1024),
   "backup.create": asyncEffect("api", 30 * 60_000),
   "backup.restore": asyncEffect("api", 30 * 60_000),
@@ -645,6 +652,9 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("release.clear"), releaseId: stableIdSchema }),
   // The newest update, or the one named.
   z.strictObject({ kind: z.literal("release.status"), updateId: z.uuid().optional() }),
+  // Finishes or reverts the open update with an attempt of the candidate's helper.
+  z.strictObject({ kind: z.literal("release.finish"), updateId: z.uuid() }),
+  z.strictObject({ kind: z.literal("release.revert"), updateId: z.uuid() }),
   kindOnly("backup.list"),
   z.strictObject({
     kind: z.literal("backup.create"),
@@ -1537,6 +1547,9 @@ export const OPS_RESULT_SCHEMAS = {
      */
     hardlinks: z.enum(["unchanged", "applied", "failed"]).nullable().optional(),
   }),
+  /** The attempt the agent launched; its outcome is read through `release.status`. */
+  "release.finish": z.strictObject({ attemptId: z.uuid() }),
+  "release.revert": z.strictObject({ attemptId: z.uuid() }),
   "backup.list": z.strictObject({
     backups: z.array(backupInventoryEntry).max(OPS_MAX_BACKUP_INVENTORY_ENTRIES),
     warningCount: z.number().int().min(0).max(OPS_MAX_BACKUP_INVENTORY_ENTRIES),

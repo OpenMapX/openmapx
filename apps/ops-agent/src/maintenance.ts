@@ -137,6 +137,9 @@ export interface ReleaseMaintenanceAdapters {
     revisionId: string,
     signal: AbortSignal,
   ): Promise<"unchanged" | "applied" | "failed">;
+  /** Observes the attempts the agent launched under a finish or revert root;
+   * the attempts of a maintenance are not among them. */
+  observeAgentAttempts?(signal: AbortSignal): Promise<void>;
 }
 
 /** The data-manager refused the fence without writing it; its child settled without effect. */
@@ -221,6 +224,15 @@ function recordNames(installation: ControlInstallation): string[] {
 
 function listMaintenance(installation: ControlInstallation): MaintenanceFile[] {
   return recordNames(installation).map((name) => readMaintenance(installation, name.slice(0, -5)));
+}
+
+/** The root leases of release maintenances: an attempt under one is that maintenance's to observe. */
+export function releaseMaintenanceLeaseIds(installation: ControlInstallation): Set<string> {
+  return new Set(
+    listMaintenance(installation)
+      .filter(({ record }) => isReleaseMaintenance(record))
+      .map(({ record }) => record.leaseId),
+  );
 }
 
 /** Whether a new preparation would exceed the records the agent keeps. A record
@@ -426,6 +438,8 @@ export class ConfigurationMaintenance {
   /** Release settlements the agent's check re-drives, one at a time per maintenance. */
   private readonly redriving = new Map<string, Promise<void>>();
   private ticking: Promise<void> | undefined;
+  /** The observation of the attempts the agent launched under finish and revert roots. */
+  private observingAgentAttempts: Promise<void> | undefined;
 
   /** Settled release maintenances whose exited helper containers were removed. */
   private readonly helpersRemoved = new Set<string>();
@@ -1171,6 +1185,33 @@ export class ConfigurationMaintenance {
           console.warn("Release helper container removal failed", maintenanceId, error),
         );
     }
+    await this.observeAgentAttempts(signal).catch((error: unknown) =>
+      console.warn("Release attempt observation failed", error),
+    );
+  }
+
+  /** Observes the attempts the agent launched under finish and revert roots,
+   * one observation at a time. It runs under the agent's lifetime: `signal`
+   * only ends the caller's wait. */
+  private observeAgentAttempts(signal: AbortSignal): Promise<void> {
+    const observe = this.adapters.release?.observeAgentAttempts;
+    if (!observe) return Promise.resolve();
+    if (!this.observingAgentAttempts) {
+      const observation = observe(this.lifetime).finally(() => {
+        this.observingAgentAttempts = undefined;
+      });
+      observation.catch(() => undefined);
+      this.observingAgentAttempts = observation;
+    }
+    return waitWithSignal(this.observingAgentAttempts, signal);
+  }
+
+  /** Records on a settled release maintenance the data links a later finish of its update applied. */
+  async recordFinishLinks(
+    maintenanceId: string,
+    result: "unchanged" | "applied" | "failed",
+  ): Promise<void> {
+    await this.change(maintenanceId, { type: "release_finish_hardlinks", result });
   }
 
   /** Removes the exited helper containers of the maintenance's attempts once

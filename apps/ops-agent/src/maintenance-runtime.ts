@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import {
   type ArtifactTargetLease,
   adoptArtifactTargetLease,
+  beginControlEffect,
   bindBorrowedControlExecution,
   bindControlChildPhase,
   type ControlInstallation,
@@ -20,6 +21,7 @@ import {
   lookupControlChildPhaseAttempt,
   lookupControlChildPhaseBinding,
   readGenerationHardlinkPlan,
+  reconcileArtifactTargetLease,
   releaseArtifactTargetLease,
   restoreAdmittedControlExecution,
   restoreArtifactTargetLeaseForSettlement,
@@ -54,6 +56,7 @@ import {
   type TrustedConfigurationPayload,
   toMaintenanceResult,
 } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
 import {
   executionSettled,
   inspectConfigurationGenerationNonCommit,
@@ -82,15 +85,28 @@ import {
   MaintenanceSettlementRefused,
   type ReleaseMaintenanceAdapters,
   readMaintenance,
+  releaseMaintenanceLeaseIds,
 } from "./maintenance";
-import { maintenanceSource, planConfigurationMaintenance } from "./maintenance-source";
+import {
+  maintenanceSource,
+  planConfigurationMaintenance,
+  runningReleaseHelperAttempts,
+} from "./maintenance-source";
 import { agentLaunchFacts } from "./release-helper-plan";
 import type { DockerCommandRunner } from "./release-images";
 import {
+  type AgentReleaseObserverDeps,
   createReleaseMaintenanceAdapters,
   hostGenerationState,
+  observeAgentReleaseAttempts,
+  type ReleaseMaintenanceDeps,
   reservedChildExecution,
 } from "./release-launcher";
+import {
+  hostGenerationImages,
+  type ReleaseRecoveryDeps,
+  startReleaseRecovery,
+} from "./release-recovery-runtime";
 import { type OpsExecutionContext, OpsExecutionFailure, type OpsRuntime } from "./runtime";
 
 /** What the server gives the maintenance: its installation, lease store and a
@@ -111,6 +127,9 @@ export interface MaintenanceRuntimeDeps {
   /** Aborts when the agent stops. */
   lifetime?: AbortSignal;
 }
+
+/** The release helper's launcher, its observer and the finish and revert operations over the host. */
+type HostReleaseDeps = ReleaseMaintenanceDeps & ReleaseRecoveryDeps & AgentReleaseObserverDeps;
 
 /** The candidate source the installed maintenance source must carry. */
 function candidateSourceOf(runtime: Parameters<typeof maintenanceSource>[0]) {
@@ -234,9 +253,14 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
   }
 
   /** The release helper's launcher over the host, built once the maintenance source is installed. */
+  let releaseHostDeps: HostReleaseDeps | undefined;
   let releaseHost: ReleaseMaintenanceAdapters | undefined;
   const release = (): ReleaseMaintenanceAdapters => {
-    if (releaseHost) return releaseHost;
+    releaseHost ??= createReleaseMaintenanceAdapters(releaseDeps());
+    return releaseHost;
+  };
+  const releaseDeps = (): HostReleaseDeps => {
+    if (releaseHostDeps) return releaseHostDeps;
     const source = maintenanceSource(deps.runtime);
     const rootDir = source.rootDir;
     if (!rootDir) throw Error("The release helper needs the instance directory");
@@ -248,7 +272,19 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
           maxBuffer: 1024 * 1024,
         })
       ).stdout;
-    releaseHost = createReleaseMaintenanceAdapters({
+    const runCompose = async (args: readonly string[], signal: AbortSignal) =>
+      (
+        await source.execFile("docker", args, {
+          signal,
+          timeout: 120_000,
+          maxBuffer: 1024 * 1024,
+          env: services.composeEnvironment(),
+        })
+      ).stdout;
+    /** Restores a finish or revert root's own authority, kept while its lease is held. */
+    const rootAuthority = (owner: unknown) =>
+      restoreAdmittedControlExecution(installation, executionRefSchema.parse(owner));
+    releaseHostDeps = {
       ...hostGenerationState(source.infraDir),
       infraDir: source.infraDir,
       rootDir,
@@ -290,8 +326,49 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
           closeArtifactTargetLeaseHandle(lease);
         }
       },
-    });
-    return releaseHost;
+      runningHelperAttempts: (signal) => runningReleaseHelperAttempts(source.execFile, signal),
+      generationImages: (revisionId, signal) =>
+        hostGenerationImages(runCompose, source.infraDir, revisionId, signal),
+      maintenanceLeaseIds: () => releaseMaintenanceLeaseIds(installation),
+      async releaseRoot(lease) {
+        const settled = await reconcileArtifactTargetLease({
+          leaseId: lease.leaseId,
+          authority: await rootAuthority(lease.owner),
+        });
+        if (settled === "fenced")
+          console.warn(
+            "A release root keeps its lease: an outcome under it is unknown",
+            lease.leaseId,
+          );
+      },
+      maintenanceRelease(maintenanceId) {
+        try {
+          const { record } = readMaintenance(installation, maintenanceId);
+          return { state: record.state, release: record.release };
+        } catch {
+          return null;
+        }
+      },
+      async applyRootLinks({ owner, revisionId, signal }) {
+        const lease = restoreArtifactTargetLeaseForSettlement(await rootAuthority(owner));
+        try {
+          if (readGenerationHardlinkPlan(source.infraDir, revisionId).plan.length)
+            await assertConfigurationCoordinatorReady(signal);
+          await applyAgentGenerationLinks({
+            infraDir: source.infraDir,
+            revisionId,
+            execution: owner,
+            lease,
+            signal,
+          });
+        } finally {
+          closeArtifactTargetLeaseHandle(lease);
+        }
+      },
+      recordFinishLinks: (maintenanceId, result) =>
+        maintenance.recordFinishLinks(maintenanceId, result),
+    };
+    return releaseHostDeps;
   };
   const releaseAdapters: ReleaseMaintenanceAdapters = {
     launch: (file, input) => release().launch(file, input),
@@ -307,6 +384,16 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
     currentRevisionId: () => release().currentRevisionId(),
     applyHardlinks: (file, revisionId, signal) =>
       release().applyHardlinks(file, revisionId, signal),
+    async observeAgentAttempts(signal) {
+      let host: HostReleaseDeps;
+      try {
+        host = releaseDeps();
+      } catch {
+        // An agent without the instance's sources launches no release helper.
+        return;
+      }
+      await observeAgentReleaseAttempts(host, signal);
+    },
   };
 
   const adapters: MaintenanceAdapters = {
@@ -838,6 +925,22 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
       operation: Extract<OpsOperation, { kind: "configurationMaintenance.inspect" }>,
     ): Promise<OpsResultFor<"configurationMaintenance.inspect">> {
       return toMaintenanceResult(await maintenance.inspect(operation.maintenanceId));
+    },
+    /** `release.finish` or `release.revert` under the operation's own root lease. */
+    async releaseRecovery(
+      operation: Extract<OpsOperation, { kind: "release.finish" | "release.revert" }>,
+      context: OpsExecutionContext,
+    ): Promise<OpsResultFor<"release.finish" | "release.revert">> {
+      const lease = context.ownedTargetLease;
+      const authority = context.controlAuthority;
+      if (!lease || !authority) throw Error("Release root lease unavailable");
+      return startReleaseRecovery(releaseDeps(), operation, {
+        execution: context.execution,
+        lease,
+        signal: context.signal,
+        emitLog: (stream, message) => context.emitLog(stream, message),
+        beginEffect: () => beginControlEffect(authority),
+      });
     },
   };
 }

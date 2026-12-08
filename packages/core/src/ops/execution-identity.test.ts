@@ -125,4 +125,42 @@ describe("immutable execution admission", () => {
       }).deadlineAt,
     ).toBe(h);
   });
+  it("admits 26-hour finish and revert roots and pins their kind maxima", () => {
+    const h = 3_600_000;
+    const apiParent = (deadlineAt: number) => {
+      const fields = {
+        version: 1,
+        apiJobId: "123e4567-e89b-42d3-a456-426614174000",
+        apiOwnerVersion: 1,
+        parentOperationKey: "opk1_parentabcdefghij",
+        parentFingerprint: "b".repeat(64),
+        parentDeadlineAt: deadlineAt,
+        childOperationKey: base.operationKey,
+        childOperationFingerprint: base.operationFingerprint,
+        requestedDeadlineAt: 26 * h,
+        attemptId: "123e4567-e89b-42d3-a456-426614174001",
+      };
+      return verifyApiJobParentExecution(
+        Buffer.from(JSON.stringify(fields)).toString("base64url"),
+        {
+          operationKey: base.operationKey,
+          operationFingerprint: base.operationFingerprint,
+          requestedDeadlineAt: fields.requestedDeadlineAt,
+        },
+      );
+    };
+    for (const kind of ["release.finish", "release.revert"] as const) {
+      // A lower value makes every later agent refuse a root an earlier agent admitted.
+      expect(opsExecutionMaximumMs(kind)).toBe(RELEASE_MAINTENANCE_BUDGET_MS);
+      expect(
+        normalizeExecutionAdmission({
+          ...base,
+          kind,
+          admittedAt: 0,
+          requestedDeadlineAt: 26 * h,
+          parent: apiParent(48 * h),
+        }).deadlineAt,
+      ).toBe(26 * h);
+    }
+  });
 });

@@ -96,6 +96,23 @@ describe("agent journal version 1", () => {
     expect(journal.foreignRecords()).toEqual([]);
   });
 
+  it("reads the version-1 journal's finish and revert rows as this release's own", async () => {
+    const journal = await openOpsJobJournal(journalCopy("jobs-release-roots.json"), { now });
+    const revert = journal.records().find((job) => job.operation.kind === "release.revert");
+    if (!revert) throw Error("Fixture row missing");
+    // The agent that opens a journal fails what was running as interrupted;
+    // the root it admitted for 26 hours stays valid.
+    expect(revert).toMatchObject({ state: "failed", interrupted: true });
+    expect(revert.deadlineAt - revert.admittedAt).toBe(RELEASE_MAINTENANCE_BUDGET_MS);
+    const finish = journal.records().find((job) => job.operation.kind === "release.finish");
+    expect(finish).toMatchObject({
+      state: "succeeded",
+      result: { attemptId: "7a3f4e5d-6c7b-48a9-9c8d-7e6f5a4b3c21" },
+    });
+    expect(finish && finish.deadlineAt - finish.admittedAt).toBe(RELEASE_MAINTENANCE_BUDGET_MS);
+    expect(journal.foreignRecords()).toEqual([]);
+  });
+
   it("reads a journal a later release wrote and keeps its unknown fields when it rewrites it", async () => {
     const path = journalCopy("jobs-later.json");
     const journal = await openOpsJobJournal(path, { now });

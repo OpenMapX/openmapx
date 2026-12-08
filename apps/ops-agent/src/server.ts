@@ -250,6 +250,11 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
     }
     if (maintenanceRuntime && operation.kind === "configurationMaintenance.settle")
       return maintenanceRuntime.settle(operation, context);
+    if (
+      maintenanceRuntime &&
+      (operation.kind === "release.finish" || operation.kind === "release.revert")
+    )
+      return maintenanceRuntime.releaseRecovery(operation, context);
     return dispatch(operation, runtime, context);
   };
   const audit = (

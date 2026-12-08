@@ -179,12 +179,28 @@ class FakeDocker {
   /** Called as `docker run` is, with the attempt it runs, before it starts anything. */
   onRun: ((attemptId: string) => void) | undefined;
   readonly containers = new Map<string, { id: string; state: string }>();
+  /** Image references not on the host until pulled. */
+  readonly missingImages = new Set<string>();
+  /** References whose pull fails. */
+  readonly unpullable = new Set<string>();
   private next = 0;
 
   run = async (args: readonly string[]): Promise<string> => {
     this.calls.push([...args]);
     const value = (flag: string) => args[args.indexOf(flag) + 1] ?? "";
+    if (args[0] === "image" && args[1] === "inspect" && value("--format") === "{{.Id}}") {
+      if (this.missingImages.has(args.at(-1) ?? "")) throw Error("No such image");
+      return `sha256:${createHash("sha256")
+        .update(args.at(-1) ?? "")
+        .digest("hex")}\n`;
+    }
     if (args[0] === "image" && args[1] === "inspect") return `${this.label}\n`;
+    if (args[0] === "image" && args[1] === "pull") {
+      const reference = args.at(-1) ?? "";
+      if (this.unpullable.has(reference)) throw Error("manifest unknown");
+      this.missingImages.delete(reference);
+      return "";
+    }
     if (args[0] === "run") {
       const attemptId = value("--label").split("=")[1] ?? "";
       this.onRun?.(attemptId);
@@ -215,6 +231,20 @@ class FakeDocker {
   /** Whether `docker run` was called. */
   ran(): boolean {
     return this.calls.some((call) => call[0] === "run");
+  }
+
+  /** The references pulled, in order. */
+  pulls(): string[] {
+    return this.calls
+      .filter((call) => call[0] === "image" && call[1] === "pull")
+      .map((call) => call.at(-1) ?? "");
+  }
+
+  /** The attempt ids of helper containers that count as running. */
+  runningAttempts(): string[] {
+    return [...this.containers]
+      .filter(([, container]) => services.releaseHelperContainerRunning(container.state))
+      .map(([attemptId]) => attemptId);
   }
 }
 

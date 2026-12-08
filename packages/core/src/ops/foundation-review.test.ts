@@ -60,6 +60,8 @@ describe("reviewed ops foundation contract", () => {
     const extendedBudgets: Record<string, number> = {
       "release.images.pull": 3600_000,
       "configurationMaintenance.prepare": RELEASE_MAINTENANCE_BUDGET_MS,
+      "release.finish": RELEASE_MAINTENANCE_BUDGET_MS,
+      "release.revert": RELEASE_MAINTENANCE_BUDGET_MS,
       "configurationMaintenance.apply": 3600_000,
       "artifactTransfer.validate": 72 * 3600_000,
       "artifactTransfer.import": 72 * 3600_000,
