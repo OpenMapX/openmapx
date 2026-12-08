@@ -59,6 +59,12 @@ import {
 const ADMIN_EVENT_LIMIT = ADMIN_JOB_LOG_LIMITS.events;
 const ADMIN_EVENT_BYTE_LIMIT = ADMIN_JOB_LOG_LIMITS.bytes;
 const CANCEL_POLL_ATTEMPTS = 8;
+/**
+ * How long after an operation's requested deadline a lookup that finds no
+ * record means it was never admitted. The agent records nothing once that
+ * deadline has passed; this covers the write it had begun just before.
+ */
+export const NEVER_ADMITTED_GRACE_MS = 60_000;
 const MAX_SETTLE_LOOKUP_CONCURRENCY = 8;
 const ADMISSION_REFUSALS = new Set([
   "authentication",
@@ -911,6 +917,7 @@ export interface CancelAdminJobOperationsOptions {
   signal?: AbortSignal;
   jobId?: string;
   onEvidence?: (evidence: Record<string, unknown>) => Promise<void>;
+  now?: () => number;
 }
 
 /** Per-operation reconciliation outcome. */
@@ -1048,8 +1055,30 @@ export async function cancelAdminJobOperations(
         operation.operationId = found.operationId;
         operation.fingerprint = found.fingerprint;
         operation.deadlineAt = found.deadlineAt;
-      } catch {
-        return "pending";
+      } catch (error) {
+        // A reservation the job never sent, for instance because the cancel
+        // aborted it first: the agent does not know it, and once its deadline
+        // has passed it never will. Nothing ran, so the cancel contained it.
+        const deadlineAt = entryRequestedDeadlineAt(operation);
+        if (
+          !(error instanceof OpsClientError) ||
+          error.errorClass !== "not_found" ||
+          deadlineAt === undefined ||
+          (options.now ?? Date.now)() < deadlineAt + NEVER_ADMITTED_GRACE_MS
+        )
+          return "pending";
+        operation.phase = "refused";
+        operation.terminal = true;
+        operation.errorClass = "expired";
+        delete operation.outcome;
+        if (!options.context) return "pending";
+        try {
+          await persistProjection(options.context, projection);
+        } catch {
+          return "pending";
+        }
+        outcomes.push("contained");
+        continue;
       }
     }
     // The agent enters `termination_pending` only from a cancellation request,

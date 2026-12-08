@@ -2,11 +2,13 @@ import {
   createControlRootOperationKey,
   OpsClientError,
   type OpsOperation,
+  parseControlRootOperationKey,
 } from "@openmapx/core/ops";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   cancelAdminJobOperations,
   executeAdminJobOperation,
+  NEVER_ADMITTED_GRACE_MS,
   readProjection,
   resumeAdminJobObservation,
   settleRemainingAdminJobOperations,
@@ -1404,6 +1406,71 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
       ),
     ).rejects.toBeDefined();
     expect(client.execute).not.toHaveBeenCalled();
+  });
+
+  /** A `backup.delete` the job reserved but never sent, and its requested deadline. */
+  async function unsent() {
+    const ctx = abortedContext();
+    const client = agentClient("backup.delete");
+    await expect(
+      executeAdminJobOperation(
+        ctx,
+        { kind: "backup.delete", backupId: "nightly" },
+        "admin-job.backup.delete",
+        { client: client as never, pollIntervalMs: 1 },
+      ),
+    ).rejects.toBeDefined();
+    const [reserved] = Object.values(readProjection(ctx.protocol, ctx.checkpointResult).operations);
+    assert(reserved && !reserved.operationId);
+    const deadlineAt =
+      reserved.attempt?.requestedDeadlineAt ??
+      parseControlRootOperationKey(reserved.operationKey).notAfter;
+    return { ctx, client, reserved, deadlineAt };
+  }
+
+  it("ends the cancel once the deadline of a reservation the agent never admitted has passed", async () => {
+    const { ctx, client, reserved, deadlineAt } = await unsent();
+    const cancel = (now: number) =>
+      cancelAdminJobOperations(ctx.checkpointResult, ctx.protocol, client as never, {
+        context: ctx,
+        pollIntervalMs: 1,
+        now: () => now,
+      });
+    // Until the deadline and its grace have passed, the agent may still record it.
+    await expect(cancel(deadlineAt)).resolves.toBe("pending");
+    await expect(cancel(deadlineAt + NEVER_ADMITTED_GRACE_MS - 1)).resolves.toBe("pending");
+    await expect(cancel(deadlineAt + NEVER_ADMITTED_GRACE_MS)).resolves.toBe("canceled");
+    expect(
+      readProjection(ctx.protocol, ctx.checkpointResult).operations[reserved.operationKey],
+    ).toMatchObject({ phase: "refused", terminal: true, errorClass: "expired" });
+    expect(client.cancel).not.toHaveBeenCalled();
+  });
+
+  it("still observes and cancels a reservation the agent admitted late, after its deadline", async () => {
+    const { ctx, client, reserved, deadlineAt } = await unsent();
+    const late = {
+      ...identity,
+      kind: "backup.delete" as const,
+      operationKey: reserved.operationKey,
+      operationId: "job1_admittedLate00000001",
+    };
+    client.lookup.mockResolvedValue({ ...late, state: "running" });
+    client.status.mockResolvedValue({ ...late, state: "running" });
+    client.cancel.mockResolvedValue({ ...late, state: "termination_pending" });
+    // Its stop is observed like any admitted operation's, so the cancel waits for it.
+    await expect(
+      cancelAdminJobOperations(ctx.checkpointResult, ctx.protocol, client as never, {
+        context: ctx,
+        pollIntervalMs: 1,
+        now: () => deadlineAt + NEVER_ADMITTED_GRACE_MS + 60_000,
+      }),
+    ).resolves.toBe("pending");
+    expect(client.cancel).toHaveBeenCalledWith("job1_admittedLate00000001", expect.anything());
+    const entry = readProjection(ctx.protocol, ctx.checkpointResult).operations[
+      reserved.operationKey
+    ];
+    expect(entry?.terminal).toBe(false);
+    expect(entry?.phase).not.toBe("refused");
   });
 });
 
