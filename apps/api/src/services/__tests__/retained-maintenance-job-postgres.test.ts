@@ -751,6 +751,7 @@ dbDescribe("retained finite maintenance requests", () => {
         409,
       );
     } finally {
+      state.releaseStatus = null;
       await api.close();
       const { jobRunner } = await import("../job-runner"),
         runner = jobRunner as unknown as { active: Map<string, unknown>; pumping: boolean };
@@ -758,7 +759,6 @@ dbDescribe("retained finite maintenance requests", () => {
         expect(runner.active.size).toBe(0);
         expect(runner.pumping).toBe(false);
       });
-      state.releaseStatus = null;
       state.services = [];
       rmSync(host.cleanupRoot, { recursive: true, force: true });
     }
