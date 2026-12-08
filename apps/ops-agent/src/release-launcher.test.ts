@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { releaseStepKey } from "@openmapx/core/build-artifacts";
 import { RELEASE_HELPER_IMAGE_LABEL } from "@openmapx/core/ops";
@@ -13,6 +13,7 @@ import {
   type ReleaseHost,
   releaseHost,
 } from "./__fixtures__/release-maintenance";
+import { readBackupLabels } from "./administrative-runtime";
 import {
   launchReleaseAttempt,
   maintenanceReleaseRoot,
@@ -99,6 +100,48 @@ describe("the release helper's launcher", () => {
       `pre-update-${apiJobId}`,
     );
   });
+
+  // The labels the API's update job gives the pre-update backup.
+  const apiBackupLabels = () => ({
+    "openmapx.purpose": "pre-update",
+    "openmapx.job": apiJobId,
+    "openmapx.targetRelease": "1.1.0",
+    "openmapx.generation": fromRevision,
+  });
+
+  it("names the pre-update backup labelled as the API's update job labels it", async () => {
+    host.backups[`pre-update-${apiJobId}`] = apiBackupLabels();
+    const { updateId } = await launchApply();
+    expect(services.readReleaseUpdate(host.infraDir, updateId).backupId).toBe(
+      `pre-update-${apiJobId}`,
+    );
+  });
+
+  it.runIf(process.platform === "linux")(
+    "reads the pre-update backup's id from the labels its manifest names",
+    async () => {
+      const backupId = `pre-update-${apiJobId}`;
+      const directory = join(host.infraDir, "backups", backupId);
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      writeFileSync(
+        join(directory, "manifest.json"),
+        JSON.stringify({
+          formatVersion: 1,
+          name: backupId,
+          createdAt: "2026-12-08T10:00:00.000Z",
+          scope: "services",
+          labels: apiBackupLabels(),
+          release: null,
+          databaseMigration: null,
+          services: [{ id: "postgis", version: "1.0.0", volumes: [] }],
+        }),
+        { mode: 0o600 },
+      );
+      host.deps.readBackupLabels = (id) => readBackupLabels(host.deps.rootDir, id);
+      const { updateId } = await launchApply();
+      expect(services.readReleaseUpdate(host.infraDir, updateId).backupId).toBe(backupId);
+    },
+  );
 
   it("records null as backupId when the pre-update backup was declined or is another job's", async () => {
     host.backups[`pre-update-${apiJobId}`] = { "openmapx.job": "another-job" };

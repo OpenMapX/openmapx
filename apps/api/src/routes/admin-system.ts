@@ -9,6 +9,7 @@ import { jobRunner } from "../services/job-runner";
 import { UpdateOpenConflict, UpdateOpenUnknown } from "../services/open-update-guard";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
 import { readStorageStatus } from "../services/storage-status";
+import { updatePreflight } from "../services/update-preflight";
 import { writeAuditLog } from "../utils/audit-log";
 import { systemMaintenanceLimit, systemUpdateCheckLimit } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
@@ -230,6 +231,11 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
         return reply.code(403).send({ error: "A real full administrator session is required" });
       const { releaseId, expectedDigest } = request.body;
       const createBackup = request.body.createBackup !== false;
+      const preflight = await updatePreflight();
+      if (preflight.refusal) {
+        reply.status(409);
+        return { error: preflight.refusal.message };
+      }
       const admitted = await enqueueMaintenance(
         reply,
         "system.update",
@@ -239,6 +245,7 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
           createBackup,
           releaseId,
           expectedDigest,
+          ...(preflight.log.length > 0 ? { preflightLog: preflight.log } : {}),
         },
         admin.user.id,
       );

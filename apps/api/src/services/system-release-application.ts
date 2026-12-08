@@ -2,6 +2,7 @@
  * Release application itself uses the same nominal platform participant/helper. */
 import { adminPlatformConfirmationSchema } from "@openmapx/core/api-contracts";
 import { configurationGenerationRevisionSchema, RELEASE_OUTCOMES } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
@@ -36,16 +37,24 @@ import {
 } from "./trusted-config-outcome";
 import { releaseOutcomeBanner } from "./update-banners";
 
-const checkpointSchema = z.strictObject({
+/** Saved before the pre-update backup: the generation it is labelled with. */
+const backupCheckpointSchema = z.strictObject({
   version: z.literal(1),
   actorId: z.string().min(1).max(128),
   operationKey: z.string().regex(/^opk1_[A-Za-z0-9_-]{16,64}$/),
-  previewFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
-  expectedCurrentRevisionId: configurationGenerationRevisionSchema.nullable(),
-  confirmations: adminPlatformConfirmationSchema,
+  /** The generation current before the update; the preview and prepare bind it. */
+  backupGeneration: configurationGenerationRevisionSchema.nullable(),
   /** The release that ran when the update began, for the outcome's wording. */
   fromRelease: z.string().min(1).max(128).nullable().optional(),
 });
+const checkpointSchema = z.strictObject({
+  ...backupCheckpointSchema.shape,
+  backupGeneration: backupCheckpointSchema.shape.backupGeneration.optional(),
+  previewFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  expectedCurrentRevisionId: configurationGenerationRevisionSchema.nullable(),
+  confirmations: adminPlatformConfirmationSchema,
+});
+const savedCheckpointSchema = z.union([checkpointSchema, backupCheckpointSchema]);
 /** What the release maintenance recorded of the update (see `releaseMaintenanceOutcome`). */
 const releaseOutcomeSchema = z.object({
   updateId: z.uuid().nullable(),
@@ -92,24 +101,19 @@ export async function runGuardedSystemRelease(ctx: JobContext): Promise<Record<s
     continued =
       candidate?.phase === "candidate_prepared" && cancelRequestedAt(ctx.protocol) === undefined,
     retained = candidate && !continued ? candidate : undefined;
-  let fixed =
+  const saved =
     ctx.checkpointResult?._systemRelease === undefined
       ? undefined
-      : checkpointSchema.parse(ctx.checkpointResult._systemRelease);
+      : savedCheckpointSchema.parse(ctx.checkpointResult._systemRelease);
+  let fixed = saved && "previewFingerprint" in saved ? saved : undefined;
   if (!retained) {
     const [actor] = await db.select().from(user).where(eq(user.id, actorId));
     if (actor?.role !== "admin" || actor.banned === true)
       throw new AdminJobFailure("Release administrator is unavailable", { errorCode: "FORBIDDEN" });
-    if (payload.createBackup !== false) {
-      await ctx.log("Creating a backup before applying the checked release");
-      await executeAdminJobOperation(
-        ctx,
-        { kind: "backup.create", backupId: `pre-update-${ctx.jobId}` },
-        "admin-job.guarded-release.backup",
-      );
-    }
+    if (saved === undefined) for (const line of payload.preflightLog ?? []) await ctx.log(line);
     // Download the release before anything is committed. A registry outage then
-    // fails the update while every service still runs the old release.
+    // fails the update while every service still runs the old release, and
+    // costs no backup.
     await executeAdminJobOperation(
       ctx,
       {
@@ -119,24 +123,65 @@ export async function runGuardedSystemRelease(ctx: JobContext): Promise<Record<s
       },
       "admin-job.release.images",
     );
-    if (!fixed) {
+    let stage = saved;
+    if (!stage) {
       const fromRelease = await runningReleaseId(ctx);
-      const current = await inspectPlatformConfiguration(),
-        reviewed = await previewPlatformConfiguration({
-          actorId,
-          operationKey: createDurableOpsKey("admin-job.release.preview", ctx.jobId),
-          expectedCurrentRevisionId: current.expectedCurrentRevisionId,
-          changes: { version: 1 },
-          release: { releaseId: payload.releaseId, manifestDigest: payload.expectedDigest },
-        });
+      stage = backupCheckpointSchema.parse({
+        version: 1,
+        actorId,
+        operationKey,
+        backupGeneration: (await inspectPlatformConfiguration()).expectedCurrentRevisionId,
+        fromRelease,
+      });
+      const result = { ...ctx.checkpointResult, _systemRelease: stage };
+      await ctx.checkpoint(result, 10);
+      ctx.checkpointResult = result;
+    }
+    if (stage.actorId !== actorId || stage.operationKey !== operationKey)
+      throw new JobObservationPending("invalid_identity");
+    const backupGeneration =
+      stage.backupGeneration ??
+      ("previewFingerprint" in stage ? stage.expectedCurrentRevisionId : null);
+    // The backup is taken before the preview, so no preview expires while it
+    // runs. Its generation is the one the preview and prepare bind: should the
+    // generation move after the backup, prepare refuses as drifted.
+    if (payload.createBackup !== false) {
+      await ctx.log("Creating a backup before applying the checked release");
+      await executeAdminJobOperation(
+        ctx,
+        {
+          kind: "backup.create",
+          backupId: `pre-update-${ctx.jobId}`,
+          scope: { serviceIds: ["postgis"] },
+          labels: {
+            [services.BACKUP_RESERVED_LABELS.purpose]: "pre-update",
+            [services.BACKUP_RESERVED_LABELS.job]: ctx.jobId,
+            [services.BACKUP_RESERVED_LABELS.targetRelease]: payload.releaseId,
+            ...(backupGeneration === null
+              ? {}
+              : { [services.BACKUP_RESERVED_LABELS.generation]: backupGeneration }),
+          },
+        },
+        "admin-job.guarded-release.backup",
+      );
+    }
+    if (!fixed) {
+      const reviewed = await previewPlatformConfiguration({
+        actorId,
+        operationKey: createDurableOpsKey("admin-job.release.preview", ctx.jobId),
+        expectedCurrentRevisionId: backupGeneration,
+        changes: { version: 1 },
+        release: { releaseId: payload.releaseId, manifestDigest: payload.expectedDigest },
+      });
       fixed = checkpointSchema.parse({
         version: 1,
         actorId,
         operationKey,
+        backupGeneration,
         previewFingerprint: reviewed.preview.previewFingerprint,
         expectedCurrentRevisionId: reviewed.preview.expectedCurrentRevisionId,
         confirmations: reviewed.preview.requiredConfirmation,
-        fromRelease,
+        fromRelease: stage.fromRelease,
       });
       const result = { ...ctx.checkpointResult, _systemRelease: fixed };
       await ctx.checkpoint(result, 15);

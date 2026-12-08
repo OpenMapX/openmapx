@@ -2,8 +2,8 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockAdminSession } from "../../test/auth.js";
 
-// Real route + real rate limiters; only auth, audit, the operations agent and job storage are
-// stubbed so the update check -> apply admission sequence is exercised end to end.
+// Real route + real rate limiters; only auth, audit, the operations agent, the update's
+// free-space preflight and job storage are stubbed so the update check -> apply admission sequence is exercised end to end.
 const session = mockAdminSession();
 const enqueue = vi.fn();
 const findActive = vi.fn();
@@ -24,6 +24,9 @@ vi.mock("../../services/ops-client", () => ({
   createApiOpsClient: () => ({}),
   createDurableOpsKey: () => `opk1_${"a".repeat(43)}`,
   executeAndWait: async () => inspection,
+}));
+vi.mock("../../services/update-preflight", () => ({
+  updatePreflight: async () => ({ refusal: null, log: [] }),
 }));
 vi.mock("../../services/job-runner", () => ({
   jobRunner: {

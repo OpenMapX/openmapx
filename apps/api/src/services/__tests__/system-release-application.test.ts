@@ -4,7 +4,11 @@ import type { JobContext } from "../job-runner";
 
 const releaseId = "release-checked",
   expectedDigest = "a".repeat(64),
-  actorId = "admin-1";
+  actorId = "admin-1",
+  jobId = "job-1",
+  /** The generation current before the update. */
+  G0 = `cfg1_${"g".repeat(43)}`,
+  PREVIEW_LIFETIME_MS = 10 * 60_000;
 
 // A small stand-in for the host: images arrive only through a pull, a started
 // configuration change holds maintenance and stops services, and a registry
@@ -26,6 +30,11 @@ const host = {
   kinds: [] as string[],
   /** What the settled release maintenance recorded of the update. */
   release: null as ReleaseRecorded | null,
+  /** The host's clock, which a backup advances by the time it takes. */
+  clockMs: 0,
+  backupMs: 60_000,
+  previewAtMs: null as number | null,
+  failing: new Set<string>(),
 };
 function resetHost() {
   host.registryDown = false;
@@ -35,14 +44,22 @@ function resetHost() {
   host.running = ["api", "data-manager", "ops-agent"];
   host.kinds = [];
   host.release = { updateId, outcome: "committed", failedService: null, message: null };
+  host.clockMs = 0;
+  host.backupMs = 60_000;
+  host.previewAtMs = null;
+  host.failing = new Set();
 }
 let current: JobContext | undefined;
 
 const executeAdminOperation = vi.fn(
   async (_ctx: JobContext, operation: { kind: string }, _namespace: string) => {
     host.kinds.push(operation.kind);
+    if (host.failing.has(operation.kind)) throw new Error(`${operation.kind} failed`);
     if (operation.kind === "release.inspect") return { currentReleaseId: "1.0.0" };
-    if (operation.kind === "backup.create") return { backupId: "pre-update" };
+    if (operation.kind === "backup.create") {
+      host.clockMs += host.backupMs;
+      return { backupId: "pre-update" };
+    }
     if (operation.kind === "release.images.pull") {
       if (host.registryDown) throw new Error("registry unavailable");
       host.imagesPresent = true;
@@ -67,10 +84,15 @@ const applyIntent = vi.fn(async () => {
     current.checkpointResult = { ...current.checkpointResult, _release: host.release };
   return { application: { outcome: "applied" } };
 });
-const previewConfiguration = vi.fn(async () => ({
+const previewConfiguration = vi.fn(async (input: { expectedCurrentRevisionId: string | null }) => {
+  host.kinds.push("preview");
+  host.previewAtMs = host.clockMs;
+  return preview(input.expectedCurrentRevisionId);
+});
+const preview = (expectedCurrentRevisionId: string | null) => ({
   preview: {
     previewFingerprint: "f".repeat(64),
-    expectedCurrentRevisionId: null,
+    expectedCurrentRevisionId,
     requiredConfirmation: {
       domain: false,
       dnsTls: false,
@@ -79,7 +101,7 @@ const previewConfiguration = vi.fn(async () => ({
       alternateLogin: false,
     },
   },
-}));
+});
 
 vi.mock("../../db", async () => {
   const { adminJob, user } = await import("../../db/schema");
@@ -112,11 +134,16 @@ vi.mock("../platform-configuration-application", () => ({
   applyPlatformConfigurationIntent: applyIntent,
 }));
 vi.mock("../platform-configuration-view", () => ({
-  inspectPlatformConfiguration: async () => ({ expectedCurrentRevisionId: null }),
+  inspectPlatformConfiguration: async () => ({ expectedCurrentRevisionId: G0 }),
   previewPlatformConfiguration: previewConfiguration,
 }));
+// A stored preview expires ten minutes after it was made.
 vi.mock("../platform-preview-store", () => ({
-  readPlatformPreview: async () => ({ preview: { release: { releaseId, manifestDigest: "a" } } }),
+  readPlatformPreview: async () => {
+    if (host.previewAtMs === null || host.clockMs - host.previewAtMs > PREVIEW_LIFETIME_MS)
+      throw new Error("The preview expired");
+    return { preview: { release: { releaseId, manifestDigest: "a" } } };
+  },
 }));
 vi.mock("../platform-configuration-job", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../platform-configuration-job")>()),
@@ -159,16 +186,118 @@ beforeEach(() => {
   resetHost();
 });
 
-describe("guarded release image acquisition", () => {
-  it("pulls the checked release images after the backup and before any preview or maintenance", async () => {
-    await runGuardedSystemRelease(context());
+const run = (ctx: JobContext) => runGuardedSystemRelease(ctx);
+const job = (payload: Record<string, unknown> = {}) => context(payload);
+const agentCall = (kind: string) =>
+  executeAdminOperation.mock.calls.find(([, operation]) => operation.kind === kind)?.[1];
+/** The update's steps in order; reading the running release only names it. */
+const order = () => host.kinds.filter((kind) => kind !== "release.inspect");
+const backupTakes = (ms: number) => {
+  host.backupMs = ms;
+};
+const agentFails = (kind: string) => {
+  host.failing.add(kind);
+};
 
-    expect(host.kinds).toEqual([
-      "backup.create",
+describe("the update job's order: pull, backup, preview, prepare", () => {
+  it("pulls and plans, backs up postgis labelled with the current generation, then previews and prepares", async () => {
+    await run(job({ createBackup: true }));
+    expect(agentCall("backup.create")).toEqual({
+      kind: "backup.create",
+      backupId: `pre-update-${jobId}`,
+      scope: { serviceIds: ["postgis"] },
+      labels: {
+        "openmapx.purpose": "pre-update",
+        "openmapx.job": jobId,
+        "openmapx.targetRelease": releaseId,
+        "openmapx.generation": G0,
+      },
+    });
+    expect(order()).toEqual([
       "release.images.pull",
-      "release.inspect",
+      "backup.create",
+      "preview",
       "configurationMaintenance.prepare",
     ]);
+    expect(previewConfiguration).toHaveBeenCalledWith(
+      expect.objectContaining({ expectedCurrentRevisionId: G0 }),
+    );
+  });
+
+  it("records the backup's generation before the backup and keeps it with the preview", async () => {
+    const ctx = job({ createBackup: true });
+    const checkpoint = vi.mocked(ctx.checkpoint);
+    checkpoint.mockImplementation(async (result) => {
+      if ((result._systemRelease as { previewFingerprint?: string }).previewFingerprint) return;
+      expect(host.kinds).not.toContain("backup.create");
+    });
+    await run(ctx);
+    expect(checkpoint.mock.calls.map(([result]) => result._systemRelease)).toEqual([
+      {
+        version: 1,
+        actorId,
+        operationKey: expect.any(String),
+        backupGeneration: G0,
+        fromRelease: "1.0.0",
+      },
+      expect.objectContaining({ backupGeneration: G0, expectedCurrentRevisionId: G0 }),
+    ]);
+  });
+
+  it("resumes with the recorded generation and logs the admission's preflight once", async () => {
+    const first = job({ preflightLog: ["The docker filesystem was not measured."] });
+    first.checkpoint = vi.fn(async () => {
+      throw new Error("the API restarted");
+    });
+    await expect(run(first)).rejects.toThrow("the API restarted");
+    expect(first.log).toHaveBeenCalledWith("The docker filesystem was not measured.");
+    const recorded = vi.mocked(first.checkpoint).mock.calls[0]?.[0];
+    const resumed = job({ preflightLog: ["The docker filesystem was not measured."] });
+    resumed.checkpointResult = recorded;
+    resetHost();
+    await run(resumed);
+    expect(resumed.log).not.toHaveBeenCalledWith("The docker filesystem was not measured.");
+    expect(agentCall("backup.create")).toMatchObject({
+      labels: { "openmapx.generation": G0 },
+    });
+    expect(order()).toEqual([
+      "release.images.pull",
+      "backup.create",
+      "preview",
+      "configurationMaintenance.prepare",
+    ]);
+  });
+
+  it("still applies when the backup takes longer than the preview's ten-minute lifetime", async () => {
+    backupTakes(15 * 60_000);
+    await expect(run(job({ createBackup: true }))).resolves.toBeDefined();
+  });
+
+  it("takes no backup when declined", async () => {
+    await run(job({ createBackup: false }));
+    expect(agentCall("backup.create")).toBeUndefined();
+    expect(order()).toEqual(["release.images.pull", "preview", "configurationMaintenance.prepare"]);
+  });
+
+  it("fails before the backup when release.images.pull fails", async () => {
+    agentFails("release.images.pull");
+    await expect(run(job({ createBackup: true }))).rejects.toThrow();
+    expect(agentCall("backup.create")).toBeUndefined();
+  });
+
+  it("stops before prepare when the pre-update backup fails", async () => {
+    agentFails("backup.create");
+    await expect(run(job({ createBackup: true }))).rejects.toThrow();
+    expect(agentCall("configurationMaintenance.prepare")).toBeUndefined();
+    expect(previewConfiguration).not.toHaveBeenCalled();
+    expect(applyIntent).not.toHaveBeenCalled();
+  });
+});
+
+describe("guarded release image acquisition", () => {
+  it("pulls the checked release images before the backup, any preview or maintenance", async () => {
+    await runGuardedSystemRelease(context());
+
     const pull = executeAdminOperation.mock.calls.find(
       ([, operation]) => operation.kind === "release.images.pull",
     );
@@ -179,18 +308,9 @@ describe("guarded release image acquisition", () => {
     });
     expect(pull?.[2]).toBe("admin-job.release.images");
     expect(previewConfiguration.mock.invocationCallOrder[0]).toBeGreaterThan(
-      itemAt(executeAdminOperation.mock.invocationCallOrder, 1),
+      itemAt(executeAdminOperation.mock.invocationCallOrder, 0),
     );
     expect(host.runningRelease).toBe(releaseId);
-  });
-
-  it("pulls the images even when the backup is skipped", async () => {
-    await runGuardedSystemRelease(context({ createBackup: false }));
-    expect(host.kinds).toEqual([
-      "release.images.pull",
-      "release.inspect",
-      "configurationMaintenance.prepare",
-    ]);
   });
 
   it("a failed pre-pull ends the job and never sends configurationMaintenance.prepare", async () => {
@@ -198,7 +318,7 @@ describe("guarded release image acquisition", () => {
 
     await expect(runGuardedSystemRelease(context())).rejects.toThrow("registry unavailable");
 
-    expect(host.kinds).toEqual(["backup.create", "release.images.pull"]);
+    expect(host.kinds).toEqual(["release.images.pull"]);
     expect(previewConfiguration).not.toHaveBeenCalled();
     expect(applyIntent).not.toHaveBeenCalled();
   });
@@ -272,10 +392,6 @@ describe("the release helper's outcome", () => {
   });
 
   it("names no previous release when it cannot be read, and still applies the update", async () => {
-    executeAdminOperation.mockImplementationOnce(async (_ctx, operation) => {
-      host.kinds.push(operation.kind);
-      return { backupId: "pre-update" };
-    });
     executeAdminOperation.mockImplementationOnce(async (_ctx, operation) => {
       host.kinds.push(operation.kind);
       host.imagesPresent = true;

@@ -9,6 +9,8 @@ export const guardedSystemReleasePayloadSchema = z.strictObject({
   createBackup: z.boolean().optional(),
   releaseId: configurationReleaseSelectionSchema.shape.releaseId,
   expectedDigest: configurationReleaseSelectionSchema.shape.manifestDigest,
+  /** What the admission's free-space preflight noted, for the job's log. */
+  preflightLog: z.array(z.string().min(1).max(512)).max(8).optional(),
 });
 /** Additional rejection predicate. The actual actor, owned row, original
  * candidate, preview and frozen controls must still pass their own checks. */

@@ -31,11 +31,26 @@ const systemInspection = {
   },
   services: [apiService],
 };
+const runningRelease = { currentReleaseId: "release-old", currentImagesBytes: 3e9 };
 const executeAndWait = vi.fn(
-  async (_client: unknown, _operation: { kind: string }) => systemInspection,
+  async (_client: unknown, operation: { kind: string }): Promise<unknown> =>
+    operation.kind === "release.inspect" ? runningRelease : systemInspection,
 );
 const opsClient = {};
-const readStorageStatus = vi.fn();
+const roomyFilesystem = (id: string, sharedWith: string[] = []) => ({
+  id,
+  totalBytes: 100e9,
+  freeBytes: 50e9,
+  totalInodes: null,
+  freeInodes: null,
+  sharedWith,
+  level: "ok",
+});
+const roomyStorage = {
+  measuredAt: "2026-12-08T10:00:00.000Z",
+  filesystems: [roomyFilesystem("data", ["docker"]), roomyFilesystem("state")],
+};
+const readStorageStatus = vi.fn().mockResolvedValue(roomyStorage);
 
 vi.mock("../../utils/require-admin", () => ({
   requireAdmin: (...args: unknown[]) => requireAdmin(...args),
@@ -87,7 +102,7 @@ afterEach(() => {
   enqueue.mockClear();
   findActive.mockReset().mockResolvedValue(null);
   audit.mockClear();
-  readStorageStatus.mockReset();
+  readStorageStatus.mockReset().mockResolvedValue(roomyStorage);
   readReleaseStatus.mockReset().mockResolvedValue(closedRelease);
 });
 
@@ -362,6 +377,71 @@ describe("admin system routes", () => {
         details: { createBackup: false, releaseId: "release-123", expectedDigest: "a".repeat(64) },
       }),
     );
+  });
+
+  describe("the update's free-space preflight", () => {
+    const apply = () =>
+      app.inject({
+        method: "POST",
+        url: "/admin/system/updates/apply",
+        payload: {
+          confirmation: "UPDATE OPENMAPX",
+          createBackup: true,
+          releaseId: "release-123",
+          expectedDigest: "a".repeat(64),
+        },
+      });
+    const enqueued = () => enqueue.mock.calls;
+
+    it("answers 409 with the preflight message before enqueuing", async () => {
+      readStorageStatus.mockResolvedValue({ unavailable: "timeout" });
+      const response = await apply();
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({
+        error: "The update was refused: the host's free space could not be read (timeout).",
+      });
+      expect(enqueued()).toEqual([]);
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 naming the space docker lacks for twice the running release's images", async () => {
+      readStorageStatus.mockResolvedValue({
+        ...roomyStorage,
+        filesystems: [
+          { ...roomyFilesystem("data", ["docker"]), totalBytes: 10e9, freeBytes: 5e9 },
+          roomyFilesystem("state"),
+        ],
+      });
+      const response = await apply();
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error).toContain("5.0 GB free and needs 6.0 GB");
+      expect(enqueued()).toEqual([]);
+    });
+
+    it("hands the preflight's log to the job when docker was not measured", async () => {
+      readStorageStatus.mockResolvedValue({
+        ...roomyStorage,
+        filesystems: [roomyFilesystem("data"), roomyFilesystem("state")],
+      });
+      const response = await apply();
+      expect(response.statusCode).toBe(200);
+      expect(enqueue).toHaveBeenCalledWith(
+        "system.update",
+        expect.objectContaining({
+          preflightLog: [
+            "The docker filesystem was not measured; the image-size check was skipped.",
+          ],
+        }),
+        session.user.id,
+      );
+    });
+
+    it("runs no preflight for an update check", async () => {
+      readStorageStatus.mockResolvedValue({ unavailable: "timeout" });
+      const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
+      expect(response.statusCode).toBe(200);
+      expect(readStorageStatus).not.toHaveBeenCalled();
+    });
   });
 
   it("names the deployment state when host maintenance is unavailable", async () => {
