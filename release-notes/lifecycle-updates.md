@@ -20,6 +20,47 @@ instance returns to the previous release:
   the API is stopped, and open tabs switch to a maintenance page that shows the
   update's state until the API is back.
 
+- On the host, every command that changes the configuration or what an update
+  returns to (`compose render`, `up`, `pull` and `release`, `control rollback`,
+  `services enable`, `disable`, `start`, `update`, `build` and `build-all`,
+  `integrations install` and `remove`, `data import`, `update` and `link`,
+  `backup restore`, `delete` and `prune`) is refused while an update runs or
+  is open, and while the update records cannot be read, naming
+  `openmapx update status`, `update finish` and `update revert`.
+
+The pre-update backup an update takes now holds only the PostgreSQL database,
+and `update revert` restores only the database. The volumes of other services,
+such as Dawarich's, keep what they held when the update stopped; take a full
+`openmapx backup create` before the update when you need to return them too.
+
+An update is refused before it starts when the host lacks room: when the free
+space of the `docker`, `data` or `state` filesystem cannot be read, when one of
+them has less than 3% of its size (or 10 GiB, when that is less) or less than
+3% of its inodes free, or when `docker` has less free space than twice the size
+of the images the running release's selected services run. The refusal names
+the filesystems and amounts.
+
+An update holds a PostgreSQL service at the image it runs when its new image
+is of another PostgreSQL major than the cluster in its volume, since that image
+would start a new, empty cluster beside it. The rest of the update proceeds,
+and **Admin → System → Updates** names the service, both majors and the image
+it stays on. The service is released at the first update or **Apply** after
+its volume holds a cluster of the new major: upgrade the cluster by hand (dump
+and restore, or `pg_upgrade`) after a full backup. When the check cannot read a
+volume, for example because the new image lacks `timeout`, `find` or `head`,
+the update fails with "could not inspect the database volume of <service>:
+<reason>".
+
+The operations agent image pins its Docker Compose version. Service drift
+compares each container's Compose configuration hash with the hash this Compose
+computes, so a release that changes the Compose version says so in its notes:
+after it, services can read as drifted once until a converge recreates them.
+
+`update finish` and `update revert` start the operations agent when its
+container exists but is not running, as they already did when it was missing,
+and stop waiting, with the lease and its `openmapx control resolve` command,
+when a lease of the update stays held ten minutes after its last helper ended.
+
 `openmapx system update` is replaced by the `openmapx update` command group:
 
 - `update check` runs the admin panel's update check through the API and prints
@@ -97,13 +138,28 @@ maintenance slot, and the audit actions `system.revert`,
 
 Every installation created before this release, because of the baseline
 change. Operators and scripts that run `openmapx system update`, operators who
-hold an unfinished `system update` receipt, and operators whose runbooks expect
-other host changes to run while an update is unfinished.
+hold an unfinished `system update` receipt, operators whose runbooks expect
+other host changes to run while an update is unfinished, operators who rely on
+the pre-update backup for volumes other than the database, and hosts that run
+the CLI from a checkout with `pnpm openmapx`.
 
 ## Required action
 
 A database created from the earlier baseline must be recreated with a fresh
 setup.
+
+Install the `openmapx` launcher on each host before running `openmapx`
+commands of this release: download the `openmapx` asset and `SHA256SUMS` from
+this release's GitHub release page, check it with
+`sha256sum --check --ignore-missing SHA256SUMS`, and install it with
+`sudo install -m 0755 openmapx /usr/local/bin/openmapx`. Run it from the
+instance directory, the directory that holds `infra/docker` (an existing
+checkout's root), or name that directory with `OPENMAPX_ROOT_DIR`. Later
+releases replace it with
+`openmapx launcher print > openmapx.new && sudo install -m 0755 openmapx.new /usr/local/bin/openmapx`.
+
+Take a full `openmapx backup create` before an update when you need to be able
+to return volumes other than the database.
 
 Replace `openmapx system update` with `openmapx update apply` in scripts and
 runbooks; the options are the same. Finish any interrupted `system update`

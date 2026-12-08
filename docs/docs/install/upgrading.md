@@ -74,8 +74,12 @@ place.
 ## Backups before an upgrade
 
 Applying an update takes a named pre-update backup first, unless you decline
-it; `update revert` restores that backup. A backup of your own, before you
-start, is optional. The backup command captures declared backup targets under
+it; `update revert` restores that backup. **The pre-update backup holds only
+the PostgreSQL database**, and a revert restores only the database: the
+volumes of other services, such as Dawarich's location history and
+attachments, keep what they held when the update stopped. When you need to be
+able to return those as well, take a full backup of your own before you start.
+The backup command captures every declared backup target under
 `infra/docker/backups/`: PostgreSQL as a compressed logical dump and other
 included volumes as tar archives.
 
@@ -256,6 +260,24 @@ state is held. Once maintenance begins, the update only checks the frozen
 release and the pinned images already on the host and never contacts the
 registry.
 
+An update is refused before it starts when the host lacks room for it, with
+the filesystems and amounts named:
+
+- the free space of the `docker`, `data` or `state` filesystem cannot be read;
+- one of them is critically full: less than 3% of its size free, or 10 GiB
+  when that is less, or less than 3% of its inodes free;
+- the `docker` filesystem has less free space than twice the size of the
+  images the running release's selected services run (`api`, `web`,
+  `data-manager`, `ops-agent`, and `transitous-runner` when transit is
+  selected). An image that is no longer on the host is not counted. When
+  Docker answers for none of them, the update is refused with "try again".
+
+Free space (for example with `docker image prune` after an earlier upgrade, see
+[Reclaiming disk after an upgrade](#reclaiming-disk-after-an-upgrade)), then
+apply the update again. When the operations agent does not measure the
+`docker` filesystem, the image-size rule is skipped and the update's log says
+so.
+
 To skip the backup, add `--no-backup`, matching the admin panel's backup choice.
 The receipt retains this choice; use the same flag when resuming that update.
 An update without a backup cannot be reverted with `update revert`.
@@ -336,8 +358,10 @@ prove the host effect ended, so the job waits until the operation's deadline plu
 Every command that changes containers (stop, restart, start, recreate, update,
 remove, `compose down`, backup create and restore) first claims its services in
 the operations agent's lease store. The host's `compose up` and `services start`
-claim nothing, as before, so that they still work while a data job runs; do not
-run them during an update. While one holds a service,
+claim nothing, as before, so that they still work while a data job runs; while
+an update runs or is open they are refused, like every host command that
+changes the configuration (see
+[When an update did not complete](#when-an-update-did-not-complete)). While one holds a service,
 another waits up to five seconds for it and then refuses with a message that
 names the holder's operation key and points to `openmapx control status`. A
 failure Docker reports with an exit code releases the services; a crash, timeout,
@@ -510,10 +534,51 @@ one transaction, so stopping the update rolls every one of them back. The
 previous `api` then starts again, nothing is replaced, and the next update
 repeats the migrations from the beginning. A migration that fails does the same.
 
-An update from the admin panel stops after 30 minutes, including its backup and
-image pull, and its migration with it. Apply a release whose migration needs
-longer from the host with `openmapx services update`, which has no time
-limit.
+A long migration needs no other path: the update's release helper runs it,
+whether the update was applied from the admin panel or with `update apply`.
+The helper has 24 hours from its start, and its forward work (the migration,
+replacing the services and the soak after it) must end two hours before that,
+22 hours after the helper started; the job around it is allowed 48 hours,
+backup and image download included. Meanwhile:
+
+- **Admin → System → Updates** shows the step _migrating_ as running while the
+  API answers; once the old `api` is stopped, open tabs show the maintenance
+  page "Updating to …; back shortly".
+- `openmapx update status` on the host shows the phase `migrating`, and the
+  migration logs `Still applying database migrations` every minute, as above.
+
+A migration still running at the forward deadline is stopped like a failed
+one: its transaction rolls back, the previous `api` starts again, and the
+update ends contained with the database unchanged. Apply the release again
+once the cause is known. Do not apply a release with `openmapx services
+update` to get around an update: it takes no pre-update backup and records no
+update to finish or revert.
+
+### PostgreSQL major versions
+
+From PostgreSQL 18 on, the database images keep their cluster in a directory
+named after the major version, below the volume's mount. An image of another
+major on the same volume would start a new, empty cluster beside yours. An
+update therefore checks every service whose new image sets `PG_MAJOR`: it reads
+the `PG_VERSION` files in the service's volumes with a short-lived, read-only
+container of that image, without network. When a volume holds a cluster and
+none of the new image's major, the service is **held**: it keeps the image it
+runs now, through this and every later update, while the rest of the update
+goes on. **Admin → System → Updates** then says "&lt;service&gt; stays on
+&lt;image&gt;: its volume holds PostgreSQL &lt;found&gt;, and the new image
+needs PostgreSQL &lt;major&gt;." A fresh, empty volume is never held.
+
+A held service is released at the first update or **Apply** after its volume
+holds a cluster of the new major. OpenMapX does not move a cluster between
+majors itself: take a full backup, then upgrade the cluster by hand (a dump of
+the old cluster restored into one of the new major, or `pg_upgrade`, following
+the PostgreSQL documentation) before you apply again.
+
+The update fails, with "could not inspect the database volume of
+&lt;service&gt;: &lt;reason&gt;", when the check cannot read a volume: for
+example when the new image lacks the `timeout`, `find` or `head` command the
+check runs, or the check's container fails. The image named in the reason is
+the one to look at.
 
 ## 3. Verify the upgrade
 
@@ -572,7 +637,20 @@ the services; it asks first, naming the backup's time and any change to
 the database after the backup is lost. An update applied without a backup
 cannot be reverted. See the [CLI reference](../developer/cli-reference.md#update)
 for how both commands wait for other work on the update and take over one that
-was killed.
+was killed. When the operations agent is not running, for example after a
+reboot, both start it first, so that it releases what it holds for the update.
+
+While an update runs or is open, the host refuses every other command that
+changes the configuration or what an update returns to, before it changes
+anything, with a message that names the update and these three commands:
+`compose render`, `compose up`, `compose pull`, `compose release` (except
+`--status` and `--check`), `control rollback`, `services enable`, `disable`,
+`start`, `update`, `build` and `build-all`, `integrations install` and
+`remove`, `data import`, `update` and `link`, and `backup restore`, `delete`
+and `prune`. It refuses them as well when the update records cannot be read.
+Stopping and restarting services, `compose down`, `backup create`, the
+`control` commands other than `rollback`, and every command that only reads
+stay available.
 
 An unattended instance gets no attention item while its API is down, so the
 only alarm then is an external uptime check: point your monitoring at

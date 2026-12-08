@@ -192,14 +192,31 @@ command's own process, under a host lease on every registered service for up to
 24 hours, and write an attempt file that names the launcher container they run
 in. Under the launcher, a command started from another release runs itself again
 in the new release's image first; from a checkout it runs the checkout's helper
-and says so. When no operations agent container exists, they start the agent
-from the current configuration first. They wait while a helper or an operation
-of the agent still works on the update, and exit 0 once the update is closed,
-also when it closed while they waited. A killed `update finish` or `update
+and says so. When the operations agent container is missing or not running,
+they start the agent from the current configuration first, so that it settles
+the maintenance it holds for the update. They wait while a helper or an
+operation of the agent still works on the update, naming what they wait for
+with its `update status` and `control resolve` commands, and exit 0 once the
+update is closed, also when it closed while they waited. The wait is bounded:
+they exit 1 with the lease and its `control resolve --op <key>` command when a
+lease of the update stays held ten minutes after its last helper ended, and
+when a helper still runs ten minutes past its attempt's deadline. A killed `update finish` or `update
 revert` leaves its lease held: the next one takes it over once the launcher
 container it named no longer runs. One started outside the launcher names no
 container, so the next command prints the `openmapx control resolve --op <key>
 --as failed` command to run once no other `openmapx` command runs on the host.
+
+While an update runs or is open, every host command that changes the
+configuration, or the backups and data an update returns to, exits 1 before it
+changes anything, naming the update and `update status`, `update finish` and
+`update revert`; also when the update records cannot be read. These are
+`compose render`, `up`, `pull` and `release` (not with `--status` or
+`--check`), `control rollback`, `services enable`, `disable`, `start`,
+`update`, `build` and `build-all`, `integrations install` and `remove`, `data
+import`, `update` and `link`, and `backup restore`, `delete` and `prune`.
+Commands that go through the API (`update apply`, `system converge`, `ext`) are
+refused by the API. The operations agent's own fixed commands are fenced by the
+agent.
 
 ## `system`
 
@@ -220,7 +237,11 @@ container, so the next command prints the `openmapx control resolve --op <key>
   links already in place stay. When whether links are owed cannot be read, it
   says so instead of reporting them applied. Refused while an update is open or
   another maintenance runs. Takes the administrator session options of the
-  [Environment](#environment) section.
+  [Environment](#environment) section. Drift compares each container's Compose
+  configuration hash with the one the operations agent's Docker Compose
+  computes. The agent image pins its Compose version; a release that changes it
+  may compute other hashes, so every service can read as drifted once after
+  such an update until a converge recreates them. Its release note says so.
 
 ## `control`
 
