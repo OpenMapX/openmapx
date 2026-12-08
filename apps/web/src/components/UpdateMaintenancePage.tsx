@@ -8,10 +8,17 @@ import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { appTheme } from "@/lib/appTheme";
-import { apiAnswers, readUpdateMaintenance, type UpdateMaintenance } from "@/lib/updateMaintenance";
+import {
+  API_TROUBLE_EVENT,
+  apiAnswers,
+  readUpdateMaintenance,
+  type UpdateMaintenance,
+} from "@/lib/updateMaintenance";
 
 /** How often the page asks again whether the API is back. */
 const RECHECK_MS = 15_000;
+/** How often a visible app checks whether the API stopped answering. */
+export const BACKGROUND_CHECK_MS = 45_000;
 
 function reloadPage(): void {
   window.location.reload();
@@ -22,6 +29,10 @@ function reloadPage(): void {
  * reports an update in progress or failed: then the maintenance page takes its
  * place until the API answers again, and the page reloads into the release
  * that now runs.
+ *
+ * An open app checks when it loads, every {@link BACKGROUND_CHECK_MS} while it
+ * is visible, when it becomes visible again and as soon as an app request
+ * fails the way a stopped API makes it fail. A hidden tab does not check.
  */
 export function UpdateMaintenanceGate({
   children,
@@ -38,26 +49,57 @@ export function UpdateMaintenanceGate({
   useEffect(() => {
     let cancelled = false;
     let shown = false;
+    let checking = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const check = async () => {
-      if (await apiAnswers(apiUrl)) {
-        if (shown && !cancelled) apiBack.current();
-        return;
-      }
-      const next = await readUpdateMaintenance();
-      if (cancelled) return;
-      if (next) {
-        shown = true;
-        setMaintenance(next);
-      }
-      // While the page shows, the API being down still means maintenance,
-      // even after the helper cleared its status for a release starting up.
-      if (shown) timer = setTimeout(() => void check(), RECHECK_MS);
+    const stop = () => {
+      clearTimeout(timer);
+      timer = undefined;
     };
+    const schedule = () => {
+      stop();
+      if (cancelled || document.visibilityState === "hidden") return;
+      timer = setTimeout(() => void check(), shown ? RECHECK_MS : BACKGROUND_CHECK_MS);
+    };
+    const check = async () => {
+      // Triggers that arrive while a check runs are answered by that check.
+      if (checking || cancelled) return;
+      checking = true;
+      stop();
+      try {
+        if (await apiAnswers(apiUrl)) {
+          if (cancelled) return;
+          if (shown) {
+            apiBack.current();
+            return;
+          }
+        } else {
+          const next = await readUpdateMaintenance();
+          if (cancelled) return;
+          // While the page shows, the API being down still means maintenance,
+          // even after the helper cleared its status for a release starting up.
+          if (next) {
+            shown = true;
+            setMaintenance(next);
+          }
+        }
+      } finally {
+        checking = false;
+      }
+      schedule();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") stop();
+      else void check();
+    };
+    const onApiTrouble = () => void check();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener(API_TROUBLE_EVENT, onApiTrouble);
     void check();
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      stop();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener(API_TROUBLE_EVENT, onApiTrouble);
     };
   }, [apiUrl]);
 
@@ -79,6 +121,20 @@ export function UpdateMaintenancePage({ state, toRelease }: Omit<UpdateMaintenan
     : toRelease === null
       ? t("updatingNoRelease")
       : t("updating", { toRelease });
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  // The page replaces the app, whose title would stay and whose focused
+  // element is gone: name the page and start reading at its sentence.
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = sentence;
+    return () => {
+      document.title = previousTitle;
+    };
+  }, [sentence]);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
 
   return (
     <ThemeProvider theme={appTheme}>
@@ -117,8 +173,11 @@ export function UpdateMaintenancePage({ state, toRelease }: Omit<UpdateMaintenan
             {failed ? <FailedIcon /> : <UpdatingIcon />}
           </Box>
           <Typography
+            ref={heading}
             component="h1"
+            tabIndex={-1}
             sx={{
+              outline: "none",
               fontSize: 20,
               lineHeight: "28px",
               fontWeight: 600,

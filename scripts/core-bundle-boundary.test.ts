@@ -89,6 +89,7 @@ const SERVER = [
   "./navigation/bearing",
   "./navigation/deadReckon",
   "./ops",
+  "./ops/release-helper-records",
   "./places/addressEvidence",
   "./places/brandFilter",
   "./places/connector-standard",

@@ -133,6 +133,23 @@ const origin = `http://127.0.0.1:${port}`;
 /** Where a browser reaches this server; a gateway in front of it sets its own. */
 const publicOrigin = process.env.FIXTURE_PUBLIC_ORIGIN ?? origin;
 
+/**
+ * `FIXTURE_API_STATUS`, the status `/api/status` answers instead of a normal
+ * status, or `undefined` when unset. Anything but an HTTP error status stops
+ * the server here instead of failing on the first request.
+ */
+function fixtureApiStatus(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  const status = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+  if (!Number.isInteger(status) || status < 400 || status > 599) {
+    throw new Error(
+      `FIXTURE_API_STATUS must be an HTTP error status from 400 to 599, not ${JSON.stringify(raw)}.`,
+    );
+  }
+  return status;
+}
+const apiStatusOverride = fixtureApiStatus(process.env.FIXTURE_API_STATUS);
+
 type Body = string | Uint8Array | object | null;
 type Answer = { status?: number; body: Body; contentType?: string; nosniff?: boolean };
 type Route = (url: URL) => Answer;
@@ -317,9 +334,9 @@ const routes: Record<string, Route> = {
   // `FIXTURE_API_STATUS=502` answers as Traefik does for a stopped API, so the
   // update maintenance page shows when the web app has a status file to read.
   "/api/status": () =>
-    process.env.FIXTURE_API_STATUS
+    apiStatusOverride !== undefined
       ? {
-          status: Number(process.env.FIXTURE_API_STATUS),
+          status: apiStatusOverride,
           body: "Bad Gateway",
           contentType: "text/plain",
         }
