@@ -614,7 +614,9 @@ assert_foreign_journal_rows() {
       throw Error(`the unfinished foreign row did not fail as needing recovery: ${JSON.stringify(open)}`);
   ' || fail "the journal lost the foreign rows after $when"
   agent="$(agent_container)"
-  docker logs "$agent" 2>&1 | grep -q "Kept 2 job journal row(s) that another release recorded" ||
+  # grep reads the whole log: an early exit (-q) would end docker logs with
+  # SIGPIPE, which pipefail turns into a failure once the log is long.
+  docker logs "$agent" 2>&1 | grep -F "Kept 2 job journal row(s) that another release recorded" >/dev/null ||
     fail "the operations agent of $when did not report the foreign journal rows"
 }
 
@@ -1085,7 +1087,7 @@ case_upgrade_with_incompatible_extension() {
   assert_stack_healthy
   [[ "$(image_id_of ops-agent)" == "$(expected_image_id ops-agent "$release")" ]] ||
     fail "the operations agent does not run $release"
-  docker logs "$(agent_container)" 2>&1 | grep -q "is not loaded" ||
+  docker logs "$(agent_container)" 2>&1 | grep -F "is not loaded" >/dev/null ||
     fail "the operations agent of $release did not report the service it set aside"
 
   step "Wait for the release to disable the extension"
