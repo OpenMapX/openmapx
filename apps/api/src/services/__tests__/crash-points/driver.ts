@@ -45,6 +45,7 @@ import {
   type FaultRule,
   type Invocation,
 } from "./support/engine";
+import { copyKeptEvidence } from "./support/evidence";
 import {
   FaultProxy,
   type HeldRequest,
@@ -1589,18 +1590,30 @@ export class CrashHost {
     }
   }
 
+  /** Copies the host into a private staging directory, then keeps only what
+   * holds no token or password of the run (`support/evidence.ts`). */
   private keepEvidence(testName: string) {
     const name = `${testName.replace(/[^a-z0-9]+/gi, "-").slice(0, 80)}-${Date.now()}`;
     const target = join(evidenceRoot(), name);
-    copyEvidence(this.workDir, join(target, "work"));
-    copyEvidence(join(this.infraDir, "state"), join(target, "state"));
-    process.stderr.write(`[crash-points] kept the logs and state of "${testName}" in ${target}\n`);
+    const staging = mkdtempSync(join(tmpdir(), "openmapx-crash-host-"));
+    try {
+      copyEvidence(this.workDir, join(staging, "work"));
+      copyEvidence(join(this.infraDir, "state"), join(staging, "state"));
+      copyKeptEvidence(staging, target);
+    } finally {
+      try {
+        rmSync(staging, { recursive: true, force: true });
+      } catch {
+        spawnSync("sudo", ["-n", "rm", "-rf", staging], { stdio: "ignore" });
+      }
+    }
+    process.stderr.write(`[crash-points] kept the logs of "${testName}" in ${target}\n`);
   }
 
   /** Stops every role and removes the host. `keepAs` names a failed test:
-   * its role logs and the agent's state are copied first to
-   * `OPENMAPX_CRASH_LOG_DIR`, or by default to one new private directory per
-   * run under the system temp directory. */
+   * its role logs, Docker trace and release update records are copied first
+   * to `OPENMAPX_CRASH_LOG_DIR`, or by default to one new private directory
+   * per run under the system temp directory. */
   async close(keepAs?: string): Promise<void> {
     if (this.closed) return;
     this.closed = true;

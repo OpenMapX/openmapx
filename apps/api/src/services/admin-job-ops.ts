@@ -13,6 +13,7 @@ import {
   controlTerminalReceiptDigest,
   createControlRootOperationKey,
   isTrustedConfigurationApplyOperation,
+  OPS_KIND_POLICIES,
   OpsClientError,
   type OpsJobStatus,
   type OpsOperation,
@@ -1022,6 +1023,12 @@ export async function cancelAdminJobOperations(
     if (options.signal?.aborted) return "pending";
     if (options.jobId && operation.attempt && operation.attempt.apiJobId !== options.jobId)
       return "pending";
+    // A synchronous operation ended with the answer the job recorded: the
+    // agent keeps no record of it to look up, cancel or observe.
+    if (operation.terminal && OPS_KIND_POLICIES[operation.kind].execution === "sync") {
+      outcomes.push(operation.errorClass === undefined ? "succeeded" : "already_terminal");
+      continue;
+    }
     if (!operation.operationId) {
       if (!operation.operation) return "pending";
       try {

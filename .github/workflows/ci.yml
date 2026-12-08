@@ -580,7 +580,8 @@ jobs:
           OPENMAPX_RUN_CRASH_POINT_TESTS: ${{ matrix.group == 'crash-points' && '1' || '0' }}
           # The full-state-filesystem scenario mounts a tmpfs with sudo.
           OPENMAPX_RUN_CRASH_DISK_TESTS: ${{ matrix.group == 'crash-points' && '1' || '0' }}
-          # A failed crash-point scenario keeps its role logs and agent state here.
+          # A failed crash-point scenario keeps its role logs, Docker trace and
+          # release update records here, never its environment files or tokens.
           OPENMAPX_CRASH_LOG_DIR: ${{ matrix.group == 'crash-points' && format('{0}/crash-point-logs', runner.temp) || '' }}
         run: pnpm test:database "${TEST_DB_GROUP}" "${TEST_DB_PART}/${TEST_DB_TOTAL}"
 

@@ -1,8 +1,16 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { releaseHelperRunArgs } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
@@ -17,6 +25,10 @@ import {
   type ContainerRecord,
   FakeDockerEngine,
 } from "../apps/api/src/services/__tests__/crash-points/support/engine";
+import {
+  copyKeptEvidence,
+  keptEvidence,
+} from "../apps/api/src/services/__tests__/crash-points/support/evidence";
 import {
   parseGoTemplate,
   renderGoTemplate,
@@ -533,5 +545,51 @@ describe("crash-point engine containers started with docker run", () => {
       expect(signals).toEqual(["SIGKILL"]);
       expect((await invoke(state)).stdout).toBe("");
     });
+  });
+});
+
+describe("crash-point evidence of a failed scenario", () => {
+  it("keeps the logs, the Docker trace and the release update records, never a token or password", () => {
+    const root = mkdtempSync(join(tmpdir(), "omx-crash-evidence-"));
+    try {
+      const host = join(root, "host");
+      const files: Record<string, string> = {
+        "work/api.log": "listening\n",
+        "work/helper.log": "replacing api\n",
+        "work/docker-trace.jsonl": "{}\n",
+        "work/api.env": "BETTER_AUTH_SECRET=run-secret\n",
+        "work/offline-hosts": "127.0.0.1 localhost\n",
+        "work.unreadable": "permission denied\n",
+        "state/ops-agent/release-updates/u1/update.json": "{}",
+        "state/ops-agent/release-updates/u1/progress.json": "{}",
+        "state/ops-agent/release-updates/plans/d1/attempt.json": "{}",
+        "state/ops-agent/control/leases.json": "{}",
+        "state/ops-agent/configuration/g1/env.json": '{"POSTGRES_PASSWORD":"run-secret"}',
+        "state/ops-agent/release-updates.json": "{}",
+      };
+      for (const [path, content] of Object.entries(files)) {
+        mkdirSync(dirname(join(host, path)), { recursive: true });
+        writeFileSync(join(host, path), content);
+      }
+      symlinkSync("g1", join(host, "state/ops-agent/configuration/current"));
+      const target = join(root, "kept");
+      copyKeptEvidence(host, target);
+      const kept = readdirSync(target, { recursive: true, withFileTypes: true })
+        .filter((entry) => !entry.isDirectory())
+        .map((entry) => relative(target, join(entry.parentPath, entry.name)))
+        .sort();
+      expect(kept).toEqual([
+        "state/ops-agent/release-updates/plans/d1/attempt.json",
+        "state/ops-agent/release-updates/u1/progress.json",
+        "state/ops-agent/release-updates/u1/update.json",
+        "work.unreadable",
+        "work/api.log",
+        "work/docker-trace.jsonl",
+        "work/helper.log",
+      ]);
+      expect(keptEvidence("work/api.env")).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

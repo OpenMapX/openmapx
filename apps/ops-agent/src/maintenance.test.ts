@@ -5,6 +5,7 @@ import {
   type ControlInstallation,
   closeControlInstallation,
   controlChildOperationKey,
+  leaseNodeForward,
   openControlInstallation,
   provisionControlDirectories,
   releaseCommitRevisionId,
@@ -1862,5 +1863,42 @@ describe("a release maintenance", () => {
     release.helperExits({ outcome: "rolled_back" });
     await tick();
     expect(record()).toMatchObject({ state: "settled", release: { outcome: "rolled_back" } });
+  });
+
+  it("answers a cancelled job's calls while its helper restores, and reports the helper's outcome once it exited", async () => {
+    // The apply returns while the helper replaces the services; the job's
+    // cancel then abandons the maintenance.
+    expect((await apply()).outcome).toBe("running");
+    const abandoned = await release.maintenance.settle(releaseId, "abandon", signal());
+    expect(abandoned).toMatchObject({ state: "applying", cancelRequestedAt: expect.any(String) });
+    const lease = release.leases.readSync(release.leaseId);
+    const helper = lease?.children.find((child) => child.phase === "release-helper");
+    if (!lease || !helper) throw Error("The helper's lease child is not recorded");
+    // The helper's forward check refuses from here; its restoring effects stay covered.
+    expect(leaseNodeForward(lease, helper.key, release.clock.now)).toBe(false);
+    expect(helper.state).toBe("cancel_pending");
+    // The job's calls while the helper restores neither wait for it nor change anything.
+    expect(await release.maintenance.settle(releaseId, "abandon", signal())).toMatchObject({
+      state: "applying",
+      cancelRequestedAt: abandoned.cancelRequestedAt,
+    });
+    expect(await release.maintenance.inspect(releaseId)).toMatchObject({ state: "applying" });
+    expect(release.order).toEqual([]);
+    release.helperExits({ outcome: "rolled_back", failedService: "api" });
+    await tick();
+    // What the resumed job reads: the helper's outcome, settled, with the root released.
+    for (const settled of [
+      await release.maintenance.inspect(releaseId),
+      await release.maintenance.settle(releaseId, "abandon", signal()),
+      await release.maintenance.settle(releaseId, "complete", signal()),
+    ])
+      expect(toMaintenanceResult(settled)).toMatchObject({
+        state: "settled",
+        steps: [{ state: "terminal" }],
+        fenceOutcome: "contained",
+        release: { outcome: "rolled_back", failedService: "api" },
+      });
+    expect(release.leases.readSync(release.leaseId)).toBeUndefined();
+    expect(release.docker.calls.filter((call) => call[0] === "run")).toHaveLength(1);
   });
 });

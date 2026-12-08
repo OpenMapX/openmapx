@@ -788,6 +788,70 @@ describe("administrative job operations broker", () => {
       }),
     ).resolves.toBe("already_terminal");
   });
+
+  it("counts a synchronous operation's recorded answer as its terminal without asking the agent", async () => {
+    // A release update's job: the running release was read synchronously, then
+    // the maintenance's apply returned while the release helper still runs.
+    const applyId = "job1_maintenanceapply0001";
+    const terminalEntry = {
+      phase: "terminal",
+      cursor: 0,
+      events: 0,
+      bytes: 0,
+      truncated: false,
+      terminal: true,
+    };
+    const projection = (inspect: Record<string, unknown>) => ({
+      operations: {
+        version: 1,
+        steps: {},
+        eventTotal: 0,
+        byteTotal: 0,
+        truncated: false,
+        operations: {
+          opk1_releaseinspect00001: {
+            kind: "release.inspect",
+            operationKey: "opk1_releaseinspect00001",
+            operation: { kind: "release.inspect" },
+            ...terminalEntry,
+            ...inspect,
+          },
+          opk1_maintenanceapply0001: {
+            kind: "configurationMaintenance.apply",
+            operationKey: "opk1_maintenanceapply0001",
+            operationId: applyId,
+            ...terminalEntry,
+            result: { outcome: "running" },
+          },
+        },
+      },
+    });
+    const client = {
+      cancel: vi.fn(),
+      // The agent keeps no record of a synchronous operation.
+      lookup: vi.fn().mockRejectedValue(new OpsClientError("not_found", 404)),
+      status: vi.fn().mockResolvedValue({
+        state: "succeeded",
+        kind: "configurationMaintenance.apply",
+        operationId: applyId,
+        operationKey: "opk1_maintenanceapply0001",
+        result: { outcome: "running" },
+      }),
+    };
+    const cancel = async (inspect: Record<string, unknown>) => {
+      const ctx = context();
+      ctx.protocol = structuredClone(projection(inspect));
+      return cancelAdminJobOperations({}, projection(inspect), client as never, {
+        context: ctx,
+        pollIntervalMs: 1,
+        sleep: async () => undefined,
+      });
+    };
+    await expect(cancel({ result: { currentReleaseId: "1.0.0" } })).resolves.toBe("completed");
+    await expect(cancel({ errorClass: "runtime" })).resolves.toBe("already_terminal");
+    expect(client.lookup).not.toHaveBeenCalled();
+    expect(client.cancel).not.toHaveBeenCalled();
+  });
 });
 
 it("refuses admission when the write-ahead checkpoint fails", async () => {
