@@ -283,6 +283,9 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
     } else if (args[0] === "container" && args[1] === "ls" && args.includes("label=com.docker.compose.service=ops-agent")) {
       // The agent looks up its own running service container.
       stdout = rows.filter((value) => value.Labels["com.docker.compose.service"] === "ops-agent" && value.State === "running").map((value) => value.Id).join("\n");
+    } else if (args[0] === "container" && args[1] === "ls" && args.some((value) => value.startsWith("id="))) {
+      const id = args.find((value) => value.startsWith("id="))?.slice(3) ?? "";
+      stdout = rows.filter((row) => row.Id.startsWith(id)).map((row) => row.Id).join("\n");
     } else if (args[0] === "container" && args[1] === "ls") {
       stdout = rawListing ?? rows.map((r) => r.Id).join("\n");
       const pending = inventoryProcess;
@@ -293,6 +296,13 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       // containers report none unless a test gives one a healthcheck state.
       const inspected = (runtimeInspections[arg(args, 4)] ?? rows.find((row) => row.Id === args[4])) as { State?: { Health?: { Status?: string } } } | undefined;
       stdout = inspected?.State?.Health?.Status ?? "none";
+    } else if (args[0] === "container" && args[1] === "inspect" && !malformedInspect && args[3]?.startsWith('{"Id":{{json .Id}}')) {
+      // The inventory's inspect: Docker exits 1 when a listed container no
+      // longer exists, which the agent's contained runner reports without
+      // Docker's output.
+      const ids = args.slice(4);
+      if (ids.some((id) => !rows.some((row) => row.Id === id))) throw Error("Contained process failed");
+      stdout = ids.flatMap((id) => rows.filter((row) => row.Id === id)).map((r) => JSON.stringify(r)).join("\n");
     } else if (args[0] === "container" && args[1] === "inspect")
       stdout = malformedInspect ? "{" : args[3] === "{{json .}}"
         ? args.slice(4).map(id => JSON.stringify(runtimeInspections[id] ?? null)).join("\n") : rows.map((r) => JSON.stringify(r)).join("\n");

@@ -460,6 +460,63 @@ describe("crash-point engine database reads and release plans", () => {
     });
   });
 
+  it("fails an inspect naming a removed container after printing the ones it found, as Docker does", async () => {
+    await withEngine(true, async ({ invoke }) => {
+      const gone = "e".repeat(64);
+      const answer = await invoke([
+        "container",
+        "inspect",
+        "--format",
+        "{{json .Id}} {{.State.Status}}",
+        "c".repeat(64),
+        gone,
+      ]);
+      expect(answer).toEqual({
+        code: 1,
+        stdout: `"${"c".repeat(64)}" running\n`,
+        stderr: `Error response from daemon: No such container: ${gone}\n`,
+      });
+      expect(
+        (await invoke(["container", "inspect", "--format", "{{.State.Status}}", "c".repeat(64)]))
+          .code,
+      ).toBe(0);
+    });
+  });
+
+  it("fails a template naming a key the container's raw JSON lacks, unless index reads it", async () => {
+    await withEngine(true, async ({ invoke }) => {
+      const id = "c".repeat(64);
+      // `.Id` sends the template to Docker's raw-JSON pass; postgis here has no healthcheck.
+      const missing = await invoke([
+        "container",
+        "inspect",
+        "--format",
+        "{{json .Id}} {{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}}",
+        id,
+      ]);
+      expect(missing.code).toBe(1);
+      expect(missing.stdout).toBe("");
+      expect(missing.stderr).toMatch(/map has no entry for key "Health"/);
+      const indexed = await invoke([
+        "container",
+        "inspect",
+        "--format",
+        '{{json .Id}} {{with index .State "Health"}}{{json .Status}}{{else}}null{{end}}',
+        id,
+      ]);
+      expect(indexed).toEqual({ code: 0, stdout: `"${id}" null\n` });
+      // Without `.Id` the typed pass renders an absent health as empty.
+      const typed = await invoke([
+        "container",
+        "inspect",
+        "--format",
+        "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}",
+        id,
+      ]);
+      expect(typed).toEqual({ code: 0, stdout: "running none\n" });
+    });
+  });
+
   it("counts neither the fingerprint read nor a release plan as an effect, but an update's helper launch", async () => {
     let read: string[] = [];
     await services.readDatabaseFingerprint(infraDir, {

@@ -50,7 +50,7 @@ import {
   systemClock,
 } from "./attempt";
 import { stackContainers } from "./plan";
-import { helperDocker } from "./render";
+import { helperDocker, inspectListedContainers } from "./render";
 import { observeVerified, rollbackServices, soakServices } from "./replace";
 
 export type RevertRefusal =
@@ -296,11 +296,7 @@ async function runningServiceIds(): Promise<Set<string>> {
     .filter(Boolean);
   if (ids.some((id) => !/^[a-f0-9]{64}$/.test(id))) throw Error("Unreadable container list");
   const running = new Set<string>();
-  if (ids.length === 0) return running;
-  for (const line of (
-    await helperDocker(["container", "inspect", "--format", LABELS_FORMAT, ...ids])
-  ).split(/\r?\n/)) {
-    if (!line.trim()) continue;
+  for (const line of await inspectListedContainers(ids, LABELS_FORMAT)) {
     const labels = (JSON.parse(line) as { labels?: Record<string, unknown> | null }).labels ?? {};
     const serviceId = labels["com.docker.compose.service"];
     if (typeof serviceId === "string" && labels["com.docker.compose.oneoff"] !== "True")

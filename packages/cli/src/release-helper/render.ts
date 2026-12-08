@@ -43,6 +43,21 @@ export async function helperDocker(args: readonly string[]): Promise<string> {
 }
 
 /**
+ * Inspects containers listed before with `format`, leaving out each one
+ * removed since: one `docker container inspect` line per container that
+ * still exists.
+ */
+export async function inspectListedContainers(
+  ids: readonly string[],
+  format: string,
+): Promise<string[]> {
+  const { output } = await coreServices.inspectListedContainers(ids, (listed) =>
+    helperDocker(["container", "inspect", "--format", format, ...listed]),
+  );
+  return output.split(/\r?\n/).filter((line) => line.trim());
+}
+
+/**
  * The services the PostgreSQL major guard holds for the candidate: its render
  * without holds names the images each enabled service would run. A
  * candidate image that cannot be inspected refuses apply and resolve; a plan,

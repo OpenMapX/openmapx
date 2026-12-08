@@ -266,19 +266,30 @@ export function deploymentUserProblems(input: {
 /** The user each running stack container was created with, by Compose service. */
 async function runningContainerUsers(names: string[]): Promise<Map<string, string>> {
   const users = new Map<string, string>();
-  if (names.length === 0) return users;
-  const result = await execa(
-    "docker",
-    [
-      "inspect",
-      "--format",
-      '{{index .Config.Labels "com.docker.compose.service"}}\t{{.Config.User}}',
-      ...names,
-    ],
-    { reject: false },
-  );
-  if (result.exitCode !== 0) return users;
-  for (const line of String(result.stdout ?? "").split("\n")) {
+  let output: string;
+  try {
+    // A container removed since the listing is left out.
+    ({ output } = await coreServices.inspectListedContainers(names, async (listed) => {
+      const result = await execa(
+        "docker",
+        [
+          "inspect",
+          "--format",
+          '{{index .Config.Labels "com.docker.compose.service"}}\t{{.Config.User}}',
+          ...listed,
+        ],
+        { reject: false },
+      );
+      if (result.exitCode !== 0)
+        throw Object.assign(new Error("docker inspect failed"), {
+          stderr: String(result.stderr ?? ""),
+        });
+      return String(result.stdout ?? "");
+    }));
+  } catch {
+    return users;
+  }
+  for (const line of output.split("\n")) {
     const [service, user = ""] = line.split("\t");
     if (service) users.set(service, user.trim());
   }

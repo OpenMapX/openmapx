@@ -434,6 +434,20 @@ describe("owned service cleanup", () => {
     },
   );
 
+  it("leaves out a listed container that is removed before Docker inspects it", async () => {
+    const host = await fixture();
+    const gone = "c".repeat(64);
+    host.setRawListing(`${host.row.Id}\n${gone}`);
+    const snapshots = await host.owned.inspectOwnedServices(signal());
+    expect(snapshots.map((snapshot) => snapshot.containerId)).toEqual([host.row.Id]);
+    const inspects = host.calls.filter((args) => args[0] === "container" && args[1] === "inspect");
+    expect(inspects.map((args) => args.slice(4))).toEqual([
+      [host.row.Id, gone],
+      [host.row.Id],
+      [gone],
+    ]);
+  });
+
   it.each(["ID", "label", "image"])(
     "rejects a replaced %s at the effect boundary",
     async (mode) => {

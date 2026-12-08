@@ -166,20 +166,29 @@ function parse(source: string): Node[] {
   return root;
 }
 
-function evaluate(expr: Expr, dot: Value): Value {
+function evaluate(expr: Expr, dot: Value, missingKeyFails: boolean): Value {
   if (expr.type === "string" || expr.type === "number") return expr.value;
   if (expr.type === "field") {
     let value: Value = dot;
     for (const key of expr.path) {
       if (value === null || value === undefined) return undefined;
+      // Docker's raw-JSON pass runs with missingkey=error; `index` is exempt.
+      if (missingKeyFails && typeof value === "object" && !Object.hasOwn(value, key))
+        throw new Error(
+          `executing "" at <.${expr.path.join(".")}>: map has no entry for key "${key}"`,
+        );
       value = (value as Record<string, unknown>)[key];
     }
     return value;
   }
-  const args = expr.args.map((arg) => evaluate(arg, dot));
+  const args = expr.args.map((arg) => evaluate(arg, dot, missingKeyFails));
   if (expr.type === "method") {
     const name = expr.path.at(-1) as string;
-    const receiver = evaluate({ type: "field", path: expr.path.slice(0, -1) }, dot);
+    const receiver = evaluate(
+      { type: "field", path: expr.path.slice(0, -1) },
+      dot,
+      missingKeyFails,
+    );
     const method =
       receiver === null || receiver === undefined
         ? undefined
@@ -245,28 +254,28 @@ function truthy(value: Value): boolean {
   return Boolean(value);
 }
 
-function render(nodes: Node[], dot: Value): string {
+function render(nodes: Node[], dot: Value, missingKeyFails: boolean): string {
   let output = "";
   for (const node of nodes) {
     if (node.type === "text") output += node.text;
     else if (node.type === "action") {
-      const value = evaluate(node.expr, dot);
+      const value = evaluate(node.expr, dot, missingKeyFails);
       output += typeof value === "string" ? value : print(value);
     } else if (node.type === "range") {
-      const value = evaluate(node.expr, dot);
+      const value = evaluate(node.expr, dot, missingKeyFails);
       const items = Array.isArray(value)
         ? value
         : value && typeof value === "object"
           ? Object.values(value)
           : [];
-      for (const item of items) output += render(node.body, item);
+      for (const item of items) output += render(node.body, item, missingKeyFails);
     } else {
-      const value = evaluate(node.expr, dot);
+      const value = evaluate(node.expr, dot, missingKeyFails);
       // `with` runs its body with the value as dot; `if` and both else
       // branches keep the enclosing dot.
       output += truthy(value)
-        ? render(node.body, node.type === "with" ? value : dot)
-        : render(node.otherwise, dot);
+        ? render(node.body, node.type === "with" ? value : dot, missingKeyFails)
+        : render(node.otherwise, dot, missingKeyFails);
     }
   }
   return output;
@@ -277,7 +286,15 @@ export function parseGoTemplate(source: string): void {
   parse(source);
 }
 
-/** Renders a Docker `--format` template against one object. */
-export function renderGoTemplate(source: string, dot: Value): string {
-  return render(parse(source), dot);
+/**
+ * Renders a Docker `--format` template against one object. `missingKeyFails`
+ * renders it as Docker's pass over an object's raw JSON does: a field the
+ * object lacks fails the template, while `index` still yields nothing for it.
+ */
+export function renderGoTemplate(
+  source: string,
+  dot: Value,
+  options: { missingKeyFails?: boolean } = {},
+): string {
+  return render(parse(source), dot, options.missingKeyFails ?? false);
 }

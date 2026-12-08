@@ -12,7 +12,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { dirname, join, posix } from "node:path";
 import { itemAt } from "@openmapx/core/item-at";
-import { renderGoTemplate } from "./go-template";
+import { parseGoTemplate, renderGoTemplate } from "./go-template";
 
 export interface Invocation {
   seq: number;
@@ -630,21 +630,44 @@ export class FakeDockerEngine {
     return { code: 0, stdout: rows.map((row) => `${renderGoTemplate(format, row)}\n`).join("") };
   }
 
+  /**
+   * `docker container inspect` as Docker answers it: every container it can
+   * render is printed, and the call exits 1, naming each id that no longer
+   * exists and each container the template fails for. Docker renders a
+   * template against its typed container first and, when that fails, against
+   * the raw JSON with a missing key as an error. The typed form names the id
+   * `ID`, so a template naming `.Id` always takes the raw pass.
+   */
   private inspectContainers(args: string[]): Answer {
     const format = flagValue(args, "--format") ?? flagValue(args, "-f");
     const ids = positional(args, ["--format", "-f", "--type"]);
-    const found: ContainerRecord[] = [];
+    // A format outside the modelled subset still fails loudly.
+    if (format) parseGoTemplate(format);
+    const missingKeyFails = format !== undefined && /\.Id\b/.test(format);
+    const printed: string[] = [];
+    const found: unknown[] = [];
+    const errors: string[] = [];
     for (const id of ids) {
       const container = this.findContainer(id);
-      if (!container)
-        return {
-          code: 1,
-          stdout: format ? "" : "[]\n",
-          stderr: `Error: No such container: ${id}\n`,
-        };
-      found.push(container);
+      if (!container) {
+        errors.push(`Error response from daemon: No such container: ${id}\n`);
+        continue;
+      }
+      const visible = publicContainer(container);
+      if (!format) {
+        found.push(visible);
+        continue;
+      }
+      try {
+        printed.push(`${renderGoTemplate(format, visible, { missingKeyFails })}\n`);
+      } catch (error) {
+        errors.push(
+          `template parsing error: template: :1: ${error instanceof Error ? error.message : String(error)}\n`,
+        );
+      }
     }
-    return this.renderObjects(found.map(publicContainer), format);
+    const stdout = format ? printed.join("") : `${JSON.stringify(found, null, 4)}\n`;
+    return errors.length > 0 ? { code: 1, stdout, stderr: errors.join("") } : { code: 0, stdout };
   }
 
   private inspectAny(args: string[]): Answer {

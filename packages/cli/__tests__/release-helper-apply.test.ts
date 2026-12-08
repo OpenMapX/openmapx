@@ -871,6 +871,50 @@ it("commits, settles the child and exits 0 when everything is healthy", async ()
   expect(clock.t - T0).toBeGreaterThanOrEqual(60_000);
 });
 
+it("commits when a container listed for an observation is removed before Docker inspects it", async () => {
+  installed();
+  const oneOff = {
+    ...serviceContainer(
+      "api",
+      realpathSync(coreServices.configurationGenerationComposeFile(infraDir, G0)),
+    ),
+    id: containerIdOf("api one-off"),
+    labels: {
+      "com.docker.compose.project": "openmapx",
+      "com.docker.compose.service": "api",
+      "com.docker.compose.oneoff": "True",
+    },
+  };
+  let removals = 0;
+  // Every listing finds the one-off and every inspect after it finds it gone,
+  // as a finished `compose run --rm` or a recreated service's old container.
+  docker.onCall = (args) => {
+    if (args[0] !== "container") return;
+    if (args[1] === "ls" && !docker.containers.includes(oneOff)) docker.containers.push(oneOff);
+    if (args[1] === "inspect" && args.includes(oneOff.id)) {
+      docker.containers = docker.containers.filter((container) => container !== oneOff);
+      removals++;
+    }
+  };
+  await expect(runApply()).resolves.toBe("committed");
+  expect(removals).toBeGreaterThan(0);
+  expect(readProgress()).toMatchObject({ outcome: "committed", message: null });
+  const services = readProgress().services as { id: string; containerId: string | null }[];
+  expect(services.find((service) => service.id === "api")?.containerId).not.toBe(oneOff.id);
+  expect(services.every((service) => service.containerId !== null)).toBe(true);
+});
+
+it("observes a service without a healthcheck with no health instead of failing the observation", async () => {
+  installed();
+  const unchecked = docker.containers.filter((container) => container.health === undefined);
+  expect(unchecked.length).toBeGreaterThan(0);
+  await expect(runApply()).resolves.toBe("committed");
+  const services = readProgress().services as { id: string; health: string | null }[];
+  for (const container of unchecked)
+    if (services.some((service) => service.id === container.serviceId))
+      expect(services.find((service) => service.id === container.serviceId)?.health).toBeNull();
+});
+
 it("commits postgis held at G0's image while its volume holds only the previous major, and records the hold", async () => {
   installed();
   const g0Postgis = coreServices.readGenerationServiceVolumes(infraDir, G0).postgis?.image ?? "";

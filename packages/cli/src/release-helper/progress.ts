@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { ReleaseAttemptRecord, ReleaseProgress } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import type { HelperClock } from "./attempt";
-import { helperDocker } from "./render";
+import { helperDocker, inspectListedContainers } from "./render";
 
 type ProgressService = ReleaseProgress["services"][number];
 type Observation = Pick<
@@ -19,8 +19,11 @@ const CONTAINER_ID = /^[a-f0-9]{64}$/;
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
 const REVISION_ID = /^cfg1_[A-Za-z0-9_-]{43}$/;
 const CONTAINER_WORD = /^[a-z][a-z_-]{0,15}$/;
+// `.Id` exists only in the container's raw JSON, so Docker runs this template
+// there, where a missing key fails the whole inspect. `State.Health` is absent
+// for a container without a healthcheck: `index` reads it without failing.
 const SERVICE_FORMAT =
-  '{"id":{{json .Id}},"image":{{json .Image}},"service":{{json (index .Config.Labels "com.docker.compose.service")}},"oneoff":{{json (index .Config.Labels "com.docker.compose.oneoff")}},"configFiles":{{json (index .Config.Labels "com.docker.compose.project.config_files")}},"state":{{json .State.Status}},"health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}}}';
+  '{"id":{{json .Id}},"image":{{json .Image}},"service":{{json (index .Config.Labels "com.docker.compose.service")}},"oneoff":{{json (index .Config.Labels "com.docker.compose.oneoff")}},"configFiles":{{json (index .Config.Labels "com.docker.compose.project.config_files")}},"state":{{json .State.Status}},"health":{{with index .State "Health"}}{{json .Status}}{{else}}null{{end}}}';
 const UNOBSERVED: Observation = {
   imageId: null,
   containerId: null,
@@ -127,21 +130,17 @@ export class ProgressWriter {
       .filter(Boolean);
     if (listed.some((id) => !CONTAINER_ID.test(id))) throw Error("Unreadable container list");
     const observations = new Map<string, Observation>();
-    if (listed.length > 0)
-      for (const line of (
-        await helperDocker(["container", "inspect", "--format", SERVICE_FORMAT, ...listed])
-      ).split(/\r?\n/)) {
-        if (!line.trim()) continue;
-        const value = JSON.parse(line) as Record<string, unknown>;
-        if (typeof value.service !== "string" || value.oneoff === "True") continue;
-        observations.set(value.service, {
-          imageId: valid(value.image, IMAGE_ID),
-          containerId: valid(value.id, CONTAINER_ID),
-          generation: generationOf(value.configFiles),
-          state: valid(value.state, CONTAINER_WORD),
-          health: valid(value.health, CONTAINER_WORD),
-        });
-      }
+    for (const line of await inspectListedContainers(listed, SERVICE_FORMAT)) {
+      const value = JSON.parse(line) as Record<string, unknown>;
+      if (typeof value.service !== "string" || value.oneoff === "True") continue;
+      observations.set(value.service, {
+        imageId: valid(value.image, IMAGE_ID),
+        containerId: valid(value.id, CONTAINER_ID),
+        generation: generationOf(value.configFiles),
+        state: valid(value.state, CONTAINER_WORD),
+        health: valid(value.health, CONTAINER_WORD),
+      });
+    }
     const services = [...this.progress.services];
     for (const id of ids) {
       const observation = observations.get(id) ?? UNOBSERVED;

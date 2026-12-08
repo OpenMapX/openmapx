@@ -12,7 +12,12 @@ import {
   releasePlanRecordSchema,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
-import { candidateEngineHolds, helperDocker, renderCandidate } from "./render";
+import {
+  candidateEngineHolds,
+  helperDocker,
+  inspectListedContainers,
+  renderCandidate,
+} from "./render";
 
 const PINNED_REFERENCE = releasePlanRecordSchema.shape.images.element;
 const CONFIG_HASH = /^[a-f0-9]{64}$/;
@@ -39,10 +44,7 @@ export async function stackContainers(): Promise<coreServices.DriftContainer[]> 
   if (ids.length > 512 || ids.some((id) => !/^[a-f0-9]{64}$/.test(id)))
     throw new Error("Unreadable container list");
   const containers: coreServices.DriftContainer[] = [];
-  for (const line of (
-    await helperDocker(["container", "inspect", "--format", CONTAINER_FORMAT, ...ids])
-  ).split(/\r?\n/)) {
-    if (!line.trim()) continue;
+  for (const line of await inspectListedContainers(ids, CONTAINER_FORMAT)) {
     const value = JSON.parse(line) as {
       id?: unknown;
       image?: unknown;

@@ -335,6 +335,38 @@ function inspected(container: FakeContainer, format: string): string {
   });
 }
 
+/**
+ * `docker container inspect --format <template> <id>…` as Docker answers it:
+ * every container it can render is printed, and the call exits 1, naming each
+ * id that no longer exists and each container the template fails for. A
+ * template naming `.Id` runs against the container's raw JSON, where a key
+ * the container lacks (`State.Health` without a healthcheck) fails it, unless
+ * `index` reads that key.
+ */
+function inspectContainers(args: readonly string[]): { stdout: string } {
+  const formatAt = args.indexOf("--format");
+  const format = args[formatAt + 1] ?? "";
+  const ids = args.slice(formatAt + 2);
+  const lines: string[] = [];
+  const errors: string[] = [];
+  for (const id of ids) {
+    const container = docker.containers.find((entry) => entry.id === id);
+    if (!container) errors.push(`Error response from daemon: No such container: ${id}`);
+    else if (format.includes(".Id") && /\.State\.Health\b/.test(format) && !container.health)
+      errors.push(
+        'template parsing error: template: :1: executing "" at <.State.Health>: map has no entry for key "Health"',
+      );
+    else lines.push(inspected(container, format));
+  }
+  const stdout = lines.join("\n");
+  if (errors.length === 0) return { stdout };
+  const stderr = errors.join("\n");
+  throw Object.assign(
+    Error(`Command failed with exit code 1: docker ${args.join(" ")}\n\n${stderr}\n\n${stdout}`),
+    { exitCode: 1, stdout, stderr },
+  );
+}
+
 /** The `execa` stand-in: answers every Docker call a release helper makes. */
 export async function fakeExeca(
   name: string,
@@ -399,15 +431,7 @@ export async function fakeExeca(
         .join("\n"),
     };
   }
-  if (args[0] === "container" && args[1] === "inspect") {
-    const format = args[args.indexOf("--format") + 1] ?? "";
-    return {
-      stdout: docker.containers
-        .filter((container) => args.includes(container.id))
-        .map((container) => inspected(container, format))
-        .join("\n"),
-    };
-  }
+  if (args[0] === "container" && args[1] === "inspect") return inspectContainers(args);
   if (args[0] === "stop") {
     for (const container of docker.containers)
       if (args.includes(container.id)) container.running = false;

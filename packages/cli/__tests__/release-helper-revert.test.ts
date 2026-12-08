@@ -354,6 +354,34 @@ it("runs the six steps in order with the restore leaving clients stopped, under 
   });
 });
 
+it("reverts when a container it listed is removed before Docker inspects it", async () => {
+  const gone = {
+    id: "e".repeat(64),
+    serviceId: "api",
+    image: `sha256:${"e".repeat(64)}`,
+    running: true,
+    labels: {
+      "com.docker.compose.project": "openmapx",
+      "com.docker.compose.service": "api",
+      "com.docker.compose.oneoff": "True",
+    },
+  };
+  let removals = 0;
+  // Every listing finds the one-off and every inspect after it finds it gone.
+  docker.onCall = (args) => {
+    if (args[0] !== "container") return;
+    if (args[1] === "ls" && !docker.containers.includes(gone)) docker.containers.push(gone);
+    if (args[1] === "inspect" && args.includes(gone.id)) {
+      docker.containers = docker.containers.filter((container) => container !== gone);
+      removals++;
+    }
+  };
+  await expect(revert()).resolves.toBe("reverted");
+  expect(removals).toBeGreaterThan(0);
+  expect(readProgress()).toMatchObject({ outcome: "reverted", message: null });
+  expect(docker.ups).toEqual([["martin"]]);
+});
+
 it("makes the original generation current with the deployment's settings from .env", async () => {
   await revert();
   const [, revisionId, options] = vi.mocked(coreServices.makeGenerationCurrent).mock.calls[0] ?? [];

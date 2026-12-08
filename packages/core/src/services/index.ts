@@ -163,6 +163,7 @@ export {
   PLATFORM_CONFIGURATION_FIELDS,
   validateTrustedConfigurationValues,
 } from "./configuration-schema";
+export { inspectListedContainers, isNoSuchContainerError } from "./container-inspection";
 export {
   type ContainerBindMounts,
   readContainerBindMounts,
