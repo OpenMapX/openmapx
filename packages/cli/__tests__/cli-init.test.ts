@@ -7,13 +7,14 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { initInstance, registerInitCommand } from "../src/commands/init";
+import { initDirectory, initInstance, registerInitCommand } from "../src/commands/init";
 import { invocationPath, resolveInvocationPath } from "../src/lib/paths";
 
 const EXAMPLE = readFileSync(
@@ -37,10 +38,16 @@ function generations(instance: string): string[] {
   return existsSync(root) ? readdirSync(root) : [];
 }
 
-async function runCli(args: string[]): Promise<{ code: number; stderr: string }> {
+/** The group id the tests give the Docker socket. */
+const SOCKET_GID = 4242;
+
+async function runCli(
+  args: string[],
+  dockerGid: () => number = () => SOCKET_GID,
+): Promise<{ code: number; stderr: string }> {
   const program = new Command();
   program.exitOverride();
-  registerInitCommand(program);
+  registerInitCommand(program, { dockerGid });
   await program.parseAsync(args, { from: "user" });
   return { code: Number(process.exitCode ?? 0), stderr };
 }
@@ -81,15 +88,64 @@ describe("openmapx init", () => {
     const owner = statSync(dir);
     expect(env).toMatch(new RegExp(`^UID=${owner.uid}$`, "m"));
     expect(env).toMatch(new RegExp(`^GID=${owner.gid}$`, "m"));
+    expect(env).toMatch(new RegExp(`^DOCKER_GID=${SOCKET_GID}$`, "m"));
     // Everything else is the example's text.
     expect(
       env
         .replace(`OPENMAPX_HOST_DIR=${dir}\n`, "OPENMAPX_HOST_DIR=\n")
         .replace(`\nUID=${owner.uid}\n`, "\n# UID=\n")
-        .replace(`\nGID=${owner.gid}\n`, "\n# GID=\n"),
+        .replace(`\nGID=${owner.gid}\n`, "\n# GID=\n")
+        .replace(`\nDOCKER_GID=${SOCKET_GID}\n`, "\nDOCKER_GID=999\n"),
     ).toBe(EXAMPLE);
     expect(generations(dir)).toEqual([]);
   });
+
+  it("refuses to write .env when the Docker socket's group cannot be read, writing nothing", async () => {
+    const unreadable = () => {
+      throw Object.assign(new Error("ENOENT: no such file or directory"), { code: "ENOENT" });
+    };
+    const result = await runCli(["init", dir], unreadable);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(
+      "The group of the Docker socket /var/run/docker.sock cannot be read",
+    );
+    expect(result.stderr).toContain("DOCKER_GID");
+    expect(result.stderr).toContain("--no-env");
+    expect(existsSync(join(dir, "infra"))).toBe(false);
+    // The layout alone needs no socket.
+    process.exitCode = undefined;
+    expect((await runCli(["init", dir, "--no-env"], unreadable)).code).toBe(0);
+    expect(existsSync(join(dir, "infra/docker/.env"))).toBe(false);
+  });
+
+  it("records the canonical directory when it is named through a symlink", async () => {
+    const link = join(base, "srv/link");
+    symlinkSync(dir, link);
+    expect((await runCli(["init", link])).code).toBe(0);
+    expect(readFileSync(join(dir, "infra/docker/.env"), "utf8")).toMatch(
+      new RegExp(`^OPENMAPX_HOST_DIR=${dir}$`, "m"),
+    );
+  });
+
+  it.each([
+    ["a space before #", "srv/open #x"],
+    ["$", "srv/open$x"],
+    ["a newline", "srv/open\nx"],
+    ['"', 'srv/open"x'],
+    ["'", "srv/open'x"],
+    ["\\", "srv/open\\x"],
+    [":", "srv/open:x"],
+  ])(
+    "refuses an instance directory with %s, which .env cannot hold, writing nothing",
+    async (_name, path) => {
+      const odd = join(base, path);
+      mkdirSync(odd, { recursive: true });
+      const result = await runCli(["init", odd]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain("cannot hold");
+      expect(existsSync(join(odd, "infra"))).toBe(false);
+    },
+  );
 
   it("creates the layout without .env with --no-env", async () => {
     expect((await runCli(["init", dir, "--no-env"])).code).toBe(0);
@@ -155,14 +211,72 @@ describe("openmapx init", () => {
       );
     });
 
-    it("refuses a path outside the mounted directories", async () => {
+    it("initializes the instance the launcher names when the argument is an absolute symlink it does not mount", async () => {
+      const link = join(base, "opt/omx");
+      mkdirSync(join(base, "opt"));
+      symlinkSync(dir, link);
       vi.stubEnv("INIT_CWD", join(base, "home/op"));
-      const result = await runCli(["init", join(base, "etc/openmapx")]);
-      expect(result.code).toBe(1);
-      expect(result.stderr).toContain(
-        `${join(base, "etc/openmapx")} is outside the instance directory and the current directory, which the launcher mounts.`,
+      expect((await runCli(["init", link])).code).toBe(0);
+      expect(readFileSync(join(dir, "infra/docker/.env"), "utf8")).toMatch(
+        new RegExp(`^OPENMAPX_HOST_DIR=${dir}$`, "m"),
       );
     });
+
+    it("records the launcher's canonical instance for a relative symlink below the working directory", async () => {
+      const cwd = join(base, "home/op");
+      mkdirSync(cwd, { recursive: true });
+      symlinkSync("../../srv/openmapx", join(cwd, "link"));
+      vi.stubEnv("INIT_CWD", cwd);
+      expect((await runCli(["init", "link"])).code).toBe(0);
+      expect(readFileSync(join(dir, "infra/docker/.env"), "utf8")).toMatch(
+        new RegExp(`^OPENMAPX_HOST_DIR=${dir}$`, "m"),
+      );
+    });
+
+    it("refuses a mounted argument that is another directory than the launcher's instance", async () => {
+      const cwd = join(base, "home/op");
+      mkdirSync(join(cwd, "other"), { recursive: true });
+      vi.stubEnv("INIT_CWD", cwd);
+      const result = await runCli(["init", "other"]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain(
+        `openmapx init names ${join(cwd, "other")}, but the launcher runs in ${dir}.`,
+      );
+      expect(existsSync(join(dir, "infra"))).toBe(false);
+      expect(existsSync(join(cwd, "other/infra"))).toBe(false);
+    });
+  });
+});
+
+describe("initDirectory", () => {
+  it("resolves the argument to its real path outside the launcher", () => {
+    const cwd = join(base, "home/op");
+    mkdirSync(cwd, { recursive: true });
+    symlinkSync("../../srv/openmapx", join(cwd, "rel"));
+    symlinkSync(dir, join(base, "abs"));
+    vi.stubEnv("INIT_CWD", cwd);
+    expect(initDirectory("rel")).toBe(dir);
+    expect(initDirectory(join(base, "abs"))).toBe(dir);
+    expect(initDirectory(dir)).toBe(dir);
+    expect(() => initDirectory("missing")).toThrow(
+      `The directory ${join(cwd, "missing")} does not exist.`,
+    );
+  });
+
+  it("takes the launcher's instance, checking a mounted argument against it", () => {
+    const cwd = join(base, "home/op");
+    mkdirSync(cwd, { recursive: true });
+    symlinkSync("../../srv/openmapx", join(cwd, "rel"));
+    vi.stubEnv("OPENMAPX_LAUNCHER_VERSION", "1");
+    vi.stubEnv("OPENMAPX_ROOT_DIR", dir);
+    vi.stubEnv("INIT_CWD", cwd);
+    expect(initDirectory("rel")).toBe(dir);
+    expect(initDirectory(dir)).toBe(dir);
+    // Not mounted: the launcher has already matched it with the instance.
+    expect(initDirectory("/srv/omx")).toBe(dir);
+    expect(() => initDirectory(".")).toThrow(
+      `openmapx init names ${cwd}, but the launcher runs in ${dir}.`,
+    );
   });
 });
 

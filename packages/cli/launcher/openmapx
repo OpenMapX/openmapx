@@ -165,15 +165,15 @@ cwd=$(pwd -P) || fail "The working directory cannot be read."
 if [ -n "$init_dir" ]; then
   [ -d "$init_dir" ] ||
     fail "The directory $init_dir does not exist. Create it as the account that runs OpenMapX, for example with mkdir $init_dir, then run openmapx init again."
-  instance=$(cd "$init_dir" && pwd -P) || fail "The directory $init_dir cannot be read."
+  instance=$(cd -P "$init_dir" && pwd -P) || fail "The directory $init_dir cannot be read."
   if [ -n "${OPENMAPX_ROOT_DIR:-}" ]; then
-    root_dir=$(cd "$OPENMAPX_ROOT_DIR" 2>/dev/null && pwd -P) || root_dir=
+    root_dir=$(cd -P "$OPENMAPX_ROOT_DIR" 2>/dev/null && pwd -P) || root_dir=
     [ "$root_dir" = "$instance" ] ||
       fail "openmapx init names $instance, but OPENMAPX_ROOT_DIR names $OPENMAPX_ROOT_DIR. Unset OPENMAPX_ROOT_DIR, or name the same directory."
   fi
 elif [ -n "${OPENMAPX_ROOT_DIR:-}" ]; then
   [ -d "$OPENMAPX_ROOT_DIR" ] || fail "The instance directory $OPENMAPX_ROOT_DIR does not exist."
-  instance=$(cd "$OPENMAPX_ROOT_DIR" && pwd -P) ||
+  instance=$(cd -P "$OPENMAPX_ROOT_DIR" && pwd -P) ||
     fail "The instance directory $OPENMAPX_ROOT_DIR cannot be read."
 else
   instance=$cwd

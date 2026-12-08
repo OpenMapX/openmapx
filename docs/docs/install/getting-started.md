@@ -249,23 +249,36 @@ cannot replace itself in `/usr/local/bin`. Install or replace it from the host:
 openmapx launcher print > openmapx.new && sudo install -m 0755 openmapx.new /usr/local/bin/openmapx
 ```
 
-Without a checkout, create the instance directory as the account that runs the
-stack, then let the launcher lay it out:
+Without a checkout, create the instance directory for the account that runs the
+stack, then let the launcher lay it out. A service account cannot create a
+directory under `/srv` by itself, so create it with `sudo` and give it to that
+account:
 
 ```bash
-mkdir /srv/openmapx
-openmapx init /srv/openmapx
+sudo install -d -o openmapx -g openmapx /srv/openmapx
+sudo -u openmapx openmapx init /srv/openmapx
 ```
+
+The account that runs `openmapx init` needs access to the Docker socket, for
+example through the `docker` group, since the launcher starts a container.
+`sudo openmapx init /srv/openmapx` works as well: the launcher runs the CLI as
+the directory's owner.
 
 `openmapx init` runs in the directory it names, which must already exist and
 must not belong to root. It creates `infra/docker` with its `state`, `data`,
 `secrets`, `backups`, `overrides` and `catalog-pins` directories and writes
 `infra/docker/.env` from the release's `.env.example`, with
-`OPENMAPX_HOST_DIR`, `UID` and `GID` already set; fill in its required values
-before the first render. It refuses an existing `.env`. `--no-env` creates the
-directories only, for a host being rebuilt from a backup. Under the launcher,
-every path a command takes must lie in the instance directory or the working
-directory, the two directories the launcher mounts.
+`OPENMAPX_HOST_DIR` (the directory's real path), `UID` and `GID` of its owner
+and `DOCKER_GID`, the group of `/var/run/docker.sock`, already set. When it
+cannot read that group it refuses and writes nothing; create `.env` by hand
+with `DOCKER_GID` set to `stat -c %g /var/run/docker.sock` and run
+`openmapx init <dir> --no-env`. Before the first render, fill in
+`POSTGRES_PASSWORD` and `BETTER_AUTH_SECRET` in `.env` and check `DOCKER_GID`.
+It refuses an existing `.env`, and a directory whose path holds whitespace,
+control characters or any of ``# $ " ' ` \ : ,``, which `.env` cannot hold.
+`--no-env` creates the directories only, for a host being rebuilt from a
+backup. Under the launcher, every path a command takes must lie in the instance
+directory or the working directory, the two directories the launcher mounts.
 
 ## Where to go next
 

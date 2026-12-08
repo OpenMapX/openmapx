@@ -470,10 +470,15 @@ Create an instance directory without a checkout. `<dir>` must exist and belong
 to the account that runs the stack, not root; run the command as that account.
 It creates `infra/docker/{state,data,secrets,backups,overrides,catalog-pins}`
 (`state` and `secrets` mode 0700) and writes `infra/docker/.env` (mode 0600)
-from the `.env.example` the release ships, with `OPENMAPX_HOST_DIR=<dir>` and
-`UID`/`GID` of the directory's owner. It refuses an existing `.env` and renders
-nothing. `--no-env` creates only the directories, for a host being rebuilt from
-a backup. The launcher runs `init` in the directory it names.
+from the `.env.example` the release ships, with `OPENMAPX_HOST_DIR=<dir>` (its
+real path), `UID`/`GID` of the directory's owner and `DOCKER_GID`, the group of
+`/var/run/docker.sock`. It refuses an existing `.env`, a path `.env` cannot hold
+(whitespace, control characters or any of ``# $ " ' ` \ : ,``) and, unless
+`--no-env` is given, a Docker socket whose group it cannot read; it renders
+nothing. Fill in `POSTGRES_PASSWORD` and `BETTER_AUTH_SECRET` and check
+`DOCKER_GID` before the first render. `--no-env` creates only the directories,
+for a host being rebuilt from a backup. The launcher runs `init` in the
+directory it names.
 
 ## `transitous`
 

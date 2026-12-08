@@ -181,7 +181,12 @@ describe("publication state machine (synthetic registries only)", () => {
     expect(install).toContain("openmapx launcher asset");
     expect(install).toContain("SHA256SUMS");
     expect(install).toContain(
-      "mkdir <instance directory>) and run openmapx init <instance directory>",
+      "sudo install -d -o <account> -g <group> <instance directory>; a service account cannot create a directory under /srv itself",
+    );
+    expect(install).toContain("needs access to the Docker socket");
+    expect(install).toContain("or with sudo openmapx init <instance directory>");
+    expect(install).toContain(
+      "fill in POSTGRES_PASSWORD and BETTER_AUTH_SECRET and check DOCKER_GID",
     );
     expect(install).not.toMatch(/Check out|pnpm openmapx/);
   });

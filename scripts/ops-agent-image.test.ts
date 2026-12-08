@@ -328,6 +328,7 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
       roots.push(parent);
       const instance = join(parent, "instance");
       mkdirSync(instance);
+      const socketGroup = statSync("/var/run/docker.sock").gid;
       // As the launcher runs it, before any configuration exists.
       await docker(
         "run",
@@ -336,6 +337,10 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
         "none",
         "--user",
         `${uid}:${gid}`,
+        "--group-add",
+        String(socketGroup),
+        "-v",
+        "/var/run/docker.sock:/var/run/docker.sock",
         "-v",
         `${instance}:${instance}`,
         "-w",
@@ -360,11 +365,13 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
       const env = readFileSync(join(instance, "infra", "docker", ".env"), "utf8");
       expect(env).toMatch(new RegExp(`^OPENMAPX_HOST_DIR=${instance}$`, "m"));
       expect(env).toMatch(new RegExp(`^UID=${uid}$`, "m"));
+      expect(env).toMatch(new RegExp(`^DOCKER_GID=${socketGroup}$`, "m"));
       expect(
         env
           .replace(`OPENMAPX_HOST_DIR=${instance}\n`, "OPENMAPX_HOST_DIR=\n")
           .replace(`\nUID=${uid}\n`, "\n# UID=\n")
-          .replace(`\nGID=${gid}\n`, "\n# GID=\n"),
+          .replace(`\nGID=${gid}\n`, "\n# GID=\n")
+          .replace(`\nDOCKER_GID=${socketGroup}\n`, "\nDOCKER_GID=999\n"),
       ).toBe(readFileSync(join(ROOT, "infra", "docker", ".env.example"), "utf8"));
       expect(statSync(join(instance, "infra", "docker", "state")).mode & 0o777).toBe(0o700);
     }, 120_000);

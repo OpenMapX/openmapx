@@ -10,6 +10,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -530,6 +531,34 @@ describe("launcher interface version 1", () => {
         expect.objectContaining({ OPENMAPX_ROOT_DIR: created, INIT_CWD: srv }),
       );
       expect(argv.slice(-4)).toEqual([ENTRY, "init", "--no-env", "new"]);
+    });
+
+    // Frozen once released: a change here is a launcher interface change.
+    it("resolves a relative directory physically, as the CLI does, from a symlinked working directory", () => {
+      const physicalHome = join(base, "data/home/op");
+      const physical = join(base, "data/srv/new");
+      mkdirSync(physicalHome, { recursive: true });
+      mkdirSync(physical, { recursive: true });
+      symlinkSync(join(base, "data/home"), join(base, "linked"));
+      const logical = join(base, "linked/op");
+      // ../../srv/new is base/srv/new from the logical directory, base/data/srv/new from the physical one.
+      runLauncher(["init", "../../srv/new"], {
+        cwd: logical,
+        callerUid: ownerOf(physical),
+        env: { PWD: logical },
+      });
+      const env = environmentOf(dockerArgv());
+      expect(env.OPENMAPX_ROOT_DIR).toBe(physical);
+      expect(env.INIT_CWD).toBe(physicalHome);
+      // A relative OPENMAPX_ROOT_DIR is resolved the same way.
+      for (const args of [["init", "../../srv/new"], ["check"]]) {
+        runLauncher(args, {
+          cwd: logical,
+          callerUid: ownerOf(physical),
+          env: { PWD: logical, OPENMAPX_ROOT_DIR: "../../srv/new" },
+        });
+        expect(environmentOf(dockerArgv()).OPENMAPX_ROOT_DIR).toBe(physical);
+      }
     });
 
     it("runs init in the directory it names, not in an instance found upward", () => {
