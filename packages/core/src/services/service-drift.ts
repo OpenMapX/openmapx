@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { promisify } from "node:util";
 import { JSON_SCHEMA, load as loadYaml } from "js-yaml";
 import { isComponentId } from "../component-id";
@@ -152,12 +152,24 @@ export function composeConfigHashReader(run: DockerComposeRun = runDocker): Conf
 
 /** The services a compose file defines: the services its generation enables. */
 function composeServiceIds(file: string): string[] {
-  const stat = lstatSync(file);
-  if (!stat.isFile() || stat.size > MAX_COMPOSE_BYTES)
+  // Check and read the same open file, so a swap between the two cannot slip
+  // another file or a link in.
+  let text: string;
+  let fd: number;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch {
     throw new Error(`Unreadable compose file ${file}`);
-  const parsed = loadYaml(readFileSync(file, "utf8"), { schema: JSON_SCHEMA }) as
-    | { services?: unknown }
-    | undefined;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_COMPOSE_BYTES)
+      throw new Error(`Unreadable compose file ${file}`);
+    text = readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+  const parsed = loadYaml(text, { schema: JSON_SCHEMA }) as { services?: unknown } | undefined;
   const value = parsed?.services;
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error(`Compose file ${file} defines no services`);
