@@ -87,9 +87,15 @@ function parseExpr(tokens: string[]): Expr {
     throw new Error(`Unsupported template token ${token}`);
   };
   const call = (): Expr => {
+    const parenthesised = tokens[position] === "(";
     const first = operand();
     const args: Expr[] = [];
     const more = () => position < tokens.length && tokens[position] !== ")";
+    // A parenthesised expression is complete: its call keeps its own arguments.
+    if (parenthesised) {
+      if (more()) throw new Error("Unsupported operands after a parenthesised template expression");
+      return first;
+    }
     // A field followed by operands calls the method it names with them.
     if (first.type === "field" && first.path.length > 0 && more()) {
       while (more()) args.push(operand());

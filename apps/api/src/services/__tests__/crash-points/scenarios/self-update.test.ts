@@ -12,7 +12,7 @@ crashScenario({
     const submitted = await host.submitUpdate();
     expect(submitted.status).toBe(200);
     // The helper watches the replaced services for a minute before it commits.
-    const job = await host.waitForJob(submitted.jobId as string, { timeoutMs: 420_000 });
+    const job = await host.waitForJob(submitted.jobId as string);
     expect(job.status).toBe("succeeded");
     expect(job.outcome).toBe("committed");
     expect(

@@ -70,6 +70,10 @@ const TSX = createRequire(import.meta.url).resolve("tsx/esm");
 const REGISTRY = "registry.crash.test/openmapx";
 const MANIFEST_REPOSITORY = `${REGISTRY}/release-manifest`;
 const RELEASE_IMAGES = ["api", "web", "data-manager", "ops-agent", "transitous-runner"] as const;
+/** How long a job is waited for by default: a committed update includes the
+ * helper's 60 s soak and two API restarts, each followed by the job's
+ * re-observation backoff of up to 60 s. */
+const JOB_WAIT_MS = 420_000;
 const SERVICE_OF_ROLE: Record<Role, string> = {
   api: "api",
   agent: "ops-agent",
@@ -972,6 +976,7 @@ export class CrashHost {
           stdout: "",
           stderr: `crash-point engine runs only the operations-agent image's commands\n`,
         }),
+        kill: () => {},
       };
     const argv = command.map((value, index) =>
       index === 0 && value === "node"
@@ -995,7 +1000,7 @@ export class CrashHost {
       this.helpers.delete(launched);
       return { code: code ?? 137, stdout: launched.stdout(), stderr: launched.stderr() };
     });
-    return { exited };
+    return { exited, kill: (signal: "SIGTERM" | "SIGKILL") => launched.kill(signal) };
   }
 
   private async waitReady(roles: Role[], timeoutMs = 180_000) {
@@ -1571,7 +1576,7 @@ export class CrashHost {
           const view = await this.job(id);
           return until(view) ? view : undefined;
         },
-        { timeoutMs: options.timeoutMs ?? 240_000, what: `job ${id}`, intervalMs: 500 },
+        { timeoutMs: options.timeoutMs ?? JOB_WAIT_MS, what: `job ${id}`, intervalMs: 500 },
       );
       this.step(
         `job ${id}: ${JSON.stringify(this.lastJobs.get(id)).slice(0, 8000)}\nunsupported docker: ${this.engine.unsupported.join("\n")}`,

@@ -77,14 +77,25 @@ export function releasePlanContainer(args: readonly string[]): string | undefine
   return name?.startsWith("openmapx-release-helper-") ? name : undefined;
 }
 
+/** An update's attempt file name, `attempt-<n>.json`. */
+const UPDATE_ATTEMPT_FILE = /^attempt-[1-9][0-9]{0,5}\.json$/;
+const UPDATE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 /**
  * Whether `args` are a `docker run` that starts a candidate's release helper
- * to change the stack: an update's attempt (`apply` or `resolve`), never a
- * plan. Such a launch is an effect.
+ * to change the stack: an update's attempt (`apply` or `resolve`), whose
+ * attempt file is an `attempt-<n>.json` in its update's directory. Such a
+ * launch is an effect.
  */
 export function releaseHelperLaunch(args: readonly string[]): boolean {
   if (!(args[0] === "run" || (args[0] === "container" && args[1] === "run"))) return false;
-  return args.at(-1) === RELEASE_HELPER_ENTRY && releasePlanContainer(args) === undefined;
+  if (args.at(-1) !== RELEASE_HELPER_ENTRY) return false;
+  const attempt = runEnv(args, "OPENMAPX_RELEASE_HELPER_ATTEMPT") ?? "";
+  const updateId = basename(dirname(attempt));
+  if (!UPDATE_ATTEMPT_FILE.test(basename(attempt)) || !UPDATE_ID.test(updateId)) return false;
+  if (!dirname(attempt).endsWith(services.releaseUpdateDirectory("/", updateId))) return false;
+  const name = args.includes("--name") ? args[args.indexOf("--name") + 1] : undefined;
+  return name?.startsWith("openmapx-release-helper-") ?? false;
 }
 
 /**

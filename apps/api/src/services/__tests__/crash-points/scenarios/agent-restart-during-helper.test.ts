@@ -20,7 +20,7 @@ crashScenario({
     await host.kill("agent");
     await host.restart("agent");
     apiRecreate.release();
-    const job = await host.waitForJob(submitted.jobId as string, { timeoutMs: 420_000 });
+    const job = await host.waitForJob(submitted.jobId as string);
     expect(job.status).toBe("succeeded");
     expect(job.outcome).toBe("committed");
     // The restarted agent observed the running helper; it launched no other.

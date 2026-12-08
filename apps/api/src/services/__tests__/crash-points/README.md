@@ -82,6 +82,14 @@ is an effect; scenarios name it with the `helper launch` match.
   the attempt's outcome `contained` and the update ends without recreating
   anything. `maintenance-holds-admission.test.ts` refuses the launch but pins
   only that nothing changed, not the outcome, so only unit tests cover it.
+- **No database migration runs.** The fake engine refuses the helper's
+  `compose run` of the migration with 125. No scenario reaches it: release
+  N+1 names the database's own migration head, so the helper skips the
+  migration. A scenario that migrates needs `compose run` first.
+- **No restart count or health log.** `RestartCount` stays 0, including
+  when the host restarts a crashed role as a restart policy would, and
+  `Health.Log` is absent. The helper's soak therefore fails a service only
+  when its container stops or is replaced. No scenario relies on either.
 
 The native update smoke (`scripts/ci/update-smoke.sh`) runs a self-update and
 an update to an unhealthy API image against a real Docker daemon, which shows

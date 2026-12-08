@@ -23,7 +23,7 @@ crashScenario({
       expect(host.dockerEffects({ caller: "host-cli", since: before })).toEqual([]);
     }
     apiRecreate.release();
-    const job = await host.waitForJob(submitted.jobId as string, { timeoutMs: 420_000 });
+    const job = await host.waitForJob(submitted.jobId as string);
     expect(job.status).toBe("succeeded");
     expect(job.outcome).toBe("committed");
     for (const action of ["start", "restart"]) {

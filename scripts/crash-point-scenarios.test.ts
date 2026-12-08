@@ -158,6 +158,14 @@ describe("crash-point engine templates", () => {
     expect(renderGoTemplate('{{.Label "absent"}}|', row)).toBe("|");
     expect(() => renderGoTemplate('{{.State "x"}}', row)).toThrow(/not a method/);
   });
+
+  it("keeps the arguments of a call written as a parenthesised action", () => {
+    const dot = { Config: { Labels: { a: "1" } } };
+    expect(renderGoTemplate('{{(index .Config.Labels "a")}}', dot)).toBe("1");
+    expect(renderGoTemplate('{{json (index .Config.Labels "a")}}', dot)).toBe('"1"');
+    expect(renderGoTemplate("{{(.Config.Labels.a)}}", dot)).toBe("1");
+    expect(() => renderGoTemplate('{{(index .Config.Labels) "a"}}', dot)).toThrow(/parenthesised/);
+  });
 });
 
 describe("crash-point docker-shim", () => {
@@ -404,8 +412,126 @@ describe("crash-point engine database reads and release plans", () => {
     );
     expect(changesStack(update, [])).toBe(true);
     expect(releaseHelperLaunch(update)).toBe(true);
+    const resolveAttempt = launch(
+      join(services.releaseUpdateDirectory(infraDir, attemptId), "attempt-2.json"),
+    );
+    expect(releaseHelperLaunch(resolveAttempt)).toBe(true);
+    // Only an update's own attempt file counts; a launch that names another is no update.
+    expect(
+      releaseHelperLaunch(
+        launch(join(services.releaseUpdateDirectory(infraDir, attemptId), "attempt.json")),
+      ),
+    ).toBe(false);
+    const elsewhere = `OPENMAPX_RELEASE_HELPER_ATTEMPT=${join(infraDir, attemptId, "attempt-1.json")}`;
+    expect(
+      releaseHelperLaunch(
+        update.map((arg) => (arg.startsWith("OPENMAPX_RELEASE_HELPER_ATTEMPT=") ? elsewhere : arg)),
+      ),
+    ).toBe(false);
+    expect(
+      releaseHelperLaunch(
+        launch(join(services.releasePlanDirectory(infraDir, digest), "attempt-1.json")),
+      ),
+    ).toBe(false);
     expect(releaseHelperLaunch(plan)).toBe(false);
     expect(releaseHelperLaunch(["run", "--rm", "busybox", "true"])).toBe(false);
     expect(releaseHelperLaunch(["container", "rm", "--force", name])).toBe(false);
+  });
+});
+
+describe("crash-point engine containers started with docker run", () => {
+  /** A command that ends on SIGKILL and, unless it ignores it, on SIGTERM. */
+  function command(options: { ignoresTerm: boolean }) {
+    const ended = Promise.withResolvers<{ code: number; stdout: string; stderr: string }>();
+    const signals: string[] = [];
+    return {
+      signals,
+      ended: ended.promise,
+      process: {
+        exited: ended.promise,
+        kill(signal: "SIGTERM" | "SIGKILL") {
+          signals.push(signal);
+          if (signal === "SIGKILL") ended.resolve({ code: 137, stdout: "", stderr: "" });
+          else if (!options.ignoresTerm) ended.resolve({ code: 0, stdout: "", stderr: "" });
+        },
+      },
+    };
+  }
+
+  async function withRun(
+    options: { ignoresTerm: boolean },
+    test: (input: {
+      invoke(args: string[]): Promise<{ code: number; stdout?: string; stderr?: string }>;
+      signals: string[];
+    }) => Promise<void>,
+  ) {
+    const running = command(options);
+    const engine = new FakeDockerEngine({
+      realDocker: "/nonexistent/docker",
+      startRole: async () => {},
+      stopRole: async () => {},
+      roleState: () => "running",
+      runContainer: () => running.process,
+      queryDatabase: async () => [],
+    });
+    engine.publishImage(["registry.test/helper:1"]);
+    engine.preload("registry.test/helper:1");
+    const url = await engine.listen();
+    const invoke = async (args: string[]) => {
+      const response = await fetch(new URL("invoke", url), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ args, cwd: "/", pid: 1, caller: "agent", env: {}, stdin: "" }),
+      });
+      return (await response.json()) as { code: number; stdout?: string; stderr?: string };
+    };
+    try {
+      const started = await invoke([
+        "run",
+        "--detach",
+        "--name",
+        "helper",
+        "registry.test/helper:1",
+        "node",
+        "helper.mjs",
+      ]);
+      expect(started.code).toBe(0);
+      await test({ invoke, signals: running.signals });
+    } finally {
+      await engine.close();
+    }
+  }
+
+  const state = ["container", "ls", "--all", "--format", "{{.Names}} {{.State}}"];
+
+  it("stops the command with SIGTERM and keeps its exit code", async () => {
+    await withRun({ ignoresTerm: false }, async ({ invoke, signals }) => {
+      expect((await invoke(state)).stdout).toBe("helper running\n");
+      expect((await invoke(["stop", "-t", "60", "helper"])).code).toBe(0);
+      expect(signals).toEqual(["SIGTERM"]);
+      expect((await invoke(state)).stdout).toBe("helper exited\n");
+      expect((await invoke(["container", "wait", "helper"])).stdout).toBe("0\n");
+    });
+  });
+
+  it("sends SIGKILL once a stop's grace period passed", async () => {
+    await withRun({ ignoresTerm: true }, async ({ invoke, signals }) => {
+      expect((await invoke(["container", "stop", "-t", "1", "helper"])).code).toBe(0);
+      expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+      expect((await invoke(["container", "wait", "helper"])).stdout).toBe("137\n");
+    });
+  });
+
+  it("kills the command, and a forced removal kills it too", async () => {
+    await withRun({ ignoresTerm: true }, async ({ invoke, signals }) => {
+      expect((await invoke(["kill", "helper"])).code).toBe(0);
+      expect(signals).toEqual(["SIGKILL"]);
+      expect((await invoke(state)).stdout).toBe("helper exited\n");
+    });
+    await withRun({ ignoresTerm: true }, async ({ invoke, signals }) => {
+      expect((await invoke(["rm", "-f", "helper"])).code).toBe(0);
+      expect(signals).toEqual(["SIGKILL"]);
+      expect((await invoke(state)).stdout).toBe("");
+    });
   });
 });

@@ -23,10 +23,11 @@ crashScenario({
     // The cancel turns the helper's lease child `cancel_pending`: the recreate
     // in flight completes, and the helper begins no forward effect after it.
     apiRecreate.release();
-    const job = await host.waitForJob(submitted.jobId as string, { timeoutMs: 300_000 });
-    expect(job.status).not.toBe("succeeded");
-    // A job that ends with the helper's outcome rather than as cancelled names it.
-    if (job.status === "failed") expect(job.outcome).toBe("rolled_back");
+    const job = await host.waitForJob(submitted.jobId as string);
+    // Every operation of the job had ended when it was cancelled, so it ends
+    // with the helper's outcome, not as cancelled.
+    expect(job.status).toBe("failed");
+    expect(job.outcome).toBe("rolled_back");
     // The database is unchanged and services were replaced: the helper
     // restores the original generation and recreates what it replaced from it.
     const recreated = host

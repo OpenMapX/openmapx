@@ -124,11 +124,15 @@ export interface EngineHooks {
   stopRole(service: string): Promise<void>;
   /** Whether a role service's process is up and answering. */
   roleState(service: string): "running" | "starting" | "exited";
-  /** `docker run` of an image's command, such as the configuration helper. */
+  /** `docker run` of an image's command, such as the configuration helper.
+   * `kill` signals the command's processes, as Docker signals a container's. */
   runContainer(
     container: ContainerRecord,
     request: Request,
-  ): { exited: Promise<{ code: number; stdout: string; stderr: string }> };
+  ): {
+    exited: Promise<{ code: number; stdout: string; stderr: string }>;
+    kill(signal: "SIGTERM" | "SIGKILL"): void;
+  };
   /**
    * One SQL statement on the host's database in a read-only transaction, for
    * `psql -c` in the PostgreSQL service: each row's columns as PostgreSQL's
@@ -426,11 +430,11 @@ export class FakeDockerEngine {
         return { code: 0, stdout: "" };
       case "stop":
       case "kill":
-        return this.stopContainers(rest);
+        return this.stopContainers(rest, command);
       case "start":
         return this.startContainers(rest);
       case "restart":
-        await this.stopContainers(rest);
+        await this.stopContainers(rest, "stop");
         return this.startContainers(rest);
       default:
         return this.unsupportedAnswer(request.args);
@@ -465,7 +469,7 @@ export class FakeDockerEngine {
         return this.remove(rest);
       case "stop":
       case "kill":
-        return this.stopContainers(rest);
+        return this.stopContainers(rest, sub);
       case "start":
         return this.startContainers(rest);
       case "wait":
@@ -822,23 +826,66 @@ export class FakeDockerEngine {
       }
       if (container.service && ROLE_SERVICES.has(container.service))
         await this.hooks.stopRole(container.service);
+      // Removing a container ends what still runs in it.
+      const running = this.processes.get(container.Id);
+      if (running) {
+        running.kill("SIGKILL");
+        await running.done;
+      }
       this.containers.delete(container.Id);
     }
     return { code: 0, stdout: `${ids.join("\n")}\n` };
   }
 
-  private async stopContainers(args: string[]): Promise<Answer> {
+  /**
+   * `stop` and `kill`, as Docker does them. A container `docker run` started
+   * runs its command until that ends: `stop` sends SIGTERM, waits the grace
+   * period (`-t`, ten seconds by default) and then sends SIGKILL; `kill`
+   * sends its signal (SIGKILL by default). The container exits with the
+   * command's own code. A role service's process is stopped by the host.
+   */
+  private async stopContainers(args: string[], mode: "stop" | "kill"): Promise<Answer> {
     const ids = positional(args, ["-t", "--time", "-s", "--signal"]);
+    const signal = processSignal(flagValue(args, "-s") ?? flagValue(args, "--signal") ?? "KILL");
+    if (mode === "kill" && !signal) return this.unsupportedAnswer([mode, ...args]);
+    const graceMs = Number(flagValue(args, "-t") ?? flagValue(args, "--time") ?? 10) * 1000;
     for (const id of ids) {
       const container = this.findContainer(id);
       if (!container)
         return { code: 1, stderr: `Error response from daemon: No such container: ${id}\n` };
+      const running = this.processes.get(container.Id);
+      if (running) {
+        if (mode === "kill") {
+          running.kill(signal ?? "SIGKILL");
+          if (signal === "SIGKILL") await running.done;
+        } else await this.stopProcess(running, graceMs);
+        continue;
+      }
       if (container.service && ROLE_SERVICES.has(container.service))
         await this.hooks.stopRole(container.service);
       this.markExited(container, 0);
     }
     return { code: 0, stdout: `${ids.join("\n")}\n` };
   }
+
+  /** SIGTERM, then SIGKILL once the grace period passed; resolves once the command ended. */
+  private async stopProcess(running: RunningProcess, graceMs: number): Promise<void> {
+    running.kill("SIGTERM");
+    let timer: NodeJS.Timeout | undefined;
+    const ended = await Promise.race([
+      running.done.then(() => true),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), graceMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (ended) return;
+    running.kill("SIGKILL");
+    await running.done;
+  }
+
+  /** What `docker run` started and has not ended, by container id. */
+  private readonly processes = new Map<string, RunningProcess>();
 
   private async startContainers(args: string[]): Promise<Answer> {
     const ids = positional(args, ["-a"]);
@@ -1012,11 +1059,13 @@ export class FakeDockerEngine {
     });
     if (values["--entrypoint"]?.[0]) container.Config.Entrypoint = [values["--entrypoint"][0]];
     this.markRunning(container);
-    const { exited } = this.hooks.runContainer(container, request);
+    const { exited, kill } = this.hooks.runContainer(container, request);
     const finished = exited.then((result) => {
+      this.processes.delete(container.Id);
       this.markExited(container, result.code);
       return result;
     });
+    this.processes.set(container.Id, { kill, done: finished });
     this.helpers.set(
       container.Id,
       finished.then((result) => result.code),
@@ -1567,6 +1616,20 @@ export function isEffect(args: readonly string[]): boolean {
   return ["run", "create", "rm", "stop", "kill", "start", "restart", "pull", "exec"].includes(
     command ?? "",
   );
+}
+
+interface RunningProcess {
+  kill(signal: "SIGTERM" | "SIGKILL"): void;
+  /** Resolves once the command ended and its container is marked exited. */
+  done: Promise<unknown>;
+}
+
+/** The signal a `docker kill -s` value names, among those the engine sends; null for any other. */
+function processSignal(value: string): "SIGTERM" | "SIGKILL" | null {
+  const name = value.toUpperCase().replace(/^SIG/, "");
+  if (name === "KILL" || name === "9") return "SIGKILL";
+  if (name === "TERM" || name === "15") return "SIGTERM";
+  return null;
 }
 
 function flagValue(args: readonly string[], flag: string): string | undefined {
