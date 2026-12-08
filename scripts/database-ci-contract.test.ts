@@ -136,6 +136,12 @@ describe("required database test gate", () => {
     expect(workflow).toContain("run: pnpm test:database crash-points-nightly\n");
     const parsed = parse(workflow);
     expect(Object.keys(parsed.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
+    // A manual run on the same ref queues behind the nightly one; nothing is cancelled.
+    expect(Object.keys(parsed.concurrency).sort()).toEqual(["cancel-in-progress", "group"]);
+    expect(parsed.concurrency["cancel-in-progress"]).toBe(false);
+    expect(parsed.concurrency.group).toMatch(
+      /^crash-points-nightly-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}$/,
+    );
     for (const name of readdirSync(resolve(root, ".github/workflows"))) {
       if (`.github/workflows/${name}` === nightlyWorkflow) continue;
       expect(read(`.github/workflows/${name}`), name).not.toContain("crash-points-nightly");
@@ -212,16 +218,42 @@ describe("required database test gate", () => {
   });
 
   it("sets the variable the scenarios are enabled by in the nightly workflow", () => {
-    const workflow = read(nightlyWorkflow);
-    expect(workflow).toMatch(/OPENMAPX_RUN_DATABASE_TESTS: "1"/);
-    expect(workflow).toMatch(/OPENMAPX_RUN_CRASH_POINT_TESTS: "1"/);
+    const parsed = parse(read(nightlyWorkflow));
+    const [job] = Object.values(parsed.jobs) as { env: Record<string, unknown> }[];
+    expect(job?.env).toMatchObject({
+      OPENMAPX_RUN_DATABASE_TESTS: "1",
+      OPENMAPX_RUN_CRASH_POINT_TESTS: "1",
+    });
     for (const file of nightlyScenarioFiles())
       expect(read(file), file).toContain(
         'enabled: process.env.OPENMAPX_RUN_DATABASE_TESTS === "1"',
       );
   });
 
-  it("passes a group without files and runs no tests", () => {
+  it("lists the eleven nightly crash-point scenarios, each on disk", () => {
+    const scenarios = "apps/api/src/services/__tests__/crash-points/scenarios";
+    expect(nightlyScenarioFiles()).toEqual(
+      [
+        "helper-interface-missing",
+        "helper-killed-during-migration-committed",
+        "helper-killed-during-migration-rolled-back",
+        "host-restart-during-replace",
+        "migration-fails",
+        "revert-image-removed",
+        "rollback-fails",
+        "soak-probe-failure",
+        "unhealthy-agent",
+        "unhealthy-api-after-migration-finish",
+        "unhealthy-api-after-migration-revert",
+      ].map((name) => `${scenarios}/${name}.test.ts`),
+    );
+    for (const file of nightlyScenarioFiles())
+      expect(existsSync(resolve(root, file)), file).toBe(true);
+    for (const file of nightlyScenarioFiles())
+      expect(groups["crash-points"], file).not.toContain(file);
+  });
+
+  it("runs nothing for an unsharded nightly group without files and refuses every other empty run", () => {
     const temp = mkdtempSync(join(tmpdir(), "openmapx-db-empty-contract-"));
     try {
       mkdirSync(join(temp, "scripts"));
@@ -239,7 +271,7 @@ describe("required database test gate", () => {
         copyFileSync(resolve(root, "scripts", file), join(temp, "scripts", file));
       writeFileSync(
         join(temp, "scripts/database-test-groups.json"),
-        JSON.stringify({ ingestion: ["launcher.test.mjs"], "crash-points-nightly": [] }),
+        JSON.stringify({ ingestion: [], "crash-points-nightly": [] }),
       );
       writeFileSync(
         join(vitest, "package.json"),
@@ -247,10 +279,8 @@ describe("required database test gate", () => {
       );
       // Without file filters Vitest would run every suite; it must not start at all.
       writeFileSync(join(vitest, "vitest.mjs"), "process.exit(23);\n");
-      const result = spawnSync(
-        process.execPath,
-        [join(temp, "scripts/test-database.mjs"), "crash-points-nightly"],
-        {
+      const launch = (...args: string[]) =>
+        spawnSync(process.execPath, [join(temp, "scripts/test-database.mjs"), ...args], {
           env: {
             ...process.env,
             DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:1/openmapx_test",
@@ -258,10 +288,15 @@ describe("required database test gate", () => {
           cwd: temp,
           encoding: "utf8",
           timeout: 5000,
-        },
-      );
-      expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toContain("crash-points-nightly has no test files");
+        });
+      const nightly = launch("crash-points-nightly");
+      expect(nightly.status, nightly.stderr).toBe(0);
+      expect(nightly.stdout).toContain("crash-points-nightly has no test files; nothing to run.");
+      for (const args of [["crash-points-nightly", "1/1"], ["ingestion"], ["ingestion", "1/2"]]) {
+        const refused = launch(...args);
+        expect(refused.status, args.join(" ")).toBe(1);
+        expect(refused.stderr, args.join(" ")).toContain(`${args[0]} has no test files\n`);
+      }
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }

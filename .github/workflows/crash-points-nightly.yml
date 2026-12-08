@@ -8,9 +8,10 @@ on:
   schedule:
     - cron: "41 2 * * *"
 
-# A manual run never cancels the nightly one, and neither cancels the other.
+# One run per ref at a time: a manual run queues behind the nightly one, and
+# neither cancels the other.
 concurrency:
-  group: crash-points-nightly-${{ github.run_id }}-${{ github.run_attempt }}
+  group: crash-points-nightly-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:

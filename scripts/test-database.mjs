@@ -57,9 +57,12 @@ if (import.meta.main) {
     )
       throw new Error("Usage: pnpm test:database [group] [part/total]");
     let command = createDatabaseTestCommand(process.argv[2]);
-    // Vitest without file filters runs every suite, so a group without files
-    // runs nothing.
+    // Vitest without file filters runs every suite. Only an unsharded nightly
+    // group may have no files, and then runs nothing; any other group without
+    // files, and a shard of one, is a mistake.
     if (command.args.length === command.args.indexOf("--bail=1") + 1) {
+      if (!nightlyDatabaseGroups.includes(process.argv[2]) || process.argv[3])
+        throw new Error(`${process.argv[2] ?? "all"} has no test files`);
       console.log(`${process.argv[2]} has no test files; nothing to run.`);
       process.exit(0);
     }
