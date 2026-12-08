@@ -71,7 +71,7 @@ const revisionId = `cfg1_${"a".repeat(43)}`;
 const oldContainer = "1".repeat(64);
 const image = `sha256:${"2".repeat(64)}`;
 
-function plan(options: { handoff?: boolean; maintenanceId?: string } = {}) {
+function plan(options: { handoff?: boolean; maintenanceId?: string; hardlinks?: boolean } = {}) {
   const id = options.maintenanceId ?? maintenanceId;
   const deadlineAt = Date.now() + 600_000,
     root = createControlRootOperationKey({ notAfter: deadlineAt, nonce: Buffer.alloc(16, 9) });
@@ -131,7 +131,19 @@ function plan(options: { handoff?: boolean; maintenanceId?: string } = {}) {
     previewDigest: "d".repeat(64),
     serviceIds: ["api", "data-manager", "motis"],
     recreateServiceIds: options.handoff ? [] : ["motis"],
-    hardlinkPlan: { prune: true, plan: [] },
+    hardlinkPlan: {
+      prune: true,
+      plan: options.hardlinks
+        ? [
+            {
+              source: "data/source-osm",
+              target: "data/motis/osm",
+              consumerService: "motis",
+              dataType: "osm-pbf",
+            },
+          ]
+        : [],
+    },
     ...(options.handoff
       ? {
           handoff: {
@@ -1804,6 +1816,121 @@ describe("a release maintenance", () => {
     const calls = release.docker.calls.length;
     await restarted.tick(signal());
     expect(release.docker.calls).toHaveLength(calls);
+  });
+
+  describe("the data links a converge applies", () => {
+    const linkEntry = { source: "data/source-osm", target: "data/motis/osm" };
+    /** A configuration maintenance, as a converge's, run to settled; its links step ends `links`. */
+    const converge = async (links: "committed" | "failed_without_effect" = "committed") => {
+      const file = createMaintenance(release.installation, {
+        plan: plan({ hardlinks: true }),
+        originalContainers: [],
+        apiJobId,
+        leaseId: "88888888-8888-4888-8888-888888888888",
+        now: new Date(release.clock.now),
+      });
+      const receipt = (state: "prepared" | "settled") => ({
+        ...fence(state, file),
+        hardlinkPlanDigest: file.plan.dmPrepare.hardlinkPlanDigest,
+      });
+      const steps: string[] = [];
+      const converging = new ConfigurationMaintenance(release.installation, {
+        ...release.adapters,
+        prepareFence: async () => receipt("prepared"),
+        settleFence: async () => receipt("settled"),
+        runStep: async (current, ordinal) => {
+          const phase = current.record.steps[ordinal]?.phase ?? "";
+          steps.push(phase);
+          return phase === "configuration-commit"
+            ? { outcome: "committed" as const, appliedRevisionId: revisionId, result: {} }
+            : { outcome: phase === "maintenance-hardlinks" ? links : ("committed" as const) };
+        },
+        leaseHeld: () => false,
+        releaseLease: async () => {},
+      });
+      await converging.prepare(maintenanceId, signal());
+      await converging.applySteps(maintenanceId, apiJobId, signal());
+      await converging.settle(maintenanceId, "complete", signal());
+      expect(readMaintenance(release.installation, maintenanceId).record).toMatchObject({
+        state: "settled",
+        generation: "committed",
+      });
+      return steps;
+    };
+    /** A finish the host CLI ran that committed the update. */
+    const hostFinishCommitted = () => {
+      const updateId = release.updateId();
+      services.writeReleaseRecordAtomically(
+        join(
+          services.releaseUpdateDirectory(release.infraDir, updateId),
+          `attempt-${services.nextAttemptNumber(release.infraDir, updateId)}.json`,
+        ),
+        {
+          version: 1,
+          updateId,
+          attemptId: "3a111111-1111-4111-8111-111111111111",
+          mode: "finish",
+          leaseId: "3b111111-1111-4111-8111-111111111111",
+          leaseChild: null,
+          deadlineAt: new Date(release.clock.now + 600_000).toISOString(),
+          launchedBy: "host-cli",
+          launcherContainerId: null,
+        },
+      );
+      release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    };
+
+    it("records them applied on a committed update whose own links failed", async () => {
+      warn();
+      release.generation.plans[helperRevision] = [linkEntry];
+      release.links.fail = true;
+      await apply();
+      release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+      await tick();
+      expect(record().release?.hardlinks).toBe("failed");
+      expect(await converge()).toContain("maintenance-hardlinks");
+      expect(record()).toMatchObject({
+        state: "settled",
+        release: { outcome: "committed", hardlinks: "applied" },
+      });
+    });
+
+    it("records them on a partial update once a host finish committed it, and not before", async () => {
+      await apply();
+      release.helperExits({ outcome: "partial", committedRevisionId: helperRevision });
+      await tick();
+      expect(record()).toMatchObject({ state: "settled", release: { hardlinks: null } });
+      hostFinishCommitted();
+      await converge();
+      expect(record().release).toMatchObject({ outcome: "partial", hardlinks: "applied" });
+    });
+
+    it("leaves a partial update's links to the finish the agent observes", async () => {
+      await apply();
+      release.helperExits({ outcome: "partial", committedRevisionId: helperRevision });
+      await tick();
+      await converge();
+      expect(record().release).toMatchObject({ outcome: "partial", hardlinks: null });
+    });
+
+    it("keeps them owed when the converge's own links step failed", async () => {
+      await apply();
+      release.helperExits({ outcome: "partial", committedRevisionId: helperRevision });
+      await tick();
+      hostFinishCommitted();
+      await converge("failed_without_effect");
+      expect(record().release?.hardlinks).toBe("failed");
+    });
+
+    it("changes nothing on an update that owes none", async () => {
+      await apply();
+      release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+      await tick();
+      const before = record();
+      expect(before.release?.hardlinks).toBe("unchanged");
+      await converge();
+      expect(record()).toEqual(before);
+    });
   });
 
   describe("while an update is open", () => {

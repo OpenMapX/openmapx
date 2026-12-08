@@ -70,6 +70,7 @@ export const ListAdminAuditLogAction = {
   standaloneinstall: "standalone.install",
   standalonepreview: "standalone.preview",
   standaloneremove: "standalone.remove",
+  systemconverge: "system.converge",
   systemdiagnosticscollect: "system.diagnostics.collect",
   systemrevert: "system.revert",
   systemupdate: "system.update",

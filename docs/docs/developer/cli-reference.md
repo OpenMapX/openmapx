@@ -49,7 +49,7 @@ The `data` commands authenticate to the data-manager with the host CLI's own
 token, read from `infra/docker/secrets/data-manager-host-cli-token`. Commands
 the operations agent runs for the admin panel use the agent's token instead.
 
-`update check`, `update apply` and the `ext` commands act as the operator's own administrator
+`update check`, `update apply`, `system converge` and the `ext` commands act as the operator's own administrator
 session. Each takes `--session-file <path>`: a private file (owned by you, mode
 `0600`, one link) that contains only a signed-in full administrator's Better
 Auth session cookie (`better-auth.session_token=…` or its `__Secure-` variant).
@@ -172,6 +172,18 @@ revert` leaves its lease held: the next one takes it over once the launcher
 container it named no longer runs. One started outside the launcher names no
 container, so the next command prints the `openmapx control resolve --op <key>
 --as failed` command to run once no other `openmapx` command runs on the host.
+
+## `system`
+
+- `system converge`: run the admin panel's converge through the API and print
+  what it did. It applies the current configuration without changes and
+  recreates the running services whose container drifted from it; a service
+  without a container, one whose container is stopped, and one whose drift
+  cannot be read are named in the job log and left alone. It also applies the
+  data links the last update still owes, which `update finish` names when it
+  leaves them owed. Refused while an update is open or another maintenance
+  runs. Takes the administrator session options of the
+  [Environment](#environment) section.
 
 ## `control`
 

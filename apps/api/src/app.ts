@@ -150,6 +150,7 @@ import { retentionDays } from "./services/retention-settings";
 import { startPeriodicTasks, stopPeriodicTasks } from "./services/scheduler";
 import { initServiceRegistry } from "./services/service-registry";
 import { assertSettingsEnvironment, invalidStoredSettings } from "./services/settings";
+import { handleSystemConvergeJob } from "./services/system-converge";
 import { handleSystemDiagnosticsJob, handleSystemUpdateJob } from "./services/system-maintenance";
 import { handleSystemRevertJob } from "./services/system-revert";
 import { readJournalKey } from "./services/user-erasure.js";
@@ -609,6 +610,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   jobRunner.register("system.update", handleSystemUpdateJob);
   jobRunner.register("system.diagnostics.collect", handleSystemDiagnosticsJob);
   jobRunner.register("system.revert", handleSystemRevertJob);
+  jobRunner.register("system.converge", handleSystemConvergeJob);
 
   jobRunner.register("integration.reload", async (ctx) => {
     await ctx.log("Reloading all integrations...");

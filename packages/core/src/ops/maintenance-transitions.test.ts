@@ -5,6 +5,7 @@ import {
   MaintenanceTransitionRefused,
   maintenanceRecordSchema,
   maintenanceStepsResolved,
+  releaseLinksOwed,
   transitionMaintenance,
 } from "./configuration-maintenance-record";
 
@@ -825,6 +826,47 @@ describe("release maintenance transitions", () => {
     const settling = run(releaseRunning(), exited("partial", committedRevisionId)).record;
     expect(refusal(settling, finished("applied"))).toBe("conflict");
     expect(refusal(releaseRunning(), finished("applied"))).toBe("conflict");
+  });
+
+  it("records once the owed data links a converge applied, and only owed ones", () => {
+    const converged = (result: "unchanged" | "applied" | "failed"): MaintenanceEvent => ({
+      type: "converge_hardlinks",
+      result,
+    });
+    // A committed release whose own links failed owes them to the converge.
+    const failed = run(
+      releaseRunning(),
+      exited("committed", committedRevisionId),
+      fenceSettled,
+      hardlinks("failed"),
+    ).record;
+    expect(releaseLinksOwed(failed, false)).toBe(true);
+    const applied = run(failed, converged("applied"));
+    expect(applied.effects).toEqual([]);
+    expect(applied.record).toMatchObject({
+      state: "settled",
+      release: { outcome: "committed", hardlinks: "applied" },
+    });
+    expect(releaseLinksOwed(applied.record, false)).toBe(false);
+    // Applied once: a later converge changes nothing.
+    expect(run(applied.record, converged("failed")).changed).toBe(false);
+    expect(run(failed, converged("failed")).changed).toBe(false);
+    // A partial release owes them to the converge once a host finish committed.
+    const partial = run(releaseRunning(), exited("partial", committedRevisionId), fenceSettled);
+    expect(releaseLinksOwed(partial.record, false)).toBe(false);
+    expect(releaseLinksOwed(partial.record, true)).toBe(true);
+    const unchanged = run(partial.record, converged("unchanged")).record;
+    expect(unchanged.release?.hardlinks).toBe("unchanged");
+    const stillOwed = run(partial.record, converged("failed")).record;
+    expect(stillOwed.release?.hardlinks).toBe("failed");
+    expect(releaseLinksOwed(stillOwed, false)).toBe(true);
+    // A reverted release owes none, and an unsettled one is not the converge's.
+    const reverted = run(releaseRunning(), exited("rolled_back", null), fenceSettled).record;
+    expect(releaseLinksOwed(reverted, true)).toBe(false);
+    expect(refusal(reverted, converged("applied"))).toBe("conflict");
+    const settling = run(releaseRunning(), exited("partial", committedRevisionId)).record;
+    expect(releaseLinksOwed(settling, true)).toBe(false);
+    expect(refusal(settling, converged("applied"))).toBe("conflict");
   });
 
   it("keeps a launch refusal's message, only in a release maintenance", () => {

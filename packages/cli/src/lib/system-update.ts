@@ -1,7 +1,8 @@
 /**
- * `update check` and `update apply`: drive the administrator's own update
- * jobs through the API, as the admin panel does. No host mutation or new
- * principal; the update job takes the pre-update backup itself.
+ * `update check`, `update apply` and `system converge`: drive the
+ * administrator's own update and converge jobs through the API, as the admin
+ * panel does. No host mutation or new principal; the update job takes the
+ * pre-update backup itself.
  */
 import { createHash } from "node:crypto";
 import {
@@ -362,6 +363,44 @@ export async function runUpdateApply(options: UpdateApplyOptions): Promise<{ job
   if (!updateCommitted(job.result))
     throw Error("Configuration outcome requires inspection; update is not confirmed complete");
   return { jobId: job.id };
+}
+
+export interface SystemConvergeOptions extends AdminClientOptions {
+  /** Where information for the administrator goes; standard output by default. */
+  print?: (line: string) => void;
+}
+
+/** What a converge job's result says, read tolerantly: a field this release does not know is left out. */
+const convergeResultSchema = z.object({
+  converged: z.array(z.string().max(128)).max(256).catch([]),
+  links: z.enum(["unchanged", "applied", "failed"]).optional().catch(undefined),
+});
+
+/**
+ * Starts the admin panel's converge job, which recreates the services whose
+ * container drifted from the current configuration and applies the data
+ * links the last update still owed, then observes it and prints what it did.
+ */
+export async function runSystemConverge(
+  options: SystemConvergeOptions,
+): Promise<{ jobId: string; converged: string[]; links?: "unchanged" | "applied" | "failed" }> {
+  const print = options.print ?? ((line: string) => console.log(line));
+  const client = adminClient(options);
+  const actor = await client.administrator();
+  const accepted = adminServiceAcceptedSchema.parse(
+    await client.request("/api/admin/system/converge", "POST", {}),
+  );
+  const job = await client.observe(accepted.jobId, "system.converge", actor.user.id);
+  const parsed = convergeResultSchema.safeParse(job.result);
+  const { converged, links } = parsed.success ? parsed.data : { converged: [], links: undefined };
+  print(
+    converged.length
+      ? `Recreated the drifted services: ${converged.join(", ")}`
+      : "No service had drifted; nothing was recreated.",
+  );
+  if (links === "applied") print("Applied the data links the last update still owed.");
+  else if (links === "unchanged") print("The data links the last update owed needed no change.");
+  return { jobId: job.id, converged, ...(links ? { links } : {}) };
 }
 
 /**

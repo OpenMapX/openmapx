@@ -60,6 +60,17 @@ describe("the API's maintenance root deadline", () => {
     expect(root.parent.deadlineAt - now).toBe(RELEASE_MAINTENANCE_BUDGET_MS);
   });
 
+  it("leaves a converge's maintenance its full hour after the drift reading", () => {
+    const ctx = job("system.converge");
+    const read = prepareApiJobRoot(ctx, "services.inspect", "admin-job.converge.inspect");
+    ctx.checkpointResult = { _parentExecution: read.parent };
+    vi.setSystemTime(now + 10 * 60_000);
+    const root = prepareApiJobRoot(ctx, "configurationMaintenance.prepare", step, {
+      budgetMs: CONFIGURATION_MAINTENANCE_BUDGET_MS,
+    });
+    expect(root.requestedDeadlineAt - Date.now()).toBe(CONFIGURATION_MAINTENANCE_BUDGET_MS);
+  });
+
   it("leaves a release selection's 26-hour maintenance a helper attempt after its image pull", () => {
     const ctx = job("platform.apply");
     const pull = prepareApiJobRoot(ctx, "release.images.pull", "admin-job.release.images");

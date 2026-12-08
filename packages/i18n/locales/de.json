@@ -7087,6 +7087,7 @@
       "standalone_install": "Eigenständige Integration installiert",
       "standalone_preview": "Vorschau einer eigenständigen Integration",
       "standalone_remove": "Eigenständige Integration entfernt",
+      "system_converge": "Konfigurationsabweichung angewendet",
       "system_diagnostics_collect": "Diagnose erfasst",
       "system_revert": "Vorherige Version wiederhergestellt",
       "system_update": "Systemaktualisierung angewendet",

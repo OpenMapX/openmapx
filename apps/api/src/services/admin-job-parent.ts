@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   apiJobChildAttemptSchema,
+  CONFIGURATION_MAINTENANCE_BUDGET_MS,
   canonicalJson,
   createControlRootOperationKey,
   type OpsOperation,
@@ -80,6 +81,9 @@ function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
   // gets an update's longer budget rather than the root's own.
   if (ctx.jobType === "system.update" || ctx.jobType === "system.revert")
     return opsExecutionBudget("system.update").processMs;
+  // A converge reads the drift first, then runs a configuration maintenance
+  // under its own root, which the first, short read must not bound.
+  if (ctx.jobType === "system.converge") return 2 * CONFIGURATION_MAINTENANCE_BUDGET_MS;
   // A release selection pulls its images first, then runs its maintenance
   // under a full release root, which the release helper's attempts need.
   if (ctx.jobType === "platform.apply")

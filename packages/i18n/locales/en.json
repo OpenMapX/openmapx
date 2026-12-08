@@ -7087,6 +7087,7 @@
       "standalone_install": "Standalone integration installed",
       "standalone_preview": "Standalone integration previewed",
       "standalone_remove": "Standalone integration removed",
+      "system_converge": "Configuration drift applied",
       "system_diagnostics_collect": "Diagnostics collected",
       "system_revert": "Previous release restored",
       "system_update": "System update applied",

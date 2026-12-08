@@ -67,7 +67,10 @@ import { IntegrationBindingConflict as RetainedBindingConflict } from "./integra
 import { type JobStatusEvent, jobEventBus, TERMINAL_JOB_STATUSES } from "./job-events";
 import { refuseWhileUpdateOpen } from "./open-update-guard";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
-import { guardedSystemReleasePayloadSchema } from "./platform-configuration-job";
+import {
+  guardedSystemReleasePayloadSchema,
+  systemConvergePayloadSchema,
+} from "./platform-configuration-job";
 import { retainedMaintenanceJob } from "./retained-maintenance-authorization";
 import { type RetainedMaintenanceJobType, retainMaintenanceJob } from "./retained-maintenance-job";
 import { hasRetainedReleaseAttempt } from "./system-revert";
@@ -226,7 +229,7 @@ function hasRetainedImmediateConfiguration(job: {
   );
 }
 /** Routing only: a queued job that carries a configuration candidate, a
- * service batch or a release runs its handler again on reclaim. Every step it
+ * service batch, a release or a converge runs its handler again on reclaim. Every step it
  * takes is keyed by the job, so a step already sent to the agent returns its
  * original operation, and its candidate continues from the recorded phase. */
 function hasRetainedQueuedCoordinator(job: {
@@ -241,6 +244,7 @@ function hasRetainedQueuedCoordinator(job: {
   if (job.type === "service.batch.run" && payload.action === "update" && batch) return true;
   if (job.type === "system.update")
     return guardedSystemReleasePayloadSchema.safeParse(payload).success;
+  if (job.type === "system.converge") return systemConvergePayloadSchema.safeParse(payload).success;
   return readAdminJobProtocol(job.protocol).candidate !== undefined;
 }
 

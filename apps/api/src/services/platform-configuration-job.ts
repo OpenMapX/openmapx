@@ -16,6 +16,10 @@ export const guardedSystemReleasePayloadSchema = z.strictObject({
    */
   preflightLog: z.array(z.string().min(1).max(512)).max(8).optional(),
 });
+/** `system.converge`: the administrator who requested it, as the job row also records. */
+export const systemConvergePayloadSchema = z.strictObject({
+  actorId: z.string().min(1).max(128),
+});
 /** Additional rejection predicate. The actual actor, owned row, original
  * candidate, preview and frozen controls must still pass their own checks. */
 export function platformJobMatchesPreview(
@@ -25,6 +29,8 @@ export function platformJobMatchesPreview(
   if (job.type === "platform.apply") return true;
   if (["configuration.migration.apply", "credential.import"].includes(job.type))
     return !preview.release;
+  if (job.type === "system.converge")
+    return !preview.release && systemConvergePayloadSchema.safeParse(job.payload).success;
   if (job.type !== "system.update" || !preview.release) return false;
   const payload = guardedSystemReleasePayloadSchema.safeParse(job.payload);
   return (

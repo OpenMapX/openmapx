@@ -167,6 +167,14 @@ export const systemAdminOperations = {
     request: { body: adminSystemRevertInputSchema },
     responses: maintenanceResponses,
   },
+  /** Recreates the services whose container drifted from the current configuration. */
+  convergeAdminSystem: {
+    method: "POST",
+    path: "/api/admin/system/converge",
+    auth: "admin",
+    request: { body: adminServiceEmptyMutationSchema },
+    responses: maintenanceResponses,
+  },
   runAdminSystemDiagnostics: {
     method: "POST",
     path: "/api/admin/system/diagnostics",

@@ -32,7 +32,11 @@ import { preflightConfigurationRelease } from "./configuration-release-preflight
 import type { DockerRuntimeOptions } from "./docker-runtime";
 import type { OpsJobJournal } from "./journal";
 import { readMaintenance } from "./maintenance";
-import type { OwnedServiceResolver } from "./owned-services";
+import {
+  type OwnedServiceResolver,
+  type OwnedServiceSnapshot,
+  ownedServiceRevisionId,
+} from "./owned-services";
 import { type OpsExecutionContext, OpsExecutionFailure, type OpsRuntime } from "./runtime";
 import { coordinatorCandidateMetadata, renderCoordinatorCandidate } from "./service-pull-runtime";
 import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
@@ -46,6 +50,14 @@ export interface Source {
   execFile: NonNullable<DockerRuntimeOptions["execFile"]>;
   loadAuthority(): Promise<TrustedConfigurationAuthoritySnapshot>;
   ownedServices: OwnedServiceResolver;
+  /** The Compose config hashes a converge's drift reading compares with; Compose itself by default. */
+  readDriftHashes?(
+    infraDir: string,
+    revisionId: string,
+    baseRevisionId: string,
+    serviceIds: readonly string[],
+    signal: AbortSignal,
+  ): Promise<Readonly<Record<string, string>>>;
 }
 const sources = new WeakMap<OpsRuntime, Source>();
 export function registerConfigurationMaintenanceSource(runtime: OpsRuntime, source: Source): void {
@@ -211,6 +223,86 @@ async function refuseWhileUpdateOpen(source: Source, signal: AbortSignal): Promi
   throw refusal;
 }
 
+/**
+ * What a converge recreates, from the drift of the stack's containers against
+ * the current generation: running services whose definition or image drifted.
+ * Protected services go through the configuration handoff, the others through
+ * the maintenance's recreate steps. A service without a container, one whose
+ * container is stopped, and one without a drift reading are left alone; so is
+ * data-manager while other services drift, as it coordinates their maintenance.
+ */
+export function convergeServiceTargets(
+  drift: Readonly<Record<string, services.ServiceDrift>>,
+  containers: readonly Pick<OwnedServiceSnapshot, "serviceId" | "state">[],
+): { recreateServiceIds: string[]; handoffServiceIds: string[] } {
+  const { converge } = services.convergeTargets(
+    containers.map((container) => container.serviceId),
+    drift,
+    new Set(
+      containers
+        .filter((container) => container.state === "running")
+        .map((container) => container.serviceId),
+    ),
+  );
+  const isProtected = (id: string) => protectedConfigurationServiceIdSchema.safeParse(id).success;
+  return {
+    recreateServiceIds: converge.filter((id) => !isProtected(id)),
+    handoffServiceIds: converge.filter(isProtected),
+  };
+}
+
+/** The drift of the stack's containers against the current generation. */
+async function readConvergeDrift(
+  source: Source,
+  containers: readonly OwnedServiceSnapshot[],
+  signal: AbortSignal,
+): Promise<Readonly<Record<string, services.ServiceDrift>>> {
+  const read = source.readDriftHashes;
+  return services.serviceDrift(
+    source.infraDir,
+    containers.map((snapshot) => ({
+      serviceId: snapshot.serviceId,
+      containerId: snapshot.containerId,
+      imageId: snapshot.provenance.imageId,
+      configHash: snapshot.configHash,
+      revisionId: ownedServiceRevisionId(snapshot),
+    })),
+    read
+      ? {
+          readHashes: (infraDir, revisionId, baseRevisionId, serviceIds) =>
+            read(infraDir, revisionId, baseRevisionId, serviceIds, signal),
+        }
+      : {},
+  );
+}
+
+/**
+ * The configuration handoff of a platform apply's protected services, each
+ * expected to run the image its running container runs; none without such a service.
+ */
+export function protectedHandoff(
+  platform: { handoffId: string; previewFingerprint: string },
+  serviceIds: readonly string[],
+  originalContainers: readonly (Pick<OwnedServiceSnapshot, "serviceId" | "state"> & {
+    provenance: Pick<OwnedServiceSnapshot["provenance"], "imageId">;
+  })[],
+) {
+  if (!serviceIds.length) return undefined;
+  return {
+    handoffId: platform.handoffId,
+    previewFingerprint: platform.previewFingerprint,
+    serviceIds: [...serviceIds],
+    expectedImageIdentities: Object.fromEntries(
+      serviceIds.map((id) => {
+        const old = originalContainers.find((value) => value.serviceId === id);
+        if (old?.state !== "running") throw Error("Original handoff target unavailable");
+        return [id, old.provenance.imageId];
+      }),
+    ),
+    mode: { kind: "configuration" as const },
+  };
+}
+
 /** Plans a configuration maintenance from the API's retained candidate and the host. */
 export async function planConfigurationMaintenance(
   runtime: OpsRuntime,
@@ -268,6 +360,12 @@ export async function planConfigurationMaintenance(
         canonicalJson(candidate.record.affectedServiceIds))
   )
     throw Error("Original platform candidate binding conflict");
+  // A converge changes nothing and selects no services of its own: its drift does.
+  if (
+    platform?.converge &&
+    (platform.release || platform.reconcileServiceIds || platform.affectedServiceIds.length)
+  )
+    throw Error("Original converge candidate binding conflict");
   if (platform?.release)
     return planReleaseMaintenance(runtime, {
       ...input,
@@ -279,15 +377,25 @@ export async function planConfigurationMaintenance(
         signal: input.signal,
       }),
     });
-  const recreateServiceIds = platform
-    ? candidate.record.affectedServiceIds.filter(
-        (id) => !protectedConfigurationServiceIdSchema.safeParse(id).success,
-      )
-    : candidate.record.apiFollowUp === "service-apply" ||
-        candidate.record.privateCoordinatorLifecycle ||
-        candidate.record.privateIntegrationReload?.stagedMigration
-      ? candidate.record.affectedServiceIds
-      : [];
+  let converge: ReturnType<typeof convergeServiceTargets> | undefined;
+  if (platform?.converge) {
+    const containers = await source.ownedServices.inspectOwnedServices(input.signal);
+    converge = convergeServiceTargets(
+      await readConvergeDrift(source, containers, input.signal),
+      containers,
+    );
+  }
+  const recreateServiceIds = converge
+    ? converge.recreateServiceIds
+    : platform
+      ? candidate.record.affectedServiceIds.filter(
+          (id) => !protectedConfigurationServiceIdSchema.safeParse(id).success,
+        )
+      : candidate.record.apiFollowUp === "service-apply" ||
+          candidate.record.privateCoordinatorLifecycle ||
+          candidate.record.privateIntegrationReload?.stagedMigration
+        ? candidate.record.affectedServiceIds
+        : [];
   if (
     (platform ? "platform-apply" : recreateServiceIds.length ? "service-apply" : "render-only") !==
     input.operation.followUp
@@ -439,25 +547,14 @@ export async function planConfigurationMaintenance(
   const previewDigest = maintenancePreviewDigest(input.operation, plan);
   const protectedIds = !platform
     ? []
-    : platform.affectedServiceIds.filter(
-        (id) => protectedConfigurationServiceIdSchema.safeParse(id).success,
-      );
-  const handoff =
-    platform && protectedIds.length
-      ? {
-          handoffId: platform.handoffId,
-          previewFingerprint: platform.previewFingerprint,
-          serviceIds: protectedIds,
-          expectedImageIdentities: Object.fromEntries(
-            protectedIds.map((id) => {
-              const old = originalContainers.find((value) => value.serviceId === id);
-              if (old?.state !== "running") throw Error("Original handoff target unavailable");
-              return [id, old.provenance.imageId];
-            }),
-          ),
-          mode: { kind: "configuration" as const },
-        }
-      : undefined;
+    : converge
+      ? converge.handoffServiceIds
+      : platform.affectedServiceIds.filter(
+          (id) => protectedConfigurationServiceIdSchema.safeParse(id).success,
+        );
+  const handoff = platform
+    ? protectedHandoff(platform, protectedIds, originalContainers)
+    : undefined;
   const frozen = buildFixedConfigurationMaintenancePlan({
     prepare: input.execution,
     operation: input.operation,

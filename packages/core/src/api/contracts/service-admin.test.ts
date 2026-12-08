@@ -54,6 +54,7 @@ const inventory = [
   ["applyAdminSystemUpdate", "POST", "/system/updates/apply"],
   ["finishAdminSystemUpdate", "POST", "/system/updates/finish"],
   ["revertAdminSystemUpdate", "POST", "/system/updates/revert"],
+  ["convergeAdminSystem", "POST", "/system/converge"],
   ["runAdminSystemDiagnostics", "POST", "/system/diagnostics"],
   ["listAdminCoverageRegions", "GET", "/coverage/regions"],
   ["getAdminCoverageReport", "GET", "/coverage"],

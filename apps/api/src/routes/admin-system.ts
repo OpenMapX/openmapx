@@ -398,6 +398,35 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
 
   registerServiceAdminRoute(
     app,
+    "convergeAdminSystem",
+    async (request, reply) => {
+      const unavailable = await rejectUnavailable(request, reply);
+      if (unavailable) return unavailable;
+      const active = await activeMaintenanceJob();
+      if (active) return maintenanceConflict(reply, active);
+      const admin = getAdminSession(request);
+      if (admin.session.impersonatedBy)
+        return reply.code(403).send({ error: "A real full administrator session is required" });
+      const admitted = await enqueueMaintenance(
+        reply,
+        "system.converge",
+        { actorId: admin.user.id },
+        admin.user.id,
+      );
+      if ("conflict" in admitted) return admitted.conflict;
+      await writeAuditLog({
+        actorId: admin.user.id,
+        targetId: "openmapx",
+        action: "system.converge",
+        request,
+      });
+      return { ok: true, jobId: admitted.jobId };
+    },
+    { preHandler: [systemMaintenanceLimit.preHandler()] },
+  );
+
+  registerServiceAdminRoute(
+    app,
     "runAdminSystemDiagnostics",
     async (request, reply) => {
       const unavailable = await rejectUnavailable(request, reply);

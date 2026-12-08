@@ -8,6 +8,7 @@ import {
   currentConfigurationGeneration,
   readGenerationImageIds,
 } from "./configuration-generation";
+import { CORE_SERVICE_ID } from "./core-service-ids";
 import {
   composeEnvironment,
   readConfigurationGenerationBase,
@@ -284,4 +285,45 @@ export async function serviceDrift(
           : "current";
   }
   return drift;
+}
+
+/** What a converge does with each service, by its drift; every list is sorted. */
+export interface ConvergeTargets {
+  /** Running services whose definition or image drifted: recreated. */
+  converge: string[];
+  /** Enabled services without a container: an operator may have removed them, so none is started. */
+  missing: string[];
+  /** Drifted services whose container does not run: an operator may have stopped them, so none is started. */
+  stopped: string[];
+  /** Services without a drift reading: whether they drifted is not known, so none is recreated. */
+  unread: string[];
+  /**
+   * data-manager while other services drift too: it coordinates the
+   * maintenance that recreates them, so a later converge recreates it alone.
+   */
+  deferred: string[];
+}
+
+/**
+ * The services a converge recreates: those whose container runs and whose
+ * drift is `definition` or `image`. `serviceIds` are the services a reading
+ * covers; one of them without an entry in `drift` is unread.
+ */
+export function convergeTargets(
+  serviceIds: readonly string[],
+  drift: Readonly<Record<string, ServiceDrift>>,
+  running: ReadonlySet<string>,
+): ConvergeTargets {
+  const ids = [...new Set([...serviceIds, ...Object.keys(drift)])].sort();
+  const drifted = ids.filter((id) => drift[id] === "definition" || drift[id] === "image");
+  const converge = drifted.filter((id) => running.has(id));
+  const coordinator: string = CORE_SERVICE_ID.dataManager;
+  const deferred = converge.includes(coordinator) && converge.length > 1 ? [coordinator] : [];
+  return {
+    converge: converge.filter((id) => !deferred.includes(id)),
+    missing: ids.filter((id) => drift[id] === "missing"),
+    stopped: drifted.filter((id) => !running.has(id)),
+    unread: ids.filter((id) => !Object.hasOwn(drift, id)),
+    deferred,
+  };
 }

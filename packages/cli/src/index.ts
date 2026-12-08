@@ -10,6 +10,7 @@ import { registerDataCommands } from "./commands/data";
 import { registerExtCommands } from "./commands/ext";
 import { registerIntegrationsCommands } from "./commands/integrations";
 import { registerServicesCommands } from "./commands/services";
+import { registerSystemCommands } from "./commands/system";
 import { registerTransitousCommands } from "./commands/transitous-bump";
 import { registerUpdateCommands } from "./commands/update";
 import { registerUsersCommands } from "./commands/users";
@@ -33,6 +34,7 @@ program
 
 registerServicesCommands(program);
 registerUpdateCommands(program);
+registerSystemCommands(program);
 registerIntegrationsCommands(program);
 registerComposeCommands(program);
 registerControlCommands(program);

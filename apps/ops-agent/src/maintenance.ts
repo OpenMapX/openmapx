@@ -21,6 +21,7 @@ import {
   type ReleaseAttemptRecord,
   type ReleaseOutcome,
   type ReleaseProgress,
+  releaseLinksOwed,
   toMaintenanceResult,
   transitionMaintenance,
 } from "@openmapx/core/ops";
@@ -224,6 +225,14 @@ function recordNames(installation: ControlInstallation): string[] {
 
 function listMaintenance(installation: ControlInstallation): MaintenanceFile[] {
   return recordNames(installation).map((name) => readMaintenance(installation, name.slice(0, -5)));
+}
+
+/** Whether the update's newest attempt is one the host CLI ran and its progress says it committed. */
+function finishedByHost(release: ReleaseMaintenanceAdapters, updateId: string): boolean {
+  const newest = release.attempts(updateId).at(-1);
+  if (newest?.launchedBy !== "host-cli" || newest.mode === "apply") return false;
+  const progress = release.readProgress(updateId);
+  return progress?.attemptId === newest.attemptId && progress.outcome === "committed";
 }
 
 /** A maintenance's state and release, or whether its record is missing or cannot be read. */
@@ -725,6 +734,49 @@ export class ConfigurationMaintenance {
     }
     const settled = await this.change(maintenanceId, { type: "fence_settled", fence });
     await this.run(maintenanceId, settled.effects, signal);
+    await this.recordConvergedLinks(maintenanceId);
+  }
+
+  /**
+   * Records, on each settled update maintenance that still owes its data links
+   * (`releaseLinksOwed`), the links this configuration maintenance applied once
+   * it settled with its generation committed, as a converge does: its links
+   * step applies the whole current link plan. Without a links step the plan is
+   * empty and nothing changed. A record that cannot be read keeps them owed.
+   */
+  private async recordConvergedLinks(maintenanceId: string): Promise<void> {
+    const { record } = this.read(maintenanceId);
+    const release = this.adapters.release;
+    if (
+      !release ||
+      isReleaseMaintenance(record) ||
+      record.state !== "settled" ||
+      record.generation !== "committed"
+    )
+      return;
+    const step = record.steps.find((value) => value.phase === "maintenance-hardlinks");
+    const result = !step
+      ? "unchanged"
+      : step.state === "terminal" && step.outcome === "committed"
+        ? "applied"
+        : "failed";
+    let owed: MaintenanceFile[];
+    try {
+      owed = listMaintenance(this.installation);
+    } catch (error) {
+      console.warn("Maintenance records cannot be read; owed data links stay owed", error);
+      return;
+    }
+    for (const file of owed) {
+      const updateId = file.record.release?.updateId;
+      if (!updateId) continue;
+      try {
+        if (!releaseLinksOwed(file.record, finishedByHost(release, updateId))) continue;
+        await this.change(file.record.maintenanceId, { type: "converge_hardlinks", result });
+      } catch (error) {
+        console.warn("Owed data links could not be recorded", file.record.maintenanceId, error);
+      }
+    }
   }
 
   /** Releases the lease of a settled record. A failure leaves the lease for the

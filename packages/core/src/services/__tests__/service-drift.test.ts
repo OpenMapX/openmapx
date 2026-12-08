@@ -8,6 +8,7 @@ import { commitConfigurationGeneration } from "../configuration-generation";
 import { configurationGenerationBasePath } from "../deployment";
 import {
   composeConfigHashReader,
+  convergeTargets,
   type DriftContainer,
   readComposeConfigHashes,
   serviceDrift,
@@ -407,5 +408,46 @@ describe("reading Compose config hashes", () => {
     await expect(
       readComposeConfigHashes(["compose"], ["alpha,beta"], async () => ""),
     ).rejects.toThrow();
+  });
+});
+
+describe("convergeTargets", () => {
+  const running = (...ids: string[]) => new Set(ids);
+
+  it("converges running services whose definition or image drifted, and nothing else", () => {
+    expect(
+      convergeTargets(
+        ["api", "martin", "pelias", "redis", "valhalla", "web"],
+        { martin: "definition", api: "image", web: "current", pelias: "missing", redis: "image" },
+        running("api", "martin", "web", "valhalla"),
+      ),
+    ).toEqual({
+      converge: ["api", "martin"],
+      missing: ["pelias"],
+      stopped: ["redis"],
+      unread: ["valhalla"],
+      deferred: [],
+    });
+  });
+
+  it("leaves data-manager to a converge of its own while other services drift", () => {
+    expect(
+      convergeTargets(
+        ["data-manager", "martin"],
+        { "data-manager": "definition", martin: "image" },
+        running("data-manager", "martin"),
+      ),
+    ).toMatchObject({ converge: ["martin"], deferred: ["data-manager"] });
+    expect(
+      convergeTargets(
+        ["data-manager", "martin"],
+        { "data-manager": "image", martin: "current" },
+        running("data-manager", "martin"),
+      ),
+    ).toMatchObject({ converge: ["data-manager"], deferred: [] });
+  });
+
+  it("finds nothing to converge when every service is current", () => {
+    expect(convergeTargets(["api"], { api: "current" }, running("api")).converge).toEqual([]);
   });
 });

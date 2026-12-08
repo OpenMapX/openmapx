@@ -256,7 +256,10 @@ export type MaintenanceEvent =
   | { type: "release_hardlinks"; result: "unchanged" | "applied" | "failed" }
   /** The data links a settled `partial` or `unknown` release owed, applied once a
    * later `finish` attempt of its update ended `committed`. */
-  | { type: "release_finish_hardlinks"; result: "unchanged" | "applied" | "failed" };
+  | { type: "release_finish_hardlinks"; result: "unchanged" | "applied" | "failed" }
+  /** The data links a settled release still owed (see {@link releaseLinksOwed}),
+   * applied by a later configuration maintenance that committed, as a converge's. */
+  | { type: "converge_hardlinks"; result: "unchanged" | "applied" | "failed" };
 
 export type MaintenanceEffect =
   | { type: "prepare_fence" }
@@ -331,6 +334,27 @@ function releaseHardlinksDue(record: MaintenanceRecord): string | null {
     release.hardlinks === null
     ? release.committedRevisionId
     : null;
+}
+
+/**
+ * Whether a settled release maintenance still owes its update's data links to
+ * a converge: links recorded `failed` (a committed release's own, or those a
+ * later finish applied), or none recorded on a `partial` or `unknown` release
+ * whose update a host finish then committed (`finishedByHost`), which no agent
+ * observes. Links a finish the agent launched owes are that finish's own.
+ */
+export function releaseLinksOwed(
+  record: Pick<MaintenanceRecord, "state" | "release">,
+  finishedByHost: boolean,
+): boolean {
+  const release = record.release;
+  if (record.state !== "settled" || !release) return false;
+  if (release.hardlinks === "failed") return true;
+  return (
+    release.hardlinks === null &&
+    finishedByHost &&
+    (release.outcome === "partial" || release.outcome === "unknown")
+  );
 }
 
 /**
@@ -746,6 +770,22 @@ export function transitionMaintenance(
         refuse("conflict");
       // Recorded once: whatever a repeat reports, the first result stands.
       if (launched.hardlinks !== null) return unchanged();
+      launched.hardlinks = event.result;
+      break;
+    }
+    case "converge_hardlinks": {
+      const launched = record.release;
+      if (record.state !== "settled" || !launched) refuse("conflict");
+      // Applied once: a later converge changes nothing.
+      if (launched.hardlinks === "applied" || launched.hardlinks === "unchanged")
+        return unchanged();
+      if (
+        launched.hardlinks === null &&
+        launched.outcome !== "partial" &&
+        launched.outcome !== "unknown"
+      )
+        refuse("conflict");
+      if (launched.hardlinks === event.result) return unchanged();
       launched.hardlinks = event.result;
       break;
     }

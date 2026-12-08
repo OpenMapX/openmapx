@@ -16,6 +16,7 @@ import {
   checkAdminSystemUpdatesRequest,
   clearAdminCacheRequest,
   clearAdminReleaseSelectionRequest,
+  convergeAdminSystemRequest,
   createAdminArtifactTransferRequest,
   createAdminServiceBackupRequest,
   deleteAdminArtifactTransferRequest,
@@ -145,6 +146,16 @@ import type {
   ClearAdminReleaseSelection503,
   ClearAdminReleaseSelectionBody,
   ClearAdminReleaseSelectionHeaders,
+  ConvergeAdminSystem200,
+  ConvergeAdminSystem400,
+  ConvergeAdminSystem401,
+  ConvergeAdminSystem403,
+  ConvergeAdminSystem409,
+  ConvergeAdminSystem413,
+  ConvergeAdminSystem415,
+  ConvergeAdminSystem429,
+  ConvergeAdminSystem500,
+  ConvergeAdminSystemBody,
   CreateAdminArtifactTransfer200,
   CreateAdminArtifactTransfer400,
   CreateAdminArtifactTransfer401,
@@ -7134,6 +7145,106 @@ export const getAdminSystemStatus = async (
   return getAdminSystemStatusRequest<getAdminSystemStatusResponse>(getGetAdminSystemStatusUrl(), {
     ...options,
     method: "GET",
+  });
+};
+
+export type convergeAdminSystemResponse200 = {
+  data: ConvergeAdminSystem200;
+  status: 200;
+};
+
+export type convergeAdminSystemResponse400 = {
+  data: ConvergeAdminSystem400;
+  status: 400;
+};
+
+export type convergeAdminSystemResponse401 = {
+  data: ConvergeAdminSystem401;
+  status: 401;
+};
+
+export type convergeAdminSystemResponse403 = {
+  data: ConvergeAdminSystem403;
+  status: 403;
+};
+
+export type convergeAdminSystemResponse409 = {
+  data: ConvergeAdminSystem409;
+  status: 409;
+};
+
+export type convergeAdminSystemResponse413 = {
+  data: ConvergeAdminSystem413;
+  status: 413;
+};
+
+export type convergeAdminSystemResponse415 = {
+  data: ConvergeAdminSystem415;
+  status: 415;
+};
+
+export type convergeAdminSystemResponse429 = {
+  data: ConvergeAdminSystem429;
+  status: 429;
+};
+
+export type convergeAdminSystemResponse500 = {
+  data: ConvergeAdminSystem500;
+  status: 500;
+};
+
+export type convergeAdminSystemResponseSuccess = convergeAdminSystemResponse200 & {
+  headers: Headers;
+};
+export type convergeAdminSystemResponseError = (
+  | convergeAdminSystemResponse400
+  | convergeAdminSystemResponse401
+  | convergeAdminSystemResponse403
+  | convergeAdminSystemResponse409
+  | convergeAdminSystemResponse413
+  | convergeAdminSystemResponse415
+  | convergeAdminSystemResponse429
+  | convergeAdminSystemResponse500
+) & {
+  headers: Headers;
+};
+
+export type convergeAdminSystemResponse =
+  | convergeAdminSystemResponseSuccess
+  | convergeAdminSystemResponseError;
+
+export const getConvergeAdminSystemUrl = () => {
+  return `/api/admin/system/converge`;
+};
+
+export const convergeAdminSystem = async (
+  convergeAdminSystemBody?: ConvergeAdminSystemBody,
+  options?: Parameters<typeof convergeAdminSystemRequest>[1],
+): Promise<convergeAdminSystemResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return convergeAdminSystemRequest<convergeAdminSystemResponse>(getConvergeAdminSystemUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+    body: JSON.stringify(convergeAdminSystemBody),
   });
 };
 

@@ -65,6 +65,7 @@ function active(writer: AdministrativeConfigurationWriter) {
     ![
       "platform.apply",
       "system.update",
+      "system.converge",
       "configuration.migration.apply",
       "configuration.migration.preview",
       "credential.import",
@@ -108,7 +109,9 @@ export function platformConfigurationParticipation(
  * size/queue budget. It never enters the public job payload or preview DTO. */
 export function retainedPlatformConfigurationIntent(writer: AdministrativeConfigurationWriter) {
   const state = stateFor(writer),
-    { preview } = state;
+    { preview } = state,
+    // The agent recreates what drifted; the preview of no changes affects nothing.
+    converge = active(writer).job.jobType === "system.converge";
   return {
     version: 1 as const,
     sourceSnapshot: structuredClone(state.sourceSnapshot),
@@ -124,6 +127,7 @@ export function retainedPlatformConfigurationIntent(writer: AdministrativeConfig
       ? { reconcileServiceIds: [...preview.reconcileServiceIds] }
       : {}),
     ...(preview.release ? { release: { ...preview.release } } : {}),
+    ...(converge ? { converge: true as const } : {}),
     expectedDesiredRowVersion: state.expectedDesiredRowVersion,
     confirmations: { ...state.input.confirmations },
     ...(state.authorization ? { authorization: { ...state.authorization } } : {}),

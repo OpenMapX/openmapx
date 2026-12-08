@@ -357,6 +357,7 @@ export async function createProductionOpsRuntime(
     loadAuthority: options.loadAuthority,
   });
   installConfigurationHardlinksRuntime(runtime, { infraDir: options.stack.infraDir });
+  const readDriftHashes = cachedConfigHashReader(options.docker?.execFile ?? runContainedProcess);
   registerConfigurationMaintenanceSource(runtime, {
     rootDir: options.rootDir,
     infraDir: options.stack.infraDir,
@@ -365,6 +366,7 @@ export async function createProductionOpsRuntime(
     execFile: options.docker?.execFile ?? runContainedProcess,
     loadAuthority: options.loadAuthority,
     ownedServices: owned,
+    readDriftHashes,
   });
   const runFixedCli = options.runFixedCli ?? createDefaultFixedCli(options.rootDir);
   installServiceLifecycleRuntime(runtime, {
@@ -445,7 +447,6 @@ export async function createProductionOpsRuntime(
       }));
     },
   });
-  const readDriftHashes = cachedConfigHashReader(options.docker?.execFile ?? runContainedProcess);
   runtime["services.inspect"] = async (_operation, context) => {
     const authority = serviceActionAuthority(await options.loadAuthority(), options.stack.infraDir);
     let leasedUntil: Map<string, string>;

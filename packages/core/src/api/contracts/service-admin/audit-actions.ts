@@ -100,6 +100,7 @@ export const AUDIT_ACTIONS = {
   "standalone.install": target("integration"),
   "standalone.preview": target("integration"),
   "standalone.remove": target("integration"),
+  "system.converge": target("system"),
   "system.diagnostics.collect": target("system"),
   "system.revert": target("system"),
   "system.update": target("system"),

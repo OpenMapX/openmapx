@@ -1,3 +1,4 @@
+import { AUDIT_ACTION_NAMES } from "@openmapx/core/api-contracts";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ActiveMaintenanceConflict } from "../../services/active-maintenance-conflict";
@@ -147,6 +148,7 @@ describe("admin system routes", () => {
   it.each([
     ["/admin/system/updates/check", {}],
     ["/admin/system/diagnostics", {}],
+    ["/admin/system/converge", {}],
     [
       "/admin/system/updates/apply",
       {
@@ -189,6 +191,7 @@ describe("admin system routes", () => {
   it.each([
     ["/admin/system/updates/check", { image: "attacker/image:latest" }],
     ["/admin/system/diagnostics", { argv: ["--host", "/"] }],
+    ["/admin/system/converge", { serviceIds: ["api"] }],
     [
       "/admin/system/updates/apply",
       { confirmation: "UPDATE OPENMAPX", createBackup: true, container: "api" },
@@ -570,6 +573,60 @@ describe("admin system routes", () => {
       const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
       expect(response.statusCode).toBe(200);
       expect(readStorageStatus).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("converging drifted services", () => {
+    const post = (payload: Record<string, unknown>) =>
+      app.inject({ method: "POST", url: "/admin/system/converge", payload });
+
+    it("enqueues system.converge and records the audit action system.converge", async () => {
+      const response = await post({});
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ ok: true, jobId: expect.any(String) });
+      expect(enqueue).toHaveBeenCalledWith(
+        "system.converge",
+        { actorId: session.user.id },
+        session.user.id,
+      );
+      expect(audit).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: "system.converge", targetId: "openmapx" }),
+      );
+      expect(AUDIT_ACTION_NAMES).toContain("system.converge");
+    });
+
+    it("refuses while another maintenance job holds the maintenance slot", async () => {
+      findActive.mockImplementation(async (type: string) =>
+        type === "system.update" ? { id: "update-running", status: "running" } : null,
+      );
+      const response = await post({});
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({
+        error: "A maintenance operation is already active",
+        jobId: "update-running",
+      });
+      expect(enqueue).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it("refuses while a backup runs", async () => {
+      findActive.mockImplementation(async (type: string) =>
+        type === "backup.operation.run" ? { id: "backup-running", status: "running" } : null,
+      );
+      const response = await post({});
+      expect(response.statusCode).toBe(409);
+      expect(response.json().jobId).toBe("backup-running");
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it("refuses an impersonated converge before enqueue", async () => {
+      session.session.impersonatedBy = "another-admin";
+      try {
+        expect((await post({})).statusCode).toBe(403);
+        expect(enqueue).not.toHaveBeenCalled();
+      } finally {
+        session.session.impersonatedBy = null;
+      }
     });
   });
 

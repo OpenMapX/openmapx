@@ -239,10 +239,13 @@ describe("the CLI entry", () => {
     }
   };
 
-  it("removes system update", async () => {
+  it("removes system update, keeping only system converge", async () => {
     const result = await cli(["system", "update"]);
     expect(result.code).not.toBe(0);
-    expect(result.output).toContain("unknown command 'system'");
+    expect(result.output).toContain("unknown command 'update'");
+    const help = await cli(["system", "--help"]);
+    expect(help.output).toMatch(/^\s+converge\b/m);
+    expect(help.output).not.toMatch(/^\s+update\b/m);
   });
 
   it("offers check, apply, status, finish and revert under update", async () => {

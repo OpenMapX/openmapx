@@ -139,6 +139,13 @@ export async function completeAdminReauthenticationRequest<T>(
 ): Promise<T> {
   return completeAdminReauthenticationBound<T>(url, options);
 }
+const convergeAdminSystemBound = bindAdminOperation("convergeAdminSystem");
+export async function convergeAdminSystemRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return convergeAdminSystemBound<T>(url, options);
+}
 const createAdminAccountBound = bindAdminOperation("createAdminAccount");
 export async function createAdminAccountRequest<T>(
   url: string,

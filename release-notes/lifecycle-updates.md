@@ -34,13 +34,20 @@ instance returns to the previous release:
   that stopped part way and finish it or return to the previous release from
   the host, without the API. `control status` names an open update.
 
+`openmapx system converge` (and `POST /api/admin/system/converge`) applies the
+current configuration without changes and recreates the running services whose
+container drifted from it. It starts no service without a container or with a
+stopped one, recreates none whose drift cannot be read, and names each of them
+in the job log. It also applies the data links an earlier update still owes,
+which `update finish` names when it leaves them owed.
+
 A receipt written by `system update` of an earlier release cannot be resumed:
 `update apply --resume` refuses it as written by an earlier CLI.
 
 The database baseline changed in place, with no migration: it adds the job
 types `system.revert` and `system.converge` to the job table and its
-maintenance slot, and the audit actions `system.revert` and
-`system.update.finish`.
+maintenance slot, and the audit actions `system.revert`,
+`system.update.finish` and `system.converge`.
 
 ## Who is affected
 
