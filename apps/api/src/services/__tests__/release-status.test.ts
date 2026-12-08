@@ -70,6 +70,14 @@ describe("readReleaseStatus", () => {
     await expect(readReleaseStatus()).resolves.toEqual({ unavailable: true });
   });
 
+  it("marks an agent that cannot read the update's files as unreadable", async () => {
+    const { ApiOpsError } = await import("../ops-client");
+    executeAndWait.mockRejectedValue(new ApiOpsError("recovery_required"));
+    await expect(readReleaseStatus()).resolves.toEqual({ unavailable: true, unreadable: true });
+    executeAndWait.mockRejectedValue(new ApiOpsError("timeout"));
+    await expect(readReleaseStatus()).resolves.toEqual({ unavailable: true });
+  });
+
   it("does not keep an unavailable answer", async () => {
     executeAndWait.mockRejectedValueOnce(new Error("timeout")).mockResolvedValueOnce(closed);
     await expect(readReleaseStatus({ maxAgeMs: 60_000 })).resolves.toEqual({ unavailable: true });

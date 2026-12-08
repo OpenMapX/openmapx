@@ -31,6 +31,13 @@ const store = vi.hoisted(() => ({
   row: null as Row | null,
   writes: [] as Partial<Row>[],
   activeJobs: new Set<string>(),
+  recoveryJobs: [] as Array<{ id: string; type: string }>,
+  lastConverge: null as Record<string, unknown> | null,
+}));
+const attention = vi.hoisted(() => ({
+  events: [] as string[],
+  stored: [] as string[],
+  raiseError: null as Error | null,
 }));
 const settings = vi.hoisted(() => new Map<string, unknown>());
 const agent = vi.hoisted(() => ({
@@ -39,6 +46,8 @@ const agent = vi.hoisted(() => ({
   known: new Map<string, Admission>(),
   resolveError: null as Error | null,
   statusError: null as Error | null,
+  status: null as Record<string, unknown> | null,
+  inspection: null as Record<string, unknown> | null,
   lookupError: null as Error | null,
   jobStatus: null as Record<string, unknown> | null,
   onJobStatus: null as (() => void) | null,
@@ -72,10 +81,27 @@ vi.mock("../update-check-store", () => ({
   readUpdateCheck: async () => store.row,
   writeUpdateCheck: async (fields: Partial<Row>) => {
     store.writes.push(fields);
+    attention.events.push(`write ${Object.keys(fields).join(",")}`);
     store.row = { ...emptyRow, ...store.row, ...fields };
   },
   activeJobOfTypes: async (types: readonly string[]) =>
     types.some((type) => store.activeJobs.has(type)),
+  readRecoveryJobs: async () => store.recoveryJobs,
+  readLastConverge: async () => store.lastConverge,
+}));
+vi.mock("../attention", () => ({
+  raiseAttention: async (entry: { key: string }) => {
+    if (attention.raiseError) throw attention.raiseError;
+    attention.events.push(`raise ${entry.key}`);
+    return "inserted";
+  },
+  resolveAttention: async (key: string) => {
+    attention.events.push(`resolve ${key}`);
+  },
+  listAttentionKeys: async (prefix: string) => {
+    attention.events.push(`list ${prefix}`);
+    return attention.stored.filter((key) => key.startsWith(prefix));
+  },
 }));
 vi.mock("../settings", () => ({
   resolveSetting: async (key: string) => settings.get(key) ?? true,
@@ -106,14 +132,17 @@ vi.mock("../ops-client", async (original) => {
         return {
           execution: "sync",
           kind: operation.kind,
-          value: { update: null, progress: null, open: false },
+          value: agent.status ?? { update: null, progress: null, open: false },
         };
       }
       if (operation.kind === "release.inspect")
         return {
           execution: "sync",
           kind: operation.kind,
-          value: { configuredSelector: "stable", availableReleaseId: "release-2" },
+          value: agent.inspection ?? {
+            configuredSelector: "stable",
+            availableReleaseId: "release-2",
+          },
         };
       if (agent.resolveError) throw agent.resolveError;
       const admission = admissionFor(options.operationKey);
@@ -184,6 +213,13 @@ beforeEach(() => {
   agent.known.clear();
   agent.resolveError = null;
   agent.statusError = null;
+  agent.status = null;
+  agent.inspection = null;
+  store.recoveryJobs = [];
+  store.lastConverge = null;
+  attention.events = [];
+  attention.stored = [];
+  attention.raiseError = null;
   agent.lookupError = null;
   agent.jobStatus = null;
   agent.onJobStatus = null;
@@ -449,5 +485,119 @@ describe("a run of the update check", () => {
       message: "The operations agent did not report whether an update is open",
     });
     expect(agentCall("release.resolve")).toBeDefined();
+  });
+});
+
+describe("the update's attention items", () => {
+  const D = "a".repeat(64);
+  const U1 = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
+  const digest = (c: string) => `sha256:${c.repeat(64)}`;
+  const contained = {
+    update: {
+      version: 1,
+      updateId: U1,
+      apiJobId: "job-1",
+      maintenanceId: null,
+      from: {
+        releaseId: "release-1",
+        manifestDigest: digest("1"),
+        ociDigest: null,
+        revisionId: `cfg1_${"A".repeat(43)}`,
+        agentImageId: digest("2"),
+      },
+      to: {
+        releaseId: "release-2",
+        manifestDigest: digest("3"),
+        ociDigest: null,
+        imagePrefix: "ghcr.io/openmapx",
+        helperImageId: digest("4"),
+      },
+      backupId: null,
+      createdAt: daysAgo(1).toISOString(),
+    },
+    progress: {
+      version: 1,
+      updateId: U1,
+      attemptId: "1c8f9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f70",
+      outcome: "contained",
+      phase: "verifying",
+      fingerprintBefore: null,
+      committedRevisionId: null,
+      failedService: null,
+      message: "an image changed",
+      services: [],
+      updatedAt: daysAgo(1).toISOString(),
+    },
+    open: false,
+  };
+
+  it("derives them on every run, also when no check is due, without the available items", async () => {
+    store.row = row({ lastAttemptAt: hoursAgo(1), lastSuccessAt: hoursAgo(1) });
+    attention.stored = ["engine-data-format:postgis"];
+    await runUpdateCheck({ signal });
+    expect(agentCall("release.resolve")).toBeUndefined();
+    expect(attention.events).toContain("resolve platform-update-check-failing");
+    expect(attention.events).toContain("resolve engine-data-format:postgis");
+    expect(attention.events).not.toContain("list platform-update-available:");
+  });
+
+  it("raises the candidate this run's check found and resolves the others", async () => {
+    due();
+    attention.stored = [`platform-update-available:${"b".repeat(64)}`];
+    agent.inspection = {
+      configuredSelector: "stable",
+      availableReleaseId: "release-2",
+      availableVersion: "1.1.0",
+      availableDigest: D,
+      relation: "newer",
+    };
+    await runUpdateCheck({ signal });
+    expect(attention.events).toContain(`resolve platform-update-available:${"b".repeat(64)}`);
+    expect(attention.events).toContain(`raise platform-update-available:${D}`);
+  });
+
+  it("raises after seven days without a successful check", async () => {
+    store.row = row({ lastAttemptAt: hoursAgo(1), lastSuccessAt: daysAgo(8), lastError: "x" });
+    await runUpdateCheck({ signal });
+    expect(attention.events).toContain("raise platform-update-check-failing");
+  });
+
+  it("stores the reported update only after raising its item, and raises it once", async () => {
+    store.row = row({ lastAttemptAt: hoursAgo(1), lastSuccessAt: hoursAgo(1) });
+    agent.status = contained;
+    await runUpdateCheck({ signal });
+    const raised = attention.events.indexOf("raise platform-update-failed");
+    expect(raised).toBeGreaterThanOrEqual(0);
+    expect(attention.events.indexOf("write lastReportedUpdateId")).toBeGreaterThan(raised);
+    expect(store.row?.lastReportedUpdateId).toBe(U1);
+    attention.events = [];
+    await runUpdateCheck({ signal });
+    expect(attention.events).not.toContain("raise platform-update-failed");
+    expect(attention.events).not.toContain("write lastReportedUpdateId");
+  });
+
+  it("does not store the reported update when raising fails", async () => {
+    store.row = row({ lastAttemptAt: hoursAgo(1), lastSuccessAt: hoursAgo(1) });
+    agent.status = contained;
+    attention.raiseError = new Error("database unavailable");
+    await expect(runUpdateCheck({ signal })).rejects.toThrow("database unavailable");
+    expect(store.row?.lastReportedUpdateId).toBeNull();
+  });
+
+  it("raises recovery for a converge job the runner could not observe", async () => {
+    store.row = row({ lastAttemptAt: hoursAgo(1), lastSuccessAt: hoursAgo(1) });
+    store.recoveryJobs = [{ id: "job-9", type: "system.converge" }];
+    await runUpdateCheck({ signal });
+    expect(attention.events).toContain("raise platform-update-recovery");
+  });
+
+  it("raises the unreadable item when the agent cannot read the update's files", async () => {
+    const { ApiOpsError } = await import("../ops-client");
+    store.row = row({ lastAttemptAt: hoursAgo(1), lastSuccessAt: hoursAgo(1) });
+    agent.statusError = new ApiOpsError("recovery_required");
+    await runUpdateCheck({ signal });
+    expect(attention.events.filter((event) => !event.startsWith("write"))).toEqual([
+      "raise platform-update-unreadable",
+    ]);
   });
 });

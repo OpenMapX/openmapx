@@ -9,7 +9,9 @@
  * than that start, otherwise a day after the last attempt plus up to an hour.
  * A run that finds a request of an earlier run still in flight looks it up
  * instead. It is not an admin job, so it never takes one of the job slots and
- * never appears in Activity; **Check now** does.
+ * never appears in Activity; **Check now** does. Every run then raises and
+ * resolves the update's attention items (`update-attention.ts`), with the
+ * inspection only when that run checked.
  */
 import { randomBytes } from "node:crypto";
 import { HOST_MUTATING_JOB_TYPES } from "@openmapx/core/api-contracts";
@@ -20,6 +22,7 @@ import {
   OpsClientError,
   opsExecutionBudget,
   parseControlRootOperationKey,
+  type ReceivedOpsResultFor,
 } from "@openmapx/core/ops";
 import { sanitizeLogString } from "../utils/safe-log-fields";
 import { appLogger } from "./app-logger.js";
@@ -33,12 +36,25 @@ import {
   submitOpsOperationWithRecovery,
   waitForOpsResult,
 } from "./ops-client";
-import { type ReleaseStatus, readReleaseStatus } from "./release-status";
+import {
+  type ReleaseStatus,
+  type ReleaseStatusUnavailable,
+  readReleaseStatus,
+} from "./release-status";
 import { registerPeriodicTask } from "./scheduler";
 import { resolveSetting } from "./settings";
-import { activeJobOfTypes, readUpdateCheck, writeUpdateCheck } from "./update-check-store";
+import { applyUpdateAttention, planUpdateAttention } from "./update-attention";
+import {
+  activeJobOfTypes,
+  readLastConverge,
+  readRecoveryJobs,
+  readUpdateCheck,
+  writeUpdateCheck,
+} from "./update-check-store";
 
 export const UPDATE_CHECK_TASK_NAME = "updates-check";
+
+type Inspection = ReceivedOpsResultFor<"release.inspect">;
 
 const UPDATE_CHECK_INTERVAL_MS = 300_000;
 const DAY_MS = 86_400_000;
@@ -92,7 +108,7 @@ export function scheduledUpdateCheckAt(lastAttemptAt: Date | null): Date {
  * such in the log, once until it answers again, and never read as "no update
  * open".
  */
-async function observeReleaseStatus(): Promise<ReleaseStatus | { unavailable: true }> {
+async function observeReleaseStatus(): Promise<ReleaseStatus | ReleaseStatusUnavailable> {
   const status = await readReleaseStatus();
   const readable = !("unavailable" in status);
   if (!readable && statusReadable !== false)
@@ -192,7 +208,7 @@ async function settleResolve(
   operationKey: string,
   signal: AbortSignal,
   options: { fresh: boolean },
-): Promise<void> {
+): Promise<Inspection | null> {
   const agent = noteAgentAnswers(createApiOpsClient());
   const client = agent.client;
   const requestedDeadlineAt = parseControlRootOperationKey(operationKey).notAfter;
@@ -209,7 +225,7 @@ async function settleResolve(
     );
     if (admission.execution !== "async") throw new ApiOpsError("runtime");
     await waitForOpsResult(client, "release.resolve", admission, { signal });
-    await executeAndWait(
+    const inspection = await executeAndWait(
       client,
       { kind: "release.inspect" },
       createDurableOpsKey("updates-check.inspect", new Date().toISOString().slice(0, 10)),
@@ -220,30 +236,29 @@ async function settleResolve(
       lastError: null,
       resolveOperationKey: null,
     });
+    return inspection;
   } catch (error) {
     const settledBy = requestedDeadlineAt + opsExecutionBudget("release.resolve").settlementMs;
-    if (interrupted(error) && Date.now() < settledBy) return;
+    if (interrupted(error) && Date.now() < settledBy) return null;
     await writeUpdateCheck({
       lastError: interrupted(error)
         ? describeUnsettled(error, agent.answered())
         : describeFailure(error),
       resolveOperationKey: null,
     });
+    return null;
   }
 }
 
-/** One run of the periodic task; see the module comment. */
-export async function runUpdateCheck(context: { signal: AbortSignal }): Promise<void> {
-  await observeReleaseStatus();
+/** Checks when a check is due, or settles one in flight; the inspection of a check that succeeded. */
+async function checkWhenDue(signal: AbortSignal): Promise<Inspection | null> {
   const row = await readUpdateCheck();
-  if (row?.resolveOperationKey) {
-    await settleResolve(row.resolveOperationKey, context.signal, { fresh: false });
-    return;
-  }
-  if ((await resolveSetting("updates.automaticCheck")) !== true) return;
+  if (row?.resolveOperationKey)
+    return settleResolve(row.resolveOperationKey, signal, { fresh: false });
+  if ((await resolveSetting("updates.automaticCheck")) !== true) return null;
   const now = new Date();
-  if (now < scheduledUpdateCheckAt(row?.lastAttemptAt ?? null)) return;
-  if (await activeJobOfTypes(WAITED_FOR_JOB_TYPES)) return;
+  if (now < scheduledUpdateCheckAt(row?.lastAttemptAt ?? null)) return null;
+  if (await activeJobOfTypes(WAITED_FOR_JOB_TYPES)) return null;
   const requestedDeadlineAt = now.getTime() + opsExecutionBudget("release.resolve").processMs;
   const operationKey = createControlRootOperationKey({
     notAfter: requestedDeadlineAt,
@@ -252,7 +267,48 @@ export async function runUpdateCheck(context: { signal: AbortSignal }): Promise<
   // The key is kept before the request leaves, so a restart in between looks
   // the operation up instead of sending another.
   await writeUpdateCheck({ lastAttemptAt: now, resolveOperationKey: operationKey });
-  await settleResolve(operationKey, context.signal, { fresh: true });
+  return settleResolve(operationKey, signal, { fresh: true });
+}
+
+/**
+ * Raises and resolves the update's attention items from this run's status
+ * and inspection. The reported update is stored only once its items are
+ * written, so a failed raise is tried again by the next run.
+ */
+async function deriveUpdateAttention(
+  status: ReleaseStatus | ReleaseStatusUnavailable,
+  inspection: Inspection | null,
+): Promise<void> {
+  const [row, recoveryJobs, lastConverge, automaticCheck] = await Promise.all([
+    readUpdateCheck(),
+    readRecoveryJobs(),
+    readLastConverge(),
+    resolveSetting("updates.automaticCheck"),
+  ]);
+  const lastReportedUpdateId = row?.lastReportedUpdateId ?? null;
+  const plan = planUpdateAttention({
+    status,
+    inspection,
+    check: {
+      lastSuccessAt: row?.lastSuccessAt ?? null,
+      lastError: row?.lastError ?? null,
+      lastReportedUpdateId,
+      automaticCheck: automaticCheck === true,
+    },
+    recoveryJobs,
+    lastConverge,
+    now: new Date(),
+  });
+  await applyUpdateAttention(plan);
+  if (plan.reportedUpdateId !== lastReportedUpdateId)
+    await writeUpdateCheck({ lastReportedUpdateId: plan.reportedUpdateId });
+}
+
+/** One run of the periodic task; see the module comment. */
+export async function runUpdateCheck(context: { signal: AbortSignal }): Promise<void> {
+  const status = await observeReleaseStatus();
+  const inspection = await checkWhenDue(context.signal);
+  await deriveUpdateAttention(status, inspection);
 }
 
 /** Registers the check on the API's periodic task runner. */

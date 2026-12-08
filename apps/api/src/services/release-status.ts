@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { ReceivedOpsResultFor } from "@openmapx/core/ops";
-import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
+import { ApiOpsError, createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
 
 export type ReleaseStatus = ReceivedOpsResultFor<"release.status">;
+export type ReleaseStatusUnavailable = { unavailable: true; unreadable?: true };
 
 const RELEASE_STATUS_TIMEOUT_MS = 15_000;
 const MAX_KEPT_ANSWERS = 16;
@@ -22,11 +23,12 @@ export function resetReleaseStatusCache(): void {
  * agent's state directory, so this is its only view of an open update. An
  * answer at most `maxAgeMs` old is reused (none by default); an agent that
  * cannot be asked, or that cannot read the update files, reads as unavailable,
- * which a caller fencing on an open update treats as refusal.
+ * which a caller fencing on an open update treats as refusal; `unreadable`
+ * marks the second, which the agent refuses with `recovery_required`.
  */
 export async function readReleaseStatus(
   options: { updateId?: string; maxAgeMs?: number } = {},
-): Promise<ReleaseStatus | { unavailable: true }> {
+): Promise<ReleaseStatus | ReleaseStatusUnavailable> {
   const key = options.updateId ?? "";
   const known = answers.get(key);
   if (known && options.maxAgeMs !== undefined && Date.now() - known.fetchedAtMs <= options.maxAgeMs)
@@ -52,7 +54,9 @@ export async function readReleaseStatus(
       }
     }
     return value;
-  } catch {
-    return { unavailable: true };
+  } catch (error) {
+    return error instanceof ApiOpsError && error.errorClass === "recovery_required"
+      ? { unavailable: true, unreadable: true }
+      : { unavailable: true };
   }
 }

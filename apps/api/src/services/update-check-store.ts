@@ -1,14 +1,16 @@
 /**
- * The scheduled update check's row, the active jobs it waits for, and the
- * saved platform configuration its summary falls back to.
+ * The scheduled update check's row, the active jobs it waits for, the jobs
+ * its attention items read, and the saved platform configuration its summary
+ * falls back to.
  */
 import { ACTIVE_JOB_STATUSES, type AdminJobType } from "@openmapx/core/jobs";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
 import { platformUpdateCheck } from "../db/platform-update-check-schema";
 import { systemSetting } from "../db/schema";
 import { PLATFORM_CONFIGURATION_SETTING } from "./setting-defs";
+import { type LastConverge, lastConvergeFromJob } from "./update-attention";
 
 const ROW_ID = 1;
 
@@ -50,6 +52,45 @@ export async function readSavedPlatformConfiguration(): Promise<unknown> {
     .from(systemSetting)
     .where(eq(systemSetting.key, PLATFORM_CONFIGURATION_SETTING));
   return row?.value ?? undefined;
+}
+
+const RECOVERY_JOB_TYPES = ["system.update", "system.converge", "system.revert"] as const;
+const MAX_RECOVERY_JOBS = 16;
+
+/** The active update, converge and revert jobs whose observation is `recovery_required`, oldest first. */
+export async function readRecoveryJobs(): Promise<
+  Array<{ id: string; type: (typeof RECOVERY_JOB_TYPES)[number] }>
+> {
+  const rows = await db
+    .select({ id: adminJob.id, type: adminJob.type })
+    .from(adminJob)
+    .where(
+      and(
+        inArray(adminJob.type, [...RECOVERY_JOB_TYPES]),
+        adminJobStatusIn(adminJob.status, ACTIVE_JOB_STATUSES),
+        sql`${adminJob.result}->'observation'->>'reason' = 'recovery_required'`,
+      ),
+    )
+    .orderBy(asc(adminJob.createdAt))
+    .limit(MAX_RECOVERY_JOBS);
+  return rows.flatMap((row) =>
+    (RECOVERY_JOB_TYPES as readonly string[]).includes(row.type)
+      ? [{ id: row.id, type: row.type as (typeof RECOVERY_JOB_TYPES)[number] }]
+      : [],
+  );
+}
+
+/** The newest `system.converge` that succeeded or failed, read by {@link lastConvergeFromJob}. */
+export async function readLastConverge(): Promise<LastConverge | null> {
+  const [row] = await db
+    .select({ id: adminJob.id, status: adminJob.status, result: adminJob.result })
+    .from(adminJob)
+    .where(
+      and(eq(adminJob.type, "system.converge"), inArray(adminJob.status, ["succeeded", "failed"])),
+    )
+    .orderBy(desc(adminJob.finishedAt), desc(adminJob.createdAt))
+    .limit(1);
+  return row ? lastConvergeFromJob(row) : null;
 }
 
 /** Whether a job of one of the types is queued or running. */
