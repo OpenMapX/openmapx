@@ -300,7 +300,12 @@ async function observeOperation(
   preserveCheckpointResult = false,
 ): Promise<unknown> {
   if (projected.terminal) await checkpointTerminalCopy(context, projection, projected);
-  if (!projected.terminal) context.signal.throwIfAborted();
+  // A cancelled job may still settle its own maintenance, and its cancellation
+  // waits for every operation it reserved, which it can only look up at the
+  // agent. A reserved settlement is therefore sent even when a cancel aborted
+  // the job meanwhile: left unsent, the agent would never know it.
+  const sendDespiteAbort = fresh && projected.kind === "configurationMaintenance.settle";
+  if (!projected.terminal && !sendDespiteAbort) context.signal.throwIfAborted();
   let terminalStatus: OpsJobStatus | undefined;
   const observer = new AbortController();
   const signal = AbortSignal.any([context.signal, observer.signal]);
@@ -403,7 +408,7 @@ async function observeOperation(
         projected.operation,
         projected.operationKey,
         {
-          signal,
+          signal: sendDespiteAbort ? observer.signal : signal,
           admissionAlreadyAttempted: !fresh,
           recoveryTimeoutMs: 2_000,
           ...(projected.attempt

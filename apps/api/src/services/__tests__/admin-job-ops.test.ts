@@ -1328,6 +1328,85 @@ it.each(["log", "checkpoint", "output"])(
   },
 );
 
+describe("a cancel that aborts the job while it reserves an operation", () => {
+  const maintenanceId = "6379840b-1fb1-41bc-a590-66c13de8b60d";
+  function agentClient(kind: OpsOperation["kind"]) {
+    let admitted: { operationKey: string; operationId: string } | undefined;
+    return {
+      execute: vi.fn(async (_operation: unknown, options: { operationKey: string }) => {
+        admitted = { operationKey: options.operationKey, operationId: "job1_reservedSettlement1" };
+        return { execution: "async", ...identity, kind, ...admitted, state: "queued" };
+      }),
+      status: vi.fn(async () => ({ ...identity, kind, ...admitted, state: "running" })),
+      events: vi.fn(async () => ({
+        version: 1,
+        operationId: admitted?.operationId,
+        nextCursor: 0,
+        terminal: false,
+        truncated: false,
+        events: [],
+      })),
+      lookup: vi.fn().mockRejectedValue(new OpsClientError("not_found", 404)),
+      cancel: vi.fn(),
+    };
+  }
+  function abortedContext() {
+    const ctx = context();
+    const controller = new AbortController();
+    ctx.signal = controller.signal;
+    // The cancel aborts the job's run while it writes the reservation.
+    ctx.checkpoint = vi.fn(async (value, _progress, _key, _address, operations) => {
+      controller.abort();
+      ctx.checkpointResult = structuredClone(value);
+      if (operations) ctx.protocol = { ...ctx.protocol, operations: structuredClone(operations) };
+    });
+    return ctx;
+  }
+
+  it("still sends the job's reserved maintenance settlement, so its cancellation can observe it", async () => {
+    const ctx = abortedContext();
+    const client = agentClient("configurationMaintenance.settle");
+    await expect(
+      executeAdminJobOperation(
+        ctx,
+        { kind: "configurationMaintenance.settle", maintenanceId, outcome: "complete" },
+        "configuration-maintenance.settle",
+        { client: client as never, pollIntervalMs: 1 },
+      ),
+    ).rejects.toBeDefined();
+    expect(client.execute).toHaveBeenCalledOnce();
+    const reserved = Object.values(readProjection(ctx.protocol, ctx.checkpointResult).operations);
+    expect(reserved).toEqual([
+      expect.objectContaining({
+        kind: "configurationMaintenance.settle",
+        operationId: "job1_reservedSettlement1",
+      }),
+    ]);
+    // The cancellation finds the settlement at the agent and stops it.
+    await expect(
+      cancelAdminJobOperations(ctx.checkpointResult, ctx.protocol, client as never, {
+        context: ctx,
+        pollIntervalMs: 1,
+      }),
+    ).resolves.toBe("pending");
+    expect(client.cancel).toHaveBeenCalledWith("job1_reservedSettlement1", expect.anything());
+  });
+
+  it("sends no other operation the job reserved before the abort", async () => {
+    const ctx = abortedContext();
+    const client = agentClient("backup.delete");
+    await expect(
+      executeAdminJobOperation(
+        ctx,
+        { kind: "backup.delete", backupId: "nightly" },
+        "admin-job.backup.delete",
+        { client: client as never, pollIntervalMs: 1 },
+      ),
+    ).rejects.toBeDefined();
+    expect(client.execute).not.toHaveBeenCalled();
+  });
+});
+
 describe("settleRemainingAdminJobOperations", () => {
   it("polls multiple expired never-admitted entries concurrently under one recovery window", async () => {
     vi.useFakeTimers();
