@@ -44,6 +44,8 @@ export type GetAdminSystemStatus200Release = {
   availableCreatedAt?: string;
   /** @pattern ^[a-f0-9]{40}$ */
   availableSourceRevision?: string;
+  /** @pattern ^[a-f0-9]{40}$ */
+  currentSourceRevision?: string;
   /**
    * @minimum 0
    * @maximum 9007199254740991

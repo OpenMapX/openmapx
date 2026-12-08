@@ -13,7 +13,9 @@ instance returns to the previous release:
   sentence that names the open update, and the operations agent refuses
   configuration maintenance. Collecting diagnostics stays allowed.
 - **Admin → System → Updates** shows the open update and offers to finish it
-  or return to the previous release, restoring its pre-update backup.
+  or return to the previous release, restoring its pre-update backup. The
+  return names the backup and its time and asks for the typed confirmation
+  `REVERT OPENMAPX`.
 - The web container has its own health check (`/healthz`) that answers while
   the API is stopped, and open tabs switch to a maintenance page that shows the
   update's state until the API is back.
@@ -48,6 +50,14 @@ pulls one small manifest image of the configured channel from the configured
 release registry. **Check for updates daily** (`updates.automaticCheck`, or
 `UPDATES_AUTOMATIC_CHECK=false` in `infra/docker/.env`) turns it off; **Check
 now** still works.
+
+**Admin → System → Updates** chooses the release channel from `stable`,
+`preview` and `main`, or an exact version or digest, and shows the last and
+next check with the last success and failure, the candidate's relation to the
+running release or why it cannot be applied, its impacts, whether it migrates
+the database, links to the release notes in between, the services that differ
+from their configuration with **Apply**, whether `.env` changed since the last
+apply, the steps of a running update and each update's outcome.
 
 A receipt written by `system update` of an earlier release cannot be resumed:
 `update apply --resume` refuses it as written by an earlier CLI.

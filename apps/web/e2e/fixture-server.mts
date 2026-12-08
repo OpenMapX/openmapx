@@ -391,9 +391,39 @@ const routes: Record<string, Route> = {
  * signed in only for a browser that carries {@link ADMIN_COOKIE}; journeys
  * without it stay signed out.
  */
-const adminFixtures: Record<string, Body> = JSON.parse(
+const baseAdminFixtures: Record<string, Body> = JSON.parse(
   readFileSync(new URL("./admin-fixtures.json", import.meta.url), "utf8"),
 );
+
+/**
+ * `FIXTURE_UPDATE_STATE`, the state the Updates page renders: `none`,
+ * `available`, `checking`, `updating`, `open` or `unreadable`, each a set of
+ * answers in `admin-update-states.json` merged over the admin fixtures.
+ * Unset, the admin fixtures answer as they are.
+ */
+const updateStates: Record<string, Record<string, object>> = JSON.parse(
+  readFileSync(new URL("./admin-update-states.json", import.meta.url), "utf8"),
+);
+const updateState = process.env.FIXTURE_UPDATE_STATE ?? "";
+if (updateState && !Object.hasOwn(updateStates, updateState))
+  throw new Error(
+    `FIXTURE_UPDATE_STATE must be one of ${Object.keys(updateStates).join(", ")}, not ${JSON.stringify(updateState)}.`,
+  );
+
+/** `base` with `overrides` merged in: objects field by field, anything else replaced. */
+function mergeFixture(base: unknown, overrides: unknown): unknown {
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+  if (!isRecord(base) || !isRecord(overrides)) return overrides;
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(overrides))
+    merged[key] = mergeFixture(base[key], value);
+  return merged;
+}
+
+const adminFixtures: Record<string, Body> = updateState
+  ? (mergeFixture(baseAdminFixtures, updateStates[updateState]) as Record<string, Body>)
+  : baseAdminFixtures;
 const ADMIN_COOKIE = "openmapx-fixture-admin=1";
 const SESSION_ROUTES = new Set(["/api/me", "/api/auth/get-session"]);
 

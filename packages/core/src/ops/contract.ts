@@ -1568,6 +1568,11 @@ export const OPS_RESULT_SCHEMAS = {
       .string()
       .regex(/^[a-f0-9]{40}$/)
       .optional(),
+    /** The running release's source commit, for the link that compares it with the candidate's. */
+    currentSourceRevision: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/)
+      .optional(),
     currentImagesBytes: z.number().int().nonnegative().safe().optional(),
     ...availableExtensionCompatibilityShape,
   }),
@@ -1593,6 +1598,11 @@ export const OPS_RESULT_SCHEMAS = {
     heldRoots: z.array(releaseRootHoldSchema).max(64).optional(),
     /** The services the current generation holds at an earlier image. Absent when there are none. */
     engineHolds: z.array(engineHoldSchema).max(64).optional(),
+    /**
+     * Whether `.env` differs from what the current generation recorded of it.
+     * Absent when no generation is current or its record cannot be read.
+     */
+    environmentChanged: z.boolean().optional(),
   }),
   /** The attempt the agent launched; its outcome is read through `release.status`. */
   "release.finish": z.strictObject({ attemptId: z.uuid() }),
@@ -1649,6 +1659,10 @@ export const OPS_RESULT_SCHEMAS = {
       availableReleases: z.array(z.string().max(128)).max(64).optional(),
       availableCreatedAt: timestampSchema.optional(),
       availableSourceRevision: z
+        .string()
+        .regex(/^[a-f0-9]{40}$/)
+        .optional(),
+      currentSourceRevision: z
         .string()
         .regex(/^[a-f0-9]{40}$/)
         .optional(),

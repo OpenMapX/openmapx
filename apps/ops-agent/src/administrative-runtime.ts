@@ -799,11 +799,10 @@ export function createDefaultReleaseEffects(
             relation,
           })
         : [];
-    const rawRevision = checked?.manifest.producer.sourceRevision;
-    const availableSourceRevision =
-      typeof rawRevision === "string" && SOURCE_REVISION_PATTERN.test(rawRevision)
-        ? rawRevision
-        : undefined;
+    const sourceRevision = (raw: unknown) =>
+      typeof raw === "string" && SOURCE_REVISION_PATTERN.test(raw) ? raw : undefined;
+    const availableSourceRevision = sourceRevision(checked?.manifest.producer.sourceRevision);
+    const currentSourceRevision = sourceRevision(applied?.manifest.producer.sourceRevision);
     const currentImagesBytes = applied ? await inspectCurrentImagesBytes(applied) : undefined;
     return {
       configuredSelector: configured.kind === "local" ? "local" : configured.selector,
@@ -814,6 +813,7 @@ export function createDefaultReleaseEffects(
               ? { currentVersion: applied.manifest.product.version }
               : {}),
             currentSequence: applied.manifest.sourceSequence,
+            ...(currentSourceRevision ? { currentSourceRevision } : {}),
             ...(currentImagesBytes !== undefined ? { currentImagesBytes } : {}),
           }
         : {}),

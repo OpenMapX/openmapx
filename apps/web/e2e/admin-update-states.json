@@ -1,0 +1,119 @@
+{
+  "none": {
+    "/api/admin/system": {
+      "images": [
+        {
+          "id": "api",
+          "name": "API",
+          "image": "ghcr.io/openmapx/api:2026.11.1",
+          "containerState": "running",
+          "runningImageId": "sha256:1a2b3c4d5e6f",
+          "localImageId": "sha256:1a2b3c4d5e6f",
+          "updateAvailable": false,
+          "releaseMember": true,
+          "status": "up-to-date"
+        },
+        {
+          "id": "web",
+          "name": "Web",
+          "image": "ghcr.io/openmapx/web:2026.11.1",
+          "containerState": "running",
+          "runningImageId": "sha256:2b3c4d5e6f7a",
+          "localImageId": "sha256:2b3c4d5e6f7a",
+          "updateAvailable": false,
+          "releaseMember": true,
+          "status": "up-to-date"
+        },
+        {
+          "id": "ops-agent",
+          "name": "Operations agent",
+          "image": "ghcr.io/openmapx/ops-agent:2026.11.1",
+          "containerState": "running",
+          "runningImageId": "sha256:4d5e6f7a8b9c",
+          "localImageId": "sha256:4d5e6f7a8b9c",
+          "updateAvailable": false,
+          "releaseMember": true,
+          "status": "up-to-date"
+        }
+      ],
+      "release": {
+        "availableReleaseId": "2026.11.1",
+        "availableVersion": "2026.11.1",
+        "relation": "same"
+      }
+    }
+  },
+  "available": {
+    "/api/admin/system": {
+      "drift": { "count": 2 },
+      "environmentChanged": true,
+      "release": {
+        "configuredSelector": "stable",
+        "checkedSelector": "stable",
+        "currentReleaseId": "v1.0.0",
+        "currentVersion": "1.0.0",
+        "availableReleaseId": "v1.1.0",
+        "availableVersion": "1.1.0",
+        "availableReleases": ["1.0.1", "1.1.0"],
+        "availableImpacts": ["migration", "security"],
+        "migratesDatabase": true,
+        "availableExtensionProtocols": { "platform": "1.2", "webPlatform": "2.0" },
+        "availableIncompatibleExtensions": []
+      }
+    },
+    "/api/admin/platform/configuration": {
+      "configuration": { "releaseSelector": { "source": "database", "value": "stable" } },
+      "values": { "releaseSelector": "stable" }
+    }
+  },
+  "checking": {
+    "/api/admin/system": {
+      "lastCheck": {
+        "at": "2026-12-08T09:02:00.000Z",
+        "outcome": "checking",
+        "lastSuccessAt": "2026-12-07T05:11:00.000Z",
+        "error": "The release registry did not answer within 30 seconds."
+      }
+    }
+  },
+  "updating": {
+    "/api/admin/system": {
+      "update": {
+        "updateId": "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f",
+        "fromRelease": "2026.11.1",
+        "toRelease": "2026.11.2",
+        "outcome": null,
+        "phase": "migrating",
+        "open": false,
+        "failedService": null,
+        "message": null,
+        "backup": { "name": "pre-update-20261208-0912", "createdAt": null }
+      }
+    }
+  },
+  "open": {
+    "/api/admin/system": {
+      "update": {
+        "updateId": "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f",
+        "fromRelease": "2026.11.1",
+        "toRelease": "2026.11.2",
+        "outcome": "partial",
+        "phase": "replacing",
+        "open": true,
+        "failedService": "api",
+        "message": "api did not become healthy within 300 seconds",
+        "backup": {
+          "name": "pre-update-20261208-0912",
+          "createdAt": "2026-12-08T09:12:41.000Z"
+        }
+      },
+      "environmentChanged": true
+    }
+  },
+  "unreadable": {
+    "/api/admin/system": {
+      "update": null,
+      "lastUpdateUnreadable": true
+    }
+  }
+}

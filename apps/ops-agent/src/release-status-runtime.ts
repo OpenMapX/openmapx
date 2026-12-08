@@ -64,7 +64,13 @@ export async function releaseStatus(
       }
     }
     if (update === null)
-      return { update: null, progress: null, open: false, ...currentEngineHolds(deps.infraDir) };
+      return {
+        update: null,
+        progress: null,
+        open: false,
+        ...currentEngineHolds(deps.infraDir),
+        ...environmentChanged(deps.infraDir),
+      };
     progress = services.readReleaseProgress(deps.infraDir, update.updateId);
     open = openUpdate?.update.updateId === update.updateId;
   } catch {
@@ -81,7 +87,22 @@ export async function releaseStatus(
     ...(hardlinks === undefined ? {} : { hardlinks }),
     ...(heldRoots.length ? { heldRoots } : {}),
     ...currentEngineHolds(deps.infraDir),
+    ...environmentChanged(deps.infraDir),
   };
+}
+
+/**
+ * Whether `.env` differs from what the current generation recorded of it;
+ * nothing when no generation is current or either side cannot be read.
+ */
+function environmentChanged(infraDir: string): { environmentChanged?: boolean } {
+  try {
+    const revisionId = services.currentConfigurationGeneration(infraDir);
+    if (revisionId === null) return {};
+    return { environmentChanged: services.environmentDifference(infraDir, revisionId).changed };
+  } catch {
+    return {};
+  }
 }
 
 /** The services the current generation holds at an earlier image; nothing when there are none or they cannot be read. */

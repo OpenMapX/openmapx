@@ -7,6 +7,7 @@ import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
 import FormControlLabel from "@mui/material/FormControlLabel";
+import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
@@ -67,6 +68,70 @@ const emptyConfirmations = {
   passkeys: false,
   alternateLogin: false,
 };
+
+/** The channels offered by name; any other selector is an exact version or digest. */
+const RELEASE_CHANNELS = ["stable", "preview", "main"] as const;
+const EXACT_SELECTOR = "exact";
+
+/**
+ * The release selector as a channel select whose last option, "Exact version
+ * or digest", opens a text field for that selector.
+ */
+function ReleaseChannelField({
+  label,
+  value,
+  disabled,
+  helperText,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  disabled: boolean;
+  helperText: string;
+  onChange: (selector: string) => void;
+}) {
+  const t = useTranslations("adminSettings.platform");
+  const [exactChosen, setExactChosen] = useState(false);
+  const named = (RELEASE_CHANNELS as readonly string[]).includes(value);
+  const choice = named && !exactChosen ? value : EXACT_SELECTOR;
+  return (
+    <Stack sx={{ gap: 1.5 }}>
+      <TextField
+        select
+        label={label}
+        value={choice}
+        disabled={disabled}
+        helperText={helperText}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (next === EXACT_SELECTOR) {
+            setExactChosen(true);
+            if (named) onChange("");
+          } else {
+            setExactChosen(false);
+            onChange(next);
+          }
+        }}
+      >
+        {[...RELEASE_CHANNELS, EXACT_SELECTOR].map((channel) => (
+          <MenuItem key={channel} value={channel}>
+            {t("channelOption", { channel })}
+          </MenuItem>
+        ))}
+      </TextField>
+      {choice === EXACT_SELECTOR && (
+        <TextField
+          label={t("exactSelector")}
+          value={value}
+          disabled={disabled}
+          helperText={t("exactSelectorHelp")}
+          autoComplete="off"
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+    </Stack>
+  );
+}
 
 /** Effective ownership and retained job links stay available after a browser reconnect. */
 class PlatformScopeError extends AdminDisplayError {}
@@ -385,22 +450,37 @@ function PlatformForm({
             }
             sx={{ gap: 0.75, maxWidth: 560, scrollMarginTop: 80 }}
           >
-            <TextField
-              label={label}
-              value={value ?? ""}
-              disabled={!managed || working || busy}
-              type={key === "backupRetentionDays" ? "number" : "text"}
-              helperText={t("fieldHelp", {
-                help: t(`fields.${key}.help`),
-                source: view.sources[key],
-              })}
-              onChange={(e) =>
-                edit(key, {
-                  source: "database",
-                  value: key === "backupRetentionDays" ? Number(e.target.value) : e.target.value,
-                } as Configuration[Field])
-              }
-            />
+            {key === "releaseSelector" ? (
+              <ReleaseChannelField
+                label={label}
+                value={typeof value === "string" ? value : ""}
+                disabled={!managed || working || busy}
+                helperText={t("fieldHelp", {
+                  help: t(`fields.${key}.help`),
+                  source: view.sources[key],
+                })}
+                onChange={(selector) =>
+                  edit(key, { source: "database", value: selector } as Configuration[Field])
+                }
+              />
+            ) : (
+              <TextField
+                label={label}
+                value={value ?? ""}
+                disabled={!managed || working || busy}
+                type={key === "backupRetentionDays" ? "number" : "text"}
+                helperText={t("fieldHelp", {
+                  help: t(`fields.${key}.help`),
+                  source: view.sources[key],
+                })}
+                onChange={(e) =>
+                  edit(key, {
+                    source: "database",
+                    value: key === "backupRetentionDays" ? Number(e.target.value) : e.target.value,
+                  } as Configuration[Field])
+                }
+              />
+            )}
             <Button
               sx={{ alignSelf: "start" }}
               disabled={working || busy}

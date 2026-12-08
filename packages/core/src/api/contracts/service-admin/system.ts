@@ -1,4 +1,5 @@
 import z from "zod/v4";
+import type { ReleaseOutcome } from "../../../ops/release-helper-records";
 import { RELEASE_REFUSAL_CODES, RELEASE_RELATIONS } from "../../../services/release-selection";
 import { storageStatusSchema, unavailableSchema } from "../../../storage/storage-schema";
 import { type AdminOperation, adminCommonResponses, adminJson } from "../admin";
@@ -28,9 +29,91 @@ export const adminSystemImageSchema = z.strictObject({
   releaseMember: z.boolean(),
   status: z.enum(["up-to-date", "update-available", "not-running", "unknown"]),
 });
+const isoTimeSchema = z.iso.datetime({ offset: true });
+/** The outcomes of an update, as `release.status` reports them. */
+export const ADMIN_SYSTEM_UPDATE_OUTCOMES = [
+  "committed",
+  "contained",
+  "rolled_back",
+  "partial",
+  "reverted",
+  "unknown",
+] as const satisfies readonly ReleaseOutcome[];
+/**
+ * The newest recorded update. `outcome` and `phase` are null before its
+ * helper wrote progress; `open` means finishing it or returning to
+ * `fromRelease` is the only way on. `backup` is the pre-update backup the
+ * return restores; its `createdAt` is null when the backup list could not be
+ * read or no longer holds it.
+ */
+export const adminSystemUpdateSchema = z.strictObject({
+  updateId: z.uuid(),
+  fromRelease: z.string().max(128),
+  toRelease: z.string().max(128),
+  outcome: z.enum(ADMIN_SYSTEM_UPDATE_OUTCOMES).nullable(),
+  phase: z.string().max(64).nullable(),
+  open: z.boolean(),
+  failedService: z.string().max(128).nullable(),
+  message: z.string().max(1024).nullable(),
+  backup: z
+    .strictObject({ name: z.string().max(128), createdAt: isoTimeSchema.nullable() })
+    .nullable(),
+});
+/**
+ * The scheduled update check. `outcome` is `checking` while an attempt runs;
+ * `error` is the error of the last finished attempt, kept while a later one
+ * runs, so it is the last failure rather than the running check's.
+ */
+export const adminSystemUpdateCheckSchema = z.strictObject({
+  at: isoTimeSchema,
+  outcome: z.enum(["succeeded", "failed", "checking"]),
+  lastSuccessAt: isoTimeSchema.nullable(),
+  error: z.string().max(1000).nullable(),
+});
 export const adminSystemStatusSchema = z.strictObject({
   deployment: adminSystemDeploymentSchema,
   images: z.array(adminSystemImageSchema),
+  /**
+   * Null when no update was recorded; see `lastUpdateUnreadable`. This and the
+   * other update fields are always sent; they are optional so that a host CLI
+   * of a newer release can still read the status of the API it updates.
+   */
+  update: adminSystemUpdateSchema.nullable().optional(),
+  /** Present, with `update` null, when the agent did not say: unknown, not "no update". */
+  lastUpdateUnreadable: z.literal(true).optional(),
+  /** Finish or revert roots the agent keeps held because their state cannot be read. */
+  heldRoots: z
+    .array(
+      z.strictObject({
+        leaseId: z.uuid(),
+        reason: z.enum(["attempts_unreadable", "row_unreadable", "maintenance_unreadable"]),
+        since: isoTimeSchema,
+      }),
+    )
+    .max(64)
+    .optional(),
+  /** Services the PostgreSQL major guard keeps at an earlier image. */
+  engineHolds: z
+    .array(
+      z.strictObject({
+        serviceId: z.string().max(64),
+        imageMajor: z.number().int().positive(),
+        foundMajors: z.array(z.number().int().positive()).max(16),
+        heldImage: z.string().max(512),
+      }),
+    )
+    .max(64)
+    .optional(),
+  /** How many services differ from the current configuration; null when unknown. */
+  drift: z.strictObject({ count: z.number().int().nonnegative() }).nullable().optional(),
+  /** Whether `.env` changed since the last apply; false when the agent does not say. */
+  environmentChanged: z.boolean().optional(),
+  /** Null before the first scheduled check; see `lastCheckUnreadable`. */
+  lastCheck: adminSystemUpdateCheckSchema.nullable().optional(),
+  /** Present, with `lastCheck` null, when the check's record could not be read. */
+  lastCheckUnreadable: z.literal(true).optional(),
+  /** When the next scheduled check is due; null when automatic checks are off or unknown. */
+  nextCheckAt: isoTimeSchema.nullable().optional(),
   release: z.strictObject({
     configuredSelector: z.string().optional(),
     /** The release the applied configuration pins, which the services run. */
@@ -62,6 +145,10 @@ export const adminSystemStatusSchema = z.strictObject({
     availableReleases: z.array(z.string().max(128)).max(64).optional(),
     availableCreatedAt: z.iso.datetime({ offset: true }).optional(),
     availableSourceRevision: z
+      .string()
+      .regex(/^[a-f0-9]{40}$/)
+      .optional(),
+    currentSourceRevision: z
       .string()
       .regex(/^[a-f0-9]{40}$/)
       .optional(),
@@ -186,3 +273,4 @@ export const systemAdminOperations = {
 
 export type AdminSystemStatus = z.infer<typeof adminSystemStatusSchema>;
 export type AdminSystemImage = z.infer<typeof adminSystemImageSchema>;
+export type AdminSystemUpdate = z.infer<typeof adminSystemUpdateSchema>;

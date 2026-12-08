@@ -1,6 +1,14 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parseOpsResult, parseReceivedOpsResult, type ReleaseOutcome } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -77,6 +85,36 @@ function writeUpdate(
     writeFileSync(file(updateId, "progress.json"), JSON.stringify({ ...value, updateId }), {
       mode: 0o600,
     });
+}
+
+/** Commits a current generation with one service and the given engine holds. */
+function commitGeneration(holds: services.EngineHold[]) {
+  return services.commitConfigurationGeneration({
+    infraDir,
+    services: [
+      {
+        manifest: {
+          id: "postgis",
+          name: "postgis",
+          version: "1.0.0",
+          quality: "built-in",
+          container: { image: "example/postgis", tag: "18" },
+        },
+        directory: "/trusted/services/postgis",
+        isBuiltIn: true,
+        enabled: true,
+      },
+    ],
+    input: {
+      domain: "maps.example.test",
+      selectedRoots: ["postgis"],
+      serviceConfigs: [],
+      integrationConfigs: [],
+      serviceSecrets: [],
+    },
+    release: null,
+    engineHolds: holds,
+  });
 }
 
 function maintenanceRelease(value: { hardlinks: "unchanged" | "applied" | "failed" | null }) {
@@ -179,33 +217,7 @@ describe("release.status", () => {
       foundMajors: [18],
       heldImage: currentPostgisImage,
     };
-    const writeEngineHolds = (holds: services.EngineHold[]) =>
-      services.commitConfigurationGeneration({
-        infraDir,
-        services: [
-          {
-            manifest: {
-              id: "postgis",
-              name: "postgis",
-              version: "1.0.0",
-              quality: "built-in",
-              container: { image: "example/postgis", tag: "18" },
-            },
-            directory: "/trusted/services/postgis",
-            isBuiltIn: true,
-            enabled: true,
-          },
-        ],
-        input: {
-          domain: "maps.example.test",
-          selectedRoots: ["postgis"],
-          serviceConfigs: [],
-          integrationConfigs: [],
-          serviceSecrets: [],
-        },
-        release: null,
-        engineHolds: holds,
-      });
+    const writeEngineHolds = commitGeneration;
     await expect(status({})).resolves.not.toHaveProperty("engineHolds");
     await writeEngineHolds([]);
     await expect(status({})).resolves.not.toHaveProperty("engineHolds");
@@ -215,6 +227,34 @@ describe("release.status", () => {
     const result = await status();
     expect(result).toMatchObject({ engineHolds: [hold] });
     expect(parseOpsResult("release.status", result)).toEqual(result);
+  });
+
+  it("reports whether .env differs from the current generation's environment record", async () => {
+    writeFileSync(join(infraDir, ".env"), "DOMAIN=maps.example.test\n", { mode: 0o600 });
+    await expect(status({})).resolves.not.toHaveProperty("environmentChanged");
+    await commitGeneration([]);
+    await expect(status({})).resolves.toMatchObject({ environmentChanged: false });
+    appendFileSync(join(infraDir, ".env"), "NEW_VAR=1\n");
+    await expect(status({})).resolves.toMatchObject({ environmentChanged: true });
+    writeUpdate(u1, progress("partial"));
+    const result = await status();
+    expect(result).toMatchObject({ open: true, environmentChanged: true });
+    expect(parseOpsResult("release.status", result)).toEqual(result);
+  });
+
+  it("leaves environmentChanged out when the generation's environment record cannot be read", async () => {
+    await commitGeneration([]);
+    const revisionId = services.currentConfigurationGeneration(infraDir);
+    if (!revisionId) throw new Error("no current generation");
+    const record = join(
+      dirname(services.configurationGenerationComposeFile(infraDir, revisionId)),
+      "env.json",
+    );
+    chmodSync(record, 0o600);
+    writeFileSync(record, "{");
+    const result = await status({});
+    expect(result).not.toHaveProperty("environmentChanged");
+    expect(result).toMatchObject({ update: null, open: false });
   });
 
   it("fails as needing recovery when an update record cannot be read", async () => {

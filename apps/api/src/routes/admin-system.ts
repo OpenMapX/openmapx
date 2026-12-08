@@ -1,4 +1,4 @@
-import { HOST_MUTATING_JOB_TYPES } from "@openmapx/core/api-contracts";
+import { type AdminSystemStatus, HOST_MUTATING_JOB_TYPES } from "@openmapx/core/api-contracts";
 import type { SYSTEM_MAINTENANCE_JOB_TYPES } from "@openmapx/core/jobs";
 import type { ReceivedOpsResultFor } from "@openmapx/core/ops";
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
@@ -11,6 +11,7 @@ import { jobRunner } from "../services/job-runner";
 import { UpdateOpenConflict, UpdateOpenUnknown } from "../services/open-update-guard";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
 import { readReleaseStatus } from "../services/release-status";
+import { resolveSetting } from "../services/settings";
 import { readStorageStatus } from "../services/storage-status";
 import {
   findSystemUpdateRequest,
@@ -18,7 +19,9 @@ import {
   SystemUpdateRequestConflict,
   systemUpdateRequest,
 } from "../services/system-update-request";
+import { scheduledUpdateCheckAt } from "../services/update-check";
 import { updatePreflight } from "../services/update-preflight";
+import { readUpdateCheckState } from "../services/update-summary";
 import { writeAuditLog } from "../utils/audit-log";
 import { systemMaintenanceLimit, systemUpdateCheckLimit } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
@@ -115,6 +118,101 @@ function coreImages(
             ? "not-running"
             : "unknown",
   }));
+}
+
+type StatusUpdateFields = Pick<
+  AdminSystemStatus,
+  "update" | "lastUpdateUnreadable" | "heldRoots" | "engineHolds" | "environmentChanged"
+>;
+
+/** The pre-update backup's time from the agent's backup list; null when it cannot be read there. */
+async function backupCreatedAt(backupId: string, identity: string): Promise<string | null> {
+  try {
+    const inventory = await executeAndWait(
+      createApiOpsClient(),
+      { kind: "backup.list" },
+      createDurableOpsKey("admin.system.backup.list", identity),
+      { signal: AbortSignal.timeout(30_000) },
+    );
+    return inventory.backups.find((backup) => backup.backupId === backupId)?.createdAt ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The newest update as the Updates page shows it, from `release.status`. The
+ * backup list is read only when the page names the backup's time: while the
+ * update is open, and after a return to the previous release.
+ */
+async function updateState(identity: string): Promise<StatusUpdateFields> {
+  const status = await readReleaseStatus();
+  if ("unavailable" in status)
+    return { update: null, lastUpdateUnreadable: true, environmentChanged: false };
+  const { update, progress } = status;
+  const outcome = progress?.outcome ?? null;
+  const backupId = update?.backupId ?? null;
+  const createdAt =
+    backupId && (status.open || outcome === "reverted")
+      ? await backupCreatedAt(backupId, identity)
+      : null;
+  return {
+    update: update
+      ? {
+          updateId: update.updateId,
+          fromRelease: update.from.releaseId,
+          toRelease: update.to.releaseId,
+          outcome,
+          phase: progress?.phase ? progress.phase : null,
+          open: status.open,
+          failedService: progress?.failedService ?? null,
+          message: progress?.message ?? null,
+          backup: backupId ? { name: backupId, createdAt } : null,
+        }
+      : null,
+    ...(status.heldRoots?.length ? { heldRoots: status.heldRoots } : {}),
+    ...(status.engineHolds?.length ? { engineHolds: status.engineHolds } : {}),
+    environmentChanged: status.environmentChanged ?? false,
+  };
+}
+
+/** How many services differ from the current configuration; null when the agent cannot say. */
+async function driftCount(identity: string): Promise<{ count: number } | null> {
+  try {
+    const inspection = await executeAndWait(
+      createApiOpsClient(),
+      { kind: "services.inspect" },
+      createDurableOpsKey("admin.system.services.inspect", identity),
+      { signal: AbortSignal.timeout(30_000) },
+    );
+    return {
+      count: inspection.services.filter(
+        (service) => service.drift !== undefined && service.drift !== "current",
+      ).length,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** The scheduled check and, while it is turned on, when it is next due. */
+async function checkState(): Promise<
+  Pick<AdminSystemStatus, "lastCheck" | "lastCheckUnreadable" | "nextCheckAt">
+> {
+  const { lastAttemptAt, ...check } = await readUpdateCheckState();
+  let automatic: boolean;
+  try {
+    automatic = (await resolveSetting("updates.automaticCheck")) === true;
+  } catch {
+    automatic = false;
+  }
+  return {
+    ...check,
+    nextCheckAt:
+      automatic && !check.lastCheckUnreadable
+        ? scheduledUpdateCheckAt(lastAttemptAt).toISOString()
+        : null,
+  };
 }
 
 function requestIdentity(request: {
@@ -233,10 +331,19 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
   });
 
   registerServiceAdminRoute(app, "getAdminSystemStatus", async (request) => {
-    const { deployment, inspection } = await deploymentState(requestIdentity(request));
+    const identity = requestIdentity(request);
+    const [{ deployment, inspection }, update, drift, check] = await Promise.all([
+      deploymentState(identity),
+      updateState(identity),
+      driftCount(identity),
+      checkState(),
+    ]);
     return {
       deployment,
       images: coreImages(inspection.services),
+      ...update,
+      drift,
+      ...check,
       release: await withExtensionManifestRequirements(inspection.release, request.log),
     };
   });

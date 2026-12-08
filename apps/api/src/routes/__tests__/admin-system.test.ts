@@ -33,10 +33,44 @@ const systemInspection = {
   services: [apiService],
 };
 const runningRelease = { currentReleaseId: "release-old", currentImagesBytes: 3e9 };
+const serviceDrift: { services: Array<{ serviceId: string; drift?: string }> } = {
+  services: [
+    { serviceId: "api", drift: "current" },
+    { serviceId: "web", drift: "definition" },
+    { serviceId: "redis", drift: "missing" },
+    { serviceId: "traefik" },
+  ],
+};
+const backupInventory = {
+  backups: [
+    { backupId: "pre-update-0", createdAt: "2026-11-30T04:23:00.000Z" },
+    { backupId: "pre-update-1", createdAt: "2026-12-01T04:23:00.000Z" },
+  ],
+};
 const executeAndWait = vi.fn(
   async (_client: unknown, operation: { kind: string }): Promise<unknown> =>
-    operation.kind === "release.inspect" ? runningRelease : systemInspection,
+    operation.kind === "release.inspect"
+      ? runningRelease
+      : operation.kind === "services.inspect"
+        ? serviceDrift
+        : operation.kind === "backup.list"
+          ? backupInventory
+          : systemInspection,
 );
+const checkRow = vi.fn(async (): Promise<unknown> => null);
+const resolveSetting = vi.fn(async (_key: string): Promise<unknown> => true);
+const nextCheck = new Date("2026-12-09T05:12:00.000Z");
+const scheduledUpdateCheckAt = vi.fn((_lastAttemptAt: Date | null) => nextCheck);
+vi.mock("../../services/update-check-store", () => ({
+  readUpdateCheck: () => checkRow(),
+  readSavedPlatformConfiguration: async () => undefined,
+}));
+vi.mock("../../services/settings", () => ({
+  resolveSetting: (key: string) => resolveSetting(key),
+}));
+vi.mock("../../services/update-check", () => ({
+  scheduledUpdateCheckAt: (lastAttemptAt: Date | null) => scheduledUpdateCheckAt(lastAttemptAt),
+}));
 const opsClient = {};
 const roomyFilesystem = (id: string, sharedWith: string[] = []) => ({
   id,
@@ -142,6 +176,10 @@ afterEach(() => {
   audit.mockClear();
   readStorageStatus.mockReset().mockResolvedValue(roomyStorage);
   readReleaseStatus.mockReset().mockResolvedValue(closedRelease);
+  checkRow.mockReset().mockResolvedValue(null);
+  resolveSetting.mockReset().mockResolvedValue(true);
+  scheduledUpdateCheckAt.mockClear();
+  executeAndWait.mockClear();
 });
 
 describe("admin system routes", () => {
@@ -219,9 +257,192 @@ describe("admin system routes", () => {
       releaseMember: true,
       status: "update-available",
     });
-    expect(executeAndWait.mock.calls.map((call) => (call[1] as { kind: string }).kind)).toEqual([
-      "system.inspect",
-    ]);
+    // No update is recorded, so the backup list is not read.
+    expect(
+      executeAndWait.mock.calls.map((call) => (call[1] as { kind: string }).kind).sort(),
+    ).toEqual(["services.inspect", "system.inspect"]);
+  });
+
+  describe("the update state the Updates page shows", () => {
+    const updateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
+    const recordedUpdate = (backupId: string | null) => ({
+      updateId,
+      apiJobId: null,
+      maintenanceId: null,
+      from: { releaseId: "1.0.0" },
+      to: { releaseId: "1.1.0" },
+      backupId,
+      createdAt: "2026-12-01T04:20:00.000Z",
+    });
+    const progressOf = (outcome: string | null, phase = "replacing") => ({
+      outcome,
+      phase,
+      failedService: "api",
+      message: "api did not become healthy",
+      updatedAt: "2026-12-01T04:40:00.000Z",
+    });
+
+    it("accepts every outcome the agent reports", async () => {
+      const { ADMIN_SYSTEM_UPDATE_OUTCOMES } = await import("@openmapx/core/api-contracts");
+      const { RELEASE_OUTCOMES } = await import("@openmapx/core/ops");
+      expect(ADMIN_SYSTEM_UPDATE_OUTCOMES).toEqual(RELEASE_OUTCOMES);
+    });
+
+    it("fills environmentChanged from release.status, false when the agent leaves it out", async () => {
+      readReleaseStatus.mockResolvedValueOnce({ ...closedRelease, environmentChanged: true });
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        environmentChanged: true,
+      });
+      readReleaseStatus.mockResolvedValueOnce(closedRelease);
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        environmentChanged: false,
+      });
+    });
+
+    it("reports no update, the drift count and the scheduled check", async () => {
+      checkRow.mockResolvedValueOnce({
+        lastAttemptAt: new Date("2026-12-08T05:00:00.000Z"),
+        lastSuccessAt: new Date("2026-12-07T05:00:00.000Z"),
+        lastError: "The registry did not answer",
+        lastReportedUpdateId: null,
+        resolveOperationKey: null,
+      });
+      const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+      expect(body).toMatchObject({
+        update: null,
+        drift: { count: 2 },
+        environmentChanged: false,
+        lastCheck: {
+          at: "2026-12-08T05:00:00.000Z",
+          outcome: "failed",
+          lastSuccessAt: "2026-12-07T05:00:00.000Z",
+          error: "The registry did not answer",
+        },
+        nextCheckAt: nextCheck.toISOString(),
+      });
+      expect(body).not.toHaveProperty("lastUpdateUnreadable");
+      expect(body).not.toHaveProperty("lastCheckUnreadable");
+      expect(scheduledUpdateCheckAt).toHaveBeenCalledWith(new Date("2026-12-08T05:00:00.000Z"));
+    });
+
+    it("reports a running check as checking and keeps the last finished attempt's error", async () => {
+      checkRow.mockResolvedValueOnce({
+        lastAttemptAt: new Date("2026-12-08T05:00:00.000Z"),
+        lastSuccessAt: null,
+        lastError: "The registry did not answer",
+        lastReportedUpdateId: null,
+        resolveOperationKey: `opk1_${"b".repeat(43)}`,
+      });
+      const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+      expect(body.lastCheck).toEqual({
+        at: "2026-12-08T05:00:00.000Z",
+        outcome: "checking",
+        lastSuccessAt: null,
+        error: "The registry did not answer",
+      });
+    });
+
+    it("has no next check while automatic checks are off, and none known when the check cannot be read", async () => {
+      resolveSetting.mockResolvedValueOnce(false);
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        lastCheck: null,
+        nextCheckAt: null,
+      });
+      checkRow.mockRejectedValueOnce(new Error("database unavailable"));
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        lastCheck: null,
+        lastCheckUnreadable: true,
+        nextCheckAt: null,
+      });
+    });
+
+    it("reports the update state as unreadable, never as no update, when the agent does not say", async () => {
+      readReleaseStatus.mockResolvedValueOnce({ unavailable: true, unreadable: true });
+      const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+      expect(body).toMatchObject({ update: null, lastUpdateUnreadable: true });
+    });
+
+    it("reports an open update with its backup's time, its held roots and engine holds", async () => {
+      const heldRoot = {
+        leaseId: "33333333-3333-4333-8333-333333333333",
+        reason: "attempts_unreadable",
+        since: "2026-12-08T10:00:00.000Z",
+      };
+      const engineHold = {
+        serviceId: "postgis",
+        imageMajor: 19,
+        foundMajors: [18],
+        heldImage: `ghcr.io/baosystems/postgis:18-3.6@sha256:${"d".repeat(64)}`,
+      };
+      readReleaseStatus.mockResolvedValueOnce({
+        update: recordedUpdate("pre-update-1"),
+        progress: progressOf("partial"),
+        open: true,
+        heldRoots: [heldRoot],
+        engineHolds: [engineHold],
+        environmentChanged: true,
+      });
+      const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+      expect(body).toMatchObject({
+        update: {
+          updateId,
+          fromRelease: "1.0.0",
+          toRelease: "1.1.0",
+          outcome: "partial",
+          phase: "replacing",
+          open: true,
+          failedService: "api",
+          message: "api did not become healthy",
+          backup: { name: "pre-update-1", createdAt: "2026-12-01T04:23:00.000Z" },
+        },
+        heldRoots: [heldRoot],
+        engineHolds: [engineHold],
+        environmentChanged: true,
+      });
+    });
+
+    it("names the backup without a time when the backup list cannot be read or lacks it", async () => {
+      readReleaseStatus.mockResolvedValueOnce({
+        update: recordedUpdate("pre-update-9"),
+        progress: progressOf("unknown"),
+        open: true,
+      });
+      expect(
+        (await app.inject({ method: "GET", url: "/admin/system" })).json().update,
+      ).toMatchObject({ backup: { name: "pre-update-9", createdAt: null } });
+    });
+
+    it("reads no backup list for an update in progress, and reports its phase without an outcome", async () => {
+      readReleaseStatus.mockResolvedValueOnce({
+        update: recordedUpdate("pre-update-1"),
+        progress: progressOf(null, "migrating"),
+        open: false,
+      });
+      const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+      expect(body.update).toMatchObject({
+        outcome: null,
+        phase: "migrating",
+        open: false,
+        backup: { name: "pre-update-1", createdAt: null },
+      });
+      expect(
+        executeAndWait.mock.calls.map((call) => (call[1] as { kind: string }).kind),
+      ).not.toContain("backup.list");
+    });
+
+    it("reports the drift as unknown when the agent cannot inspect the services", async () => {
+      executeAndWait.mockImplementationOnce(async (_client, operation) => {
+        if (operation.kind === "services.inspect") throw new Error("agent unavailable");
+        return systemInspection;
+      });
+      executeAndWait.mockImplementationOnce(async (_client, operation) => {
+        if (operation.kind === "services.inspect") throw new Error("agent unavailable");
+        return systemInspection;
+      });
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        drift: null,
+      });
+    });
   });
 
   it("adds the installed extensions' own requirements the checked release does not meet", async () => {

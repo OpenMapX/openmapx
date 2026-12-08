@@ -91,6 +91,45 @@ function checkOutcome(row: UpdateCheckRow, lastAttemptAt: Date) {
     : ("failed" as const);
 }
 
+/**
+ * The scheduled check's state without the channel and release
+ * {@link ApiUpdateSummary} adds: the same `lastCheck` fields otherwise, and
+ * `lastAttemptAt` for the next due time (null when unknown).
+ */
+export interface UpdateCheckState {
+  lastCheck: {
+    at: string;
+    outcome: "succeeded" | "failed" | "checking";
+    lastSuccessAt: string | null;
+    error: string | null;
+  } | null;
+  lastCheckUnreadable?: true;
+  lastAttemptAt: Date | null;
+}
+
+function checkState(row: UpdateCheckRow | null | "unreadable"): UpdateCheckState {
+  if (row === "unreadable")
+    return { lastCheck: null, lastCheckUnreadable: true, lastAttemptAt: null };
+  const lastAttemptAt = row?.lastAttemptAt ?? null;
+  return {
+    lastCheck:
+      row && lastAttemptAt
+        ? {
+            at: lastAttemptAt.toISOString(),
+            outcome: checkOutcome(row, lastAttemptAt),
+            lastSuccessAt: row.lastSuccessAt?.toISOString() ?? null,
+            error: row.lastError,
+          }
+        : null,
+    lastAttemptAt,
+  };
+}
+
+/** See {@link UpdateCheckState}; reads the database only. */
+export async function readUpdateCheckState(): Promise<UpdateCheckState> {
+  return checkState(await readCheckRow());
+}
+
 /** See {@link ApiUpdateSummary}. */
 export async function readUpdateSummary(): Promise<ApiUpdateSummary> {
   const [row, inspection, status] = await Promise.all([
@@ -98,20 +137,20 @@ export async function readUpdateSummary(): Promise<ApiUpdateSummary> {
     inspectCachedRelease(),
     readReleaseStatus(),
   ]);
-  const unreadable = row === "unreadable";
-  const lastAttemptAt = !unreadable ? (row?.lastAttemptAt ?? null) : null;
-  const lastCheck: ApiUpdateSummary["lastCheck"] =
-    !unreadable && row && lastAttemptAt
-      ? {
-          at: lastAttemptAt.toISOString(),
-          outcome: checkOutcome(row, lastAttemptAt),
-          selector: inspection?.configuredSelector ?? (await configuredSelector()),
-          releaseId: inspection?.availableReleaseId ?? null,
-          lastSuccessAt: row.lastSuccessAt?.toISOString() ?? null,
-          error: row.lastError,
-        }
-      : null;
-  const checkPart = unreadable ? { lastCheck, lastCheckUnreadable: true as const } : { lastCheck };
+  const state = checkState(row);
+  const lastCheck: ApiUpdateSummary["lastCheck"] = state.lastCheck
+    ? {
+        at: state.lastCheck.at,
+        outcome: state.lastCheck.outcome,
+        selector: inspection?.configuredSelector ?? (await configuredSelector()),
+        releaseId: inspection?.availableReleaseId ?? null,
+        lastSuccessAt: state.lastCheck.lastSuccessAt,
+        error: state.lastCheck.error,
+      }
+    : null;
+  const checkPart = state.lastCheckUnreadable
+    ? { lastCheck, lastCheckUnreadable: true as const }
+    : { lastCheck };
   if ("unavailable" in status)
     return { ...checkPart, lastUpdate: null, lastUpdateUnreadable: true };
   const { update, progress } = status;

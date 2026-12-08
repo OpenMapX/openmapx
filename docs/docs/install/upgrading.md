@@ -152,10 +152,10 @@ the next look, five minutes later. A restart does not add requests: the time of
 the last attempt, and a request still in flight, are kept in the database.
 
 The check is not an admin job and does not appear in Activity.
-**Admin → System → Updates** shows when the release was last checked and when the
-next scheduled check is due. A scheduled check that fails is recorded with its
-error, and after seven days without a successful check the instance raises an
-attention item. **Check now** there, or `pnpm openmapx update check`, still runs
+**Admin → System → Updates** shows when the release was last checked, how that
+check ended, its last success and last failure, and when the next scheduled check
+is due. A scheduled check that fails is recorded with its error, and after seven
+days without a successful check the instance raises an attention item. **Check now** there, or `pnpm openmapx update check`, still runs
 a check job at any time.
 
 To make no scheduled request, set the setting `updates.automaticCheck` to
@@ -167,7 +167,13 @@ of the administration do not show this setting yet.
 ## 3. Apply the release
 
 For an existing installation, use **Admin → System → Updates**. Check the
-configured release and apply that exact candidate.
+configured release and apply that exact candidate. The page names the candidate's
+relation to the running release, its impacts ("Breaking", "Database migration",
+"Security", "Action required"), whether it migrates the database, and links to
+the release notes of every release in between (for a `main` build, to the
+changes since the running build). It also counts the services that differ from
+their configuration, with **Apply** to recreate them, and says when `.env`
+changed since the last apply.
 The coordinated producer preserves Data Manager ownership, drains active work,
 records the update as one maintenance in the operations agent's state and
 observes the original job across API and agent replacement. Keep the backup option enabled.
@@ -179,9 +185,14 @@ replacement or prerequisite actually failed, inspect Activity and host
 diagnostics and resolve it first. Running the same candidate through the CLI
 does not repair that failure and may create another backup.
 
-An update that stopped part way stays open. Finish or revert it with `pnpm
-openmapx update status`, `update finish` and `update revert`, which need no API
-(see the [CLI reference](../developer/cli-reference.md#update)).
+While an update runs, the page lists its steps and their state; afterwards it
+shows the outcome. An update that stopped part way stays open: the page then
+shows only its outcome, **Finish update** and **Return to** the previous release.
+The return names the pre-update backup and its time, warns when `.env` changed,
+and asks you to type `REVERT OPENMAPX`. When the page says the update state
+cannot be read, run `pnpm openmapx update status` on the host. Finish or revert
+with `pnpm openmapx update status`, `update finish` and `update revert`, which
+need no API (see the [CLI reference](../developer/cli-reference.md#update)).
 
 Create a private directory for the client receipt and an operator-provided
 session file:

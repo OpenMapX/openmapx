@@ -1755,6 +1755,42 @@ describe("ops contract", () => {
       ).toEqual({ ...base, engineHolds: [hold] });
     });
 
+    it("accepts release.status with environmentChanged and refuses a non-boolean", () => {
+      const base = { update: null, progress: null, open: false };
+      expect(
+        OPS_RESULT_SCHEMAS["release.status"].safeParse({ ...base, environmentChanged: true })
+          .success,
+      ).toBe(true);
+      expect(
+        OPS_RESULT_SCHEMAS["release.status"].safeParse({ ...base, environmentChanged: "yes" })
+          .success,
+      ).toBe(false);
+      expect(
+        parseReceivedOpsResult("release.status", { ...base, environmentChanged: false }),
+      ).toEqual({ ...base, environmentChanged: false });
+      expect(() =>
+        parseReceivedOpsResult("release.status", { ...base, environmentChanged: "yes" }),
+      ).toThrow();
+    });
+
+    it("accepts the running release's source revision in release.inspect and system.inspect", () => {
+      const currentSourceRevision = "c".repeat(40);
+      expect(
+        OPS_RESULT_SCHEMAS["release.inspect"].safeParse({ currentSourceRevision }).success,
+      ).toBe(true);
+      expect(
+        OPS_RESULT_SCHEMAS["release.inspect"].safeParse({ currentSourceRevision: "main" }).success,
+      ).toBe(false);
+      const inspection = {
+        dockerReachable: true,
+        composeReady: true,
+        maintenanceReady: true,
+        release: { currentSourceRevision },
+        services: [],
+      };
+      expect(parseOpsResult("system.inspect", inspection)).toEqual(inspection);
+    });
+
     it("drops an engine hold it cannot read, such as wider bounds a later agent sends, and keeps the rest", () => {
       const base = { update: null, progress: null, open: false };
       const hold = { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: "img" };
