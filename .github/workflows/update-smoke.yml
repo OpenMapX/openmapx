@@ -5,7 +5,10 @@ name: Update smoke
 # through the failures the update system must contain
 # (scripts/ci/update-smoke.sh). It is expensive and not a required check, so
 # pull requests run it only when they touch what an update executes; main and
-# a nightly run cover everything else.
+# a nightly run cover everything else. Only the nightly and manual runs add the
+# lifecycle cases (migrations, failed and slow migrations, revert, changed
+# definitions, the PostgreSQL major guard, the published release), so no pull
+# request or main run takes longer for them.
 on:
   workflow_dispatch:
   push:
@@ -66,6 +69,7 @@ jobs:
         env:
           UPDATE_SMOKE_DIAGNOSTICS_DIR: ${{ runner.temp }}/update-smoke-diagnostics
           UPDATE_SMOKE_INCOMPATIBLE_EXTENSION: ""
+          UPDATE_SMOKE_LIFECYCLE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '' }}
         run: bash scripts/ci/update-smoke.sh
 
       # Administrative jobs, CLI receipts and output, container states and the

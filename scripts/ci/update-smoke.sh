@@ -32,13 +32,49 @@
 #              Both agents start on them, the finished row is kept as written
 #              and the other fails as needing recovery
 #   unhealthy  N+1's API image fails its health check: the update does not
-#              succeed, nothing after the API and not the agent is recreated
+#              succeed, nothing after the API and not the agent is recreated,
+#              `openmapx update status` reports rolled_back, and agent N,
+#              started again, leaves `openmapx control status` settled
+#
+# UPDATE_SMOKE_LIFECYCLE=1 adds these cases, which take long enough that only
+# the nightly and manually dispatched runs set it:
+#
+#   migration                  N+1's API image carries one more migration; the
+#                              helper applies it and N+1 runs at its head
+#   failing_migration          the extra migration raises: the update ends
+#                              contained, API N runs again, nothing else was
+#                              replaced and the original generation is current
+#   slow_migration             the migration takes six minutes, longer than the
+#                              API's health window; the update succeeds
+#   unhealthy_after_migration  with the pre-update backup, the migration commits
+#                              and API N+1 is unhealthy: the update ends partial,
+#                              the web app's /update-status reports the failure,
+#                              and `openmapx update revert --yes` brings back
+#                              API N on N's schema while the API is down
+#   definition_change          N+1 changes a release-pinned service's definition
+#                              and an engine's image pin: both run afterwards and
+#                              nothing is drifted
+#   postgres_major             N+1 pins a PostGIS image of the next PostgreSQL
+#                              major against the 18 volume: the service is held
+#                              on its image, engine-data-format:postgis is
+#                              raised, and the new image never runs the service
+#   real_previous_release      N is the published stable release from GHCR and
+#                              N+1 this checkout's build; skipped while
+#                              release-manifest:stable does not resolve
+#
+# Docker reaches a registry at 127.0.0.1 without a trusted certificate, and a
+# reference without a port matches the service manifests' image pattern, which
+# a localhost:5000 reference does not. Engine images a later release pins are
+# therefore pushed to a second registry on 127.0.0.1:443 before the case
+# installs N, and that registry is removed before Traefik takes the port. Each
+# pushed image keeps its repository digest, so the release can pin it.
 #
 # The script reuses scripts/ci/install-smoke.sh (sourced) and is as destructive:
-# it removes the compose project "openmapx", the registry container and every
+# it removes the compose project "openmapx", the registry containers and every
 # ignored file under infra/docker. Run it on a Linux host with Docker Engine.
 #
-# UPDATE_SMOKE_CASES selects cases (default: all, in the order above).
+# UPDATE_SMOKE_CASES selects cases (default: happy and unhealthy, followed by
+# the lifecycle cases when UPDATE_SMOKE_LIFECYCLE=1, in the order above).
 # UPDATE_SMOKE_INCOMPATIBLE_EXTENSION names an extension for one more case, run
 # after the selected ones: it is installed on N, made one that N+1 cannot run,
 # and must be disabled, not deleted, by the update; empty or unset skips it.
@@ -53,11 +89,22 @@ registry_name="openmapx-update-smoke-registry"
 forwarder_name="openmapx-update-smoke-registry-forwarder"
 registry_image="registry:2.8.3"
 registry="localhost:5000/openmapx"
+loopback_registry_name="openmapx-update-smoke-loopback-registry"
+loopback_registry="127.0.0.1/openmapx-update-smoke"
 release_counter=0
+# A release's sourceSequence is this plus its counter.
+release_sequence_base=1000
 registry_certs=""
 update_timeout_seconds="${UPDATE_SMOKE_UPDATE_TIMEOUT_SECONDS:-1200}"
 release_images=(api web data-manager ops-agent transitous-runner)
-cases="${UPDATE_SMOKE_CASES:-happy unhealthy}"
+api_migrations_dir="/app/apps/api/dist/db/migrations"
+ops_agent_assets_dir="/app/apps/ops-agent/dist/assets"
+default_cases="happy unhealthy"
+if [[ "${UPDATE_SMOKE_LIFECYCLE:-}" == 1 ]]; then
+  default_cases+=" migration failing_migration slow_migration unhealthy_after_migration"
+  default_cases+=" definition_change postgres_major real_previous_release"
+fi
+cases="${UPDATE_SMOKE_CASES:-$default_cases}"
 
 registry_up() {
   curl --fail --silent --max-time 5 --cacert "$registry_certs/registry.crt" \
@@ -86,6 +133,65 @@ start_registry() {
     ((SECONDS < deadline)) || fail "the local registry did not answer"
     sleep 1
   done
+}
+
+# Starts the registry at 127.0.0.1:443 (see the top of this file). The project
+# must not run: Traefik publishes port 443.
+start_loopback_registry() {
+  step "Start the loopback registry"
+  stop_loopback_registry
+  [[ -z "$(project_containers)" ]] || fail "the project still runs and holds port 443"
+  docker run --detach --name "$loopback_registry_name" --network host \
+    --volume "$registry_certs:/certs:ro" \
+    --env REGISTRY_HTTP_ADDR=127.0.0.1:443 \
+    --env REGISTRY_HTTP_TLS_CERTIFICATE=/certs/registry.crt \
+    --env REGISTRY_HTTP_TLS_KEY=/certs/registry.key \
+    "$registry_image" >/dev/null || fail "could not start the loopback registry"
+  local deadline=$((SECONDS + 60))
+  until curl --fail --silent --max-time 5 --cacert "$registry_certs/registry.crt" \
+    https://127.0.0.1/v2/ >/dev/null; do
+    ((SECONDS < deadline)) || fail "the loopback registry did not answer"
+    sleep 1
+  done
+}
+
+stop_loopback_registry() { docker rm --force "$loopback_registry_name" >/dev/null 2>&1 || true; }
+
+# Builds the Dockerfile on stdin, pushes it to the loopback registry as
+# <name>:update-smoke and prints "<image> <tag> <digest>", the fields a service
+# manifest pins it by.
+push_loopback_image() {
+  local name="$1" reference output digest
+  reference="$loopback_registry/$name:update-smoke"
+  docker build --quiet --tag "$reference" - >/dev/null || fail "could not build $reference"
+  output="$(docker push "$reference")" || fail "could not push $reference"
+  digest="$(grep -oE 'digest: sha256:[a-f0-9]{64}' <<<"$output" | head -1 | cut -d' ' -f2)"
+  [[ -n "$digest" ]] || fail "no digest for $reference"
+  echo "$loopback_registry/$name update-smoke $digest"
+}
+
+# Pushes one engine image derived from the image a service runs today, with
+# the Dockerfile lines given, and sets engine_image, engine_tag, engine_digest
+# and engine_id to it. It stops the project first, so the case installs N
+# afterwards.
+engine_image=""
+engine_tag=""
+engine_digest=""
+engine_id=""
+derive_engine_image() {
+  local service="$1" lines="$2" pinned pushed
+  step "Derive an image of $service for the next release"
+  stop_registry_forwarder
+  reset_project
+  start_loopback_registry
+  pinned="$(manifest_image "$service")"
+  pushed="$(printf 'FROM %s\nLABEL org.openmapx.update-smoke.engine=%s\n%s\n' "$pinned" "$service" "$lines" |
+    push_loopback_image "$service")" || fail "could not push the derived image of $service"
+  stop_loopback_registry
+  read -r engine_image engine_tag engine_digest <<<"$pushed"
+  [[ -n "$engine_digest" ]] || fail "the derived image of $service has no digest"
+  engine_id="$(docker image inspect --format '{{.Id}}' "$engine_image@$engine_digest")" ||
+    fail "the derived image of $service is not on the host by its digest"
 }
 
 # The operations agent's container as it runs now; the self-update replaces it.
@@ -157,10 +263,13 @@ push_image() {
 
 # Publishes the next release and points the followed channel (main) at it.
 # Each image derives from the previous release's image; a Dockerfile fragment
-# per image name can be added through EXTRA_<name> (dashes as underscores).
+# per image name can be added through EXTRA_<name> (dashes as underscores),
+# built with the directory CONTEXT_<name> as its context when that is set.
+# MIGRATION_HEAD names a JSON file with the release's databaseMigrationHead;
+# without it the head is this checkout's newest migration.
 publish_release() {
   release_counter=$((release_counter + 1))
-  local release="update-smoke-r$release_counter" name base extra var refs=()
+  local release="update-smoke-r$release_counter" name base extra context var refs=()
   step "Publish release $release"
   for name in "${release_images[@]}"; do
     if ((release_counter == 1)); then
@@ -171,18 +280,32 @@ publish_release() {
     fi
     var="EXTRA_${name//-/_}"
     extra="${!var:-}"
-    printf 'FROM %s\nLABEL org.openmapx.update-smoke.release=%s\n%s\n' "$base" "$release" "$extra" |
-      docker build --quiet --tag "openmapx-update-smoke/$name:$release" - >/dev/null
+    var="CONTEXT_${name//-/_}"
+    context="${!var:-}"
+    if [[ -n "$context" ]]; then
+      printf 'FROM %s\nLABEL org.openmapx.update-smoke.release=%s\n%s\n' "$base" "$release" "$extra" |
+        docker build --quiet --tag "openmapx-update-smoke/$name:$release" --file - "$context" >/dev/null ||
+        fail "could not build the $name image of $release"
+    else
+      printf 'FROM %s\nLABEL org.openmapx.update-smoke.release=%s\n%s\n' "$base" "$release" "$extra" |
+        docker build --quiet --tag "openmapx-update-smoke/$name:$release" - >/dev/null ||
+        fail "could not build the $name image of $release"
+    fi
     refs+=("$name=$(push_image "openmapx-update-smoke/$name:$release" "$name" "$release")")
   done
   mkdir -p "$work/manifest-$release"
   sleep 1
   RELEASE="$release" REFS="${refs[*]}" SOURCE_REVISION="$(git rev-parse HEAD)" \
-    SOURCE_SEQUENCE="$((1000 + release_counter))" \
+    SOURCE_SEQUENCE="$((release_sequence_base + release_counter))" \
+    MIGRATION_HEAD="${MIGRATION_HEAD:-}" \
     CREATED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" node -e '
+    const fs = require("node:fs");
     const images = Object.fromEntries(process.env.REFS.split(" ").map((entry) => entry.split("=")));
     const builtAt = process.env.CREATED_AT;
     const revision = process.env.SOURCE_REVISION;
+    const head = process.env.MIGRATION_HEAD
+      ? JSON.parse(fs.readFileSync(process.env.MIGRATION_HEAD, "utf8"))
+      : JSON.parse(fs.readFileSync("apps/api/src/db/migrations/meta/_journal.json", "utf8")).entries.at(-1);
     const manifest = {
       schemaVersion: 1,
       release: process.env.RELEASE,
@@ -191,8 +314,7 @@ publish_release() {
         sourceRevision: revision, runId: 1, runAttempt: 1, event: "push" },
       buildMetadata: { version: 1, images: Object.fromEntries(Object.keys(images).map((name) =>
         [name, { sourceRevision: revision, inputHash: "0".repeat(64), builtAt, coldRefreshedAt: builtAt }])) },
-      databaseMigrationHead: (({ tag, when }) => ({ tag, when }))(JSON.parse(require("node:fs")
-        .readFileSync("apps/api/src/db/migrations/meta/_journal.json", "utf8")).entries.at(-1)),
+      databaseMigrationHead: { tag: head.tag, when: head.when },
       stateEpoch: 1,
       sourceSequence: Number(process.env.SOURCE_SEQUENCE),
       createdAt: process.env.CREATED_AT,
@@ -205,6 +327,106 @@ publish_release() {
   docker tag "$registry/release-manifest:$release" "$registry/release-manifest:main"
   docker push --quiet "$registry/release-manifest:main" >/dev/null
   echo "$release" >"$work/current-release"
+}
+
+# The newest migration of release N, which this checkout built: its journal's
+# `when`, as drizzle records it in created_at.
+release_one_migration_head() {
+  node -e '
+    const journal = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    console.log(journal.entries.at(-1).when);
+  ' "apps/api/src/db/migrations/meta/_journal.json"
+}
+
+# The newest applied migration's created_at, as the database records it.
+database_migration_head() {
+  postgis_query "SELECT max(created_at)::text FROM drizzle.__drizzle_migrations"
+}
+
+# The configuration generation the current pointer names.
+current_generation() {
+  readlink "$root/$infra/state/ops-agent/configuration/current" ||
+    fail "the current configuration generation cannot be read"
+}
+
+# Publishes the next release with one more API migration:
+#   make_release_with_migration <name> <sql>
+# The API image derives from the previous release's, with <sql> as a new
+# migration file and a journal entry for it newer than every other; the
+# manifest names that entry as its databaseMigrationHead, and publish_release
+# writes its sourceSequence and createdAt. EXTRA_api, when set, is added to the
+# API image after the migration. Prints nothing; sets migration_head_when.
+migration_head_when=""
+make_release_with_migration() {
+  local name="$1" sql="$2" base context tag container
+  base="$registry/api:update-smoke-r$release_counter"
+  context="$work/migration-$name"
+  tag="9000_update_smoke_${name//-/_}"
+  step "Add the migration $tag to the next release"
+  rm -rf "$context"
+  mkdir -p "$context"
+  container="$(docker create "$base")" || fail "could not create a container of $base"
+  if ! docker cp "$container:$api_migrations_dir/meta/_journal.json" "$context/base-journal.json" >/dev/null; then
+    docker rm --force "$container" >/dev/null 2>&1 || true
+    fail "could not read the migration journal of $base"
+  fi
+  docker rm --force "$container" >/dev/null 2>&1 || true
+  printf '%s\n' "$sql" >"$context/$tag.sql"
+  migration_head_when="$(TAG="$tag" node -e '
+    const fs = require("node:fs");
+    const [dir] = process.argv.slice(1);
+    const journal = JSON.parse(fs.readFileSync(`${dir}/base-journal.json`, "utf8"));
+    const last = journal.entries.at(-1);
+    const when = Math.max(Date.now(), last.when + 1);
+    journal.entries.push({ idx: journal.entries.length, version: last.version, when,
+      tag: process.env.TAG, breakpoints: true });
+    fs.writeFileSync(`${dir}/_journal.json`, `${JSON.stringify(journal, null, 2)}\n`);
+    fs.writeFileSync(`${dir}/head.json`, JSON.stringify({ tag: process.env.TAG, when }));
+    console.log(when);
+  ' "$context")" || fail "could not write the migration journal"
+  rm -f "$context/base-journal.json"
+  chmod 644 "$context"/*
+  CONTEXT_api="$context" MIGRATION_HEAD="$context/head.json" \
+    EXTRA_api="COPY $tag.sql $api_migrations_dir/$tag.sql
+COPY _journal.json $api_migrations_dir/meta/_journal.json
+${EXTRA_api:-}" publish_release
+}
+
+# Publishes the next release with the built-in service manifests its agent and
+# release helper carry changed:
+#   publish_release_with_services '<JSON>'
+# The JSON maps service ids to fields replaced in their manifest's container
+# section; an "environment" object is merged into the container's environment.
+publish_release_with_services() {
+  local patches="$1" context="$work/services-r$((release_counter + 1))"
+  rm -rf "$context"
+  mkdir -p "$context"
+  printf '%s\n' "$patches" >"$context/service-patches.json"
+  cat >"$context/rewrite-services.cjs" <<'SCRIPT'
+const fs = require("node:fs");
+const path = require("node:path");
+const [assets] = process.argv.slice(2);
+const patches = JSON.parse(fs.readFileSync(path.join(__dirname, "service-patches.json"), "utf8"));
+const patched = new Set();
+for (const name of fs.readdirSync(assets)) {
+  if (!name.endsWith("-service.json")) continue;
+  const file = path.join(assets, name);
+  const service = JSON.parse(fs.readFileSync(file, "utf8"));
+  const patch = patches[service.id];
+  if (!patch) continue;
+  const { environment, ...fields } = patch;
+  service.container = { ...service.container, ...fields };
+  if (environment)
+    service.container.environment = { ...service.container.environment, ...environment };
+  fs.writeFileSync(file, `${JSON.stringify(service, null, 2)}\n`);
+  patched.add(service.id);
+}
+const missing = Object.keys(patches).filter((id) => !patched.has(id));
+if (missing.length > 0) throw Error(`no built-in manifest of ${missing.join(", ")}`);
+SCRIPT
+  chmod 644 "$context"/*
+  CONTEXT_ops_agent="$context" EXTRA_ops_agent="COPY service-patches.json rewrite-services.cjs /tmp/update-smoke/
+RUN node /tmp/update-smoke/rewrite-services.cjs $ops_agent_assets_dir" publish_release
 }
 
 image_id_of() {
@@ -252,8 +474,11 @@ check_release() {
 }
 
 # Runs the authenticated update to the checked release. Returns its status.
+#   update_apply <name> <release> <digest> [backup]
+# Only with "backup" does the update take the pre-update backup.
 update_apply() {
-  local name="$1" release="$2" digest="$3" status=0 follower
+  local name="$1" release="$2" digest="$3" status=0 follower backup=(--no-backup)
+  [[ "${4:-}" != backup ]] || backup=()
   rm -f "$work/receipt-$name"
   prepare_agent_registry_access "$release"
   follow_helpers "$name" &
@@ -264,7 +489,7 @@ update_apply() {
   NODE_TLS_REJECT_UNAUTHORIZED=0 logged "update-$name" timeout "$update_timeout_seconds" \
     pnpm --silent openmapx update apply \
     --release-id "$release" --digest "$digest" --session-file "$cookie_file" \
-    --receipt "$work/receipt-$name" --api-origin https://localhost --no-backup || status=$?
+    --receipt "$work/receipt-$name" --api-origin https://localhost ${backup[@]+"${backup[@]}"} || status=$?
   if ((status == 124)); then
     echo "✗ the update to $release did not finish within ${update_timeout_seconds}s" >&2
   fi
@@ -426,6 +651,287 @@ case_unhealthy() {
   fi
   # The agent is the only release service recreated after the API.
   [[ "$(image_id_of ops-agent)" == "$agent_before" ]] || fail "the agent was replaced"
+  assert_last_update_outcome rolled_back
+  assert_release_images update-smoke-r1
+
+  # Agent N starts again on the state the attempt left, as it would after a
+  # host restart, and the host CLI finds nothing held: no lease, no open
+  # update, no lock and no agent operation without an outcome.
+  step "Start agent N again and read the control status"
+  docker restart --time 30 "$(agent_container)" >/dev/null || fail "could not restart the operations agent"
+  assert_stack_healthy
+  local deadline=$((SECONDS + 120)) control
+  until control="$(openmapx control status 2>&1)" &&
+    grep -qF "No leases are held." <<<"$control" &&
+    ! grep -qE "is open: run openmapx update status|records cannot be read|^Lock |without a final outcome" <<<"$control"; do
+    ((SECONDS < deadline)) || fail "openmapx control status is not settled after the rolled_back update: $control"
+    sleep 5
+  done
+}
+
+# Every release-pinned service runs the release's image.
+assert_release_images() {
+  local release="$1" name
+  for name in "${release_images[@]}"; do
+    [[ "$(image_id_of "$name")" == "$(expected_image_id "$name" "$release")" ]] ||
+      fail "$name does not run $release"
+  done
+}
+
+# The newest update is closed and ended with the outcome, as the host CLI
+# reports it without the API.
+assert_last_update_outcome() {
+  local outcome="$1" output
+  output="$(openmapx update status 2>&1)" || fail "openmapx update status failed: $output"
+  if ! grep -qF "No update is open." <<<"$output" || ! grep -qF ", ended $outcome." <<<"$output"; then
+    fail "the update did not end $outcome: $output"
+  fi
+}
+
+# Waits until the open update records the outcome and no helper of it runs.
+await_open_update_outcome() {
+  local outcome="$1" deadline=$((SECONDS + $2)) output=""
+  until output="$(openmapx update status 2>&1)" &&
+    grep -qF "Outcome: $outcome" <<<"$output" &&
+    ! grep -qF "A release helper of this update runs." <<<"$output"; do
+    ((SECONDS < deadline)) || fail "the update did not end $outcome within $2 s: $output"
+    sleep 10
+  done
+}
+
+# The API answers its status route through Traefik.
+api_answers() {
+  curl --silent --insecure --fail --max-time 10 https://localhost/api/status >/dev/null
+}
+
+# Applies a release whose API image carries one more migration, applied by the
+# release helper before it replaces any service.
+case_migration() {
+  step "Case: the next release migrates the database"
+  install_release_one
+  make_release_with_migration migration \
+    'CREATE TABLE "update_smoke_migration" ("id" integer PRIMARY KEY);'
+  read -r release digest < <(check_release)
+  update_apply migration "$release" "$digest" || fail "the update to $release failed"
+  assert_stack_healthy
+  assert_release_images "$release"
+  assert_last_update_outcome committed
+  [[ "$(database_migration_head)" == "$migration_head_when" ]] ||
+    fail "the database is not at $release's migration head"
+  [[ "$(postgis_query "SELECT to_regclass('public.update_smoke_migration') IS NOT NULL")" == t ]] ||
+    fail "the migration of $release did not create its table"
+}
+
+# The extra migration raises: the helper stops it, the transaction rolls back,
+# API N starts again and nothing else was replaced.
+case_failing_migration() {
+  step "Case: the next release's migration fails"
+  install_release_one
+  local generation_before
+  generation_before="$(current_generation)"
+  make_release_with_migration failing-migration \
+    "DO \$\$ BEGIN RAISE EXCEPTION 'update smoke: this migration fails'; END \$\$;"
+  read -r release digest < <(check_release)
+  if update_apply failing-migration "$release" "$digest"; then
+    fail "the update succeeded although its migration fails"
+  fi
+  assert_stack_healthy
+  assert_release_images update-smoke-r1
+  assert_last_update_outcome contained
+  [[ "$(current_generation)" == "$generation_before" ]] ||
+    fail "the original configuration generation is not current"
+  [[ "$(database_migration_head)" == "$(release_one_migration_head)" ]] ||
+    fail "the database left release N's migration head"
+}
+
+# The migration outlasts the API's health window. The helper migrates before it
+# replaces the API, so the window does not bound it and the update succeeds.
+case_slow_migration() {
+  step "Case: the next release's migration takes six minutes"
+  install_release_one
+  make_release_with_migration slow-migration \
+    'SET LOCAL statement_timeout = 0;--> statement-breakpoint
+SELECT pg_sleep(360);'
+  read -r release digest < <(check_release)
+  update_timeout_seconds=1800 update_apply slow-migration "$release" "$digest" ||
+    fail "the update to $release failed"
+  assert_stack_healthy
+  assert_release_images "$release"
+  assert_last_update_outcome committed
+  [[ "$(database_migration_head)" == "$migration_head_when" ]] ||
+    fail "the database is not at $release's migration head"
+}
+
+# The migration commits and API N+1 never becomes healthy, so the update ends
+# partial and the API stays down. The web app reports the failed update, and the
+# host CLI reverts to N from the pre-update backup without the API.
+case_unhealthy_after_migration() {
+  step "Case: the new API image is unhealthy after its migration"
+  install_release_one
+  # The server command never answers the healthcheck; the helper's migration
+  # passes its own command and still runs.
+  EXTRA_api='CMD ["node", "-e", "setInterval(() => {}, 1e9)"]' make_release_with_migration \
+    unhealthy-after-migration 'CREATE TABLE "update_smoke_reverted" ("id" integer PRIMARY KEY);'
+  read -r release digest < <(check_release)
+
+  # The CLI follows the update through the API, which stays down: it is
+  # stopped once the update has its outcome.
+  local apply
+  update_apply after-migration "$release" "$digest" backup &
+  apply=$!
+  await_open_update_outcome partial 1500
+  pkill -f -- "--receipt $work/receipt-after-migration" 2>/dev/null || true
+  wait "$apply" 2>/dev/null || true
+  [[ "$(database_migration_head)" == "$migration_head_when" ]] ||
+    fail "the migration of $release did not commit"
+  ! api_answers || fail "the API answers although API N+1 is unhealthy"
+
+  step "Read the maintenance page's update status"
+  local page
+  page="$(curl --silent --show-error --insecure --fail --max-time 30 https://localhost/update-status)" ||
+    fail "the web app did not answer /update-status"
+  BODY="$page" RELEASE="$release" node -e '
+    const status = JSON.parse(process.env.BODY);
+    if (status.state !== "failed" || status.toRelease !== process.env.RELEASE)
+      throw Error(`unexpected update status: ${process.env.BODY}`);
+  ' || fail "the maintenance page does not report the failed update to $release"
+
+  step "Revert to release N from the host"
+  logged revert-after-migration openmapx update revert --yes || fail "openmapx update revert failed"
+  assert_stack_healthy
+  api_answers || fail "API N does not answer after the revert"
+  assert_release_images update-smoke-r1
+  assert_last_update_outcome reverted
+  [[ "$(database_migration_head)" == "$(release_one_migration_head)" ]] ||
+    fail "the database is not at release N's migration head after the revert"
+  [[ "$(postgis_query "SELECT to_regclass('public.update_smoke_reverted') IS NULL")" == t ]] ||
+    fail "the reverted migration's table is still there"
+}
+
+# The next release's agent and helper carry a changed definition of a
+# release-pinned service (web gains a variable) and a new image pin for an
+# engine (well-known). The update applies both in its window, and nothing is
+# drifted afterwards.
+case_definition_change() {
+  step "Case: the next release changes a definition and an engine pin"
+  derive_engine_image well-known ""
+  install_release_one
+  local patches
+  patches="$(IMAGE="$engine_image" TAG="$engine_tag" DIGEST="$engine_digest" node -e '
+    console.log(JSON.stringify({
+      web: { environment: { OPENMAPX_UPDATE_SMOKE_DEFINITION: "changed" } },
+      "well-known": { image: process.env.IMAGE, tag: process.env.TAG, digest: process.env.DIGEST },
+    }));
+  ')"
+  publish_release_with_services "$patches"
+  read -r release digest < <(check_release)
+  update_apply definition-change "$release" "$digest" || fail "the update to $release failed"
+  assert_stack_healthy
+  assert_release_images "$release"
+  local web_env
+  web_env="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' \
+    "$(service_containers web | head -1)")" || fail "the web container cannot be inspected"
+  grep -qx "OPENMAPX_UPDATE_SMOKE_DEFINITION=changed" <<<"$web_env" ||
+    fail "web does not run $release's definition"
+  [[ "$(image_id_of well-known)" == "$engine_id" ]] ||
+    fail "well-known does not run the image $release pins"
+
+  step "Check that no service drifted"
+  local deadline=$((SECONDS + 120)) body
+  until body="$(admin_api GET /api/admin/system)" &&
+    BODY="$body" node -e 'process.exit(JSON.parse(process.env.BODY).drift?.count === 0 ? 0 : 1)'; do
+    ((SECONDS < deadline)) || fail "services drifted after the update: ${body:-no answer}"
+    sleep 10
+  done
+}
+
+# The next release pins a PostGIS image that declares the next PostgreSQL major
+# against release N's volume, which holds an 18 cluster. The update holds the
+# service on its image and raises engine-data-format:postgis; the derived image
+# never runs the service (the guard's read-only probe is not the service).
+case_postgres_major() {
+  step "Case: the next release pins a PostgreSQL major the volume does not hold"
+  derive_engine_image postgis "ENV PG_MAJOR=19"
+  install_release_one
+  local postgis_before patches container
+  postgis_before="$(image_id_of postgis)"
+  patches="$(IMAGE="$engine_image" TAG="$engine_tag" DIGEST="$engine_digest" node -e '
+    console.log(JSON.stringify({
+      postgis: { image: process.env.IMAGE, tag: process.env.TAG, digest: process.env.DIGEST },
+    }));
+  ')"
+  publish_release_with_services "$patches"
+  read -r release digest < <(check_release)
+  update_apply postgres-major "$release" "$digest" || fail "the update to $release failed"
+  assert_stack_healthy
+  assert_release_images "$release"
+  [[ "$(image_id_of postgis)" == "$postgis_before" ]] || fail "postgis was not held on its image"
+  while IFS= read -r container; do
+    [[ -n "$container" ]] || continue
+    [[ "$(docker inspect --format '{{.Image}}' "$container")" != "$engine_id" ]] ||
+      fail "a container of the project runs the PostgreSQL 19 image"
+  done < <(project_containers)
+
+  step "Wait for engine-data-format:postgis"
+  local deadline=$((SECONDS + 600))
+  until attention_has "engine-data-format:postgis"; do
+    ((SECONDS < deadline)) || fail "engine-data-format:postgis was not raised within ten minutes"
+    sleep 10
+  done
+}
+
+# Installs N from the published stable release and updates it to this
+# checkout's build, so the first real upgrade is rehearsed every night once a
+# stable release exists.
+case_real_previous_release() {
+  step "Case: update from the published stable release"
+  local stable="ghcr.io/openmapx/release-manifest:stable" container manifest_dir sequence
+  if ! docker manifest inspect "$stable" >/dev/null 2>&1; then
+    echo "Skipped: $stable does not resolve yet"
+    return 0
+  fi
+  docker pull --quiet "$stable" >/dev/null || fail "could not pull $stable"
+  manifest_dir="$work/stable-manifest"
+  mkdir -p "$manifest_dir"
+  container="$(docker create "$stable" true)" || fail "could not read $stable"
+  if ! docker cp "$container:/release-manifest.json" "$manifest_dir/release-manifest.json" >/dev/null; then
+    docker rm --force "$container" >/dev/null 2>&1 || true
+    fail "$stable holds no release manifest"
+  fi
+  docker rm --force "$container" >/dev/null 2>&1 || true
+  sequence="$(node -e '
+    const manifest = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    console.log(manifest.sourceSequence);
+  ' "$manifest_dir/release-manifest.json")" || fail "could not read the stable release's sourceSequence"
+
+  step "Install the stable release"
+  stop_registry_forwarder
+  reset_project
+  configure_environment
+  set_env OPENMAPX_RELEASE stable
+  set_env OPENMAPX_RELEASE_MANIFEST_REPOSITORY ghcr.io/openmapx/release-manifest
+  set_env NOTABLE_PLACES_REFRESH_CRON off
+  logged release-stable openmapx compose release || fail "compose release of $stable failed"
+  logged render-stable openmapx compose render || fail "compose render failed"
+  logged start-stable openmapx services start postgis redis traefik api data-manager ||
+    fail "services start failed"
+  logged up-stable openmapx compose up || fail "compose up failed"
+  assert_stack_healthy
+  create_admin_session
+
+  # This checkout's build, newer than the stable release, on the main channel
+  # of the local registry.
+  set_env OPENMAPX_RELEASE main
+  set_env OPENMAPX_RELEASE_MANIFEST_REPOSITORY "$registry/release-manifest"
+  release_counter=0
+  release_sequence_base="$sequence"
+  publish_release
+  release_sequence_base=1000
+  read -r release digest < <(check_release)
+  update_apply real-previous "$release" "$digest" || fail "the update from $stable to $release failed"
+  assert_stack_healthy
+  assert_release_images "$release"
+  assert_last_update_outcome committed
 }
 
 # Makes the installed extension one that no release with today's protocol can
@@ -566,6 +1072,10 @@ dump_diagnostics() {
     if [[ -f "$receipt" ]]; then cp "$receipt" "$diagnostics_dir/" 2>/dev/null || true; fi
   done
   cp "$work"/*.log "$diagnostics_dir/" 2>/dev/null || true
+  # The open or last update as the host CLI reads it, without the API.
+  if [[ -f "$env_file" ]]; then
+    timeout 60 pnpm --silent openmapx update status >"$diagnostics_dir/update-status.txt" 2>&1 || true
+  fi
   docker ps --all --format 'table {{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}' \
     >"$diagnostics_dir/containers.txt" 2>&1 || true
   local agent reference
@@ -602,6 +1112,7 @@ update_exit() {
   local status=$?
   if ((status != 0)); then dump_diagnostics || true; fi
   stop_registry_forwarder
+  stop_loopback_registry
   docker rm --force "$registry_name" >/dev/null 2>&1 || true
   (exit "$status")
   on_exit
@@ -610,7 +1121,7 @@ update_exit() {
 update_main() {
   step "Check preconditions"
   local tool
-  for tool in docker node openssl pnpm curl awk git; do
+  for tool in docker node openssl pnpm curl awk git pkill readlink; do
     command -v "$tool" >/dev/null || fail "$tool is required"
   done
   docker info >/dev/null 2>&1 || fail "the Docker daemon is not reachable"
