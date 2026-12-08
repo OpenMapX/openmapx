@@ -714,32 +714,43 @@ export function createDefaultReleaseEffects(
     if (!runtimeOptions.runDocker && !isRegularComposeFile(repositoryPaths.composePath)) {
       return undefined;
     }
-    const references = coreServices.RELEASE_IMAGE_NAMES.map(
-      (name) => applied.manifest.images[name],
-    );
+    // Only the images the applied configuration runs: an unselected
+    // service's image may have been pruned, and a missing image is not
+    // running. Each is inspected alone, so one absent reference does not hide
+    // the others.
+    let selected: ReadonlySet<string>;
     try {
-      const output = await runDocker(["image", "inspect", "--format", "{{.Size}}", ...references], {
-        signal: AbortSignal.timeout(5_000),
-        emitLog: () => {},
-      });
-      const lines = output
-        .trim()
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0);
-      if (lines.length !== references.length) return undefined;
-      let total = 0;
-      for (const line of lines) {
-        if (!/^\d+$/.test(line)) return undefined;
-        const size = Number(line);
-        if (!Number.isSafeInteger(size)) return undefined;
-        total += size;
-        if (!Number.isSafeInteger(total)) return undefined;
-      }
-      return total;
+      const revisionId = coreServices.currentConfigurationGeneration(infraDir);
+      if (!revisionId) return undefined;
+      selected = new Set(coreServices.readAppliedComposeServiceIds(infraDir, revisionId));
     } catch {
       return undefined;
     }
+    const references = Object.entries(coreServices.releaseServiceImages(applied.manifest))
+      .filter(([serviceId]) => selected.has(serviceId))
+      .map(([, reference]) => reference);
+    let total = 0;
+    let inspected = 0;
+    for (const reference of new Set(references)) {
+      let output: string;
+      try {
+        output = await runDocker(["image", "inspect", "--format", "{{.Size}}", reference], {
+          signal: AbortSignal.timeout(5_000),
+          emitLog: () => {},
+        });
+      } catch {
+        continue;
+      }
+      const line = output.trim();
+      if (!/^\d+$/.test(line)) return undefined;
+      const size = Number(line);
+      if (!Number.isSafeInteger(size)) return undefined;
+      total += size;
+      if (!Number.isSafeInteger(total)) return undefined;
+      inspected += 1;
+    }
+    // Nothing inspected means Docker did not answer, not that nothing runs.
+    return inspected > 0 ? total : undefined;
   };
   const readInspectFingerprint = async (): Promise<coreServices.DatabaseFingerprint | null> => {
     if (!runtimeOptions.runDocker && !isRegularComposeFile(repositoryPaths.composePath)) {
