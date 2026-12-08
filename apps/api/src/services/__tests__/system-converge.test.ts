@@ -298,6 +298,26 @@ describe("converging drifted services", () => {
     expect(host.kinds).toEqual(["configurationMaintenance.prepare"]);
   });
 
+  it("resumes a checkpoint that names a reason a later release added", async () => {
+    drift({ martin: "definition", valhalla: "stopped" });
+    const ctx = context();
+    await runConverge(ctx);
+    const saved = ctx.checkpointResult?._systemConverge as { leftAlone: unknown[] };
+    const later = {
+      ...ctx.checkpointResult,
+      _systemConverge: { ...saved, leftAlone: [{ id: "valhalla", reason: "a-later-reason" }] },
+    };
+    await expect(runConverge(context(later))).resolves.toEqual({
+      converged: ["martin"],
+      leftAlone: [{ id: "valhalla", reason: "a-later-reason" }],
+    });
+    const unbounded = {
+      ...ctx.checkpointResult,
+      _systemConverge: { ...saved, leftAlone: [{ id: "valhalla", reason: "r".repeat(65) }] },
+    };
+    await expect(runConverge(context(unbounded))).rejects.toThrow();
+  });
+
   it("fails when the maintenance did not apply completely", async () => {
     drift({ martin: "definition" });
     complete.mockImplementation(() => false);

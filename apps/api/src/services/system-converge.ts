@@ -52,17 +52,13 @@ import {
 } from "./trusted-config-outcome";
 
 const serviceIdSchema = z.string().regex(COMPONENT_ID_PATTERN);
+/**
+ * A reason is a bounded string, as the CLI reads it: a checkpoint carrying a
+ * reason a later release added still parses, and the job reports it as is.
+ */
 const noteSchema = z.strictObject({
   id: serviceIdSchema,
-  reason: z.enum([
-    "no-container",
-    "stopped",
-    "paused",
-    "state-unknown",
-    "not-running",
-    "unread",
-    "coordinator",
-  ]),
+  reason: z.string().min(1).max(64),
 });
 /** Saved once the preview is made: what the job said it converges, and the preview it applies. */
 const checkpointSchema = z.strictObject({
