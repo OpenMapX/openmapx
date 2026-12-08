@@ -1,9 +1,14 @@
-/** The scheduled update check's row, and the active jobs it waits for. */
+/**
+ * The scheduled update check's row, the active jobs it waits for, and the
+ * saved platform configuration its summary falls back to.
+ */
 import { ACTIVE_JOB_STATUSES, type AdminJobType } from "@openmapx/core/jobs";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
 import { platformUpdateCheck } from "../db/platform-update-check-schema";
+import { systemSetting } from "../db/schema";
+import { PLATFORM_CONFIGURATION_SETTING } from "./setting-defs";
 
 const ROW_ID = 1;
 
@@ -36,6 +41,15 @@ export async function writeUpdateCheck(fields: Partial<UpdateCheckRow>): Promise
     .insert(platformUpdateCheck)
     .values({ id: ROW_ID, ...fields })
     .onConflictDoUpdate({ target: platformUpdateCheck.id, set: fields });
+}
+
+/** The stored platform configuration document, unparsed, or undefined when none is saved. */
+export async function readSavedPlatformConfiguration(): Promise<unknown> {
+  const [row] = await db
+    .select({ value: systemSetting.value })
+    .from(systemSetting)
+    .where(eq(systemSetting.key, PLATFORM_CONFIGURATION_SETTING));
+  return row?.value ?? undefined;
 }
 
 /** Whether a job of one of the types is queued or running. */

@@ -1,10 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const store = vi.hoisted(() => ({ row: null as Record<string, unknown> | null }));
+const store = vi.hoisted(() => ({
+  row: null as Record<string, unknown> | null,
+  rowError: null as Error | null,
+  platform: undefined as unknown,
+  platformError: null as Error | null,
+}));
 const executeAndWait = vi.hoisted(() => vi.fn());
 const readReleaseStatus = vi.hoisted(() => vi.fn());
 
-vi.mock("../update-check-store", () => ({ readUpdateCheck: async () => store.row }));
+vi.mock("../update-check-store", () => ({
+  readUpdateCheck: async () => {
+    if (store.rowError) throw store.rowError;
+    return store.row;
+  },
+  readSavedPlatformConfiguration: async () => {
+    if (store.platformError) throw store.platformError;
+    return store.platform;
+  },
+}));
 vi.mock("../release-status", () => ({ readReleaseStatus }));
 vi.mock("../ops-client", async (original) => ({
   ...(await original<typeof import("../ops-client")>()),
@@ -39,6 +53,10 @@ beforeEach(() => {
     lastReportedUpdateId: null,
     resolveOperationKey: null,
   };
+  store.rowError = null;
+  store.platform = undefined;
+  store.platformError = null;
+  vi.unstubAllEnvs();
   executeAndWait.mockReset();
   executeAndWait.mockResolvedValue({
     configuredSelector: "stable",
@@ -60,6 +78,8 @@ describe("readUpdateSummary", () => {
         outcome: "succeeded",
         selector: "stable",
         releaseId: "release-2",
+        lastSuccessAt: success.toISOString(),
+        error: null,
       },
       lastUpdate: {
         updateId,
@@ -74,10 +94,63 @@ describe("readUpdateSummary", () => {
   });
 
   it("reports a failed check when the last success is older than the last attempt", async () => {
-    store.row = { ...store.row, lastSuccessAt: new Date(attempt.getTime() - 86_400_000) };
-    expect((await readUpdateSummary()).lastCheck?.outcome).toBe("failed");
+    const before = new Date(attempt.getTime() - 86_400_000);
+    store.row = { ...store.row, lastSuccessAt: before, lastError: "Operation failed (runtime)" };
+    expect((await readUpdateSummary()).lastCheck).toMatchObject({
+      outcome: "failed",
+      lastSuccessAt: before.toISOString(),
+      error: "Operation failed (runtime)",
+    });
     store.row = { ...store.row, lastSuccessAt: null };
-    expect((await readUpdateSummary()).lastCheck?.outcome).toBe("failed");
+    expect((await readUpdateSummary()).lastCheck).toMatchObject({
+      outcome: "failed",
+      lastSuccessAt: null,
+    });
+  });
+
+  it("reports a check still in flight as checking, not as failed", async () => {
+    store.row = {
+      ...store.row,
+      lastSuccessAt: null,
+      lastError: null,
+      resolveOperationKey: "opk1_t1_retained",
+    };
+    expect((await readUpdateSummary()).lastCheck?.outcome).toBe("checking");
+    const before = new Date(attempt.getTime() - 86_400_000);
+    store.row = { ...store.row, lastSuccessAt: before, lastError: "an older failure" };
+    expect((await readUpdateSummary()).lastCheck).toMatchObject({
+      outcome: "checking",
+      lastSuccessAt: before.toISOString(),
+      error: "an older failure",
+    });
+  });
+
+  it("falls back to the saved platform configuration's channel before the environment", async () => {
+    executeAndWait.mockResolvedValue({ availableReleaseId: "release-2" });
+    vi.stubEnv("OPENMAPX_RELEASE", "main");
+    store.platform = {
+      version: 1,
+      releaseSelector: { source: "database", value: "preview" },
+    };
+    expect((await readUpdateSummary()).lastCheck?.selector).toBe("preview");
+    store.platform = undefined;
+    expect((await readUpdateSummary()).lastCheck?.selector).toBe("main");
+    store.platformError = new Error("database unavailable");
+    expect((await readUpdateSummary()).lastCheck?.selector).toBe("main");
+  });
+
+  it("returns the rest of the summary when the check's row cannot be read", async () => {
+    store.rowError = new Error("database unavailable");
+    const summary = await readUpdateSummary();
+    expect(summary).toMatchObject({
+      lastCheck: null,
+      lastCheckUnreadable: true,
+      lastUpdate: { updateId, outcome: "partial" },
+    });
+  });
+
+  it("does not mark a readable row as unreadable", async () => {
+    expect(await readUpdateSummary()).not.toHaveProperty("lastCheckUnreadable");
   });
 
   it("has no last check before the first attempt", async () => {

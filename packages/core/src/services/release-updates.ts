@@ -438,12 +438,19 @@ export function releaseUpdateGenerations(infraDir: string): string[] | null {
   return committed && committed !== from ? [from, committed] : [from];
 }
 
+/**
+ * The last update check and the last update. `lastCheck.outcome` may gain
+ * values in a later release; a reader treats one it does not know as
+ * unknown, and accepts fields it does not know.
+ */
 export interface UpdateSummary {
   lastCheck: {
     at: string;
-    outcome: "succeeded" | "failed";
+    outcome: "succeeded" | "failed" | "checking";
     selector: string;
     releaseId: string | null;
+    lastSuccessAt: string | null;
+    error: string | null;
   } | null;
   lastUpdate: {
     updateId: string;

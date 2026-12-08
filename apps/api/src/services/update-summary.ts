@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { services as coreServices } from "@openmapx/core/server";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
 import { readReleaseStatus } from "./release-status";
-import { readUpdateCheck } from "./update-check-store";
+import {
+  readSavedPlatformConfiguration,
+  readUpdateCheck,
+  type UpdateCheckRow,
+} from "./update-check-store";
 
 const SUMMARY_INSPECT_TIMEOUT_MS = 15_000;
 
@@ -11,12 +15,19 @@ const SUMMARY_INSPECT_TIMEOUT_MS = 15_000;
  * attention items and the diagnostics report read them.
  *
  * - `lastCheck` is null before the scheduled check first ran. `at` is its
- *   last attempt; `outcome` is `succeeded` when the last success is not older
- *   than that attempt, so an attempt still in flight reads as `failed` until
- *   it ends. `selector` is the channel of the applied platform configuration
- *   as the agent reads it, else the host's own setting. `releaseId` is the
- *   newest release the agent's cache holds for it, read without a registry
- *   request, or null when the agent cannot be read or has none.
+ *   last attempt. `outcome` is `checking` while that attempt's registry
+ *   request is in flight, `succeeded` when the last success is not older
+ *   than the attempt, else `failed`. `lastSuccessAt` is the last success, or
+ *   null. `error` is the error of the last finished attempt when it failed,
+ *   at most 1000 characters, the agent's public message or its own
+ *   diagnostic line with URLs, tokens and addresses blanked; a success
+ *   clears it. `selector` is the channel of the applied platform
+ *   configuration as the agent reads it, else the saved platform
+ *   configuration's, else the host's own. `releaseId` is the newest release
+ *   the agent's cache holds for it, read without a registry request, or null
+ *   when the agent cannot be read or has none.
+ * - `lastCheckUnreadable` is present, and `lastCheck` null, when the check's
+ *   record could not be read: that means unknown, not that no check ran.
  * - `lastUpdate` is the newest recorded update from `release.status`, or
  *   null. `outcome` and `phase` are null before the helper wrote progress
  *   (an unreadable phase also reads as null), and `at` is the progress time,
@@ -24,9 +35,13 @@ const SUMMARY_INSPECT_TIMEOUT_MS = 15_000;
  * - `lastUpdateUnreadable` is present, and `lastUpdate` null, when the agent
  *   did not say: that means unknown, not that no update was recorded.
  *
- * Readers must accept fields added later.
+ * Readers must accept fields added later, and read an `outcome` they do not
+ * know as unknown.
  */
-export type ApiUpdateSummary = coreServices.UpdateSummary & { lastUpdateUnreadable?: true };
+export type ApiUpdateSummary = coreServices.UpdateSummary & {
+  lastCheckUnreadable?: true;
+  lastUpdateUnreadable?: true;
+};
 
 async function inspectCachedRelease() {
   try {
@@ -41,37 +56,67 @@ async function inspectCachedRelease() {
   }
 }
 
-function hostSelector(): string {
+/** The check's row; `unreadable` when the database could not be asked. */
+async function readCheckRow(): Promise<UpdateCheckRow | null | "unreadable"> {
   try {
-    return coreServices.resolvePlatformConfiguration({ env: process.env }).values.releaseSelector;
+    return await readUpdateCheck();
+  } catch {
+    return "unreadable";
+  }
+}
+
+/** The channel from the saved platform configuration, then the environment. */
+async function configuredSelector(): Promise<string> {
+  let saved: coreServices.PlatformConfiguration | undefined;
+  try {
+    const parsed = coreServices.platformConfigurationSchema.safeParse(
+      await readSavedPlatformConfiguration(),
+    );
+    saved = parsed.success ? parsed.data : undefined;
+  } catch {
+    saved = undefined;
+  }
+  try {
+    return coreServices.resolvePlatformConfiguration({ saved, env: process.env }).values
+      .releaseSelector;
   } catch {
     return "stable";
   }
 }
 
+function checkOutcome(row: UpdateCheckRow, lastAttemptAt: Date) {
+  if (row.resolveOperationKey) return "checking" as const;
+  return row.lastSuccessAt && row.lastSuccessAt.getTime() >= lastAttemptAt.getTime()
+    ? ("succeeded" as const)
+    : ("failed" as const);
+}
+
 /** See {@link ApiUpdateSummary}. */
 export async function readUpdateSummary(): Promise<ApiUpdateSummary> {
   const [row, inspection, status] = await Promise.all([
-    readUpdateCheck(),
+    readCheckRow(),
     inspectCachedRelease(),
     readReleaseStatus(),
   ]);
-  const lastAttemptAt = row?.lastAttemptAt ?? null;
-  const lastCheck: ApiUpdateSummary["lastCheck"] = lastAttemptAt
-    ? {
-        at: lastAttemptAt.toISOString(),
-        outcome:
-          row?.lastSuccessAt && row.lastSuccessAt.getTime() >= lastAttemptAt.getTime()
-            ? "succeeded"
-            : "failed",
-        selector: inspection?.configuredSelector ?? hostSelector(),
-        releaseId: inspection?.availableReleaseId ?? null,
-      }
-    : null;
-  if ("unavailable" in status) return { lastCheck, lastUpdate: null, lastUpdateUnreadable: true };
+  const unreadable = row === "unreadable";
+  const lastAttemptAt = !unreadable ? (row?.lastAttemptAt ?? null) : null;
+  const lastCheck: ApiUpdateSummary["lastCheck"] =
+    !unreadable && row && lastAttemptAt
+      ? {
+          at: lastAttemptAt.toISOString(),
+          outcome: checkOutcome(row, lastAttemptAt),
+          selector: inspection?.configuredSelector ?? (await configuredSelector()),
+          releaseId: inspection?.availableReleaseId ?? null,
+          lastSuccessAt: row.lastSuccessAt?.toISOString() ?? null,
+          error: row.lastError,
+        }
+      : null;
+  const checkPart = unreadable ? { lastCheck, lastCheckUnreadable: true as const } : { lastCheck };
+  if ("unavailable" in status)
+    return { ...checkPart, lastUpdate: null, lastUpdateUnreadable: true };
   const { update, progress } = status;
   return {
-    lastCheck,
+    ...checkPart,
     lastUpdate: update
       ? {
           updateId: update.updateId,

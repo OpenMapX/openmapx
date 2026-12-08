@@ -39,6 +39,9 @@ const agent = vi.hoisted(() => ({
   known: new Map<string, Admission>(),
   resolveError: null as Error | null,
   statusError: null as Error | null,
+  lookupError: null as Error | null,
+  jobStatus: null as Record<string, unknown> | null,
+  onJobStatus: null as (() => void) | null,
 }));
 const logged = vi.hoisted(() => vi.fn());
 const registerPeriodicTask = vi.hoisted(() => vi.fn());
@@ -121,10 +124,15 @@ vi.mock("../ops-client", async (original) => {
       const admission = [...agent.known.values()].find((a) => a.operationId === operationId);
       if (!admission) throw new OpsClientError("not_found", 404);
       const { execution: _execution, ...rest } = admission;
-      return { ...rest, state: "succeeded", result: { releaseId: "release-2" } };
+      agent.onJobStatus?.();
+      return {
+        ...rest,
+        ...(agent.jobStatus ?? { state: "succeeded", result: { releaseId: "release-2" } }),
+      };
     },
     async lookup(_operation: { kind: string }, operationKey: string) {
       agent.lookups.push(operationKey);
+      if (agent.lookupError) throw agent.lookupError;
       const admission = agent.known.get(operationKey);
       if (!admission) throw new OpsClientError("not_found", 404);
       const { execution: _execution, ...rest } = admission;
@@ -141,8 +149,8 @@ vi.mock("../ops-client", async (original) => {
 });
 
 const { createDurableOpsKey } = await import("../ops-client");
+const { OpsClientError, OPS_PUBLIC_ERROR_MESSAGES } = await import("@openmapx/core/ops");
 const { nextUpdateCheckAt, registerUpdateCheck, runUpdateCheck } = await import("../update-check");
-
 const start = new Date("2026-12-08T10:00:00.000Z");
 const signal = new AbortController().signal;
 const hoursAgo = (hours: number) => new Date(start.getTime() - hours * 3_600_000);
@@ -176,6 +184,9 @@ beforeEach(() => {
   agent.known.clear();
   agent.resolveError = null;
   agent.statusError = null;
+  agent.lookupError = null;
+  agent.jobStatus = null;
+  agent.onJobStatus = null;
   logged.mockReset();
   registerPeriodicTask.mockReset();
   registerUpdateCheck();
@@ -209,6 +220,27 @@ describe("when an update check is due", () => {
     await fresh.runUpdateCheck({ signal });
     expect(random).toHaveBeenCalledTimes(1);
     expect(agentCall("release.resolve")).toBeUndefined();
+  });
+
+  it("tells when this process's next check is due, as the check itself reads it", async () => {
+    vi.resetModules();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const fresh = await import("../update-check");
+    fresh.registerUpdateCheck();
+    expect(fresh.scheduledUpdateCheckAt(null).getTime()).toBe(start.getTime() + 330_000);
+    expect(fresh.scheduledUpdateCheckAt(daysAgo(2)).getTime()).toBe(start.getTime() + 330_000);
+    expect(fresh.scheduledUpdateCheckAt(hoursAgo(1)).getTime()).toBe(
+      hoursAgo(1).getTime() + 86_400_000 + 1_800_000,
+    );
+    const ahead = new Date(start.getTime() + 86_400_000);
+    expect(fresh.scheduledUpdateCheckAt(ahead).getTime()).toBe(start.getTime() + 330_000);
+    store.row = row({ lastAttemptAt: daysAgo(2) });
+    vi.setSystemTime(start.getTime() + 329_000);
+    await fresh.runUpdateCheck({ signal });
+    expect(agentCall("release.resolve")).toBeUndefined();
+    vi.setSystemTime(start.getTime() + 330_000);
+    await fresh.runUpdateCheck({ signal });
+    expect(agentCall("release.resolve")).toBeDefined();
   });
 
   it("treats a last attempt the clock has not reached as unknown", async () => {
@@ -314,8 +346,67 @@ describe("a run of the update check", () => {
     await runUpdateCheck({ signal: stopped.signal });
     expect(store.row).toMatchObject({
       resolveOperationKey: null,
+      lastError: "The outcome of the release registry request is unknown",
+    });
+  });
+
+  it("records an agent it could not reach after the deadline as unavailable", async () => {
+    const notAfter = start.getTime() - 31_000;
+    const expired = createControlRootOperationKey({ notAfter, nonce: new Uint8Array(16) });
+    store.row = row({ lastAttemptAt: hoursAgo(1), resolveOperationKey: expired });
+    agent.lookupError = new OpsClientError("runtime");
+    const stopped = new AbortController();
+    stopped.abort();
+    await runUpdateCheck({ signal: stopped.signal });
+    expect(store.row).toMatchObject({
+      resolveOperationKey: null,
+      lastError:
+        "The operations agent was unavailable, so the outcome of the release registry request is unknown",
+    });
+  });
+
+  it("records a resolve still running past its deadline as a deadline miss", async () => {
+    const notAfter = start.getTime() - 31_000;
+    const expired = createControlRootOperationKey({ notAfter, nonce: new Uint8Array(16) });
+    agent.known.set(expired, admissionFor(expired));
+    store.row = row({ lastAttemptAt: hoursAgo(1), resolveOperationKey: expired });
+    agent.jobStatus = { state: "running" };
+    agent.onJobStatus = () => vi.setSystemTime(Date.now() + 86_400_000);
+    await runUpdateCheck({ signal });
+    expect(store.row).toMatchObject({
+      resolveOperationKey: null,
       lastError: "The release registry request did not end before its deadline",
     });
+  });
+
+  it("records the agent's public message when the resolve ends failed", async () => {
+    due();
+    agent.jobStatus = { state: "failed", errorClass: "release_unpublished" };
+    await runUpdateCheck({ signal });
+    expect(store.row?.lastError).toBe(
+      `${OPS_PUBLIC_ERROR_MESSAGES.release_unpublished} (release_unpublished)`,
+    );
+    expect(store.row).toMatchObject({ lastSuccessAt: earlier, resolveOperationKey: null });
+  });
+
+  it("records the agent's diagnostic line when the failure has no public message", async () => {
+    due();
+    agent.jobStatus = {
+      state: "failed",
+      errorClass: "runtime",
+      failureResult: {
+        diagnostics: {
+          tail: [
+            { stream: "stdout", message: "Pulling the release manifest" },
+            { stream: "stderr", message: "manifest unknown: release-manifest:stable" },
+          ],
+          truncated: false,
+        },
+      },
+    };
+    await runUpdateCheck({ signal });
+    expect(store.row?.lastError).toBe("manifest unknown: release-manifest:stable (runtime)");
+    expect(store.row?.lastError).not.toContain("Operations request failed");
   });
 
   it("writes last_error and keeps last_success_at on failure", async () => {

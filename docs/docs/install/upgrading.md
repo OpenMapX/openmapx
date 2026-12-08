@@ -138,25 +138,31 @@ step 3 describes.
 
 ### Update check
 
-The API also checks by itself once a day. Soon after it starts, and then a day
-after the previous attempt plus up to an hour, the operations agent pulls one
-small manifest image of the configured channel from the configured release
-registry (`OPENMAPX_RELEASE_MANIFEST_REPOSITORY`, `ghcr.io/openmapx/release-manifest`
-by default) and caches it. That is the only outbound request the check makes;
-it downloads no application images and changes nothing that runs. While a
-host-changing or backup job is active, the check waits for its next run, five
-minutes later. A restart does not add requests: the time of the last attempt is
-kept in the database.
+The API also checks by itself once a day: the operations agent pulls one small
+manifest image of the configured channel from the configured release registry
+(`OPENMAPX_RELEASE_MANIFEST_REPOSITORY`, `ghcr.io/openmapx/release-manifest` by
+default) and caches it. That is the only outbound request the check makes; it
+downloads no application images and changes nothing that runs.
 
-The check is not an admin job and does not appear in Activity. It records when
-it last tried, when it last succeeded and its last error, which System → Updates
-shows. **Check now** there, or `update check`, still runs a check job at any
-time.
+The API looks every five minutes whether a check is due. One is due 30 seconds
+to 10.5 minutes after the API starts when the last attempt is unknown or more
+than a day older than that start; otherwise a day after the last attempt plus up
+to an hour. While a host-changing or backup job is active, the check waits for
+the next look, five minutes later. A restart does not add requests: the time of
+the last attempt, and a request still in flight, are kept in the database.
 
-To make no scheduled request, turn off **Check for updates daily** in the
-administration's settings (`updates.automaticCheck`), or set
+The check is not an admin job and does not appear in Activity.
+**Admin → System → Updates** shows when the release was last checked and when the
+next scheduled check is due. A scheduled check that fails is recorded with its
+error, and after seven days without a successful check the instance raises an
+attention item. **Check now** there, or `pnpm openmapx update check`, still runs
+a check job at any time.
+
+To make no scheduled request, set the setting `updates.automaticCheck` to
+`false` through the admin settings API (`PATCH /api/admin/settings`), or set
 `UPDATES_AUTOMATIC_CHECK=false` in `infra/docker/.env` and apply the
-configuration; the environment wins over the stored setting.
+configuration; the environment wins over the stored setting. The settings pages
+of the administration do not show this setting yet.
 
 ## 3. Apply the release
 

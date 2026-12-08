@@ -1,21 +1,30 @@
 /**
- * The scheduled update check. Every run reads the agent's `release.status`;
- * once a day, when `updates.automaticCheck` is on and no host-changing or
- * backup job is active, it asks the configured release registry for the
- * newest release on the channel (`release.resolve`) and reads what the agent
- * cached (`release.inspect`). It is not an admin job, so it never takes one
- * of the job slots and never appears in Activity; **Check now** does.
+ * The scheduled update check. The API runs it every five minutes; every run
+ * reads the agent's `release.status`. A run asks the configured release
+ * registry for the newest release on the channel (`release.resolve`) and
+ * reads what the agent cached (`release.inspect`) only when
+ * `updates.automaticCheck` is on, no host-changing or backup job is active,
+ * and the due time of {@link nextUpdateCheckAt} has passed: soon after the
+ * process starts when the last attempt is unknown or more than a day older
+ * than that start, otherwise a day after the last attempt plus up to an hour.
+ * A run that finds a request of an earlier run still in flight looks it up
+ * instead. It is not an admin job, so it never takes one of the job slots and
+ * never appears in Activity; **Check now** does.
  */
 import { randomBytes } from "node:crypto";
 import { HOST_MUTATING_JOB_TYPES } from "@openmapx/core/api-contracts";
 import { BACKUP_JOB_TYPES } from "@openmapx/core/jobs";
 import {
   createControlRootOperationKey,
+  OPS_PUBLIC_ERROR_MESSAGES,
+  OpsClientError,
   opsExecutionBudget,
   parseControlRootOperationKey,
 } from "@openmapx/core/ops";
+import { sanitizeLogString } from "../utils/safe-log-fields";
 import { appLogger } from "./app-logger.js";
 import {
+  type ApiOpsClient,
   ApiOpsError,
   createApiOpsClient,
   createDurableOpsKey,
@@ -38,6 +47,8 @@ const FIRST_CHECK_SPREAD_MS = 600_000;
 const DAILY_SPREAD_MS = 3_600_000;
 const LAST_ERROR_LENGTH = 1000;
 const WAITED_FOR_JOB_TYPES = [...HOST_MUTATING_JOB_TYPES, ...BACKUP_JOB_TYPES];
+/** What `ApiOpsError` says for an error class whose agent message it does not pass on. */
+const GENERIC_OPS_MESSAGE = new ApiOpsError("runtime").message;
 
 let processStartedAt = new Date();
 let processSpread: number | undefined;
@@ -66,6 +77,17 @@ export function nextUpdateCheckAt(
 }
 
 /**
+ * When this API process runs its next check, from its own start and jitter.
+ * A last attempt the clock has not reached yet counts as unknown, so a clock
+ * set back cannot hold the check off. Whether the check is turned on is the
+ * caller's to ask.
+ */
+export function scheduledUpdateCheckAt(lastAttemptAt: Date | null): Date {
+  const known = lastAttemptAt && lastAttemptAt.getTime() <= Date.now() ? lastAttemptAt : null;
+  return nextUpdateCheckAt(known, processStartedAt, spread());
+}
+
+/**
  * Reads whether an update is open. An agent that cannot say is recorded as
  * such in the log, once until it answers again, and never read as "no update
  * open".
@@ -84,14 +106,29 @@ async function observeReleaseStatus(): Promise<ReleaseStatus | { unavailable: tr
   return status;
 }
 
+/**
+ * The recorded error: the agent's public message for the error class, or,
+ * when the class has none, the agent's own diagnostic line, which it already
+ * stripped of secrets. URLs, bearer tokens and addresses are blanked again.
+ */
 function describeFailure(error: unknown): string {
-  const text =
-    error instanceof ApiOpsError
-      ? `${error.message} (${error.errorClass})`
-      : error instanceof Error
+  let text: string;
+  if (error instanceof ApiOpsError) {
+    const tail = error.failureResult?.diagnostics?.tail ?? [];
+    const diagnostic =
+      tail.find((entry) => entry.stream === "stderr" && entry.message.trim().length > 0) ??
+      tail.find((entry) => entry.message.trim().length > 0);
+    const said =
+      error.message !== GENERIC_OPS_MESSAGE
         ? error.message
-        : "The update check failed";
-  return text.slice(0, LAST_ERROR_LENGTH);
+        : diagnostic
+          ? diagnostic.message.trim()
+          : error.errorClass === "expired"
+            ? error.message
+            : OPS_PUBLIC_ERROR_MESSAGES[error.errorClass];
+    text = `${said} (${error.errorClass})`;
+  } else text = error instanceof Error ? error.message : "The update check failed";
+  return sanitizeLogString(text).slice(0, LAST_ERROR_LENGTH);
 }
 
 function interrupted(error: unknown): boolean {
@@ -99,6 +136,50 @@ function interrupted(error: unknown): boolean {
     error instanceof OpsObservationPending ||
     (!!error && typeof error === "object" && (error as { name?: unknown }).name === "AbortError")
   );
+}
+
+/**
+ * Why an observation that never settled is given up: the agent answered
+ * nothing in this run, the resolve was still running at the observer's
+ * deadline, or anything else, which leaves the outcome unknown.
+ */
+function describeUnsettled(error: unknown, agentAnswered: boolean): string {
+  if (!agentAnswered)
+    return "The operations agent was unavailable, so the outcome of the release registry request is unknown";
+  if (error instanceof OpsObservationPending && error.reason === "observer_deadline")
+    return "The release registry request did not end before its deadline";
+  return "The outcome of the release registry request is unknown";
+}
+
+/**
+ * The client, noting whether the agent answered any request: a reply, or an
+ * error the agent sent with an HTTP status. A request that never reached it
+ * leaves `answered` false.
+ */
+function noteAgentAnswers(client: ApiOpsClient): { client: ApiOpsClient; answered: () => boolean } {
+  let answered = false;
+  const watch =
+    <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+    async (...args: A): Promise<R> => {
+      try {
+        const value = await call(...args);
+        answered = true;
+        return value;
+      } catch (error) {
+        if (error instanceof OpsClientError && error.status !== undefined) answered = true;
+        throw error;
+      }
+    };
+  return {
+    client: {
+      execute: watch(client.execute.bind(client)) as ApiOpsClient["execute"],
+      status: watch(client.status.bind(client)) as ApiOpsClient["status"],
+      lookup: watch(client.lookup.bind(client)) as ApiOpsClient["lookup"],
+      events: watch(client.events.bind(client)) as ApiOpsClient["events"],
+      cancel: watch(client.cancel.bind(client)) as ApiOpsClient["cancel"],
+    },
+    answered: () => answered,
+  };
 }
 
 /**
@@ -112,7 +193,8 @@ async function settleResolve(
   signal: AbortSignal,
   options: { fresh: boolean },
 ): Promise<void> {
-  const client = createApiOpsClient();
+  const agent = noteAgentAnswers(createApiOpsClient());
+  const client = agent.client;
   const requestedDeadlineAt = parseControlRootOperationKey(operationKey).notAfter;
   try {
     const admission = await submitOpsOperationWithRecovery(
@@ -143,7 +225,7 @@ async function settleResolve(
     if (interrupted(error) && Date.now() < settledBy) return;
     await writeUpdateCheck({
       lastError: interrupted(error)
-        ? "The release registry request did not end before its deadline"
+        ? describeUnsettled(error, agent.answered())
         : describeFailure(error),
       resolveOperationKey: null,
     });
@@ -160,11 +242,7 @@ export async function runUpdateCheck(context: { signal: AbortSignal }): Promise<
   }
   if ((await resolveSetting("updates.automaticCheck")) !== true) return;
   const now = new Date();
-  // A last attempt the clock has not reached yet counts as unknown, so a
-  // clock set back cannot hold the check off.
-  const lastAttemptAt =
-    row?.lastAttemptAt && row.lastAttemptAt.getTime() <= now.getTime() ? row.lastAttemptAt : null;
-  if (now < nextUpdateCheckAt(lastAttemptAt, processStartedAt, spread())) return;
+  if (now < scheduledUpdateCheckAt(row?.lastAttemptAt ?? null)) return;
   if (await activeJobOfTypes(WAITED_FOR_JOB_TYPES)) return;
   const requestedDeadlineAt = now.getTime() + opsExecutionBudget("release.resolve").processMs;
   const operationKey = createControlRootOperationKey({
