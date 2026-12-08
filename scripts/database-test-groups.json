@@ -146,5 +146,6 @@
     "apps/api/src/services/__tests__/crash-points/scenarios/unhealthy-api-image.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/update-cancelled-during-settle.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/update-cancelled-mid-recreate.test.ts"
-  ]
+  ],
+  "crash-points-nightly": []
 }

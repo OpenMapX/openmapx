@@ -210,6 +210,26 @@ describe("CI applicability and required result enforcement", () => {
         pr(["packages/core/src/index.ts"], { approvedMergeQueueGroups }).deferredDatabaseGroups,
       ).toEqual([]);
   });
+  it("never schedules crash-points-nightly for a pull request or the merge queue", () => {
+    expect(mergeQueueDatabaseGroups).not.toContain("crash-points-nightly");
+    const listed = [
+      { group: "crash-points", part: 1, total: 1 },
+      { group: "crash-points-nightly", part: 1, total: 1 },
+    ];
+    for (const event of ["pull_request", "merge_group"]) {
+      const plan = pr(["packages/core/src/index.ts"], { event });
+      expect(plan.scope, event).toBe("full");
+      expect(
+        plannedDatabaseMatrix(plan).map((entry) => entry.group),
+        event,
+      ).not.toContain("crash-points-nightly");
+      expect(plannedDatabaseMatrix(plan, listed), event).toEqual([listed[0]]);
+    }
+    const approved = pr(["packages/core/src/index.ts"], {
+      approvedMergeQueueGroups: ["crash-points-nightly"],
+    });
+    expect(approved.deferredDatabaseGroups).toEqual([]);
+  });
   it("rejects a deferral outside a pull request or of a group that must always run", () => {
     const results = (plan: ReturnType<typeof pr>) => ({
       ...Object.fromEntries(

@@ -8,10 +8,17 @@ import { join, relative } from "node:path";
  * @typedef {DatabaseShard & { source: string, all: string[], selected: string[] }} ShardReceipt
  */
 
+/** Groups that run only from their own scheduled workflow, never in a pull
+ * request, the merge queue or `pnpm test:database` without a group. */
+export const nightlyDatabaseGroups = ["crash-points-nightly"];
+
 /** @type {DatabaseShard[]} */
 export const databaseMatrix = JSON.parse(
   readFileSync(new URL("./database-test-shards.json", import.meta.url)),
 );
+for (const { group } of databaseMatrix)
+  if (nightlyDatabaseGroups.includes(group))
+    throw new Error(`${group} runs only on its schedule, never in the database matrix`);
 const timings = JSON.parse(readFileSync(new URL("./database-test-timings.json", import.meta.url)));
 const lexical = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const unique = (items) =>

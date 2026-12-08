@@ -15,8 +15,12 @@ import { join, matchesGlob, resolve } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { createImpactPlan, verifyResults } from "./ci-impact-plan.mjs";
-import { databaseMatrix } from "./database-test-shards.mjs";
+import { createImpactPlan, mergeQueueDatabaseGroups, verifyResults } from "./ci-impact-plan.mjs";
+import {
+  databaseMatrix,
+  nightlyDatabaseGroups,
+  shardDatabaseCommand,
+} from "./database-test-shards.mjs";
 import { createDatabaseTestCommand } from "./test-database.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -35,6 +39,16 @@ const groupNames = [
 ];
 const groupsFile = resolve(root, "scripts/database-test-groups.json");
 const groups: Record<string, string[]> = JSON.parse(readFileSync(groupsFile, "utf8"));
+const nightlyWorkflow = ".github/workflows/crash-points-nightly.yml";
+/** The groups `pnpm test:database` runs without a group, as `all`. */
+function allUnion(): string[] {
+  return Object.entries(groups)
+    .filter(([group]) => group !== "crash-points-nightly")
+    .flatMap(([, files]) => files);
+}
+function nightlyScenarioFiles(): string[] {
+  return groups["crash-points-nightly"] ?? [];
+}
 
 function command(
   group: string,
@@ -55,7 +69,9 @@ describe("required database test gate", () => {
       workflow.match(/^ {2}database:\n[\s\S]*?(?=^ {2}\w[\w-]*:|$(?![\s\S]))/m)?.[0] ?? "";
     const matrixGroups = [...new Set(databaseMatrix.map((entry) => entry.group))];
     expect(matrixGroups).toEqual(groupNames);
-    expect(matrixGroups).toEqual(Object.keys(groups));
+    expect(matrixGroups).toEqual(
+      Object.keys(groups).filter((group) => group !== "crash-points-nightly"),
+    );
     const parsed = parse(workflow);
     expect(parsed.jobs.database.strategy.matrix).toBe(
       "${{ fromJSON(needs.select.outputs['database-matrix']) }}",
@@ -102,6 +118,153 @@ describe("required database test gate", () => {
     expect(workflow).toContain("node scripts/database-test-shards.mjs verify");
     const packageJson = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
     expect(packageJson.scripts["test:database"]).toBe("node scripts/test-database.mjs");
+  });
+
+  it("runs crash-points-nightly only from its scheduled workflow", () => {
+    const matrixGroups = [...new Set(databaseMatrix.map((entry) => entry.group))];
+    expect(Object.keys(groups)).toContain("crash-points-nightly");
+    expect(matrixGroups).toEqual(
+      Object.keys(groups).filter((group) => group !== "crash-points-nightly"),
+    );
+    expect(nightlyDatabaseGroups).toEqual(["crash-points-nightly"]);
+    expect(mergeQueueDatabaseGroups).not.toContain("crash-points-nightly");
+    const all = command("all").args.slice(5);
+    expect(all.sort()).toEqual(allUnion().sort());
+    for (const file of nightlyScenarioFiles()) expect(all, file).not.toContain(file);
+
+    const workflow = read(nightlyWorkflow);
+    expect(workflow).toContain("run: pnpm test:database crash-points-nightly\n");
+    const parsed = parse(workflow);
+    expect(Object.keys(parsed.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
+    for (const name of readdirSync(resolve(root, ".github/workflows"))) {
+      if (`.github/workflows/${name}` === nightlyWorkflow) continue;
+      expect(read(`.github/workflows/${name}`), name).not.toContain("crash-points-nightly");
+    }
+    // A sharded run is refused: the group has no partition in any matrix.
+    expect(() =>
+      shardDatabaseCommand({
+        group: "crash-points-nightly",
+        shard: "1/1",
+        command: command("crash-points-nightly"),
+        collect: () => [],
+        receiptPath: undefined,
+      }),
+    ).toThrow(/Unconfigured database shard/);
+  });
+
+  it("refuses a database matrix that lists a nightly group", () => {
+    const temp = mkdtempSync(join(tmpdir(), "openmapx-db-nightly-matrix-"));
+    try {
+      mkdirSync(join(temp, "scripts"));
+      for (const file of ["database-test-shards.mjs", "database-test-timings.json"])
+        copyFileSync(resolve(root, "scripts", file), join(temp, "scripts", file));
+      writeFileSync(
+        join(temp, "scripts/database-test-shards.json"),
+        JSON.stringify([...databaseMatrix, { group: "crash-points-nightly", part: 1, total: 1 }]),
+      );
+      const result = spawnSync(
+        process.execPath,
+        ["--input-type=module", "-e", 'await import("./scripts/database-test-shards.mjs");'],
+        { cwd: temp, encoding: "utf8", timeout: 5000 },
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("crash-points-nightly runs only on its schedule");
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
+  it("mirrors the required crash-point job's database and sandbox prerequisites", () => {
+    const parsed = parse(read(nightlyWorkflow));
+    const ci = parse(read(".github/workflows/ci.yml"));
+    const [jobName, ...others] = Object.keys(parsed.jobs);
+    expect(others).toEqual([]);
+    const job = parsed.jobs[jobName as string];
+    expect(job.services.postgis).toEqual(ci.jobs.database.services.postgis);
+    expect(job.env.DATABASE_URL).toBe(ci.jobs.database.env.DATABASE_URL);
+    type Step = { name?: string; uses?: string; run?: string; if?: string; with?: object };
+    const steps: Step[] = job.steps;
+    const ciSteps: Step[] = ci.jobs.database.steps;
+    const uses = (list: Step[]) => list.flatMap((step) => (step.uses ? [step.uses] : []));
+    for (const action of uses(steps)) expect(uses(ciSteps), action).toContain(action);
+    const runOf = (list: Step[], text: string) => list.find((step) => step.run?.includes(text));
+    expect(runOf(steps, "drizzle-kit migrate")?.run).toBe(
+      runOf(ciSteps, "drizzle-kit migrate")?.run,
+    );
+    const prerequisites = runOf(ciSteps, "unshare --version")?.run?.split("\n") ?? [];
+    expect(prerequisites).toEqual(expect.arrayContaining(["sudo -n true", "setpriv --version"]));
+    expect(runOf(steps, "unshare --version")?.run?.split("\n")).toEqual(
+      prerequisites.filter((line) => !line.startsWith("echo ")),
+    );
+    const evidence = steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
+    const ciEvidence = ciSteps.find(
+      (step) =>
+        step.uses?.startsWith("actions/upload-artifact@") && step.if?.includes("crash-points"),
+    );
+    expect(evidence?.if).toBe("failure()");
+    expect(evidence?.with).toMatchObject({
+      path: (ciEvidence?.with as { path: string }).path,
+      "if-no-files-found": "ignore",
+    });
+    const run = runOf(steps, "pnpm test:database") as Step & { env: Record<string, string> };
+    // The suite's evidence filter writes only the kept files into this directory.
+    expect(run.env.OPENMAPX_CRASH_LOG_DIR).toBe((evidence?.with as { path: string }).path);
+  });
+
+  it("sets the variable the scenarios are enabled by in the nightly workflow", () => {
+    const workflow = read(nightlyWorkflow);
+    expect(workflow).toMatch(/OPENMAPX_RUN_DATABASE_TESTS: "1"/);
+    expect(workflow).toMatch(/OPENMAPX_RUN_CRASH_POINT_TESTS: "1"/);
+    for (const file of nightlyScenarioFiles())
+      expect(read(file), file).toContain(
+        'enabled: process.env.OPENMAPX_RUN_DATABASE_TESTS === "1"',
+      );
+  });
+
+  it("passes a group without files and runs no tests", () => {
+    const temp = mkdtempSync(join(tmpdir(), "openmapx-db-empty-contract-"));
+    try {
+      mkdirSync(join(temp, "scripts"));
+      const vitest = join(temp, "node_modules/vitest");
+      mkdirSync(vitest, { recursive: true });
+      copyFileSync(
+        resolve(root, "scripts/test-database.mjs"),
+        join(temp, "scripts/test-database.mjs"),
+      );
+      for (const file of [
+        "database-test-shards.mjs",
+        "database-test-shards.json",
+        "database-test-timings.json",
+      ])
+        copyFileSync(resolve(root, "scripts", file), join(temp, "scripts", file));
+      writeFileSync(
+        join(temp, "scripts/database-test-groups.json"),
+        JSON.stringify({ ingestion: ["launcher.test.mjs"], "crash-points-nightly": [] }),
+      );
+      writeFileSync(
+        join(vitest, "package.json"),
+        JSON.stringify({ exports: { "./package.json": "./package.json" } }),
+      );
+      // Without file filters Vitest would run every suite; it must not start at all.
+      writeFileSync(join(vitest, "vitest.mjs"), "process.exit(23);\n");
+      const result = spawnSync(
+        process.execPath,
+        [join(temp, "scripts/test-database.mjs"), "crash-points-nightly"],
+        {
+          env: {
+            ...process.env,
+            DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:1/openmapx_test",
+          },
+          cwd: temp,
+          encoding: "utf8",
+          timeout: 5000,
+        },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain("crash-points-nightly has no test files");
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
   });
 
   it.each<[string | undefined, boolean]>([
@@ -221,7 +384,7 @@ describe("required database test gate", () => {
   });
 
   it.each([...groupNames, "all"])("selects only the registered Vitest files for %s", (group) => {
-    const selectors = (group === "all" ? Object.values(groups).flat() : groups[group]) ?? [];
+    const selectors = (group === "all" ? allUnion() : groups[group]) ?? [];
     expect(selectors.length).toBeGreaterThan(0);
     const result = spawnSync(
       process.execPath,
@@ -398,7 +561,7 @@ describe("required database test gate", () => {
       "--maxWorkers=1",
       "--bail=1",
     ]);
-    expect(selected.args.slice(5).sort()).toEqual(Object.values(groups).flat().sort());
+    expect(selected.args.slice(5).sort()).toEqual(allUnion().sort());
     expect(selected.env.OPENMAPX_RUN_DATABASE_TESTS).toBe("1");
     expect(selected.env.OPENMAPX_RUN_RESTORE_DATABASE_TESTS).toBe("1");
   });

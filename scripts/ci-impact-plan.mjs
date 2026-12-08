@@ -11,7 +11,7 @@ import {
   sourceFromEvent,
   targetDigest,
 } from "./ci-code-evidence.mjs";
-import { databaseMatrix } from "./database-test-shards.mjs";
+import { databaseMatrix, nightlyDatabaseGroups } from "./database-test-shards.mjs";
 
 export const validationJobs = [
   "lint",
@@ -58,7 +58,11 @@ const deferredGroups = (value) =>
 export function plannedDatabaseMatrix(plan, matrix = databaseMatrix) {
   if (!deferredGroups(plan?.deferredDatabaseGroups))
     throw new Error("Missing or invalid deferred database groups");
-  return matrix.filter((entry) => !plan.deferredDatabaseGroups.includes(entry.group));
+  return matrix.filter(
+    (entry) =>
+      !plan.deferredDatabaseGroups.includes(entry.group) &&
+      !nightlyDatabaseGroups.includes(entry.group),
+  );
 }
 const docsProse = (path) => /^docs\/(?:docs|blog)\/.*\.md$/.test(path);
 const clientSource = (path) =>

@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { shardDatabaseCommand } from "./database-test-shards.mjs";
+import { nightlyDatabaseGroups, shardDatabaseCommand } from "./database-test-shards.mjs";
 
 const groups = JSON.parse(readFileSync(new URL("./database-test-groups.json", import.meta.url)));
 
@@ -31,7 +31,11 @@ export function createDatabaseTestCommand(group = "all", env = process.env) {
       "node",
       "--maxWorkers=1",
       "--bail=1",
-      ...(group === "all" ? Object.values(groups).flat() : groups[group]),
+      ...(group === "all"
+        ? Object.entries(groups)
+            .filter(([name]) => !nightlyDatabaseGroups.includes(name))
+            .flatMap(([, files]) => files)
+        : groups[group]),
     ],
     env: {
       ...env,
@@ -53,6 +57,12 @@ if (import.meta.main) {
     )
       throw new Error("Usage: pnpm test:database [group] [part/total]");
     let command = createDatabaseTestCommand(process.argv[2]);
+    // Vitest without file filters runs every suite, so a group without files
+    // runs nothing.
+    if (command.args.length === command.args.indexOf("--bail=1") + 1) {
+      console.log(`${process.argv[2]} has no test files; nothing to run.`);
+      process.exit(0);
+    }
     const vitestPackage = createRequire(import.meta.url).resolve("vitest/package.json");
     const vitest = resolve(dirname(vitestPackage), "vitest.mjs");
     if (process.argv[3])
