@@ -5,17 +5,23 @@
 import {
   type ControlInstallation,
   readPrivateRecord,
+  releaseCommitRevisionId,
   writePrivateRecord,
 } from "@openmapx/core/build-artifacts";
 import {
   type HandoffProgress,
   handoffProgressSchema,
+  isReleaseMaintenance,
   type MaintenanceEffect,
   type MaintenanceEvent,
   type MaintenanceFenceOutcome,
   type MaintenanceRecord,
   type MaintenanceStepOutcome,
   MaintenanceTransitionRefused,
+  type ReleaseAttemptRecord,
+  type ReleaseOutcome,
+  type ReleaseProgress,
+  toMaintenanceResult,
   transitionMaintenance,
 } from "@openmapx/core/ops";
 import { z } from "zod";
@@ -30,6 +36,11 @@ import { installationState } from "../../../packages/core/src/build-artifacts/pr
 import type { DataConfigurationFenceReceipt } from "../../../packages/core/src/services/data-manager/contracts/configuration-maintenance";
 import type { PersistedOpsJob } from "./journal";
 import type { OwnedServiceSnapshot } from "./owned-services";
+import {
+  type LaunchedReleaseAttempt,
+  ReleaseAttemptNotStarted,
+  type ReleaseObservation,
+} from "./release-launcher";
 
 export type { MaintenanceFile };
 
@@ -79,7 +90,52 @@ export interface MaintenanceAdapters {
   leaseHeld(file: MaintenanceFile): boolean;
   /** Releases the lease once every child settled; does nothing when it is gone. */
   releaseLease(file: MaintenanceFile): Promise<void>;
+  /** The release helper's launcher side, for a release maintenance. */
+  release?: ReleaseMaintenanceAdapters;
   now(): Date;
+}
+
+/** How a release maintenance launches and observes the candidate's release helper. */
+export interface ReleaseMaintenanceAdapters {
+  /** Launches an attempt of the maintenance's update: the first `apply`
+   * (writing the update record unless it exists), or the one `resolve`. */
+  launch(
+    file: MaintenanceFile,
+    input: { mode: "apply" | "resolve"; cancelled(): boolean; signal: AbortSignal },
+  ): Promise<LaunchedReleaseAttempt>;
+  /** The update this maintenance started, once its record was written. */
+  findUpdate(file: MaintenanceFile): string | null;
+  /** The update's attempts, oldest first. */
+  attempts(updateId: string): ReleaseAttemptRecord[];
+  observe(
+    file: MaintenanceFile,
+    updateId: string,
+    attempt: ReleaseAttemptRecord,
+  ): Promise<ReleaseObservation>;
+  stop(attemptId: string): Promise<void>;
+  remove(attemptId: string): Promise<void>;
+  /** Settles the attempt's helper child and, with `step`, the step child above it. */
+  settleChildren(
+    file: MaintenanceFile,
+    attempt: ReleaseAttemptRecord,
+    outcome: ReleaseOutcome,
+    options: { step: boolean },
+  ): Promise<void>;
+  writeLauncherOutcome(input: {
+    updateId: string;
+    attemptId: string;
+    outcome: "contained" | "unknown";
+    message: string;
+  }): void;
+  readProgress(updateId: string): ReleaseProgress | null;
+  currentRevisionId(): string | null;
+  /** Applies the committed generation's data links under the maintenance's
+   * lease when they differ from the previous generation's. */
+  applyHardlinks(
+    file: MaintenanceFile,
+    revisionId: string,
+    signal: AbortSignal,
+  ): Promise<"unchanged" | "applied" | "failed">;
 }
 
 /** The data-manager refused the fence without writing it; its child settled without effect. */
@@ -117,18 +173,20 @@ export function readMaintenance(
   );
 }
 
-/** Maintenances whose helper was launched and has not exited: other
- * admissions are closed meanwhile, except reads and their own requests. */
+/** Maintenances whose helper was launched and has not exited, a configuration
+ * helper or a release helper: other admissions are closed meanwhile, except
+ * reads and their own requests. */
 export function pendingHandoffs(installation: ControlInstallation): ReadonlySet<string> {
   return new Set(
     listMaintenance(installation)
       .filter(
-        (file) =>
-          file.record.state === "applying" &&
-          file.record.handoff !== null &&
-          file.record.steps.some(
-            (step) => step.phase === "maintenance-handoff" && step.state === "attempted",
-          ),
+        ({ record }) =>
+          record.state === "applying" &&
+          ((record.handoff !== null &&
+            record.steps.some(
+              (step) => step.phase === "maintenance-handoff" && step.state === "attempted",
+            )) ||
+            (isReleaseMaintenance(record) && record.steps[0]?.state === "attempted")),
       )
       .map((file) => file.record.maintenanceId),
   );
@@ -353,7 +411,10 @@ export class ConfigurationMaintenance {
   /** Maintenances whose helper launch runs in this process: not observed meanwhile. */
   private readonly launching = new Set<string>();
   private readonly observing = new Map<string, Promise<MaintenanceStepOutcome | "running">>();
+  private readonly observingRelease = new Map<string, Promise<void>>();
   private readonly settling = new Map<string, Promise<void>>();
+  /** Release settlements the agent's check re-drives, one at a time per maintenance. */
+  private readonly redriving = new Map<string, Promise<void>>();
   private ticking: Promise<void> | undefined;
 
   constructor(
@@ -406,6 +467,10 @@ export class ConfigurationMaintenance {
           const step = file.record.steps[effect.ordinal];
           if (!step)
             throw Error(`Configuration maintenance step ${effect.ordinal} is not recorded`);
+          if (step.phase === "release-handoff") {
+            queue.unshift(...(await this.launchRelease(maintenanceId, file, signal)));
+            break;
+          }
           if (step.phase === "maintenance-handoff") {
             this.launching.add(maintenanceId);
             try {
@@ -477,6 +542,22 @@ export class ConfigurationMaintenance {
         case "watch_helper":
           await this.observeHelper(maintenanceId);
           break;
+        case "watch_release_helper":
+          await this.observeRelease(maintenanceId, signal);
+          break;
+        case "apply_release_hardlinks": {
+          let result: "unchanged" | "applied" | "failed";
+          try {
+            result = await this.releaseAdapters().applyHardlinks(file, effect.revisionId, signal);
+          } catch (error) {
+            console.warn("Release data links could not be applied", maintenanceId, error);
+            result = "failed";
+          }
+          queue.unshift(
+            ...(await this.change(maintenanceId, { type: "release_hardlinks", result })).effects,
+          );
+          break;
+        }
         case "reopen_admissions":
         case "prepare_fence":
           break;
@@ -518,7 +599,7 @@ export class ConfigurationMaintenance {
         result.value ??
         (record.state === "recovery_required"
           ? "unknown"
-          : record.handoff && !record.steps.at(-1)?.outcome
+          : (record.handoff || isReleaseMaintenance(record)) && !record.steps.at(-1)?.outcome
             ? "running"
             : record.followUp === "complete"
               ? "committed"
@@ -599,6 +680,8 @@ export class ConfigurationMaintenance {
       return current;
     }
     if (current.handoff && current.state === "applying") await this.observeHelper(maintenanceId);
+    else if (isReleaseMaintenance(current) && current.state === "applying")
+      await this.observeRelease(maintenanceId, signal);
     const observed = this.read(maintenanceId).record;
     if (
       outcome === "abandon" &&
@@ -666,6 +749,294 @@ export class ConfigurationMaintenance {
     return outcome;
   }
 
+  private releaseAdapters(): ReleaseMaintenanceAdapters {
+    const release = this.adapters.release;
+    if (!release) throw Error("Release maintenance is not available");
+    return release;
+  }
+
+  private cancelRequested(maintenanceId: string): boolean {
+    return this.read(maintenanceId).record.cancelRequestedAt !== null;
+  }
+
+  /** Launches the update's first attempt once the step is attempted. A launch
+   * that wrote nothing fails the step without effect; one that wrote its
+   * attempt and started no helper ends the update `contained`. */
+  private async launchRelease(
+    maintenanceId: string,
+    file: MaintenanceFile,
+    signal: AbortSignal,
+  ): Promise<MaintenanceEffect[]> {
+    const release = this.releaseAdapters();
+    this.launching.add(maintenanceId);
+    try {
+      let launched: LaunchedReleaseAttempt;
+      try {
+        launched = await release.launch(file, {
+          mode: "apply",
+          cancelled: () => this.cancelRequested(maintenanceId),
+          signal,
+        });
+      } catch (error) {
+        if (error instanceof ReleaseAttemptNotStarted) {
+          const recorded = await this.change(maintenanceId, {
+            type: "release_launched",
+            ...error.attempt,
+            containerId: null,
+          });
+          release.writeLauncherOutcome({
+            updateId: error.attempt.updateId,
+            attemptId: error.attempt.attemptId,
+            outcome: "contained",
+            message: "The release helper could not be started; nothing was changed",
+          });
+          const attempt = release
+            .attempts(error.attempt.updateId)
+            .find((value) => value.attemptId === error.attempt.attemptId);
+          const progress = release.readProgress(error.attempt.updateId);
+          if (!attempt || !progress) throw Error("The release attempt's outcome is not recorded");
+          return [
+            ...recorded.effects,
+            ...(await this.concludeRelease(maintenanceId, attempt, progress)),
+          ];
+        }
+        console.warn("Release helper launch refused", maintenanceId, error);
+        // An update record written without its attempt is launched again by
+        // the agent's check; otherwise nothing of the update was written.
+        if (release.findUpdate(file) !== null) return [];
+        return (
+          await this.change(maintenanceId, {
+            type: "step_terminal",
+            ordinal: 0,
+            outcome: "failed_without_effect",
+          })
+        ).effects;
+      }
+      return (await this.change(maintenanceId, { type: "release_launched", ...launched })).effects;
+    } finally {
+      this.launching.delete(maintenanceId);
+    }
+  }
+
+  /** The revision an attempt of the update committed under its own derived
+   * id, while it is current: a commit no progress recorded. */
+  private detectedCommit(updateId: string, currentRevisionId: string | null): string | null {
+    if (currentRevisionId === null) return null;
+    return this.releaseAdapters()
+      .attempts(updateId)
+      .some((attempt) => releaseCommitRevisionId(updateId, attempt.attemptId) === currentRevisionId)
+      ? currentRevisionId
+      : null;
+  }
+
+  /** Records the outcome of the update's newest attempt: its lease children
+   * settle first, so a restart in between reads the same outcome again and
+   * settles what is left; then the record settles and the container goes. */
+  private async concludeRelease(
+    maintenanceId: string,
+    attempt: ReleaseAttemptRecord,
+    progress: ReleaseProgress,
+  ): Promise<MaintenanceEffect[]> {
+    const release = this.releaseAdapters();
+    const outcome = progress.outcome;
+    if (outcome === null) throw Error("The release attempt has no outcome");
+    await release.settleChildren(this.read(maintenanceId), attempt, outcome, { step: true });
+    const currentRevisionId = release.currentRevisionId();
+    const exited = (value: ReleaseOutcome, committedRevisionId: string | null) =>
+      this.change(maintenanceId, {
+        type: "release_exited",
+        outcome: value,
+        committedRevisionId,
+        failedService: progress.failedService,
+        message: progress.message,
+        currentRevisionId,
+      });
+    let recorded: Awaited<ReturnType<typeof exited>>;
+    try {
+      recorded = await exited(
+        outcome,
+        progress.committedRevisionId ??
+          (outcome === "unknown" ? this.detectedCommit(attempt.updateId, currentRevisionId) : null),
+      );
+    } catch (error) {
+      // An applied outcome without the revision it committed is not one the
+      // record can hold: what the update did is unknown.
+      if (!(error instanceof MaintenanceTransitionRefused)) throw error;
+      recorded = await exited("unknown", this.detectedCommit(attempt.updateId, currentRevisionId));
+    }
+    try {
+      await release.remove(attempt.attemptId);
+    } catch (error) {
+      console.warn("Release helper container removal failed", maintenanceId, error);
+    }
+    return recorded.effects;
+  }
+
+  /** An attempt that exited, or vanished, without an outcome of its own: one
+   * `resolve` attempt continues it; after that, or when none may start, the
+   * update's outcome is unknown. */
+  private async releaseWithoutOutcome(
+    maintenanceId: string,
+    attempt: ReleaseAttemptRecord,
+    signal: AbortSignal,
+  ): Promise<MaintenanceEffect[]> {
+    const release = this.releaseAdapters();
+    const file = this.read(maintenanceId);
+    const launched = file.record.release;
+    if (!launched) throw Error("The release maintenance names no update");
+    await release.settleChildren(file, attempt, "unknown", { step: false });
+    try {
+      await release.remove(attempt.attemptId);
+    } catch (error) {
+      console.warn("Release helper container removal failed", maintenanceId, error);
+    }
+    const unknown = (target: ReleaseAttemptRecord, message: string) => {
+      release.writeLauncherOutcome({
+        updateId: launched.updateId,
+        attemptId: target.attemptId,
+        outcome: "unknown",
+        message,
+      });
+      const progress = release.readProgress(launched.updateId);
+      if (!progress) throw Error("The release attempt's outcome is not recorded");
+      return this.concludeRelease(maintenanceId, target, progress);
+    };
+    if (launched.resolveAttempts === 0 && file.record.cancelRequestedAt === null) {
+      this.launching.add(maintenanceId);
+      try {
+        const resolved = await release.launch(file, {
+          mode: "resolve",
+          cancelled: () => this.cancelRequested(maintenanceId),
+          signal,
+        });
+        return (
+          await this.change(maintenanceId, {
+            type: "release_resolve_launched",
+            attemptId: resolved.attemptId,
+            attemptNumber: resolved.attemptNumber,
+            containerId: resolved.containerId,
+          })
+        ).effects;
+      } catch (error) {
+        if (error instanceof ReleaseAttemptNotStarted) {
+          await this.change(maintenanceId, {
+            type: "release_resolve_launched",
+            attemptId: error.attempt.attemptId,
+            attemptNumber: error.attempt.attemptNumber,
+            containerId: null,
+          });
+          const resolve = release
+            .attempts(launched.updateId)
+            .find((value) => value.attemptId === error.attempt.attemptId);
+          if (!resolve) throw Error("The resolve attempt is not recorded");
+          return unknown(resolve, "The resolve attempt's helper could not be started");
+        }
+        console.warn("No resolve attempt of the release update may start", maintenanceId, error);
+      } finally {
+        this.launching.delete(maintenanceId);
+      }
+    }
+    return unknown(attempt, "The release helper exited without an outcome");
+  }
+
+  /** Observes the release helper of an applying release maintenance and
+   * records its outcome; one observation per maintenance runs at a time. */
+  observeRelease(maintenanceId: string, signal: AbortSignal): Promise<void> {
+    if (this.launching.has(maintenanceId)) return Promise.resolve();
+    const running = this.observingRelease.get(maintenanceId);
+    if (running) return waitWithSignal(running, signal);
+    const observation = this.observeReleaseOnce(maintenanceId, signal).finally(() =>
+      this.observingRelease.delete(maintenanceId),
+    );
+    this.observingRelease.set(maintenanceId, observation);
+    return observation;
+  }
+
+  private async observeReleaseOnce(maintenanceId: string, signal: AbortSignal): Promise<void> {
+    const release = this.releaseAdapters();
+    let file = this.read(maintenanceId);
+    if (
+      !isReleaseMaintenance(file.record) ||
+      file.record.state !== "applying" ||
+      file.record.steps[0]?.state !== "attempted"
+    )
+      return;
+    if (!file.record.release) {
+      // The launch did not record what it wrote before the agent stopped.
+      const updateId = release.findUpdate(file);
+      if (updateId === null) {
+        // Nothing of the update was written, so no helper ran.
+        const failed = await this.change(maintenanceId, {
+          type: "step_terminal",
+          ordinal: 0,
+          outcome: "failed_without_effect",
+        });
+        await this.run(maintenanceId, failed.effects, signal);
+        return;
+      }
+      const first = release.attempts(updateId)[0];
+      if (!first) {
+        // The update was written and its first attempt was not, so no helper
+        // ran: that attempt is launched now for the same update.
+        await this.run(
+          maintenanceId,
+          await this.launchRelease(maintenanceId, file, signal),
+          signal,
+        );
+        return;
+      }
+      await this.change(maintenanceId, {
+        type: "release_launched",
+        updateId,
+        attemptId: first.attemptId,
+        attemptNumber: 1,
+        containerId: null,
+      });
+      file = this.read(maintenanceId);
+    }
+    const launched = file.record.release;
+    if (!launched || launched.outcome !== null) return;
+    const attempts = release.attempts(launched.updateId);
+    const attempt = attempts.at(-1);
+    if (!attempt) throw Error("The release update has no attempt");
+    if (attempt.attemptId !== launched.attemptId) {
+      // A resolve attempt written before the agent stopped and not yet recorded.
+      if (attempt.mode !== "resolve" || launched.resolveAttempts !== 0)
+        throw Error("The release update's newest attempt is not this maintenance's");
+      await this.change(maintenanceId, {
+        type: "release_resolve_launched",
+        attemptId: attempt.attemptId,
+        attemptNumber: attempts.length,
+        containerId: null,
+      });
+      file = this.read(maintenanceId);
+    }
+    let observation = await release.observe(file, launched.updateId, attempt);
+    if (observation.state === "overdue") {
+      await release.stop(attempt.attemptId);
+      observation = await release.observe(file, launched.updateId, attempt);
+    }
+    if (observation.state === "running" || observation.state === "overdue") return;
+    const effects =
+      observation.state === "exited"
+        ? await this.concludeRelease(maintenanceId, attempt, observation.progress)
+        : await this.releaseWithoutOutcome(maintenanceId, attempt, signal);
+    await this.run(maintenanceId, effects, signal);
+  }
+
+  /** Re-issues what a settling release maintenance still owes: the fence
+   * settlement, then the committed generation's data links. */
+  private redriveRelease(maintenanceId: string, signal: AbortSignal): Promise<void> {
+    const running = this.redriving.get(maintenanceId);
+    if (running) return waitWithSignal(running, signal);
+    const work = (async () => {
+      const next = await this.change(maintenanceId, { type: "startup", fenceDelegated: true });
+      await this.run(maintenanceId, next.effects, signal);
+    })().finally(() => this.redriving.delete(maintenanceId));
+    this.redriving.set(maintenanceId, work);
+    return work;
+  }
+
   /** Startup: a preparation without a delegated fence settles; an attempted step
    * other than the handoff needs recovery; a handoff is observed. Then the
    * agent's own check runs, including every settled record's release. */
@@ -704,9 +1075,19 @@ export class ConfigurationMaintenance {
     for (const file of files) {
       const { record } = file;
       const maintenanceId = record.maintenanceId;
-      if (this.settling.has(maintenanceId)) continue;
+      if (this.settling.has(maintenanceId) || this.redriving.has(maintenanceId)) continue;
       try {
         if (record.state === "applying" && record.handoff) await this.observeHelper(maintenanceId);
+        else if (
+          isReleaseMaintenance(record) &&
+          record.state === "applying" &&
+          record.steps[0]?.state === "attempted"
+        )
+          await this.observeRelease(maintenanceId, signal);
+        // A release maintenance settles itself: a settlement data-manager did
+        // not answer, or data links a restart interrupted, are issued again.
+        else if (isReleaseMaintenance(record) && record.state === "settling")
+          await this.redriveRelease(maintenanceId, signal);
         else if (
           record.state === "settling" ||
           (record.state === "settled" && (everySettled || this.adapters.leaseHeld(file)))
@@ -740,7 +1121,8 @@ export class ConfigurationMaintenance {
       return undefined;
     try {
       const { record } = this.read(job.operation.maintenanceId);
-      return record.state === "settled" ? record : undefined;
+      // The job's result carries the fields this release knows.
+      return record.state === "settled" ? toMaintenanceResult(record) : undefined;
     } catch {
       return undefined;
     }

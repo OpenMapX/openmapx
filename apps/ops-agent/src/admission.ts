@@ -51,6 +51,7 @@ import {
   prepareArtifactImportAdmission,
   retainArtifactImportPlan,
 } from "./artifact-transfer/import-runtime";
+import { configurationHandoffBlocksReplacement } from "./configuration-handoff";
 import { prepareDataUpdateAdmission, resolveDataDefaultRegion } from "./data-workflow-runtime";
 import type { JobRunner, OpsAudit } from "./job-run";
 import { executionFor, type JobRecord, type JobTable } from "./job-table";
@@ -115,6 +116,25 @@ const FALLBACK_REQUEST_ID = "ops1_unavailable000000";
 const OPERATION_KIND_SET = new Set<string>(OPS_OPERATION_KINDS);
 const REQUEST_ID_PATTERN = /^ops1_[A-Za-z0-9_-]{16,64}$/;
 export const OPERATION_ID_PATTERN = /^job1_[A-Za-z0-9_-]{16,64}$/;
+
+/**
+ * The operations a helper that may replace the agent waits for: every queued
+ * or running job of the admission table except a maintenance's own apply and
+ * settle, and every open byte stream. The helper launches once it is zero.
+ */
+export function otherActiveOperations(
+  table: Pick<JobTable, "count">,
+  activeStreams: () => number,
+): number {
+  return (
+    table.count(
+      (job) =>
+        job.operation.kind !== "configurationMaintenance.apply" &&
+        job.operation.kind !== "configurationMaintenance.settle" &&
+        configurationHandoffBlocksReplacement(job.operation.kind, job.state),
+    ) + activeStreams()
+  );
+}
 
 function digest(value: string): Buffer {
   return createHash("sha256").update(value).digest();

@@ -309,8 +309,10 @@ function buildFixedReleaseMaintenancePlan(
 export function buildFixedConfigurationMaintenancePlan(
   input: FixedConfigurationMaintenanceInput,
 ): FixedConfigurationMaintenancePlan {
-  if (input.release && !input.handoff)
+  if (input.release) {
+    if (input.handoff) throw Error("Fixed checked release handoff conflict");
     return buildFixedReleaseMaintenancePlan({ ...input, release: input.release });
+  }
   if (!input.apply) throw Error("Fixed maintenance candidate binding conflict");
   const prepare = executionRefSchema.parse(input.prepare),
     operation = configurationMaintenancePrepareSchema.parse(input.operation),
@@ -322,21 +324,6 @@ export function buildFixedConfigurationMaintenancePlan(
     throw Error("Fixed maintenance candidate binding conflict");
   const recreates = [...new Set(input.recreateServiceIds)].sort();
   const handoff = input.handoff ? configurationHandoffIntentSchema.parse(input.handoff) : undefined;
-  const release = input.release
-    ? configurationReleaseSnapshotSchema.parse(input.release)
-    : undefined;
-  if (
-    (handoff?.mode.kind === "release") !== (release !== undefined) ||
-    (release &&
-      (!handoff ||
-        handoff.mode.kind !== "release" ||
-        input.coordinatorImage ||
-        recreates.length !== 0 ||
-        handoff.mode.releaseId !== release.releaseId ||
-        handoff.mode.manifestDigest !== release.manifestDigest ||
-        handoff.serviceIds.some((id) => !Object.hasOwn(release.serviceImages, id))))
-  )
-    throw Error("Fixed checked release handoff conflict");
   if (
     handoff &&
     (operation.followUp !== "platform-apply" ||
@@ -410,7 +397,6 @@ export function buildFixedConfigurationMaintenancePlan(
         serviceIds,
         ...(input.coordinatorImage ? { coordinatorImage: input.coordinatorImage } : {}),
         ...(handoff ? { handoff } : {}),
-        ...(release ? { release } : {}),
         steps: intents.map((step, ordinal) => ({ ...step, ordinal, serviceIds })),
       }),
     )
@@ -505,7 +491,6 @@ export function buildFixedConfigurationMaintenancePlan(
       previewDigest: input.previewDigest,
       ...(input.coordinatorImage ? { coordinatorImage: input.coordinatorImage } : {}),
       ...(handoff ? { handoff, nestedHandoff } : {}),
-      ...(release ? { release } : {}),
       serviceIds,
       planDigest,
       hardlinkPlan,
@@ -522,7 +507,9 @@ export function assertFixedConfigurationMaintenancePlan(
 ): void {
   const plan = fixedConfigurationMaintenancePlanSchema.parse(value),
     first = plan.steps[0];
-  if (first?.phase === "release-handoff" && plan.release && !plan.handoff) {
+  if (plan.release) {
+    if (first?.phase !== "release-handoff" || plan.handoff)
+      throw Error("Fixed maintenance graph changed");
     const rebuilt = buildFixedConfigurationMaintenancePlan({
       prepare: plan.prepare,
       operation: plan.operation,
@@ -556,7 +543,6 @@ export function assertFixedConfigurationMaintenancePlan(
     previewDigest: plan.previewDigest,
     ...(plan.coordinatorImage ? { coordinatorImage: plan.coordinatorImage } : {}),
     ...(plan.handoff ? { handoff: plan.handoff } : {}),
-    ...(plan.release ? { release: plan.release } : {}),
     hardlinkPlan: plan.hardlinkPlan,
     serviceIds: plan.serviceIds,
     recreateServiceIds,

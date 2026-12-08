@@ -9,6 +9,13 @@ const releaseId = "release-checked",
 // A small stand-in for the host: images arrive only through a pull, a started
 // configuration change holds maintenance and stops services, and a registry
 // outage fails any pull. The outcome a person sees is the host state afterwards.
+const updateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
+type ReleaseRecorded = {
+  updateId: string | null;
+  outcome: "committed" | "contained" | "rolled_back" | "partial" | "unknown";
+  failedService: string | null;
+  message: string | null;
+};
 const host = {
   registryDown: false,
   imagesPresent: false,
@@ -16,6 +23,8 @@ const host = {
   runningRelease: "old",
   running: ["api", "data-manager", "ops-agent"],
   kinds: [] as string[],
+  /** What the settled release maintenance recorded of the update. */
+  release: null as ReleaseRecorded | null,
 };
 function resetHost() {
   host.registryDown = false;
@@ -24,11 +33,14 @@ function resetHost() {
   host.runningRelease = "old";
   host.running = ["api", "data-manager", "ops-agent"];
   host.kinds = [];
+  host.release = { updateId, outcome: "committed", failedService: null, message: null };
 }
+let current: JobContext | undefined;
 
 const executeAdminOperation = vi.fn(
   async (_ctx: JobContext, operation: { kind: string }, _namespace: string) => {
     host.kinds.push(operation.kind);
+    if (operation.kind === "release.inspect") return { currentReleaseId: "1.0.0" };
     if (operation.kind === "backup.create") return { backupId: "pre-update" };
     if (operation.kind === "release.images.pull") {
       if (host.registryDown) throw new Error("registry unavailable");
@@ -49,6 +61,9 @@ const applyIntent = vi.fn(async () => {
   host.runningRelease = releaseId;
   host.running = ["api", "data-manager", "ops-agent"];
   host.maintenance = false;
+  // The release branch of the maintenance's apply checkpoints the helper's outcome.
+  if (current && host.release)
+    current.checkpointResult = { ...current.checkpointResult, _release: host.release };
   return { application: { outcome: "applied" } };
 });
 const previewConfiguration = vi.fn(async () => ({
@@ -118,7 +133,7 @@ vi.mock("../trusted-config-outcome", () => ({
 const { runGuardedSystemRelease } = await import("../system-release-application");
 
 function context(payload: Record<string, unknown> = {}): JobContext {
-  return {
+  current = {
     jobId: "job-1",
     jobType: "system.update",
     execution: {} as JobContext["execution"],
@@ -134,6 +149,7 @@ function context(payload: Record<string, unknown> = {}): JobContext {
     setProgress: vi.fn().mockResolvedValue(undefined),
     checkpoint: vi.fn().mockResolvedValue(undefined),
   };
+  return current;
 }
 
 beforeEach(() => {
@@ -148,6 +164,7 @@ describe("guarded release image acquisition", () => {
     expect(host.kinds).toEqual([
       "backup.create",
       "release.images.pull",
+      "release.inspect",
       "configurationMaintenance.prepare",
     ]);
     const pull = executeAdminOperation.mock.calls.find(
@@ -167,8 +184,9 @@ describe("guarded release image acquisition", () => {
 
   it("pulls the images even when the backup is skipped", async () => {
     await runGuardedSystemRelease(context({ createBackup: false }));
-    expect(host.kinds.slice(0, 2)).toEqual([
+    expect(host.kinds).toEqual([
       "release.images.pull",
+      "release.inspect",
       "configurationMaintenance.prepare",
     ]);
   });
@@ -191,5 +209,48 @@ describe("guarded release image acquisition", () => {
     expect(host.maintenance).toBe(false);
     expect(host.runningRelease).toBe("old");
     expect(host.running).toEqual(["api", "data-manager", "ops-agent"]);
+  });
+});
+
+describe("the release helper's outcome", () => {
+  it("ends the job with the update and its committed outcome", async () => {
+    await expect(runGuardedSystemRelease(context())).resolves.toEqual({
+      operation: "apply",
+      updateId,
+      outcome: "committed",
+    });
+  });
+
+  it.each([
+    ["contained", "The update did not change any service: no space left. 1.0.0 is still running."],
+    ["rolled_back", "The update failed at api; 1.0.0 was restored automatically."],
+    [
+      "partial",
+      "The update stopped after the database migration. Finish it, or return to 1.0.0 with the backup pre-update-job-1.",
+    ],
+    ["unknown", "Run `openmapx update status` on the host"],
+  ] as const)(
+    "fails the job for %s with the banner and the update's outcome",
+    async (outcome, text) => {
+      host.release = { updateId, outcome, failedService: "api", message: "no space left" };
+      const failure = await runGuardedSystemRelease(context()).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(Error);
+      expect((failure as Error).message).toContain(text);
+      expect(failure).toMatchObject({ result: { operation: "apply", updateId, outcome } });
+    },
+  );
+
+  it("names no backup to return to when the update declined one", async () => {
+    host.release = { updateId, outcome: "partial", failedService: "api", message: null };
+    await expect(runGuardedSystemRelease(context({ createBackup: false }))).rejects.toThrow(
+      "The update stopped after the database migration. Finish it.",
+    );
+  });
+
+  it("reports a refused launch as contained, without an update", async () => {
+    host.release = { updateId: null, outcome: "contained", failedService: null, message: null };
+    await expect(runGuardedSystemRelease(context())).rejects.toMatchObject({
+      result: { operation: "apply", updateId: null, outcome: "contained" },
+    });
   });
 });

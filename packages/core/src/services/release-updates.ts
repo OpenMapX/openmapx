@@ -234,6 +234,30 @@ export function newestReleaseAttempt(
   return newest === undefined ? null : readAttempt(infraDir, updateId, newest);
 }
 
+/** Every attempt of the update, oldest first. Throws when one cannot be read. */
+export function listReleaseAttempts(infraDir: string, updateId: string): ReleaseAttemptRecord[] {
+  return attemptNumbers(infraDir, updateId).map((number) =>
+    readAttempt(infraDir, updateId, number),
+  );
+}
+
+/**
+ * Whether a helper of the update runs: one of `runningAttemptIds`, the
+ * `openmapx.release-helper` label values of running containers, is the
+ * `attemptId` of one of the update's attempt files. A plan-mode helper names
+ * no attempt of an update, so it never counts. Throws when an attempt cannot
+ * be read, so a caller that fences on it refuses.
+ */
+export function releaseHelperRunning(
+  infraDir: string,
+  updateId: string,
+  runningAttemptIds: Iterable<string>,
+): boolean {
+  const running = new Set(runningAttemptIds);
+  if (running.size === 0) return false;
+  return listReleaseAttempts(infraDir, updateId).some((attempt) => running.has(attempt.attemptId));
+}
+
 export function nextAttemptNumber(infraDir: string, updateId: string): number {
   return (attemptNumbers(infraDir, updateId).at(-1) ?? 0) + 1;
 }

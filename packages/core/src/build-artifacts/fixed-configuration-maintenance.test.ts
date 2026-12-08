@@ -155,100 +155,8 @@ it("rebuilds the same plan from the frozen coordinator image", () => {
   expect(rebuilt.steps).toEqual(plan.steps);
 });
 
-it("freezes the checked release helper graph and plans a complete 13-service stack", async () => {
-  const source = input(),
-    { serviceId: _serviceId, ...ordinary } = source.apply as Extract<
-      typeof source.apply,
-      { kind: "vault.apply" }
-    >,
-    apply = { ...ordinary, kind: "stack.render" as const },
-    operation = {
-      ...source.operation,
-      followUp: "platform-apply" as const,
-      applyOperationFingerprint: opsOperationFingerprint(apply),
-    },
-    operationFingerprint = opsOperationFingerprint(operation),
-    prepare = {
-      ...source.prepare,
-      operationFingerprint,
-      fingerprint: executionFingerprint({
-        kind: operation.kind,
-        operationFingerprint,
-        deadlineAt: source.prepare.deadlineAt,
-        parent: source.apiParent,
-      }),
-    };
-  const manifest = parseReleaseManifest(
-    JSON.stringify({
-      schemaVersion: 1,
-      release: "checked-release-01",
-      images: Object.fromEntries(
-        RELEASE_IMAGE_NAMES.map((name) => [
-          name,
-          `ghcr.io/openmapx/${name}@sha256:${"3".repeat(64)}`,
-        ]),
-      ),
-      ...releaseProvenance(),
-    }),
-  );
-  const canonicalManifest = canonicalReleaseManifest(manifest),
-    manifestDigest = createHash("sha256").update(canonicalManifest).digest("hex"),
-    release = {
-      version: 1 as const,
-      releaseId: manifest.release,
-      manifestDigest,
-      canonicalManifest,
-      imagePrefix: "ghcr.io/openmapx",
-      serviceImages: {
-        api: manifest.images.api,
-        web: manifest.images.web,
-        "data-manager": manifest.images["data-manager"],
-        "ops-agent": manifest.images["ops-agent"],
-        "transitous-runner": manifest.images["transitous-runner"],
-      },
-      downloads: {
-        version: 1 as const,
-        platform: "linux/amd64" as const,
-        declaredBytes: 5 * 512,
-        images: RELEASE_IMAGE_NAMES.map((image) => ({
-          image,
-          reference: manifest.images[image],
-          platformManifestDigest: `sha256:${"4".repeat(64)}`,
-          configDigest: `sha256:${"5".repeat(64)}`,
-          declaredBytes: 512,
-        })),
-      },
-    },
-    handoff = {
-      handoffId: "77777777-7777-4777-8777-777777777777",
-      previewFingerprint: "e".repeat(64),
-      serviceIds: ["api", "ops-agent"],
-      expectedImageIdentities: {
-        api: `sha256:${"1".repeat(64)}`,
-        "ops-agent": `sha256:${"2".repeat(64)}`,
-      },
-      mode: { kind: "release" as const, releaseId: manifest.release, manifestDigest },
-    },
-    args = {
-      ...source,
-      operation,
-      prepare,
-      apply,
-      serviceIds: ["api", "data-manager", "motis", "ops-agent"],
-      recreateServiceIds: [],
-      handoff,
-      release,
-    };
-  const plan = buildFixedConfigurationMaintenancePlan(args);
-  expect(plan).toHaveProperty("release", release);
-  expect(plan.steps.map((step) => step.phase)).toEqual([
-    "configuration-commit",
-    "maintenance-hardlinks",
-    "maintenance-handoff",
-  ]);
-  expect(() => assertFixedConfigurationMaintenancePlan(plan)).not.toThrow();
-  expect(plan.release).toEqual(release);
-
+it("plans a complete 13-service stack's release in one step and refuses a handoff beside it", () => {
+  const source = releaseInput();
   // A realistic stack must fit without relaxing the private-record limits.
   const names = [
     "api",
@@ -265,39 +173,25 @@ it("freezes the checked release helper graph and plans a complete 13-service sta
     "valhalla",
     "web",
   ];
-  const mountCounts: Record<string, number> = {
-    api: 12,
-    web: 0,
-    "data-manager": 7,
-    "ops-agent": 20,
-    "transitous-runner": 5,
-  };
-  const serviceIds = Object.keys(mountCounts).sort();
-  const large = buildFixedConfigurationMaintenancePlan({
-    ...args,
-    serviceIds: names,
-    handoff: {
-      ...handoff,
-      serviceIds,
-      expectedImageIdentities: Object.fromEntries(
-        serviceIds.map((id) => [id, `sha256:${"1".repeat(64)}`]),
-      ),
+  const plan = buildFixedConfigurationMaintenancePlan({ ...source, serviceIds: names });
+  expect(plan.steps.map((step) => step.phase)).toEqual(["release-handoff"]);
+  expect(plan.reservations).toHaveLength(2);
+  expect(Buffer.byteLength(canonicalJson(plan))).toBeLessThanOrEqual(131072);
+  expect(() => assertFixedConfigurationMaintenancePlan(plan)).not.toThrow();
+
+  const handoff = {
+    handoffId: "77777777-7777-4777-8777-777777777777",
+    previewFingerprint: "e".repeat(64),
+    serviceIds: ["api", "ops-agent"],
+    expectedImageIdentities: {
+      api: `sha256:${"1".repeat(64)}`,
+      "ops-agent": `sha256:${"2".repeat(64)}`,
     },
-  });
-
-  expect(large.reservations.length).toBeLessThanOrEqual(33);
-  expect(Buffer.byteLength(canonicalJson(large))).toBeLessThanOrEqual(131072);
-
-  const { release: _release, ...missing } = args;
-  expect(() => buildFixedConfigurationMaintenancePlan(missing)).toThrow();
+    mode: { kind: "configuration" as const },
+  };
+  expect(() => buildFixedConfigurationMaintenancePlan({ ...source, handoff })).toThrow();
   expect(() =>
-    buildFixedConfigurationMaintenancePlan({ ...args, recreateServiceIds: ["data-manager"] }),
-  ).toThrow();
-  expect(() =>
-    buildFixedConfigurationMaintenancePlan({
-      ...args,
-      handoff: { ...handoff, mode: { kind: "configuration" } },
-    }),
+    assertFixedConfigurationMaintenancePlan({ ...structuredClone(plan), handoff }),
   ).toThrow();
 });
 

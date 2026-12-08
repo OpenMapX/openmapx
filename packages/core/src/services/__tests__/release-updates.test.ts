@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ReleaseOutcome } from "../../ops/release-helper-records";
 import {
+  listReleaseAttempts,
   listReleaseUpdates,
   newestReleaseAttempt,
   nextAttemptNumber,
@@ -27,6 +28,7 @@ import {
   readReleaseProgress,
   readReleaseRecord,
   readReleaseUpdate,
+  releaseHelperRunning,
   releasePlanDirectory,
   releaseUpdateDirectory,
   releaseUpdateGenerations,
@@ -210,6 +212,18 @@ describe("open release update", () => {
     expect(openReleaseUpdate(infraDir, { helperRunning: () => true })).toBeNull();
     expect(openReleaseUpdate(infraDir, { helperRunning: () => false })?.reason).toBe("no-outcome");
     expect(openReleaseUpdate(infraDir)?.reason).toBe("no-outcome");
+  });
+
+  it("counts a running helper only when it runs an attempt of the update", () => {
+    writeUpdate(u1, progress(null));
+    writeAttemptFile(u1, 2, { attemptId: a2 });
+    expect(listReleaseAttempts(infraDir, u1).map((attempt) => attempt.attemptId)).toEqual([a1, a2]);
+    expect(releaseHelperRunning(infraDir, u1, [a2])).toBe(true);
+    // A plan-mode helper, or one of another update, names none of its attempts.
+    expect(releaseHelperRunning(infraDir, u1, [randomUUID()])).toBe(false);
+    expect(releaseHelperRunning(infraDir, u1, [])).toBe(false);
+    const helperRunning = (updateId: string) => releaseHelperRunning(infraDir, updateId, [a1]);
+    expect(openReleaseUpdate(infraDir, { helperRunning })).toBeNull();
   });
 
   it("does not count a partial of attempt 1 as the outcome of attempt 2", () => {

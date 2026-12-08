@@ -1,0 +1,198 @@
+import { releaseStepKey } from "@openmapx/core/build-artifacts";
+import { RELEASE_HELPER_IMAGE_LABEL } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  agentImageId,
+  apiJobId,
+  candidateAgentImageId,
+  fromRevision,
+  maintenanceId,
+  type ReleaseHost,
+  releaseHost,
+} from "./__fixtures__/release-maintenance";
+import {
+  launchReleaseAttempt,
+  maintenanceReleaseRoot,
+  observeReleaseAttempt,
+  ReleaseAttemptNotStarted,
+  settleReleaseAttemptChildren,
+} from "./release-launcher";
+
+let host: ReleaseHost;
+beforeEach(async () => {
+  host = await releaseHost();
+});
+afterEach(() => host.close());
+
+const launchApply = (cancelled = () => false) => {
+  const release = host.adapters.release;
+  if (!release) throw Error("No release adapters");
+  return release.launch(host.file, { mode: "apply", cancelled, signal: AbortSignal.timeout(5000) });
+};
+const iso = (ms: number) => new Date(ms).toISOString();
+
+describe("the release helper's launcher", () => {
+  it("writes update.json once and the attempt, and delegates a step and a nested helper child before running the helper", async () => {
+    let childrenAtRun: unknown[] = [];
+    host.docker.onRun = () => {
+      childrenAtRun = host.leases.readSync(host.leaseId)?.children ?? [];
+    };
+    const launched = await launchApply();
+    const update = services.readReleaseUpdate(host.infraDir, launched.updateId);
+    expect(update).toMatchObject({
+      version: 1,
+      apiJobId,
+      maintenanceId,
+      from: { releaseId: "1.0.0", revisionId: fromRevision, agentImageId },
+      to: { releaseId: "1.1.0", helperImageId: candidateAgentImageId },
+      backupId: null,
+    });
+    expect(services.newestReleaseAttempt(host.infraDir, launched.updateId)).toEqual({
+      version: 1,
+      updateId: launched.updateId,
+      attemptId: launched.attemptId,
+      mode: "apply",
+      leaseId: host.leaseId,
+      leaseChild: launched.attemptId,
+      deadlineAt: iso(host.clock.now + 86_400_000),
+      launchedBy: "ops-agent",
+      launcherContainerId: null,
+    });
+    expect(launched).toMatchObject({ attemptNumber: 1, containerId: expect.any(String) });
+    const lease = host.leases.readSync(host.leaseId);
+    // The root keeps its identity: the preparation's, admitted for 26 hours.
+    expect(lease?.owner).toEqual(host.file.plan.prepare);
+    const children = lease?.children.map((child) => [
+      child.phase,
+      child.recipient,
+      child.parentKey === null,
+      child.state,
+    ]);
+    expect(children).toEqual([
+      ["release-handoff", "ops-agent", true, "held"],
+      ["release-helper", "release-helper", false, "held"],
+    ]);
+    // The children were recorded before the container existed.
+    expect(childrenAtRun).toHaveLength(2);
+    const reservation = host.file.plan.reservations.find(
+      (value) => value.phase === "release-handoff",
+    );
+    const step = lease?.children[0];
+    expect(step?.key).toBe(releaseStepKey(host.file.plan.prepare.operationKey));
+    expect(step?.execution).toMatchObject({
+      operationKey: reservation?.execution.operationKey,
+      operationFingerprint: reservation?.operationFingerprint,
+      deadlineAt: host.file.plan.prepare.deadlineAt,
+    });
+    const run = host.docker.calls.find((call) => call[0] === "run") ?? [];
+    expect(run).toContain(candidateAgentImageId);
+    expect(run).toContain("--pull=never");
+  });
+
+  it("names the pre-update backup only when the API took it for this update", async () => {
+    host.backups[`pre-update-${apiJobId}`] = { "openmapx.job": apiJobId };
+    const { updateId } = await launchApply();
+    expect(services.readReleaseUpdate(host.infraDir, updateId).backupId).toBe(
+      `pre-update-${apiJobId}`,
+    );
+  });
+
+  it("records null as backupId when the pre-update backup was declined or is another job's", async () => {
+    host.backups[`pre-update-${apiJobId}`] = { "openmapx.job": "another-job" };
+    const { updateId } = await launchApply();
+    expect(services.readReleaseUpdate(host.infraDir, updateId).backupId).toBeNull();
+  });
+
+  it("refuses before anything changes when the candidate lists no common interface version", async () => {
+    host.docker.label = "2";
+    await expect(launchApply()).rejects.toMatchObject({ errorClass: "release_refused" });
+    expect(host.docker.calls.find((call) => call[0] === "image")?.join(" ")).toContain(
+      RELEASE_HELPER_IMAGE_LABEL,
+    );
+    expect(services.listReleaseUpdates(host.infraDir)).toEqual([]);
+    expect(host.leases.readSync(host.leaseId)?.children).toEqual([]);
+    expect(host.docker.ran()).toBe(false);
+  });
+
+  it("does not launch while another operation runs, nor after a cancel", async () => {
+    let others = 1;
+    let cancelled = false;
+    host.deps.otherActiveOperations = () => others;
+    const pending = launchApply(() => cancelled);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(host.docker.ran()).toBe(false);
+    cancelled = true;
+    others = 0;
+    const failure = await pending.catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ReleaseAttemptNotStarted);
+    expect(host.docker.ran()).toBe(false);
+  });
+
+  it("launches nothing when its helper child is no longer held", async () => {
+    let others = 1;
+    host.deps.otherActiveOperations = () => others;
+    const pending = launchApply();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await host.adapters.cancelLease(host.file);
+    others = 0;
+    await expect(pending).rejects.toBeInstanceOf(ReleaseAttemptNotStarted);
+    expect(host.docker.ran()).toBe(false);
+  });
+
+  it("launches no resolve with less than ten minutes before its child's deadline", async () => {
+    const launched = await launchApply();
+    const update = services.readReleaseUpdate(host.infraDir, launched.updateId);
+    host.clock.now = host.file.plan.prepare.deadlineAt - 3_600_000 - 599_999;
+    await expect(
+      launchReleaseAttempt(host.deps, {
+        update,
+        mode: "resolve",
+        root: maintenanceReleaseRoot(host.file),
+        cancelled: () => false,
+        signal: AbortSignal.timeout(5000),
+      }),
+    ).rejects.toThrow(/No release helper attempt fits/);
+    expect(services.nextAttemptNumber(host.infraDir, launched.updateId)).toBe(2);
+  });
+
+  it("observes a running, an overdue and an exited helper", async () => {
+    const launched = await launchApply();
+    const attempt = services.newestReleaseAttempt(host.infraDir, launched.updateId);
+    if (!attempt) throw Error("No attempt");
+    const rootDeadline = host.file.plan.prepare.deadlineAt;
+    const observe = () =>
+      observeReleaseAttempt(host.deps, launched.updateId, attempt, rootDeadline);
+    expect(await observe()).toEqual({ state: "running" });
+    host.clock.now = Date.parse(attempt.deadlineAt) + 3_600_000;
+    expect(await observe()).toEqual({ state: "overdue" });
+    host.helperExits({ outcome: null });
+    expect(await observe()).toEqual({ state: "exited-without-outcome" });
+    host.helperExits({ outcome: "rolled_back", failedService: "api" });
+    expect(await observe()).toMatchObject({
+      state: "exited",
+      progress: { outcome: "rolled_back", failedService: "api" },
+    });
+    host.docker.containers.clear();
+    expect((await observe()).state).toBe("exited");
+  });
+
+  it("settles the helper child and then the step as known, once", async () => {
+    const launched = await launchApply();
+    const attempt = services.newestReleaseAttempt(host.infraDir, launched.updateId);
+    if (!attempt) throw Error("No attempt");
+    const root = maintenanceReleaseRoot(host.file);
+    await settleReleaseAttemptChildren(host.deps, root, attempt, "unknown", { step: false });
+    expect(host.leases.readSync(host.leaseId)?.children.map((child) => child.state)).toEqual([
+      "held",
+      "settled",
+    ]);
+    await settleReleaseAttemptChildren(host.deps, root, attempt, "unknown");
+    await settleReleaseAttemptChildren(host.deps, root, attempt, "unknown");
+    const children = host.leases.readSync(host.leaseId)?.children ?? [];
+    expect(children.map((child) => [child.state, child.settlement?.outcome])).toEqual([
+      ["settled", "committed"],
+      ["settled", "committed"],
+    ]);
+  });
+});

@@ -450,9 +450,20 @@
       "typedKinds": [
         "configurationMaintenance.prepare",
         "configurationMaintenance.inspect",
-        "configurationMaintenance.apply",
         "configurationMaintenance.settle"
       ]
+    },
+    {
+      "id": "ops-agent.release-helper",
+      "callSiteIds": [],
+      "semanticSources": [
+        "apps/ops-agent/src/release-launcher.ts#launchReleaseAttempt",
+        "apps/ops-agent/src/release-launcher.ts#observeReleaseAttempt",
+        "apps/ops-agent/src/release-launcher.ts#stopReleaseHelper",
+        "apps/ops-agent/src/release-launcher.ts#removeReleaseHelper",
+        "apps/ops-agent/src/release-launcher.ts#createReleaseMaintenanceAdapters"
+      ],
+      "typedKinds": ["configurationMaintenance.apply"]
     },
     {
       "id": "api.transit-credentials",

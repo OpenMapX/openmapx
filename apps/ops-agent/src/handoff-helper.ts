@@ -23,8 +23,6 @@ export interface HandoffHelperHost {
     beforeEffect: () => void,
     signal: AbortSignal,
   ): Promise<string>;
-  /** Release mode: the pinned images are on the host and the generation pins the release. */
-  verifyRelease?(file: MaintenanceFile, signal: AbortSignal): Promise<void>;
   /** The whole runtime after the last target. */
   verifyAll(file: MaintenanceFile, signal: AbortSignal): Promise<void>;
 }
@@ -144,10 +142,6 @@ export async function runConfigurationHandoff(input: {
   };
   try {
     save({});
-    if (input.host.verifyRelease) {
-      forward();
-      await input.host.verifyRelease(file, input.signal);
-    }
     for (const serviceId of services.selfUpdateServiceOrder(handoff.serviceIds)) {
       input.signal.throwIfAborted();
       forward();

@@ -135,6 +135,8 @@ interface ParsedBackupManifest {
   release: string | null;
   formatVersion: typeof coreServices.BACKUP_FORMAT_VERSION;
   manifestDigest: string;
+  /** The backup's labels; none when it has none or they are not valid labels. */
+  labels: Record<string, string>;
   services: Array<{
     id: string;
     version: string;
@@ -370,8 +372,23 @@ function parseManifest(rootDir: string, backupId: string): ParsedBackupManifest 
     release,
     formatVersion: coreServices.BACKUP_FORMAT_VERSION,
     manifestDigest: createHash("sha256").update(contents).digest("hex"),
+    labels: coreServices.backupLabelsSchema.safeParse(raw.labels ?? {}).data ?? {},
     services,
   };
+}
+
+/**
+ * The labels of a backup in the instance's backup directory, as its manifest
+ * names them; null when the backup does not exist or its manifest is not one
+ * this agent reads.
+ */
+export function readBackupLabels(rootDir: string, backupId: string): Record<string, string> | null {
+  try {
+    assertBackupId(backupId);
+    return parseManifest(rootDir, backupId).labels;
+  } catch {
+    return null;
+  }
 }
 
 function corruptEntry(

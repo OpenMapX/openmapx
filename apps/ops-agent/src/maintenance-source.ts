@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import {
   buildFixedConfigurationMaintenancePlan,
+  type ConfigurationReleaseSnapshot,
   type ControlInstallation,
   type FixedConfigurationMaintenancePlan,
   verifyConfigurationSourceWitness,
@@ -15,6 +16,7 @@ import {
   type OpsOperation,
   opsOperationFingerprint,
   protectedConfigurationServiceIdSchema,
+  RELEASE_HELPER_CONTAINER_LABEL,
   type RetainedParentExecution,
   servicePullResultSchema,
 } from "@openmapx/core/ops";
@@ -149,17 +151,68 @@ export function assertOwnedMaintenanceRecreateRuntime(
 
 /** What a preparation plans before its lease: the fixed plan and the host as found. */
 export type MaintenancePlanning = Readonly<Pick<MaintenanceFile, "plan" | "originalContainers">>;
+export interface PlanConfigurationMaintenanceInput {
+  installation: ControlInstallation;
+  execution: ExecutionRef;
+  operation: ConfigurationMaintenancePrepare;
+  apiParent: RetainedParentExecution;
+  journal: Pick<OpsJobJournal, "records">;
+  signal: AbortSignal;
+}
+
+/** The attempt ids running release helper containers name in their label. */
+export async function runningReleaseHelperAttempts(
+  execFile: Source["execFile"],
+  signal: AbortSignal,
+): Promise<string[]> {
+  const listed = await execFile(
+    "docker",
+    [
+      "container",
+      "ls",
+      "--no-trunc",
+      "--filter",
+      `label=${RELEASE_HELPER_CONTAINER_LABEL}`,
+      "--filter",
+      "status=running",
+      "--format",
+      `{{.Label "${RELEASE_HELPER_CONTAINER_LABEL}"}}`,
+    ],
+    { signal, timeout: 15000, maxBuffer: 65536 },
+  );
+  return listed.stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Refuses a maintenance of either mode while an update is open: finishing or
+ * reverting it is the only way on. An update whose records cannot be read may
+ * be the open one, so it refuses as needing recovery.
+ */
+async function refuseWhileUpdateOpen(source: Source, signal: AbortSignal): Promise<void> {
+  let open: ReturnType<typeof services.openReleaseUpdate>;
+  try {
+    const running = await runningReleaseHelperAttempts(source.execFile, signal);
+    open = services.openReleaseUpdate(source.infraDir, {
+      helperRunning: (updateId) =>
+        services.releaseHelperRunning(source.infraDir, updateId, running),
+    });
+  } catch {
+    signal.throwIfAborted();
+    throw new OpsExecutionFailure("recovery_required", {});
+  }
+  if (!open) return;
+  const refusal = new OpsExecutionFailure("conflict", {});
+  refusal.message = `Update ${open.update.updateId} is open; finish or revert it first`;
+  throw refusal;
+}
+
 /** Plans a configuration maintenance from the API's retained candidate and the host. */
 export async function planConfigurationMaintenance(
   runtime: OpsRuntime,
-  input: {
-    installation: ControlInstallation;
-    execution: ExecutionRef;
-    operation: ConfigurationMaintenancePrepare;
-    apiParent: RetainedParentExecution;
-    journal: Pick<OpsJobJournal, "records">;
-    signal: AbortSignal;
-  },
+  input: PlanConfigurationMaintenanceInput,
 ): Promise<MaintenancePlanning> {
   const source = sources.get(runtime);
   if (
@@ -169,6 +222,7 @@ export async function planConfigurationMaintenance(
   )
     throw Error("Original API configuration maintenance source required");
   input.signal.throwIfAborted();
+  await refuseWhileUpdateOpen(source, input.signal);
   const candidate = await readConfigurationCandidate(
       source.candidateSource,
       input.operation.candidateId,
@@ -212,25 +266,26 @@ export async function planConfigurationMaintenance(
         canonicalJson(candidate.record.affectedServiceIds))
   )
     throw Error("Original platform candidate binding conflict");
-  const release = platform?.release
-    ? await preflightConfigurationRelease({
+  if (platform?.release)
+    return planReleaseMaintenance(runtime, {
+      ...input,
+      candidate,
+      release: await preflightConfigurationRelease({
         infraDir: source.infraDir,
         selection: platform.release,
         execFile: source.execFile,
         signal: input.signal,
-      })
-    : undefined;
-  const recreateServiceIds = release
-    ? []
-    : platform
-      ? candidate.record.affectedServiceIds.filter(
-          (id) => !protectedConfigurationServiceIdSchema.safeParse(id).success,
-        )
-      : candidate.record.apiFollowUp === "service-apply" ||
-          candidate.record.privateCoordinatorLifecycle ||
-          candidate.record.privateIntegrationReload?.stagedMigration
-        ? candidate.record.affectedServiceIds
-        : [];
+      }),
+    });
+  const recreateServiceIds = platform
+    ? candidate.record.affectedServiceIds.filter(
+        (id) => !protectedConfigurationServiceIdSchema.safeParse(id).success,
+      )
+    : candidate.record.apiFollowUp === "service-apply" ||
+        candidate.record.privateCoordinatorLifecycle ||
+        candidate.record.privateIntegrationReload?.stagedMigration
+      ? candidate.record.affectedServiceIds
+      : [];
   if (
     (platform ? "platform-apply" : recreateServiceIds.length ? "service-apply" : "render-only") !==
     input.operation.followUp
@@ -265,9 +320,6 @@ export async function planConfigurationMaintenance(
     allowMissingSelected:
       candidate.payload.defaultSelection === true ||
       (!candidate.payload.selectedRoots && desired.source === "default"),
-    ...(release
-      ? { release: services.parseReleaseManifest(release.canonicalManifest, release.imagePrefix) }
-      : {}),
   });
   const prospective = new Set(rendered.resolved.enabled.map((service) => service.manifest.id));
   if (!prospective.has("data-manager") || recreateServiceIds.some((id) => !prospective.has(id)))
@@ -382,33 +434,12 @@ export async function planConfigurationMaintenance(
   )
     throw Error("Settled ready coordinator prerequisite required before maintenance");
   await assertConfigurationCoordinatorReady(input.signal);
-  const previewDigest = createHash("sha256")
-    .update("openmapx-configuration-hardlinks-preview-v1\0")
-    .update(
-      canonicalJson({
-        candidateId: input.operation.candidateId,
-        revisionId: input.operation.revisionId,
-        expectedSourceRevision: input.operation.expectedSourceRevision,
-        coordinatorMode: input.operation.coordinatorMode,
-        plan,
-      }),
-    )
-    .digest("hex");
-  if (release) {
-    const targets = rendered.resolved.enabled
-      .map((entry) => entry.manifest.id)
-      .filter((id) => Object.hasOwn(release.serviceImages, id))
-      .sort();
-    if (!platform || canonicalJson(targets) !== canonicalJson(platform.affectedServiceIds))
-      throw Error("Exact enabled checked release targets required");
-  }
+  const previewDigest = maintenancePreviewDigest(input.operation, plan);
   const protectedIds = !platform
     ? []
-    : release
-      ? platform.affectedServiceIds
-      : platform.affectedServiceIds.filter(
-          (id) => protectedConfigurationServiceIdSchema.safeParse(id).success,
-        );
+    : platform.affectedServiceIds.filter(
+        (id) => protectedConfigurationServiceIdSchema.safeParse(id).success,
+      );
   const handoff =
     platform && protectedIds.length
       ? {
@@ -418,23 +449,11 @@ export async function planConfigurationMaintenance(
           expectedImageIdentities: Object.fromEntries(
             protectedIds.map((id) => {
               const old = originalContainers.find((value) => value.serviceId === id);
-              if (
-                !old ||
-                (release && !["running", "stopped", "created"].includes(old.state)) ||
-                (!release && old.state !== "running") ||
-                (release && ["data-manager", "ops-agent"].includes(id) && old.state !== "running")
-              )
-                throw Error("Original handoff target unavailable");
+              if (old?.state !== "running") throw Error("Original handoff target unavailable");
               return [id, old.provenance.imageId];
             }),
           ),
-          mode: release
-            ? {
-                kind: "release" as const,
-                releaseId: release.releaseId,
-                manifestDigest: release.manifestDigest,
-              }
-            : { kind: "configuration" as const },
+          mode: { kind: "configuration" as const },
         }
       : undefined;
   const frozen = buildFixedConfigurationMaintenancePlan({
@@ -451,8 +470,106 @@ export async function planConfigurationMaintenance(
     serviceIds,
     recreateServiceIds,
     ...(handoff ? { handoff } : {}),
-    ...(release ? { release } : {}),
     ...(coordinatorImage ? { coordinatorImage } : {}),
+  });
+  if (
+    (await source.loadAuthority()).revisionId !== authority.revisionId ||
+    services.currentConfigurationGeneration(source.infraDir) !==
+      input.operation.expectedCurrentRevisionId
+  )
+    throw Error("Configuration maintenance preflight drifted");
+  return { plan: frozen, originalContainers: structuredClone(originalContainers) };
+}
+
+/** The fingerprint of what the preparation found, bound into its fence. */
+function maintenancePreviewDigest(
+  operation: ConfigurationMaintenancePrepare,
+  plan: readonly unknown[],
+): string {
+  return createHash("sha256")
+    .update("openmapx-configuration-hardlinks-preview-v1\0")
+    .update(
+      canonicalJson({
+        candidateId: operation.candidateId,
+        revisionId: operation.revisionId,
+        expectedSourceRevision: operation.expectedSourceRevision,
+        coordinatorMode: operation.coordinatorMode,
+        plan,
+      }),
+    )
+    .digest("hex");
+}
+
+/**
+ * Plans a release maintenance once {@link planConfigurationMaintenance}
+ * checked the candidate's binding and the release's preflight passed: one
+ * `release-handoff` step, in which the candidate's release helper renders,
+ * commits and replaces, and a data fence without a hardlink plan. The agent
+ * renders nothing; the lease covers every registered service.
+ */
+export async function planReleaseMaintenance(
+  runtime: OpsRuntime,
+  input: PlanConfigurationMaintenanceInput & {
+    release: ConfigurationReleaseSnapshot;
+    candidate: Awaited<ReturnType<typeof readConfigurationCandidate>>;
+  },
+): Promise<MaintenancePlanning> {
+  const source = maintenanceSource(runtime);
+  const { candidate, release } = input;
+  const platform = candidate.record.privatePlatformIntent;
+  if (input.operation.followUp !== "platform-apply" || !platform?.release)
+    throw Error("Configuration maintenance continuation unavailable");
+  if (
+    platform.release.releaseId !== release.releaseId ||
+    platform.release.manifestDigest !== release.manifestDigest ||
+    platform.affectedServiceIds.some((id) => !Object.hasOwn(release.serviceImages, id))
+  )
+    throw Error("Exact enabled checked release targets required");
+  const authority = await source.loadAuthority();
+  // Another change committed since the candidate's sources were read: the
+  // candidate is stale, which the API reports as a conflict.
+  try {
+    verifyConfigurationSourceWitness({
+      installation: input.installation,
+      infraDir: source.infraDir,
+      sourceRevision: input.operation.expectedSourceRevision,
+      expectedCurrentRevisionId: input.operation.expectedCurrentRevisionId,
+      authorityRevision: authority.revisionId,
+    });
+  } catch {
+    throw new OpsExecutionFailure("conflict", {});
+  }
+  const current = services.readAppliedServiceIds(source.infraDir, authority.services, {
+    ignoredIds: new Set((authority.retiredServices ?? []).map((service) => service.serviceId)),
+  });
+  if (!current) throw Error("Current configuration generation required for maintenance");
+  const serviceIds = [
+    ...new Set([
+      ...authority.services.map((service) => service.manifest.id),
+      ...current,
+      ...candidate.record.affectedServiceIds,
+      "data-manager",
+    ]),
+  ].sort();
+  const originalContainers = await source.ownedServices.inspectOwnedServices(input.signal);
+  if (
+    originalContainers.find((service) => service.serviceId === "data-manager")?.state !== "running"
+  )
+    throw Error("Settled ready coordinator prerequisite required before maintenance");
+  await assertConfigurationCoordinatorReady(input.signal);
+  const frozen = buildFixedConfigurationMaintenancePlan({
+    prepare: input.execution,
+    operation: input.operation,
+    apiParent: input.apiParent,
+    candidateRecordDigest: createHash("sha256")
+      .update(canonicalJson(candidate.record))
+      .digest("hex"),
+    sourceAuthorityRevision: authority.revisionId,
+    previewDigest: maintenancePreviewDigest(input.operation, []),
+    hardlinkPlan: { plan: [], prune: true },
+    serviceIds,
+    recreateServiceIds: [],
+    release,
   });
   if (
     (await source.loadAuthority()).revisionId !== authority.revisionId ||

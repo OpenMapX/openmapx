@@ -464,6 +464,7 @@ export {
   serviceFileReferences,
 } from "./release-service-files";
 export {
+  listReleaseAttempts,
   listReleaseUpdates,
   newestReleaseAttempt,
   nextAttemptNumber,
@@ -475,6 +476,7 @@ export {
   readReleaseProgress,
   readReleaseRecord,
   readReleaseUpdate,
+  releaseHelperRunning,
   releasePlanDirectory,
   releaseUpdateDirectory,
   releaseUpdateGenerations,

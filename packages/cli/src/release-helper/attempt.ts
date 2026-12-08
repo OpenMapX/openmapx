@@ -1,5 +1,4 @@
 /** The attempt a launcher wrote for this helper, read as interface version 1, and its lease. */
-import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
@@ -7,6 +6,7 @@ import {
   leaseRules,
   leaseStoreDirectory,
   openLeaseStore,
+  releaseCommitRevisionId,
   releaseLeaseSettlement,
   type StoredLeaseRecord,
 } from "@openmapx/core/build-artifacts";
@@ -139,10 +139,7 @@ export async function adoptAttemptLease(input: {
  * a later attempt recognises that commit when no progress recorded it.
  */
 export function commitRevisionId(updateId: string, attemptId: string): string {
-  const digest = createHash("sha256")
-    .update(`openmapx-release-commit\0${updateId}\0${attemptId}`)
-    .digest("base64url");
-  return `cfg1_${digest}`;
+  return releaseCommitRevisionId(updateId, attemptId);
 }
 
 /**

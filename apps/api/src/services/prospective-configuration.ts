@@ -138,6 +138,7 @@ import {
   parseTrustedConfigurationApplyOutcome,
   type TrustedConfigurationApplyOutcome,
 } from "./trusted-config-outcome";
+import { releaseMaintenanceOutcome } from "./update-banners";
 
 export type BoundedConfigValue =
   TrustedConfigurationPayload["serviceConfigs"][number]["values"][string];
@@ -799,6 +800,45 @@ async function applyPhase(candidate: ValidatedConfigurationCandidate): Promise<v
     return;
   }
   const { applied, settled } = await applySavedConfigurationMaintenance(candidate);
+  // A release is applied by the candidate's release helper, which renders and
+  // commits its own generation: the outcome and the revision are the helper's,
+  // never this candidate's, which only carried the preparation.
+  const platform = record.privatePlatformIntent;
+  if (platform?.release) {
+    const release = releaseMaintenanceOutcome(settled);
+    if (!release) throw new JobObservationPending("recovery_required");
+    let enabledServiceIds: string[] = [];
+    try {
+      enabledServiceIds = getServiceRegistry()
+        .enabled()
+        .map((service) => service.manifest.id)
+        .sort();
+    } catch {
+      enabledServiceIds = [];
+    }
+    const application: TrustedConfigurationApplyOutcome = release.revisionId
+      ? {
+          outcome: "committed",
+          revisionId: release.revisionId,
+          enabledServiceIds,
+          followUp: release.outcome === "committed" ? "complete" : "failed",
+          cleanupFailed: false,
+          registryUpdateFailed: false,
+        }
+      : notCommitted("failed");
+    await recordOutcome(application, {
+      platformConfiguration: {
+        previewFingerprint: platform.previewFingerprint,
+        handoffId: platform.handoffId,
+        revisionId: release.revisionId,
+        followUp: release.outcome === "committed" ? "complete" : "contained",
+      },
+      _release: release,
+    });
+    await writePhase(candidate, "generation_applied");
+    await retireSettledProspectiveConfiguration(candidate);
+    return;
+  }
   // A cancel, or an apply the agent refused, before the maintenance applied
   // anything leaves the generation as it was.
   if (!applied.generation) {
@@ -2792,6 +2832,9 @@ async function applySavedConfigurationMaintenance(candidate: ValidatedConfigurat
   // Data-manager has not answered the fence settlement yet; the agent sends it
   // again itself, and the job reads the record until it is settled.
   while (settled.state === "settling") {
+    // Data-manager refused a release maintenance's settlement for good: it
+    // stays settling until the operator resolves the fence.
+    if (settled.settlementRefusedAt !== null) throw new JobObservationPending("recovery_required");
     job.signal.throwIfAborted();
     await new Promise((resolve) => setTimeout(resolve, 1000));
     settled = await inspectConfigurationMaintenance(maintenanceId);

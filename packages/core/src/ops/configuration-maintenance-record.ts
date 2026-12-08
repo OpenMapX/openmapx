@@ -166,6 +166,26 @@ export function toMaintenanceResult(record: unknown): MaintenanceRecord {
   return maintenanceRecordSchema.parse(knownFields(maintenanceRecordObjectSchema, record));
 }
 
+/**
+ * `next` with the fields of `previous` this release does not know put back, at
+ * every depth: a record a later release wrote keeps what that release added
+ * when this one writes it back after a rollback, so the later release reads
+ * its own fields again. Known fields always come from `next`.
+ */
+function keepLaterFields(previous: unknown, next: unknown): unknown {
+  const object = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  if (object(previous) && object(next)) {
+    const merged: Record<string, unknown> = { ...previous };
+    for (const [key, value] of Object.entries(next))
+      merged[key] = keepLaterFields(previous[key], value);
+    return merged;
+  }
+  if (Array.isArray(previous) && Array.isArray(next))
+    return next.map((value, index) => keepLaterFields(previous[index], value));
+  return next;
+}
+
 export type MaintenanceEvent =
   /** The data-manager answered the fence preparation. */
   | { type: "fence_prepared"; fence: DataConfigurationFenceReceipt }
@@ -338,13 +358,16 @@ function generationOutcome(record: MaintenanceRecord): MaintenanceFenceOutcome {
 
 /** Applies one event. Throws MaintenanceTransitionRefused, without a write, for
  * every pair the table does not list. `now` is an ISO time; `nowMs` the same
- * instant for deadline checks. */
+ * instant for deadline checks. The input may be a record a later release
+ * wrote: the table acts on its known fields, and a changed record keeps the
+ * fields it does not know (see {@link keepLaterFields}). */
 export function transitionMaintenance(
-  input: MaintenanceRecord,
+  input: MaintenanceRecord | PersistedMaintenanceRecord,
   event: MaintenanceEvent,
   now: Date,
 ): MaintenanceTransition {
-  const record = structuredClone(maintenanceRecordSchema.parse(input));
+  const persisted = persistedMaintenanceRecordSchema.parse(input);
+  const record = structuredClone(toMaintenanceResult(persisted));
   const iso = now.toISOString();
   const effects: MaintenanceEffect[] = [];
   const unchanged = (): MaintenanceTransition => ({ record: input, effects: [], changed: false });
@@ -749,7 +772,11 @@ export function transitionMaintenance(
   }
   record.sequence += 1;
   record.updatedAt = iso;
-  return { record: maintenanceRecordSchema.parse(record), effects, changed: true };
+  return {
+    record: keepLaterFields(persisted, maintenanceRecordSchema.parse(record)) as MaintenanceRecord,
+    effects,
+    changed: true,
+  };
 }
 
 /** Whether the fence and the lease may be released: no step is attempted and unfinished. */

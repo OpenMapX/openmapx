@@ -15,17 +15,9 @@ export const protectedConfigurationReconcileIdsSchema = z
   .min(1)
   .max(PROTECTED_CONFIGURATION_SERVICE_IDS.length)
   .refine(strictlyAscending);
+/** A release is applied by the candidate's release helper, never by this handoff. */
 export const configurationHandoffModeSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("configuration") }),
-  z.strictObject({
-    kind: z.literal("release"),
-    releaseId: z
-      .string()
-      .min(1)
-      .max(128)
-      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
-    manifestDigest: digest,
-  }),
 ]);
 export const configurationHandoffIntentSchema = z
   .strictObject({
@@ -40,8 +32,7 @@ export const configurationHandoffIntentSchema = z
       JSON.stringify(value).length > 24576 ||
       JSON.stringify(Object.keys(value.expectedImageIdentities).sort()) !==
         JSON.stringify(value.serviceIds) ||
-      (value.mode.kind === "configuration" &&
-        value.serviceIds.some((id) => !protectedConfigurationServiceIdSchema.safeParse(id).success))
+      value.serviceIds.some((id) => !protectedConfigurationServiceIdSchema.safeParse(id).success)
     )
       ctx.addIssue({ code: "custom", message: "Invalid frozen handoff target/image set" });
   });

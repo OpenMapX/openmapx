@@ -1,7 +1,7 @@
 /** The ordinary backup finishes before the existing owned configuration root.
  * Release application itself uses the same nominal platform participant/helper. */
 import { adminPlatformConfirmationSchema } from "@openmapx/core/api-contracts";
-import { configurationGenerationRevisionSchema } from "@openmapx/core/ops";
+import { configurationGenerationRevisionSchema, RELEASE_OUTCOMES } from "@openmapx/core/ops";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db";
@@ -34,6 +34,7 @@ import {
   completeTrustedConfigurationApply,
   parseTrustedConfigurationApplyOutcome,
 } from "./trusted-config-outcome";
+import { releaseOutcomeBanner } from "./update-banners";
 
 const checkpointSchema = z.strictObject({
   version: z.literal(1),
@@ -42,6 +43,15 @@ const checkpointSchema = z.strictObject({
   previewFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   expectedCurrentRevisionId: configurationGenerationRevisionSchema.nullable(),
   confirmations: adminPlatformConfirmationSchema,
+  /** The release that ran when the update began, for the outcome's wording. */
+  fromRelease: z.string().min(1).max(128).nullable().optional(),
+});
+/** What the release maintenance recorded of the update (see `releaseMaintenanceOutcome`). */
+const releaseOutcomeSchema = z.object({
+  updateId: z.uuid().nullable(),
+  outcome: z.enum(RELEASE_OUTCOMES),
+  failedService: z.string().max(128).nullable(),
+  message: z.string().max(1024).nullable(),
 });
 export async function runGuardedSystemRelease(ctx: JobContext): Promise<Record<string, unknown>> {
   const payload = guardedSystemReleasePayloadSchema.parse(ctx.payload);
@@ -90,6 +100,11 @@ export async function runGuardedSystemRelease(ctx: JobContext): Promise<Record<s
       "admin-job.release.images",
     );
     if (!fixed) {
+      const running = await executeAdminJobOperation(
+        ctx,
+        { kind: "release.inspect" },
+        "admin-job.guarded-release.inspect",
+      );
       const current = await inspectPlatformConfiguration(),
         reviewed = await previewPlatformConfiguration({
           actorId,
@@ -105,6 +120,7 @@ export async function runGuardedSystemRelease(ctx: JobContext): Promise<Record<s
         previewFingerprint: reviewed.preview.previewFingerprint,
         expectedCurrentRevisionId: reviewed.preview.expectedCurrentRevisionId,
         confirmations: reviewed.preview.requiredConfirmation,
+        fromRelease: running.currentReleaseId ?? null,
       });
       const result = { ...ctx.checkpointResult, _systemRelease: fixed };
       await ctx.checkpoint(result, 15);
@@ -135,8 +151,34 @@ export async function runGuardedSystemRelease(ctx: JobContext): Promise<Record<s
       },
     ),
   );
-  const configuration = parseTrustedConfigurationApplyOutcome(result.configuration),
-    output = { operation: "apply", release: payload.releaseId, phase: "complete", configuration };
+  const configuration = parseTrustedConfigurationApplyOutcome(result.configuration);
+  // The candidate's release helper applied the update; the job ends with its outcome.
+  const applied = releaseOutcomeSchema.safeParse(ctx.checkpointResult?._release);
+  if (applied.success) {
+    const { updateId, outcome } = applied.data,
+      output = { operation: "apply", updateId, outcome };
+    if (outcome !== "committed")
+      throw new AdminJobFailure(
+        releaseOutcomeBanner({
+          outcome,
+          fromRelease: input.fromRelease ?? "the previous release",
+          toRelease: payload.releaseId,
+          failedService: applied.data.failedService,
+          reason: applied.data.message,
+          backupName: payload.createBackup !== false ? `pre-update-${ctx.jobId}` : null,
+          backupCreatedAt: null,
+        }),
+        output,
+      );
+    await ctx.setProgress(100);
+    return output;
+  }
+  const output = {
+    operation: "apply",
+    release: payload.releaseId,
+    phase: "complete",
+    configuration,
+  };
   if (!completeTrustedConfigurationApply(configuration))
     throw new AdminJobFailure("Checked release did not apply completely", {
       ...output,

@@ -1014,6 +1014,7 @@ const PREPARED_MAINTENANCE_PHASES: readonly string[] = [
   "maintenance-hardlinks",
   "maintenance-recreate",
   "maintenance-handoff",
+  "release-handoff",
 ];
 /** Whether `phase` may still issue: only the protocol's prepared edges outlive the worker. */
 function assertDelegationForward(

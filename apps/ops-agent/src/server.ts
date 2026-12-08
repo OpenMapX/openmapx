@@ -35,6 +35,7 @@ import {
   DEFAULT_BODY_LIMIT,
   immutableSnapshot,
   OPERATION_ID_PATTERN,
+  otherActiveOperations,
   ReplayCache,
   requestIdFromBody,
   resolveRole,
@@ -46,7 +47,6 @@ import { registerArtifactTransferLifecycle } from "./artifact-transfer/lifecycle
 import { registerArtifactTransferRoutes } from "./artifact-transfer/routes";
 import type { ArtifactTransferStore } from "./artifact-transfer/store";
 import { readCommittedCatalogApproval } from "./catalog-approval-runtime";
-import { configurationHandoffBlocksReplacement } from "./configuration-handoff";
 import {
   type DawarichSubjectExportRouteOptions,
   registerDawarichSubjectExportRoute,
@@ -209,12 +209,7 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
         installation: options.controlInstallation,
         journal,
         ...(options.now ? { now: options.now } : {}),
-        otherActiveOperations: () =>
-          table.count(
-            (job) =>
-              job.operation.kind !== "configurationMaintenance.apply" &&
-              configurationHandoffBlocksReplacement(job.operation.kind, job.state),
-          ) + activeStreams(),
+        otherActiveOperations: () => otherActiveOperations(table, activeStreams),
         async runStepOperation(operation, context, payload) {
           const fingerprint = opsOperationFingerprint(operation);
           const claimed = await resourceClaimer.claim(operation, fingerprint, context.signal, {

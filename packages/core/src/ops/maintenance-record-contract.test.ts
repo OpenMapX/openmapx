@@ -6,6 +6,7 @@ import {
   maintenanceRecordSchema,
   persistedMaintenanceRecordSchema,
   toMaintenanceResult,
+  transitionMaintenance,
 } from "./configuration-maintenance-record";
 
 const dir = new URL("./__fixtures__/maintenance-record-v1/", import.meta.url);
@@ -75,6 +76,38 @@ describe("maintenance record version 1", () => {
     expect(result.release).not.toHaveProperty("engineHolds");
     expect(result.release).toMatchObject({ outcome: "partial", failedService: "api" });
     expect(maintenanceRecordSchema.parse(result)).toEqual(result);
+  });
+
+  it("keeps a later release's fields when this release changes the record", () => {
+    const applying = fixture("release-applying.json");
+    const later = {
+      ...applying,
+      observedBy: "ops-agent",
+      release: { ...applying.release, engineHolds: ["postgis"] },
+      steps: [{ ...applying.steps[0], later: 1 }],
+    };
+    const next = transitionMaintenance(
+      later,
+      {
+        type: "release_exited",
+        outcome: "rolled_back",
+        committedRevisionId: null,
+        failedService: "api",
+        message: null,
+        currentRevisionId: null,
+      },
+      new Date(),
+    );
+    expect(next.record).toMatchObject({
+      observedBy: "ops-agent",
+      state: "settling",
+      release: { engineHolds: ["postgis"], outcome: "rolled_back", failedService: "api" },
+      steps: [{ later: 1, state: "terminal", outcome: "contained" }],
+    });
+    expect(persistedMaintenanceRecordSchema.parse(next.record)).toEqual(next.record);
+    const result = toMaintenanceResult(next.record);
+    expect(result).not.toHaveProperty("observedBy");
+    expect(result.steps[0]).not.toHaveProperty("later");
   });
 
   it("keeps unknown fields at every depth and still refuses an unknown value", () => {

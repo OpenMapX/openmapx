@@ -33,7 +33,7 @@ const STDERR_LINE_LENGTH = 512;
  * inventory also verifies as created by a retained generation with the image
  * that generation names.
  */
-async function agentLaunchFacts(
+export async function agentLaunchFacts(
   runDocker: DockerCommandRunner,
   ownedServices: OwnedServiceResolver,
   rootDir: string,
