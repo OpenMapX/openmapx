@@ -95,7 +95,10 @@ export interface ContainerRecord {
     ExitCode: number;
     StartedAt: string;
     FinishedAt: string;
-    Health?: { Status: string };
+    Health?: {
+      Status: string;
+      Log?: Array<{ Start: string; End: string; ExitCode: number; Output: string }>;
+    };
   };
   HostConfig: {
     Memory: number;
@@ -139,7 +142,23 @@ export interface EngineHooks {
    * text output, null for NULL.
    */
   queryDatabase(sql: string, options: { timeZone?: string }): Promise<(string | null)[][]>;
+  /** `docker compose run` of a one-off container, such as the API's migration.
+   * Without it, the engine refuses `compose run`. */
+  runOneOff?(
+    container: ContainerRecord,
+    request: Request,
+  ): {
+    exited: Promise<{ code: number; stdout: string; stderr: string }>;
+    kill(signal: "SIGTERM" | "SIGKILL"): void;
+  };
+  /** A `pg_dump` in the PostgreSQL service: the archive it writes. */
+  dumpDatabase?(): Promise<string>;
+  /** Makes the database what an archive {@link dumpDatabase} wrote holds. */
+  restoreDatabase?(archive: string): Promise<void>;
 }
+
+/** The first line of every archive the engine's `pg_dump` writes. */
+export const DUMP_MARKER = "OPENMAPX-CRASH-POINT-DUMP";
 
 /** The Compose service whose `psql` a `compose exec` reaches. */
 const DATABASE_SERVICE = "postgis";
@@ -190,6 +209,13 @@ export class FakeDockerEngine {
   registryDown = false;
   /** Services whose next (re)created container reports unhealthy. */
   readonly unhealthyServices = new Set<string>();
+  /** Every container one of these accepts reports unhealthy when it starts. */
+  readonly unhealthyWhen = new Set<(container: ContainerRecord) => boolean>();
+  /** Services whose next container fails a healthcheck probe this long after it became healthy. */
+  readonly probeFailures = new Map<string, number>();
+  private readonly probeTimers = new Set<NodeJS.Timeout>();
+  /** The archive the last `pg_restore --list` read, which the restore's swap puts in place. */
+  private restoreArchive?: string;
   private rules: Rule[] = [];
   private ruleCounter = 0;
   private server?: Server;
@@ -220,6 +246,7 @@ export class FakeDockerEngine {
 
   async close(): Promise<void> {
     this.closed = true;
+    for (const timer of this.probeTimers) clearTimeout(timer);
     for (const rule of this.rules) rule.released.resolve({ fail: "engine closed" });
     const server = this.server;
     if (!server) return;
@@ -266,6 +293,30 @@ export class FakeDockerEngine {
   retag(reference: string, imageId: string): void {
     const digest = `sha256:${hex(`digest:${imageId}`)}`;
     this.registry.set(reference, { imageId, digest });
+  }
+
+  /** Removes a local image, as `docker image rm --force` does; the registry keeps it. */
+  removeImage(reference: string): void {
+    const imageId = this.references.get(reference);
+    if (!imageId) throw new Error(`No local image ${reference}`);
+    for (const [local, id] of [...this.references])
+      if (id === imageId) this.references.delete(local);
+    const image = this.images.get(imageId);
+    if (image) {
+      image.RepoTags = [];
+      image.RepoDigests = [];
+    }
+  }
+
+  /** Stops a container as `docker stop` does, outside any caller's trace. */
+  async stop(reference: string): Promise<void> {
+    const answer = await this.stopContainers([reference], "stop");
+    if (answer.code !== 0) throw new Error(answer.stderr ?? `docker stop ${reference} failed`);
+  }
+
+  /** The container a Compose service runs in, as `docker inspect` reports it now. */
+  serviceContainer(service: string): ContainerRecord | undefined {
+    return this.composeContainers(PROJECT, service)[0];
   }
 
   hold(
@@ -772,9 +823,38 @@ export class FakeDockerEngine {
     container.State.Pid = 1000 + (this.sequence % 50000);
     container.State.StartedAt = now();
     if (container.State.Health) {
-      const unhealthy = container.service && this.unhealthyServices.has(container.service);
+      const unhealthy =
+        (container.service && this.unhealthyServices.has(container.service)) ||
+        [...this.unhealthyWhen].some((accepts) => accepts(container));
       container.State.Health.Status = unhealthy ? "unhealthy" : "healthy";
+      const delay = container.service ? this.probeFailures.get(container.service) : undefined;
+      if (!unhealthy && container.service && delay !== undefined) {
+        this.probeFailures.delete(container.service);
+        this.failProbeLater(container, delay);
+      }
     }
+  }
+
+  /** Records a failed probe in the container's health log once `delayMs` passed;
+   * its status stays healthy, as one failure under Docker's retries leaves it. */
+  private failProbeLater(container: ContainerRecord, delayMs: number) {
+    const timer = setTimeout(() => {
+      this.probeTimers.delete(timer);
+      const health = container.State.Health;
+      if (!health || !container.State.Running) return;
+      const start = new Date();
+      health.Log = [
+        ...(health.Log ?? []),
+        {
+          Start: start.toISOString(),
+          End: new Date(start.getTime() + 50).toISOString(),
+          ExitCode: 1,
+          Output: "crash-point engine: injected probe failure\n",
+        },
+      ];
+    }, delayMs);
+    timer.unref();
+    this.probeTimers.add(timer);
   }
 
   private markExited(container: ContainerRecord, code = 0) {
@@ -1110,6 +1190,9 @@ export class FakeDockerEngine {
     if (sub === "config") return this.realCompose([...global, "config", ...rest], request);
     if (sub === "version") return { code: 0, stdout: "Docker Compose version v2.40.3\n" };
     if (sub === "exec") return this.composeExec(global, rest, request);
+    // A one-off container runs for as long as its command does; it holds up
+    // no other caller's Compose command meanwhile.
+    if (sub === "run") return this.composeRun(global, rest, request);
     // Mutating compose commands of different callers never interleave, as in
     // Docker where each container operation is atomic on the daemon.
     const run = async () => {
@@ -1142,9 +1225,98 @@ export class FakeDockerEngine {
   }
 
   /**
+   * `docker compose run` of a one-off container of a service, as the release
+   * helper runs the API's migration: the container carries the service's
+   * Compose labels with `oneoff=True` and the `--label` values, runs its
+   * command through the host's `runOneOff`, and is removed afterwards with
+   * `--rm`. `docker stop` ends the command as it ends a `docker run`'s.
+   */
+  private async composeRun(global: string[], args: string[], request: Request): Promise<Answer> {
+    const unsupported = () => this.unsupportedAnswer(["compose", ...global, "run", ...args]);
+    const booleanFlags = new Set(["--rm", "-T", "--no-TTY", "--no-deps"]);
+    const valueFlags = new Set(["--pull", "--label", "-l", "--name"]);
+    const labels: Record<string, string> = {};
+    let remove = false;
+    let pullNever = false;
+    let name: string | undefined;
+    let index = 0;
+    for (let arg = args[index]; arg?.startsWith("-"); arg = args[index]) {
+      const value = args[index + 1];
+      if (booleanFlags.has(arg)) {
+        remove ||= arg === "--rm";
+        index++;
+      } else if (valueFlags.has(arg) && value !== undefined) {
+        if (arg === "--label" || arg === "-l") {
+          const eq = value.indexOf("=");
+          labels[eq < 0 ? value : value.slice(0, eq)] = eq < 0 ? "" : value.slice(eq + 1);
+        } else if (arg === "--pull") pullNever = value === "never";
+        else name = value;
+        index += 2;
+      } else return unsupported();
+    }
+    const [service, ...command] = args.slice(index);
+    if (!service || command.length === 0 || !this.hooks.runOneOff) return unsupported();
+    const { model, files, directory, project } = await this.composeModel(global, request);
+    const spec = model.services[service];
+    if (!spec) return { code: 1, stderr: `no such service: ${service}\n` };
+    let imageId = this.references.get(spec.image);
+    if (!imageId) {
+      const entry = !pullNever && !this.registryDown ? this.registry.get(spec.image) : undefined;
+      if (!entry)
+        return { code: 1, stderr: `Error response from daemon: No such image: ${spec.image}\n` };
+      this.localize(spec.image, entry);
+      imageId = entry.imageId;
+    }
+    // No `service` field: a one-off container runs no role process.
+    const container = this.newContainer({
+      name: name ?? `${project}-${service}-run-${randomBytes(6).toString("hex")}`,
+      imageId,
+      imageReference: spec.image,
+      labels: {
+        ...(spec.labels ?? {}),
+        "com.docker.compose.project": project,
+        "com.docker.compose.service": service,
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.oneoff": "True",
+        "com.docker.compose.project.working_dir": directory,
+        "com.docker.compose.project.config_files": files.join(","),
+        "com.docker.compose.image": imageId,
+        "com.docker.compose.version": "2.40.3",
+        ...labels,
+      },
+      env: Object.entries(spec.environment ?? {}).map(([key, value]) =>
+        value === null ? key : `${key}=${value}`,
+      ),
+      user: spec.user,
+      groups: spec.group_add ?? null,
+      mounts: this.composeMounts(model, project, spec),
+      cmd: command,
+    });
+    delete container.State.Health;
+    this.markRunning(container);
+    const { exited, kill } = this.hooks.runOneOff(container, request);
+    const finished = exited.then((result) => {
+      this.processes.delete(container.Id);
+      this.markExited(container, result.code);
+      return result;
+    });
+    this.processes.set(container.Id, { kill, done: finished });
+    this.helpers.set(
+      container.Id,
+      finished.then((result) => result.code),
+    );
+    const result = await finished;
+    if (remove) this.containers.delete(container.Id);
+    return result;
+  }
+
+  /**
    * `compose exec` into the running PostgreSQL service, the only service a
-   * role execs into: `psql -c` answered from the host's database. Any other
-   * service or command is refused as unsupported.
+   * role execs into. `psql -c` is answered from the host's database in a
+   * read-only transaction. A backup's `pg_dump` and a restore's commands are
+   * modelled on the migration ledger alone: the dump holds the ledger's rows
+   * and the restore's swap puts them back, which is what the database
+   * fingerprint reads. Any other service or command is refused as unsupported.
    */
   private async composeExec(global: string[], args: string[], request: Request): Promise<Answer> {
     const unsupported = () => this.unsupportedAnswer(["compose", ...global, "exec", ...args]);
@@ -1166,17 +1338,111 @@ export class FakeDockerEngine {
       } else return unsupported();
     }
     const [service, ...command] = args.slice(index);
-    if (service !== DATABASE_SERVICE || command[0] !== "psql") return unsupported();
+    const known = ["psql", "pg_isready", "pg_restore", "dropdb", "createdb", "bash"];
+    if (service !== DATABASE_SERVICE || !known.includes(command[0] ?? "")) return unsupported();
     const project = flagValuesFrom(global, ["-p", "--project-name"])[0] ?? PROJECT;
     if (!this.composeContainers(project, service).some((container) => container.State.Running))
       return { code: 1, stderr: `service "${service}" is not running\n` };
-    return this.psql(command.slice(1), env, () => unsupported());
+    const stdin = request.stdin ? Buffer.from(request.stdin, "base64").toString("utf8") : "";
+    const rest = command.slice(1);
+    switch (command[0]) {
+      case "psql":
+        return this.psql(rest, env, stdin, () => unsupported());
+      case "pg_isready":
+        return { code: 0, stdout: "/var/run/postgresql:5432 - accepting connections\n" };
+      case "pg_restore":
+        return this.restoreListing(rest, stdin, () => unsupported());
+      case "dropdb":
+      case "createdb": {
+        // Only a restore's scratch database and the database it replaced.
+        const database = positional(rest, ["-U", "--username"]).at(-1) ?? "";
+        return /^[a-z0-9_]+__(restore|previous)$/.test(database)
+          ? { code: 0, stdout: "" }
+          : unsupported();
+      }
+      default:
+        return this.dump(rest, () => unsupported());
+    }
   }
 
-  /** `psql` with one `-c` statement, unaligned and without headers (`-At`). */
+  /** A backup's `pg_dump`, run by its supervisor script, which reports
+   * `<token> DONE <status>` on stderr: the archive of the host's ledger. */
+  private async dump(args: string[], unsupported: () => Answer): Promise<Answer> {
+    const [option, , program, token, dumper, ...dumpArgs] = args;
+    if (
+      option !== "-c" ||
+      program !== "openmapx-backup-pg-dump" ||
+      !token ||
+      dumper !== "pg_dump" ||
+      !dumpArgs.includes("--format=custom") ||
+      !this.hooks.dumpDatabase
+    )
+      return unsupported();
+    try {
+      return { code: 0, stdout: await this.hooks.dumpDatabase(), stderr: `\n${token} DONE 0\n` };
+    } catch (error) {
+      return {
+        code: 1,
+        stderr: `pg_dump: error: ${error instanceof Error ? error.message : String(error)}\n${token} DONE 1\n`,
+      };
+    }
+  }
+
+  /** `pg_restore --list` of an archive on stdin: an archive of the ledger has
+   * no entries to list. The restore's swap later puts it in place. */
+  private restoreListing(args: string[], stdin: string, unsupported: () => Answer): Answer {
+    if (!args.includes("--list") || !args.some((arg) => arg.startsWith("--section=")))
+      return unsupported();
+    if (!stdin.startsWith(DUMP_MARKER))
+      return {
+        code: 1,
+        stderr: "pg_restore: error: input file does not appear to be a valid archive\n",
+      };
+    this.restoreArchive = stdin;
+    return { code: 0, stdout: "" };
+  }
+
+  /** A script `psql` reads on stdin, as a restore sends them: the swap of the
+   * restored database puts the listed archive in place; giving the scratch
+   * database the live one's settings, closing restored jobs and revoking
+   * access to the replaced database change nothing the ledger holds. */
+  private async psqlScript(script: string, unsupported: () => Answer): Promise<Answer> {
+    if (script.includes("RENAME TO") && script.includes("__restore")) {
+      const archive = this.restoreArchive;
+      this.restoreArchive = undefined;
+      if (!archive || !this.hooks.restoreDatabase)
+        return { code: 1, stderr: "ERROR:  the restored database does not exist\n" };
+      try {
+        await this.hooks.restoreDatabase(archive);
+      } catch (error) {
+        return {
+          code: 1,
+          stderr: `ERROR:  ${error instanceof Error ? error.message : String(error)}\n`,
+        };
+      }
+      return { code: 0, stdout: "" };
+    }
+    const settings = script
+      .split("\n")
+      .filter(Boolean)
+      .every((line) =>
+        /^(ALTER DATABASE \S+ OWNER TO |REVOKE ALL ON DATABASE |GRANT .+ ON DATABASE )/.test(line),
+      );
+    if (
+      settings ||
+      script.includes("REVOKE CONNECT, TEMPORARY ON DATABASE") ||
+      /^UPDATE admin_job$/m.test(script)
+    )
+      return { code: 0, stdout: "" };
+    return unsupported();
+  }
+
+  /** `psql` with one `-c` statement, unaligned and without headers (`-At`),
+   * or with a script on stdin. */
   private async psql(
     args: string[],
     env: Record<string, string>,
+    stdin: string,
     unsupported: () => Answer,
   ): Promise<Answer> {
     let sql: string | undefined;
@@ -1191,6 +1457,11 @@ export class FakeDockerEngine {
         tuplesOnly ||= arg.includes("t");
         continue;
       }
+      if (arg === "--no-align" || arg === "--tuples-only" || arg === "--single-transaction") {
+        unaligned ||= arg === "--no-align";
+        tuplesOnly ||= arg === "--tuples-only";
+        continue;
+      }
       if (value === undefined) return unsupported();
       if (arg === "-c" || arg === "--command") {
         if (sql !== undefined) return unsupported();
@@ -1201,6 +1472,7 @@ export class FakeDockerEngine {
       } else if (!["-U", "--username", "-d", "--dbname"].includes(arg)) return unsupported();
       index++;
     }
+    if (sql === undefined && stdin) return this.psqlScript(stdin, unsupported);
     if (sql === undefined || !unaligned || !tuplesOnly) return unsupported();
     try {
       const rows = await this.hooks.queryDatabase(sql, {
@@ -1278,12 +1550,14 @@ export class FakeDockerEngine {
     return service;
   }
 
+  /** A project's service containers; one-off `compose run` containers are none of them. */
   private composeContainers(project: string, service?: string): ContainerRecord[] {
     return [...this.containers.values()]
       .map((container) => this.liveState(container))
       .filter(
         (container) =>
           container.Config.Labels["com.docker.compose.project"] === project &&
+          container.Config.Labels["com.docker.compose.oneoff"] !== "True" &&
           (!service || container.Config.Labels["com.docker.compose.service"] === service),
       );
   }

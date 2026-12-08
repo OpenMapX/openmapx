@@ -147,5 +147,17 @@
     "apps/api/src/services/__tests__/crash-points/scenarios/update-cancelled-during-settle.test.ts",
     "apps/api/src/services/__tests__/crash-points/scenarios/update-cancelled-mid-recreate.test.ts"
   ],
-  "crash-points-nightly": []
+  "crash-points-nightly": [
+    "apps/api/src/services/__tests__/crash-points/scenarios/helper-interface-missing.test.ts",
+    "apps/api/src/services/__tests__/crash-points/scenarios/helper-killed-during-migration-committed.test.ts",
+    "apps/api/src/services/__tests__/crash-points/scenarios/helper-killed-during-migration-rolled-back.test.ts",
+    "apps/api/src/services/__tests__/crash-points/scenarios/host-restart-during-replace.test.ts",
+    "apps/api/src/services/__tests__/crash-points/scenarios/migration-fails.test.ts",
+    "apps/api/src/services/__tests__/crash-points/scenarios/revert-image-removed.test.ts",
+    "apps/api/src/services/__tests__/crash-points/scenarios/rollback-fails.test.ts",
+    "apps/api/src/services/__tests__/crash-points/scenarios/soak-probe-failure.test.ts",
+    "apps/api/src/services/__tests__/crash-points/scenarios/unhealthy-agent.test.ts",
+    "apps/api/src/services/__tests__/crash-points/scenarios/unhealthy-api-after-migration-finish.test.ts",
+    "apps/api/src/services/__tests__/crash-points/scenarios/unhealthy-api-after-migration-revert.test.ts"
+  ]
 }

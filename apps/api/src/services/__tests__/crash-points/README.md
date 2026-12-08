@@ -77,6 +77,28 @@ as effects: they change no container, image or row of the stack. The launch
 of the helper that applies the update (or resolves an interrupted attempt)
 is an effect; scenarios name it with the `helper launch` match.
 
+## Migrations, backups and probes
+
+A host opened with `migrates` publishes release N+1 with a migration head a
+minute newer than the checkout's, so its update migrates. The helper's
+`compose run` of the migration starts a one-off container (`oneoff=True`,
+with the helper's labels) whose command the driver answers: it adds a row at
+N+1's head to the host's migration ledger and exits 0, or, as a scenario sets
+it, fails without a change, or commits (or not) and keeps running until
+`docker stop` ends it. Every other `compose run` is refused.
+
+A backup's `pg_dump` and a restore's `pg_restore`, `psql`, `createdb` and
+`dropdb` in the PostgreSQL service are modelled on the migration ledger
+alone: the dump holds the ledger's rows, and the restore's swap of the
+scratch database puts them back. That is what the database fingerprint, the
+helper's outcomes and the restore's version check read; every other table
+keeps its rows across a restore.
+
+A scenario can make the next container of a service fail one healthcheck
+probe a while after it became healthy: the engine adds the failed probe to
+`Health.Log` and leaves the status healthy, as one failure under Docker's
+retries does.
+
 ## Known gaps
 
 - **A failed helper launch is not pinned.** When the daemon refuses the
@@ -84,14 +106,13 @@ is an effect; scenarios name it with the `helper launch` match.
   the attempt's outcome `contained` and the update ends without recreating
   anything. `maintenance-holds-admission.test.ts` refuses the launch but pins
   only that nothing changed, not the outcome, so only unit tests cover it.
-- **No database migration runs.** The fake engine refuses the helper's
-  `compose run` of the migration with 125. No scenario reaches it: release
-  N+1 names the database's own migration head, so the helper skips the
-  migration. A scenario that migrates needs `compose run` first.
-- **No restart count or health log.** `RestartCount` stays 0, including
-  when the host restarts a crashed role as a restart policy would, and
-  `Health.Log` is absent. The helper's soak therefore fails a service only
-  when its container stops or is replaced. No scenario relies on either.
+- **No restart count.** `RestartCount` stays 0, including when the host
+  restarts a crashed role as a restart policy would. The helper's soak
+  therefore fails a service only on a failed probe, or when its container
+  stops or is replaced. No scenario relies on it.
+- **A restore restores the ledger only.** Rows written after the backup stay
+  in every other table, so no scenario can pin what a revert's restore does
+  to data, only to the schema the fingerprint reads.
 
 The native update smoke (`scripts/ci/update-smoke.sh`) runs a self-update and
 an update to an unhealthy API image against a real Docker daemon, which shows
@@ -131,4 +152,25 @@ here.
 | C17 | Agent restarted while the helper runs                     | `agent-restart-during-helper.test.ts`                                        | pinned                                                                                       |
 | C18 | Host lifecycle commands while the helper runs             | `cli-during-helper.test.ts`                                                  | pinned                                                                                       |
 | C19 | Agent state filesystem full after an effect               | `state-filesystem-full.test.ts`                                              | pinned (needs `OPENMAPX_RUN_CRASH_DISK_TESTS=1`)                                             |
-| C20 | Restore of the pre-update backup                          | —                                                                            | not pinned: backups run `pg_dump` through `docker exec`, which this fake engine cannot model |
+| C20 | Restore of the pre-update backup                          | —                                                                            | not pinned: a restore restores only the migration ledger here (see the nightly scenarios)    |
+
+## Nightly scenarios
+
+These run only in the `crash-points-nightly` group, from
+`.github/workflows/crash-points-nightly.yml` (scheduled and on demand), never
+in a pull request or the merge queue. A failed nightly run does not block a
+merge; its evidence is uploaded as the run's artifact.
+
+| Fault and boundary                                         | Scenario file                                        | Pinned outcome                                                                                   |
+| ---------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| The migration fails before it commits                      | `migration-fails.test.ts`                            | `contained`; release N's API container runs again; G0 current; no service recreated              |
+| Helper killed while an uncommitted migration runs          | `helper-killed-during-migration-rolled-back.test.ts` | one `resolve`, which ends `contained`                                                            |
+| Helper killed while a committed migration's container runs | `helper-killed-during-migration-committed.test.ts`   | one `resolve`, which continues and ends `committed`                                              |
+| API unhealthy after the migration, then `update finish`    | `unhealthy-api-after-migration-finish.test.ts`       | `partial` on G1 with release N's agent; `update finish` ends `committed`                         |
+| API unhealthy after the migration, then `update revert`    | `unhealthy-api-after-migration-revert.test.ts`       | `partial`; with the API stopped, `update revert --yes` ends `reverted` at N's head with no lease |
+| The recreated agent is unhealthy                           | `unhealthy-agent.test.ts`                            | `rolled_back` with release N's agent, or `partial` with the agent recreated from G0              |
+| A rollback recreate fails                                  | `rollback-fails.test.ts`                             | `unknown`, open, maintenance root released; `update revert --yes` ends `reverted`                |
+| A probe fails 30 s after the API became healthy            | `soak-probe-failure.test.ts`                         | `rolled_back`                                                                                    |
+| The host restarts during the replacement                   | `host-restart-during-replace.test.ts`                | the agent that comes up launches one `resolve`, which ends `committed`                           |
+| The candidate's helper lists only interface version `2`    | `helper-interface-missing.test.ts`                   | the job fails with the release refusal; no `update.json`; nothing recreated                      |
+| An engine image of G0 is removed after a `partial`         | `revert-image-removed.test.ts`                       | `update revert --yes` pulls it before its first step and ends `reverted`                         |
