@@ -12,6 +12,7 @@
  * Each phase is an entry point of its own, so `resolve` mode continues an
  * interrupted attempt from the phase it observed.
  */
+import { chmodSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import {
   RELEASE_PROGRESS_MESSAGE_BYTES,
@@ -61,6 +62,9 @@ const REPLACEMENT_PHASES = new Set(["recreate_attempted", "verified"]);
 /**
  * The phases a rollback (of this attempt or an interrupted one) has still to
  * finish: replaced services, and those whose rollback was cut short or failed.
+ * A `rollback_failed` service is retried only when a `resolve` attempt resumes
+ * an attempt interrupted between that record and its outcome; a failed retry
+ * is final, and the update ends `unknown` with nothing more attempted.
  */
 const ROLLBACK_PENDING_PHASES = new Set([
   ...REPLACEMENT_PHASES,
@@ -197,6 +201,23 @@ function updateStatus(run: AttemptRun, outcome: ReleaseOutcome | null): void {
 }
 
 /**
+ * Moves a `progress.json` that cannot be read aside, as
+ * `progress.unreadable-<attemptId>.json` (mode 0600) named by the attempt
+ * that found it, before that attempt's first record replaces it. Best effort:
+ * the outcome does not depend on it.
+ */
+function keepUnreadableProgress(infraDir: string, updateId: string, attemptId: string): void {
+  const directory = coreServices.releaseUpdateDirectory(infraDir, updateId);
+  const kept = join(directory, `progress.unreadable-${attemptId}.json`);
+  try {
+    renameSync(join(directory, "progress.json"), kept);
+    chmodSync(kept, 0o600);
+  } catch {
+    // The new progress replaces the unreadable bytes.
+  }
+}
+
+/**
  * Adopts the attempt's lease, reads the progress an earlier attempt left
  * (null when there is none or it cannot be read, `unreadable` telling the
  * two apart), and records `phase`. `seed` carries that progress over into
@@ -221,6 +242,7 @@ export async function beginAttempt(input: {
     earlier = coreServices.readReleaseProgress(infraDir, update.updateId);
   } catch {
     unreadable = true;
+    keepUnreadableProgress(infraDir, update.updateId, attempt.attemptId);
   }
   const run: AttemptRun = {
     rootDir,

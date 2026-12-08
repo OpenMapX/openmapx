@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type LeaseStore,
@@ -514,13 +514,14 @@ it("ends rolled_back when a service whose rollback had failed is rolled back on 
 
 it("ends unknown without any effect when the interrupted attempt's progress is unreadable", async () => {
   await state({ pointer: "G0", progress: null });
-  writeFileSync(
-    join(coreServices.releaseUpdateDirectory(infraDir, U), "progress.json"),
-    "{ not json",
-    { mode: 0o600 },
-  );
+  const directory = coreServices.releaseUpdateDirectory(infraDir, U);
+  writeFileSync(join(directory, "progress.json"), "{ not json", { mode: 0o644 });
   const generations = generationIds();
   await expect(resolve()).resolves.toBe("unknown");
+  // The unreadable bytes are kept beside the new progress for the operator.
+  const kept = join(directory, `progress.unreadable-${A2}.json`);
+  expect(readFileSync(kept, "utf8")).toBe("{ not json");
+  expect(statSync(kept).mode & 0o777).toBe(0o600);
   expect(readProgress()).toMatchObject({ attemptId: A2, outcome: "unknown" });
   expect(readProgress().message).toMatch(/progress is unreadable/);
   expect(generationIds()).toEqual(generations);
