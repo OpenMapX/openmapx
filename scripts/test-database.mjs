@@ -59,7 +59,8 @@ if (import.meta.main) {
     let command = createDatabaseTestCommand(process.argv[2]);
     // Vitest without file filters runs every suite. Only an unsharded nightly
     // group may have no files, and then runs nothing; any other group without
-    // files, and a shard of one, is a mistake.
+    // files, and a shard of one (its workflow's configured shards included),
+    // is a mistake.
     if (command.args.length === command.args.indexOf("--bail=1") + 1) {
       if (!nightlyDatabaseGroups.includes(process.argv[2]) || process.argv[3])
         throw new Error(`${process.argv[2] ?? "all"} has no test files`);

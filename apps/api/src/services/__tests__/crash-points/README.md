@@ -113,6 +113,9 @@ retries does.
 - **A restore restores the ledger only.** Rows written after the backup stay
   in every other table, so no scenario can pin what a revert's restore does
   to data, only to the schema the fingerprint reads.
+- **`psql -c` reads the live database whatever `-d` names.** A restore's
+  reads of the scratch database, such as the user rows it checks, therefore
+  see the live rows, not the archive's.
 
 The native update smoke (`scripts/ci/update-smoke.sh`) runs a self-update and
 an update to an unhealthy API image against a real Docker daemon, which shows
@@ -152,14 +155,15 @@ here.
 | C17 | Agent restarted while the helper runs                     | `agent-restart-during-helper.test.ts`                                        | pinned                                                                                       |
 | C18 | Host lifecycle commands while the helper runs             | `cli-during-helper.test.ts`                                                  | pinned                                                                                       |
 | C19 | Agent state filesystem full after an effect               | `state-filesystem-full.test.ts`                                              | pinned (needs `OPENMAPX_RUN_CRASH_DISK_TESTS=1`)                                             |
-| C20 | Restore of the pre-update backup                          | —                                                                            | not pinned: a restore restores only the migration ledger here (see the nightly scenarios)    |
+| C20 | Restore of the pre-update backup                          | —                                                                            | pinned for the migration ledger only, by the nightly revert scenarios                        |
 
 ## Nightly scenarios
 
 These run only in the `crash-points-nightly` group, from
 `.github/workflows/crash-points-nightly.yml` (scheduled and on demand), never
-in a pull request or the merge queue. A failed nightly run does not block a
-merge; its evidence is uploaded as the run's artifact.
+in a pull request or the merge queue. The workflow runs the group as two
+shards. A failed nightly run does not block a merge; a shard that fails or is
+cancelled uploads its evidence as an artifact of the run.
 
 | Fault and boundary                                         | Scenario file                                        | Pinned outcome                                                                                   |
 | ---------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -168,7 +172,7 @@ merge; its evidence is uploaded as the run's artifact.
 | Helper killed while a committed migration's container runs | `helper-killed-during-migration-committed.test.ts`   | one `resolve`, which continues and ends `committed`                                              |
 | API unhealthy after the migration, then `update finish`    | `unhealthy-api-after-migration-finish.test.ts`       | `partial` on G1 with release N's agent; `update finish` ends `committed`                         |
 | API unhealthy after the migration, then `update revert`    | `unhealthy-api-after-migration-revert.test.ts`       | `partial`; with the API stopped, `update revert --yes` ends `reverted` at N's head with no lease |
-| The recreated agent is unhealthy                           | `unhealthy-agent.test.ts`                            | `rolled_back` with release N's agent, or `partial` with the agent recreated from G0              |
+| The recreated agent is unhealthy                           | `unhealthy-agent.test.ts`                            | `rolled_back` with release N's agent and API; the database unchanged                             |
 | A rollback recreate fails                                  | `rollback-fails.test.ts`                             | `unknown`, open, maintenance root released; `update revert --yes` ends `reverted`                |
 | A probe fails 30 s after the API became healthy            | `soak-probe-failure.test.ts`                         | `rolled_back`                                                                                    |
 | The host restarts during the replacement                   | `host-restart-during-replace.test.ts`                | the agent that comes up launches one `resolve`, which ends `committed`                           |

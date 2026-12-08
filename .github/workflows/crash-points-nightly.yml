@@ -22,11 +22,18 @@ env:
 
 jobs:
   crash-points-nightly:
-    name: test (database, crash-points-nightly)
+    name: test (database, crash-points-nightly, ${{ matrix.part }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
       contents: read
+    # The group runs as the two shards `nightlyDatabaseShards` configures, so
+    # each runner stays well inside its timeout. A failed shard leaves the
+    # other running.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     services:
       postgis:
         # Match the production PostGIS line and pin the reviewed multi-arch
@@ -70,17 +77,22 @@ jobs:
           docker compose version
 
       - name: Run the nightly crash-point scenarios
+        # Below the job's limit: a hung scenario fails this step, and the job
+        # still has time to upload its evidence.
+        timeout-minutes: 75
         env:
           # A failed crash-point scenario keeps its role logs, Docker trace and
           # release update records here, never its environment files or tokens.
           OPENMAPX_CRASH_LOG_DIR: ${{ runner.temp }}/crash-point-logs
-        run: pnpm test:database crash-points-nightly
+        run: pnpm test:database crash-points-nightly ${{ matrix.part }}/2
 
+      # A cancelled run (a manual cancel or the job's own timeout) keeps its
+      # evidence too.
       - name: Preserve the logs of failed crash-point scenarios
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: crash-point-nightly-logs
+          name: crash-point-nightly-logs-${{ matrix.part }}
           path: ${{ runner.temp }}/crash-point-logs
           if-no-files-found: ignore
           overwrite: true

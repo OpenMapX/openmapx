@@ -106,7 +106,12 @@ export function UpdatePhases({ update }: { update: AdminSystemUpdate }) {
         {t("phasesTitle", { from: update.fromRelease, to: update.toRelease })}
       </Typography>
       {update.phase && !position ? (
-        <Typography variant="body2">{t("phaseOther", { phase: update.phase })}</Typography>
+        <Typography variant="body2">
+          {/* A select key cannot hold a hyphen, so the revert phases are
+              selected by their underscore spelling; the raw name is shown for
+              a phase added later. */}
+          {t("phaseOther", { phase: update.phase.replaceAll("-", "_"), rawPhase: update.phase })}
+        </Typography>
       ) : (
         <Stack component="ol" sx={{ gap: 0.75, m: 0, p: 0, listStyle: "none" }}>
           {PHASE_STEPS.map((step, index) => {

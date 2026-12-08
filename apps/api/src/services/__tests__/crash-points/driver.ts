@@ -34,7 +34,12 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createControlRootOperationKey, OPS_PROTOCOL_VERSION } from "@openmapx/core/ops";
+import {
+  createControlRootOperationKey,
+  OPS_PROTOCOL_VERSION,
+  OPS_PUBLIC_ERROR_MESSAGES,
+  RELEASE_HELPER_IMAGE_LABEL,
+} from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import postgres from "postgres";
 import { type RuntimeBundles, runtimeBundles } from "./support/bundles";
@@ -195,6 +200,11 @@ export interface Submission {
   jobId?: string;
   body: unknown;
 }
+
+/** The error a job carries when the agent refused a release it cannot apply. */
+export const RELEASE_REFUSED_MESSAGE = OPS_PUBLIC_ERROR_MESSAGES.release_refused;
+/** The image label in which a candidate's release helper lists its interface versions. */
+export const HELPER_VERSIONS_LABEL = RELEASE_HELPER_IMAGE_LABEL;
 
 export interface JobView {
   id: string;
@@ -1291,12 +1301,15 @@ export class CrashHost {
         kill: () => {},
       };
     const ended = Promise.withResolvers<{ code: number; stdout: string; stderr: string }>();
-    // The migration cancels its statement on SIGTERM; its transaction rolls back.
+    // A stop ends the migration: one still open rolls its transaction back,
+    // one that already committed keeps its rows and only exits.
     const kill = (signal: "SIGTERM" | "SIGKILL") =>
       ended.resolve({
         code: signal === "SIGKILL" ? 137 : 143,
         stdout: "",
-        stderr: "Database migration stopped before it finished; it rolled back\n",
+        stderr: fault?.committed
+          ? "Database migration stopped after it committed\n"
+          : "Database migration stopped before it finished; it rolled back\n",
       });
     void (async () => {
       try {
@@ -1376,7 +1389,7 @@ export class CrashHost {
   candidateHelperVersions(label: string) {
     const image = this.engine.images.get(this.releaseImageId("next", "ops-agent"));
     if (!image) throw new Error("Release N+1's operations-agent image is unknown");
-    image.Labels["openmapx.release-helper.versions"] = label;
+    image.Labels[RELEASE_HELPER_IMAGE_LABEL] = label;
   }
 
   /** Removes a local image, as `docker image rm --force` would; the registry keeps it. */

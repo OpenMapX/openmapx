@@ -291,12 +291,16 @@ reference for the control-plane suites.
 | `coordinator-recovery`   | 4          | Expanded native lifecycle scenarios, including unchanged real SQL/wall-clock expiry waits                                                |
 | `export-restore`         | 1          | Exact-image Dawarich, controller export and restore replay together                                                                      |
 | `crash-points`           | 4          | Explicit file partitions; one process-level scenario per file, each with its own database, role, host directory and namespaces           |
-| `crash-points-nightly`   | —          | Nightly workflow only; the crash-point scenarios of migrations, recovery and rollback, run serially as `crash-points` runs its files     |
+| `crash-points-nightly`   | 2          | Nightly workflow only, in its own two shards; explicit file partitions of the crash-point scenarios of migrations, recovery and rollback |
 
 `crash-points-nightly` runs only from `.github/workflows/crash-points-nightly.yml`,
 once a night and on demand, outside the required matrix: no pull request or
 merge-queue entry runs it, `pnpm test:database` without a group leaves it out,
-and a failed nightly run blocks no merge.
+and a failed nightly run blocks no merge. Its two shards come from
+`nightlyDatabaseShards` in `scripts/database-test-shards.mjs`, packed by the
+weights in `database-test-timings.json`, and form no part of the required
+matrix or its shard receipts. Each shard's test step has its own timeout below
+the job's, and a shard that fails or is cancelled uploads its evidence.
 
 The crash-point suite ran in two partitions of about 28 minutes each between
 12 and 15 November 2026, which made it the longest job of every pull request.

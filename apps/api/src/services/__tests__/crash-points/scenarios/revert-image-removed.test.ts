@@ -41,10 +41,13 @@ crashScenario({
     // The pull comes before the revert's first change to the stack.
     const pull = host.dockerCalls({ command: "pull", caller: "host-cli", since: before });
     expect(pull.map((call) => call.args.at(-1))).toContain(image);
-    const firstEffect = host
-      .dockerEffects({ caller: "host-cli", since: before })
-      .find((call) => !(call.args[0] === "pull" || call.args[0] === "image"));
-    expect(firstEffect === undefined || firstEffect.seq > (pull[0]?.seq ?? Infinity)).toBe(true);
+    expect(pull.length).toBeGreaterThan(0);
+    // The first other change by any caller, the helper's included, follows
+    // the pull; the revert's helper launch guarantees there is one.
+    const pulls = new Set(host.dockerCalls({ command: "pull", since: before }).map((c) => c.seq));
+    const firstEffect = host.dockerEffects({ since: before }).find((call) => !pulls.has(call.seq));
+    expect(firstEffect).toBeDefined();
+    expect(firstEffect?.seq).toBeGreaterThan(pull[0]?.seq ?? Infinity);
     expect(host.hasImage(image as string)).toBe(true);
     expect(host.update()).toMatchObject({ open: false, outcome: "reverted" });
     expect(host.currentRevision()).toBe(update?.fromRevisionId);

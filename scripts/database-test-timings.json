@@ -76,5 +76,16 @@
   "apps/api/src/services/__tests__/crash-points/scenarios/agent-killed-during-start.test.ts": 210,
   "apps/api/src/services/__tests__/crash-points/scenarios/update-cancelled-mid-recreate.test.ts": 75,
   "apps/api/src/services/__tests__/crash-points/scenarios/cli-during-helper.test.ts": 60,
-  "apps/api/src/services/__tests__/crash-points/scenarios/per-caller-tokens.test.ts": 75
+  "apps/api/src/services/__tests__/crash-points/scenarios/per-caller-tokens.test.ts": 75,
+  "apps/api/src/services/__tests__/crash-points/scenarios/helper-interface-missing.test.ts": 120,
+  "apps/api/src/services/__tests__/crash-points/scenarios/helper-killed-during-migration-committed.test.ts": 420,
+  "apps/api/src/services/__tests__/crash-points/scenarios/helper-killed-during-migration-rolled-back.test.ts": 300,
+  "apps/api/src/services/__tests__/crash-points/scenarios/host-restart-during-replace.test.ts": 360,
+  "apps/api/src/services/__tests__/crash-points/scenarios/migration-fails.test.ts": 240,
+  "apps/api/src/services/__tests__/crash-points/scenarios/revert-image-removed.test.ts": 540,
+  "apps/api/src/services/__tests__/crash-points/scenarios/rollback-fails.test.ts": 540,
+  "apps/api/src/services/__tests__/crash-points/scenarios/soak-probe-failure.test.ts": 300,
+  "apps/api/src/services/__tests__/crash-points/scenarios/unhealthy-agent.test.ts": 360,
+  "apps/api/src/services/__tests__/crash-points/scenarios/unhealthy-api-after-migration-finish.test.ts": 480,
+  "apps/api/src/services/__tests__/crash-points/scenarios/unhealthy-api-after-migration-revert.test.ts": 540
 }

@@ -7248,7 +7248,7 @@
       "updateUnreadable": "OpenMapX kann nicht erkennen, ob eine Aktualisierung offen ist. Führen Sie vor dem Aktualisieren <code>openmapx update status</code> auf dem Host aus.",
       "phasesTitle": "Aktualisierung von {from} auf {to}",
       "phaseStep": "{step, select, verify {Heruntergeladene Images prüfen} render {Konfiguration erzeugen und festschreiben} migrate {Datenbank migrieren} replace {Dienste ersetzen} other {Neue Dienste beobachten}}: {state, select, done {erledigt} active {läuft} other {wartet}}",
-      "phaseOther": "Aktueller Schritt: {phase, select, resolving {die unterbrochene Aktualisierung fortsetzen} finishing {die Aktualisierung abschließen} restoring {die vorherige Konfiguration wiederherstellen} rolling_back {die ersetzten Dienste zurücksetzen} reverting {zur vorherigen Version zurückkehren} other {{phase}}}",
+      "phaseOther": "Aktueller Schritt: {phase, select, resolving {die unterbrochene Aktualisierung fortsetzen} finishing {die Aktualisierung abschließen} restoring {die vorherige Konfiguration wiederherstellen} rolling_back {die ersetzten Dienste zurücksetzen} reverting {zur vorherigen Version zurückkehren} revert_engines {die Dienste außerhalb der Version neu erstellen} revert_restore {die Datenbank aus der Sicherung wiederherstellen} revert_restored {Datenbank wiederhergestellt} revert_release_services {die Dienste der Version neu erstellen} revert_start {die nicht laufenden Dienste starten} other {{rawPhase}}}",
       "phaseStarting": "Warten auf den Start des Aktualisierers.",
       "outcomeCommitted": "Auf {to} aktualisiert.",
       "outcomeContained": "Die Aktualisierung hat keinen Dienst verändert: {message}. {from} läuft weiterhin.",

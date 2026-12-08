@@ -624,11 +624,24 @@ describe("the Updates page", () => {
     expect(screen.getByText("Current step: continuing the interrupted update")).toBeVisible();
   });
 
-  it("shows a step it has no words for as the updater names it", async () => {
-    status({ update: { ...openPartial, open: false, outcome: null, phase: "revert-start" } });
+  it.each([
+    ["revert-engines", "recreating the services outside the release"],
+    ["revert-restore", "restoring the database from the backup"],
+    ["revert-restored", "database restored"],
+    ["revert-release-services", "recreating the services of the release"],
+    ["revert-start", "starting the services that are not running"],
+  ])("names the revert step %s", async (phase, words) => {
+    status({ update: { ...openPartial, open: false, outcome: null, phase } });
     const { SystemMaintenance } = await import("./SystemMaintenance");
     render(<SystemMaintenance section="updates" />);
-    expect(screen.getByText("Current step: revert-start")).toBeVisible();
+    expect(screen.getByText(`Current step: ${words}`)).toBeVisible();
+  });
+
+  it("shows a step it has no words for as the updater names it", async () => {
+    status({ update: { ...openPartial, open: false, outcome: null, phase: "future-step" } });
+    const { SystemMaintenance } = await import("./SystemMaintenance");
+    render(<SystemMaintenance section="updates" />);
+    expect(screen.getByText("Current step: future-step")).toBeVisible();
   });
 
   it.each([

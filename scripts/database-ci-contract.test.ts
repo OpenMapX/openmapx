@@ -19,6 +19,7 @@ import { createImpactPlan, mergeQueueDatabaseGroups, verifyResults } from "./ci-
 import {
   databaseMatrix,
   nightlyDatabaseGroups,
+  nightlyDatabaseShards,
   shardDatabaseCommand,
 } from "./database-test-shards.mjs";
 import { createDatabaseTestCommand } from "./test-database.mjs";
@@ -39,7 +40,13 @@ const groupNames = [
 ];
 const groupsFile = resolve(root, "scripts/database-test-groups.json");
 const groups: Record<string, string[]> = JSON.parse(readFileSync(groupsFile, "utf8"));
+const timings: Record<string, number> = JSON.parse(
+  readFileSync(resolve(root, "scripts/database-test-timings.json"), "utf8"),
+);
 const nightlyWorkflow = ".github/workflows/crash-points-nightly.yml";
+/** The nightly workflow's matrix expression for the shard it runs. */
+// biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template.
+const matrixPart = "${{ matrix.part }}";
 /** The groups `pnpm test:database` runs without a group, as `all`. */
 function allUnion(): string[] {
   return Object.entries(groups)
@@ -133,7 +140,7 @@ describe("required database test gate", () => {
     for (const file of nightlyScenarioFiles()) expect(all, file).not.toContain(file);
 
     const workflow = read(nightlyWorkflow);
-    expect(workflow).toContain("run: pnpm test:database crash-points-nightly\n");
+    expect(workflow).toContain(`run: pnpm test:database crash-points-nightly ${matrixPart}/2\n`);
     const parsed = parse(workflow);
     expect(Object.keys(parsed.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
     // A manual run on the same ref queues behind the nightly one; nothing is cancelled.
@@ -146,7 +153,7 @@ describe("required database test gate", () => {
       if (`.github/workflows/${name}` === nightlyWorkflow) continue;
       expect(read(`.github/workflows/${name}`), name).not.toContain("crash-points-nightly");
     }
-    // A sharded run is refused: the group has no partition in any matrix.
+    // A shard its workflow does not run is refused.
     expect(() =>
       shardDatabaseCommand({
         group: "crash-points-nightly",
@@ -156,6 +163,54 @@ describe("required database test gate", () => {
         receiptPath: undefined,
       }),
     ).toThrow(/Unconfigured database shard/);
+  });
+
+  it("runs crash-points-nightly as its workflow's two shards, outside the required matrix", () => {
+    expect(nightlyDatabaseShards).toEqual([
+      { group: "crash-points-nightly", part: 1, total: 2 },
+      { group: "crash-points-nightly", part: 2, total: 2 },
+    ]);
+    for (const { group } of nightlyDatabaseShards) {
+      expect(nightlyDatabaseGroups).toContain(group);
+      expect(databaseMatrix.map((entry) => entry.group)).not.toContain(group);
+    }
+    const parsed = parse(read(nightlyWorkflow));
+    const [job] = Object.values(parsed.jobs) as {
+      name: string;
+      "timeout-minutes": number;
+      strategy: { "fail-fast": boolean; matrix: { part: number[] } };
+      steps: { run?: string; "timeout-minutes"?: number }[];
+    }[];
+    expect(job?.strategy["fail-fast"]).toBe(false);
+    expect(job?.strategy.matrix).toEqual({
+      part: nightlyDatabaseShards.map((shard) => shard.part),
+    });
+    expect(job?.name).toContain(`${matrixPart}/2`);
+    // A hang fails the step before the job's limit, so its evidence is uploaded.
+    const run = job?.steps.find((step) => step.run?.startsWith("pnpm test:database"));
+    expect(run?.["timeout-minutes"]).toBeGreaterThan(0);
+    expect(run?.["timeout-minutes"]).toBeLessThan(job?.["timeout-minutes"] ?? 0);
+
+    // The two shards together run every nightly file exactly once, each a share.
+    const files = nightlyScenarioFiles();
+    const selected = nightlyDatabaseShards.map(({ group, part, total }) => {
+      const shard = shardDatabaseCommand({
+        group,
+        shard: `${part}/${total}`,
+        command: command(group),
+        cwd: root,
+        source: "local",
+        receiptPath: undefined,
+        collect: (args: string[]) =>
+          args.filter((arg) => files.includes(arg)).map((file) => ({ file: resolve(root, file) })),
+      });
+      expect(shard.receipt.all.sort()).toEqual([...files].sort());
+      expect(shard.receipt.selected.length).toBeGreaterThan(0);
+      return shard.receipt.selected;
+    });
+    expect(selected.flat().sort()).toEqual([...files].sort());
+    for (const file of files)
+      expect(Object.keys(timings), `${file} has a timing weight`).toContain(file);
   });
 
   it("refuses a database matrix that lists a nightly group", () => {
@@ -207,8 +262,10 @@ describe("required database test gate", () => {
       (step) =>
         step.uses?.startsWith("actions/upload-artifact@") && step.if?.includes("crash-points"),
     );
-    expect(evidence?.if).toBe("failure()");
+    // A shard cancelled at the job's limit still uploads what it kept.
+    expect(evidence?.if).toBe("failure() || cancelled()");
     expect(evidence?.with).toMatchObject({
+      name: `crash-point-nightly-logs-${matrixPart}`,
       path: (ciEvidence?.with as { path: string }).path,
       "if-no-files-found": "ignore",
     });
@@ -292,7 +349,13 @@ describe("required database test gate", () => {
       const nightly = launch("crash-points-nightly");
       expect(nightly.status, nightly.stderr).toBe(0);
       expect(nightly.stdout).toContain("crash-points-nightly has no test files; nothing to run.");
-      for (const args of [["crash-points-nightly", "1/1"], ["ingestion"], ["ingestion", "1/2"]]) {
+      // Its workflow's configured shards of an empty group are refused too.
+      for (const args of [
+        ["crash-points-nightly", "1/1"],
+        ...nightlyDatabaseShards.map(({ group, part, total }) => [group, `${part}/${total}`]),
+        ["ingestion"],
+        ["ingestion", "1/2"],
+      ]) {
         const refused = launch(...args);
         expect(refused.status, args.join(" ")).toBe(1);
         expect(refused.stderr, args.join(" ")).toContain(`${args[0]} has no test files\n`);
