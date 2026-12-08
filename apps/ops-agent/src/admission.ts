@@ -790,6 +790,14 @@ export function createAdmission(options: {
                 }
               }
           }
+          // Planning and the lease may outlast the deadline. Nothing is recorded
+          // once it has passed, so a caller that looks the key up afterwards and
+          // finds nothing knows the operation was never admitted.
+          if (normalized.deadlineAt <= now().getTime()) {
+            if (admittedLease && options.leaseStore)
+              await abandonUnstartedLease(options.leaseStore, admittedLease, executionFor(job));
+            throw new RequestGuardError("timeout", 504);
+          }
           if (planningRefusal) {
             job.state = "failed";
             job.errorClass = planningRefusal;
