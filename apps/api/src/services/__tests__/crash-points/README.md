@@ -4,6 +4,9 @@ The suite pins the update and control plane at boundaries that survive a
 rewrite of its internals. How it runs, and how to run it, is described in
 `CONTRIBUTING.md` ("Crash-point suite"). Scenario files talk only to
 `driver.ts`; when the update system changes, only the driver may change.
+An update-system replacement may change a scenario's expected outcome where
+the spec changes it (Updates §16.1); the commit body names each scenario and
+the spec section.
 
 Each scenario lists the outcomes the system may show. When the operator exit
 (`control status`, `clear`, `resolve`) does not exist yet, "held and visible"
@@ -28,7 +31,9 @@ passes, when it fails any other way (the original error is reported) and when
 it hangs. The rules:
 
 - Entries may only be removed, when their scenario passes.
-- Scenario files never change to make a scenario pass.
+- Scenario files never change to make a scenario pass. An update-system
+  replacement may change a scenario's expected outcome where the spec changes
+  it (Updates §16.1); the commit body names each scenario and the spec section.
 - A signature names the defect, not just "something failed": the observation
   a held job shows, the assertion that fails, or the role's own error.
 - `scripts/crash-point-scenarios.test.ts` checks that every entry names an
@@ -66,15 +71,17 @@ database in a read-only transaction, and refuses every other `exec`. Then
 the agent plans the update with the candidate's release helper, which it
 starts with `docker run` and removes once the helper wrote its plan. The
 driver counts neither the fingerprint read nor a plan's launch and removal
-as effects: they change no container, image or row of the stack.
+as effects: they change no container, image or row of the stack. The launch
+of the helper that applies the update (or resolves an interrupted attempt)
+is an effect; scenarios name it with the `helper launch` match.
 
 ## Known gaps
 
 - **A failed helper launch is not pinned.** When the daemon refuses the
-  helper's `docker run`, the agent finds no helper container, no progress and
-  no adopted helper child, records the handoff step as failed without effect
-  and the update ends without recreating anything. No scenario makes the fake
-  engine refuse the launch, so only unit tests cover it.
+  release helper's `docker run`, the agent finds no helper container, writes
+  the attempt's outcome `contained` and the update ends without recreating
+  anything. `maintenance-holds-admission.test.ts` refuses the launch but pins
+  only that nothing changed, not the outcome, so only unit tests cover it.
 
 The native update smoke (`scripts/ci/update-smoke.sh`) runs a self-update and
 an update to an unhealthy API image against a real Docker daemon, which shows

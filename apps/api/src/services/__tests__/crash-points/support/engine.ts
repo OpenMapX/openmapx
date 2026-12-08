@@ -566,6 +566,9 @@ export class FakeDockerEngine {
         .map(([key, value]) => `${key}=${value}`)
         .join(","),
       CreatedAt: c.Created,
+      // Docker's `.Label "name"`: one label's value, empty when it is absent.
+      // `{{json .}}` leaves the method out, as Docker's own JSON has no such field.
+      Label: (name: unknown) => c.Config.Labels[String(name)] ?? "",
     }));
     if (!format || format === "json" || format === "{{json .}}")
       return { code: 0, stdout: rows.map((row) => `${JSON.stringify(row)}\n`).join("") };

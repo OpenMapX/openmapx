@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   changesStack,
   isDatabaseFingerprintRead,
+  releaseHelperLaunch,
 } from "../apps/api/src/services/__tests__/crash-points/support/effects";
 import {
   type ContainerRecord,
@@ -146,6 +147,16 @@ describe("crash-point engine templates", () => {
       '"healthy"',
     );
     expect(renderGoTemplate(template, { State: { Status: "running" } })).toBe('"none"');
+  });
+
+  it("calls a method with arguments, as a container list's Label", () => {
+    const labels: Record<string, string> = { "openmapx.release-helper": "attempt-1" };
+    const row = { Label: (name: string) => labels[name] ?? "", State: "running" };
+    expect(renderGoTemplate('{{.Label "openmapx.release-helper"}} {{.State}}', row)).toBe(
+      "attempt-1 running",
+    );
+    expect(renderGoTemplate('{{.Label "absent"}}|', row)).toBe("|");
+    expect(() => renderGoTemplate('{{.State "x"}}', row)).toThrow(/not a method/);
   });
 });
 
@@ -331,7 +342,23 @@ describe("crash-point engine database reads and release plans", () => {
     });
   });
 
-  it("counts neither the fingerprint read nor a release plan as an effect", async () => {
+  it("lists containers by one label's value, as the agent finds running release helpers", async () => {
+    await withEngine(true, async ({ invoke }) => {
+      const listed = await invoke([
+        "container",
+        "ls",
+        "--all",
+        "--no-trunc",
+        "--filter",
+        "label=com.docker.compose.service",
+        "--format",
+        '{{.Label "com.docker.compose.service"}} {{.State}}',
+      ]);
+      expect(listed).toMatchObject({ code: 0, stdout: "postgis running\n" });
+    });
+  });
+
+  it("counts neither the fingerprint read nor a release plan as an effect, but an update's helper launch", async () => {
     let read: string[] = [];
     await services.readDatabaseFingerprint(infraDir, {
       retryForMs: 0,
@@ -376,5 +403,9 @@ describe("crash-point engine database reads and release plans", () => {
       join(services.releaseUpdateDirectory(infraDir, attemptId), "attempt-1.json"),
     );
     expect(changesStack(update, [])).toBe(true);
+    expect(releaseHelperLaunch(update)).toBe(true);
+    expect(releaseHelperLaunch(plan)).toBe(false);
+    expect(releaseHelperLaunch(["run", "--rm", "busybox", "true"])).toBe(false);
+    expect(releaseHelperLaunch(["container", "rm", "--force", name])).toBe(false);
   });
 });

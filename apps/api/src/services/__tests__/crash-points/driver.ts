@@ -6,8 +6,8 @@
  * engine and a real PostgreSQL database. The API, the operations agent and the
  * data-manager run as their production entrypoints in OS processes, each in a
  * mount namespace that reproduces its Compose bind mounts, and reach each other
- * through fault proxies. The configuration helper runs the same way when the
- * agent starts it with `docker run`.
+ * through fault proxies. The candidate's release helper (and the configuration
+ * helper) runs the same way when the agent starts it with `docker run`.
  *
  * What may change here when the update system is rewritten: entrypoint paths,
  * environment, how an update or configuration change is submitted, and the
@@ -38,7 +38,7 @@ import { createControlRootOperationKey, OPS_PROTOCOL_VERSION } from "@openmapx/c
 import { services } from "@openmapx/core/server";
 import postgres from "postgres";
 import { type RuntimeBundles, runtimeBundles } from "./support/bundles";
-import { changesStack } from "./support/effects";
+import { changesStack, releaseHelperLaunch } from "./support/effects";
 import {
   type ContainerRecord,
   FakeDockerEngine,
@@ -194,6 +194,9 @@ export interface JobView {
   status: string;
   error?: string;
   errorCode?: string;
+  /** The outcome an update job ended with (`committed`, `contained`,
+   * `rolled_back`, `partial`, `unknown`), as its result names it. */
+  outcome?: string;
   terminal: boolean;
 }
 
@@ -206,6 +209,9 @@ export interface DockerMatch {
     | "compose start"
     | "pull"
     | "run"
+    /** A `docker run` of the candidate's release helper for an update's
+     * attempt (`apply` or `resolve`), never a plan's. */
+    | "helper launch"
     | "container inspect"
     | "container ls"
     | "manifest inspect"
@@ -263,6 +269,9 @@ function matches(
       break;
     case "run":
       if (!(words[0] === "run" || (words[0] === "container" && words[1] === "run"))) return false;
+      break;
+    case "helper launch":
+      if (!releaseHelperLaunch(words)) return false;
       break;
     case "container inspect":
       if (!((words[0] === "container" && words[1] === "inspect") || words[0] === "inspect"))
@@ -1130,7 +1139,7 @@ export class CrashHost {
     return this.proxies[link].holdRequest(requestMatch(match));
   }
 
-  /** Kills every running configuration helper, as `docker kill` would. */
+  /** Kills every running helper container, as `docker kill` would. */
   async killHelpers(): Promise<number> {
     const running = [...this.helpers];
     for (const helper of running) helper.kill("SIGKILL");
@@ -1516,7 +1525,7 @@ export class CrashHost {
       id: string;
       status: string;
       error?: string | null;
-      result?: { errorCode?: string } | null;
+      result?: { errorCode?: string; outcome?: unknown } | null;
       logs?: unknown;
     };
     this.lastJobs.set(id, job);
@@ -1525,6 +1534,7 @@ export class CrashHost {
       status: job.status,
       ...(job.error ? { error: job.error } : {}),
       ...(job.result?.errorCode ? { errorCode: job.result.errorCode } : {}),
+      ...(typeof job.result?.outcome === "string" ? { outcome: job.result.outcome } : {}),
       terminal: ["succeeded", "failed", "cancelled"].includes(job.status),
     };
   }

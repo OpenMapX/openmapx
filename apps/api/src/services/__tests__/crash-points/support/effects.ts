@@ -78,6 +78,16 @@ export function releasePlanContainer(args: readonly string[]): string | undefine
 }
 
 /**
+ * Whether `args` are a `docker run` that starts a candidate's release helper
+ * to change the stack: an update's attempt (`apply` or `resolve`), never a
+ * plan. Such a launch is an effect.
+ */
+export function releaseHelperLaunch(args: readonly string[]): boolean {
+  if (!(args[0] === "run" || (args[0] === "container" && args[1] === "run"))) return false;
+  return args.at(-1) === RELEASE_HELPER_ENTRY && releasePlanContainer(args) === undefined;
+}
+
+/**
  * Whether `args` change the stack's containers, images or database, given
  * the invocations before them: neither the fingerprint read nor a release
  * plan's launch does, nor stopping or removing a plan's own container.

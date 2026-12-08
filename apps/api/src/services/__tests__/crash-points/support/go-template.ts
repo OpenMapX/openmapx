@@ -1,5 +1,6 @@
 /** The subset of Go text/template that Docker `--format` arguments use in this
- * repository: field paths, `json`, `index`, `split`, `join`, `println`, `len`,
+ * repository: field paths, method calls with arguments (a container list's
+ * `.Label "name"`), `json`, `index`, `split`, `join`, `println`, `len`,
  * `range`, `if`/`else` and `with`/`else`. Anything else is refused so an
  * unexpected format fails loudly instead of answering something Docker never
  * would. */
@@ -14,6 +15,7 @@ type Node =
   | { type: "if" | "with"; expr: Expr; body: Node[]; otherwise: Node[] };
 type Expr =
   | { type: "field"; path: string[] }
+  | { type: "method"; path: string[]; args: Expr[] }
   | { type: "string"; value: string }
   | { type: "number"; value: number }
   | { type: "call"; name: string; args: Expr[] };
@@ -86,9 +88,15 @@ function parseExpr(tokens: string[]): Expr {
   };
   const call = (): Expr => {
     const first = operand();
-    if (first.type !== "call") return first;
     const args: Expr[] = [];
-    while (position < tokens.length && tokens[position] !== ")") args.push(operand());
+    const more = () => position < tokens.length && tokens[position] !== ")";
+    // A field followed by operands calls the method it names with them.
+    if (first.type === "field" && first.path.length > 0 && more()) {
+      while (more()) args.push(operand());
+      return { type: "method", path: first.path, args };
+    }
+    if (first.type !== "call") return first;
+    while (more()) args.push(operand());
     return { ...first, args };
   };
   const expr = call();
@@ -163,6 +171,16 @@ function evaluate(expr: Expr, dot: Value): Value {
     return value;
   }
   const args = expr.args.map((arg) => evaluate(arg, dot));
+  if (expr.type === "method") {
+    const name = expr.path.at(-1) as string;
+    const receiver = evaluate({ type: "field", path: expr.path.slice(0, -1) }, dot);
+    const method =
+      receiver === null || receiver === undefined
+        ? undefined
+        : (receiver as Record<string, unknown>)[name];
+    if (typeof method !== "function") throw new Error(`Template field ${name} is not a method`);
+    return (method as (...values: Value[]) => Value).apply(receiver, args);
+  }
   switch (expr.name) {
     case "json":
       return JSON.stringify(args[0] ?? null);

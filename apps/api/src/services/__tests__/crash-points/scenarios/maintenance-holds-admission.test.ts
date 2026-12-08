@@ -1,19 +1,15 @@
 import { expect } from "vitest";
 import { crashScenario } from "../scenario";
 
-// An update is inside maintenance (its data fence
-// is prepared and its targets are held) while the helper launch is pending.
+// An update is inside maintenance (its data fence is prepared and its targets
+// are held) while the launch of the candidate's release helper is pending.
 crashScenario({
   title: "an update holding maintenance",
   name: "refuses data jobs and host starts, also across a data-manager restart",
   enabled: process.env.OPENMAPX_RUN_DATABASE_TESTS === "1",
   timeout: 600_000,
   run: async (host) => {
-    const launch = host.blockDocker({
-      command: "run",
-      caller: "agent",
-      service: "configuration-handoff",
-    });
+    const launch = host.blockDocker({ command: "helper launch", caller: "agent" });
     const submitted = await host.submitUpdate();
     expect(submitted.status).toBe(200);
     await launch.entered;
