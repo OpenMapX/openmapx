@@ -33,7 +33,18 @@ checkout.
 The CLI loads `infra/docker/.env` when it exists. Values already exported in the
 shell take precedence for the CLI itself, which warns when one differs from
 `.env`, but Compose interpolates only `infra/docker/.env`: put stack settings
-there, not in the shell. The launcher passes no shell variables to the CLI.
+there, not in the shell.
+
+The launcher passes none of the shell's variables into the CLI's container. It
+reads three itself: `OPENMAPX_ROOT_DIR` names the instance directory when the
+working directory is not inside it (otherwise the launcher uses the nearest
+directory upward that holds `infra/docker`), and `DOCKER_HOST` or
+`DOCKER_CONTEXT` naming a daemon other than `/var/run/docker.sock` is refused.
+Into the container it sets exactly these: `OPENMAPX_ROOT_DIR` (the resolved
+instance directory, also the container's working directory),
+`OPENMAPX_LAUNCHER_VERSION`, `OPENMAPX_LAUNCHER_IMAGE` (the image it started),
+`INIT_CWD` (the working directory, against which relative paths resolve, unless
+it cannot be mounted) and, with `--release`, `OPENMAPX_LAUNCHER_RELEASE`.
 
 For complete workflows, see [Managing services](../install/managing-services.md),
 [Preparing data](../install/preparing-data.md), and
@@ -60,6 +71,7 @@ it authenticates:
 | `DATA_MANAGER_URL`          | `http://localhost:4000` | the `data` commands                                                                                          |
 | `OPENMAPX_REGION`           | (unset)                 | fallback region for `data` downloads/builds                                                                  |
 | `OPENMAPX_ENABLED_SERVICES` | (unset)                 | overrides the persisted service selection                                                                    |
+| `OPENMAPX_ROOT_DIR`         | (nearest instance)      | the instance directory, read from the shell by the launcher (see above) and in a development checkout        |
 
 The `data` commands authenticate to the data-manager with the host CLI's own
 token, read from `infra/docker/secrets/data-manager-host-cli-token`. Commands
@@ -341,9 +353,14 @@ A file is used as it is, except that exactly one trailing newline (`\n` or
 `\r\n`) is removed, and may hold at most 65,536 bytes, the most the longest
 value the API accepts can take.
 
+The launcher mounts only the instance directory and the working directory, so
+run these from the directory that holds the session file and name the instance
+with `OPENMAPX_ROOT_DIR`:
+
 ```bash
-pnpm openmapx ext preview <id> --session-file "$HOME/.local/state/openmapx/admin-session"
-pnpm openmapx ext install <id> --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$HOME/.local/state/openmapx/admin-session"
+cd "$HOME/.local/state/openmapx"
+OPENMAPX_ROOT_DIR=/srv/openmapx openmapx ext preview <id> --session-file admin-session
+OPENMAPX_ROOT_DIR=/srv/openmapx openmapx ext install <id> --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file admin-session
 ```
 
 Install always checks the fingerprint against a fresh preview before it sends
@@ -380,7 +397,7 @@ documented in [Integration system](./integration-system.md).
 
 After installing or removing an integration, restart `api` so the
 integration host picks up the change:
-`pnpm openmapx services restart api`.
+`openmapx services restart api`.
 
 ## `openmapx-ext scaffold`
 
@@ -466,7 +483,7 @@ without deleting.
 ## `check`
 
 ```bash
-pnpm openmapx check
+openmapx check
 ```
 
 Run health checks against the running services. It reads `docker compose ps`,

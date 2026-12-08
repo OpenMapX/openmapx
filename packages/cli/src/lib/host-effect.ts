@@ -171,7 +171,10 @@ export async function registeredServiceIds(): Promise<string[]> {
 /**
  * A host command's Docker effect under a lease; a held target exits 1 with the
  * holder named. With `holdOnFailure`, any non-zero exit leaves its outcome
- * unknown, so the targets stay held for `openmapx control resolve`.
+ * unknown, so the targets stay held for `openmapx control resolve`. A throw is
+ * still settled by its error (usually contained, which releases the targets), so
+ * an effect that has changed something it cannot undo catches what follows and
+ * returns non-zero instead.
  */
 export async function leasedHostEffect(
   kind: string,

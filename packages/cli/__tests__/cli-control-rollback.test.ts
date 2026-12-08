@@ -476,19 +476,43 @@ describe("openmapx control rollback", () => {
     expect(output).toContain("Added since: NEW_VAR");
   });
 
-  it("records the rollback in the audit file when it fails after its commit", async () => {
+  it("keeps the services held and audits the rollback when it fails after its commit", async () => {
     await render(["alpha"], manifest("release-1", "1", 100));
     const current = await render(["alpha"], manifest("release-2", "2", 200));
     newestAppliedMigration(100);
     vi.mocked(applyGeneratedHardlinksBeforeStart).mockRejectedValueOnce(new Error("links failed"));
-    await expect(rollback("--yes")).rejects.toThrow("links failed");
+    await expect(rollback("--yes")).rejects.toThrow("exit:1");
     expect(services.currentConfigurationGeneration(infraDir)).not.toBe(current);
+    const output = printed.join("\n");
+    expect(output).toContain("links failed");
+    expect(output).toContain("The previous configuration is current, but the rollback stopped");
+    expect(output).toContain("openmapx control resolve --op");
+    const leases = rollbackLeases();
+    expect(leases).toHaveLength(1);
+    expect(leases[0]?.state).toBe("recovery_required");
     const audit = readFileSync(join(infraDir, "state/ops-agent/control-audit.jsonl"), "utf8");
     expect(JSON.parse(audit.trim().split("\n").at(-1) ?? "")).toMatchObject({
       action: "rollback",
       from: current,
-      exitCode: null,
+      exitCode: 1,
       error: "links failed",
     });
+  });
+
+  it("attempts the remaining recreates when one cannot be started, and keeps the services held", async () => {
+    await render(["alpha", "api", "postgis"], manifest("release-1", "1", 100));
+    await render(["alpha", "api", "postgis"], manifest("release-2", "2", 200));
+    newestAppliedMigration(90);
+    vi.mocked(dockerComposeStream).mockImplementation(async (args) => {
+      if (args.at(-1) === "api") throw new Error("spawn docker ENOENT");
+      return 0;
+    });
+    await expect(rollback("--yes")).rejects.toThrow("exit:1");
+    expect(recreated()).toEqual(["api", "postgis", "alpha"]);
+    const output = printed.join("\n");
+    expect(output).toContain("Recreating api failed (spawn docker ENOENT)");
+    expect(output).toContain("did not start from it");
+    expect(output).toContain("openmapx control resolve --op");
+    expect(rollbackLeases()[0]?.state).toBe("recovery_required");
   });
 });

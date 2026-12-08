@@ -438,22 +438,32 @@ in `.env` does not pass it to that container.
 Services mount configuration files and scripts that the release ships: Martin's
 `martin.yaml`, OTP's `build-config.json`, Traefik's `traefik.yml` and
 middlewares, PostGIS's entrypoint, and others. They come from the release the
-stack runs, not from the checkout. Render copies them into
+stack runs. Render copies them into
 `infra/docker/state/ops-agent/service-files/<service>/<hash>/` with each
-configuration generation, and the containers mount those copies read-only. Editing a
-file under `services/` in the checkout changes nothing.
+configuration generation, and the containers mount those copies read-only. The
+current generation's `service-files.json` names the `<hash>` each service
+mounts. In a development checkout, editing a file under `services/` changes
+nothing either.
 
 To change one, put the whole file in an override, at the same path below
-`infra/docker/overrides/services/<service>/`:
+`infra/docker/overrides/services/<service>/`. Start from the copy the service
+mounts now, in the instance directory, as the account that runs the stack:
 
 ```bash
+tree=$(sed -n 's/.*"martin":"\([0-9a-f]*\)".*/\1/p' \
+  infra/docker/state/ops-agent/configuration/current/service-files.json)
 (umask 022
   mkdir -p infra/docker/overrides/services/martin/config
-  cp services/martin/config/martin.yaml infra/docker/overrides/services/martin/config/)
+  cp "infra/docker/state/ops-agent/service-files/martin/$tree/config/martin.yaml" \
+    infra/docker/overrides/services/martin/config/
+  chmod 644 infra/docker/overrides/services/martin/config/martin.yaml)
 "$EDITOR" infra/docker/overrides/services/martin/config/martin.yaml
 openmapx compose render
 openmapx services update martin
 ```
+
+The copy is read-only (mode `0444`), hence the `chmod`. You can also write the
+override from scratch, or take the file from the release's source at its tag.
 
 The `umask 022` matters on Debian and Ubuntu, whose default umask of `002`
 makes new files and directories group-writable, and render refuses those. To

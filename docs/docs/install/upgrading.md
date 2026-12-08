@@ -187,8 +187,10 @@ records the update as one maintenance in the operations agent's state and
 observes the original job across API and agent replacement. Keep the backup option enabled.
 
 The host CLI's `update apply` can drive the same update job when only the panel
-is unavailable. Run `update apply` in the instance directory, with the ID and
-digest the check in step 1 printed. If an agent/helper
+is unavailable. Run `update apply` as the examples below show: from the private
+directory that holds the session file and receipt, with `OPENMAPX_ROOT_DIR`
+naming the instance directory, and with the ID and digest the check in step 1
+printed. If an agent/helper
 replacement or prerequisite actually failed, inspect Activity and host
 diagnostics and resolve it first. Running the same candidate through the CLI
 does not repair that failure and may create another backup.

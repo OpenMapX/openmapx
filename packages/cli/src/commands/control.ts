@@ -62,6 +62,10 @@ function lockPath(value: string): string {
   throw new Error(`Unknown lock ${value}`);
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function store() {
   return openLeaseStore({
     directory: leaseStoreDirectory(repoPaths().infraDir),
@@ -496,43 +500,64 @@ export function registerControlCommands(program: Command): void {
               expectedCurrentRevisionId: plan.currentRevisionId,
             });
             log.ok(`The previous configuration is current again → ${plan.targetRevisionId}`);
-            if (!moved.routesRestored)
-              log.warn(
-                "That configuration was applied before its Traefik routes were kept with it, so the routes stay as they are now. The next configuration change renders them again.",
-              );
-            await applyGeneratedHardlinksBeforeStart();
-            const enabled = services.readAppliedComposeServiceIds(infraDir, plan.targetRevisionId);
-            let drift: Awaited<ReturnType<typeof readRollbackDrift>> | null;
+            const recovery =
+              "Fix the cause, settle the rollback as the next line says, then run `openmapx compose up` to start the services. Do not run rollback again, which would look for a release older than the one now current.";
+            // From here on the pointer has moved: every failure keeps the services
+            // held for the operator instead of releasing them as if nothing changed.
             try {
-              drift = await readRollbackDrift(infraDir, plan.targetRevisionId);
-            } catch (error) {
-              log.warn(
-                `Which services differ from the previous configuration cannot be read (${error instanceof Error ? error.message : String(error)}), so every service it enables is recreated.`,
+              if (!moved.routesRestored)
+                log.warn(
+                  "That configuration was applied before its Traefik routes were kept with it, so the routes stay as they are now. The next configuration change renders them again.",
+                );
+              await applyGeneratedHardlinksBeforeStart();
+              const enabled = services.readAppliedComposeServiceIds(
+                infraDir,
+                plan.targetRevisionId,
               );
-              drift = null;
-            }
-            // Restoring effects: each is attempted even after one fails.
-            const failed: string[] = [];
-            for (const id of rollbackRecreateOrder(enabled, drift)) {
-              const exit = await dockerComposeStream([
-                "up",
-                "-d",
-                "--force-recreate",
-                "--no-deps",
-                "--pull",
-                "never",
-                id,
-              ]);
-              if (exit !== 0) {
-                log.err(`Recreating ${id} failed (exit ${exit}).`);
-                failed.push(id);
+              let drift: Awaited<ReturnType<typeof readRollbackDrift>> | null;
+              try {
+                drift = await readRollbackDrift(infraDir, plan.targetRevisionId);
+              } catch (error) {
+                log.warn(
+                  `Which services differ from the previous configuration cannot be read (${errorMessage(error)}), so every service it enables is recreated.`,
+                );
+                drift = null;
               }
+              // Restoring effects: each is attempted even after one fails.
+              const failed: string[] = [];
+              for (const id of rollbackRecreateOrder(enabled, drift)) {
+                try {
+                  const exit = await dockerComposeStream([
+                    "up",
+                    "-d",
+                    "--force-recreate",
+                    "--no-deps",
+                    "--pull",
+                    "never",
+                    id,
+                  ]);
+                  if (exit !== 0) {
+                    log.err(`Recreating ${id} failed (exit ${exit}).`);
+                    failed.push(id);
+                  }
+                } catch (error) {
+                  log.err(`Recreating ${id} failed (${errorMessage(error)}).`);
+                  failed.push(id);
+                }
+              }
+              if (failed.length === 0) return 0;
+              log.err(
+                `The previous configuration is current, but ${failed.join(", ")} did not start from it. ${recovery}`,
+              );
+              return 1;
+            } catch (error) {
+              failure = errorMessage(error);
+              log.err(failure);
+              log.err(
+                `The previous configuration is current, but the rollback stopped before every service started from it. ${recovery}`,
+              );
+              return 1;
             }
-            if (failed.length === 0) return 0;
-            log.err(
-              `The previous configuration is current, but ${failed.join(", ")} did not start from it. Fix the cause, settle the rollback as the next line says, then run \`openmapx compose up\` to start them. Do not run rollback again, which would look for a release older than the one now current.`,
-            );
-            return 1;
           },
           { holdOnFailure: true },
         );
