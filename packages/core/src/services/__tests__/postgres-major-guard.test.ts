@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -176,7 +184,40 @@ describe("reading the majors", () => {
     const script = probe.at(-1) ?? "";
     expect(probe.slice(probe.indexOf(current))).toEqual([current, "-c", script]);
     // The container ends itself when the read hangs, whether or not its caller is still there.
-    expect(script).toMatch(/^timeout \d+ find \/data -mindepth 2 -maxdepth 3 -name PG_VERSION /);
+    expect(script).toMatch(/; timeout \d+ find \/data -mindepth 2 -maxdepth 3 -name PG_VERSION /);
+  });
+
+  it("names the command a candidate image lacks, and the probe's failure, as the reason it cannot inspect the volume", async () => {
+    // The probe's own script, run by a shell that finds `find` and `head` but no `timeout`.
+    const bin = mkdtempSync(join(tmpdir(), "openmapx-pg-guard-bin-"));
+    roots.push(bin);
+    for (const tool of ["find", "head"])
+      symlinkSync(
+        execFileSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim(),
+        join(bin, tool),
+      );
+    const shell = fakeDocker();
+    noLeftovers(shell);
+    const withoutTimeout: FakeDocker = Object.assign(
+      async (args: string[]) =>
+        args[0] === "run"
+          ? execFileSync("/bin/sh", ["-c", args.at(-1) ?? ""], {
+              encoding: "utf8",
+              env: { PATH: bin },
+            })
+          : shell(args),
+      { calls: shell.calls, respondWhen: shell.respondWhen },
+    );
+    await expect(probeVolume(withoutTimeout)).rejects.toThrow(
+      `could not inspect the database volume of postgis: its image ${current} has no \`timeout\` command, which the probe of volume v needs`,
+    );
+
+    const failing = fakeDocker();
+    noLeftovers(failing);
+    failing.respondWhen((argv) => argv[0] === "run", Error("exit status 124"));
+    await expect(probeVolume(failing)).rejects.toThrow(
+      `could not inspect the database volume of postgis: the probe container of ${current} on volume v failed (exit status 124)`,
+    );
   });
 
   it("removes stopped probe containers an earlier probe left behind, never a running one", async () => {
@@ -213,7 +254,9 @@ describe("reading the majors", () => {
       (argv) => argv[0] === "rm",
       Error("removal of container is already in progress"),
     );
-    await expect(probeVolume()).rejects.toThrow(/probe container/);
+    await expect(probeVolume()).rejects.toThrow(
+      "could not inspect the database volume of postgis: a stopped probe container of postgis cannot be removed",
+    );
     expect(run.calls().some((argv) => argv[0] === "run")).toBe(false);
   });
 

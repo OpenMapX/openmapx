@@ -1350,7 +1350,7 @@ describe("ops-agent trusted configuration runtime", () => {
         "--read-only",
       ]),
     );
-    expect(probing[2]?.at(-1)).toMatch(/^timeout \d+ find /);
+    expect(probing[2]?.at(-1)).toMatch(/; timeout \d+ find /);
   });
 
   it("leaves the selection to the operator's override while it is set", async () => {

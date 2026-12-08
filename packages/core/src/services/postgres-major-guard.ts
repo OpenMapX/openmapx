@@ -23,12 +23,17 @@ export type { EngineHold };
 /** Runs `docker` with these arguments and returns its standard output; rejects when it fails. */
 export type DockerRunner = (args: string[]) => Promise<string>;
 
+/** The commands the probe runs from the inspected image; an image without one cannot be probed. */
+const PROBE_TOOLS = ["timeout", "find", "head"] as const;
+/** What the probe prints, alone, when the image lacks one of {@link PROBE_TOOLS}. */
+const MISSING_TOOL = /^openmapx-probe-missing (\S+)$/;
 /**
  * Prints the first line of every `PG_VERSION` one or two directories below
  * the volume's mount, each ended by a newline of its own so that files
- * without one do not join, and stops after 30 seconds on slow storage.
+ * without one do not join, and stops after 30 seconds on slow storage. An
+ * image without one of the commands this needs prints only which one.
  */
-const FIND_PG_VERSION = `timeout 30 find /data -mindepth 2 -maxdepth 3 -name PG_VERSION -exec sh -c 'for f; do head -n 1 "$f"; echo; done' _ {} +`;
+const FIND_PG_VERSION = `for tool in ${PROBE_TOOLS.join(" ")}; do command -v "$tool" >/dev/null 2>&1 || { echo "openmapx-probe-missing $tool"; exit 0; }; done; timeout 30 find /data -mindepth 2 -maxdepth 3 -name PG_VERSION -exec sh -c 'for f; do head -n 1 "$f"; echo; done' _ {} +`;
 /** Marks the probe containers, so that one a killed caller left behind is removed before the next. */
 const PROBE_LABEL = "openmapx.engine-probe";
 const PG_MAJOR = /^PG_MAJOR=(\d{1,4})$/;
@@ -118,7 +123,9 @@ async function removeLeftoverProbes(serviceId: string, run: DockerRunner): Promi
     await run(["rm", "--force", ...leftovers]);
   } catch (error) {
     if ((await list()).length > 0)
-      throw new Error(`A probe container of ${serviceId} cannot be removed`, { cause: error });
+      throw new Error(`a stopped probe container of ${serviceId} cannot be removed`, {
+        cause: error,
+      });
   }
 }
 
@@ -126,7 +133,9 @@ async function removeLeftoverProbes(serviceId: string, run: DockerRunner): Promi
  * The majors of the clusters in a volume: every `PG_VERSION` in a directory
  * one or two levels below its mount, read by a throwaway container of
  * `inspectImage` without network or capabilities beyond reading, with its
- * root file system and the volume mounted read-only.
+ * root file system and the volume mounted read-only. Throws "could not
+ * inspect the database volume of <service>: <reason>" when the image lacks a
+ * command the probe needs or the probe fails.
  */
 export async function readVolumePostgresMajors(input: {
   serviceId: string;
@@ -134,38 +143,61 @@ export async function readVolumePostgresMajors(input: {
   inspectImage: string;
   run: DockerRunner;
 }): Promise<number[]> {
-  await removeLeftoverProbes(input.serviceId, input.run);
-  const output = await input.run([
-    "run",
-    "--rm",
-    "--pull",
-    "never",
-    "--label",
-    `${PROBE_LABEL}=${input.serviceId}`,
-    "--network",
-    "none",
-    "--read-only",
-    "--cap-drop",
-    "ALL",
-    // Root reads the data directory, which only its owner may list.
-    "--cap-add",
-    "DAC_READ_SEARCH",
-    "--security-opt",
-    "no-new-privileges",
-    "-v",
-    `${input.volumeName}:/data:ro`,
-    "--entrypoint",
-    "sh",
-    input.inspectImage,
-    "-c",
-    FIND_PG_VERSION,
-  ]);
+  const refuse = (reason: string, cause?: unknown): never => {
+    throw new Error(
+      `could not inspect the database volume of ${input.serviceId}: ${reason}`,
+      cause === undefined ? undefined : { cause },
+    );
+  };
+  try {
+    await removeLeftoverProbes(input.serviceId, input.run);
+  } catch (error) {
+    return refuse(error instanceof Error ? error.message : String(error), error);
+  }
+  let output: string;
+  try {
+    output = await input.run([
+      "run",
+      "--rm",
+      "--pull",
+      "never",
+      "--label",
+      `${PROBE_LABEL}=${input.serviceId}`,
+      "--network",
+      "none",
+      "--read-only",
+      "--cap-drop",
+      "ALL",
+      // Root reads the data directory, which only its owner may list.
+      "--cap-add",
+      "DAC_READ_SEARCH",
+      "--security-opt",
+      "no-new-privileges",
+      "-v",
+      `${input.volumeName}:/data:ro`,
+      "--entrypoint",
+      "sh",
+      input.inspectImage,
+      "-c",
+      FIND_PG_VERSION,
+    ]);
+  } catch (error) {
+    return refuse(
+      `the probe container of ${input.inspectImage} on volume ${input.volumeName} failed (${error instanceof Error ? error.message : String(error)})`,
+      error,
+    );
+  }
   const majors = new Set<number>();
   for (const line of output.split(/\r?\n/)) {
     const value = line.trim();
     if (!value) continue;
+    const missing = MISSING_TOOL.exec(value);
+    if (missing)
+      return refuse(
+        `its image ${input.inspectImage} has no \`${missing[1]}\` command, which the probe of volume ${input.volumeName} needs`,
+      );
     const version = PG_VERSION.exec(value);
-    if (!version) throw new Error(`Volume ${input.volumeName} holds an unreadable PG_VERSION`);
+    if (!version) return refuse(`volume ${input.volumeName} holds an unreadable PG_VERSION`);
     majors.add(Number(version[1]));
   }
   return [...majors].sort((a, b) => a - b);
