@@ -314,6 +314,22 @@ const routes: Record<string, Route> = {
       streetDetailTilesUrl: "",
     }),
   "/api/auth/get-session": () => json(null),
+  // `FIXTURE_API_STATUS=502` answers as Traefik does for a stopped API, so the
+  // update maintenance page shows when the web app has a status file to read.
+  "/api/status": () =>
+    process.env.FIXTURE_API_STATUS
+      ? {
+          status: Number(process.env.FIXTURE_API_STATUS),
+          body: "Bad Gateway",
+          contentType: "text/plain",
+        }
+      : json({
+          timestamp: "2026-06-01T12:00:00.000Z",
+          snapshotAgeMs: 0,
+          stale: false,
+          unavailable: false,
+          services: [],
+        }),
   "/api/capabilities": () =>
     json(
       process.env.FIXTURE_INSTALLED_UI === "1"

@@ -2684,6 +2684,12 @@
     "stillWorksRoutes": "Routes and places you've already opened",
     "stillWorksDownloaded": "Areas you've downloaded for offline use"
   },
+  "updateMaintenance": {
+    "updating": "Updating to {toRelease}; back shortly.",
+    "updatingNoRelease": "Updating; back shortly.",
+    "failed": "The update to {toRelease} did not complete. An administrator must run `openmapx update status` on the host.",
+    "failedNoRelease": "The update did not complete. An administrator must run `openmapx update status` on the host."
+  },
   "streetLevel": {
     "coverage": "Coverage",
     "toggleCoverage": "Toggle Street-level imagery coverage",

@@ -9,6 +9,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -171,6 +172,33 @@ describe("configuration generations", () => {
     expect(existsSync(join(root, "services/traefik/config/dynamic"))).toBe(false);
     // Installed integrations are no longer kept in the checkout.
     expect(existsSync(join(root, "custom_integrations"))).toBe(false);
+  });
+
+  it("creates the update status directory, readable by every user, once a service mounts it", async () => {
+    const { infraDir } = checkout();
+    const web = service("web");
+    web.manifest.bindMounts = [
+      { source: "@infra:state/web", target: "/var/lib/openmapx/update-status", readOnly: true },
+    ];
+    const statusDirectory = join(infraDir, "state", "web");
+
+    await commitConfigurationGeneration({ infraDir, services: [...services, web], input: input() });
+    expect(existsSync(statusDirectory)).toBe(false);
+
+    await commitConfigurationGeneration({
+      infraDir,
+      services: [...services, web],
+      input: input({ selectedRoots: ["alpha", "web"] }),
+    });
+    expect(statSync(statusDirectory).mode & 0o777).toBe(0o755);
+
+    chmodSync(statusDirectory, 0o700);
+    await commitConfigurationGeneration({
+      infraDir,
+      services: [...services, web],
+      input: input({ selectedRoots: ["alpha", "web"] }),
+    });
+    expect(statSync(statusDirectory).mode & 0o777).toBe(0o755);
   });
 
   it("retains commit evidence even if the owner callback fails while its write is settling", async () => {

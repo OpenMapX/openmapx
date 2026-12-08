@@ -195,6 +195,15 @@ export function isNetworkOnlyApiPath(pathname: string): boolean {
 }
 
 /**
+ * The web app's own live answers: the update status the maintenance page reads
+ * while the API is down, and the health probe. A stored answer would show an
+ * earlier update's state.
+ */
+export function isNetworkOnlyAppPath(pathname: string): boolean {
+  return pathname === "/update-status" || pathname === "/healthz";
+}
+
+/**
  * Directions carry live traffic and closures, so the network answers whenever
  * it can; a stored route is only an offline fallback.
  */

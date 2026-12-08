@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   type BigIntStats,
+  chmodSync,
   closeSync,
   constants,
   existsSync,
@@ -1674,11 +1675,14 @@ function renderStackRoutes(enabled: readonly LoadedService[], context: RenderCon
   return renderTraefikDynamicYaml(traefik);
 }
 
+/** The directory of the update status the release helper writes and the web app reads. */
+const UPDATE_STATUS_BIND_SOURCE = "@infra:state/web";
+
 /**
  * Files outside the generation that follow it: Traefik's dynamic directory,
- * with `routes`, the writable copies of files their containers rewrite, and
- * the writable data directories Compose would otherwise create as root.
- * Returns what render reports about them.
+ * with `routes`, the writable copies of files their containers rewrite, the
+ * writable data directories Compose would otherwise create as root, and the
+ * update status directory. Returns what render reports about them.
  */
 function writeStackFiles(
   infraDir: string,
@@ -1691,11 +1695,33 @@ function writeStackFiles(
   // never rewritten in place.
   writeTraefikDynamicDirectory(infraDir, serviceFiles.traefik.dynamic, routes);
   for (const dir of writableBindDirs) mkdirSync(dir, { recursive: true });
+  // Compose would create a missing directory as root, and the release helper,
+  // running as the deployment's user, could not write the status into it. The
+  // web container reads it as another uid, so it stays readable by all.
+  const problems: string[] = [];
+  if (
+    enabled.some((service) =>
+      service.manifest.bindMounts?.some((mount) => mount.source === UPDATE_STATUS_BIND_SOURCE),
+    )
+  ) {
+    const statusDirectory = join(infraDir, "state", "web");
+    try {
+      mkdirSync(statusDirectory, { recursive: true, mode: 0o755 });
+      chmodSync(statusDirectory, 0o755);
+    } catch (error) {
+      problems.push(
+        `The update status directory ${statusDirectory} could not be prepared: ${(error as Error).message}`,
+      );
+    }
+  }
   const enabledIds = new Set(enabled.map((service) => service.manifest.id));
-  return seedWritableCopies(
-    infraDir,
-    serviceFiles.writableCopies.filter((seed) => enabledIds.has(seed.serviceId)),
-  );
+  return [
+    ...problems,
+    ...seedWritableCopies(
+      infraDir,
+      serviceFiles.writableCopies.filter((seed) => enabledIds.has(seed.serviceId)),
+    ),
+  ];
 }
 
 export type RenderConfigurationOptions = Pick<

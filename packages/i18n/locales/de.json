@@ -2684,6 +2684,12 @@
     "stillWorksRoutes": "Bereits geöffnete Routen und Orte",
     "stillWorksDownloaded": "Heruntergeladene Offline-Bereiche"
   },
+  "updateMaintenance": {
+    "updating": "Aktualisierung auf {toRelease}; gleich wieder da.",
+    "updatingNoRelease": "Aktualisierung läuft; gleich wieder da.",
+    "failed": "Die Aktualisierung auf {toRelease} wurde nicht abgeschlossen. Eine Administratorin oder ein Administrator muss auf dem Host `openmapx update status` ausführen.",
+    "failedNoRelease": "Die Aktualisierung wurde nicht abgeschlossen. Eine Administratorin oder ein Administrator muss auf dem Host `openmapx update status` ausführen."
+  },
   "streetLevel": {
     "coverage": "Abdeckung",
     "toggleCoverage": "Straßenansicht-Abdeckung umschalten",

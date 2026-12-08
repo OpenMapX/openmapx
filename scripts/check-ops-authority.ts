@@ -35,6 +35,9 @@ const AGENT_TRAEFIK_FILES = new Set([
   `${AGENT_STATE}/ops-agent/traefik/dynamic`,
   `${AGENT_STATE}/ops-agent/configuration/current/traefik/traefik.yml`,
 ]);
+/** The web app reads, read-only, the update status the release helper writes. */
+const WEB_SERVICE = "web";
+const UPDATE_STATUS_STATE = `${AGENT_STATE}/web`;
 
 /**
  * Secret files with a fixed set of holders. No other service may mount one,
@@ -339,8 +342,9 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
         });
       }
       // The agent's own state (job journal, configuration candidates, privacy
-      // scratch, stores). The API reads the integration store and nothing else;
-      // every other service, data-manager above all, must not be able to reach
+      // scratch, stores). The API reads the integration store, Traefik its own
+      // files and web the update status, and nothing else; every other
+      // service, data-manager above all, must not be able to reach
       // it, by whichever form of source. A source this gate cannot resolve is
       // refused rather than assumed to be safe.
       if (source !== "@docker-socket") {
@@ -354,6 +358,7 @@ export function findAuthorityViolations(root: string = ROOT): AuthorityViolation
           reachesAgentState(path) &&
           !(serviceId === API_SERVICE && path === AGENT_INTEGRATION_STORE && readOnly) &&
           !(serviceId === "traefik" && AGENT_TRAEFIK_FILES.has(path) && readOnly) &&
+          !(serviceId === WEB_SERVICE && path === UPDATE_STATUS_STATE && readOnly) &&
           !(serviceId === "data-manager" && path === DATA_MANAGER_PRIVATE_STATE)
         ) {
           violations.push({
