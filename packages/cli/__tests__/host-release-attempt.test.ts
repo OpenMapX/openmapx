@@ -15,6 +15,8 @@ import {
 import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  AGENT_SETTLE_WAIT_MS,
+  HELPER_OVERRUN_WAIT_MS,
   type HostReleaseAttemptDeps,
   runHostReleaseAttempt,
   runHostUpdateCommand,
@@ -216,6 +218,7 @@ function deps(overrides: Partial<HostReleaseAttemptDeps> = {}) {
     reexecInRelease: vi.fn(async () => 0),
     runningHelperAttempts: async () => [],
     agentContainerExists: async () => true,
+    agentContainerRunning: async () => true,
     startAgent: vi.fn(async () => 0),
     serviceIds: async () => allServices,
     generationImages: async () => [],
@@ -509,6 +512,7 @@ describe("the in-process host attempt", () => {
     const order: string[] = [];
     const d = deps({
       agentContainerExists: async () => false,
+      agentContainerRunning: async () => false,
       startAgent: vi.fn(async () => {
         order.push("agent");
         return 0;
@@ -525,11 +529,105 @@ describe("the in-process host attempt", () => {
   });
 
   it("changes nothing else when the agent cannot be started", async () => {
-    const d = deps({ agentContainerExists: async () => false, startAgent: async () => 1 });
+    const d = deps({
+      agentContainerExists: async () => false,
+      agentContainerRunning: async () => false,
+      startAgent: async () => 1,
+    });
     await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).rejects.toThrow(
       "The operations agent could not be started",
     );
     expect(attemptFiles()).toEqual(["attempt-1.json"]);
+  });
+
+  /** The agent's maintenance root of the update, named by the apply attempt, held. */
+  async function heldMaintenance() {
+    const maintenance = await backend().acquire({
+      owner: {
+        executor: "ops-agent",
+        principal: "api",
+        executionId: `job1_${"a".repeat(32)}`,
+        operationKey: `opk1_${"b".repeat(32)}`,
+        operationFingerprint: "a".repeat(64),
+        fingerprint: "b".repeat(64),
+        deadlineAt: Date.now() + 26 * 3_600_000,
+      },
+      ownerKind: "configurationMaintenance.prepare",
+      targets: allServices,
+    });
+    write("attempt-1.json", {
+      version: 1,
+      updateId: U,
+      attemptId: A1,
+      mode: "apply",
+      leaseId: maintenance.leaseId,
+      leaseChild: A1,
+      deadlineAt: new Date(Date.now() + 86_400_000).toISOString(),
+      launchedBy: "ops-agent",
+      launcherContainerId: null,
+    });
+    return maintenance;
+  }
+
+  it("starts a stopped agent, whose maintenance it would otherwise wait for", async () => {
+    const maintenance = await heldMaintenance();
+    let started = false;
+    const d = deps({
+      agentContainerRunning: async () => started,
+      startAgent: vi.fn(async () => {
+        started = true;
+        return 0;
+      }),
+      // The started agent settles its maintenance.
+      sleep: async () => releaseLease(maintenance.leaseId),
+    });
+    await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).resolves.toBe("committed");
+    expect(d.value.startAgent).toHaveBeenCalledWith(infraDir);
+    expect(printed).toContain(
+      "The operations agent is not running; starting it from the current configuration.",
+    );
+  });
+
+  it("gives up, naming the lease and its resolve command, when the maintenance stays held without a helper", async () => {
+    const maintenance = await heldMaintenance();
+    let now = Date.now();
+    let polls = 0;
+    const d = deps({
+      now: () => now,
+      sleep: async () => {
+        polls += 1;
+        now += 5_000;
+      },
+    });
+    const failure = runHostReleaseAttempt(attemptInput("finish"), d.value);
+    await expect(failure).rejects.toThrow(
+      `configurationMaintenance.prepare ${maintenance.owner.operationKey} of update ${U} is still held, 10 minutes after`,
+    );
+    await expect(failure).rejects.toThrow(
+      `openmapx control resolve --op ${maintenance.owner.operationKey} --as committed|failed`,
+    );
+    expect(polls).toBe(AGENT_SETTLE_WAIT_MS / 5_000);
+    expect(d.runMode).not.toHaveBeenCalled();
+    expect(printed[0]).toContain(
+      `Waiting for configurationMaintenance.prepare ${maintenance.owner.operationKey} of update ${U} to end. Check it with openmapx update status`,
+    );
+  });
+
+  it("gives up on a helper that runs past its attempt's deadline", async () => {
+    await heldMaintenance();
+    let now = Date.now() + 86_400_000;
+    const d = deps({
+      runningHelperAttempts: async () => [A1],
+      now: () => now,
+      sleep: async () => {
+        now += 60_000;
+      },
+    });
+    await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).rejects.toThrow(
+      `A release helper of update ${U} still runs, past its deadline`,
+    );
+    expect(now - Date.now()).toBeLessThan(86_400_000 + HELPER_OVERRUN_WAIT_MS + 120_000);
+    expect(d.runMode).not.toHaveBeenCalled();
   });
 
   it("waits while a helper or the maintenance root of the update is held, then exits when the update closed meanwhile", async () => {

@@ -58,6 +58,14 @@ type Mode = "finish" | "revert";
 /** How often a wait for another attempt names what it waits for. */
 const WAIT_LOG_MS = 5 * 60_000;
 const WAIT_POLL_MS = 5_000;
+/**
+ * How long a lease of the update may stay held while no helper of the update
+ * runs: the agent settles it within moments of running, so a longer hold
+ * means the agent is not working.
+ */
+export const AGENT_SETTLE_WAIT_MS = 10 * 60_000;
+/** How long past its attempt's deadline a running helper is still waited for. */
+export const HELPER_OVERRUN_WAIT_MS = 10 * 60_000;
 /** Every image of a generation is pulled within this. */
 const PULL_TIMEOUT_MS = 30 * 60_000;
 const DOCKER_READ_MS = 15_000;
@@ -77,6 +85,8 @@ export interface HostReleaseAttemptDeps {
   /** The attempt ids that release helper containers counting as running name in their label. */
   runningHelperAttempts(): Promise<string[]>;
   agentContainerExists(): Promise<boolean>;
+  /** Whether the stack's ops-agent container runs. */
+  agentContainerRunning(): Promise<boolean>;
   /** Starts the agent from the current generation under a lease on it; its exit code. */
   startAgent(infraDir: string): Promise<number>;
   serviceIds(): Promise<string[]>;
@@ -149,6 +159,22 @@ export async function agentContainerExists(): Promise<boolean> {
     `label=com.docker.compose.project=${services.STACK_PROJECT}`,
     "--filter",
     "label=com.docker.compose.service=ops-agent",
+  ]);
+  return listed.trim().length > 0;
+}
+
+/** Whether the stack's ops-agent container runs; a stopped or restarting one does not. */
+export async function agentContainerRunning(): Promise<boolean> {
+  const listed = await dockerOutput([
+    "container",
+    "ls",
+    "--quiet",
+    "--filter",
+    `label=com.docker.compose.project=${services.STACK_PROJECT}`,
+    "--filter",
+    "label=com.docker.compose.service=ops-agent",
+    "--filter",
+    "status=running",
   ]);
   return listed.trim().length > 0;
 }
@@ -240,6 +266,7 @@ const defaultDeps: HostReleaseAttemptDeps = {
   reexecInRelease,
   runningHelperAttempts: runningReleaseHelperAttempts,
   agentContainerExists,
+  agentContainerRunning,
   startAgent: startAgentContainer,
   serviceIds: registeredServiceIds,
   generationImages,
@@ -295,9 +322,17 @@ function heldAttemptLeases(infraDir: string, updateId: string): StoredLeaseRecor
   return store.list().filter((lease) => named.has(lease.leaseId));
 }
 
+/** What an operator does about a lease of the update that stays held. */
+function leaseHint(lease: StoredLeaseRecord): string {
+  return `Check it with openmapx update status and openmapx control status; once the operations agent runs and the lease is still held, end it with openmapx control resolve --op ${lease.owner.operationKey} --as committed|failed.`;
+}
+
 /**
  * Waits until no lease an agent or a maintenance took for the update is held
- * and no helper of the update runs.
+ * and no helper of the update runs. Gives up, naming what holds and what to
+ * do, once a lease stays held for {@link AGENT_SETTLE_WAIT_MS} while no helper
+ * runs, or a helper runs {@link HELPER_OVERRUN_WAIT_MS} past its attempt's
+ * deadline.
  */
 async function waitForOtherAttempts(
   infraDir: string,
@@ -306,6 +341,7 @@ async function waitForOtherAttempts(
   deps: HostReleaseAttemptDeps,
 ): Promise<void> {
   let namedAt: number | null = null;
+  let heldWithoutHelperSince: number | null = null;
   for (;;) {
     signal.throwIfAborted();
     const leases = heldAttemptLeases(infraDir, updateId);
@@ -315,13 +351,30 @@ async function waitForOtherAttempts(
       await deps.runningHelperAttempts(),
     );
     if (leases.length === 0 && !helper) return;
-    if (namedAt === null || deps.now() - namedAt >= WAIT_LOG_MS) {
+    const now = deps.now();
+    if (helper) {
+      heldWithoutHelperSince = null;
+      const newest = services.newestReleaseAttempt(infraDir, updateId);
+      const deadline = newest ? Date.parse(newest.deadlineAt) : Number.NaN;
+      if (Number.isFinite(deadline) && now - deadline >= HELPER_OVERRUN_WAIT_MS)
+        throw new Error(
+          `A release helper of update ${updateId} still runs, past its deadline ${newest?.deadlineAt}. Check it with openmapx update status; once it has ended, run this command again.`,
+        );
+    } else {
+      heldWithoutHelperSince ??= now;
+      const [lease] = leases;
+      if (lease && now - heldWithoutHelperSince >= AGENT_SETTLE_WAIT_MS)
+        throw new Error(
+          `${lease.ownerKind} ${lease.owner.operationKey} of update ${updateId} is still held, ${Math.round(AGENT_SETTLE_WAIT_MS / 60_000)} minutes after the last release helper of the update ended, so the operations agent did not settle it. ${leaseHint(lease)} Then run this command again.`,
+        );
+    }
+    if (namedAt === null || now - namedAt >= WAIT_LOG_MS) {
       if (helper) deps.print(`A release helper of update ${updateId} runs; waiting until it ends.`);
       for (const lease of leases)
         deps.print(
-          `Waiting for ${lease.ownerKind} ${lease.owner.operationKey} of update ${updateId} to end.`,
+          `Waiting for ${lease.ownerKind} ${lease.owner.operationKey} of update ${updateId} to end. ${leaseHint(lease)}`,
         );
-      namedAt = deps.now();
+      namedAt = now;
     }
     await deps.sleep(WAIT_POLL_MS, signal);
   }
@@ -461,8 +514,14 @@ export async function runHostReleaseAttempt(
   services.openReleaseUpdate(infraDir);
   if (services.listReleaseUpdates(infraDir)[0]?.updateId !== updateId)
     throw new Error(`Update ${updateId} is not the newest update`);
-  if (!(await deps.agentContainerExists())) {
-    deps.print("No operations agent container exists; starting it from the current configuration.");
+  // A stopped agent settles nothing: start it, as a missing one is created,
+  // so it releases the maintenance this attempt would otherwise wait for.
+  if (!(await deps.agentContainerRunning())) {
+    deps.print(
+      (await deps.agentContainerExists())
+        ? "The operations agent is not running; starting it from the current configuration."
+        : "No operations agent container exists; starting it from the current configuration.",
+    );
     if ((await deps.startAgent(infraDir)) !== 0)
       throw new Error("The operations agent could not be started; nothing else was changed.");
   }
