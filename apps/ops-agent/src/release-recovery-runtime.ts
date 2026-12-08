@@ -32,6 +32,7 @@ import {
   ReleaseAttemptNotStarted,
   type ReleaseLauncherDeps,
 } from "./release-launcher";
+import { releaseRootNotes } from "./release-root-notes";
 import { OpsExecutionFailure } from "./runtime";
 
 const COMMAND_TIMEOUT_MS = 60_000;
@@ -80,13 +81,14 @@ export function agentReleaseRootHeld(leases: {
     );
 }
 
-/** The root effects of finish and revert roots, over the agent's control records. */
+/** The root effects and notes of finish and revert roots, over the agent's control records. */
 export function controlReleaseRoots(
   installation: ControlInstallation,
-): Pick<AgentReleaseObserverDeps, "rootEffect" | "settleRoot" | "releaseRoot"> {
+): Pick<AgentReleaseObserverDeps, "rootEffect" | "settleRoot" | "releaseRoot" | "rootNotes"> {
   const authority = (owner: unknown) =>
     restoreAdmittedControlExecution(installation, executionRefSchema.parse(owner));
   return {
+    rootNotes: releaseRootNotes(installation),
     async rootEffect(owner) {
       const handle = await authority(owner);
       const operation = opsOperationSchema.parse(handle.operation);

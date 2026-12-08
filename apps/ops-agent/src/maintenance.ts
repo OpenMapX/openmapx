@@ -1161,8 +1161,14 @@ export class ConfigurationMaintenance {
     try {
       files = listMaintenance(this.installation);
     } catch (error) {
-      // A record the agent cannot read stops this check, not the agent.
+      // A record the agent cannot read stops this check of the maintenances,
+      // not the agent. Finish and revert roots are still observed as far as
+      // they can be read: the observer leaves every attempt alone while it
+      // cannot tell whether a maintenance owns it.
       console.warn("Configuration maintenance records are unreadable", error);
+      await this.observeAgentAttempts(signal).catch((observation: unknown) =>
+        console.warn("Release attempt observation failed", observation),
+      );
       return;
     }
     for (const file of files) {

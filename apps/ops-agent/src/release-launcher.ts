@@ -37,11 +37,13 @@ import {
   type ReleaseMaintenance,
   type ReleaseOutcome,
   type ReleaseProgress,
+  type ReleaseRootHoldReason,
   type ReleaseUpdateRecord,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import type { MaintenanceFile, ReleaseMaintenanceAdapters } from "./maintenance";
 import type { DockerCommandContext, DockerCommandRunner } from "./release-images";
+import type { ReleaseRootNote, ReleaseRootNotes } from "./release-root-notes";
 
 const COMMAND_TIMEOUT_MS = 60_000;
 const DRAIN_POLL_MS = 100;
@@ -727,20 +729,95 @@ export interface AgentReleaseObserverDeps
   }): Promise<void>;
   /** Records on the update's maintenance the data links a finish applied. */
   recordFinishLinks(maintenanceId: string, result: LinksResult): Promise<void>;
+  /** Why a root is held and its owed links' failures, kept beside the maintenance records. */
+  rootNotes: ReleaseRootNotes;
 }
 
 const AGENT_ROOT_KINDS: ReadonlySet<string> = new Set(["release.finish", "release.revert"]);
 
-/** How long after a finish's outcome its owed data links are tried again
- * while data-manager is busy or still starting; never past the root's deadline. */
+/** How long after their first failure a finish's owed data links are tried
+ * again while data-manager is busy or still starting; never past the root's deadline. */
 export const OWED_LINKS_RETRY_WINDOW_MS = 15 * 60_000;
 const OWED_LINKS_FIRST_DELAY_MS = 5_000;
 const OWED_LINKS_MAX_DELAY_MS = 2 * 60_000;
-/** The owed links' next try per root, kept by the agent that tries them. */
-const owedLinkRetries = new WeakMap<
-  AgentReleaseObserverDeps,
-  Map<string, { failures: number; nextAt: number }>
->();
+/** A pause between two failures longer than this means no agent tried
+ * meanwhile (it was stopped): the retry window starts again. */
+const OWED_LINKS_RESUME_GAP_MS = 2 * OWED_LINKS_MAX_DELAY_MS;
+
+const owedLinksDelay = (failures: number) =>
+  Math.min(OWED_LINKS_FIRST_DELAY_MS * 2 ** (failures - 1), OWED_LINKS_MAX_DELAY_MS);
+
+/** The root's note; one that cannot be read counts as none, and is rewritten. */
+function rootNote(deps: AgentReleaseObserverDeps, leaseId: string): ReleaseRootNote | null {
+  try {
+    return deps.rootNotes.read(leaseId);
+  } catch (error) {
+    console.warn("A release root's note cannot be read; it is written again", leaseId, error);
+    return null;
+  }
+}
+
+function writeRootNote(deps: AgentReleaseObserverDeps, note: ReleaseRootNote): void {
+  try {
+    deps.rootNotes.write(note);
+  } catch (error) {
+    console.warn("A release root's note cannot be written", note.leaseId, error);
+  }
+}
+
+/** Records why a root stays held, for `release.status`; the first time it was held for this reason stays. */
+function holdRoot(
+  deps: AgentReleaseObserverDeps,
+  leaseId: string,
+  updateId: string | null,
+  reason: ReleaseRootHoldReason,
+): void {
+  const note = rootNote(deps, leaseId);
+  const known = updateId ?? note?.updateId ?? null;
+  if (note?.held?.reason === reason && note.updateId === known) return;
+  writeRootNote(deps, {
+    version: 1,
+    leaseId,
+    updateId: known,
+    held: { reason, since: new Date(deps.now()).toISOString() },
+    links: note?.links ?? null,
+  });
+}
+
+/** Clears a hold for one of `reasons` once what it waited for can be read again. */
+function clearRootHold(
+  deps: AgentReleaseObserverDeps,
+  leaseId: string,
+  reasons: readonly ReleaseRootHoldReason[],
+): void {
+  const note = rootNote(deps, leaseId);
+  if (note?.held && reasons.includes(note.held.reason))
+    writeRootNote(deps, { ...note, held: null });
+}
+
+/** Releases a root, and drops its note once its lease is gone. */
+async function releaseAgentRoot(
+  deps: AgentReleaseObserverDeps,
+  lease: StoredLeaseRecord,
+): Promise<void> {
+  await deps.releaseRoot(lease);
+  if (!deps.leases.readSync(lease.leaseId))
+    try {
+      deps.rootNotes.remove(lease.leaseId);
+    } catch (error) {
+      console.warn("A released release root's note cannot be removed", lease.leaseId, error);
+    }
+}
+
+/** Drops the notes of roots whose lease is gone. */
+function forgetReleasedRoots(deps: AgentReleaseObserverDeps): void {
+  try {
+    for (const note of deps.rootNotes.list())
+      if (!deps.leases.readSync(note.leaseId)) deps.rootNotes.remove(note.leaseId);
+  } catch (error) {
+    console.warn("Notes of released release roots cannot be removed", error);
+  }
+}
 
 /** Whether the links were not applied for a passing reason: data-manager is
  * busy, still starting, or not accepting connections yet. */
@@ -764,7 +841,9 @@ function linksDeferrable(error: unknown): boolean {
  * not applied for a passing reason, or the maintenance record cannot be read:
  * the root stays held and a later check applies them. A passing reason is
  * tried again with a growing delay until {@link OWED_LINKS_RETRY_WINDOW_MS}
- * after the outcome, and then recorded as `failed`.
+ * after the first failure, and then recorded as `failed`. The failures are
+ * kept in the root's note, so a restart continues the window; a restart after
+ * a longer stop starts it again.
  */
 async function applyOwedFinishLinks(
   deps: AgentReleaseObserverDeps,
@@ -781,8 +860,10 @@ async function applyOwedFinishLinks(
       updateId: update.updateId,
       maintenanceId,
     });
+    holdRoot(deps, root.leaseId, update.updateId, "maintenance_unreadable");
     return false;
   }
+  clearRootHold(deps, root.leaseId, ["maintenance_unreadable"]);
   const release = record === "missing" ? null : record.release;
   if (
     record === "missing" ||
@@ -794,10 +875,10 @@ async function applyOwedFinishLinks(
     return true;
   const revisionId = progress.committedRevisionId ?? release.committedRevisionId;
   if (revisionId === null) return true;
-  const retries = owedLinkRetries.get(deps) ?? new Map();
-  owedLinkRetries.set(deps, retries);
-  const pending = retries.get(root.leaseId);
-  if (pending && deps.now() < pending.nextAt) return false;
+  const note = rootNote(deps, root.leaseId);
+  const pending = note?.links ?? null;
+  if (pending && deps.now() < pending.lastFailureAt + owedLinksDelay(pending.failures))
+    return false;
   let result: LinksResult;
   const current = deps.hardlinkPlan(revisionId);
   if (current === null) {
@@ -812,17 +893,22 @@ async function applyOwedFinishLinks(
     } catch (error) {
       // The agent stops: the restarted agent applies them.
       if (signal.aborted) throw error;
-      const outcomeAt = Date.parse(progress.updatedAt);
-      const deadline = Number.isFinite(outcomeAt)
-        ? Math.min(root.owner.deadlineAt, outcomeAt + OWED_LINKS_RETRY_WINDOW_MS)
-        : root.owner.deadlineAt;
-      if (linksDeferrable(error) && deps.now() < deadline) {
-        const failures = (pending?.failures ?? 0) + 1;
-        const delay = Math.min(
-          OWED_LINKS_FIRST_DELAY_MS * 2 ** (failures - 1),
-          OWED_LINKS_MAX_DELAY_MS,
-        );
-        retries.set(root.leaseId, { failures, nextAt: deps.now() + delay });
+      const now = deps.now();
+      const continued = pending !== null && now - pending.lastFailureAt <= OWED_LINKS_RESUME_GAP_MS;
+      const firstFailureAt = continued ? pending.firstFailureAt : now;
+      const deadline = Math.min(root.owner.deadlineAt, firstFailureAt + OWED_LINKS_RETRY_WINDOW_MS);
+      if (linksDeferrable(error) && now < deadline) {
+        writeRootNote(deps, {
+          version: 1,
+          leaseId: root.leaseId,
+          updateId: update.updateId,
+          held: note?.held ?? null,
+          links: {
+            failures: continued ? pending.failures + 1 : 1,
+            firstFailureAt,
+            lastFailureAt: now,
+          },
+        });
         console.warn("The finished generation's data links are applied again later", error);
         return false;
       }
@@ -830,7 +916,10 @@ async function applyOwedFinishLinks(
       result = "failed";
     }
   await deps.recordFinishLinks(maintenanceId, result);
-  retries.delete(root.leaseId);
+  if (pending) {
+    const current = rootNote(deps, root.leaseId);
+    if (current) writeRootNote(deps, { ...current, links: null });
+  }
   return true;
 }
 
@@ -840,17 +929,32 @@ async function applyOwedFinishLinks(
  * prove: an attempt under the root means the operation launched it, and the
  * usual observation concludes it; none means nothing of it happened, and the
  * root is released. A root whose records or attempt files cannot be read
- * stays held.
+ * stays held, and its note says why.
  */
 async function settleOrphanRoots(deps: AgentReleaseObserverDeps, signal: AbortSignal) {
+  forgetReleasedRoots(deps);
   for (const lease of deps.leases.listSync()) {
     if (!AGENT_ROOT_KINDS.has(lease.ownerKind)) continue;
     signal.throwIfAborted();
     try {
       const owner = executionRefSchema.parse(lease.owner);
       if (deps.rootOperationActive(owner.operationKey)) continue;
-      const effect = await deps.rootEffect(owner);
-      const attempts = services.listReleaseAttempts(deps.infraDir, effect.updateId);
+      let effect: AgentRootEffect;
+      try {
+        effect = await deps.rootEffect(owner);
+      } catch (error) {
+        signal.throwIfAborted();
+        holdRoot(deps, lease.leaseId, null, "row_unreadable");
+        throw error;
+      }
+      let attempts: ReleaseAttemptRecord[];
+      try {
+        attempts = services.listReleaseAttempts(deps.infraDir, effect.updateId);
+      } catch (error) {
+        holdRoot(deps, lease.leaseId, effect.updateId, "attempts_unreadable");
+        throw error;
+      }
+      clearRootHold(deps, lease.leaseId, ["row_unreadable", "attempts_unreadable"]);
       const launched = attempts.find((attempt) => attempt.leaseId === lease.leaseId);
       if (launched) {
         if (effect.settlement !== "known")
@@ -883,7 +987,7 @@ async function settleOrphanRoots(deps: AgentReleaseObserverDeps, signal: AbortSi
             : { kind: "not-started" },
         );
       const current = deps.leases.readSync(lease.leaseId);
-      if (current) await deps.releaseRoot(current);
+      if (current) await releaseAgentRoot(deps, current);
     } catch (error) {
       signal.throwIfAborted();
       console.warn("A release root cannot be settled from its files; it stays held", {
@@ -930,7 +1034,7 @@ async function concludeAgentAttempt(
     console.warn("Release helper container removal failed", attempt.attemptId, error);
   }
   const lease = deps.leases.readSync(root.leaseId);
-  if (lease) await deps.releaseRoot(lease);
+  if (lease) await releaseAgentRoot(deps, lease);
 }
 
 /**
@@ -966,12 +1070,20 @@ export async function observeAgentReleaseAttempts(
     return;
   }
   const attempt = attempts.at(-1);
-  if (
-    attempt?.launchedBy !== "ops-agent" ||
-    attempt.mode === "apply" ||
-    deps.maintenanceLeaseIds().has(attempt.leaseId)
-  )
+  if (attempt?.launchedBy !== "ops-agent" || attempt.mode === "apply") return;
+  let maintenanceLeases: ReadonlySet<string>;
+  try {
+    maintenanceLeases = deps.maintenanceLeaseIds();
+  } catch (error) {
+    // Whether the attempt is a maintenance's is not known: nothing of it is touched.
+    console.warn("Maintenance records cannot be read; no attempt is observed", error);
+    const lease = deps.leases.readSync(attempt.leaseId);
+    if (lease && AGENT_ROOT_KINDS.has(lease.ownerKind))
+      holdRoot(deps, lease.leaseId, update.updateId, "maintenance_unreadable");
     return;
+  }
+  if (maintenanceLeases.has(attempt.leaseId)) return;
+  clearRootHold(deps, attempt.leaseId, ["maintenance_unreadable"]);
   const own = attempts.filter((value) => value.leaseId === attempt.leaseId);
   if (!own.some((value) => value.mode === "finish" || value.mode === "revert")) return;
   const lease = deps.leases.readSync(attempt.leaseId);

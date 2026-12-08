@@ -113,6 +113,23 @@ describe("agent journal version 1", () => {
     expect(journal.foreignRecords()).toEqual([]);
   });
 
+  it("reads the version-1 journal's revert root settled without an attempt as this release's own", async () => {
+    const journal = await openOpsJobJournal(journalCopy("jobs-release-not-written.json"), { now });
+    const [revert] = journal.records();
+    expect(revert).toMatchObject({
+      state: "failed",
+      interrupted: true,
+      operation: { kind: "release.revert" },
+      execution: {
+        progress: {
+          phase: "settled",
+          settlement: { receipt: { kind: "release-attempt-not-written" } },
+        },
+      },
+    });
+    expect(journal.foreignRecords()).toEqual([]);
+  });
+
   it("reads a journal a later release wrote and keeps its unknown fields when it rewrites it", async () => {
     const path = journalCopy("jobs-later.json");
     const journal = await openOpsJobJournal(path, { now });

@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { executionRowAdmitSchema, journalExecutionAdmitSchema } from ".";
+import { controlDigest } from "./control-records";
+import { verifyControlEffectSettlement } from "./execution-record";
 import {
   type ExecutionRow,
   fileExecutionRows,
@@ -12,6 +14,11 @@ import {
   journalFileRows,
 } from "./execution-rows";
 import { AnchoredDirectory } from "./filesystem";
+import {
+  closeControlInstallation,
+  openControlInstallation,
+  provisionControlDirectories,
+} from "./private-records";
 
 const rowsDir = new URL("./__fixtures__/execution-rows-v1/", import.meta.url);
 const journalDir = new URL("./__fixtures__/journal-v1/", import.meta.url);
@@ -137,6 +144,56 @@ describe("execution rows version 1", () => {
     expect(prepare?.admission.reservations.map((slot) => slot.phase)).toEqual(["release-handoff"]);
     expect(await rows.read(DRAINING_KEY)).toBeUndefined();
     expect(rows.owns(DRAINING_KEY)).toBe(false);
+  });
+
+  describe("a finish or revert root settled without an attempt", () => {
+    const REVERT_KEY = "opk1_t1_0001a236bbb140_CQkJCQkJCQkJCQkJCQkJCQ";
+    const installations: ReturnType<typeof openControlInstallation>[] = [];
+    afterEach(() => {
+      for (const installation of installations.splice(0)) closeControlInstallation(installation);
+    });
+    /** The agent's control records over a journal holding `text`. */
+    async function agentRecords(text: string) {
+      const root = temporary();
+      mkdirSync(join(root, "data"), { mode: 0o700 });
+      mkdirSync(join(root, "state", "ops-agent"), { recursive: true, mode: 0o700 });
+      writeFileSync(join(root, "state", "ops-agent", "jobs.json"), text, { mode: 0o600 });
+      await provisionControlDirectories(root);
+      const installation = openControlInstallation({ infraDir: root, role: "ops-agent" });
+      installations.push(installation);
+      const row = await journalFileRows(root).read(REVERT_KEY);
+      if (!row) throw Error("Fixture row missing");
+      return { installation, row };
+    }
+
+    it("reads the version-1 journal's release-attempt-not-written receipt as a settlement without effect", async () => {
+      const { installation, row } = await agentRecords(
+        fixture(journalDir, "jobs-release-not-written.json"),
+      );
+      expect(row.admission.kind).toBe("release.revert");
+      expect(row.progress.settlement?.receipt).toEqual({
+        kind: "release-attempt-not-written",
+        updateId: "8b4a5f6e-7d8c-49ba-8d9e-8f7a6b5c4d32",
+        leaseId: "4b3c2d1e-0f9a-48b7-a6c5-d4e3f2a1b0c9",
+      });
+      await expect(
+        verifyControlEffectSettlement(installation, row.admission.execution),
+      ).resolves.toMatchObject({ outcome: "failed_without_effect", publication: "not_started" });
+    });
+
+    it("fails a settlement whose receipt kind this release does not know closed", async () => {
+      // An earlier release reads this file's receipt kind the way this
+      // release reads a kind a later one adds: as no settlement at all.
+      const journal = JSON.parse(fixture(journalDir, "jobs-release-not-written.json"));
+      const settlement = journal.jobs[0].execution.progress.settlement;
+      settlement.receipt = { ...settlement.receipt, kind: "release-attempt-later-kind" };
+      settlement.terminalReceiptDigest = controlDigest(settlement.receipt);
+      const { installation, row } = await agentRecords(JSON.stringify(journal));
+      expect(row.progress.settlement?.receipt.kind).toBe("release-attempt-later-kind");
+      await expect(
+        verifyControlEffectSettlement(installation, row.admission.execution),
+      ).rejects.toThrow();
+    });
   });
 
   it("reads a journal execution loosely and admits one strictly", () => {

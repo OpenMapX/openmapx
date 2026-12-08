@@ -1316,6 +1316,23 @@ const communityServicesInspectResultSchema = z.strictObject({
     .max(256),
 });
 
+/** Why the agent keeps a finish or revert root held rather than settling it. */
+export const RELEASE_ROOT_HOLD_REASONS = [
+  /** The update's attempt files cannot be read. */
+  "attempts_unreadable",
+  /** The root's own execution row cannot be read. */
+  "row_unreadable",
+  /** The update's maintenance record, which its owed data links are recorded on, cannot be read. */
+  "maintenance_unreadable",
+] as const;
+export const releaseRootHoldSchema = z.strictObject({
+  leaseId: z.uuid(),
+  reason: z.enum(RELEASE_ROOT_HOLD_REASONS),
+  since: timestampSchema,
+});
+export type ReleaseRootHold = z.infer<typeof releaseRootHoldSchema>;
+export type ReleaseRootHoldReason = ReleaseRootHold["reason"];
+
 export const OPS_RESULT_SCHEMAS = {
   ...standaloneIntegrationResultSchemas,
   ...artifactTransferResultSchemas,
@@ -1546,6 +1563,12 @@ export const OPS_RESULT_SCHEMAS = {
      * maintenance cannot be read.
      */
     hardlinks: z.enum(["unchanged", "applied", "failed"]).nullable().optional(),
+    /**
+     * The finish and revert roots of this update the agent keeps held
+     * because something it needs to settle them cannot be read, and roots
+     * whose update is not known for that reason. Absent when there are none.
+     */
+    heldRoots: z.array(releaseRootHoldSchema).max(64).optional(),
   }),
   /** The attempt the agent launched; its outcome is read through `release.status`. */
   "release.finish": z.strictObject({ attemptId: z.uuid() }),

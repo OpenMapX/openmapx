@@ -1,10 +1,11 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseOpsResult, type ReleaseOutcome } from "@openmapx/core/ops";
+import { parseOpsResult, parseReceivedOpsResult, type ReleaseOutcome } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MONITORING_READ_KINDS, RELEASE_RECOVERY_READ_KINDS } from "./admission";
+import { releaseRootHolds } from "./release-root-notes";
 import { type ReleaseStatusDeps, releaseStatus } from "./release-status-runtime";
 import { OpsExecutionFailure } from "./runtime";
 
@@ -137,6 +138,37 @@ describe("release.status", () => {
     await expect(status()).resolves.not.toHaveProperty("hardlinks");
     maintenanceRelease({ hardlinks: null });
     await expect(status()).resolves.toMatchObject({ hardlinks: null });
+  });
+
+  it("reports the update's held roots and those whose update is not known, and nothing without any", async () => {
+    writeUpdate(u1, progress("partial"));
+    await expect(status()).resolves.not.toHaveProperty("heldRoots");
+    const since = "2026-12-08T10:00:00.000Z";
+    const note = (leaseId: string, updateId: string | null, held: boolean) => ({
+      version: 1 as const,
+      leaseId,
+      updateId,
+      held: held ? { reason: "attempts_unreadable" as const, since } : null,
+      links: null,
+    });
+    const notes = [
+      note("2b8e9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f71", u1, true),
+      note("3b8e9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f72", null, true),
+      note("4b8e9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f73", u2, true),
+      note("5b8e9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f74", u1, false),
+    ];
+    const result = await releaseStatus(
+      { ...deps(), rootHolds: (updateId) => releaseRootHolds(notes, updateId) },
+      { kind: "release.status" },
+      AbortSignal.timeout(5000),
+    );
+    expect(result.heldRoots).toEqual([
+      { leaseId: "2b8e9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f71", reason: "attempts_unreadable", since },
+      { leaseId: "3b8e9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f72", reason: "attempts_unreadable", since },
+    ]);
+    // The agent's own result check accepts it, and an API reads it.
+    expect(parseOpsResult("release.status", result)).toEqual(result);
+    expect(parseReceivedOpsResult("release.status", result).heldRoots).toEqual(result.heldRoots);
   });
 
   it("fails as needing recovery when an update record cannot be read", async () => {

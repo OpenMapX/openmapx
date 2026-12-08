@@ -46,6 +46,7 @@ import {
   settleReleaseAttemptChildren,
 } from "./release-launcher";
 import { agentReleaseRootHeld, startReleaseRecovery } from "./release-recovery-runtime";
+import { releaseRootHolds } from "./release-root-notes";
 
 let host: ReleaseHost;
 
@@ -535,11 +536,66 @@ describe("observing the attempts a finish or revert launched", () => {
     recovery.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
     await observe();
     expect(maintenanceRelease()?.hardlinks).toBeNull();
-    recovery.clock.now += OWED_LINKS_RETRY_WINDOW_MS;
+    // A running agent checks every few seconds; each try waits for its delay.
+    const firstFailureAt = recovery.clock.now;
+    while (maintenanceRelease()?.hardlinks === null) {
+      recovery.clock.now += 60_000;
+      await observe();
+    }
+    expect(maintenanceRelease()?.hardlinks).toBe("failed");
+    // Recorded at the first try after the window, never before it.
+    expect(recovery.clock.now).toBeGreaterThanOrEqual(firstFailureAt + OWED_LINKS_RETRY_WINDOW_MS);
+    expect(recovery.clock.now).toBeLessThanOrEqual(
+      firstFailureAt + OWED_LINKS_RETRY_WINDOW_MS + 2 * 60_000,
+    );
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+    expect(recovery.recovery.rootNotes.list()).toEqual([]);
+  });
+
+  it("continues the links' retry window across a restart, and starts it again after a longer stop", async () => {
+    warn();
+    recovery = await recoveryHost("partial");
+    recovery.generation.plans[helperRevision] = [{ source: "osm", target: "planet" }];
+    recovery.linkFailure = { error: Object.assign(Error("busy"), { errorClass: "busy" }) };
+    const { root } = await launch("release.finish");
+    recovery.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    await observe();
+    const firstFailureAt = recovery.clock.now;
+    expect(recovery.recovery.rootNotes.read(root.leaseId)?.links).toEqual({
+      failures: 1,
+      firstFailureAt,
+      lastFailureAt: firstFailureAt,
+    });
+    // A quick restart keeps the delay and the window's start.
+    recovery.restart();
+    await observe();
+    expect(recovery.linkCalls).toHaveLength(1);
+    recovery.clock.now += 5_000;
     await observe();
     expect(recovery.linkCalls).toHaveLength(2);
-    expect(maintenanceRelease()?.hardlinks).toBe("failed");
+    expect(recovery.recovery.rootNotes.read(root.leaseId)?.links).toMatchObject({
+      failures: 2,
+      firstFailureAt,
+    });
+    // The agent is stopped longer than the window; its first try after the
+    // restart fails for a passing reason and does not record them as failed.
+    recovery.restart();
+    recovery.clock.now += 2 * OWED_LINKS_RETRY_WINDOW_MS;
+    await observe();
+    expect(recovery.linkCalls).toHaveLength(3);
+    expect(maintenanceRelease()?.hardlinks).toBeNull();
+    expect(recovery.recovery.rootNotes.read(root.leaseId)?.links).toEqual({
+      failures: 1,
+      firstFailureAt: recovery.clock.now,
+      lastFailureAt: recovery.clock.now,
+    });
+    expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+    recovery.linkFailure = null;
+    recovery.clock.now += 5_000;
+    await observe();
+    expect(maintenanceRelease()?.hardlinks).toBe("applied");
     expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+    expect(recovery.recovery.rootNotes.read(root.leaseId)).toBeNull();
   });
 
   it("keeps the links owed and the root held while the maintenance record cannot be read", async () => {
@@ -557,6 +613,9 @@ describe("observing the attempts a finish or revert launched", () => {
     await observe();
     expect(recovery.linkCalls).toEqual([]);
     expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+    expect(recovery.recovery.rootNotes.read(root.leaseId)?.held?.reason).toBe(
+      "maintenance_unreadable",
+    );
     writePrivateRecord(state, "maintenance", name, record);
     await observe();
     expect(recovery.linkCalls).toHaveLength(1);
@@ -723,21 +782,64 @@ describe("observing the attempts a finish or revert launched", () => {
     expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
   });
 
-  it("keeps an orphaned root held while its update's attempt files cannot be read", async () => {
+  it("keeps an orphaned root held while its update's attempt files cannot be read, and says why", async () => {
     warn();
     recovery = await recoveryHost();
     const root = await recovery.admitRoot("release.revert");
-    writeFileSync(
-      join(
-        services.releaseUpdateDirectory(recovery.infraDir, recovery.updateId()),
-        "attempt-9.json",
-      ),
-      "{",
-      { mode: 0o600 },
+    const broken = join(
+      services.releaseUpdateDirectory(recovery.infraDir, recovery.updateId()),
+      "attempt-9.json",
     );
+    writeFileSync(broken, "{", { mode: 0o600 });
     await observe();
     expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
     await expect(rootSettlement(root.execution)).rejects.toThrow("Execution is not settled");
+    const since = iso(recovery.clock.now);
+    expect(releaseRootHolds(recovery.recovery.rootNotes.list(), recovery.updateId())).toEqual([
+      { leaseId: root.leaseId, reason: "attempts_unreadable", since },
+    ]);
+    // A later check keeps when it was first held.
+    recovery.clock.now += 5_000;
+    await observe();
+    expect(recovery.recovery.rootNotes.read(root.leaseId)?.held).toEqual({
+      reason: "attempts_unreadable",
+      since,
+    });
+    rmSync(broken);
+    await observe();
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+    expect(recovery.recovery.rootNotes.list()).toEqual([]);
+  });
+
+  it("settles an orphaned root while the maintenance records cannot be read", async () => {
+    warn();
+    recovery = await recoveryHost();
+    const root = await recovery.admitRoot("release.revert");
+    const state = installationState(recovery.installation);
+    writePrivateRecord(state, "maintenance", `${maintenanceId}.json`, { version: 99 });
+    await observe();
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+    expect(await rootReceipt(root.execution)).toEqual({ kind: "not-started" });
+  });
+
+  it("observes no attempt while the maintenance records cannot be read, and says why its root is held", async () => {
+    warn();
+    recovery = await recoveryHost("partial");
+    const { root } = await launch("release.finish");
+    recovery.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    const state = installationState(recovery.installation);
+    const name = `${maintenanceId}.json`;
+    const record = readPrivateRecord(state, "maintenance", name);
+    writePrivateRecord(state, "maintenance", name, { version: 99 });
+    await observe();
+    expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+    expect(releaseRootHolds(recovery.recovery.rootNotes.list(), recovery.updateId())).toEqual([
+      { leaseId: root.leaseId, reason: "maintenance_unreadable", since: iso(recovery.clock.now) },
+    ]);
+    writePrivateRecord(state, "maintenance", name, record);
+    await observe();
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+    expect(recovery.recovery.rootNotes.list()).toEqual([]);
   });
 
   it("leaves a root whose operation still runs to that operation", async () => {

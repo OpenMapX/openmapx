@@ -1259,6 +1259,27 @@ describe("maintenance records the agent keeps", () => {
     await expect(maintenance.tick(AbortSignal.timeout(5000))).resolves.toBeUndefined();
     warn.mockRestore();
   });
+
+  it("still observes finish and revert roots while a record cannot be read", async () => {
+    admit();
+    writePrivateRecord(
+      installationState(installation),
+      "maintenance",
+      "33333333-3333-4333-8333-000000000099.json",
+      { version: 99 },
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const observeAgentAttempts = vi.fn(async () => {});
+    const maintenance = new ConfigurationMaintenance(installation, {
+      ...adapters,
+      release: { ...adapters.release, observeAgentAttempts } as NonNullable<
+        typeof adapters.release
+      >,
+    });
+    await maintenance.tick(AbortSignal.timeout(5000));
+    expect(observeAgentAttempts).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
 });
 
 describe("a release maintenance", () => {

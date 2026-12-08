@@ -5,6 +5,7 @@ import {
   type OpsResultFor,
   type ReleaseMaintenance,
   type ReleaseProgress,
+  type ReleaseRootHold,
   type ReleaseUpdateRecord,
   reportedReleaseProgress,
   reportedReleaseUpdate,
@@ -12,6 +13,7 @@ import {
 import { services } from "@openmapx/core/server";
 import { readMaintenance } from "./maintenance";
 import { runningReleaseHelperAttempts, type Source } from "./maintenance-source";
+import { releaseRootHolds, releaseRootNotes } from "./release-root-notes";
 import { OpsExecutionFailure, type OpsRuntime } from "./runtime";
 
 type Hardlinks = ReleaseMaintenance["hardlinks"];
@@ -22,6 +24,8 @@ export interface ReleaseStatusDeps {
   runningHelperAttempts(signal: AbortSignal): Promise<string[]>;
   /** The data-link result of a maintenance's release, or undefined when its record cannot be read. */
   maintenanceHardlinks?(maintenanceId: string): Hardlinks | undefined;
+  /** The finish and revert roots of the update held because something they need cannot be read. */
+  rootHolds?(updateId: string): ReleaseRootHold[];
 }
 
 function isMissing(error: unknown): boolean {
@@ -67,11 +71,13 @@ export async function releaseStatus(
   }
   const hardlinks =
     update.maintenanceId === null ? undefined : deps.maintenanceHardlinks?.(update.maintenanceId);
+  const heldRoots = deps.rootHolds?.(update.updateId) ?? [];
   return {
     update: reportedReleaseUpdate(update),
     progress: progress === null ? null : reportedReleaseProgress(progress),
     open,
     ...(hardlinks === undefined ? {} : { hardlinks }),
+    ...(heldRoots.length ? { heldRoots } : {}),
   };
 }
 
@@ -84,6 +90,15 @@ function maintenanceHardlinks(
     return readMaintenance(installation, maintenanceId).record.release?.hardlinks ?? null;
   } catch {
     return undefined;
+  }
+}
+
+/** The update's held roots; none when the notes cannot be listed. */
+function rootHolds(installation: ControlInstallation, updateId: string): ReleaseRootHold[] {
+  try {
+    return releaseRootHolds(releaseRootNotes(installation).list(), updateId);
+  } catch {
+    return [];
   }
 }
 
@@ -100,7 +115,10 @@ export function installReleaseStatusRuntime(
     infraDir: options.infraDir,
     runningHelperAttempts: (signal) => runningReleaseHelperAttempts(options.execFile, signal),
     ...(installation
-      ? { maintenanceHardlinks: (id: string) => maintenanceHardlinks(installation, id) }
+      ? {
+          maintenanceHardlinks: (id: string) => maintenanceHardlinks(installation, id),
+          rootHolds: (id: string) => rootHolds(installation, id),
+        }
       : {}),
   };
   runtime["release.status"] = (operation, context) =>
