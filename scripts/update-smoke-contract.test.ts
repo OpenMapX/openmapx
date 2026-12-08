@@ -196,10 +196,11 @@ describe("update smoke script", () => {
     expect(check).toContain('"$engine_id"');
   });
 
-  it("requires the failing migration's own error in the helper's output", () => {
+  it("requires the migrator to have applied and failed this migration in the helper's output", () => {
     const body = caseBody(script, "failing_migration");
     expect(body).toContain('"$work"/helper-failing-migration-*.log');
-    expect(body).toContain("update smoke: this migration fails");
+    expect(body).toContain('grep -qsF "9000_update_smoke_failing_migration"');
+    expect(body).toContain('grep -qsF "Database migration failed"');
     expect(body.indexOf("helper-failing-migration-")).toBeLessThan(
       body.indexOf("assert_last_update_outcome contained"),
     );

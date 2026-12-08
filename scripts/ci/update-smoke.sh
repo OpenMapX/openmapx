@@ -756,10 +756,12 @@ case_failing_migration() {
     fail "the update succeeded although its migration fails"
   fi
   # A render or verify failure before the migration is contained the same way;
-  # only the migration's own error shows that it ran and failed. The helper's
-  # log is still being followed for a moment after the CLI returns.
+  # only the migrator's own lines show that it applied this migration and that
+  # it failed (the migrator reports the failure, not the SQL error text). The
+  # helper's log is still being followed for a moment after the CLI returns.
   local deadline=$((SECONDS + 60))
-  until grep -qsF "update smoke: this migration fails" "$work"/helper-failing-migration-*.log; do
+  until grep -qsF "9000_update_smoke_failing_migration" "$work"/helper-failing-migration-*.log &&
+    grep -qsF "Database migration failed" "$work"/helper-failing-migration-*.log; do
     ((SECONDS < deadline)) || fail "the update was contained before its migration ran"
     sleep 2
   done
