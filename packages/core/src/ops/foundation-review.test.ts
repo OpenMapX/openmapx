@@ -98,7 +98,7 @@ describe("reviewed ops foundation contract", () => {
       role: "api",
       execution: "sync",
       timeoutMs: 15_000,
-      maxResultBytes: 64 * 1024,
+      maxResultBytes: 256 * 1024,
     });
     for (const kind of [
       "service.logs.follow",

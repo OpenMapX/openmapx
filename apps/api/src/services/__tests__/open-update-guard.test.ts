@@ -65,6 +65,38 @@ describe("refuseWhileUpdateOpen", () => {
     expect(readReleaseStatus).not.toHaveBeenCalled();
   });
 
+  it("refuses starting the stack and restarting a core service while an update is open", async () => {
+    open();
+    for (const type of ["compose.start", "service.core.restart"] as const)
+      await expect(refuseWhileUpdateOpen(type, {}, "admin")).rejects.toBeInstanceOf(
+        UpdateOpenConflict,
+      );
+    readReleaseStatus.mockResolvedValue({ unavailable: true });
+    for (const type of ["compose.start", "service.core.restart"] as const)
+      await expect(refuseWhileUpdateOpen(type, {}, "admin")).rejects.toBeInstanceOf(
+        UpdateOpenUnknown,
+      );
+  });
+
+  it("admits collecting diagnostics while an update is open, without asking the agent", async () => {
+    open();
+    await expect(
+      refuseWhileUpdateOpen("system.diagnostics.collect", {}, "admin"),
+    ).resolves.toBeUndefined();
+    expect(readReleaseStatus).not.toHaveBeenCalled();
+  });
+
+  it("asks the agent afresh on every check", async () => {
+    readReleaseStatus.mockResolvedValueOnce({ update: null, progress: null, open: false });
+    await expect(refuseWhileUpdateOpen("service.restart", {}, "admin")).resolves.toBeUndefined();
+    open();
+    await expect(refuseWhileUpdateOpen("service.restart", {}, "admin")).rejects.toBeInstanceOf(
+      UpdateOpenConflict,
+    );
+    expect(readReleaseStatus).toHaveBeenCalledTimes(2);
+    for (const call of readReleaseStatus.mock.calls) expect(call[0]?.maxAgeMs).toBeUndefined();
+  });
+
   it("passes host changes while no update is open", async () => {
     readReleaseStatus.mockResolvedValue({ update: null, progress: null, open: false });
     await expect(refuseWhileUpdateOpen("service.restart", {}, "admin")).resolves.toBeUndefined();

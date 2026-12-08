@@ -1,6 +1,6 @@
 import { SERVICE_ACTIONS } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, InjectOptions } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyTrustedConfiguration } from "../../services/trusted-config-operations";
 import { TrustedConfigurationApplyError } from "../../services/trusted-config-outcome";
@@ -44,6 +44,15 @@ vi.mock("../../services/job-runner.js", () => ({
     enqueueMaintenance: (...args: unknown[]) => mockJobRunnerEnqueue(...args),
   },
 }));
+
+const closedRelease = { update: null, progress: null, open: false };
+const mockReadReleaseStatus = vi.fn().mockResolvedValue(closedRelease);
+vi.mock("../../services/release-status.js", () => ({
+  readReleaseStatus: (...args: unknown[]) => mockReadReleaseStatus(...args),
+}));
+const mockLookupMaintenanceJob = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]): Promise<string | null> => null),
+);
 
 // Extension settings: which component key a setting manages.
 const mockManagedSettingFor = vi.fn().mockResolvedValue(null);
@@ -746,6 +755,147 @@ describe("POST /admin/services/:id/action", () => {
 
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toContain("Invalid administration body");
+  });
+});
+
+describe("host changes while an update is open", () => {
+  const openSentence = "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.";
+  const unknownSentence =
+    "The operations agent did not report whether an update is open; try again.";
+  const backupInventory = {
+    backups: [
+      {
+        backupId: "nightly",
+        createdAt: "2026-08-25T00:00:00.000Z",
+        serviceCount: 1,
+        volumeCount: 1,
+        totalBytes: 42,
+      },
+    ],
+    warningCount: 0,
+  };
+  afterEach(() => {
+    mockReadReleaseStatus.mockReset().mockResolvedValue(closedRelease);
+    mockExecuteAndWait.mockReset().mockResolvedValue({ backups: [], warningCount: 0 });
+  });
+
+  const requests: Array<[string, () => InjectOptions]> = [
+    [
+      "a service action",
+      () => {
+        mockRegistryGet.mockReturnValueOnce(MOCK_SERVICE_RUNNING);
+        return { method: "POST", url: "/admin/services/motis/action", payload: { action: "stop" } };
+      },
+    ],
+    [
+      "a core service restart",
+      () => {
+        mockRegistryGet.mockReturnValueOnce({ ...MOCK_SERVICE_RUNNING, id: "api" });
+        mockExecuteAndWait.mockResolvedValueOnce({
+          services: [
+            {
+              serviceId: "api",
+              actions: { restart: { available: true, workflow: "core-restart" } },
+            },
+          ],
+        });
+        return {
+          method: "POST",
+          url: "/admin/services/api/action",
+          payload: { action: "restart" },
+        };
+      },
+    ],
+    [
+      "a batch",
+      () => {
+        mockRegistryGet.mockReturnValue(MOCK_SERVICE_STOPPED);
+        return {
+          method: "POST",
+          url: "/admin/services/bulk-action",
+          payload: { action: "start", serviceIds: ["valhalla"] },
+        };
+      },
+    ],
+    [
+      "a backup",
+      () => ({ method: "POST", url: "/admin/services/backups", payload: { name: "nightly" } }),
+    ],
+    [
+      "a restore",
+      () => {
+        mockExecuteAndWait.mockResolvedValueOnce(backupInventory);
+        return {
+          method: "POST",
+          url: "/admin/services/backups/nightly/restore",
+          payload: { serviceIds: ["valhalla"] },
+        };
+      },
+    ],
+    [
+      "a backup deletion",
+      () => {
+        mockExecuteAndWait.mockResolvedValueOnce(backupInventory);
+        return { method: "DELETE", url: "/admin/services/backups/nightly", payload: {} };
+      },
+    ],
+  ];
+
+  it.each(requests)("refuses %s with 409 and queues nothing", async (_name, request) => {
+    mockReadReleaseStatus.mockResolvedValue({
+      update: {
+        updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f",
+        from: { releaseId: "1.0.0" },
+        to: { releaseId: "1.1.0" },
+      },
+      progress: null,
+      open: true,
+    });
+    const options = request();
+    const response = await app.inject({
+      ...options,
+      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
+    } as InjectOptions);
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: openSentence });
+    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
+  });
+
+  it.each(requests)(
+    "refuses %s with 409 when the agent does not report whether an update is open",
+    async (_name, request) => {
+      mockReadReleaseStatus.mockResolvedValue({ unavailable: true });
+      const options = request();
+      const response = await app.inject({
+        ...options,
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
+      } as InjectOptions);
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({ error: unknownSentence });
+      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    },
+  );
+
+  it("returns a recorded backup request on retry without asking whether an update is open", async () => {
+    mockReadReleaseStatus.mockResolvedValue({ unavailable: true });
+    mockLookupMaintenanceJob.mockResolvedValueOnce("job-recorded");
+    const response = await app.inject({
+      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
+      method: "POST",
+      url: "/admin/services/backups",
+      payload: { name: "nightly" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ok: true, jobId: "job-recorded" });
+    expect(mockLookupMaintenanceJob).toHaveBeenCalledWith(
+      "backup.operation.run",
+      { operation: "create", name: "nightly" },
+      fakeSession.user.id,
+      "route-retained-mutation-fixture-0001",
+    );
+    expect(mockReadReleaseStatus).not.toHaveBeenCalled();
+    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
   });
 });
 
@@ -1561,5 +1711,5 @@ it("forwards exact snapshot and duration options through the registered log rout
 
 vi.mock("../../services/retained-maintenance-job", async (actual) => ({
   ...(await actual<typeof import("../../services/retained-maintenance-job")>()),
-  lookupMaintenanceJob: vi.fn(async () => null),
+  lookupMaintenanceJob: (...args: unknown[]) => mockLookupMaintenanceJob(...args),
 }));

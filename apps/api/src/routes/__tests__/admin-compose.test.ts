@@ -123,6 +123,31 @@ describe("admin Compose routes", () => {
       await a.close();
     }
   });
+  it("answers starting the stack with 409 while an update is open", async () => {
+    const { UpdateOpenConflict, UpdateOpenUnknown } = await import(
+      "../../services/open-update-guard.js"
+    );
+    const a = await app();
+    try {
+      const headers = { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab2" };
+      f.start.mockRejectedValueOnce(
+        new UpdateOpenConflict("0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f", "1.0.0", "1.1.0"),
+      );
+      const open = await a.inject({ method: "POST", url: "/api/admin/compose/up", headers });
+      expect(open.statusCode).toBe(409);
+      expect(open.json()).toEqual({
+        error: "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
+      });
+      f.start.mockRejectedValueOnce(new UpdateOpenUnknown());
+      const unknown = await a.inject({ method: "POST", url: "/api/admin/compose/up", headers });
+      expect(unknown.statusCode).toBe(409);
+      expect(unknown.json()).toEqual({
+        error: "The operations agent did not report whether an update is open; try again.",
+      });
+    } finally {
+      await a.close();
+    }
+  });
   it("refuses stack shutdown and never queues a job", async () => {
     const a = await app();
     try {

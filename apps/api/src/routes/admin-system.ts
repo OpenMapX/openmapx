@@ -6,11 +6,7 @@ import { ActiveMaintenanceConflict } from "../services/active-maintenance-confli
 import { hostControlConfigured } from "../services/deployment-mode";
 import { extensionManifestIncompatibilities } from "../services/extension-compatibility";
 import { jobRunner } from "../services/job-runner";
-import {
-  refuseWhileUpdateOpen,
-  UpdateOpenConflict,
-  UpdateOpenUnknown,
-} from "../services/open-update-guard";
+import { UpdateOpenConflict, UpdateOpenUnknown } from "../services/open-update-guard";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
 import { readStorageStatus } from "../services/storage-status";
 import { writeAuditLog } from "../utils/audit-log";
@@ -150,7 +146,7 @@ function updateOpenConflict(reply: FastifyReply, refusal: UpdateOpenConflict | U
 
 /** The pre-check gives the common case a precise answer; the job table's
  * unique active-maintenance index decides concurrent requests. While an update
- * is open the request is refused with 409 (`refuseWhileUpdateOpen`). */
+ * is open `jobRunner.enqueue` refuses the request, answered here with 409. */
 async function enqueueMaintenance(
   reply: FastifyReply,
   type: (typeof SYSTEM_MAINTENANCE_JOB_TYPES)[number],
@@ -163,14 +159,10 @@ async function enqueueMaintenance(
     }
 > {
   try {
-    await refuseWhileUpdateOpen(type, payload, actorId);
-  } catch (error) {
-    if (!(error instanceof UpdateOpenConflict || error instanceof UpdateOpenUnknown)) throw error;
-    return { conflict: updateOpenConflict(reply, error) };
-  }
-  try {
     return { jobId: await jobRunner.enqueue(type, payload, actorId) };
   } catch (error) {
+    if (error instanceof UpdateOpenConflict || error instanceof UpdateOpenUnknown)
+      return { conflict: updateOpenConflict(reply, error) };
     if (!(error instanceof ActiveMaintenanceConflict)) throw error;
     return { conflict: maintenanceConflict(reply, await activeMaintenanceJob()) };
   }

@@ -22,8 +22,10 @@ vi.mock("../../utils/rate-limit.js", () => ({
 
 const mockEnqueue = vi.fn().mockResolvedValue("job-ext-1");
 const mockEnqueueMaintenance = vi.fn().mockResolvedValue("job-apply-1");
+const closedRelease = { update: null, progress: null, open: false };
+const mockReadReleaseStatus = vi.fn().mockResolvedValue(closedRelease);
 vi.mock("../../services/release-status.js", () => ({
-  readReleaseStatus: async () => ({ update: null, progress: null, open: false }),
+  readReleaseStatus: (...a: unknown[]) => mockReadReleaseStatus(...a),
 }));
 vi.mock("../../services/job-runner.js", () => ({
   jobRunner: {
@@ -1683,7 +1685,7 @@ describe("extension settings", () => {
     expect(JSON.stringify(audit.details)).not.toContain("maps.example.org");
   });
 
-  it("holds the request's lock from its first lookup until its jobs are queued", async () => {
+  it("holds the request's lock from its deciding lookup until its jobs are queued", async () => {
     installed();
     settingsRequestEvents.length = 0;
     const record =
@@ -1692,6 +1694,8 @@ describe("extension settings", () => {
         settingsRequestEvents.push(event);
         return result;
       };
+    // The first lookup, before the lock, only decides whether to ask about an open update.
+    mockFindRecordedRequest.mockImplementationOnce(record("recorded", false));
     mockFindRecordedRequest.mockImplementationOnce(record("recorded", false));
     mockLookupMaintenance.mockImplementationOnce(record("lookup", null));
     mockSaveSettings.mockImplementationOnce(record("save", []));
@@ -1705,6 +1709,7 @@ describe("extension settings", () => {
     });
     expect(res.statusCode).toBe(202);
     expect(settingsRequestEvents).toEqual([
+      "recorded",
       "lock",
       "recorded",
       "lookup",
@@ -1718,6 +1723,67 @@ describe("extension settings", () => {
       headers["idempotency-key"],
       expect.any(Function),
     );
+  });
+
+  describe("while an update is open", () => {
+    const put = () =>
+      app.inject({
+        method: "PUT",
+        url: "/admin/extensions/demo-ext/settings",
+        headers,
+        payload: { values: { instanceId: "maps.example.org" } },
+      });
+    afterEach(() => mockReadReleaseStatus.mockReset().mockResolvedValue(closedRelease));
+
+    it.each([
+      [
+        "open",
+        {
+          update: {
+            updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f",
+            from: { releaseId: "1.0.0" },
+            to: { releaseId: "1.1.0" },
+          },
+          progress: null,
+          open: true,
+        },
+        "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
+      ],
+      [
+        "unknown",
+        { unavailable: true },
+        "The operations agent did not report whether an update is open; try again.",
+      ],
+    ])(
+      "refuses a new request with 409 before its transaction opens (%s)",
+      async (_state, status, sentence) => {
+        installed();
+        mockReadReleaseStatus.mockResolvedValue(status);
+        const res = await put();
+        expect(res.statusCode).toBe(409);
+        expect(res.json()).toEqual({ error: sentence });
+        expect(mockRequestLock).not.toHaveBeenCalled();
+        expect(mockSaveSettings).not.toHaveBeenCalled();
+        expect(mockEnqueueMaintenance).not.toHaveBeenCalled();
+      },
+    );
+
+    it("returns a recorded request's jobs on retry without asking whether an update is open", async () => {
+      installed();
+      mockReadReleaseStatus.mockResolvedValue({ unavailable: true });
+      mockFindRecordedRequest.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+      const res = await put();
+      expect(res.statusCode).toBe(202);
+      expect(res.json()).toEqual({ jobIds: ["job-apply-1"] });
+      expect(mockReadReleaseStatus).not.toHaveBeenCalled();
+      expect(mockSaveSettings).not.toHaveBeenCalled();
+      expect(mockFindRecordedRequest).toHaveBeenNthCalledWith(
+        1,
+        fakeSession.user.id,
+        headers["idempotency-key"],
+        expect.stringMatching(/^[a-f0-9]{64}$/),
+      );
+    });
   });
 
   describe("a request that reaches no job", () => {

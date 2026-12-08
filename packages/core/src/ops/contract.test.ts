@@ -1733,6 +1733,71 @@ describe("ops contract", () => {
       ).toThrow();
     });
 
+    it("fits the largest release.status the schemas allow within its result budget", () => {
+      // Control characters cost six bytes each once encoded as JSON.
+      const escaped = (length: number) => "\u0001".repeat(length);
+      const longId = (fill: string) => `a${fill.repeat(127)}`;
+      const updateId = "11111111-1111-4111-8111-111111111111";
+      const update = {
+        version: 1,
+        updateId,
+        apiJobId: escaped(128),
+        maintenanceId: "33333333-3333-4333-8333-333333333333",
+        from: {
+          releaseId: longId("1"),
+          manifestDigest: `sha256:${"1".repeat(64)}`,
+          ociDigest: `sha256:${"5".repeat(64)}`,
+          revisionId: `cfg1_${"0".repeat(43)}`,
+          agentImageId: `sha256:${"2".repeat(64)}`,
+        },
+        to: {
+          releaseId: longId("2"),
+          manifestDigest: `sha256:${"3".repeat(64)}`,
+          ociDigest: `sha256:${"6".repeat(64)}`,
+          imagePrefix: `ghcr.io/${"o".repeat(247)}`,
+          helperImageId: `sha256:${"4".repeat(64)}`,
+        },
+        backupId: longId("b"),
+        createdAt: "2026-12-01T00:00:00.000Z",
+      };
+      const serviceId = (index: number) =>
+        `${String(index).padStart(3, "0")}${"s".repeat(45)}`.slice(0, 48);
+      const progress = {
+        version: 1,
+        updateId,
+        attemptId: "22222222-2222-4222-8222-222222222222",
+        outcome: "partial",
+        phase: escaped(64),
+        fingerprintBefore: {
+          newestMigrationAt: Number.MAX_SAFE_INTEGER,
+          extensionMigrations: {
+            count: Number.MAX_SAFE_INTEGER,
+            newestAppliedAt: Number.MAX_SAFE_INTEGER,
+          },
+        },
+        committedRevisionId: `cfg1_${"9".repeat(43)}`,
+        failedService: serviceId(0),
+        message: escaped(1024),
+        services: Array.from({ length: 128 }, (_, index) => ({
+          id: serviceId(index),
+          phase: escaped(64),
+          imageId: `sha256:${"7".repeat(64)}`,
+          containerId: "c".repeat(64),
+          generation: `cfg1_${"8".repeat(43)}`,
+          state: escaped(16),
+          health: escaped(16),
+        })),
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      };
+      const status = { update, progress, open: true, hardlinks: "unchanged" };
+      const bytes = new TextEncoder().encode(
+        JSON.stringify(parseOpsResult("release.status", status)),
+      ).byteLength;
+      expect(bytes).toBeGreaterThan(64 * 1024);
+      expect(bytes).toBeLessThanOrEqual(OPS_KIND_POLICIES["release.status"].maxResultBytes);
+      expect(parseBoundedOpsResult("release.status", status)).toEqual(status);
+    });
+
     it("reads a pull result with or without the helper's plan, and refuses an unpinned plan image", () => {
       const images = [{ image: "api" as const, imageId: `sha256:${"a".repeat(64)}` }];
       const plan = {

@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ActiveMaintenanceConflict } from "../../services/active-maintenance-conflict";
+import { UpdateOpenConflict, UpdateOpenUnknown } from "../../services/open-update-guard";
 import { mockAdminSession } from "../../test/auth.js";
 
 const session = mockAdminSession();
@@ -103,33 +104,34 @@ describe("admin system routes", () => {
         expectedDigest: "a".repeat(64),
       },
     ],
-  ])("refuses %s with 409 while an update is open", async (url, payload) => {
-    readReleaseStatus.mockResolvedValue({
-      update: {
-        updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f",
-        from: { releaseId: "1.0.0" },
-        to: { releaseId: "1.1.0" },
-      },
-      progress: null,
-      open: true,
-    });
+  ])("answers the enqueue's open-update refusal of %s with 409", async (url, payload) => {
+    enqueue.mockRejectedValueOnce(
+      new UpdateOpenConflict("0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f", "1.0.0", "1.1.0"),
+    );
     const response = await app.inject({ method: "POST", url, payload });
     expect(response.statusCode).toBe(409);
-    expect(response.json().error).toBe(
-      "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
-    );
-    expect(enqueue).not.toHaveBeenCalled();
+    expect(response.json()).toEqual({
+      error: "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
+    });
+    expect(enqueue).toHaveBeenCalledTimes(1);
     expect(audit).not.toHaveBeenCalled();
   });
 
-  it("refuses with 409 when the agent does not report whether an update is open", async () => {
-    readReleaseStatus.mockResolvedValue({ unavailable: true });
+  it("answers the enqueue's refusal with 409 when the agent does not report whether an update is open", async () => {
+    enqueue.mockRejectedValueOnce(new UpdateOpenUnknown());
     const response = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });
     expect(response.statusCode).toBe(409);
-    expect(response.json().error).toBe(
-      "The operations agent did not report whether an update is open; try again.",
-    );
-    expect(enqueue).not.toHaveBeenCalled();
+    expect(response.json()).toEqual({
+      error: "The operations agent did not report whether an update is open; try again.",
+    });
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("leaves the open-update check to the enqueue, asking the agent at most once", async () => {
+    const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
+    expect(response.statusCode).toBe(200);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(readReleaseStatus).not.toHaveBeenCalled();
   });
 
   it.each([

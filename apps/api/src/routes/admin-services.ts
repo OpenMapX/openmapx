@@ -952,17 +952,23 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       }
     }
 
-    const adminSession = getAdminSession(req);
-    await refuseWhileUpdateOpen(
-      "backup.operation.run",
-      { operation: "create" },
-      adminSession.user.id,
-    );
+    const adminSession = getAdminSession(req),
+      payload = { operation: "create", name: name || undefined },
+      key = parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
+      // A retry of a recorded request returns its job, even while an update is open.
+      retained = await lookupMaintenanceJob(
+        "backup.operation.run",
+        payload,
+        adminSession.user.id,
+        key,
+      );
+    if (retained) return { ok: true, jobId: retained };
+    await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
     const jobId = await jobRunner.enqueueMaintenance(
       "backup.operation.run",
-      { operation: "create", name: name || undefined },
+      payload,
       adminSession.user.id,
-      parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
+      key,
     );
     await writeAuditLog({
       actorId: adminSession.user.id,

@@ -342,7 +342,7 @@ export const OPS_KIND_POLICIES = {
   "release.images.pull": asyncEffect("api", 60 * 60_000),
   "release.inspect": sync("api", 30_000, 256 * 1024),
   "release.clear": asyncEffect("api", 30_000),
-  "release.status": sync("api", 15_000, 64 * 1024),
+  "release.status": sync("api", 15_000, 256 * 1024),
   "backup.list": sync("api", 30_000, 256 * 1024),
   "backup.create": asyncEffect("api", 30 * 60_000),
   "backup.restore": asyncEffect("api", 30 * 60_000),
