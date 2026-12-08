@@ -7,6 +7,7 @@ import {
   type OpsOperationKind,
   opsExecutionBudget,
   opsOperationFingerprint,
+  RELEASE_MAINTENANCE_BUDGET_MS,
 } from "@openmapx/core/ops";
 import { HEALTH_WAIT_DEADLINE_MS } from "./extension-health-wait";
 import type { JobContext } from "./job-runner";
@@ -76,6 +77,10 @@ function parentJobBudget(ctx: JobContext, kind: OpsOperationKind): number {
     );
   }
   if (ctx.jobType === "system.update") return opsExecutionBudget("system.update").processMs;
+  // A release selection pulls its images first, then runs its maintenance
+  // under a full release root, which the release helper's attempts need.
+  if (ctx.jobType === "platform.apply")
+    return opsExecutionBudget("release.images.pull").processMs + RELEASE_MAINTENANCE_BUDGET_MS;
   if (ctx.jobType === "service.start" || ctx.jobType === "service.apply") {
     // Fixed current workflow: render, inspect, start the coordinator, await its
     // one-minute readiness window, apply hardlinks, then start/recreate service.
