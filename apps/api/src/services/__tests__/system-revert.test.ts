@@ -91,7 +91,12 @@ describe("returning to the previous release", () => {
     expect(executeAdminJobOperation.mock.calls[0]?.[2]).toBe("admin-job.release.revert");
     expect(checkpoints.map((saved) => saved._releaseAttempt)).toEqual([
       { updateId, requestedAt: expect.any(Number) },
-      { updateId, requestedAt: expect.any(Number), attemptId: launchedAttempt.id },
+      {
+        updateId,
+        requestedAt: expect.any(Number),
+        attemptId: launchedAttempt.id,
+        launchedAt: expect.any(Number),
+      },
     ]);
     expect(readReleaseStatus).toHaveBeenCalledWith({ updateId });
     expect(sleep).toHaveBeenCalledTimes(2);
@@ -194,6 +199,57 @@ describe("returning to the previous release", () => {
       );
     // Named again every five minutes while it stays silent.
     expect(silentLines).toHaveLength((26 * 60 + 15) / 5);
+  });
+
+  it("bounds the poll from the launch when the agent was asked hours after the request", async () => {
+    const requestedAt = 1_800_000_000_000;
+    const launchedAt = requestedAt + 5 * 3_600_000;
+    let clock = launchedAt;
+    // The API stopped after saving the request and resumed five hours later.
+    const { ctx, checkpoints } = context(
+      { updateId },
+      { _releaseAttempt: { updateId, requestedAt } },
+    );
+    readReleaseStatus.mockResolvedValue({ unavailable: true });
+    const tick = vi.fn(async () => {
+      clock += 60_000;
+    });
+    await expect(
+      handleSystemRevertJob(ctx, { sleep: tick, now: () => clock }),
+    ).rejects.toMatchObject({
+      result: { updateId, attemptId: launchedAttempt.id, outcome: "unknown" },
+    });
+    expect(checkpoints.at(-1)?._releaseAttempt).toEqual({
+      updateId,
+      requestedAt,
+      attemptId: launchedAttempt.id,
+      launchedAt,
+    });
+    expect(clock).toBe(launchedAt + 26 * 3_600_000 + 15 * 60_000);
+  });
+
+  it("keeps polling past the request's bound while the launch's bound has not passed", async () => {
+    const attemptId = randomUUID();
+    const requestedAt = 1_800_000_000_000;
+    const launchedAt = requestedAt + 5 * 3_600_000;
+    let clock = requestedAt + 26 * 3_600_000 + 15 * 60_000;
+    const { ctx } = context(
+      { updateId },
+      { _releaseAttempt: { updateId, requestedAt, attemptId, launchedAt } },
+    );
+    readReleaseStatus.mockResolvedValueOnce({ unavailable: true }).mockResolvedValue({
+      update,
+      progress: progress(attemptId, "reverted", new Date(clock).toISOString()),
+      open: false,
+    });
+    await expect(
+      handleSystemRevertJob(ctx, {
+        sleep: async () => {
+          clock += 60_000;
+        },
+        now: () => clock,
+      }),
+    ).resolves.toMatchObject({ attemptId, outcome: "reverted" });
   });
 
   it("finishes as unknown after the deadline also when the agent answers without an outcome", async () => {

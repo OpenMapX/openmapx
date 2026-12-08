@@ -14,8 +14,12 @@ import { execa } from "execa";
 import { cliProcessOptions } from "./execution-deadline";
 
 const CONTAINER_ID = /^[a-f0-9]{64}$/;
-/** Files Docker bind-mounts from the container's own directory into every container. */
-const CONTAINER_FILES = new Set(["/etc/hostname", "/etc/hosts", "/etc/resolv.conf"]);
+/** The files Docker bind-mounts from the container's own directory, by mount point. */
+const CONTAINER_FILES: Readonly<Record<string, string>> = {
+  "/etc/hostname": "hostname",
+  "/etc/hosts": "hosts",
+  "/etc/resolv.conf": "resolv.conf",
+};
 const TAKEOVER_KINDS = new Set(["release.finish", "release.revert"]);
 
 async function inspectContainerId(id: string): Promise<string | null> {
@@ -35,26 +39,31 @@ function readMountinfo(): string | null {
 }
 
 /**
- * The id of the container this process runs in: the 64-hex id in the
- * `/containers/<id>/` source of its hostname, hosts or resolv.conf mount,
- * confirmed by Docker. Null outside a container, or when Docker does not
- * confirm it.
+ * The id of the container this process runs in: the 64-hex id of its
+ * `/etc/hostname` mount, whose root ends in `/containers/<id>/hostname`,
+ * confirmed by Docker. The hosts and resolv.conf mounts only check it: one
+ * that names another container, or the same file of none, gives null. Null
+ * outside a container, or when Docker does not confirm it.
  */
 export async function ownContainerId(
   input: { mountinfo?: string; inspectId?: (id: string) => Promise<string | null> } = {},
 ): Promise<string | null> {
   const mountinfo = input.mountinfo ?? readMountinfo();
   if (!mountinfo) return null;
-  const ids = new Set<string>();
+  const named = new Map<string, Set<string | null>>();
   for (const line of mountinfo.split("\n")) {
-    const fields = line.split(" ");
-    const [, , , source, target] = fields;
-    if (!source || !target || !CONTAINER_FILES.has(target)) continue;
-    const id = source.match(/\/containers\/([a-f0-9]{64})\//)?.[1];
-    if (id) ids.add(id);
+    const [, , , root, target] = line.split(" ");
+    const file = target === undefined ? undefined : CONTAINER_FILES[target];
+    if (!root || !file) continue;
+    const id = root.match(/\/containers\/([a-f0-9]{64})\/([^/]+)$/);
+    const ids = named.get(file) ?? new Set();
+    ids.add(id?.[2] === file ? (id[1] ?? null) : null);
+    named.set(file, ids);
   }
-  const [id] = ids;
-  if (ids.size !== 1 || !id) return null;
+  const anchor = [...(named.get("hostname") ?? [])];
+  const id = anchor.length === 1 ? anchor[0] : null;
+  if (!id) return null;
+  for (const ids of named.values()) if (ids.size !== 1 || !ids.has(id)) return null;
   const confirmed = await (input.inspectId ?? inspectContainerId)(id);
   return confirmed === id ? id : null;
 }

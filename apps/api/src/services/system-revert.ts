@@ -40,6 +40,8 @@ const attemptCheckpointSchema = z.strictObject({
   /** When the job first asked; an earlier attempt's progress is older. */
   requestedAt: z.number().int().positive().safe(),
   attemptId: z.uuid().optional(),
+  /** When the agent answered with the attempt, saved with `attemptId`; older checkpoints lack it. */
+  launchedAt: z.number().int().positive().safe().optional(),
 });
 type AttemptCheckpoint = z.infer<typeof attemptCheckpointSchema>;
 
@@ -54,7 +56,7 @@ export interface ReleaseAttemptJobOptions {
  * after the job's request; the progress of an attempt before this job's is
  * older than the request and never counts.
  */
-function attemptOutcome(status: ReleaseStatus, attempt: Required<AttemptCheckpoint>) {
+function attemptOutcome(status: ReleaseStatus, attempt: AttemptCheckpoint & { attemptId: string }) {
   const progress = status.progress;
   if (!progress || progress.outcome === null || progress.updateId !== attempt.updateId) return null;
   if (progress.attemptId === attempt.attemptId) return progress.outcome;
@@ -95,13 +97,19 @@ async function runReleaseAttemptJob(
       `admin-job.release.${mode}`,
     );
     attemptId = result.attemptId;
-    await save({ ...attempt, attemptId }, 20);
+    attempt = { ...attempt, attemptId, launchedAt: now() };
+    await save(attempt, 20);
     await ctx.log(`The agent launched attempt ${attemptId}`);
   }
   const launched = { ...attempt, attemptId };
   // No outcome can come after the attempt root's deadline: by then the agent
   // has written `unknown`. An agent that never answers again ends the job here.
-  const pollUntil = launched.requestedAt + RELEASE_MAINTENANCE_BUDGET_MS + RELEASE_POLL_GRACE_MS;
+  // The root is taken when the agent launches, which may be long after the
+  // request when the API stopped in between.
+  const pollUntil =
+    (launched.launchedAt ?? launched.requestedAt) +
+    RELEASE_MAINTENANCE_BUDGET_MS +
+    RELEASE_POLL_GRACE_MS;
   let lastUpdate: ReleaseStatus["update"] = null;
   let unavailableLoggedAt: number | null = null;
   for (;;) {

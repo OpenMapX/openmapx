@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as control from "@openmapx/core/build-artifacts";
@@ -123,6 +123,58 @@ describe("the launcher container's own id", () => {
     await expect(ownContainerId({ mountinfo: ambiguous, inspectId })).resolves.toBeNull();
     expect(inspectId).not.toHaveBeenCalled();
   });
+
+  it("takes the id from the hostname mount only", async () => {
+    const withoutHostname = recordedMountinfo
+      .split("\n")
+      .filter((line) => !line.includes(" /etc/hostname "))
+      .join("\n");
+    const inspectId = vi.fn(async (id: string) => id);
+    await expect(ownContainerId({ mountinfo: withoutHostname, inspectId })).resolves.toBeNull();
+    const onlyResolvConf = [
+      "1001 980 0:52 / / rw,relatime - overlay overlay rw",
+      `1015 1001 254:1 /var/lib/docker/containers/${recordedId}/resolv.conf /etc/resolv.conf rw,relatime - ext4 /dev/vda1 rw`,
+      "",
+    ].join("\n");
+    await expect(ownContainerId({ mountinfo: onlyResolvConf, inspectId })).resolves.toBeNull();
+    expect(inspectId).not.toHaveBeenCalled();
+  });
+
+  it("refuses a hostname root that does not end in the container's hostname file", async () => {
+    const inspectId = vi.fn(async (id: string) => id);
+    const unanchored = recordedMountinfo.replace(
+      `/var/lib/docker/containers/${recordedId}/hostname /etc/hostname`,
+      `/var/lib/docker/containers/${recordedId}/shared/hostname /etc/hostname`,
+    );
+    await expect(ownContainerId({ mountinfo: unanchored, inspectId })).resolves.toBeNull();
+    const otherFile = recordedMountinfo.replace(
+      `/var/lib/docker/containers/${recordedId}/hostname /etc/hostname`,
+      `/var/lib/docker/containers/${recordedId}/hosts /etc/hostname`,
+    );
+    await expect(ownContainerId({ mountinfo: otherFile, inspectId })).resolves.toBeNull();
+    expect(inspectId).not.toHaveBeenCalled();
+  });
+
+  it("is null when the hosts or resolv.conf mount names no container", async () => {
+    const inspectId = vi.fn(async (id: string) => id);
+    const hostsElsewhere = recordedMountinfo.replace(
+      `/var/lib/docker/containers/${recordedId}/hosts /etc/hosts`,
+      "/srv/hosts /etc/hosts",
+    );
+    await expect(ownContainerId({ mountinfo: hostsElsewhere, inspectId })).resolves.toBeNull();
+    expect(inspectId).not.toHaveBeenCalled();
+  });
+
+  it("accepts the hostname mount alone", async () => {
+    const onlyHostname = [
+      "1001 980 0:52 / / rw,relatime - overlay overlay rw",
+      `1016 1001 254:1 /var/lib/docker/containers/${recordedId}/hostname /etc/hostname rw,relatime - ext4 /dev/vda1 rw`,
+      "",
+    ].join("\n");
+    await expect(
+      ownContainerId({ mountinfo: onlyHostname, inspectId: async (id) => id }),
+    ).resolves.toBe(recordedId);
+  });
 });
 
 describe("taking over a dead host attempt", () => {
@@ -204,6 +256,105 @@ describe("taking over a dead host attempt", () => {
       }),
     ).rejects.toThrow(/not a host release attempt/);
     expect(leaseStore.get(dead)?.state).toBe("held");
+  });
+
+  it("settles a child and its grandchild deepest first, then the root, and releases the lease", async () => {
+    const lease = await heldHostRoot({ kind: "release.revert" });
+    const agentRoot: ExecutionRef = {
+      executor: "ops-agent",
+      principal: "api",
+      executionId: `job1_${"a".repeat(32)}`,
+      operationKey: `opk1_${"b".repeat(32)}`,
+      operationFingerprint: "a".repeat(64),
+      fingerprint: "b".repeat(64),
+      deadlineAt: Date.now() + 26 * 3_600_000,
+    };
+    const tree = control.releaseLeaseTree({
+      root: { owner: agentRoot, ownerKind: "release.revert", targets: ["api", "web"] },
+      step: null,
+      attempt: {
+        updateId: "c3b53fe4-ec04-4669-af04-3480b1831d83",
+        attemptId: "91a43bb4-a933-446f-9e6d-acd436be53cc",
+        mode: "revert",
+        number: 1,
+      },
+      childDeadlineAt: agentRoot.deadlineAt - 3_600_000,
+    });
+    // The parent is stored before its child, so settling in store order would be refused.
+    await control
+      .openLeaseStore({ directory: control.leaseStoreDirectory(infraDir), purpose: "test" })
+      .update((leases) => {
+        const held = leases.find((entry) => entry.leaseId === dead);
+        if (!held) throw new Error("missing");
+        held.children.push(
+          { ...tree.step, adopted: true, state: "held" },
+          { ...tree.helper, adopted: true, state: "held" },
+        );
+      });
+    const settled: string[] = [];
+    const settlement = vi.fn((owner: ExecutionRef) => {
+      settled.push(owner.operationKey);
+      return known(owner);
+    });
+    await expect(
+      takeOverDeadHostAttempt({
+        infraDir,
+        leaseId: dead,
+        launcherContainerId: otherId,
+        settlement,
+        containerRunning: async () => false,
+      }),
+    ).resolves.toEqual({ tookOver: true, operationKey: lease.owner.operationKey });
+    expect(settled).toEqual([
+      tree.helper.execution.operationKey,
+      tree.step.execution.operationKey,
+      lease.owner.operationKey,
+    ]);
+    expect(leaseStore.get(dead)).toBeUndefined();
+  });
+
+  it("throws on a lease store that cannot be read and leaves it as it is", async () => {
+    await heldHostRoot();
+    const file = join(control.leaseStoreDirectory(infraDir), "leases.json");
+    const corrupted = `${readFileSync(file, "utf8").slice(0, 40)}`;
+    writeFileSync(file, corrupted, { mode: 0o600 });
+    const containerRunning = vi.fn(async () => false);
+    await expect(
+      takeOverDeadHostAttempt({
+        infraDir,
+        leaseId: dead,
+        launcherContainerId: otherId,
+        settlement: known,
+        containerRunning,
+      }),
+    ).rejects.toThrow();
+    expect(readFileSync(file, "utf8")).toBe(corrupted);
+    expect(containerRunning).not.toHaveBeenCalled();
+  });
+
+  it("refuses to settle a lease record this release cannot read and keeps it", async () => {
+    await heldHostRoot();
+    const file = join(control.leaseStoreDirectory(infraDir), "leases.json");
+    const stored = JSON.parse(readFileSync(file, "utf8")) as {
+      leases: Array<Record<string, unknown>>;
+    };
+    const [record] = stored.leases;
+    if (!record) throw new Error("missing");
+    // A state a later release wrote, with an id, targets and a deadline still readable.
+    record.state = "handed_over";
+    const written = `${JSON.stringify(stored, null, 2)}\n`;
+    writeFileSync(file, written, { mode: 0o600 });
+    await expect(
+      takeOverDeadHostAttempt({
+        infraDir,
+        leaseId: dead,
+        launcherContainerId: otherId,
+        settlement: known,
+        containerRunning: async () => false,
+      }),
+    ).rejects.toThrow();
+    expect(readFileSync(file, "utf8")).toBe(written);
+    expect(leaseStore.get(dead)).toMatchObject({ leaseId: dead });
   });
 
   it("keeps the lease when Docker cannot say whether the container runs", async () => {
