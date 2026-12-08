@@ -1,3 +1,5 @@
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { releaseStepKey } from "@openmapx/core/build-artifacts";
 import { RELEASE_HELPER_IMAGE_LABEL } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
@@ -138,6 +140,63 @@ describe("the release helper's launcher", () => {
     others = 0;
     await expect(pending).rejects.toBeInstanceOf(ReleaseAttemptNotStarted);
     expect(host.docker.ran()).toBe(false);
+  });
+
+  it("treats an attempt as launched when docker run failed after creating its container", async () => {
+    host.docker.failRun = true;
+    host.docker.onRun = (attemptId) => {
+      host.docker.containers.set(attemptId, { id: "f".repeat(64), state: "created" });
+    };
+    const launched = await launchApply();
+    expect(launched).toMatchObject({ attemptNumber: 1, containerId: "f".repeat(64) });
+    host.docker.onRun = undefined;
+    // Without a container, the attempt never started.
+    const update = services.readReleaseUpdate(host.infraDir, launched.updateId);
+    await expect(
+      launchReleaseAttempt(host.deps, {
+        update,
+        mode: "resolve",
+        root: maintenanceReleaseRoot(host.file),
+        cancelled: () => false,
+        signal: AbortSignal.timeout(5000),
+      }),
+    ).rejects.toBeInstanceOf(ReleaseAttemptNotStarted);
+  });
+
+  it("writes the first attempt without a helper when an update without one can never launch it", async () => {
+    const launched = await launchApply();
+    const update = services.readReleaseUpdate(host.infraDir, launched.updateId);
+    rmSync(
+      join(services.releaseUpdateDirectory(host.infraDir, launched.updateId), "attempt-1.json"),
+    );
+    host.docker.label = "2";
+    const failure = await launchReleaseAttempt(host.deps, {
+      update,
+      mode: "apply",
+      root: maintenanceReleaseRoot(host.file),
+      cancelled: () => false,
+      signal: AbortSignal.timeout(5000),
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(ReleaseAttemptNotStarted);
+    expect((failure as Error).cause).toMatchObject({ errorClass: "release_refused" });
+    expect(services.listReleaseAttempts(host.infraDir, launched.updateId)).toEqual([
+      expect.objectContaining({
+        attemptId: (failure as ReleaseAttemptNotStarted).attempt.attemptId,
+        leaseChild: null,
+        deadlineAt: iso(host.file.plan.prepare.deadlineAt),
+      }),
+    ]);
+    // A later attempt of an update that has one is refused without a record.
+    await expect(
+      launchReleaseAttempt(host.deps, {
+        update,
+        mode: "resolve",
+        root: maintenanceReleaseRoot(host.file),
+        cancelled: () => false,
+        signal: AbortSignal.timeout(5000),
+      }),
+    ).rejects.toMatchObject({ errorClass: "release_refused" });
+    expect(services.listReleaseAttempts(host.infraDir, launched.updateId)).toHaveLength(1);
   });
 
   it("launches no resolve with less than ten minutes before its child's deadline", async () => {

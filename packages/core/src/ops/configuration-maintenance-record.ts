@@ -93,6 +93,9 @@ const maintenanceRecordObjectSchema = z.strictObject({
     .nullable(),
   /** Set in a release maintenance once its helper was launched; null in a configuration one. */
   release: releaseMaintenanceSchema.nullable(),
+  /** Why a release maintenance's helper launch was refused before any update
+   * record was written; absent otherwise. */
+  releaseRefusal: z.string().min(1).max(1024).nullable().optional(),
   state: z.enum(["preparing", "prepared", "applying", "settling", "settled", "recovery_required"]),
   generation: z.enum(["not_started", "committed", "not_committed", "unknown"]),
   appliedRevisionId: revision.nullable(),
@@ -128,6 +131,7 @@ function checkMaintenancePlan(
         (value.release?.outcome != null && value.steps[0]?.state !== "terminal")
       : value.steps[0]?.phase !== "configuration-commit" ||
         value.release !== null ||
+        (value.releaseRefusal ?? null) !== null ||
         value.settlementRefusedAt !== null ||
         value.steps.some((step) => step.phase === "release-handoff")) ||
     value.steps.filter((step) => step.phase === "configuration-commit").length > 1 ||
@@ -207,6 +211,8 @@ export type MaintenanceEvent =
       outcome: MaintenanceStepOutcome;
       /** The generation step's committed revision. */
       appliedRevisionId?: string;
+      /** A release launch's refusal message, when it was refused before any update record. */
+      refusal?: string;
     }
   | { type: "handoff_launched"; containerId: string | null }
   | { type: "helper_exited"; outcome: MaintenanceStepOutcome }
@@ -493,6 +499,7 @@ export function transitionMaintenance(
           refuse("conflict");
         target.state = "terminal";
         target.outcome = event.outcome;
+        if (event.refusal) record.releaseRefusal = event.refusal.slice(0, 1024);
         record.generation = "not_committed";
         record.followUp = "contained";
         effects.push({ type: "apply_failed", outcome: event.outcome });
@@ -740,11 +747,17 @@ export function transitionMaintenance(
       }
       record.state = "recovery_required";
       break;
-    case "operator_settled":
+    case "operator_settled": {
       if (record.state === "settled") return unchanged();
       if (record.state !== "settling") refuse("conflict");
+      // The data links a committed release still owed are not applied once the
+      // operator settled it: they are recorded failed, for the converge to apply.
+      const launched = record.release;
+      if (launched?.outcome === "committed" && launched.hardlinks === null)
+        launched.hardlinks = "failed";
       settleRelease();
       break;
+    }
     case "resolve": {
       if (record.state !== "recovery_required") refuse("conflict");
       const release = isReleaseMaintenance(record);

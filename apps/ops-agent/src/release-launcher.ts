@@ -96,6 +96,15 @@ export class ReleaseAttemptNotStarted extends Error {
   }
 }
 
+/** The data links were not applied for a passing reason (the agent stops, or
+ * data-manager is busy); nothing about them is final. */
+export class ReleaseLinksDeferred extends Error {
+  constructor(cause: unknown) {
+    super("The committed generation's data links were not applied yet", { cause });
+    this.name = "ReleaseLinksDeferred";
+  }
+}
+
 const sleepFor = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
     if (signal.aborted) return resolve();
@@ -188,19 +197,35 @@ export async function launchReleaseAttempt(
   signal.throwIfAborted();
   if (!input.update && !input.create) throw Error("A new update needs its record");
   const to = input.update?.to ?? (input.create as ReleaseUpdateDraft).to;
-  const version = (await helperInterfaceVersion(
-    deps,
-    to,
-    input.update?.version,
-    signal,
-  )) as ReleaseAttemptRecord["version"];
-  const facts = await deps.launchFacts(signal);
-  const now = deps.now();
-  const deadlines = releaseHelperDeadlines(now, root.owner.deadlineAt);
-  if (!deadlines) throw Error("No release helper attempt fits before the root's deadline");
   const updateId = input.update?.updateId ?? randomUUID();
   const attemptId = randomUUID();
   const attemptNumber = input.update ? services.nextAttemptNumber(deps.infraDir, updateId) : 1;
+  let version: ReleaseAttemptRecord["version"];
+  let facts: ReleaseHelperLaunchFacts;
+  let deadlines: NonNullable<ReturnType<typeof releaseHelperDeadlines>>;
+  let now: number;
+  try {
+    version = (await helperInterfaceVersion(
+      deps,
+      to,
+      input.update?.version,
+      signal,
+    )) as ReleaseAttemptRecord["version"];
+    facts = await deps.launchFacts(signal);
+    now = deps.now();
+    const fits = releaseHelperDeadlines(now, root.owner.deadlineAt);
+    if (!fits) throw Error("No release helper attempt fits before the root's deadline");
+    deadlines = fits;
+  } catch (error) {
+    // An update written without its first attempt ends once no attempt can
+    // ever start: that attempt is written without a helper.
+    if (input.update && attemptNumber === 1 && launchNeverStarts(deps, root, error))
+      throw new ReleaseAttemptNotStarted(
+        unstartedFirstAttempt(deps, input.update, attemptId, input.mode, root),
+        error,
+      );
+    throw error;
+  }
   const tree = releaseLeaseTree({
     root: { owner: root.owner, ownerKind: root.ownerKind, targets: root.targets },
     step: root.step,
@@ -235,6 +260,7 @@ export async function launchReleaseAttempt(
     launcherContainerId: null,
   } satisfies ReleaseAttemptRecord);
   const attempt = { updateId, attemptId, attemptNumber };
+  let runIssued = false;
   try {
     // Both children are recorded before the container exists.
     await deps.leases.delegate({ leaseId: root.leaseId, child: tree.step });
@@ -251,6 +277,7 @@ export async function launchReleaseAttempt(
       ?.children.find((entry) => entry.key === tree.helper.key);
     if (child?.state !== "held" || input.cancelled() || signal.aborted)
       throw Error("The release helper launch was cancelled");
+    runIssued = true;
     const started = await deps.runDocker(
       releaseHelperRunArgs(facts, {
         rootDir: deps.rootDir,
@@ -263,8 +290,60 @@ export async function launchReleaseAttempt(
     const containerId = started.trim();
     return { ...attempt, containerId: /^[a-f0-9]{64}$/.test(containerId) ? containerId : null };
   } catch (error) {
+    if (!runIssued) throw new ReleaseAttemptNotStarted(attempt, error);
+    // A `docker run` that failed or timed out may still have created or
+    // started the helper: only an attempt without a container never started.
+    let container: Awaited<ReturnType<typeof findReleaseHelper>>;
+    try {
+      container = await findReleaseHelper(deps, attemptId);
+    } catch (lookup) {
+      console.warn("The release helper's container could not be looked up", lookup);
+      // Whether it started is not known: it is observed as launched.
+      return { ...attempt, containerId: null };
+    }
+    if (container)
+      return { ...attempt, containerId: /^[a-f0-9]{64}$/.test(container.id) ? container.id : null };
     throw new ReleaseAttemptNotStarted(attempt, error);
   }
+}
+
+/** Whether no attempt of this launch can ever start: the candidate's helper is
+ * refused, or no attempt fits before the root's deadline any more. */
+function launchNeverStarts(
+  deps: Pick<ReleaseLauncherDeps, "now">,
+  root: ReleaseRoot,
+  error: unknown,
+): boolean {
+  return (
+    error instanceof services.ReleaseRefusedError ||
+    releaseHelperDeadlines(deps.now(), root.owner.deadlineAt) === null
+  );
+}
+
+/** Writes the first attempt of an update whose helper can never start, with no
+ * lease child, so the launcher records its outcome and the update closes. */
+function unstartedFirstAttempt(
+  deps: Pick<ReleaseLauncherDeps, "infraDir">,
+  update: ReleaseUpdateRecord,
+  attemptId: string,
+  mode: ReleaseAttemptRecord["mode"],
+  root: ReleaseRoot,
+): Omit<LaunchedReleaseAttempt, "containerId"> {
+  services.writeReleaseRecordAtomically(
+    join(services.releaseUpdateDirectory(deps.infraDir, update.updateId), "attempt-1.json"),
+    {
+      version: update.version,
+      updateId: update.updateId,
+      attemptId,
+      mode,
+      leaseId: root.leaseId,
+      leaseChild: null,
+      deadlineAt: new Date(root.owner.deadlineAt).toISOString(),
+      launchedBy: "ops-agent",
+      launcherContainerId: null,
+    } satisfies ReleaseAttemptRecord,
+  );
+  return { updateId: update.updateId, attemptId, attemptNumber: 1 };
 }
 
 export type ReleaseObservation =
@@ -313,7 +392,7 @@ export async function observeReleaseAttempt(
   rootDeadlineAt: number = Number.MAX_SAFE_INTEGER,
 ): Promise<ReleaseObservation> {
   const container = await findReleaseHelper(deps, attempt.attemptId);
-  if (container?.state === "running" || container?.state === "restarting") {
+  if (container && services.releaseHelperContainerRunning(container.state)) {
     const stopAt = Math.min(
       Date.parse(attempt.deadlineAt) + RELEASE_HELPER_STOP_GRACE_MS,
       rootDeadlineAt,
@@ -375,12 +454,14 @@ export async function stopReleaseHelper(
   );
 }
 
-/** Removes the attempt's exited helper container once its outcome is recorded. */
+/** Removes the attempt's exited helper container once its outcome is recorded;
+ * nothing when it is gone or still counts as running. */
 export async function removeReleaseHelper(
   deps: Pick<ReleaseLauncherDeps, "runDocker">,
   attemptId: string,
 ): Promise<void> {
-  if (!(await findReleaseHelper(deps, attemptId))) return;
+  const container = await findReleaseHelper(deps, attemptId);
+  if (!container || services.releaseHelperContainerRunning(container.state)) return;
   await deps.runDocker(
     ["rm", releaseHelperContainerName(attemptId)],
     command(AbortSignal.timeout(COMMAND_TIMEOUT_MS)),
@@ -551,13 +632,8 @@ export function createReleaseMaintenanceAdapters(
         signal: input.signal,
       });
     },
-    findUpdate(file) {
-      return (
-        services
-          .listReleaseUpdates(deps.infraDir)
-          .find((update) => update.maintenanceId === file.record.maintenanceId)?.updateId ?? null
-      );
-    },
+    findUpdate: (file) =>
+      services.releaseUpdateOfMaintenance(deps.infraDir, file.record.maintenanceId),
     attempts: (updateId) => services.listReleaseAttempts(deps.infraDir, updateId),
     observe: (file, updateId, attempt) =>
       observeReleaseAttempt(deps, updateId, attempt, rootDeadline(file)),
@@ -583,6 +659,9 @@ export function createReleaseMaintenanceAdapters(
         await deps.applyLinks({ file, revisionId, signal });
         return "applied";
       } catch (error) {
+        // Stopped, or data-manager is busy: the links are applied again later.
+        if (signal.aborted || (error as { errorClass?: unknown }).errorClass === "busy")
+          throw new ReleaseLinksDeferred(error);
         console.warn("The committed generation's data links could not be applied", error);
         return "failed";
       }

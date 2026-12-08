@@ -160,7 +160,7 @@ export interface PlanConfigurationMaintenanceInput {
   signal: AbortSignal;
 }
 
-/** The attempt ids running release helper containers name in their label. */
+/** The attempt ids release helper containers that count as running name in their label. */
 export async function runningReleaseHelperAttempts(
   execFile: Source["execFile"],
   signal: AbortSignal,
@@ -170,20 +170,22 @@ export async function runningReleaseHelperAttempts(
     [
       "container",
       "ls",
+      "--all",
       "--no-trunc",
       "--filter",
       `label=${RELEASE_HELPER_CONTAINER_LABEL}`,
-      "--filter",
-      "status=running",
       "--format",
-      `{{.Label "${RELEASE_HELPER_CONTAINER_LABEL}"}}`,
+      `{{.Label "${RELEASE_HELPER_CONTAINER_LABEL}"}} {{.State}}`,
     ],
     { signal, timeout: 15000, maxBuffer: 65536 },
   );
   return listed.stdout
     .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
+    .map((line) => line.trim().split(" "))
+    .filter(
+      ([attemptId, state]) => attemptId && services.releaseHelperContainerRunning(state ?? ""),
+    )
+    .map(([attemptId]) => attemptId as string);
 }
 
 /**

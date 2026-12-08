@@ -124,6 +124,22 @@ describe("the outcome of a settled release maintenance", () => {
     });
   });
 
+  it("carries the refusal of a launch refused before it started", () => {
+    expect(
+      releaseMaintenanceOutcome(
+        settled(null, {
+          generation: "not_committed",
+          appliedRevisionId: null,
+          releaseRefusal: "1.1.0 cannot be applied by the running release's updater.",
+        }),
+      ),
+    ).toMatchObject({
+      updateId: null,
+      outcome: "contained",
+      refusal: "1.1.0 cannot be applied by the running release's updater.",
+    });
+  });
+
   it("refuses a record that is not settled or contradicts itself", () => {
     expect(releaseMaintenanceOutcome(settled({}, { state: "settling" }))).toBeNull();
     expect(releaseMaintenanceOutcome(settled({ outcome: null }))).toBeNull();

@@ -39,6 +39,7 @@ import type { OwnedServiceSnapshot } from "./owned-services";
 import {
   type LaunchedReleaseAttempt,
   ReleaseAttemptNotStarted,
+  ReleaseLinksDeferred,
   type ReleaseObservation,
 } from "./release-launcher";
 
@@ -159,6 +160,15 @@ export interface MaintenanceApplyOutcome {
   outcome: "committed" | "contained" | "running" | "unknown";
   record: MaintenanceRecord;
   generation: unknown;
+}
+
+/** The message of a release refusal (`release_refused`); undefined for any other error. */
+function refusalMessage(error: unknown): string | undefined {
+  return error instanceof Error &&
+    (error as { errorClass?: unknown }).errorClass === "release_refused" &&
+    error.message
+    ? error.message
+    : undefined;
 }
 
 const progressName = (maintenanceId: string) => `${z.uuid().parse(maintenanceId)}.handoff.json`;
@@ -417,13 +427,33 @@ export class ConfigurationMaintenance {
   private readonly redriving = new Map<string, Promise<void>>();
   private ticking: Promise<void> | undefined;
 
+  /** Settled release maintenances whose exited helper containers were removed. */
+  private readonly helpersRemoved = new Set<string>();
+
+  /**
+   * @param lifetime Aborts when the agent stops. A release helper's
+   * observation, its resolve launch and the data links run under it rather
+   * than under the signal of whichever request or check started them, which
+   * only stops waiting for them.
+   */
   constructor(
     private readonly installation: ControlInstallation,
     private readonly adapters: MaintenanceAdapters,
+    private readonly lifetime: AbortSignal = new AbortController().signal,
   ) {}
 
   read(maintenanceId: string): MaintenanceFile {
     return readMaintenance(this.installation, maintenanceId);
+  }
+
+  /** The agent's lifetime, bounded by the maintenance's deadline: what a helper launch waits under. */
+  private launchSignal(file: MaintenanceFile): AbortSignal {
+    return AbortSignal.any([
+      this.lifetime,
+      AbortSignal.timeout(
+        Math.max(0, file.plan.prepare.deadlineAt - this.adapters.now().getTime()),
+      ),
+    ]);
   }
 
   /** Applies one event and writes the new record; nothing is written when it is refused. */
@@ -548,8 +578,24 @@ export class ConfigurationMaintenance {
         case "apply_release_hardlinks": {
           let result: "unchanged" | "applied" | "failed";
           try {
-            result = await this.releaseAdapters().applyHardlinks(file, effect.revisionId, signal);
+            // Under the agent's lifetime: a caller's signal ending is no reason to fail them.
+            result = await this.releaseAdapters().applyHardlinks(
+              file,
+              effect.revisionId,
+              this.lifetime,
+            );
           } catch (error) {
+            // Nothing is recorded when the agent stops, or while data-manager
+            // is busy before the maintenance's deadline: the record stays
+            // settling and the agent's check applies them again.
+            if (this.lifetime.aborted) throw error;
+            if (
+              error instanceof ReleaseLinksDeferred &&
+              this.adapters.now().getTime() < file.plan.prepare.deadlineAt
+            ) {
+              console.warn("Release data links are applied again later", maintenanceId, error);
+              return outcome;
+            }
             console.warn("Release data links could not be applied", maintenanceId, error);
             result = "failed";
           }
@@ -788,7 +834,9 @@ export class ConfigurationMaintenance {
             updateId: error.attempt.updateId,
             attemptId: error.attempt.attemptId,
             outcome: "contained",
-            message: "The release helper could not be started; nothing was changed",
+            message:
+              refusalMessage(error.cause) ??
+              "The release helper could not be started; nothing was changed",
           });
           const attempt = release
             .attempts(error.attempt.updateId)
@@ -804,11 +852,13 @@ export class ConfigurationMaintenance {
         // An update record written without its attempt is launched again by
         // the agent's check; otherwise nothing of the update was written.
         if (release.findUpdate(file) !== null) return [];
+        const refusal = refusalMessage(error);
         return (
           await this.change(maintenanceId, {
             type: "step_terminal",
             ordinal: 0,
             outcome: "failed_without_effect",
+            ...(refusal ? { refusal } : {}),
           })
         ).effects;
       }
@@ -918,6 +968,9 @@ export class ConfigurationMaintenance {
           })
         ).effects;
       } catch (error) {
+        // The agent stops: nothing is final; the restarted agent observes the
+        // update again.
+        if (this.lifetime.aborted) throw error;
         if (error instanceof ReleaseAttemptNotStarted) {
           await this.change(maintenanceId, {
             type: "release_resolve_launched",
@@ -936,23 +989,30 @@ export class ConfigurationMaintenance {
         this.launching.delete(maintenanceId);
       }
     }
+    this.lifetime.throwIfAborted();
     return unknown(attempt, "The release helper exited without an outcome");
   }
 
   /** Observes the release helper of an applying release maintenance and
-   * records its outcome; one observation per maintenance runs at a time. */
+   * records its outcome; one observation per maintenance runs at a time. It
+   * runs under the agent's lifetime: `signal` only ends the caller's wait. */
   observeRelease(maintenanceId: string, signal: AbortSignal): Promise<void> {
-    if (this.launching.has(maintenanceId)) return Promise.resolve();
-    const running = this.observingRelease.get(maintenanceId);
-    if (running) return waitWithSignal(running, signal);
-    const observation = this.observeReleaseOnce(maintenanceId, signal).finally(() =>
-      this.observingRelease.delete(maintenanceId),
-    );
-    this.observingRelease.set(maintenanceId, observation);
-    return observation;
+    let observation = this.observingRelease.get(maintenanceId);
+    if (!observation) {
+      // A launch an apply runs is not observed meanwhile.
+      if (this.launching.has(maintenanceId)) return Promise.resolve();
+      observation = this.observeReleaseOnce(maintenanceId).finally(() =>
+        this.observingRelease.delete(maintenanceId),
+      );
+      // A failure reaches the callers still waiting; one nobody awaits is retried later.
+      observation.catch(() => undefined);
+      this.observingRelease.set(maintenanceId, observation);
+    }
+    return waitWithSignal(observation, signal);
   }
 
-  private async observeReleaseOnce(maintenanceId: string, signal: AbortSignal): Promise<void> {
+  private async observeReleaseOnce(maintenanceId: string): Promise<void> {
+    const signal = this.lifetime;
     const release = this.releaseAdapters();
     let file = this.read(maintenanceId);
     if (
@@ -980,7 +1040,7 @@ export class ConfigurationMaintenance {
         // ran: that attempt is launched now for the same update.
         await this.run(
           maintenanceId,
-          await this.launchRelease(maintenanceId, file, signal),
+          await this.launchRelease(maintenanceId, file, this.launchSignal(file)),
           signal,
         );
         return;
@@ -1020,21 +1080,24 @@ export class ConfigurationMaintenance {
     const effects =
       observation.state === "exited"
         ? await this.concludeRelease(maintenanceId, attempt, observation.progress)
-        : await this.releaseWithoutOutcome(maintenanceId, attempt, signal);
+        : await this.releaseWithoutOutcome(maintenanceId, attempt, this.launchSignal(file));
     await this.run(maintenanceId, effects, signal);
   }
 
   /** Re-issues what a settling release maintenance still owes: the fence
    * settlement, then the committed generation's data links. */
   private redriveRelease(maintenanceId: string, signal: AbortSignal): Promise<void> {
-    const running = this.redriving.get(maintenanceId);
-    if (running) return waitWithSignal(running, signal);
-    const work = (async () => {
-      const next = await this.change(maintenanceId, { type: "startup", fenceDelegated: true });
-      await this.run(maintenanceId, next.effects, signal);
-    })().finally(() => this.redriving.delete(maintenanceId));
-    this.redriving.set(maintenanceId, work);
-    return work;
+    let work = this.redriving.get(maintenanceId);
+    if (!work) {
+      // Under the agent's lifetime; `signal` only ends the caller's wait.
+      work = (async () => {
+        const next = await this.change(maintenanceId, { type: "startup", fenceDelegated: true });
+        await this.run(maintenanceId, next.effects, this.lifetime);
+      })().finally(() => this.redriving.delete(maintenanceId));
+      work.catch(() => undefined);
+      this.redriving.set(maintenanceId, work);
+    }
+    return waitWithSignal(work, signal);
   }
 
   /** Startup: a preparation without a delegated fence settles; an attempted step
@@ -1100,7 +1163,28 @@ export class ConfigurationMaintenance {
       } catch (error) {
         console.warn("Configuration maintenance check failed", maintenanceId, error);
       }
+      if (
+        isReleaseMaintenance(record) &&
+        (record.state === "settling" || record.state === "settled")
+      )
+        await this.removeReleaseHelpers(maintenanceId).catch((error: unknown) =>
+          console.warn("Release helper container removal failed", maintenanceId, error),
+        );
     }
+  }
+
+  /** Removes the exited helper containers of the maintenance's attempts once
+   * their outcome is recorded, which a stop right after recording it left
+   * behind. Each settled maintenance is cleaned once per agent process. */
+  private async removeReleaseHelpers(maintenanceId: string): Promise<void> {
+    if (this.helpersRemoved.has(maintenanceId)) return;
+    const { record } = this.read(maintenanceId);
+    if (record.state !== "settling" && record.state !== "settled") return;
+    const release = this.releaseAdapters();
+    if (record.release)
+      for (const attempt of release.attempts(record.release.updateId))
+        if (attempt.leaseId === record.leaseId) await release.remove(attempt.attemptId);
+    if (record.state === "settled") this.helpersRemoved.add(maintenanceId);
   }
 
   handoffPending(): ReadonlySet<string> {

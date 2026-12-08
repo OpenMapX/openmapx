@@ -15,6 +15,7 @@ type ReleaseRecorded = {
   outcome: "committed" | "contained" | "rolled_back" | "partial" | "unknown";
   failedService: string | null;
   message: string | null;
+  refusal?: string;
 };
 const host = {
   registryDown: false,
@@ -131,6 +132,7 @@ vi.mock("../trusted-config-outcome", () => ({
 }));
 
 const { runGuardedSystemRelease } = await import("../system-release-application");
+const { AdminJobFailure, JobObservationPending } = await import("../admin-job-failure");
 
 function context(payload: Record<string, unknown> = {}): JobContext {
   current = {
@@ -251,6 +253,49 @@ describe("the release helper's outcome", () => {
     host.release = { updateId: null, outcome: "contained", failedService: null, message: null };
     await expect(runGuardedSystemRelease(context())).rejects.toMatchObject({
       result: { operation: "apply", updateId: null, outcome: "contained" },
+    });
+  });
+
+  it("shows the refusal's own message for a launch refused before it started", async () => {
+    const refusal = "1.1.0 cannot be applied by the running release's updater.";
+    host.release = {
+      updateId: null,
+      outcome: "contained",
+      failedService: null,
+      message: null,
+      refusal,
+    };
+    const failure = await runGuardedSystemRelease(context()).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(AdminJobFailure);
+    expect((failure as Error).message).toBe(refusal);
+    expect(failure).toMatchObject({ result: { updateId: null, outcome: "contained" } });
+  });
+
+  it("names no previous release when it cannot be read, and still applies the update", async () => {
+    executeAdminOperation.mockImplementationOnce(async (_ctx, operation) => {
+      host.kinds.push(operation.kind);
+      return { backupId: "pre-update" };
+    });
+    executeAdminOperation.mockImplementationOnce(async (_ctx, operation) => {
+      host.kinds.push(operation.kind);
+      host.imagesPresent = true;
+      return { images: [] };
+    });
+    executeAdminOperation.mockImplementationOnce(async () => {
+      throw new Error("agent busy");
+    });
+    host.release = { updateId, outcome: "rolled_back", failedService: "api", message: null };
+    await expect(runGuardedSystemRelease(context())).rejects.toThrow(
+      "The update failed at api; the previous release was restored automatically.",
+    );
+    expect(host.kinds).toContain("configurationMaintenance.prepare");
+  });
+
+  it("fails as needing recovery when the recorded outcome cannot be read", async () => {
+    host.release = { updateId: "not-an-id", outcome: "committed" } as unknown as ReleaseRecorded;
+    await expect(runGuardedSystemRelease(context())).rejects.toBeInstanceOf(JobObservationPending);
+    await expect(runGuardedSystemRelease(context())).rejects.toMatchObject({
+      reason: "recovery_required",
     });
   });
 });

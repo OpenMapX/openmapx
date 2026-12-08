@@ -776,6 +776,49 @@ describe("release maintenance transitions", () => {
     ).toBe(false);
   });
 
+  it("records the owed data links failed when the operator settles a committed release", () => {
+    const refused = run(releaseRunning(), exited("committed", committedRevisionId), {
+      type: "settlement_refused",
+    }).record;
+    const settled = run(refused, { type: "operator_settled" });
+    expect(settled.record).toMatchObject({
+      state: "settled",
+      generation: "committed",
+      release: { outcome: "committed", hardlinks: "failed" },
+    });
+    expect(settled.effects).toEqual([{ type: "release_lease" }]);
+    // Other outcomes owe no links here: `partial` leaves them to finishing the update.
+    const partial = run(
+      releaseRunning(),
+      exited("partial", committedRevisionId),
+      { type: "settlement_refused" },
+      { type: "operator_settled" },
+    ).record;
+    expect(partial).toMatchObject({ state: "settled", release: { hardlinks: null } });
+  });
+
+  it("keeps a launch refusal's message, only in a release maintenance", () => {
+    const refused = run(
+      releaseRecord(),
+      { type: "fence_prepared", fence: fence("prepared") },
+      { type: "apply", apiJobId },
+      { type: "step_start", ordinal: 0 },
+      {
+        type: "step_terminal",
+        ordinal: 0,
+        outcome: "failed_without_effect",
+        refusal: "1.1.0 cannot be applied by the running release's updater.",
+      },
+    ).record;
+    expect(refused).toMatchObject({
+      release: null,
+      releaseRefusal: "1.1.0 cannot be applied by the running release's updater.",
+    });
+    expect(maintenanceRecordSchema.safeParse({ ...prepared(), releaseRefusal: "no" }).success).toBe(
+      false,
+    );
+  });
+
   it("resolves an unknown release by the operator's answer, and never as committed without a revision", () => {
     const recovering = (applied: string | null): MaintenanceRecord => ({
       ...run(releaseRunning(), exited("unknown", applied)).record,

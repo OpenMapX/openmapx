@@ -52,7 +52,27 @@ const releaseOutcomeSchema = z.object({
   outcome: z.enum(RELEASE_OUTCOMES),
   failedService: z.string().max(128).nullable(),
   message: z.string().max(1024).nullable(),
+  refusal: z.string().min(1).max(1024).optional(),
 });
+
+/** The release running before the update, for the outcome's wording only: a
+ * failure to read it leaves it unnamed and never fails the update. */
+async function runningReleaseId(ctx: JobContext): Promise<string | null> {
+  try {
+    const running = await executeAdminJobOperation(
+      ctx,
+      { kind: "release.inspect" },
+      "admin-job.guarded-release.inspect",
+    );
+    return running.currentReleaseId ?? null;
+  } catch (error) {
+    ctx.signal.throwIfAborted();
+    await ctx.log(
+      `The running release could not be read: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return null;
+  }
+}
 export async function runGuardedSystemRelease(ctx: JobContext): Promise<Record<string, unknown>> {
   const payload = guardedSystemReleasePayloadSchema.parse(ctx.payload);
   if (ctx.jobType !== "system.update" || !ctx.execution)
@@ -100,11 +120,7 @@ export async function runGuardedSystemRelease(ctx: JobContext): Promise<Record<s
       "admin-job.release.images",
     );
     if (!fixed) {
-      const running = await executeAdminJobOperation(
-        ctx,
-        { kind: "release.inspect" },
-        "admin-job.guarded-release.inspect",
-      );
+      const fromRelease = await runningReleaseId(ctx);
       const current = await inspectPlatformConfiguration(),
         reviewed = await previewPlatformConfiguration({
           actorId,
@@ -120,7 +136,7 @@ export async function runGuardedSystemRelease(ctx: JobContext): Promise<Record<s
         previewFingerprint: reviewed.preview.previewFingerprint,
         expectedCurrentRevisionId: reviewed.preview.expectedCurrentRevisionId,
         confirmations: reviewed.preview.requiredConfirmation,
-        fromRelease: running.currentReleaseId ?? null,
+        fromRelease,
       });
       const result = { ...ctx.checkpointResult, _systemRelease: fixed };
       await ctx.checkpoint(result, 15);
@@ -153,10 +169,19 @@ export async function runGuardedSystemRelease(ctx: JobContext): Promise<Record<s
   );
   const configuration = parseTrustedConfigurationApplyOutcome(result.configuration);
   // The candidate's release helper applied the update; the job ends with its outcome.
-  const applied = releaseOutcomeSchema.safeParse(ctx.checkpointResult?._release);
+  const recorded = ctx.checkpointResult?._release;
+  const applied = releaseOutcomeSchema.safeParse(recorded);
+  // A recorded outcome that cannot be read is never taken for a configuration apply.
+  if (recorded !== undefined && !applied.success)
+    throw new JobObservationPending(
+      "recovery_required",
+      "The update's recorded outcome cannot be read",
+    );
   if (applied.success) {
     const { updateId, outcome } = applied.data,
       output = { operation: "apply", updateId, outcome };
+    // A launch refused before it started shows the refusal itself.
+    if (applied.data.refusal !== undefined) throw new AdminJobFailure(applied.data.refusal, output);
     if (outcome !== "committed")
       throw new AdminJobFailure(
         releaseOutcomeBanner({

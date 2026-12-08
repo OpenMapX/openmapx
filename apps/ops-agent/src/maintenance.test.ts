@@ -1590,8 +1590,203 @@ describe("a release maintenance", () => {
     });
   });
 
+  /** The record as an agent that stopped before recording its launch left it. */
+  const forgetLaunch = () => {
+    const file = readMaintenance(release.installation, releaseId);
+    writePrivateRecord(
+      installationState(release.installation),
+      "maintenance",
+      `${releaseId}.json`,
+      {
+        ...file,
+        record: { ...file.record, release: null },
+      },
+    );
+  };
+
+  it("keeps the root and the children held while the update record cannot be read", async () => {
+    warn();
+    await apply();
+    forgetLaunch();
+    const updateFile = join(
+      services.releaseUpdateDirectory(release.infraDir, release.updateId()),
+      "update.json",
+    );
+    writeFileSync(updateFile, "{", { mode: 0o600 });
+    await tick();
+    await tick();
+    expect(record()).toMatchObject({
+      state: "applying",
+      release: null,
+      steps: [{ state: "attempted" }],
+    });
+    expect(release.leases.readSync(release.leaseId)?.children.map((child) => child.state)).toEqual([
+      "held",
+      "held",
+    ]);
+    expect(release.order).toEqual([]);
+  });
+
+  it("ends an update written without its attempt contained when the candidate's helper is refused", async () => {
+    warn();
+    const host = release.adapters.release;
+    if (!host) throw Error("No release adapters");
+    const launch = host.launch;
+    const updateId = "37777777-7777-4777-8777-777777777777";
+    // The agent stopped after writing update.json and before the attempt.
+    host.launch = async (file) => {
+      const candidate = file.plan.release;
+      if (!candidate) throw Error("No release");
+      services.writeReleaseRecordAtomically(
+        join(services.releaseUpdateDirectory(release.infraDir, updateId), "update.json"),
+        {
+          version: 1,
+          updateId,
+          apiJobId: releaseApiJobId,
+          maintenanceId: releaseId,
+          from: {
+            releaseId: "1.0.0",
+            manifestDigest: `sha256:${"9".repeat(64)}`,
+            ociDigest: null,
+            revisionId: fromRevision,
+            agentImageId: `sha256:${"a".repeat(64)}`,
+          },
+          to: {
+            releaseId: candidate.releaseId,
+            manifestDigest: `sha256:${candidate.manifestDigest}`,
+            ociDigest: null,
+            imagePrefix: candidate.imagePrefix,
+            manifest: candidate.canonicalManifest,
+            helperImageId: `sha256:${"b".repeat(64)}`,
+          },
+          backupId: null,
+          createdAt: new Date(release.clock.now).toISOString(),
+        },
+      );
+      throw Error("The agent stopped");
+    };
+    await apply();
+    expect(record()).toMatchObject({ state: "applying", release: null });
+    host.launch = launch;
+    release.docker.label = "2";
+    await tick();
+    expect(record()).toMatchObject({
+      state: "settled",
+      generation: "not_committed",
+      release: { updateId, outcome: "contained", attemptNumber: 1 },
+    });
+    expect(record().release?.message).toMatch(/cannot be applied by the running release's updater/);
+    expect(services.openReleaseUpdate(release.infraDir)).toBeNull();
+    expect(release.leases.readSync(release.leaseId)).toBeUndefined();
+  });
+
+  it("records the refusal of a helper launch refused before any update record", async () => {
+    warn();
+    release.docker.label = "2";
+    await apply();
+    expect(record()).toMatchObject({
+      release: null,
+      releaseRefusal: expect.stringMatching(/cannot be applied by the running release's updater/),
+    });
+  });
+
+  it("does not let a check's own timeout end a resolve launch waiting for other operations", async () => {
+    warn();
+    await apply();
+    release.helperExits({ outcome: null });
+    let others = 1;
+    release.deps.otherActiveOperations = () => others;
+    await release.maintenance.tick(AbortSignal.timeout(30));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(record()).toMatchObject({ state: "applying", release: { resolveAttempts: 0 } });
+    others = 0;
+    await tick();
+    expect(record()).toMatchObject({
+      state: "applying",
+      release: { attemptNumber: 2, resolveAttempts: 1, outcome: null },
+    });
+    expect(services.readReleaseProgress(release.infraDir, release.updateId())?.outcome).toBeNull();
+  });
+
+  it("records no outcome when the agent stops while a resolve launch waits", async () => {
+    warn();
+    await apply();
+    release.helperExits({ outcome: null });
+    const lifetime = new AbortController();
+    const agent = new ConfigurationMaintenance(
+      release.installation,
+      release.adapters,
+      lifetime.signal,
+    );
+    release.deps.otherActiveOperations = () => 1;
+    const check = agent.tick(signal());
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    lifetime.abort();
+    await check;
+    expect(record()).toMatchObject({
+      state: "applying",
+      release: { resolveAttempts: 0, outcome: null },
+    });
+    expect(services.readReleaseProgress(release.infraDir, release.updateId())?.outcome).toBeNull();
+  });
+
+  it("leaves the data links owed when the agent stops or data-manager is busy, and applies them later", async () => {
+    warn();
+    release.generation.plans[helperRevision] = [
+      { source: "data/source-osm", target: "data/motis/osm" },
+    ];
+    const lifetime = new AbortController();
+    const agent = new ConfigurationMaintenance(
+      release.installation,
+      release.adapters,
+      lifetime.signal,
+    );
+    const applyLinks = release.deps.applyLinks;
+    release.deps.applyLinks = async () => {
+      lifetime.abort();
+      throw Error("aborted");
+    };
+    await agent.applySteps(releaseId, releaseApiJobId, signal());
+    release.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    await agent.tick(signal());
+    expect(record()).toMatchObject({ state: "settling", release: { hardlinks: null } });
+    release.deps.applyLinks = async () => {
+      throw Object.assign(new OpsExecutionFailure("busy", {}), {});
+    };
+    await tick();
+    expect(record()).toMatchObject({ state: "settling", release: { hardlinks: null } });
+    release.deps.applyLinks = applyLinks;
+    await tick();
+    expect(record()).toMatchObject({ state: "settled", release: { hardlinks: "applied" } });
+    expect(release.leases.readSync(release.leaseId)).toBeUndefined();
+  });
+
+  it("removes an exited helper container a stop left behind after its outcome was recorded", async () => {
+    await apply();
+    const [attempt] = services.listReleaseAttempts(release.infraDir, release.updateId());
+    if (!attempt) throw Error("No attempt");
+    const host = release.adapters.release;
+    if (!host) throw Error("No release adapters");
+    const remove = host.remove;
+    host.remove = async () => {
+      throw Error("the agent stopped");
+    };
+    release.helperExits({ outcome: "rolled_back" });
+    await tick();
+    expect(record().state).toBe("settled");
+    expect(release.docker.containers.get(attempt.attemptId)?.state).toBe("exited");
+    host.remove = remove;
+    const restarted = new ConfigurationMaintenance(release.installation, release.adapters);
+    await restarted.recover(signal());
+    expect(release.docker.containers.size).toBe(0);
+    const calls = release.docker.calls.length;
+    await restarted.tick(signal());
+    expect(release.docker.calls).toHaveLength(calls);
+  });
+
   describe("while an update is open", () => {
-    const runningHelpers: string[] = [];
+    /** Helper containers by attempt id, with their Docker state. */
+    const helpers: [string, string][] = [];
     const plan = async (infraDir: string) => {
       const runtime = {} as OpsRuntime;
       registerConfigurationMaintenanceSource(runtime, {
@@ -1599,7 +1794,7 @@ describe("a release maintenance", () => {
         candidateSource: { directory: join(infraDir, "missing-candidates") },
         stack: {} as Source["stack"],
         execFile: (async () => ({
-          stdout: runningHelpers.map((id) => `${id}\n`).join(""),
+          stdout: helpers.map(([id, state]) => `${id} ${state}\n`).join(""),
           stderr: "",
         })) as unknown as Source["execFile"],
         loadAuthority: async () => {
@@ -1618,7 +1813,7 @@ describe("a release maintenance", () => {
       });
     };
     beforeEach(() => {
-      runningHelpers.length = 0;
+      helpers.length = 0;
     });
 
     it("refuses a prepare of either mode with a conflict naming the update", async () => {
@@ -1633,12 +1828,14 @@ describe("a release maintenance", () => {
       );
     });
 
-    it("does not count an update whose helper still runs as open", async () => {
+    it("does not count an update whose helper still runs, or restarts, as open", async () => {
       await apply();
       const [attempt] = services.listReleaseAttempts(release.infraDir, release.updateId());
-      runningHelpers.push(attempt?.attemptId ?? "");
+      helpers.push([attempt?.attemptId ?? "", "restarting"]);
       // Past the refusal, the candidate is read: there is none here.
       await expect(plan(release.infraDir)).rejects.toThrow("Configuration candidate missing");
+      helpers[0] = [attempt?.attemptId ?? "", "exited"];
+      await expect(plan(release.infraDir)).rejects.toMatchObject({ errorClass: "conflict" });
     });
 
     it("refuses as needing recovery when an update record cannot be read", async () => {

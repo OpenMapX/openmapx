@@ -108,6 +108,8 @@ export interface MaintenanceRuntimeDeps {
   /** Operations other than the running apply that replacing the agent would end. */
   otherActiveOperations(): number;
   now?: () => Date;
+  /** Aborts when the agent stops. */
+  lifetime?: AbortSignal;
 }
 
 /** The candidate source the installed maintenance source must carry. */
@@ -749,7 +751,7 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
       }
     },
   };
-  const maintenance = new ConfigurationMaintenance(installation, adapters);
+  const maintenance = new ConfigurationMaintenance(installation, adapters, deps.lifetime);
 
   /** Turns a record a handler cannot return into the operation's failure. */
   const failIf = (record: MaintenanceRecord) => {

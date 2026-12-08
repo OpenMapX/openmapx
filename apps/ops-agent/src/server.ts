@@ -201,6 +201,8 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
   if (options.controlInstallation)
     keepExecutionRowsIn(options.controlInstallation, table.executionRows());
   const activeStreams = () => options.artifactTransfers?.activeStreams ?? 0;
+  /** Aborts as the agent closes: a release helper's observation and data links run until then. */
+  const maintenanceLifetime = new AbortController();
   /** The configuration maintenance runs its steps through the same claim and
    * dispatch as any operation, each under its own lease child. */
   const maintenanceRuntime = options.controlInstallation
@@ -208,6 +210,7 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
         runtime,
         installation: options.controlInstallation,
         journal,
+        lifetime: maintenanceLifetime.signal,
         ...(options.now ? { now: options.now } : {}),
         otherActiveOperations: () => otherActiveOperations(table, activeStreams),
         async runStepOperation(operation, context, payload) {
@@ -296,6 +299,7 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
   let maintenanceCheck: ReturnType<typeof setInterval> | undefined;
   app.addHook("preClose", async () => {
     clearInterval(maintenanceCheck);
+    maintenanceLifetime.abort();
     await stopControlPrune?.();
   });
   app.addHook("onClose", () => table.close());

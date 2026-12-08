@@ -10,12 +10,15 @@ export interface ReleaseMaintenanceOutcome {
   revisionId: string | null;
   failedService: string | null;
   message: string | null;
+  /** Why the helper's launch was refused before it started; the admin sees this message. */
+  refusal?: string;
 }
 
 /**
  * The outcome of a settled release maintenance; null when the record is not
  * settled or contradicts itself. A maintenance that ended before its helper
- * was launched (a refused launch, or an abandon) changed nothing: `contained`.
+ * was launched (a refused launch, or an abandon) changed nothing: `contained`,
+ * with the refusal's message when it was refused.
  */
 export function releaseMaintenanceOutcome(
   settled: MaintenanceRecord,
@@ -30,6 +33,7 @@ export function releaseMaintenanceOutcome(
           revisionId: null,
           failedService: null,
           message: null,
+          ...(settled.releaseRefusal ? { refusal: settled.releaseRefusal } : {}),
         }
       : null;
   const { outcome } = release;

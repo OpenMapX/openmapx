@@ -176,8 +176,8 @@ export class FakeDocker {
   readonly calls: string[][] = [];
   label = "1";
   failRun = false;
-  /** Called as `docker run` is, before it starts anything. */
-  onRun: (() => void) | undefined;
+  /** Called as `docker run` is, with the attempt it runs, before it starts anything. */
+  onRun: ((attemptId: string) => void) | undefined;
   readonly containers = new Map<string, { id: string; state: string }>();
   private next = 0;
 
@@ -186,9 +186,9 @@ export class FakeDocker {
     const value = (flag: string) => args[args.indexOf(flag) + 1] ?? "";
     if (args[0] === "image" && args[1] === "inspect") return `${this.label}\n`;
     if (args[0] === "run") {
-      this.onRun?.();
-      if (this.failRun) throw Error("docker run failed");
       const attemptId = value("--label").split("=")[1] ?? "";
+      this.onRun?.(attemptId);
+      if (this.failRun) throw Error("docker run failed");
       const id = createHash("sha256").update(`helper-${this.next++}`).digest("hex");
       this.containers.set(attemptId, { id, state: "running" });
       return `${id}\n`;
