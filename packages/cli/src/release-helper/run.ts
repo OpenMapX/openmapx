@@ -13,6 +13,7 @@ import { services as coreServices } from "@openmapx/core/server";
 import { runApplyMode } from "./apply";
 import { type LoadedAttempt, loadAttempt } from "./attempt";
 import { runPlanMode } from "./plan";
+import { runResolveMode } from "./resolve";
 
 const MESSAGE_LENGTH = 512;
 
@@ -55,13 +56,14 @@ export async function runReleaseHelper(env: NodeJS.ProcessEnv = process.env): Pr
       await runPlanMode({ rootDir, attempt: loaded.attempt });
       return 0;
     }
-    if (loaded.attempt.mode === "apply") {
+    const mode = loaded.attempt.mode;
+    if (mode === "apply" || mode === "resolve") {
       // `docker stop` cancels forward work; restoring and the outcome still follow.
       const cancel = new AbortController();
       const stop = () => cancel.abort();
       process.once("SIGTERM", stop);
       try {
-        await runApplyMode({
+        await (mode === "apply" ? runApplyMode : runResolveMode)({
           rootDir,
           attempt: loaded.attempt,
           update: loaded.update,

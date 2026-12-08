@@ -401,6 +401,8 @@ it("ends unknown and leaves a generation made current after its commit when it r
 });
 
 it("ends unknown, never contained, when its own committed generation is already current", async () => {
+  // Real time: the update was created before the helper committed G1.
+  update = { ...update, createdAt: new Date(Date.now() - 60_000).toISOString() };
   const G1 = await renderCandidate({
     rootDir,
     update: { to: candidate },
@@ -417,6 +419,37 @@ it("ends unknown, never contained, when its own committed generation is already 
   expect(docker.recreates).toEqual([]);
   expect(docker.composeRuns()).toEqual([]);
   expect(readUpdateStatus()).toMatchObject({ state: "failed", outcome: "unknown" });
+});
+
+it("does not take a generation pinning the candidate written before the update for its own commit", async () => {
+  update = { ...update, createdAt: new Date(Date.now() + HOUR).toISOString() };
+  const G2 = await renderCandidate({
+    rootDir,
+    update: { to: candidate },
+    commit: true,
+    expectedCurrentRevisionId: G0,
+  });
+  await expect(runApply()).resolves.toBe("contained");
+  expect(currentGeneration()).toBe(G2.revisionId);
+  expect(readProgress()).toMatchObject({ outcome: "contained", committedRevisionId: null });
+  expect(readProgress().message).toMatch(/not the update's original/);
+});
+
+it("does not take a generation pinning the candidate for its own commit when an earlier attempt recorded another", async () => {
+  update = { ...update, createdAt: new Date(Date.now() - 60_000).toISOString() };
+  const G2 = await renderCandidate({
+    rootDir,
+    update: { to: candidate },
+    commit: true,
+    expectedCurrentRevisionId: G0,
+  });
+  new ProgressWriter(
+    infraDir,
+    { ...attempt, attemptId: "5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d1c" },
+    testClock,
+  ).record({ committedRevisionId: G0, phase: "committed" });
+  await expect(runApply()).resolves.toBe("contained");
+  expect(currentGeneration()).toBe(G2.revisionId);
 });
 
 it("ends unknown when an earlier attempt's progress names the current generation as its commit", async () => {

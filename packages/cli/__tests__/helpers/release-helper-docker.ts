@@ -51,6 +51,7 @@ function filtersOf(args: readonly string[]): string[] {
 
 function matches(container: FakeContainer, filter: string): boolean {
   if (filter === "status=running") return container.running;
+  if (filter === "status=exited") return !container.running;
   if (!filter.startsWith("label=")) throw Error(`Unexpected filter ${filter}`);
   const label = filter.slice("label=".length);
   const at = label.indexOf("=");

@@ -227,6 +227,38 @@ export async function replaceServices(input: {
   return { replaced, verifiedAt, restartCounts, containerIds, failed: null, message: null };
 }
 
+/**
+ * The containers of services an earlier attempt verified, as a soak takes
+ * them: each one's current container and `RestartCount`, verified now. A
+ * service without a readable container is left out, so the soak fails it.
+ */
+export async function observeVerified(
+  serviceIds: readonly string[],
+  clock: HelperClock = systemClock,
+): Promise<{
+  verifiedAt: Record<string, string>;
+  restartCounts: Record<string, number>;
+  containerIds: Record<string, string>;
+}> {
+  const verifiedAt: Record<string, string> = {};
+  const restartCounts: Record<string, number> = {};
+  const containerIds: Record<string, string> = {};
+  for (const serviceId of serviceIds) {
+    let state: ContainerState;
+    try {
+      const containerId = await containerOf(serviceId);
+      if (!containerId) continue;
+      state = await inspectState(containerId);
+    } catch {
+      continue;
+    }
+    verifiedAt[serviceId] = isoAt(clock.now());
+    restartCounts[serviceId] = state.restartCount;
+    containerIds[serviceId] = state.id;
+  }
+  return { verifiedAt, restartCounts, containerIds };
+}
+
 /** Why a replaced service fails the soak, or null while it holds. */
 async function soakProblem(
   serviceId: string,
