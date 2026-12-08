@@ -122,5 +122,10 @@ export async function runFinishMode(input: {
     seed: true,
   });
   if (unreadable) return endAttempt(run, "unknown", "The update's progress is unreadable");
+  // A finish that ends `committed` leaves the committed generation's data
+  // links owed when the update's maintenance settled `partial` or `unknown`
+  // with no links recorded. The helper has no network to reach data-manager,
+  // so the agent applies them once it sees this outcome, whoever launched the
+  // attempt, and never after the update was `reverted`.
   return continueFinish(run, earlier, { resumed: false });
 }

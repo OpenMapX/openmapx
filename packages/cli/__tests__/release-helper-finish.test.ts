@@ -71,6 +71,11 @@ const finish = () =>
     signal: new AbortController().signal,
     clock: testClock,
   });
+const apiContainer = () =>
+  docker.containers.find(
+    (container) =>
+      container.serviceId === "api" && container.labels["com.docker.compose.oneoff"] !== "True",
+  );
 const unhealthy = (serviceId: string) => docker.unhealthyAfterRecreate(serviceId);
 const readProgress = (): ReleaseProgress =>
   JSON.parse(
@@ -122,13 +127,28 @@ it("migrates when the database is behind the candidate's head", async () => {
   expect(docker.composeFileOf(0)).toContain(`/generations/${open.G1}/`);
 });
 
-it("keeps the committed generation when the migration fails and leaves the database unchanged", async () => {
+it("keeps the committed generation and starts the API it stopped again when the migration fails and leaves the database unchanged", async () => {
   await state({ outcome: "unknown", pointer: "G1" });
   docker.database = before;
   docker.migration = { exit: 1 };
+  const api = apiContainer();
   await expect(finish()).resolves.toBe("partial");
   expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G1);
   expect(docker.recreates).toEqual([]);
+  expect(docker.stopped()).toContain(api?.id);
+  expect(docker.started()).toEqual([api?.id]);
+  expect(apiContainer()?.running).toBe(true);
+});
+
+it("ends unknown when the API the failed migration stopped cannot be started again", async () => {
+  await state({ outcome: "unknown", pointer: "G1" });
+  docker.database = before;
+  docker.migration = { exit: 1 };
+  const api = apiContainer();
+  if (api) docker.failStart.add(api.id);
+  await expect(finish()).resolves.toBe("unknown");
+  expect(readProgress().message).toMatch(/API could not be started again/);
+  expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G1);
 });
 
 it("ends partial and keeps the committed generation when a service fails after the migration", async () => {

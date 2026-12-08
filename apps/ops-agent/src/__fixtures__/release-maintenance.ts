@@ -43,7 +43,7 @@ import {
 } from "../release-launcher";
 
 export const maintenanceId = "31111111-1111-4111-8111-111111111111";
-export const candidateId = "32222222-2222-4222-8222-222222222222";
+const candidateId = "32222222-2222-4222-8222-222222222222";
 export const apiJobId = "33333333-3333-4333-8333-333333333333";
 /** The generation the update starts from, and the one the helper commits. */
 export const fromRevision = `cfg1_${"0".repeat(43)}`;
@@ -96,7 +96,7 @@ function releaseSnapshot() {
 }
 
 /** The plan of a release maintenance admitted at `now` for 26 hours. */
-export function releasePlan(now: number) {
+function releasePlan(now: number) {
   const deadlineAt = now + RELEASE_MAINTENANCE_BUDGET_MS,
     root = createControlRootOperationKey({ notAfter: deadlineAt, nonce: Buffer.alloc(16, 7) });
   const parent = {
@@ -172,7 +172,7 @@ const container = (serviceId: string, imageId: string) => ({
 });
 
 /** Docker as the launcher sees it: helper containers by attempt, and every call made. */
-export class FakeDocker {
+class FakeDocker {
   readonly calls: string[][] = [];
   label = "1";
   failRun = false;

@@ -1,12 +1,4 @@
-import {
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type LeaseStore,
@@ -610,31 +602,20 @@ it("ends unknown when the progress belongs to another attempt than the interrupt
   expect(currentConfigurationGeneration(infraDir)).toBe(G0);
 });
 
-it("continues an interrupted revert at its first step not yet done", async () => {
-  update = { ...update, backupId: "pre-update-0193" };
-  writeAttempts();
+it("observes an interrupted revert's first step not yet done", async () => {
   await state({ pointer: "G0", interruptedMode: "revert", progress: { phase: "revert-restore" } });
-  mkdirSync(join(infraDir, "backups", "pre-update-0193"), { recursive: true });
   await expect(observe()).resolves.toEqual({ from: "revert-step", step: 3 });
-  await expect(resolve()).resolves.toBe("reverted");
-  expect(restores).toEqual([
-    { backupId: "pre-update-0193", serviceIds: ["postgis"], stopRunning: true, leaveStopped: true },
-  ]);
-  expect(currentConfigurationGeneration(infraDir)).toBe(G0);
-  expect(docker.recreates).toEqual([]);
-  expect(readProgress()).toMatchObject({ attemptId: A2, outcome: "reverted" });
 });
 
-it("keeps an interrupted revert's phase until it records its own", async () => {
-  update = { ...update, backupId: "pre-update-0193" };
-  writeAttempts();
-  await state({ pointer: "G0", interruptedMode: "revert", progress: { phase: "revert-restored" } });
-  const phases = vi.spyOn(ProgressWriter.prototype, "record");
-  await expect(resolve()).resolves.toBe("reverted");
-  expect(phases.mock.calls.flatMap(([change]) => change.phase ?? [])[0]).toBe(
-    "revert-release-services",
-  );
-  expect(restores).toEqual([]);
+it("observes step 1 for an interrupted revert that left only the apply's progress", async () => {
+  await state({ pointer: "G1", progress: { phase: "soaking" } });
+  // A revert after the apply, killed before its first record: the progress is still the apply's.
+  interrupted = {
+    ...interrupted,
+    attemptId: "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9",
+    mode: "revert",
+  };
+  await expect(observe()).resolves.toEqual({ from: "revert-step", step: 1 });
 });
 
 it("keeps the outcome the interrupted attempt already recorded", async () => {

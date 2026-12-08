@@ -42,12 +42,16 @@ import {
 import { restoreBackup } from "../lib/backup-restore";
 import { readInfraEnv } from "../lib/infra-env";
 import { type AttemptRun, beginAttempt, endAttempt, messageOf } from "./apply";
-import { type HelperClock, interruptedAttempt, systemClock, updateAttempts } from "./attempt";
+import {
+  earlierRevertStep,
+  type HelperClock,
+  type RevertStep,
+  revertPhaseOf,
+  systemClock,
+} from "./attempt";
 import { stackContainers } from "./plan";
 import { helperDocker } from "./render";
 import { observeVerified, rollbackServices, soakServices } from "./replace";
-
-export type RevertStep = 1 | 2 | 3 | 4 | 5 | 6;
 
 export type RevertRefusal =
   | "no_backup"
@@ -77,47 +81,24 @@ const LABELS_FORMAT = '{"labels":{{json .Config.Labels}}}';
 const NOT_MEASURED =
   "The Docker filesystem is not measured, so the free-space check before the restore was skipped";
 
-/** A revert's phases, each mapped to the first step not yet done when it is the last one recorded. */
-const REVERT_STEPS: Readonly<Record<string, RevertStep>> = {
-  reverting: 1,
-  "revert-engines": 2,
-  "revert-restore": 3,
-  "revert-restored": 4,
-  "revert-release-services": 4,
-  "revert-start": 5,
-  soaking: 6,
-};
-
-/** The first revert step not yet done after a revert recorded `phase`; null for any other phase. */
-export function revertStepAfter(phase: string | null): RevertStep | null {
-  return phase !== null && Object.hasOwn(REVERT_STEPS, phase)
-    ? (REVERT_STEPS[phase] ?? null)
-    : null;
-}
-
 /**
- * The first step the update's revert has not done, from the progress an
- * earlier attempt left: its phase when that attempt was a revert, or a
- * `resolve` of one; step 1 otherwise. Throws when the attempt files cannot
- * be read.
+ * The phase a revert attempt, or a `resolve` of one, carries until it enters
+ * its first step: the revert's phase the earlier progress records, so an
+ * attempt that ends before its first step (a refusal, a failed check, a
+ * kill) keeps the step the revert reached; `started` when no revert recorded
+ * it or the attempt files cannot be read.
  */
-function earlierRevertStep(
+export function keptRevertPhase(
   infraDir: string,
   updateId: string,
-  progress: Readonly<ReleaseProgress> | null,
-): RevertStep {
-  const step = revertStepAfter(progress?.phase ?? null);
-  if (progress === null || step === null) return 1;
-  const owner = updateAttempts(infraDir, updateId).find(
-    (attempt) => attempt.attemptId === progress.attemptId,
-  );
-  if (owner?.mode === "revert") return step;
-  if (
-    owner?.mode === "resolve" &&
-    interruptedAttempt(infraDir, updateId, owner.attemptId).mode === "revert"
-  )
-    return step;
-  return 1;
+): (earlier: Readonly<ReleaseProgress> | null) => string {
+  return (earlier) => {
+    try {
+      return revertPhaseOf(infraDir, updateId, earlier) ?? "started";
+    } catch {
+      return "started";
+    }
+  };
 }
 
 /** The sentence a revert is confirmed with. */
@@ -514,30 +495,51 @@ export async function runRevertMode(input: {
   const { update } = input;
   if (input.attempt.mode !== "revert") throw Error("Not a revert attempt");
   const clock = input.clock ?? systemClock;
-  // The phase an earlier revert recorded stays until this one records its own.
   const { run, earlier, unreadable } = await beginAttempt({
     ...input,
     clock,
-    phase: null,
+    phase: keptRevertPhase(join(input.rootDir, "infra", "docker"), update.updateId),
     seed: true,
   });
   if (unreadable) return endAttempt(run, "unknown", "The update's progress is unreadable");
-  const originalRevisionId = update.from.revisionId;
   let fromStep: RevertStep;
+  try {
+    fromStep = input.fromStep ?? earlierRevertStep(run.infraDir, update.updateId, earlier);
+  } catch (error) {
+    return endAttempt(run, "unknown", messageOf(error));
+  }
+  const refused = await revertPreflight(run, fromStep);
+  if (refused !== null) return refused;
+  return continueRevert(run, fromStep);
+}
+
+/**
+ * The checks before a revert's first effect, for a revert and for a
+ * `resolve` of one: the original generation's images on the host, the
+ * storage the helper measures itself, every refusal, then the lease. From
+ * step 4 the restore is done, so only the original generation and its images
+ * still apply. Ends the attempt and returns its outcome when the revert may
+ * not continue; null when it may.
+ */
+export async function revertPreflight(
+  run: AttemptRun,
+  fromStep: RevertStep,
+): Promise<ReleaseOutcome | null> {
+  const { infraDir, update } = run;
+  const originalRevisionId = update.from.revisionId;
   let refusal: ReturnType<typeof revertRefusal>;
   let storage: StorageStatus | Unavailable;
   try {
-    fromStep = input.fromStep ?? earlierRevertStep(run.infraDir, update.updateId, earlier);
-    const images = generationRetained(run.infraDir, originalRevisionId)
-      ? await generationImages(run.infraDir, originalRevisionId)
+    const images = generationRetained(infraDir, originalRevisionId)
+      ? await generationImages(infraDir, originalRevisionId)
       : [];
-    storage = await measureHelperStorage(run.infraDir);
+    storage = await measureHelperStorage(infraDir);
     refusal = revertRefusal({
-      infraDir: run.infraDir,
+      infraDir,
       update,
       missingImages: await absentImages(images),
       storage,
-      now: new Date(clock.now()),
+      now: new Date(run.clock.now()),
       restored: fromStep >= 4,
     });
   } catch (error) {
@@ -552,12 +554,11 @@ export async function runRevertMode(input: {
   if (fromStep <= 3 && !("unavailable" in storage) && !filesystemFor(storage, "docker"))
     run.progress.record({ message: NOT_MEASURED });
   try {
-    if (fromStep === 1) {
-      run.lease.forward();
-      run.signal.throwIfAborted();
-    } else run.lease.restoring();
+    // Every revert effect, the pointer moving back included, is a restoring one.
+    run.lease.restoring();
+    run.signal.throwIfAborted();
   } catch (error) {
     return endAttempt(run, "unknown", messageOf(error));
   }
-  return continueRevert(run, fromStep);
+  return null;
 }

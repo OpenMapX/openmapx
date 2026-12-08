@@ -46,13 +46,15 @@ export class ProgressWriter {
   /**
    * `from` is the progress of the attempt this one continues: its
    * fingerprint, commit, failed service and service phases carry over, so
-   * this attempt's first record does not erase them.
+   * this attempt's first record does not erase them. `phase` is the phase
+   * this attempt's records carry until it records its own.
    */
   constructor(
     infraDir: string,
     attempt: ReleaseAttemptRecord,
     private readonly clock: HelperClock,
     from?: Readonly<ReleaseProgress> | null,
+    phase = "started",
   ) {
     this.path = join(
       coreServices.releaseUpdateDirectory(infraDir, attempt.updateId),
@@ -63,7 +65,7 @@ export class ProgressWriter {
       updateId: attempt.updateId,
       attemptId: attempt.attemptId,
       outcome: null,
-      phase: "started",
+      phase,
       fingerprintBefore: from?.fingerprintBefore
         ? {
             newestMigrationAt: from.fingerprintBefore.newestMigrationAt,

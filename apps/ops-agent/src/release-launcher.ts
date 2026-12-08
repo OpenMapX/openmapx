@@ -444,7 +444,7 @@ export async function settleReleaseAttemptChildren(
 }
 
 /** `docker stop -t 60` of the attempt's helper. */
-export async function stopReleaseHelper(
+async function stopReleaseHelper(
   deps: Pick<ReleaseLauncherDeps, "runDocker">,
   attemptId: string,
 ): Promise<void> {
@@ -456,7 +456,7 @@ export async function stopReleaseHelper(
 
 /** Removes the attempt's exited helper container once its outcome is recorded;
  * nothing when it is gone or still counts as running. */
-export async function removeReleaseHelper(
+async function removeReleaseHelper(
   deps: Pick<ReleaseLauncherDeps, "runDocker">,
   attemptId: string,
 ): Promise<void> {

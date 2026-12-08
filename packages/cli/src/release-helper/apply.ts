@@ -226,9 +226,10 @@ function keepUnreadableProgress(infraDir: string, updateId: string, attemptId: s
 /**
  * Adopts the attempt's lease, reads the progress an earlier attempt left
  * (null when there is none or it cannot be read, `unreadable` telling the
- * two apart), and records `phase` (nothing when null, so the earlier phase
- * stays on disk until this attempt records its own). `seed` carries that
- * progress over into this attempt's.
+ * two apart), and records `phase`. A function instead records nothing: it
+ * gives, from that progress, the phase this attempt's records carry until it
+ * records its own, so a revert's step survives an attempt that ends before
+ * its first step. `seed` carries that progress over into this attempt's.
  */
 export async function beginAttempt(input: {
   rootDir: string;
@@ -236,7 +237,7 @@ export async function beginAttempt(input: {
   update: ReleaseUpdateRecord;
   signal: AbortSignal;
   clock: HelperClock;
-  phase: string | null;
+  phase: string | ((earlier: Readonly<ReleaseProgress> | null) => string);
   seed: boolean;
 }): Promise<{ run: AttemptRun; earlier: ReleaseProgress | null; unreadable: boolean }> {
   const { rootDir, attempt, update, clock } = input;
@@ -257,14 +258,20 @@ export async function beginAttempt(input: {
     update,
     attemptId: attempt.attemptId,
     lease,
-    progress: new ProgressWriter(infraDir, attempt, clock, input.seed ? earlier : null),
+    progress: new ProgressWriter(
+      infraDir,
+      attempt,
+      clock,
+      input.seed ? earlier : null,
+      typeof input.phase === "function" ? input.phase(earlier) : undefined,
+    ),
     signal: input.signal,
     clock,
     observed: [...coreServices.RELEASE_PINNED_SERVICE_IDS],
     restoreOnFailure: true,
   };
   updateStatus(run, null);
-  if (input.phase !== null) run.progress.record({ phase: input.phase });
+  if (typeof input.phase === "string") run.progress.record({ phase: input.phase });
   return { run, earlier, unreadable };
 }
 
@@ -615,6 +622,25 @@ async function conclude(
         noted(messageOf(`${message}; a service could not be rolled back`)),
       );
     return endAttempt(run, outcome, noted(message));
+  }
+  // A finish whose migration failed with the database unchanged starts the API it stopped again.
+  if (
+    outcome === "partial" &&
+    decided.outcome === "contained" &&
+    state.stoppedApiContainerId !== null
+  ) {
+    try {
+      lease.restoring();
+      await helperDocker(["start", state.stoppedApiContainerId]);
+    } catch (error) {
+      return endAttempt(
+        run,
+        "unknown",
+        messageOf(
+          `${message ?? "The update failed"}; the API could not be started again: ${messageOf(error)}`,
+        ),
+      );
+    }
   }
   if (outcome === "partial" && touched.includes(AGENT) && !(await agentHealthy())) {
     try {

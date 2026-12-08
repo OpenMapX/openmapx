@@ -509,7 +509,7 @@ function maintenancePreviewDigest(
  * commits and replaces, and a data fence without a hardlink plan. The agent
  * renders nothing; the lease covers every registered service.
  */
-export async function planReleaseMaintenance(
+async function planReleaseMaintenance(
   runtime: OpsRuntime,
   input: PlanConfigurationMaintenanceInput & {
     release: ConfigurationReleaseSnapshot;

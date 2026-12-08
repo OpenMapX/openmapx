@@ -28,10 +28,16 @@ import {
   pendingServices,
   unrecordedCommit,
 } from "./apply";
-import { type HelperClock, interruptedAttempt, systemClock } from "./attempt";
+import {
+  earlierRevertStep,
+  type HelperClock,
+  interruptedAttempt,
+  type RevertStep,
+  systemClock,
+} from "./attempt";
 import { continueFinish } from "./finish";
 import { leftoverMigrations, stoppedApiContainer } from "./migrate";
-import { continueRevert, type RevertStep, revertStepAfter } from "./revert";
+import { continueRevert, keptRevertPhase, revertPreflight } from "./revert";
 
 export type ResumePoint =
   /** The pointer is at the original generation and nothing was committed. */
@@ -51,8 +57,9 @@ export type ResumePoint =
 const ANOTHER_GENERATION = "another configuration generation is current";
 
 /**
- * Where the interrupted attempt stopped. For a revert: the step its last
- * phase leaves next. For an apply, from the pointer and the
+ * Where the interrupted attempt stopped. For a revert: the first step the
+ * update's revert has not done, by the progress a revert (this one, or an
+ * earlier one when this one recorded nothing) left. For an apply, from the pointer and the
  * progress: a pointer at the original generation with nothing committed is
  * `verify`; a pointer at a generation no progress recorded is
  * `commit-recorded` only when it is an unrecorded commit of this update;
@@ -69,7 +76,7 @@ export async function observeResumePoint(input: {
   const { infraDir, update, progress } = input;
   const phase = progress?.phase ?? null;
   if (input.interrupted.mode === "revert")
-    return { from: "revert-step", step: revertStepAfter(phase) ?? 1 };
+    return { from: "revert-step", step: earlierRevertStep(infraDir, update.updateId, progress) };
   if (phase === "restoring" || phase === "rolling_back") return { from: "restore" };
   const current = coreServices.currentConfigurationGeneration(infraDir);
   if (current === null) throw Error("No configuration generation is current");
@@ -104,21 +111,18 @@ export async function runResolveMode(input: {
   const { attempt, update } = input;
   if (attempt.mode !== "resolve") throw Error("Not a resolve attempt");
   const clock = input.clock ?? systemClock;
+  const infraDir = join(input.rootDir, "infra", "docker");
   let interruptedMode: ReleaseAttemptRecord["mode"] | null = null;
   try {
-    interruptedMode = interruptedAttempt(
-      join(input.rootDir, "infra", "docker"),
-      update.updateId,
-      attempt.attemptId,
-    ).mode;
+    interruptedMode = interruptedAttempt(infraDir, update.updateId, attempt.attemptId).mode;
   } catch {
     // Read again below, where a failure ends the attempt.
   }
   const { run, earlier, unreadable } = await beginAttempt({
     ...input,
     clock,
-    // An interrupted revert's phase says which step is next: it stays until a step records its own.
-    phase: interruptedMode === "revert" ? null : "resolving",
+    // A revert's phase says which step is next: it stays until a step records its own.
+    phase: interruptedMode === "revert" ? keptRevertPhase(infraDir, update.updateId) : "resolving",
     seed: true,
   });
   // Only a missing progress means the interrupted attempt recorded nothing.
@@ -133,9 +137,11 @@ export async function runResolveMode(input: {
   let migrationInterrupted = false;
   try {
     const interrupted = interruptedAttempt(run.infraDir, update.updateId, attempt.attemptId);
-    if (earlier !== null && earlier.attemptId !== interrupted.attemptId)
+    const own = earlier !== null && earlier.attemptId === interrupted.attemptId;
+    // A revert killed before its first record leaves an earlier revert's progress, whose step counts.
+    if (earlier !== null && !own && interrupted.mode !== "revert")
       throw Error("The update's progress belongs to another attempt than the interrupted one");
-    if (earlier?.outcome) return endAttempt(run, earlier.outcome, earlier.message);
+    if (own && earlier?.outcome) return endAttempt(run, earlier.outcome, earlier.message);
     if (interrupted.mode === "finish") return continueFinish(run, earlier, { resumed: true });
     point = await observeResumePoint({
       infraDir: run.infraDir,
@@ -171,13 +177,11 @@ export async function runResolveMode(input: {
   switch (point.from) {
     case "verify":
       return continueFromVerify(run);
-    case "revert-step":
-      try {
-        run.lease.restoring();
-      } catch (error) {
-        return endAttempt(run, "unknown", messageOf(error));
-      }
+    case "revert-step": {
+      const refused = await revertPreflight(run, point.step);
+      if (refused !== null) return refused;
       return continueRevert(run, point.step);
+    }
   }
   if (state === null) return endAttempt(run, "unknown", "The interrupted attempt is not readable");
   switch (point.from) {

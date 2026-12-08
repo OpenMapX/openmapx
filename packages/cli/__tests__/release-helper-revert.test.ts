@@ -2,11 +2,18 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { ReleaseProgress } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
-import type { StorageStatus, Unavailable } from "@openmapx/core/storage";
+import {
+  instanceStorageRoots,
+  measureStorage,
+  type StorageStatus,
+  type Unavailable,
+} from "@openmapx/core/storage";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { readBackupManifest } from "../src/lib/backup-common";
+import type { RevertStep } from "../src/release-helper/attempt";
 import { ProgressWriter } from "../src/release-helper/progress";
+import { runResolveMode } from "../src/release-helper/resolve";
 import {
   generationImages,
   revertConfirmation,
@@ -19,6 +26,7 @@ import {
   BACKUP_ID,
   composeFileOf,
   createdBy,
+  HOUR,
   leaveProgress,
   nextAttempt,
   type OpenUpdate,
@@ -33,6 +41,11 @@ vi.mock("execa", async (original) => ({
   ...(await original<typeof import("execa")>()),
   execa: vi.fn((await import("./helpers/release-helper-docker")).fakeExeca),
 }));
+
+vi.mock("@openmapx/core/storage", async (original) => {
+  const actual = await original<typeof import("@openmapx/core/storage")>();
+  return { ...actual, measureStorage: vi.fn(actual.measureStorage) };
+});
 
 vi.mock("@openmapx/core/server", async (original) => {
   const actual = await original<typeof import("@openmapx/core/server")>();
@@ -164,14 +177,35 @@ function setup(fixture: Fixture) {
   };
 }
 
-const revert = (signal = new AbortController().signal) =>
+const revert = (signal = new AbortController().signal, fromStep?: RevertStep) =>
   runRevertMode({
     rootDir: open.rootDir,
     attempt: nextAttempt(open, "revert"),
     update: open.update,
     signal,
     clock: testClock,
+    ...(fromStep ? { fromStep } : {}),
   });
+
+const resolve = () =>
+  runResolveMode({
+    rootDir: open.rootDir,
+    attempt: nextAttempt(open, "resolve"),
+    update: open.update,
+    signal: new AbortController().signal,
+    clock: testClock,
+  });
+
+/** A revert that restored the database, then could not recreate `web` from the original generation. */
+async function failAfterRestore(): Promise<void> {
+  docker.failRecreateFrom(open.G0, "web");
+  await expect(revert()).resolves.toBe("unknown");
+  expect(readProgress()).toMatchObject({ phase: "revert-release-services" });
+  docker.failingRecreates = [];
+  expect(restoreCalls()).toHaveLength(1);
+}
+
+const expireBackup = () => writeBackup(open, { expiresAt: new Date(T0 - 1).toISOString() });
 
 const readProgress = (): ReleaseProgress =>
   JSON.parse(
@@ -390,4 +424,160 @@ it("keeps the restore inside the backup store lock and releases it after", async
   await revert();
   expect(existsSync(coreServices.backupStoreLockPath(open.infraDir))).toBe(false);
   expect(clock.t - T0).toBeGreaterThanOrEqual(60_000);
+});
+
+const VERIFIED = [...PINNED, ...ENGINES].map((id) => ({ id, phase: "verified" }));
+
+async function pointerAtG0(): Promise<void> {
+  await coreServices.makeGenerationCurrent(open.infraDir, open.G0, {
+    expectedCurrentRevisionId: open.G1,
+  });
+  vi.mocked(coreServices.makeGenerationCurrent).mockClear();
+}
+
+/** A revert attempt that recorded `phase` and was then killed. */
+function interruptedRevert(phase: string): void {
+  leaveProgress(open, nextAttempt(open, "revert"), { phase, services: VERIFIED });
+}
+
+it("keeps the step a revert reached when a later one is refused, and never restores twice", async () => {
+  await failAfterRestore();
+  docker.missing.add(imageOf(open.G0, "martin"));
+  await expect(revert()).resolves.toBe("unknown");
+  expect(readProgress()).toMatchObject({ phase: "revert-release-services", outcome: "unknown" });
+  expect(readProgress().message).toMatch(/images_missing/);
+  docker.missing.clear();
+  expireBackup();
+  await expect(revert()).resolves.toBe("reverted");
+  expect(restoreCalls()).toHaveLength(1);
+  expect(makeGenerationCurrentCalls()).toBe(1);
+});
+
+it("keeps the step a revert reached when a later one fails before its first step", async () => {
+  await failAfterRestore();
+  docker.onCall = (args) => {
+    if (args.includes("config") && args.includes("--images")) throw Error("compose failed");
+  };
+  await expect(revert()).resolves.toBe("unknown");
+  expect(readProgress()).toMatchObject({ phase: "revert-release-services" });
+  expect(readProgress().message).toMatch(/compose failed/);
+  docker.onCall = undefined;
+  expireBackup();
+  await expect(revert()).resolves.toBe("reverted");
+  expect(restoreCalls()).toHaveLength(1);
+});
+
+it("keeps no phase of the apply when a first revert is refused", async () => {
+  docker.missing.add(imageOf(open.G0, "martin"));
+  await expect(revert()).resolves.toBe("unknown");
+  expect(readProgress()).toMatchObject({ phase: "started" });
+  docker.missing.clear();
+  await expect(revert()).resolves.toBe("reverted");
+  expect(restoreCalls()).toHaveLength(1);
+  expect(makeGenerationCurrentCalls()).toBe(1);
+});
+
+it("resumes a revert whose attempt and resolve were killed before their first record without restoring again", async () => {
+  await failAfterRestore();
+  nextAttempt(open, "revert");
+  nextAttempt(open, "resolve");
+  await expect(resolve()).resolves.toBe("reverted");
+  expect(restoreCalls()).toHaveLength(1);
+  expect(makeGenerationCurrentCalls()).toBe(1);
+  expect(readProgress()).toMatchObject({ outcome: "reverted" });
+});
+
+it("resolves an interrupted revert from its restore step, restoring once", async () => {
+  await pointerAtG0();
+  interruptedRevert("revert-restore");
+  docker.calls = [];
+  await expect(resolve()).resolves.toBe("reverted");
+  expect(restoreCalls()).toEqual([
+    {
+      backupId: BACKUP_ID,
+      serviceIds: ["postgis"],
+      stopRunning: true,
+      leaveStopped: true,
+      storeLocked: true,
+    },
+  ]);
+  expect(makeGenerationCurrentCalls()).toBe(0);
+  expect(docker.recreatedFrom(open.G0).filter((id) => ENGINES.includes(id))).toEqual([]);
+  expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G0);
+});
+
+it("resolves an interrupted revert after its restore with the backup expired, keeping its phase until a step records", async () => {
+  await pointerAtG0();
+  interruptedRevert("revert-restored");
+  expireBackup();
+  const steps = recordedPhases();
+  await expect(resolve()).resolves.toBe("reverted");
+  expect(steps()[0]).toBe("revert-release-services");
+  expect(restoreCalls()).toEqual([]);
+});
+
+it("refuses a resolve of an interrupted revert without an effect when an image of G0 is missing", async () => {
+  interruptedRevert("revert-restored");
+  docker.missing.add(imageOf(open.G0, "martin"));
+  await expect(resolve()).resolves.toBe("unknown");
+  expect(readProgress()).toMatchObject({ phase: "revert-restored", outcome: "unknown" });
+  expect(readProgress().message).toMatch(/images_missing.*martin/);
+  expect(docker.recreates).toEqual([]);
+  expect(docker.ups).toEqual([]);
+  expect(restoreCalls()).toEqual([]);
+});
+
+it("moves the pointer back past the forward deadline, as a restoring effect", async () => {
+  clock.t = T0 + 23 * HOUR;
+  await expect(revert()).resolves.toBe("reverted");
+  expect(makeGenerationCurrentCalls()).toBe(1);
+});
+
+it("measures the Docker filesystem through Docker's driver and refuses a restore that would fill it", async () => {
+  docker.driver = "overlay2";
+  writeBackup(open, { dumpBytes: 4e8 });
+  vi.mocked(measureStorage).mockResolvedValueOnce(storage(1e9));
+  await expect(revert()).resolves.toBe("unknown");
+  expect(vi.mocked(measureStorage)).toHaveBeenLastCalledWith(
+    instanceStorageRoots(open.infraDir, "overlay2"),
+  );
+  expect(readProgress().message).toMatch(/storage_low/);
+  expect(makeGenerationCurrentCalls()).toBe(0);
+  expect(restoreCalls()).toEqual([]);
+});
+
+it("refuses when the helper cannot measure the storage", async () => {
+  vi.mocked(measureStorage).mockRejectedValueOnce(Error("statfs failed"));
+  await expect(revert()).resolves.toBe("unknown");
+  expect(readProgress().message).toMatch(/storage_low.*measurement_failed/);
+  expect(restoreCalls()).toEqual([]);
+});
+
+it("records that the free-space check was skipped when Docker's filesystem is not measured", async () => {
+  const record = vi.spyOn(ProgressWriter.prototype, "record");
+  await expect(revert()).resolves.toBe("reverted");
+  expect(vi.mocked(measureStorage)).toHaveBeenLastCalledWith(
+    instanceStorageRoots(open.infraDir, null),
+  );
+  expect(record.mock.calls.map(([change]) => change.message)).toContain(
+    "The Docker filesystem is not measured, so the free-space check before the restore was skipped",
+  );
+});
+
+it("finishes a revert after its restore although the backup expired since", async () => {
+  await pointerAtG0();
+  interruptedRevert("revert-restored");
+  expireBackup();
+  await expect(revert()).resolves.toBe("reverted");
+  expect(restoreCalls()).toEqual([]);
+  expect(readProgress()).toMatchObject({ outcome: "reverted" });
+});
+
+it("starts at the step it is given", async () => {
+  await pointerAtG0();
+  const steps = recordedPhases();
+  await expect(revert(undefined, 4)).resolves.toBe("reverted");
+  expect(steps()).toEqual(["revert-release-services", "revert-start", "soaking"]);
+  expect(restoreCalls()).toEqual([]);
+  expect(makeGenerationCurrentCalls()).toBe(0);
 });

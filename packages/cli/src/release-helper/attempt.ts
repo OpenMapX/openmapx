@@ -15,6 +15,7 @@ import {
   type ReleaseAttemptRecord,
   type ReleaseOutcome,
   type ReleasePlanAttempt,
+  type ReleaseProgress,
   type ReleaseUpdateRecord,
   releaseAttemptRecordSchema,
   releasePlanAttemptSchema,
@@ -182,6 +183,65 @@ export function interruptedAttempt(
     .find((entry) => entry.mode !== "resolve");
   if (!earlier) throw Error("The update has no interrupted attempt to resolve");
   return earlier;
+}
+
+export type RevertStep = 1 | 2 | 3 | 4 | 5 | 6;
+
+/** A revert's phases, each mapped to the first step not yet done when it is the last one recorded. */
+const REVERT_STEPS: Readonly<Record<string, RevertStep>> = {
+  reverting: 1,
+  "revert-engines": 2,
+  "revert-restore": 3,
+  "revert-restored": 4,
+  "revert-release-services": 4,
+  "revert-start": 5,
+  soaking: 6,
+};
+
+/** The first revert step not yet done after a revert recorded `phase`; null for any other phase. */
+function revertStepAfter(phase: string | null): RevertStep | null {
+  return phase !== null && Object.hasOwn(REVERT_STEPS, phase)
+    ? (REVERT_STEPS[phase] ?? null)
+    : null;
+}
+
+/**
+ * The phase the update's revert reached, from the progress an earlier
+ * attempt left: a phase only a revert records counts as it is; `soaking`,
+ * which an apply or finish records too, counts when the attempt that
+ * recorded it was a revert, or a `resolve` of one; null otherwise. Throws
+ * when the attempt files cannot be read.
+ */
+export function revertPhaseOf(
+  infraDir: string,
+  updateId: string,
+  progress: Readonly<ReleaseProgress> | null,
+): string | null {
+  if (progress === null || revertStepAfter(progress.phase) === null) return null;
+  if (progress.phase !== "soaking") return progress.phase;
+  const owner = updateAttempts(infraDir, updateId).find(
+    (attempt) => attempt.attemptId === progress.attemptId,
+  );
+  if (owner?.mode === "revert") return progress.phase;
+  if (
+    owner?.mode === "resolve" &&
+    interruptedAttempt(infraDir, updateId, owner.attemptId).mode === "revert"
+  )
+    return progress.phase;
+  return null;
+}
+
+/**
+ * The first step the update's revert has not done, from the progress an
+ * earlier attempt left (see `revertPhaseOf`); step 1 when no revert recorded
+ * it. Throws when the attempt files cannot be read.
+ */
+export function earlierRevertStep(
+  infraDir: string,
+  updateId: string,
+  progress: Readonly<ReleaseProgress> | null,
+): RevertStep {
+  return revertStepAfter(revertPhaseOf(infraDir, updateId, progress)) ?? 1;
 }
 
 export type LoadedAttempt =
