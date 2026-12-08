@@ -80,6 +80,13 @@ with no checkout step afterwards. The installation and upgrade guides now use
 the `openmapx` launcher and `openmapx init` in an instance directory;
 `pnpm openmapx` stays the way to run the CLI from a development checkout.
 
+The upgrading guide now states how long renamed names keep working: a renamed
+or removed environment variable, setting key, built-in service configuration
+key, host CLI command or flag, admin API route or request field keeps working
+for at least two named minor releases and six months, whichever is longer, and
+the release that removes it raises the upgrade floor to the release that
+introduced its replacement.
+
 The database baseline changed in place, with no migration: it adds the job
 types `system.revert` and `system.converge` to the job table and its
 maintenance slot, and the audit actions `system.revert`,

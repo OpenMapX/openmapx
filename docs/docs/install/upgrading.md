@@ -633,6 +633,24 @@ on that release ([Backup and restore](../administration/backup-and-restore.md)),
 then run `openmapx control rollback`. An update never moves the instance to an
 older release.
 
+## How long renamed names keep working
+
+A renamed or removed environment variable, setting key, service configuration
+key of a built-in service, host CLI command or flag, admin API route or request
+field keeps working, mapped to its replacement, for at least two named minor
+releases and six months after the release that deprecates it, whichever is
+longer. This matches the promise for the extension SDK's exports
+([Extension compatibility](../developer/extension-compatibility.md#deprecation-promise)).
+
+A release that removes a deprecated name raises its upgrade floor to at least
+the release that introduced the replacement, so an instance can never skip the
+releases that warned it: the update check refuses the candidate and names the
+release to update to first.
+
+Exceptions: a security necessity, or a new state epoch. Both are marked
+`breaking` in the release notes. Names stored in the database are migrated by
+SQL migrations. Surfaces the documentation marks as experimental are exempt.
+
 ## Reclaiming disk after an upgrade
 
 Keep prior image digests and the matching database/configuration backup until
