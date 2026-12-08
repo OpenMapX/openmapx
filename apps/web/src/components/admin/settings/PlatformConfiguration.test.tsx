@@ -136,6 +136,13 @@ it("locks host fields until explicit adoption, previews without saving and binds
   });
   expect(await screen.findByText("Job original-job")).toBeVisible();
 });
+it("shows the host status commands through the openmapx launcher", async () => {
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Host recovery commands" }));
+  expect(screen.getByLabelText("Host status commands")).toHaveValue(
+    "openmapx services status\nopenmapx services logs ops-agent --tail 200",
+  );
+});
 it("exposes only the fields owned by retention and refuses a hidden domain change", async () => {
   mocks.preview.mockResolvedValue({
     status: 200,

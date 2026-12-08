@@ -217,7 +217,7 @@ describe("SystemMaintenance", () => {
     render(<SystemMaintenance />);
     fireEvent.click(screen.getByRole("button", { name: "Copy commands" }));
     expect(writeText).toHaveBeenCalledWith(
-      "pnpm openmapx compose release --check\npnpm openmapx update apply --release-id RELEASE_ID --digest MANIFEST_SHA256 --session-file SESSION_FILE --receipt RECEIPT_FILE",
+      "openmapx compose release --check\nopenmapx update apply --release-id RELEASE_ID --digest MANIFEST_SHA256 --session-file SESSION_FILE --receipt RECEIPT_FILE",
     );
   });
 

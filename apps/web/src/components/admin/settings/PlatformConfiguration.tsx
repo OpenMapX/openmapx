@@ -650,9 +650,7 @@ function PlatformForm({
           <TextField
             label={t("statusCommands")}
             multiline
-            value={
-              "pnpm openmapx services status\npnpm openmapx services logs ops-agent --tail 200"
-            }
+            value={"openmapx services status\nopenmapx services logs ops-agent --tail 200"}
             slotProps={{ input: { readOnly: true } }}
             helperText={t("statusCommandsHelp")}
           />

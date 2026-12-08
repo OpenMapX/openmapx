@@ -175,7 +175,7 @@ function ComposePreviewView({ client, apiUrl }: ReturnType<typeof useActivityCli
       </Alert>
       <Alert severity="info" sx={{ mb: 2 }}>
         {t.rich("fullShutdown", {
-          command: "pnpm openmapx compose down",
+          command: "openmapx compose down",
           code: (chunks) => (
             <Typography component="code" sx={{ userSelect: "all" }}>
               {chunks}
@@ -188,7 +188,7 @@ function ComposePreviewView({ client, apiUrl }: ReturnType<typeof useActivityCli
             onClick={async () => {
               try {
                 if (!navigator.clipboard) throw new AdminDisplayError(t("clipboardUnavailable"));
-                await navigator.clipboard.writeText("pnpm openmapx compose down");
+                await navigator.clipboard.writeText("openmapx compose down");
                 if (owner.active) showToast(t("copiedHostShutdownCommand"));
               } catch {
                 if (owner.active) showToast(t("selectAndCopyTheDisplayed"), "error");

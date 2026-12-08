@@ -141,7 +141,7 @@ it("explains safe mode the environment forces, without a button", async () => {
   const notice = await screen.findByRole("region", { name: "Safe mode is on" });
   expect(notice).toHaveTextContent("OPENMAPX_SAFE_MODE=1 keeps the API in safe mode.");
   expect(notice).toHaveTextContent(
-    "remove the variable from infra/docker/.env, then run pnpm openmapx compose up on the host",
+    "remove the variable from infra/docker/.env, then run openmapx compose up on the host",
   );
   expect(notice).not.toHaveTextContent("restart the api service");
   expect(within(notice).queryByRole("button")).not.toBeInTheDocument();
