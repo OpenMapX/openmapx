@@ -1,0 +1,57 @@
+{
+  "formatVersion": 1,
+  "name": "2027-03-14T02-00-00Z",
+  "createdAt": "2027-03-14T02:00:00.000Z",
+  "expiresAt": "2027-04-13T02:00:00.000Z",
+  "scope": "instance",
+  "labels": {
+    "openmapx.purpose": "scheduled",
+    "openmapx.job": "0195d1c4-2b7a-7e10-8c55-3f6a9b0e1d27",
+    "org.example.note": "kept"
+  },
+  "release": {
+    "release": "v1.4.0",
+    "manifestDigest": "64f9a389be83cea7d1dd4204160b2bc2df6c3ef68277299a852ead2ad1881f70",
+    "ociDigest": "33be99d97397336df80e9723cd34211569d821fe2f3dfef6b6903f5df90a9785",
+    "channel": "stable"
+  },
+  "databaseMigration": { "tag": "0003_search_index", "when": 1803002400000 },
+  "keys": {
+    "secretsKey": "a256643a5643a69645fb941e99a8e03230d42b44ac47280c7e6ae1b03fc4f0a5",
+    "erasureJournalKey": "c462a991e91154cd87f808002a307e187285638de4be26a1e2f0f3c774556531"
+  },
+  "encryptionHints": { "recipients": 2 },
+  "services": [
+    { "id": "postgis", "version": "1.2.0", "image": "postgis" },
+    { "id": "traefik", "version": "1.1.0" }
+  ],
+  "components": [
+    {
+      "kind": "database",
+      "service": "postgis",
+      "volume": "openmapx-pgdata",
+      "file": "postgis__openmapx-pgdata.dump",
+      "sizeBytes": 61865984,
+      "sha256": "524f04ab3c097f3991d320cdef669d9b003a8b9f693431e1e4cbfed61963741b",
+      "postgresUser": "postgres",
+      "postgresDb": "openmapx",
+      "compressionLevel": 6
+    },
+    {
+      "kind": "search-index",
+      "file": "search-index.bin",
+      "sizeBytes": 8388608,
+      "sha256": "d866174082a3b4170b4912d48b981ebd9463117c4b8b3ec252072d26fbf31369",
+      "shards": 4
+    },
+    {
+      "kind": "volume",
+      "service": "traefik",
+      "volume": "openmapx-traefik-acme",
+      "resolvedName": "openmapx_openmapx-traefik-acme",
+      "file": "traefik__openmapx-traefik-acme.tar.gz",
+      "sizeBytes": 6144,
+      "sha256": "6b08bc3075a561247eb91bc164de228dfea3044a299efcf6b3698033ba0f38da"
+    }
+  ]
+}

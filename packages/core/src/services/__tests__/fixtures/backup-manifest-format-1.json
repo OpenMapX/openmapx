@@ -1,0 +1,60 @@
+{
+  "formatVersion": 1,
+  "name": "pre-update-0193a8f2-7c4e-7d21-9b3f-5e8a1c2d4f60",
+  "createdAt": "2026-12-01T04:23:00.000Z",
+  "expiresAt": "2026-12-31T04:23:00.000Z",
+  "scope": "instance",
+  "labels": {
+    "openmapx.purpose": "pre-update",
+    "openmapx.job": "0193a8f2-7c4e-7d21-9b3f-5e8a1c2d4f60",
+    "openmapx.targetRelease": "v1.1.0",
+    "openmapx.generation": "cfg1_2lpRHUdbauHyqTOm0BcZ2ewhoFsKZFx0LknNqCNVtew",
+    "openmapx.extension": "openconditions"
+  },
+  "release": {
+    "release": "v1.0.0",
+    "manifestDigest": "524f04ab3c097f3991d320cdef669d9b003a8b9f693431e1e4cbfed61963741b",
+    "ociDigest": "d866174082a3b4170b4912d48b981ebd9463117c4b8b3ec252072d26fbf31369"
+  },
+  "databaseMigration": { "tag": "0000_baseline", "when": 1795143600000 },
+  "keys": {
+    "secretsKey": "a256643a5643a69645fb941e99a8e03230d42b44ac47280c7e6ae1b03fc4f0a5",
+    "erasureJournalKey": "c462a991e91154cd87f808002a307e187285638de4be26a1e2f0f3c774556531"
+  },
+  "services": [{ "id": "postgis", "version": "1.0.0" }, { "id": "traefik", "version": "1.0.0" }],
+  "components": [
+    {
+      "kind": "database",
+      "service": "postgis",
+      "volume": "openmapx-pgdata",
+      "file": "postgis__openmapx-pgdata.dump",
+      "sizeBytes": 48213377,
+      "sha256": "df39f24bc8a5bb1dcc7caf277773da9e1fb8f66c3bfc8f979c13a8c8d4af4bda",
+      "postgresUser": "postgres",
+      "postgresDb": "openmapx"
+    },
+    {
+      "kind": "volume",
+      "service": "traefik",
+      "volume": "openmapx-traefik-acme",
+      "resolvedName": "openmapx_openmapx-traefik-acme",
+      "file": "traefik__openmapx-traefik-acme.tar.gz",
+      "sizeBytes": 6144,
+      "sha256": "6b08bc3075a561247eb91bc164de228dfea3044a299efcf6b3698033ba0f38da"
+    },
+    {
+      "kind": "recovery-kit",
+      "file": "recovery-kit.tar",
+      "sizeBytes": 20480,
+      "sha256": "590e5159bdd19f4620c64738e919e25da6d692785991017fa2a290e678dfcf61",
+      "journal": { "coverageStartedAt": "2026-10-01T00:00:00.000Z", "requests": 4 }
+    },
+    {
+      "kind": "extension-state",
+      "file": "extension-state.tar.gz",
+      "sizeBytes": 1310720,
+      "sha256": "20160128b5c56a72818ca9cd2d3340a93081cbab1b0c7398b4c1b3195649b378",
+      "extensions": [{ "id": "openconditions", "version": "0.9.0" }]
+    }
+  ]
+}

@@ -28,6 +28,22 @@ export {
   backupLabelsSchema,
   backupPurposeOf,
 } from "./backup-labels";
+export {
+  type BackupComponent,
+  type BackupDatabaseComponent,
+  type BackupDatabaseMigration,
+  type BackupExtensionStateComponent,
+  type BackupManifest,
+  type BackupRecoveryKitComponent,
+  type BackupRelease,
+  type BackupVolumeComponent,
+  EXTENSION_STATE_FILE,
+  type ForeignBackupComponent,
+  fullRestoreRefusal,
+  parseBackupManifest,
+  RECOVERY_KIT_FILE,
+  serializeBackupManifest,
+} from "./backup-manifest";
 export { type BackupPruneCandidate, backupPruneInventory } from "./backup-prune-plan";
 export { backupRetentionExpiry } from "./backup-retention";
 export {
