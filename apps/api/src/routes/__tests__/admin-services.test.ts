@@ -897,6 +897,29 @@ describe("host changes while an update is open", () => {
     expect(mockReadReleaseStatus).not.toHaveBeenCalled();
     expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
   });
+
+  it("returns a recorded batch request on retry without asking whether an update is open", async () => {
+    mockReadReleaseStatus.mockResolvedValue({ unavailable: true });
+    mockLookupMaintenanceJob.mockResolvedValueOnce("job-recorded");
+    const payload = { action: "start", serviceIds: ["valhalla"] };
+    const response = await app.inject({
+      headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
+      method: "POST",
+      url: "/admin/services/bulk-action",
+      payload,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ok: true, jobId: "job-recorded" });
+    expect(mockLookupMaintenanceJob).toHaveBeenCalledWith(
+      "service.batch.run",
+      payload,
+      fakeSession.user.id,
+      "route-retained-mutation-fixture-0001",
+    );
+    expect(mockReadReleaseStatus).not.toHaveBeenCalled();
+    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
+  });
 });
 
 describe("GET /admin/services/selection", () => {
