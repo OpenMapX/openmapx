@@ -8,13 +8,16 @@
 #
 # The instance directory is $OPENMAPX_ROOT_DIR, else the nearest directory
 # upward from the working directory that holds infra/docker, else the working
-# directory. The image is the one the instance's current configuration
-# generation names in cli-image, else the bootstrap image below. The CLI runs
-# as the owner of infra/docker/state, or of the instance directory before that
-# exists, in the instance directory. It resolves relative paths against the
-# working directory, passed as INIT_CWD, which is mounted as well when it lies
-# outside the instance. A working directory of / or in a directory the image
-# itself uses is neither mounted nor passed. Nothing of this shell's
+# directory. `openmapx init <directory>` creates an instance in a directory
+# that already exists, which is then the instance directory; an
+# $OPENMAPX_ROOT_DIR must name the same one. The image is the one the
+# instance's current configuration generation names in cli-image, else the
+# bootstrap image below. The CLI runs as the owner of infra/docker/state, or
+# of the instance directory before that exists, in the instance directory. It
+# resolves relative paths against the working directory, passed as INIT_CWD,
+# which is mounted as well when it lies outside the instance. A working
+# directory of / or in a directory the image itself uses is neither mounted
+# nor passed. Nothing of this shell's
 # environment is passed into the container; the CLI reads the deployment's
 # settings from infra/docker/.env. The CLI drives the Docker daemon of
 # /var/run/docker.sock, so DOCKER_HOST or DOCKER_CONTEXT naming another daemon
@@ -136,9 +139,37 @@ if [ "${1:-}" = --release ]; then
   shift 2
 fi
 
+# The directory `init` names: its first argument that is not an option.
+init_dir=
+if [ "${1:-}" = init ]; then
+  first=1
+  for arg in "$@"; do
+    if [ "$first" = 1 ]; then
+      first=0
+      continue
+    fi
+    case $arg in
+      -*) ;;
+      *)
+        init_dir=$arg
+        break
+        ;;
+    esac
+  done
+fi
+
 cwd=$(pwd -P) || fail "The working directory cannot be read."
 
-if [ -n "${OPENMAPX_ROOT_DIR:-}" ]; then
+if [ -n "$init_dir" ]; then
+  [ -d "$init_dir" ] ||
+    fail "The directory $init_dir does not exist. Create it as the account that runs OpenMapX, for example with mkdir $init_dir, then run openmapx init again."
+  instance=$(cd "$init_dir" && pwd -P) || fail "The directory $init_dir cannot be read."
+  if [ -n "${OPENMAPX_ROOT_DIR:-}" ]; then
+    root_dir=$(cd "$OPENMAPX_ROOT_DIR" 2>/dev/null && pwd -P) || root_dir=
+    [ "$root_dir" = "$instance" ] ||
+      fail "openmapx init names $instance, but OPENMAPX_ROOT_DIR names $OPENMAPX_ROOT_DIR. Unset OPENMAPX_ROOT_DIR, or name the same directory."
+  fi
+elif [ -n "${OPENMAPX_ROOT_DIR:-}" ]; then
   [ -d "$OPENMAPX_ROOT_DIR" ] || fail "The instance directory $OPENMAPX_ROOT_DIR does not exist."
   instance=$(cd "$OPENMAPX_ROOT_DIR" && pwd -P) ||
     fail "The instance directory $OPENMAPX_ROOT_DIR cannot be read."

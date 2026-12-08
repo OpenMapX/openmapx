@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { accessSync, chmodSync, constants, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { Command } from "commander";
 import { isDigestImage, LAUNCHER_REPLACE_COMMAND } from "../lib/launcher-reexec";
 import { LAUNCHER_SCRIPT } from "../lib/launcher-script";
 import { log } from "../lib/output";
-import { resolveInvocationPath } from "../lib/paths";
+import { invocationPath, reachableUnderLauncher } from "../lib/paths";
 
 const BOOTSTRAP_LINE = "\nBOOTSTRAP_IMAGE=''\n";
 
@@ -37,14 +37,8 @@ function chosenImage(option: string | undefined): string {
 function assertWritableInContainer(target: string, env: NodeJS.ProcessEnv = process.env): void {
   if (env.OPENMAPX_LAUNCHER_VERSION === undefined) return;
   const directory = dirname(target);
-  const mounted = [env.OPENMAPX_ROOT_DIR, env.INIT_CWD].filter(
-    (path): path is string => path !== undefined && isAbsolute(path),
-  );
-  const underMount = mounted.some(
-    (path) => directory === path || directory.startsWith(`${path.replace(/\/+$/, "")}/`),
-  );
   let writable = false;
-  if (underMount) {
+  if (reachableUnderLauncher(directory, env)) {
     try {
       accessSync(directory, constants.W_OK);
       writable = true;
@@ -99,7 +93,8 @@ export function registerLauncherCommands(program: Command): void {
     .action((path: string, options: { image?: string }) => {
       try {
         const script = launcherScriptFor(chosenImage(options.image));
-        const target = resolveInvocationPath(path);
+        // The mount check is assertWritableInContainer's, which names the host's way instead.
+        const target = invocationPath(path);
         assertWritableInContainer(target);
         replaceAtomically(target, script);
         log.ok(`Installed the openmapx launcher at ${target}`);

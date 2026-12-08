@@ -486,6 +486,83 @@ describe("launcher interface version 1", () => {
     expect(dockerCalls()).toEqual([]);
   });
 
+  describe("init", () => {
+    let created: string;
+    beforeEach(() => {
+      writeFileSync(launcher, launcherScriptFor(BOOTSTRAP_IMG));
+      created = join(base, "srv/new");
+      mkdirSync(created);
+    });
+
+    // Frozen once released: a change here is a launcher interface change.
+    it("runs init in the directory it names, from another working directory", () => {
+      const uid = ownerOf(created);
+      const gid = statSync(created).gid;
+      const result = runLauncher(["init", created], { cwd: home, callerUid: uid });
+      expect(result.stderr).toBe("");
+      expect(result.status).toBe(0);
+      const argv = dockerArgv();
+      expect(argv.filter((_arg, index) => argv[index - 1] === "-v")).toEqual([
+        `${SOCKET}:${SOCKET}`,
+        `${created}:${created}`,
+        `${home}:${home}`,
+      ]);
+      expect(argv).toEqual(
+        expect.arrayContaining(["--user", `${uid}:${gid}`, "-w", created, BOOTSTRAP_IMG]),
+      );
+      expect(environmentOf(argv)).toEqual({
+        OPENMAPX_ROOT_DIR: created,
+        OPENMAPX_LAUNCHER_VERSION: "1",
+        OPENMAPX_LAUNCHER_IMAGE: BOOTSTRAP_IMG,
+        INIT_CWD: home,
+      });
+      expect(argv.slice(-3)).toEqual([ENTRY, "init", created]);
+    });
+
+    // Frozen once released: a change here is a launcher interface change.
+    it("takes the directory relative to the working directory, after any options", () => {
+      const srv = join(base, "srv");
+      runLauncher(["init", "--no-env", "new"], { cwd: srv, callerUid: ownerOf(created) });
+      const argv = dockerArgv();
+      expect(environmentOf(argv)).toEqual(
+        expect.objectContaining({ OPENMAPX_ROOT_DIR: created, INIT_CWD: srv }),
+      );
+      expect(argv.slice(-4)).toEqual([ENTRY, "init", "--no-env", "new"]);
+    });
+
+    it("runs init in the directory it names, not in an instance found upward", () => {
+      runLauncher(["init", created], { cwd: instance, callerUid: ownerOf(created) });
+      expect(environmentOf(dockerArgv()).OPENMAPX_ROOT_DIR).toBe(created);
+    });
+
+    it("accepts OPENMAPX_ROOT_DIR naming the same directory and refuses another", () => {
+      const uid = ownerOf(created);
+      runLauncher(["init", created], {
+        cwd: home,
+        callerUid: uid,
+        env: { OPENMAPX_ROOT_DIR: created },
+      });
+      expect(environmentOf(dockerArgv()).OPENMAPX_ROOT_DIR).toBe(created);
+      const refused = runLauncher(["init", created], {
+        cwd: home,
+        callerUid: uid,
+        env: { OPENMAPX_ROOT_DIR: instance },
+      });
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toContain(`but OPENMAPX_ROOT_DIR names ${instance}`);
+      expect(dockerCalls()).toEqual([]);
+    });
+
+    it("refuses a directory that does not exist yet and names how to create it", () => {
+      const missing = join(base, "srv/missing");
+      const result = runLauncher(["init", missing], { cwd: home });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(`The directory ${missing} does not exist`);
+      expect(result.stderr).toContain(`mkdir ${missing}`);
+      expect(dockerCalls()).toEqual([]);
+    });
+  });
+
   it("refuses a cli-image that is not named by its digest", () => {
     writeCliImage(instance, "ghcr.io/openmapx/ops-agent:main");
     const result = runLauncher(["check"], { cwd: instance });

@@ -8,6 +8,7 @@ import { registerComposeCommands } from "./commands/compose";
 import { registerControlCommands } from "./commands/control";
 import { registerDataCommands } from "./commands/data";
 import { registerExtCommands } from "./commands/ext";
+import { registerInitCommand } from "./commands/init";
 import { registerIntegrationsCommands } from "./commands/integrations";
 import { registerLauncherCommands } from "./commands/launcher";
 import { registerReleaseCommands } from "./commands/release";
@@ -50,6 +51,7 @@ registerCacheCommands(program);
 registerTransitousCommands(program);
 registerReleaseCommands(program);
 registerLauncherCommands(program);
+registerInitCommand(program);
 
 try {
   await withCliExecutionDeadline(process.argv.slice(2), async () => {

@@ -14,6 +14,7 @@ LICENSE
 .env*
 **/.env*
 !.env.example
+!infra/docker/.env.example
 .superpowers
 infra/docker/secrets/
 **/.generated-secrets/
@@ -84,4 +85,6 @@ infra/docker/control-private/
 .env*
 **/.env*
 !.env.example
+# The ops-agent bundle embeds it for openmapx init; it holds no values.
+!infra/docker/.env.example
 **/.generated-secrets/

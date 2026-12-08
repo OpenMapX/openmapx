@@ -52,9 +52,9 @@ COPY --parents \
     ./
 COPY apps/ops-agent/ apps/ops-agent/
 # The bundle embeds every built-in service and integration manifest, the files
-# those services mount (scripts/service-files.mjs lists them) and the release's
-# catalog pins: the agent and its CLI run the release's, not the host
-# checkout's.
+# those services mount (scripts/service-files.mjs lists them), the release's
+# catalog pins and the .env.example openmapx init copies: the agent and its
+# CLI run the release's, not the host checkout's.
 COPY --parents \
     services/data-manager/src/jobs/transitous-feeds-overlay.ts \
     services/data-manager/src/utils/atomic-write.ts \
@@ -77,6 +77,7 @@ COPY --parents \
     integrations/*/manifest.json \
     infra/docker/transitous.lock.json \
     infra/docker/gbfs-catalog.lock.json \
+    infra/docker/.env.example \
     ./
 # The CLI's backup and restore name and compare the database schema by the API
 # migration journal of the release they were built with.

@@ -180,7 +180,9 @@ describe("publication state machine (synthetic registries only)", () => {
     const install = t.state.draft.assets["INSTALL.md"];
     expect(install).toContain("openmapx launcher asset");
     expect(install).toContain("SHA256SUMS");
-    expect(install).toContain("openmapx init <instance directory>");
+    expect(install).toContain(
+      "mkdir <instance directory>) and run openmapx init <instance directory>",
+    );
     expect(install).not.toMatch(/Check out|pnpm openmapx/);
   });
   it("refuses a staged launcher that differs from what the image prints now", async () => {

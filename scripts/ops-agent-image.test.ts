@@ -323,6 +323,52 @@ describe.skipIf(process.platform !== "linux" || !IMAGE)(
       expect(services.currentConfigurationGeneration(infra)).not.toBe(before);
     }
 
+    it("creates an instance directory with the CLI's init and the .env.example it embeds", async () => {
+      const parent = mkdtempSync(join(tmpdir(), "openmapx-agent-init-"));
+      roots.push(parent);
+      const instance = join(parent, "instance");
+      mkdirSync(instance);
+      // As the launcher runs it, before any configuration exists.
+      await docker(
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--user",
+        `${uid}:${gid}`,
+        "-v",
+        `${instance}:${instance}`,
+        "-w",
+        instance,
+        "-e",
+        `OPENMAPX_ROOT_DIR=${instance}`,
+        "-e",
+        "OPENMAPX_LAUNCHER_VERSION=1",
+        "-e",
+        `OPENMAPX_LAUNCHER_IMAGE=${IMAGE}`,
+        "-e",
+        `INIT_CWD=${instance}`,
+        "--entrypoint",
+        "/sbin/tini",
+        IMAGE,
+        "--",
+        "node",
+        "/app/apps/ops-agent/dist/cli.mjs",
+        "init",
+        ".",
+      );
+      const env = readFileSync(join(instance, "infra", "docker", ".env"), "utf8");
+      expect(env).toMatch(new RegExp(`^OPENMAPX_HOST_DIR=${instance}$`, "m"));
+      expect(env).toMatch(new RegExp(`^UID=${uid}$`, "m"));
+      expect(
+        env
+          .replace(`OPENMAPX_HOST_DIR=${instance}\n`, "OPENMAPX_HOST_DIR=\n")
+          .replace(`\nUID=${uid}\n`, "\n# UID=\n")
+          .replace(`\nGID=${gid}\n`, "\n# GID=\n"),
+      ).toBe(readFileSync(join(ROOT, "infra", "docker", ".env.example"), "utf8"));
+      expect(statSync(join(instance, "infra", "docker", "state")).mode & 0o777).toBe(0o700);
+    }, 120_000);
+
     it("with only infra/docker and its runtime directories: starts, commits with an override, checks, renders, and reports its handoffs", async () => {
       const root = await host();
       const infra = join(root, "infra", "docker");

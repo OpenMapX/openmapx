@@ -460,6 +460,21 @@ Pass `--no-probe` to skip the deep probes and report engine-level health only.
 The command exits non-zero if any service is unhealthy, restarting, or fails its
 probe, and when `docker compose ps` prints something other than Compose's JSON.
 
+## `init`
+
+```bash
+openmapx init <dir> [--no-env]
+```
+
+Create an instance directory without a checkout. `<dir>` must exist and belong
+to the account that runs the stack, not root; run the command as that account.
+It creates `infra/docker/{state,data,secrets,backups,overrides,catalog-pins}`
+(`state` and `secrets` mode 0700) and writes `infra/docker/.env` (mode 0600)
+from the `.env.example` the release ships, with `OPENMAPX_HOST_DIR=<dir>` and
+`UID`/`GID` of the directory's owner. It refuses an existing `.env` and renders
+nothing. `--no-env` creates only the directories, for a host being rebuilt from
+a backup. The launcher runs `init` in the directory it names.
+
 ## `transitous`
 
 Manage the paired [Transitous](https://github.com/public-transport/transitous),

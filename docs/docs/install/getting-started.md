@@ -249,6 +249,24 @@ cannot replace itself in `/usr/local/bin`. Install or replace it from the host:
 openmapx launcher print > openmapx.new && sudo install -m 0755 openmapx.new /usr/local/bin/openmapx
 ```
 
+Without a checkout, create the instance directory as the account that runs the
+stack, then let the launcher lay it out:
+
+```bash
+mkdir /srv/openmapx
+openmapx init /srv/openmapx
+```
+
+`openmapx init` runs in the directory it names, which must already exist and
+must not belong to root. It creates `infra/docker` with its `state`, `data`,
+`secrets`, `backups`, `overrides` and `catalog-pins` directories and writes
+`infra/docker/.env` from the release's `.env.example`, with
+`OPENMAPX_HOST_DIR`, `UID` and `GID` already set; fill in its required values
+before the first render. It refuses an existing `.env`. `--no-env` creates the
+directories only, for a host being rebuilt from a backup. Under the launcher,
+every path a command takes must lie in the instance directory or the working
+directory, the two directories the launcher mounts.
+
 ## Where to go next
 
 - [Configuration](./configuration.md) for secrets, host wiring, and overrides.
