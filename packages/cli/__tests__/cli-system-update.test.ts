@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { services } from "@openmapx/core/server";
 import { afterEach, assert, expect, it, vi } from "vitest";
 import { releaseProvenance } from "../../core/src/services/__fixtures__/release-provenance";
@@ -44,7 +44,10 @@ async function fixture(mode = "success") {
   let updatePosts = 0,
     checkPosts = 0,
     polls = 0,
+    startedJobs = 0,
+    responsesLost = mode === "lost-after-enqueue",
     finished = mode !== "timeout";
+  const updateRequests = new Map<string, { body: string; jobId: string }>();
   const preview = services.buildPlatformConfigurationPreview({
     actorId: "admin",
     previewId: randomUUID(),
@@ -188,6 +191,20 @@ async function fixture(mode = "success") {
       if (mode === "renew-session" && updatePosts === 1)
         return send({ error: "session expired" }, 401);
       if (mode === "lost-update" && updatePosts === 1) return send({ error: "unknown" }, 503);
+      if (mode === "lost-after-enqueue") {
+        // As the route: a key starts one job, a replay with the same body
+        // answers with it, the key with another body is refused.
+        const key = String(req.headers["idempotency-key"]);
+        const retained = updateRequests.get(key);
+        if (retained && retained.body !== JSON.stringify(body))
+          return send({ error: "Idempotency-Key belongs to another update request" }, 409);
+        if (!retained) {
+          startedJobs++;
+          updateRequests.set(key, { body: JSON.stringify(body), jobId: updateJobId });
+        }
+        if (responsesLost) return send({ error: "unknown" }, 503);
+        return send({ ok: true, jobId: updateJobId });
+      }
       return send({ ok: true, jobId: updateJobId });
     }
     if (req.url?.startsWith(`/api/admin/jobs/${updateJobId}`)) {
@@ -245,6 +262,10 @@ async function fixture(mode = "success") {
     checked,
     requests,
     counts: () => ({ updatePosts, checkPosts }),
+    startedJobs: () => startedJobs,
+    deliverResponses() {
+      responsesLost = false;
+    },
     posts: () => requests.filter((r) => r.method === "POST").map((r) => r.url),
     finish() {
       finished = true;
@@ -351,6 +372,40 @@ it("replays an unknown update acceptance with its original key and exact body", 
   const posts = f.requests.filter((r) => r.url === "/api/admin/system/updates/apply");
   expect(posts).toHaveLength(2);
   expect(posts[0]).toEqual(posts[1]);
+});
+it("resumes an update whose acceptance was lost and observes the job it started", async () => {
+  const f = await fixture("lost-after-enqueue");
+  await expect(runUpdateApply({ ...f.options, timeoutMs: 300 })).rejects.toThrow(/resume/);
+  expect(f.startedJobs()).toBe(1);
+  expect(new SystemUpdateReceiptStore(f.options.receipt).read().steps.update.finalStatus).toBe(
+    undefined,
+  );
+  f.deliverResponses();
+  await expect(runUpdateApply({ ...f.options, resume: true })).resolves.toEqual({
+    jobId: expect.any(String),
+  });
+  expect(f.startedJobs()).toBe(1);
+  const posts = f.requests.filter((r) => r.url === "/api/admin/system/updates/apply");
+  expect(posts.length).toBeGreaterThan(1);
+  expect(new Set(posts.map((post) => JSON.stringify([post.key, post.body]))).size).toBe(1);
+});
+it("records the refusal of a key reused with another body as final and starts nothing", async () => {
+  const f = await fixture("lost-after-enqueue");
+  await expect(runUpdateApply({ ...f.options, timeoutMs: 300 })).rejects.toThrow(/resume/);
+  f.deliverResponses();
+  // A second receipt that kept the first one's key but not its body.
+  const original = JSON.parse(readFileSync(f.options.receipt, "utf8"));
+  original.createBackup = false;
+  original.steps.update.body.createBackup = false;
+  const reused = join(dirname(f.options.receipt), "reused.json");
+  writeFileSync(reused, JSON.stringify(original), { mode: 0o600 });
+  const options = { ...f.options, receipt: reused, createBackup: false, resume: true };
+  await expect(runUpdateApply(options)).rejects.toThrow();
+  expect(new SystemUpdateReceiptStore(reused).read().steps.update.finalStatus).toBe(409);
+  const posts = f.counts().updatePosts;
+  await expect(runUpdateApply(options)).rejects.toThrow();
+  expect(f.counts().updatePosts).toBe(posts);
+  expect(f.startedJobs()).toBe(1);
 });
 it("observes the original job through API restarts", async () => {
   const f = await fixture("restart");

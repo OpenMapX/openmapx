@@ -88,6 +88,42 @@ vi.mock("../../services/release-status", () => ({
   readReleaseStatus: (...args: unknown[]) => readReleaseStatus(...args),
 }));
 
+type RetainedRow = {
+  id: string;
+  type: string;
+  protocol: { updateRequest?: { actorId: string; key: string } };
+};
+/** Jobs another request retained, which this route's enqueue calls do not show. */
+const concurrentRequests: RetainedRow[] = [];
+/** The jobs enqueued with a request identity, as the job table keeps them. */
+function retainedRequests(): RetainedRow[] {
+  return [
+    ...concurrentRequests,
+    ...enqueue.mock.calls.flatMap((call, index) => {
+      const protocol = call[4] as RetainedRow["protocol"] | undefined;
+      const result = enqueue.mock.settledResults[index];
+      return protocol?.updateRequest && result?.type === "fulfilled"
+        ? [{ id: result.value as string, type: call[0] as string, protocol }]
+        : [];
+    }),
+  ];
+}
+vi.mock("../../services/system-update-request", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../services/system-update-request")>();
+  return {
+    ...actual,
+    findSystemUpdateRequest: async (request: { actorId: string; key: string; digest: string }) =>
+      actual.matchSystemUpdateRequest(
+        request,
+        retainedRequests().filter(
+          (row) =>
+            row.protocol.updateRequest?.actorId === request.actorId &&
+            row.protocol.updateRequest?.key === request.key,
+        ),
+      ),
+  };
+});
+
 let app: FastifyInstance;
 
 beforeAll(async () => {
@@ -100,6 +136,7 @@ beforeAll(async () => {
 afterAll(() => app?.close());
 afterEach(() => {
   enqueue.mockClear();
+  concurrentRequests.length = 0;
   findActive.mockReset().mockResolvedValue(null);
   audit.mockClear();
   readStorageStatus.mockReset().mockResolvedValue(roomyStorage);
@@ -309,6 +346,98 @@ describe("admin system routes", () => {
       session.user.id,
     );
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ action: "system.update" }));
+  });
+
+  describe("with an Idempotency-Key", () => {
+    const key = "update:0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
+    const body = {
+      confirmation: "UPDATE OPENMAPX",
+      createBackup: true,
+      releaseId: "release-123",
+      expectedDigest: "a".repeat(64),
+    };
+    const apply = (payload: Record<string, unknown>, idempotencyKey = key) =>
+      app.inject({
+        method: "POST",
+        url: "/admin/system/updates/apply",
+        headers: { "idempotency-key": idempotencyKey },
+        payload,
+      });
+
+    it("answers a replay with the job the first request started, while that job runs", async () => {
+      const first = await apply(body);
+      expect(first.statusCode).toBe(200);
+      expect(enqueue).toHaveBeenCalledWith(
+        "system.update",
+        expect.objectContaining({ operation: "apply", releaseId: "release-123" }),
+        session.user.id,
+        undefined,
+        {
+          updateRequest: {
+            actorId: session.user.id,
+            key,
+            digest: expect.stringMatching(/^[a-f0-9]{64}$/),
+          },
+        },
+      );
+      findActive.mockImplementation(async (type: string) =>
+        type === "system.update" ? { id: first.json().jobId } : null,
+      );
+
+      const replay = await apply(body);
+      expect(replay.statusCode).toBe(200);
+      expect(replay.json()).toEqual({ ok: true, jobId: first.json().jobId });
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(audit).toHaveBeenCalledTimes(1);
+    });
+
+    it("answers a replay with the first job after that job ended, without a second update", async () => {
+      const first = await apply(body);
+      const replay = await apply(body);
+      expect(replay.json()).toEqual({ ok: true, jobId: first.json().jobId });
+      expect(enqueue).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses the key with another body", async () => {
+      await apply(body);
+      const response = await apply({ ...body, createBackup: false });
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({
+        error: "Idempotency-Key belongs to another update request",
+      });
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(audit).toHaveBeenCalledTimes(1);
+    });
+
+    it("starts a new job for another key", async () => {
+      await apply(body);
+      const response = await apply(body, "update:1c8e9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f70");
+      expect(response.statusCode).toBe(200);
+      expect(enqueue).toHaveBeenCalledTimes(2);
+    });
+
+    it("answers with the job a concurrent request under the same key started", async () => {
+      enqueue.mockImplementationOnce(async (...args: unknown[]) => {
+        // The concurrent request's job is retained before this one's insert fails.
+        concurrentRequests.push({
+          id: "job-concurrent",
+          type: "system.update",
+          protocol: args[4] as { updateRequest: { actorId: string; key: string } },
+        });
+        throw new ActiveMaintenanceConflict();
+      });
+      findActive.mockResolvedValueOnce(null);
+      const response = await apply(body);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ ok: true, jobId: "job-concurrent" });
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it("refuses a malformed key before enqueue", async () => {
+      const response = await apply(body, "short");
+      expect(response.statusCode).toBe(400);
+      expect(enqueue).not.toHaveBeenCalled();
+    });
   });
 
   it.each([

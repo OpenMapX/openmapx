@@ -3,13 +3,21 @@ import type { SYSTEM_MAINTENANCE_JOB_TYPES } from "@openmapx/core/jobs";
 import type { ReceivedOpsResultFor } from "@openmapx/core/ops";
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
 import { ActiveMaintenanceConflict } from "../services/active-maintenance-conflict";
+import type { AdminJobProtocol } from "../services/admin-job-state";
 import { hostControlConfigured } from "../services/deployment-mode";
+import { DIRECT_OPS_IDEMPOTENCY_HEADER } from "../services/direct-ops-idempotency";
 import { extensionManifestIncompatibilities } from "../services/extension-compatibility";
 import { jobRunner } from "../services/job-runner";
 import { UpdateOpenConflict, UpdateOpenUnknown } from "../services/open-update-guard";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
 import { readReleaseStatus } from "../services/release-status";
 import { readStorageStatus } from "../services/storage-status";
+import {
+  findSystemUpdateRequest,
+  type SystemUpdateRequest,
+  SystemUpdateRequestConflict,
+  systemUpdateRequest,
+} from "../services/system-update-request";
 import { updatePreflight } from "../services/update-preflight";
 import { writeAuditLog } from "../utils/audit-log";
 import { systemMaintenanceLimit, systemUpdateCheckLimit } from "../utils/rate-limit";
@@ -167,6 +175,27 @@ async function refuseUnlessOpen(
   };
 }
 
+/**
+ * Answers a request whose administrator and Idempotency-Key started a job
+ * before: with that job when the body is the same, with 409 when it is not.
+ * Null when the key started nothing yet.
+ */
+async function replayedUpdate(
+  reply: FastifyReply,
+  request: SystemUpdateRequest,
+): Promise<{ ok: true; jobId: string } | { error: string } | null> {
+  try {
+    const jobId = await findSystemUpdateRequest(request);
+    if (jobId === null) return null;
+    reply.status(200);
+    return { ok: true, jobId };
+  } catch (error) {
+    if (!(error instanceof SystemUpdateRequestConflict)) throw error;
+    reply.status(409);
+    return { error: error.message };
+  }
+}
+
 /** The pre-check gives the common case a precise answer; the job table's
  * unique active-maintenance index decides concurrent requests. While an update
  * is open `jobRunner.enqueue` refuses the request, answered here with 409. */
@@ -175,6 +204,7 @@ async function enqueueMaintenance(
   type: (typeof SYSTEM_MAINTENANCE_JOB_TYPES)[number],
   payload: Record<string, unknown>,
   actorId: string,
+  protocol?: AdminJobProtocol,
 ): Promise<
   | { jobId: string }
   | {
@@ -182,7 +212,11 @@ async function enqueueMaintenance(
     }
 > {
   try {
-    return { jobId: await jobRunner.enqueue(type, payload, actorId) };
+    return {
+      jobId: await (protocol
+        ? jobRunner.enqueue(type, payload, actorId, undefined, protocol)
+        : jobRunner.enqueue(type, payload, actorId)),
+    };
   } catch (error) {
     if (error instanceof UpdateOpenConflict || error instanceof UpdateOpenUnknown)
       return { conflict: updateOpenConflict(reply, error) };
@@ -244,13 +278,20 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
     app,
     "applyAdminSystemUpdate",
     async (request, reply) => {
+      const admin = getAdminSession(request);
+      if (admin.session.impersonatedBy)
+        return reply.code(403).send({ error: "A real full administrator session is required" });
+      const key = request.headers[DIRECT_OPS_IDEMPOTENCY_HEADER];
+      const retained =
+        typeof key === "string" ? systemUpdateRequest(admin.user.id, key, request.body) : null;
+      // A replay observes the job its first request started before any check
+      // of the current state, which that job itself may have changed.
+      const replayed = retained ? await replayedUpdate(reply, retained) : null;
+      if (replayed) return replayed;
       const unavailable = await rejectUnavailable(request, reply);
       if (unavailable) return unavailable;
       const active = await activeMaintenanceJob();
       if (active) return maintenanceConflict(reply, active);
-      const admin = getAdminSession(request);
-      if (admin.session.impersonatedBy)
-        return reply.code(403).send({ error: "A real full administrator session is required" });
       const { releaseId, expectedDigest } = request.body;
       const createBackup = request.body.createBackup !== false;
       const preflight = await updatePreflight();
@@ -270,8 +311,13 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
           ...(preflight.log.length > 0 ? { preflightLog: preflight.log } : {}),
         },
         admin.user.id,
+        retained ? { updateRequest: retained } : undefined,
       );
-      if ("conflict" in admitted) return admitted.conflict;
+      if ("conflict" in admitted) {
+        // A concurrent request with the same key may have started the job.
+        const concurrent = retained ? await replayedUpdate(reply, retained) : null;
+        return concurrent ?? admitted.conflict;
+      }
       await writeAuditLog({
         actorId: admin.user.id,
         targetId: "openmapx",

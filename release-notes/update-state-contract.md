@@ -38,7 +38,7 @@ take over an installation in place:
   versions and `OPENMAPX_RELEASE` accept stable versions such as `v1.0.0`.
 - A release that cannot take over an installation's state in place carries a
   new `stateEpoch`. `compose release --check`, System → Updates and
-  `system update` refuse it on an installation of another epoch, with the new
+  `update apply` refuse it on an installation of another epoch, with the new
   `release_state_epoch` error, and say to install it fresh.
 - The API migration step before an update requires the image's `dist/migrate.js`;
   an image without it fails the update.

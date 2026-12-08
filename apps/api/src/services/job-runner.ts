@@ -298,6 +298,7 @@ class AdminJobRunner {
     payload: Record<string, unknown>,
     createdBy?: string | null,
     transaction?: Pick<typeof db, "insert">,
+    protocol?: AdminJobProtocol,
   ): Promise<string> {
     if (!transaction) await refuseWhileUpdateOpen(type, payload, createdBy ?? null);
     const durablePayload =
@@ -311,6 +312,7 @@ class AdminJobRunner {
           status: "queued",
           payload: durablePayload,
           createdByUserId: actorUserIdOrNull(createdBy),
+          ...(protocol ? { protocol: protocol as Record<string, unknown> } : {}),
         })
         .returning({ id: adminJob.id });
     } catch (error) {

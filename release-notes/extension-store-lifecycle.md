@@ -110,7 +110,7 @@ attention item says so.
   for a 429's `Retry-After` (at most 60 seconds) and try once more.
 - `extensions list` shows each extension's state (including advisory states),
   `extensions browse` shows revoked entries and stale revocation data, and
-  `system update` prints the extensions the release cannot run.
+  `update apply` prints the extensions the release cannot run.
 
 ### For extension authors and catalog maintainers
 

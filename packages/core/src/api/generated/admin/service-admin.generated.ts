@@ -104,6 +104,7 @@ import type {
   ApplyAdminSystemUpdate429,
   ApplyAdminSystemUpdate500,
   ApplyAdminSystemUpdateBody,
+  ApplyAdminSystemUpdateHeaders,
   CheckAdminServices200,
   CheckAdminServices400,
   CheckAdminServices401,
@@ -7501,6 +7502,7 @@ export const getApplyAdminSystemUpdateUrl = () => {
 
 export const applyAdminSystemUpdate = async (
   applyAdminSystemUpdateBody: ApplyAdminSystemUpdateBody,
+  headers?: ApplyAdminSystemUpdateHeaders,
   options?: Parameters<typeof applyAdminSystemUpdateRequest>[1],
 ): Promise<applyAdminSystemUpdateResponse> => {
   const getHeaders = (
@@ -7527,7 +7529,7 @@ export const applyAdminSystemUpdate = async (
     {
       ...options,
       method: "POST",
-      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
       body: JSON.stringify(applyAdminSystemUpdateBody),
     },
   );

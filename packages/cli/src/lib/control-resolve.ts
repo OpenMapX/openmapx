@@ -68,6 +68,12 @@ function maintenanceRecord(infraDir: string, maintenanceId: string) {
   return { file, write };
 }
 
+/** The release part of the agent's maintenance record; undefined when no record exists. */
+export function readMaintenanceRelease(infraDir: string, maintenanceId: string) {
+  const record = maintenanceRecord(infraDir, maintenanceId);
+  return record === undefined ? undefined : record.file.record.release;
+}
+
 /**
  * Settles the data-manager fence of a maintenance the operator resolves. The
  * settle inputs come from the fence child in the agent's lease store; the

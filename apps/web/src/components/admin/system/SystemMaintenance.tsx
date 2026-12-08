@@ -345,7 +345,7 @@ export function SystemMaintenance({
             ? await checkAdminSystemUpdates(undefined, { client })
             : path === "diagnostics"
               ? await runAdminSystemDiagnostics(undefined, { client })
-              : await applyAdminSystemUpdate(requiredUpdateInput(body), { client }),
+              : await applyAdminSystemUpdate(requiredUpdateInput(body), undefined, { client }),
         );
       } catch (error) {
         throw submissionError(error);

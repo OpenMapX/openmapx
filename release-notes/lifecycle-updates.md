@@ -1,8 +1,22 @@
 ---
-impacts: [breaking, operator-action]
+impacts: [breaking, migration, operator-action]
 ---
 
 ## What changes
+
+An update that stops part way now stays open until it is finished or the
+instance returns to the previous release:
+
+- While an update is open, the API refuses every other host change an
+  administrator asks for (service starts, stops and restarts, configuration
+  applies, extension changes, backup operations, another update) with a
+  sentence that names the open update, and the operations agent refuses
+  configuration maintenance. Collecting diagnostics stays allowed.
+- **Admin → System → Updates** shows the open update and offers to finish it
+  or return to the previous release, restoring its pre-update backup.
+- The web container has its own health check (`/healthz`) that answers while
+  the API is stopped, and open tabs switch to a maintenance page that shows the
+  update's state until the API is back.
 
 `openmapx system update` is replaced by the `openmapx update` command group:
 
@@ -13,7 +27,9 @@ impacts: [breaking, operator-action]
   `--api-origin`). It sends the checked release to the admin panel's update
   job, which takes the pre-update backup itself; `--no-backup` declines it, as
   in the admin panel. The command no longer takes a backup of its own or sends
-  its own preview and apply, so its receipt holds one request.
+  its own preview and apply, so its receipt holds one request. The API answers
+  a resumed request with the job the first one started and refuses the
+  receipt's key with another request.
 - `update status`, `update finish` and `update revert [--yes]` show an update
   that stopped part way and finish it or return to the previous release from
   the host, without the API. `control status` names an open update.
@@ -21,14 +37,28 @@ impacts: [breaking, operator-action]
 A receipt written by `system update` of an earlier release cannot be resumed:
 `update apply --resume` refuses it as written by an earlier CLI.
 
+The database baseline changed in place, with no migration: it adds the job
+types `system.revert` and `system.converge` to the job table and its
+maintenance slot, and the audit actions `system.revert` and
+`system.update.finish`.
+
 ## Who is affected
 
-Operators and scripts that run `openmapx system update`, and operators who
-hold an unfinished `system update` receipt.
+Every installation created before this release, because of the baseline
+change. Operators and scripts that run `openmapx system update`, operators who
+hold an unfinished `system update` receipt, and operators whose runbooks expect
+other host changes to run while an update is unfinished.
 
 ## Required action
+
+A database created from the earlier baseline must be recreated with a fresh
+setup.
 
 Replace `openmapx system update` with `openmapx update apply` in scripts and
 runbooks; the options are the same. Finish any interrupted `system update`
 with the release that started it before upgrading the CLI, or inspect Activity
 and start again with `update apply` and a new receipt.
+
+When an update stops part way, finish it or return to the previous release
+(in the admin panel, or with `openmapx update finish` or `update revert` on the
+host) before making other host changes.

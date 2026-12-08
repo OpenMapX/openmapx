@@ -2,7 +2,11 @@ import z from "zod/v4";
 import { RELEASE_REFUSAL_CODES, RELEASE_RELATIONS } from "../../../services/release-selection";
 import { storageStatusSchema, unavailableSchema } from "../../../storage/storage-schema";
 import { type AdminOperation, adminCommonResponses, adminJson } from "../admin";
-import { adminServiceAcceptedSchema, adminServiceEmptyMutationSchema } from "./common";
+import {
+  adminServiceAcceptedSchema,
+  adminServiceEmptyMutationSchema,
+  adminServiceIdempotencyHeadersSchema,
+} from "./common";
 
 export const ADMIN_SYSTEM_UPDATE_CONFIRMATION = "UPDATE OPENMAPX";
 const releaseIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
@@ -137,11 +141,16 @@ export const systemAdminOperations = {
     request: { body: adminServiceEmptyMutationSchema },
     responses: maintenanceResponses,
   },
+  /** With an Idempotency-Key, the same administrator, key and body answer with
+   * the job the first request started; the key with another body is refused. */
   applyAdminSystemUpdate: {
     method: "POST",
     path: "/api/admin/system/updates/apply",
     auth: "admin",
-    request: { body: adminSystemUpdateInputSchema },
+    request: {
+      headers: adminServiceIdempotencyHeadersSchema.partial(),
+      body: adminSystemUpdateInputSchema,
+    },
     responses: maintenanceResponses,
   },
   finishAdminSystemUpdate: {

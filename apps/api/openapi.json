@@ -168983,6 +168983,17 @@
     "/api/admin/system/updates/apply": {
       "post": {
         "operationId": "applyAdminSystemUpdate",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {

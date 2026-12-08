@@ -131,6 +131,11 @@ image pins, and caches the canonical manifest under its digest. It prints a
 configuration's pins, download application images or replace containers. Configuration changes
 require inspection before checking again.
 
+With a running API, `pnpm openmapx update check --session-file <file>` runs the
+admin panel's check instead and prints the same ID and digest, with the
+`update apply` command for them. It takes the administrator session file that
+step 3 describes.
+
 ## 3. Apply the release
 
 For an existing installation, use **Admin → System → Updates**. Check the
@@ -139,15 +144,16 @@ The coordinated producer preserves Data Manager ownership, drains active work,
 records the update as one maintenance in the operations agent's state and
 observes the original job across API and agent replacement. Keep the backup option enabled.
 
-The host CLI can drive the same update job when only the panel is
-unavailable. If an agent/helper replacement or prerequisite actually failed, inspect
-Activity and host diagnostics and resolve it first. Running the same candidate
-through the CLI does not repair that failure and may create another backup. An
-update that stopped part way stays open; finish or revert it with `pnpm openmapx
-update status`, `update finish` and `update revert`, which need no API (see the
-[CLI reference](../developer/cli-reference.md#update)). Run
-it from the checkout of the applied release, with the ID and digest the check
-in step 2 printed.
+The host CLI's `update apply` can drive the same update job when only the panel
+is unavailable. Run `update apply` from the checkout of the applied release,
+with the ID and digest the check in step 2 printed. If an agent/helper
+replacement or prerequisite actually failed, inspect Activity and host
+diagnostics and resolve it first. Running the same candidate through the CLI
+does not repair that failure and may create another backup.
+
+An update that stopped part way stays open. Finish or revert it with `pnpm
+openmapx update status`, `update finish` and `update revert`, which need no API
+(see the [CLI reference](../developer/cli-reference.md#update)).
 
 Create a private directory for the client receipt and an operator-provided
 session file:
@@ -209,7 +215,9 @@ pnpm openmapx update apply \
 ```
 
 An accepted job is observed by its original ID; unknown POST outcomes replay only
-the original key and body. The job itself survives an API restart: the restarted
+the original key and body. The API answers that replay with the job the first
+request started, even when that job already ended, and refuses the key with
+another body, so a lost response never starts a second update. The job itself survives an API restart: the restarted
 API runs its steps again under the same operation keys, so a step that already
 reached the operations agent returns its original operation. A definite refusal stops.
 A receipt written by `system update` of an earlier release cannot be resumed;

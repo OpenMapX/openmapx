@@ -37,6 +37,7 @@ export * from "./applyAdminSystemUpdate429";
 export * from "./applyAdminSystemUpdate500";
 export * from "./applyAdminSystemUpdateBody";
 export * from "./applyAdminSystemUpdateBodyConfirmation";
+export * from "./applyAdminSystemUpdateHeaders";
 export * from "./checkAdminServices200";
 export * from "./checkAdminServices200Acquisition";
 export * from "./checkAdminServices200StatusesItem";

@@ -223,6 +223,7 @@ function deps(overrides: Partial<HostReleaseAttemptDeps> = {}) {
     pullImage: vi.fn(async () => {}),
     storage: async () => ({ unavailable: "measurement_failed" }) as const,
     revertRefusal: () => null,
+    maintenanceRelease: () => undefined,
     containerRunning: async () => false,
     confirm: vi.fn(async () => true),
     runMode,
@@ -444,6 +445,66 @@ describe("the in-process host attempt", () => {
     expect(d.runMode).toHaveBeenCalledWith("finish", expect.anything());
   });
 
+  it.each([
+    ["finish", "committed"],
+    ["revert", "reverted"],
+  ] as const)(
+    "releases the lease of a host %s killed after it closed the update with %s",
+    async (mode, outcome) => {
+      const { lease, attempt } = await deadHostAttempt({
+        launcherContainerId: "f".repeat(64),
+        mode,
+      });
+      progress(attempt.attemptId, outcome, "soaking");
+      const d = deps();
+      await expect(runHostReleaseAttempt(attemptInput(mode), d.value)).resolves.toBe(outcome);
+      expect(store().get(lease.leaseId)).toBeUndefined();
+      expect(printed).toEqual([
+        `Took over the lease of the interrupted attempt ${lease.owner.operationKey}`,
+        `Update ${U} is no longer open; it ended ${outcome}.`,
+      ]);
+      expect(d.runMode).not.toHaveBeenCalled();
+      expect(attemptFiles()).toEqual(["attempt-1.json", "attempt-2.json"]);
+    },
+  );
+
+  it("keeps the lease of a closing attempt whose launcher container still runs", async () => {
+    const { lease, attempt } = await deadHostAttempt({
+      launcherContainerId: "f".repeat(64),
+      mode: "finish",
+    });
+    progress(attempt.attemptId, "committed", "soaking");
+    const d = deps({ containerRunning: async () => true });
+    await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).rejects.toThrow(
+      `The interrupted attempt ${lease.owner.operationKey} still runs in launcher container ${"f".repeat(64)}.`,
+    );
+    expect(store().get(lease.leaseId)?.state).toBe("held");
+  });
+
+  it("pulls the committed generation a finish replaces when the killed attempt wrote no progress", async () => {
+    const { lease } = await deadHostAttempt({
+      launcherContainerId: "f".repeat(64),
+      mode: "finish",
+    });
+    const generationImages = vi.fn(async () => ["ghcr.io/openmapx/api@sha256:1"]);
+    const present = new Set<string>();
+    const pullImage = vi.fn(async (reference: string) => {
+      present.add(reference);
+    });
+    const d = deps({
+      generationImages,
+      imagePresent: async (reference) => present.has(reference),
+      pullImage,
+    });
+    await runHostReleaseAttempt(attemptInput("finish"), d.value);
+    expect(d.runMode).toHaveBeenCalledWith("resolve", expect.anything());
+    expect(store().get(lease.leaseId)).toBeUndefined();
+    expect(generationImages).toHaveBeenCalledWith(infraDir, G1);
+    expect(pullImage.mock.calls.map(([reference]) => reference)).toEqual([
+      "ghcr.io/openmapx/api@sha256:1",
+    ]);
+  });
+
   it("starts the agent first, under its own lease, when no agent container exists", async () => {
     const order: string[] = [];
     const d = deps({
@@ -632,20 +693,65 @@ describe("the in-process host attempt", () => {
     expect(d.runMode).not.toHaveBeenCalled();
   });
 
-  it("leaves a finish of a maintenance's partial update committed for the owed data links", async () => {
+  const owedLinks =
+    "The update's data links are still owed; this command does not apply them. Once the API runs, run converge (openmapx system converge, or Converge in Admin → System), as the attention item there says.";
+
+  it.each(["partial", "unknown"] as const)(
+    "leaves a finish of a maintenance's %s update committed and points at converge for the owed data links",
+    async (outcome) => {
+      const maintenanceId = randomUUID();
+      write("update.json", { ...update, maintenanceId });
+      const maintenanceRelease = vi.fn(() => ({ updateId: U, outcome, hardlinks: null }));
+      const d = deps({ maintenanceRelease });
+      await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).resolves.toBe(
+        "committed",
+      );
+      const newest = services.newestReleaseAttempt(infraDir, U);
+      expect(newest).toMatchObject({ mode: "finish", launchedBy: "host-cli" });
+      expect(services.readReleaseProgress(infraDir, U)).toMatchObject({
+        attemptId: newest?.attemptId,
+        outcome: "committed",
+      });
+      expect(store().list()).toEqual([]);
+      expect(maintenanceRelease).toHaveBeenCalledWith(infraDir, maintenanceId);
+      expect(printed).toContain(owedLinks);
+    },
+  );
+
+  it.each([
+    ["the links were applied", { updateId: U, outcome: "partial", hardlinks: "applied" }],
+    ["the links failed", { updateId: U, outcome: "partial", hardlinks: "failed" }],
+    ["the maintenance committed", { updateId: U, outcome: "committed", hardlinks: null }],
+    ["the record names another update", { updateId: A1, outcome: "partial", hardlinks: null }],
+    ["no record exists", undefined],
+  ] as const)("says nothing about data links when %s", async (_case, release) => {
     write("update.json", { ...update, maintenanceId: randomUUID() });
-    const d = deps();
+    const d = deps({ maintenanceRelease: () => release });
     await expect(runHostReleaseAttempt(attemptInput("finish"), d.value)).resolves.toBe("committed");
-    const newest = services.newestReleaseAttempt(infraDir, U);
-    expect(newest).toMatchObject({ mode: "finish", launchedBy: "host-cli" });
-    expect(services.readReleaseProgress(infraDir, U)).toMatchObject({
-      attemptId: newest?.attemptId,
-      outcome: "committed",
+    expect(printed).not.toContain(owedLinks);
+  });
+
+  it("says nothing about data links when the record cannot be read", async () => {
+    write("update.json", { ...update, maintenanceId: randomUUID() });
+    const maintenanceRelease = vi.fn(() => {
+      throw new Error("unreadable");
     });
-    expect(store().list()).toEqual([]);
-    expect(printed).toContain(
-      "If the update stopped before its data links were applied, they are still owed; this command does not apply them. Apply them with openmapx data link once data-manager runs.",
-    );
+    await expect(
+      runHostReleaseAttempt(attemptInput("finish"), deps({ maintenanceRelease }).value),
+    ).resolves.toBe("committed");
+    expect(maintenanceRelease).toHaveBeenCalled();
+    expect(printed).not.toContain(owedLinks);
+  });
+
+  it("says nothing about data links for an update without a maintenance", async () => {
+    const maintenanceRelease = vi.fn(() => ({
+      updateId: U,
+      outcome: "partial" as const,
+      hardlinks: null,
+    }));
+    await runHostReleaseAttempt(attemptInput("finish"), deps({ maintenanceRelease }).value);
+    expect(maintenanceRelease).not.toHaveBeenCalled();
+    expect(printed).not.toContain(owedLinks);
   });
 
   it("settles the lease with an unknown outcome when the attempt throws", async () => {
