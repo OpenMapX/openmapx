@@ -715,6 +715,21 @@ anything, until it succeeds. Do not delete `.repository-*`, `.backup-*` or
 `.stage-*` entries in `infra/docker/state/ops-agent/community/` by hand. The
 agent removes leftover staging directories itself when it starts.
 
+## Replacing the openmapx launcher
+
+The host's `openmapx` launcher runs the CLI of a release image in a container
+that mounts only the instance directory and the working directory, and runs as
+the owner of `infra/docker/state`. It cannot write `/usr/local/bin`, so
+`openmapx launcher install /usr/local/bin/openmapx` refuses. Write the
+release's launcher to a file and install it from the host instead:
+
+```bash
+openmapx launcher print > openmapx.new && sudo install -m 0755 openmapx.new /usr/local/bin/openmapx
+```
+
+Use the same command when a release refuses the installed launcher's interface
+version.
+
 ## Where to go next
 
 - [Preparing data](./preparing-data.md): refreshing OSM extracts, GTFS

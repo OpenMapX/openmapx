@@ -125,6 +125,11 @@ describe("the CLI entry under a launcher", () => {
     expect(result.stderr).toContain(
       "This launcher speaks interface 2, which this release does not support. Run: openmapx launcher install <path of your launcher>",
     );
+    // The launcher's container can write only the instance and the working directory; a launcher
+    // in /usr/local/bin is replaced from the host.
+    expect(result.stderr).toContain(
+      "openmapx launcher print > openmapx.new && sudo install -m 0755 openmapx.new /usr/local/bin/openmapx",
+    );
   });
 
   it("still installs its own launcher under an unsupported launcher version", async () => {

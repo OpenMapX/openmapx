@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { accessSync, chmodSync, constants, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import type { Command } from "commander";
-import { isDigestImage } from "../lib/launcher-reexec";
+import { isDigestImage, LAUNCHER_REPLACE_COMMAND } from "../lib/launcher-reexec";
 import { LAUNCHER_SCRIPT } from "../lib/launcher-script";
 import { log } from "../lib/output";
+import { resolveInvocationPath } from "../lib/paths";
 
 const BOOTSTRAP_LINE = "\nBOOTSTRAP_IMAGE=''\n";
 
@@ -28,9 +29,37 @@ function chosenImage(option: string | undefined): string {
   return image;
 }
 
-/** Writes `contents` beside `path`, executable, and renames it over `path`. */
-function replaceAtomically(path: string, contents: string): void {
-  const target = resolve(path);
+/**
+ * Under the launcher, refuses a target the container cannot write: one whose
+ * directory lies outside the instance and the working directory, the two it
+ * mounts, or which the instance's owner, the user it runs as, cannot write.
+ */
+function assertWritableInContainer(target: string, env: NodeJS.ProcessEnv = process.env): void {
+  if (env.OPENMAPX_LAUNCHER_VERSION === undefined) return;
+  const directory = dirname(target);
+  const mounted = [env.OPENMAPX_ROOT_DIR, env.INIT_CWD].filter(
+    (path): path is string => path !== undefined && isAbsolute(path),
+  );
+  const underMount = mounted.some(
+    (path) => directory === path || directory.startsWith(`${path.replace(/\/+$/, "")}/`),
+  );
+  let writable = false;
+  if (underMount) {
+    try {
+      accessSync(directory, constants.W_OK);
+      writable = true;
+    } catch {
+      writable = false;
+    }
+  }
+  if (!writable)
+    throw new Error(
+      `The launcher's container cannot write ${target}: it mounts only the instance directory and the working directory, and runs as the instance's owner. Replace the launcher on the host instead: ${LAUNCHER_REPLACE_COMMAND}`,
+    );
+}
+
+/** Writes `contents` beside `target`, executable, and renames it over `target`. */
+function replaceAtomically(target: string, contents: string): void {
   const temporary = join(
     dirname(target),
     `.${basename(target)}.${randomBytes(6).toString("hex")}.tmp`,
@@ -69,8 +98,11 @@ export function registerLauncherCommands(program: Command): void {
     .option("--image <reference>", "The image it runs before any configuration exists, by digest")
     .action((path: string, options: { image?: string }) => {
       try {
-        replaceAtomically(path, launcherScriptFor(chosenImage(options.image)));
-        log.ok(`Installed the openmapx launcher at ${resolve(path)}`);
+        const script = launcherScriptFor(chosenImage(options.image));
+        const target = resolveInvocationPath(path);
+        assertWritableInContainer(target);
+        replaceAtomically(target, script);
+        log.ok(`Installed the openmapx launcher at ${target}`);
       } catch (error) {
         log.err((error as Error).message);
         process.exitCode = 1;

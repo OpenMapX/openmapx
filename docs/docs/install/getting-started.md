@@ -238,6 +238,17 @@ key is configured; satellite imagery and other features have separate needs.
 Verify a search and route within your prepared coverage. A healthy container
 alone does not establish that the data or provider configuration works.
 
+## The openmapx launcher
+
+A named release attaches an `openmapx` launcher, covered by its `SHA256SUMS`,
+that runs the release's CLI in a container without a checkout. The container
+mounts only the instance directory and the working directory, so the launcher
+cannot replace itself in `/usr/local/bin`. Install or replace it from the host:
+
+```bash
+openmapx launcher print > openmapx.new && sudo install -m 0755 openmapx.new /usr/local/bin/openmapx
+```
+
 ## Where to go next
 
 - [Configuration](./configuration.md) for secrets, host wiring, and overrides.

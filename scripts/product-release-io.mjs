@@ -421,9 +421,26 @@ export function createReleasePorts() {
         "Unapproved ops-agent image",
       );
       // The image's own CLI prints its launcher; the bytes are kept exactly, final newline included.
+      // It is pulled by digest first and then run as it is, without network and read-only.
+      run("docker", ["pull", image]);
       return execFileSync(
         "docker",
-        ["run", "--rm", image, "node", "dist/cli.mjs", "launcher", "print", "--image", image],
+        [
+          "run",
+          "--rm",
+          "--pull",
+          "never",
+          "--network",
+          "none",
+          "--read-only",
+          image,
+          "node",
+          "dist/cli.mjs",
+          "launcher",
+          "print",
+          "--image",
+          image,
+        ],
         { encoding: "utf8", maxBuffer: 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] },
       );
     },

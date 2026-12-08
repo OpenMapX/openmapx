@@ -9,11 +9,12 @@ import {
   openSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { atomicWrite, fsyncDirectory } from "@openmapx/core/release-files";
 import { services } from "@openmapx/core/server";
 import z from "zod/v4";
 import { readPrivateOperatorFile } from "./admin-session";
+import { resolveInvocationPath } from "./paths";
 
 const stepSchema = z.strictObject({
   key: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/),
@@ -50,7 +51,7 @@ const EARLIER_RECEIPT =
 export class SystemUpdateReceiptStore {
   readonly path: string;
   constructor(path: string) {
-    this.path = resolve(path);
+    this.path = resolveInvocationPath(path);
   }
   private parent() {
     const dir = dirname(this.path);

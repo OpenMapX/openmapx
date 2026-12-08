@@ -174,6 +174,15 @@ describe("publication state machine (synthetic registries only)", () => {
     expect(t.state.draft.assets.openmapx).toBe(launcher);
     expect(t.state.draft.assets.SHA256SUMS).toContain(`${sha256(launcher)}  openmapx\n`);
   });
+  it("describes a clean installation through the launcher, without a checkout", async () => {
+    const t = setup();
+    await t.stage();
+    const install = t.state.draft.assets["INSTALL.md"];
+    expect(install).toContain("openmapx launcher asset");
+    expect(install).toContain("SHA256SUMS");
+    expect(install).toContain("openmapx init <instance directory>");
+    expect(install).not.toMatch(/Check out|pnpm openmapx/);
+  });
   it("refuses a staged launcher that differs from what the image prints now", async () => {
     const t = setup();
     await prepareProductRelease({ sourceRunId: 123 }, t.ports);

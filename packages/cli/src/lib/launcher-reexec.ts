@@ -25,7 +25,8 @@ export interface LauncherContext {
   /** `sha256:<canonical manifest digest>` of the release the run is for, or null for the current generation's. */
   release: string | null;
   rootDir: string;
-  cwd: string;
+  /** The operator's working directory as the launcher passed it in `INIT_CWD`, or null when it is not reachable in the container. */
+  cwd: string | null;
   /** `<uid>:<gid>`, as the launcher passed `--user`. */
   user: string;
   dockerGid: number;
@@ -33,8 +34,57 @@ export interface LauncherContext {
 }
 
 const DOCKER_SOCKET = "/var/run/docker.sock";
+/** The bundled CLI in the ops-agent image, by its absolute path: the run's working directory is the instance's. */
+const CLI_ENTRY = "/app/apps/ops-agent/dist/cli.mjs";
+/**
+ * Directories the image itself uses. A working directory at or below one is
+ * not mounted, since the mount would hide it, and not passed in `INIT_CWD`.
+ */
+const IMAGE_DIRECTORIES = [
+  "/app",
+  "/usr",
+  "/bin",
+  "/sbin",
+  "/lib",
+  "/lib64",
+  "/etc",
+  "/proc",
+  "/sys",
+  "/dev",
+  "/run",
+  "/var/run",
+  "/root",
+  "/home/node",
+];
 const IMAGE_PATTERN = /^[^\s@]+@sha256:[a-f0-9]{64}$/;
 const RELEASE_PATTERN = /^sha256:[a-f0-9]{64}$/;
+
+/** How a host operator replaces a launcher the container cannot write, such as one in /usr/local/bin. */
+export const LAUNCHER_REPLACE_COMMAND =
+  "openmapx launcher print > openmapx.new && sudo install -m 0755 openmapx.new /usr/local/bin/openmapx";
+
+const isAtOrUnder = (path: string, directory: string) =>
+  path === directory || path.startsWith(`${directory.replace(/\/+$/, "")}/`);
+
+/**
+ * The launcher's handling of the operator's working directory `cwd`: inside
+ * the instance it is passed and already mounted; elsewhere it is mounted and
+ * passed, unless it is `/`, lies in a directory the image uses or cannot be
+ * mounted, when it is neither.
+ */
+export function launcherWorkingDirectory(
+  rootDir: string,
+  cwd: string | null,
+): { mount: string | null; initCwd: string | null } {
+  if (cwd === null) return { mount: null, initCwd: null };
+  if (isAtOrUnder(cwd, rootDir)) return { mount: null, initCwd: cwd };
+  const unreachable =
+    cwd === "/" ||
+    !isAbsolute(cwd) ||
+    /[:,\0\r\n]/.test(cwd) ||
+    IMAGE_DIRECTORIES.some((directory) => isAtOrUnder(cwd, directory));
+  return unreachable ? { mount: null, initCwd: null } : { mount: cwd, initCwd: cwd };
+}
 
 /** Whether `reference` names an image by its digest, `<repository>@sha256:<64 hex>`. */
 export function isDigestImage(reference: string): boolean {
@@ -50,7 +100,7 @@ export function assertSupportedLauncherVersion(env: NodeJS.ProcessEnv = process.
   const version = env.OPENMAPX_LAUNCHER_VERSION;
   if (version === undefined || LAUNCHER_INTERFACE_VERSIONS.map(String).includes(version)) return;
   throw new Error(
-    `This launcher speaks interface ${version}, which this release does not support. Run: openmapx launcher install <path of your launcher>`,
+    `This launcher speaks interface ${version}, which this release does not support. Run: openmapx launcher install <path of your launcher>. For a launcher outside the instance and the working directory, such as /usr/local/bin/openmapx, run on the host: ${LAUNCHER_REPLACE_COMMAND}`,
   );
 }
 
@@ -99,16 +149,16 @@ export function launcherContext(
   if (release !== null && !RELEASE_PATTERN.test(release))
     throw new Error("OPENMAPX_LAUNCHER_RELEASE must be sha256:<64 hex>.");
   const rootDir = mountablePath("OPENMAPX_ROOT_DIR", env.OPENMAPX_ROOT_DIR);
-  const cwd = mountablePath("INIT_CWD", env.INIT_CWD ?? process.cwd());
+  const cwd = env.INIT_CWD === undefined ? null : mountablePath("INIT_CWD", env.INIT_CWD);
   const { user, dockerGid, tty } = host ?? currentHost();
   return { version: 1, image, release, rootDir, cwd, user, dockerGid, tty };
 }
 
 /**
  * The launcher script's `docker run` arguments for `image`, with `--pull=never`
- * directly after `run`: the image is pulled and verified before. The working
- * directory is mounted only when it is neither the instance directory nor
- * inside it.
+ * directly after `run`: the image is pulled and verified before. The run's
+ * working directory is the instance directory; the operator's is mounted and
+ * passed as the launcher does (`launcherWorkingDirectory`).
  */
 export function launcherRunArgs(
   context: LauncherContext,
@@ -119,8 +169,9 @@ export function launcherRunArgs(
   if (input.release !== null && !RELEASE_PATTERN.test(input.release))
     throw new Error(`A re-executed release must be sha256:<64 hex>: ${input.release}`);
   const rootDir = mountablePath("instance directory", context.rootDir);
-  const cwd = mountablePath("working directory", context.cwd);
-  const insideInstance = cwd === rootDir || cwd.startsWith(`${rootDir.replace(/\/+$/, "")}/`);
+  if (rootDir === "/") throw new Error("The launcher's instance directory cannot be /.");
+  const cwd = context.cwd === null ? null : mountablePath("working directory", context.cwd);
+  const { mount, initCwd } = launcherWorkingDirectory(rootDir, cwd);
   return [
     "run",
     "--pull=never",
@@ -137,24 +188,23 @@ export function launcherRunArgs(
     `${DOCKER_SOCKET}:${DOCKER_SOCKET}`,
     "-v",
     `${rootDir}:${rootDir}`,
-    ...(insideInstance ? [] : ["-v", `${cwd}:${cwd}`]),
+    ...(mount === null ? [] : ["-v", `${mount}:${mount}`]),
     "-w",
-    cwd,
+    rootDir,
     "-e",
     `OPENMAPX_ROOT_DIR=${rootDir}`,
     "-e",
     `OPENMAPX_LAUNCHER_VERSION=${context.version}`,
     "-e",
     `OPENMAPX_LAUNCHER_IMAGE=${input.image}`,
-    "-e",
-    `INIT_CWD=${cwd}`,
+    ...(initCwd === null ? [] : ["-e", `INIT_CWD=${initCwd}`]),
     ...(input.release ? ["-e", `OPENMAPX_LAUNCHER_RELEASE=${input.release}`] : []),
     "--entrypoint",
     "/sbin/tini",
     input.image,
     "--",
     "node",
-    "dist/cli.mjs",
+    CLI_ENTRY,
     ...input.argv,
   ];
 }

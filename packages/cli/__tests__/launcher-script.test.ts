@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { launcherScriptFor, registerLauncherCommands } from "../src/commands/launcher";
-import { type LauncherContext, launcherRunArgs } from "../src/lib/launcher-reexec";
+import { type LauncherContext, launcherContext, launcherRunArgs } from "../src/lib/launcher-reexec";
 import { LAUNCHER_SCRIPT } from "../src/lib/launcher-script";
 
 const SCRIPT = resolve(import.meta.dirname, "../launcher/openmapx");
@@ -25,6 +25,9 @@ const IMG = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
 const BOOTSTRAP_IMG = `ghcr.io/openmapx/ops-agent@sha256:${"9".repeat(64)}`;
 const BOOTSTRAP = `OPENMAPX_LAUNCHER_IMAGE=${BOOTSTRAP_IMG}`;
 const SOCKET = "/var/run/docker.sock";
+const ENTRY = "/app/apps/ops-agent/dist/cli.mjs";
+const REPLACE_COMMAND =
+  "openmapx launcher print > openmapx.new && sudo install -m 0755 openmapx.new /usr/local/bin/openmapx";
 
 let base: string;
 let fake: string;
@@ -49,11 +52,12 @@ key=
 seen=
 for arg in "$@"; do
   if [ -n "$seen" ]; then key="\${key:+$key }$arg"; fi
-  if [ "$arg" = dist/cli.mjs ]; then seen=1; fi
+  if [ "$arg" = ${ENTRY} ]; then seen=1; fi
 done
 if [ -n "$key" ]; then
   name=$(printf '%s' "$key" | od -An -tx1 | tr -d ' \\n')
   if [ -f "$FAKE/answers/$name" ]; then cat "$FAKE/answers/$name"; fi
+  if [ -f "$FAKE/exits/$name" ]; then exit "$(cat "$FAKE/exits/$name")"; fi
 fi
 exit 0
 `,
@@ -106,6 +110,22 @@ function fakeDockerAnswers(answers: Record<string, string>) {
     writeFileSync(join(fake, "answers", hex(key)), `${stdout}\n`);
 }
 
+function fakeDockerExits(exits: Record<string, number>) {
+  for (const [key, status] of Object.entries(exits))
+    writeFileSync(join(fake, "exits", hex(key)), `${status}\n`);
+}
+
+/** The `-e` values of a docker argv, as the container's environment. */
+function environmentOf(argv: string[]): Record<string, string> {
+  const env: Record<string, string> = {};
+  argv.forEach((arg, index) => {
+    if (argv[index - 1] !== "-e") return;
+    const at = arg.indexOf("=");
+    env[arg.slice(0, at)] = arg.slice(at + 1);
+  });
+  return env;
+}
+
 function dockerCalls(): string[][] {
   return readdirSync(fake)
     .filter((name) => name.startsWith("call-"))
@@ -140,13 +160,25 @@ function runLauncher(
     callerUid?: number;
     socketGid?: number;
     tty?: boolean;
+    /** A working directory the test host may lack, as `pwd -P` reports it. */
+    pwd?: string;
   },
 ) {
   ownedBy(SOCKET, 0, options.socketGid ?? 999);
   rmSync(join(fake, "count"), { force: true });
   for (const name of readdirSync(fake))
     if (name.startsWith("call-")) rmSync(join(fake, name), { force: true });
-  const argv = ["sh", launcher, ...args];
+  // `pwd` is a shell builtin, so its shim is a function defined before the script is sourced. It
+  // answers only in the directory the test starts in, so the script's own `cd … && pwd -P` stays real.
+  const argv = options.pwd
+    ? [
+        "sh",
+        "-c",
+        'pwd() { if [ "$(command pwd -P)" = "$FAKE_FROM" ]; then printf "%s\\n" "$FAKE_PWD"; else command pwd "$@"; fi; }; . "$FAKE_LAUNCHER"',
+        "openmapx",
+        ...args,
+      ]
+    : ["sh", launcher, ...args];
   const [command, commandArgs] = options.tty
     ? withTerminal(argv)
     : [argv[0] ?? "sh", argv.slice(1)];
@@ -159,6 +191,9 @@ function runLauncher(
       HOME: base,
       FAKE: fake,
       FAKE_UID: String(options.callerUid ?? 1000),
+      FAKE_LAUNCHER: launcher,
+      FAKE_FROM: options.cwd,
+      FAKE_PWD: options.pwd ?? "",
       ...options.env,
     },
   });
@@ -168,7 +203,7 @@ beforeEach(() => {
   base = realpathSync(mkdtempSync(join(tmpdir(), "openmapx-launcher-")));
   fake = join(base, "fake");
   bin = join(base, "bin");
-  for (const dir of [join(fake, "owners"), join(fake, "answers"), bin])
+  for (const dir of [join(fake, "owners"), join(fake, "answers"), join(fake, "exits"), bin])
     mkdirSync(dir, { recursive: true });
   writeShims();
   launcher = join(base, "openmapx");
@@ -231,7 +266,7 @@ describe("launcher interface version 1", () => {
       IMG,
       "--",
       "node",
-      "dist/cli.mjs",
+      "/app/apps/ops-agent/dist/cli.mjs",
       "control",
       "status",
     ]);
@@ -251,13 +286,138 @@ describe("launcher interface version 1", () => {
         "-v",
         `${home}:${home}`,
         "-w",
-        home,
+        instance,
         "-e",
         `INIT_CWD=${home}`,
       ]),
     );
     const argv = dockerArgv();
     expect(argv.indexOf(`${home}:${home}`)).toBe(argv.indexOf(`${instance}:${instance}`) + 2);
+  });
+
+  // Frozen once released: a change here is a launcher interface change.
+  it.each([
+    ["/", "/", null],
+    ["/root", "/root", "pwd"],
+    ["/usr/local/bin", "/usr/local/bin", "pwd"],
+    ["/app/apps/ops-agent", "/app/apps/ops-agent", "pwd"],
+    ["/etc", "/etc", "pwd"],
+    ["/home/node", "/home/node", "pwd"],
+  ])(
+    "runs in the instance and neither mounts nor passes a working directory of %s",
+    (_name, dir, shim) => {
+      const result = runLauncher(
+        ["check"],
+        shim
+          ? { cwd: home, pwd: dir, env: { OPENMAPX_ROOT_DIR: instance } }
+          : { cwd: dir, env: { OPENMAPX_ROOT_DIR: instance } },
+      );
+      expect(result.stderr).toBe("");
+      const argv = dockerArgv();
+      expect(argv.filter((_arg, index) => argv[index - 1] === "-v")).toEqual([
+        `${SOCKET}:${SOCKET}`,
+        `${instance}:${instance}`,
+      ]);
+      expect(argv[argv.indexOf("-w") + 1]).toBe(instance);
+      expect(environmentOf(argv)).toEqual({
+        OPENMAPX_ROOT_DIR: instance,
+        OPENMAPX_LAUNCHER_VERSION: "1",
+        OPENMAPX_LAUNCHER_IMAGE: IMG,
+      });
+    },
+  );
+
+  // Frozen once released: a change here is a launcher interface change.
+  it("runs in the instance and passes a working directory inside it without mounting it again", () => {
+    const nested = join(instance, "infra");
+    for (const cwd of [instance, nested]) {
+      runLauncher(["check"], { cwd, env: { OPENMAPX_ROOT_DIR: instance } });
+      const argv = dockerArgv();
+      expect(argv.filter((_arg, index) => argv[index - 1] === "-v")).toEqual([
+        `${SOCKET}:${SOCKET}`,
+        `${instance}:${instance}`,
+      ]);
+      expect(argv[argv.indexOf("-w") + 1]).toBe(instance);
+      expect(environmentOf(argv).INIT_CWD).toBe(cwd);
+    }
+  });
+
+  it("mounts and passes a working directory under /usr only through the shim's answer", () => {
+    // The shim's own directory is a normal one: without the shim the same run mounts it.
+    runLauncher(["check"], { cwd: home, env: { OPENMAPX_ROOT_DIR: instance } });
+    expect(environmentOf(dockerArgv()).INIT_CWD).toBe(home);
+    runLauncher(["check"], {
+      cwd: home,
+      pwd: "/usr/local/bin",
+      env: { OPENMAPX_ROOT_DIR: instance },
+    });
+    expect(environmentOf(dockerArgv()).INIT_CWD).toBeUndefined();
+  });
+
+  it("refuses / as the instance directory", () => {
+    const runs: { cwd: string; env: Record<string, string> }[] = [
+      { cwd: "/", env: {} },
+      { cwd: home, env: { OPENMAPX_ROOT_DIR: "/" } },
+    ];
+    for (const options of runs) {
+      const result = runLauncher(["check"], options);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("The instance directory cannot be /");
+      expect(dockerCalls()).toEqual([]);
+    }
+  });
+
+  it("refuses a DOCKER_HOST or DOCKER_CONTEXT naming another daemon than the mounted socket", () => {
+    const refused: Record<string, string>[] = [
+      { DOCKER_HOST: "tcp://192.0.2.1:2376" },
+      { DOCKER_HOST: "unix:///run/user/1000/docker.sock" },
+      { DOCKER_CONTEXT: "rootless" },
+    ];
+    for (const env of refused) {
+      const result = runLauncher(["check"], { cwd: instance, env });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toMatch(/DOCKER_(HOST|CONTEXT) names .*\/var\/run\/docker\.sock/);
+      expect(dockerCalls()).toEqual([]);
+    }
+    const accepted: Record<string, string>[] = [
+      { DOCKER_HOST: "unix:///var/run/docker.sock" },
+      { DOCKER_HOST: "" },
+      { DOCKER_CONTEXT: "default" },
+    ];
+    for (const env of accepted) {
+      expect(runLauncher(["check"], { cwd: instance, env }).status).toBe(0);
+      expect(dockerCalls()).toHaveLength(1);
+    }
+  });
+
+  it("explains that an instance run from a source checkout has no release image", () => {
+    writeCliImage(instance, "local");
+    const result = runLauncher(["check"], { cwd: instance });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("runs from a source checkout");
+    expect(result.stderr).toContain("pnpm openmapx");
+    expect(dockerCalls()).toEqual([]);
+  });
+
+  // Frozen once released: a change here is a launcher interface change.
+  it("exits with the CLI's exit status", () => {
+    fakeDockerExits({ check: 7 });
+    expect(runLauncher(["check"], { cwd: instance }).status).toBe(7);
+    expect(dockerCalls()).toHaveLength(1);
+  });
+
+  // Frozen once released: a change here is a launcher interface change.
+  it("exits with the status of a failed release cli-image and runs nothing more", () => {
+    fakeDockerExits({ "release cli-image v1.0.0": 5 });
+    const result = runLauncher(["--release", "v1.0.0", "check"], { cwd: instance });
+    expect(result.status).toBe(5);
+    expect(dockerCalls()).toHaveLength(1);
+  });
+
+  it("treats only --release <selector> as a release run", () => {
+    runLauncher(["--release=v1.0.0", "check"], { cwd: instance });
+    expect(dockerCalls()).toHaveLength(1);
+    expect(dockerArgv().slice(-3)).toEqual([ENTRY, "--release=v1.0.0", "check"]);
   });
 
   // Frozen once released: a change here is a launcher interface change.
@@ -297,7 +457,14 @@ describe("launcher interface version 1", () => {
     runLauncher(["check"], { cwd: nested });
     const argv = dockerArgv();
     expect(argv).toEqual(
-      expect.arrayContaining(["-e", `OPENMAPX_ROOT_DIR=${instance}`, "-w", nested]),
+      expect.arrayContaining([
+        "-w",
+        instance,
+        "-e",
+        `OPENMAPX_ROOT_DIR=${instance}`,
+        "-e",
+        `INIT_CWD=${nested}`,
+      ]),
     );
     expect(argv).not.toContain(`${nested}:${nested}`);
   });
@@ -342,7 +509,7 @@ describe("launcher interface version 1", () => {
     expect(dockerCalls()).toHaveLength(2);
     expect(dockerArgvOfCall(0)).not.toContain("-t");
     expect(dockerArgvOfCall(0)).toEqual(
-      expect.arrayContaining([IMG, "--", "node", "dist/cli.mjs", "release", "cli-image", "v1.0.0"]),
+      expect.arrayContaining([IMG, "--", "node", ENTRY, "release", "cli-image", "v1.0.0"]),
     );
     expect(dockerArgvOfCall(0).some((arg) => arg.startsWith("OPENMAPX_LAUNCHER_RELEASE="))).toBe(
       false,
@@ -361,7 +528,7 @@ describe("launcher interface version 1", () => {
       releaseImage,
       "--",
       "node",
-      "dist/cli.mjs",
+      ENTRY,
       "backup",
       "list",
     ]);
@@ -411,29 +578,34 @@ describe("launcher interface version 1", () => {
   });
 
   // Frozen once released: a change here is a launcher interface change.
-  it.each([["srv/openmapx"], ["srv/openmapx/infra"], ["home/op"]])(
-    "agrees with launcherRunArgs for cwd /%s",
-    (relative) => {
-      const cwd = join(base, relative);
-      const contextFor = (dir: string): LauncherContext => ({
-        version: 1,
-        image: IMG,
-        release: null,
-        rootDir: instance,
-        cwd: dir,
-        user: "1000:1000",
-        dockerGid: 999,
-        tty: false,
-      });
-      runLauncher(["check"], { cwd, env: { OPENMAPX_ROOT_DIR: instance } });
-      // launcherRunArgs adds only "--pull=never" after "run"; the script's own run keeps Docker's default pull.
-      expect(dockerArgv()).toEqual(
-        launcherRunArgs(contextFor(cwd), { image: IMG, release: null, argv: ["check"] }).filter(
-          (arg) => arg !== "--pull=never",
-        ),
-      );
-    },
-  );
+  it.each([
+    ["srv/openmapx", null],
+    ["srv/openmapx/infra", null],
+    ["home/op", null],
+    ["", "/"],
+    ["home/op", "/usr/local/bin"],
+    ["home/op", "/root"],
+  ])("agrees with launcherRunArgs for cwd /%s (pwd %s)", (relative, pwd) => {
+    const cwd = relative ? join(base, relative) : "/";
+    runLauncher(["check"], {
+      cwd,
+      ...(pwd && pwd !== "/" ? { pwd } : {}),
+      env: { OPENMAPX_ROOT_DIR: instance },
+    });
+    const argv = dockerArgv();
+    // The CLI rebuilds its context from the environment the script passed.
+    const context = launcherContext(environmentOf(argv), {
+      user: "1000:1000",
+      dockerGid: 999,
+      tty: false,
+    }) as LauncherContext;
+    // launcherRunArgs adds only "--pull=never" after "run"; the script's own run keeps Docker's default pull.
+    expect(argv).toEqual(
+      launcherRunArgs(context, { image: IMG, release: null, argv: ["check"] }).filter(
+        (arg) => arg !== "--pull=never",
+      ),
+    );
+  });
 });
 
 describe("launcher print and install", () => {
@@ -493,6 +665,63 @@ describe("launcher print and install", () => {
     expect(readFileSync(target, "utf8")).toBe(launcherScriptFor(IMG));
     expect(statSync(target).mode & 0o777).toBe(0o755);
     expect(readdirSync(join(base, "installed"))).toEqual(["openmapx"]);
+  });
+
+  describe("under the launcher", () => {
+    beforeEach(() => {
+      vi.stubEnv("OPENMAPX_LAUNCHER_VERSION", "1");
+      vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", IMG);
+      vi.stubEnv("OPENMAPX_ROOT_DIR", instance);
+      vi.stubEnv("INIT_CWD", home);
+    });
+
+    it("refuses a path outside the mounted directories and names the host's way to replace it", async () => {
+      const errors = vi.mocked(console.error);
+      const target = join(base, "usr-local-bin/openmapx");
+      mkdirSync(join(base, "usr-local-bin"));
+      writeFileSync(target, "old launcher\n");
+      await run(["install", target]);
+      expect(process.exitCode).toBe(1);
+      expect(readFileSync(target, "utf8")).toBe("old launcher\n");
+      expect(readdirSync(join(base, "usr-local-bin"))).toEqual(["openmapx"]);
+      expect(errors.mock.calls.flat().join("\n")).toContain(REPLACE_COMMAND);
+    });
+
+    it("refuses a directory the instance's owner cannot write", async () => {
+      if (process.getuid?.() === 0) return;
+      const locked = join(home, "locked");
+      mkdirSync(locked);
+      chmodSync(locked, 0o555);
+      try {
+        await run(["install", join(locked, "openmapx")]);
+        expect(process.exitCode).toBe(1);
+        expect(vi.mocked(console.error).mock.calls.flat().join("\n")).toContain(REPLACE_COMMAND);
+        expect(readdirSync(locked)).toEqual([]);
+      } finally {
+        chmodSync(locked, 0o755);
+      }
+    });
+
+    it("installs into the working directory, resolving a relative path against it", async () => {
+      await run(["install", "openmapx"]);
+      expect(process.exitCode).toBeUndefined();
+      expect(readFileSync(join(home, "openmapx"), "utf8")).toBe(launcherScriptFor(IMG));
+    });
+
+    it("installs into the instance directory", async () => {
+      await run(["install", join(instance, "openmapx")]);
+      expect(process.exitCode).toBeUndefined();
+      expect(statSync(join(instance, "openmapx")).mode & 0o777).toBe(0o755);
+    });
+
+    it("refuses a relative path when the working directory is not reachable", async () => {
+      vi.stubEnv("INIT_CWD", undefined);
+      await run(["install", "openmapx"]);
+      expect(process.exitCode).toBe(1);
+      expect(vi.mocked(console.error).mock.calls.flat().join("\n")).toContain(
+        "not reachable inside the launcher's container",
+      );
+    });
   });
 
   it("refuses to install without an image and leaves the installed launcher", async () => {

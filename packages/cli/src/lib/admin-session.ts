@@ -1,5 +1,6 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import type { Command } from "commander";
+import { resolveInvocationPath } from "./paths";
 
 /** Operator-owned credentials and receipts; never discovers browser stores. */
 export function readPrivateOperatorFile(path: string, maximum: number): string {
@@ -44,8 +45,9 @@ export function readPrivateOperatorFile(path: string, maximum: number): string {
 export class AdminSessionError extends Error {}
 
 export function readAdminSessionFile(path: string): string {
+  const file = resolveInvocationPath(path);
   try {
-    const cookie = readPrivateOperatorFile(path, 16 * 1024).trim();
+    const cookie = readPrivateOperatorFile(file, 16 * 1024).trim();
     if (!/^(?:__Secure-)?better-auth\.session_token=[A-Za-z0-9._~%+/=-]{1,16000}$/.test(cookie))
       throw Error("Invalid cookie");
     return cookie;

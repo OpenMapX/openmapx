@@ -61,6 +61,19 @@ describe("the launcher's context", () => {
     });
   });
 
+  it("has no working directory when the launcher passed no INIT_CWD", () => {
+    expect(
+      launcherContext(
+        {
+          OPENMAPX_LAUNCHER_VERSION: "1",
+          OPENMAPX_LAUNCHER_IMAGE: IMG,
+          OPENMAPX_ROOT_DIR: "/srv/openmapx",
+        },
+        host,
+      )?.cwd,
+    ).toBeNull();
+  });
+
   it("refuses a launcher version it does not support and names launcher install", () => {
     expect(() =>
       launcherContext(
@@ -110,7 +123,7 @@ describe("the launcher's arguments", () => {
       "-v",
       "/home/op:/home/op",
       "-w",
-      "/home/op",
+      "/srv/openmapx",
       "-e",
       "OPENMAPX_ROOT_DIR=/srv/openmapx",
       "-e",
@@ -126,10 +139,39 @@ describe("the launcher's arguments", () => {
       `ghcr.io/openmapx/ops-agent@sha256:${hex("d")}`,
       "--",
       "node",
-      "dist/cli.mjs",
+      "/app/apps/ops-agent/dist/cli.mjs",
       "update",
       "revert",
     ]);
+  });
+
+  it.each([
+    ["/"],
+    ["/root"],
+    ["/usr/local/bin"],
+    ["/app/apps/ops-agent"],
+    ["/etc/openmapx"],
+    ["/var/run"],
+  ])("neither mounts nor passes a working directory of %s", (cwd) => {
+    const args = launcherRunArgs(ctx({ cwd }), { image: IMG, release: null, argv: ["check"] });
+    expect(args.filter((_arg, index) => args[index - 1] === "-v")).toEqual([
+      "/var/run/docker.sock:/var/run/docker.sock",
+      "/srv/openmapx:/srv/openmapx",
+    ]);
+    expect(args[args.indexOf("-w") + 1]).toBe("/srv/openmapx");
+    expect(args.some((arg) => arg.startsWith("INIT_CWD="))).toBe(false);
+  });
+
+  it("passes no working directory when the launcher passed none", () => {
+    const args = launcherRunArgs(ctx({ cwd: null }), { image: IMG, release: null, argv: [] });
+    expect(args.some((arg) => arg.startsWith("INIT_CWD="))).toBe(false);
+    expect(args[args.indexOf("-w") + 1]).toBe("/srv/openmapx");
+  });
+
+  it("refuses / as the instance directory", () => {
+    expect(() =>
+      launcherRunArgs(ctx({ rootDir: "/", cwd: null }), { image: IMG, release: null, argv: [] }),
+    ).toThrow(/instance directory/);
   });
 
   it("mounts the instance once when the working directory is inside it", () => {

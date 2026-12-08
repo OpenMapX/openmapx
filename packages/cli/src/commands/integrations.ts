@@ -28,7 +28,7 @@ import {
   runsInAgent,
 } from "../lib/agent-integrations";
 import { log, table } from "../lib/output";
-import { repoPaths } from "../lib/paths";
+import { repoPaths, resolveInvocationPath } from "../lib/paths";
 
 export function listIntegrations(opts: { rootDir?: string; includeBuiltIn?: boolean } = {}) {
   const paths = repoPaths(opts.rootDir);
@@ -220,7 +220,11 @@ export function registerIntegrationsCommands(program: Command): void {
           }
           const result = await installIntegration({
             rootDir: paths.root,
-            source,
+            // A local artifact is a path the operator typed; sources and URLs pass unchanged.
+            source:
+              options.artifact && !/^([a-z][a-z0-9+.-]*:\/\/|git@)/i.test(source)
+                ? resolveInvocationPath(source)
+                : source,
             sourceKind: options.artifact ? "artifact" : "source",
             ref: options.ref,
             artifactSha256: options.sha256,
