@@ -14,7 +14,8 @@ import { controlChildOperationKey } from "./lease-store";
 
 // Pure plan-data qualification only. These inputs confer no authority and are
 // not the real producer/decision/DM positive required by the task.
-function input(): Parameters<typeof buildFixedConfigurationMaintenancePlan>[0] {
+type PlanInput = Parameters<typeof buildFixedConfigurationMaintenancePlan>[0];
+function input(): PlanInput & { apply: NonNullable<PlanInput["apply"]> } {
   const deadlineAt = Date.now() + 60000,
     root = createControlRootOperationKey({ notAfter: deadlineAt, nonce: Buffer.alloc(16, 9) });
   const parent = {
@@ -377,6 +378,153 @@ it("freezes protected handoff after the original generation and ordinary childre
   changed.handoff.expectedImageIdentities.api = `sha256:${"3".repeat(64)}`;
   expect(() => assertFixedConfigurationMaintenancePlan(changed)).toThrow();
 });
+
+/** A platform-apply prepare of `stack.render` and a checked release, without a handoff. */
+function releaseInput(): PlanInput {
+  const source = input(),
+    { serviceId: _serviceId, ...ordinary } = source.apply as Extract<
+      typeof source.apply,
+      { kind: "vault.apply" }
+    >,
+    apply = { ...ordinary, kind: "stack.render" as const },
+    operation = {
+      ...source.operation,
+      followUp: "platform-apply" as const,
+      applyOperationFingerprint: opsOperationFingerprint(apply),
+    },
+    operationFingerprint = opsOperationFingerprint(operation),
+    prepare = {
+      ...source.prepare,
+      operationFingerprint,
+      fingerprint: executionFingerprint({
+        kind: operation.kind,
+        operationFingerprint,
+        deadlineAt: source.prepare.deadlineAt,
+        parent: source.apiParent,
+      }),
+    };
+  const manifest = parseReleaseManifest(
+    JSON.stringify({
+      schemaVersion: 1,
+      release: "checked-release-02",
+      images: Object.fromEntries(
+        RELEASE_IMAGE_NAMES.map((name) => [
+          name,
+          `ghcr.io/openmapx/${name}@sha256:${"3".repeat(64)}`,
+        ]),
+      ),
+      ...releaseProvenance(),
+    }),
+  );
+  const canonicalManifest = canonicalReleaseManifest(manifest);
+  return {
+    ...source,
+    operation,
+    prepare,
+    apply,
+    serviceIds: ["api", "data-manager", "motis", "ops-agent", "web"],
+    recreateServiceIds: [],
+    hardlinkPlan: { prune: true, plan: [] },
+    release: {
+      version: 1 as const,
+      releaseId: manifest.release,
+      manifestDigest: createHash("sha256").update(canonicalManifest).digest("hex"),
+      canonicalManifest,
+      imagePrefix: "ghcr.io/openmapx",
+      serviceImages: {
+        api: manifest.images.api,
+        web: manifest.images.web,
+        "data-manager": manifest.images["data-manager"],
+        "ops-agent": manifest.images["ops-agent"],
+        "transitous-runner": manifest.images["transitous-runner"],
+      },
+      downloads: {
+        version: 1 as const,
+        platform: "linux/amd64" as const,
+        declaredBytes: 5 * 512,
+        images: RELEASE_IMAGE_NAMES.map((image) => ({
+          image,
+          reference: manifest.images[image],
+          platformManifestDigest: `sha256:${"4".repeat(64)}`,
+          configDigest: `sha256:${"5".repeat(64)}`,
+          declaredBytes: 512,
+        })),
+      },
+    },
+  };
+}
+
+it("prepares the release fence without a hardlink plan and no maintenance-hardlinks reservation", () => {
+  const source = releaseInput();
+  const plan = buildFixedConfigurationMaintenancePlan(source);
+  expect(plan.dmPrepare.hardlinkPlanDigest).toBeNull();
+  expect(plan.dmPrepare.revisionId).toBe(source.operation.revisionId);
+  expect(plan.reservations.map((r) => r.phase)).toEqual(["configuration-fence", "release-handoff"]);
+  expect(plan.steps).toHaveLength(1);
+  const step = plan.steps[0];
+  assert.isDefined(step);
+  expect(step).toMatchObject({
+    phase: "release-handoff",
+    ordinal: 0,
+    prerequisites: [],
+    serviceIds: source.serviceIds,
+    operation: {
+      kind: "release-helper",
+      maintenanceId: source.operation.maintenanceId,
+      candidateId: source.operation.candidateId,
+      releaseId: source.release?.releaseId,
+      manifestDigest: source.release?.manifestDigest,
+      planDigest: plan.planDigest,
+    },
+  });
+  expect(step.operationKey).toBe(
+    controlChildOperationKey(source.prepare.operationKey, "release-handoff", 0),
+  );
+  const handoff = plan.reservations.find((r) => r.phase === "release-handoff");
+  expect(handoff).toMatchObject({ kind: "release-helper", recipient: "ops-agent", ordinal: 0 });
+  expect(handoff?.execution.operationKey).toBe(step.operationKey);
+  expect(plan).not.toHaveProperty("handoff");
+  expect(plan).not.toHaveProperty("nestedHandoff");
+  expect(() => assertFixedConfigurationMaintenancePlan(plan)).not.toThrow();
+  const { apply: _apply, ...withoutApply } = source;
+  expect(buildFixedConfigurationMaintenancePlan(withoutApply)).toEqual(plan);
+
+  const changed = structuredClone(plan);
+  const changedStep = changed.steps[0];
+  assert.isDefined(changedStep);
+  changedStep.serviceIds = ["api"];
+  expect(() => assertFixedConfigurationMaintenancePlan(changed)).toThrow();
+});
+
+it.each(["recreate", "hardlinks", "follow-up", "coordinator"])(
+  "refuses a release plan with a %s",
+  (reason) => {
+    const source = releaseInput();
+    if (reason === "recreate") source.recreateServiceIds = ["motis"];
+    if (reason === "hardlinks")
+      source.hardlinkPlan = {
+        prune: true,
+        plan: [
+          {
+            source: "data/source-osm",
+            target: "data/motis/osm",
+            consumerService: "motis",
+            dataType: "osm-pbf",
+          },
+        ],
+      };
+    if (reason === "follow-up") source.operation = { ...source.operation, followUp: "render-only" };
+    if (reason === "coordinator")
+      source.coordinatorImage = {
+        action: "apply",
+        noDeps: false,
+        imageReference: "example/data-manager:1",
+        imageId: `sha256:${"e".repeat(64)}`,
+        releaseSelectionDigest: "f".repeat(64),
+      };
+    expect(() => buildFixedConfigurationMaintenancePlan(source)).toThrow();
+  },
+);
 
 import { createHash } from "node:crypto";
 import {

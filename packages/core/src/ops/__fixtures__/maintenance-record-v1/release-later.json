@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "maintenanceId": "4a5b6c7d-8e9f-4a0b-8c1d-2e3f4a5b6c7d",
+  "prepare": {
+    "executor": "ops-agent",
+    "principal": "api",
+    "executionId": "job1_releasePrepare00000002",
+    "operationKey": "opk1_releasePrepare00000002",
+    "operationFingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+    "fingerprint": "2222222222222222222222222222222222222222222222222222222222222222",
+    "deadlineAt": 1798761600000
+  },
+  "apiJobId": "5b6c7d8e-9f0a-4b1c-9d2e-3f4a5b6c7d8e",
+  "leaseId": "6c7d8e9f-0a1b-4c2d-8e3f-4a5b6c7d8e9f",
+  "binding": {
+    "maintenanceId": "4a5b6c7d-8e9f-4a0b-8c1d-2e3f4a5b6c7d",
+    "candidateId": "7d8e9f0a-1b2c-4d3e-9f4a-5b6c7d8e9f0a",
+    "applyOperationKey": "opk1_releaseCommit000000002",
+    "applyOperationFingerprint": "3333333333333333333333333333333333333333333333333333333333333333",
+    "expectedCurrentRevisionId": "cfg1_GenerationZeroGenerationZeroGenerationZ0000",
+    "revisionId": "cfg1_CandidateRenderCandidateRenderCandidate0000",
+    "expectedSourceRevision": "8e9f0a1b-2c3d-4e4f-8a5b-6c7d8e9f0a1b",
+    "coordinatorMode": "require-running",
+    "followUp": "platform-apply"
+  },
+  "serviceIds": ["api", "data-manager", "ops-agent", "postgis", "web"],
+  "steps": [
+    {
+      "phase": "release-handoff",
+      "ordinal": 0,
+      "operation": {
+        "kind": "release-helper",
+        "maintenanceId": "4a5b6c7d-8e9f-4a0b-8c1d-2e3f4a5b6c7d",
+        "candidateId": "7d8e9f0a-1b2c-4d3e-9f4a-5b6c7d8e9f0a",
+        "releaseId": "1.2.0",
+        "manifestDigest": "4444444444444444444444444444444444444444444444444444444444444444",
+        "planDigest": "5555555555555555555555555555555555555555555555555555555555555555"
+      },
+      "operationKey": "opk1_releaseHandoff00000002",
+      "serviceIds": ["api", "data-manager", "ops-agent", "postgis", "web"],
+      "prerequisites": [],
+      "state": "terminal",
+      "outcome": "contained"
+    }
+  ],
+  "fence": {
+    "maintenanceId": "4a5b6c7d-8e9f-4a0b-8c1d-2e3f4a5b6c7d",
+    "candidateId": "7d8e9f0a-1b2c-4d3e-9f4a-5b6c7d8e9f0a",
+    "ownerPrepare": {
+      "executor": "ops-agent",
+      "principal": "api",
+      "executionId": "job1_releasePrepare00000002",
+      "operationKey": "opk1_releasePrepare00000002",
+      "operationFingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+      "fingerprint": "2222222222222222222222222222222222222222222222222222222222222222",
+      "deadlineAt": 1798761600000
+    },
+    "planDigest": "5555555555555555555555555555555555555555555555555555555555555555",
+    "revisionId": "cfg1_CandidateRenderCandidateRenderCandidate0000",
+    "hardlinkPlanDigest": null,
+    "fenceId": "9f0a1b2c-3d4e-4f5a-9b6c-7d8e9f0a1b2c",
+    "sequence": 7,
+    "state": "settled"
+  },
+  "handoff": null,
+  "release": {
+    "updateId": "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d",
+    "attemptId": "1b2c3d4e-5f6a-4b7c-9d8e-9f0a1b2c3d4e",
+    "attemptNumber": 1,
+    "containerId": "7777777777777777777777777777777777777777777777777777777777777777",
+    "resolveAttempts": 0,
+    "outcome": "partial",
+    "committedRevisionId": "cfg1_HelperCommittedHelperCommittedHelperCo00000",
+    "failedService": "api",
+    "message": "api did not become healthy within 300 seconds",
+    "hardlinks": null,
+    "engineHolds": ["postgis"]
+  },
+  "state": "settled",
+  "generation": "committed",
+  "appliedRevisionId": "cfg1_HelperCommittedHelperCommittedHelperCo00000",
+  "followUp": "contained",
+  "fenceOutcome": "applied",
+  "cancelRequestedAt": null,
+  "sequence": 8,
+  "updatedAt": "2026-12-02T08:15:00.000Z",
+  "settledAt": "2026-12-02T08:15:00.000Z",
+  "observedBy": "ops-agent"
+}

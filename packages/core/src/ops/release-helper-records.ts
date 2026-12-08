@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import z from "zod/v4";
 import { COMPONENT_ID_PATTERN } from "../component-id";
 import { RELEASE_ID_PATTERN } from "../services/release-manifest";
+import { knownFields } from "./known-fields";
 
 /** Interface versions this release can launch and accept. */
 export const RELEASE_HELPER_INTERFACE_VERSIONS = [1] as const;
@@ -300,35 +301,6 @@ export function parseUpdateStatusFile(raw: unknown): UpdateStatusFile {
   return updateStatusFileReader.parse(raw);
 }
 
-type Shaped = { _zod: { def: { type: string; [key: string]: unknown } } };
-
-/** The value with only the keys `schema` declares, at every depth. */
-function knownFields(schema: Shaped, value: unknown): unknown {
-  if (value === null || typeof value !== "object") return value;
-  const def = schema._zod.def;
-  switch (def.type) {
-    case "object": {
-      const shape = def.shape as Record<string, Shaped>;
-      const record = value as Record<string, unknown>;
-      return Object.fromEntries(
-        Object.entries(shape)
-          .filter(([key]) => record[key] !== undefined)
-          .map(([key, inner]) => [key, knownFields(inner, record[key])]),
-      );
-    }
-    case "array":
-      return (value as unknown[]).map((entry) => knownFields(def.element as Shaped, entry));
-    case "nullable":
-    case "optional":
-    case "readonly":
-      return knownFields(def.innerType as Shaped, value);
-    case "pipe":
-      return knownFields(def.in as Shaped, value);
-    default:
-      return value;
-  }
-}
-
 /**
  * The bytes a writer stores for `value`: validated against the record's
  * schema, bounds included, with only the fields that schema declares, as
@@ -336,5 +308,5 @@ function knownFields(schema: Shaped, value: unknown): unknown {
  */
 export function encodeReleaseRecord(schema: z.ZodType, value: unknown): string {
   const parsed = schema.parse(value);
-  return `${JSON.stringify(knownFields(schema as unknown as Shaped, parsed), null, 2)}\n`;
+  return `${JSON.stringify(knownFields(schema, parsed), null, 2)}\n`;
 }

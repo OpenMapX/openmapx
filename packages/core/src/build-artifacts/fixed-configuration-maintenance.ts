@@ -126,11 +126,13 @@ function freeze<T>(value: T): T {
   }
   return value;
 }
-export function buildFixedConfigurationMaintenancePlan(input: {
+type FixedConfigurationMaintenanceInput = {
   prepare: ExecutionRef;
   operation: ConfigurationMaintenancePrepare;
   apiParent: RetainedParentExecution;
-  apply: GenerationOperation;
+  /** The candidate's generation operation; a release plan may omit it, since
+   * its helper renders the generation it commits. */
+  apply?: GenerationOperation;
   candidateRecordDigest: string;
   sourceAuthorityRevision: string;
   previewDigest: string;
@@ -140,36 +142,38 @@ export function buildFixedConfigurationMaintenancePlan(input: {
   coordinatorImage?: z.infer<typeof coordinatorImageSchema>;
   handoff?: ConfigurationHandoffIntent;
   release?: ConfigurationReleaseSnapshot;
-}): FixedConfigurationMaintenancePlan {
-  const prepare = executionRefSchema.parse(input.prepare),
-    operation = configurationMaintenancePrepareSchema.parse(input.operation),
-    apply = opsOperationSchema.parse(input.apply) as GenerationOperation,
-    serviceIds = ids.parse(input.serviceIds),
-    hardlinkPlan = generationHardlinksPlanSchema.parse(input.hardlinkPlan),
-    parent = retainedParentExecutionSchema.parse(input.apiParent);
-  if (
+};
+/** Whether the prepare, its parent and, when given, the generation operation disagree. */
+function bindingConflict(
+  prepare: ExecutionRef,
+  operation: ConfigurationMaintenancePrepare,
+  parent: RetainedParentExecution,
+  apply: GenerationOperation | undefined,
+): boolean {
+  return (
     parent.issuer !== "api" ||
     prepare.executor !== "ops-agent" ||
     prepare.principal !== "api" ||
     prepare.operationFingerprint !== opsOperationFingerprint(operation) ||
-    ![
-      "stack.render",
-      "serviceSelection.apply",
-      "serviceConfig.apply",
-      "integrationConfig.apply",
-      "vault.apply",
-    ].includes(apply.kind) ||
-    !("revisionId" in apply) ||
-    !("expectedCurrentRevisionId" in apply) ||
-    !("expectedSourceRevision" in apply) ||
-    !("coordinatorMode" in apply) ||
-    apply.maintenanceId !== operation.maintenanceId ||
-    apply.candidateId !== operation.candidateId ||
-    apply.revisionId !== operation.revisionId ||
-    apply.expectedCurrentRevisionId !== operation.expectedCurrentRevisionId ||
-    apply.expectedSourceRevision !== operation.expectedSourceRevision ||
-    apply.coordinatorMode !== operation.coordinatorMode ||
-    opsOperationFingerprint(apply) !== operation.applyOperationFingerprint ||
+    (apply !== undefined &&
+      (![
+        "stack.render",
+        "serviceSelection.apply",
+        "serviceConfig.apply",
+        "integrationConfig.apply",
+        "vault.apply",
+      ].includes(apply.kind) ||
+        !("revisionId" in apply) ||
+        !("expectedCurrentRevisionId" in apply) ||
+        !("expectedSourceRevision" in apply) ||
+        !("coordinatorMode" in apply) ||
+        apply.maintenanceId !== operation.maintenanceId ||
+        apply.candidateId !== operation.candidateId ||
+        apply.revisionId !== operation.revisionId ||
+        apply.expectedCurrentRevisionId !== operation.expectedCurrentRevisionId ||
+        apply.expectedSourceRevision !== operation.expectedSourceRevision ||
+        apply.coordinatorMode !== operation.coordinatorMode ||
+        opsOperationFingerprint(apply) !== operation.applyOperationFingerprint)) ||
     operation.applyOperationKey !==
       controlChildOperationKey(prepare.operationKey, "configuration-commit", 0) ||
     prepare.deadlineAt > parent.deadlineAt ||
@@ -180,7 +184,141 @@ export function buildFixedConfigurationMaintenancePlan(input: {
         deadlineAt: prepare.deadlineAt,
         parent,
       })
+  );
+}
+/**
+ * The plan of a release maintenance: one `release-handoff` step, in which the
+ * agent launches the candidate's release helper, and a data fence without a
+ * hardlink plan. The agent renders nothing; the helper renders and commits.
+ */
+function buildFixedReleaseMaintenancePlan(
+  input: FixedConfigurationMaintenanceInput & { release: ConfigurationReleaseSnapshot },
+): FixedConfigurationMaintenancePlan {
+  const prepare = executionRefSchema.parse(input.prepare),
+    operation = configurationMaintenancePrepareSchema.parse(input.operation),
+    apply = input.apply
+      ? (opsOperationSchema.parse(input.apply) as GenerationOperation)
+      : undefined,
+    serviceIds = ids.parse(input.serviceIds),
+    hardlinkPlan = generationHardlinksPlanSchema.parse(input.hardlinkPlan),
+    parent = retainedParentExecutionSchema.parse(input.apiParent),
+    release = configurationReleaseSnapshotSchema.parse(input.release);
+  if (bindingConflict(prepare, operation, parent, apply))
+    throw Error("Fixed maintenance candidate binding conflict");
+  if (
+    operation.followUp !== "platform-apply" ||
+    input.coordinatorImage ||
+    input.recreateServiceIds.length !== 0 ||
+    hardlinkPlan.plan.length !== 0
   )
+    throw Error("Fixed checked release plan conflict");
+  const intent = {
+    kind: "release-helper" as const,
+    maintenanceId: operation.maintenanceId,
+    candidateId: operation.candidateId,
+    releaseId: release.releaseId,
+    manifestDigest: release.manifestDigest,
+  };
+  const { kind: _kind, ...binding } = operation;
+  const planDigest = createHash("sha256")
+    .update("openmapx-configuration-maintenance-plan-v1\0")
+    .update(
+      canonicalJson({
+        version: 1,
+        binding,
+        serviceIds,
+        release,
+        steps: [
+          {
+            phase: "release-handoff",
+            operation: intent,
+            prerequisites: [],
+            ordinal: 0,
+            serviceIds,
+          },
+        ],
+      }),
+    )
+    .digest("hex");
+  const body = { ...intent, planDigest };
+  const execution = fixedChildAddress(prepare.operationKey, "release-handoff", 0, "ops-agent"),
+    operationFingerprint = configurationMaintenanceEffectFingerprint(body);
+  const step = configurationMaintenanceStepSchema.parse({
+    phase: "release-handoff",
+    ordinal: 0,
+    operation: body,
+    operationKey: execution.operationKey,
+    operationFingerprint,
+    serviceIds,
+    prerequisites: [],
+  });
+  const dmPrepare = dataConfigurationFencePrepareSchema.parse({
+    maintenanceId: operation.maintenanceId,
+    candidateId: operation.candidateId,
+    ownerPrepare: prepare,
+    planDigest,
+    serviceIds,
+    revisionId: operation.revisionId,
+    hardlinkPlanDigest: null,
+    coordinatorMode: operation.coordinatorMode,
+  });
+  const reservations: ControlChildReservation[] = [
+    {
+      version: 1,
+      phase: "configuration-fence",
+      ordinal: 1,
+      kind: "configuration-maintenance.prepare",
+      recipient: "data-manager",
+      serviceIds,
+      execution: fixedChildAddress(prepare.operationKey, "configuration-fence", 1, "data-manager"),
+      operationFingerprint: controlDigest({
+        kind: "configuration-maintenance.prepare",
+        ...dmPrepare,
+      }),
+    },
+    {
+      version: 1,
+      phase: "release-handoff",
+      ordinal: 0,
+      kind: "release-helper",
+      recipient: "ops-agent",
+      serviceIds,
+      execution,
+      operationFingerprint,
+    },
+  ];
+  return freeze(
+    fixedConfigurationMaintenancePlanSchema.parse({
+      version: 1,
+      prepare,
+      operation,
+      apiParent: parent,
+      candidateRecordDigest: input.candidateRecordDigest,
+      sourceAuthorityRevision: input.sourceAuthorityRevision,
+      previewDigest: input.previewDigest,
+      release,
+      serviceIds,
+      planDigest,
+      hardlinkPlan,
+      steps: [step],
+      reservations,
+      dmPrepare,
+    }),
+  );
+}
+export function buildFixedConfigurationMaintenancePlan(
+  input: FixedConfigurationMaintenanceInput,
+): FixedConfigurationMaintenancePlan {
+  if (input.release && !input.handoff)
+    return buildFixedReleaseMaintenancePlan({ ...input, release: input.release });
+  if (!input.apply) throw Error("Fixed maintenance candidate binding conflict");
+  const prepare = executionRefSchema.parse(input.prepare),
+    operation = configurationMaintenancePrepareSchema.parse(input.operation),
+    apply = opsOperationSchema.parse(input.apply) as GenerationOperation,
+    serviceIds = ids.parse(input.serviceIds),
+    hardlinkPlan = generationHardlinksPlanSchema.parse(input.hardlinkPlan),
+    parent = retainedParentExecutionSchema.parse(input.apiParent);
+  if (bindingConflict(prepare, operation, parent, apply))
     throw Error("Fixed maintenance candidate binding conflict");
   const recreates = [...new Set(input.recreateServiceIds)].sort();
   const handoff = input.handoff ? configurationHandoffIntentSchema.parse(input.handoff) : undefined;
@@ -384,6 +522,23 @@ export function assertFixedConfigurationMaintenancePlan(
 ): void {
   const plan = fixedConfigurationMaintenancePlanSchema.parse(value),
     first = plan.steps[0];
+  if (first?.phase === "release-handoff" && plan.release && !plan.handoff) {
+    const rebuilt = buildFixedConfigurationMaintenancePlan({
+      prepare: plan.prepare,
+      operation: plan.operation,
+      apiParent: plan.apiParent,
+      candidateRecordDigest: plan.candidateRecordDigest,
+      sourceAuthorityRevision: plan.sourceAuthorityRevision,
+      previewDigest: plan.previewDigest,
+      release: plan.release,
+      hardlinkPlan: plan.hardlinkPlan,
+      serviceIds: plan.serviceIds,
+      recreateServiceIds: [],
+    });
+    if (canonicalJson(rebuilt) !== canonicalJson(plan))
+      throw Error("Fixed maintenance graph changed");
+    return;
+  }
   if (!first || first.phase !== "configuration-commit")
     throw Error("Missing fixed generation step");
   const recreateServiceIds = plan.steps.flatMap((step) =>

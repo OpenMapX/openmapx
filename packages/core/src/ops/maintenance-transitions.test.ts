@@ -3,6 +3,7 @@ import {
   type MaintenanceEvent,
   type MaintenanceRecord,
   MaintenanceTransitionRefused,
+  maintenanceRecordSchema,
   maintenanceStepsResolved,
   transitionMaintenance,
 } from "./configuration-maintenance-record";
@@ -120,6 +121,7 @@ function record(options: { handoff?: boolean } = {}): MaintenanceRecord {
     steps,
     fence: null,
     handoff: null,
+    release: null,
     state: "preparing",
     generation: "not_started",
     appliedRevisionId: null,
@@ -443,5 +445,266 @@ describe("configuration maintenance transitions", () => {
       expect(() => transitionMaintenance(launched, event, now)).toThrow(
         MaintenanceTransitionRefused,
       );
+  });
+});
+
+const updateId = "88888888-8888-4888-8888-888888888888";
+const attemptId = "99999999-9999-4999-8999-999999999999";
+const resolveAttemptId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const helperContainer = "f".repeat(64);
+const committedRevisionId = `cfg1_${"n".repeat(43)}`;
+const releaseStep: MaintenanceRecord["steps"][number] = {
+  phase: "release-handoff",
+  ordinal: 0,
+  operation: {
+    kind: "release-helper",
+    maintenanceId,
+    candidateId,
+    releaseId: "1.1.0",
+    manifestDigest: "9".repeat(64),
+    planDigest: "1".repeat(64),
+  },
+  operationKey: "opk1_originalStep00000009",
+  serviceIds: ["api", "data-manager", "motis"],
+  prerequisites: [],
+  state: "pending",
+};
+
+function releaseRecord(steps: MaintenanceRecord["steps"] = [releaseStep]): MaintenanceRecord {
+  const base = record({ handoff: true });
+  return {
+    ...base,
+    binding: { ...base.binding, followUp: "platform-apply" },
+    steps: structuredClone(steps),
+  };
+}
+const launched: MaintenanceEvent = {
+  type: "release_launched",
+  updateId,
+  attemptId,
+  attemptNumber: 1,
+  containerId: helperContainer,
+};
+const exited = (
+  outcome: "committed" | "contained" | "rolled_back" | "partial" | "unknown" | "reverted",
+  applied: string | null,
+  currentRevisionId: string | null = null,
+): MaintenanceEvent => ({
+  type: "release_exited",
+  outcome,
+  committedRevisionId: applied,
+  failedService: outcome === "partial" ? "api" : null,
+  message: null,
+  currentRevisionId,
+});
+const fenceSettled: MaintenanceEvent = { type: "fence_settled", fence: fence("settled") };
+const hardlinks = (result: "unchanged" | "applied" | "failed"): MaintenanceEvent => ({
+  type: "release_hardlinks",
+  result,
+});
+/** A release maintenance with its helper launched. */
+const releaseRunning = () =>
+  run(
+    releaseRecord(),
+    { type: "fence_prepared", fence: fence("prepared") },
+    { type: "apply", apiJobId },
+    { type: "step_start", ordinal: 0 },
+    launched,
+  ).record;
+const drive = (start: MaintenanceRecord, events: MaintenanceEvent[]) => run(start, ...events);
+
+describe("release maintenance transitions", () => {
+  it("accepts a release plan of exactly one release-handoff step and refuses mixed plans", () => {
+    const commitStep = record().steps[0];
+    if (!commitStep) throw Error("missing commit step");
+    expect(maintenanceRecordSchema.safeParse(releaseRecord()).success).toBe(true);
+    expect(
+      maintenanceRecordSchema.safeParse(
+        releaseRecord([commitStep, { ...releaseStep, ordinal: 1, prerequisites: [0] }]),
+      ).success,
+    ).toBe(false);
+    expect(
+      maintenanceRecordSchema.safeParse(releaseRecord([releaseStep, { ...commitStep, ordinal: 1 }]))
+        .success,
+    ).toBe(false);
+    expect(
+      maintenanceRecordSchema.safeParse({
+        ...releaseRecord(),
+        handoff: { handoffId, containerId: null },
+      }).success,
+    ).toBe(false);
+    const running = releaseRunning();
+    expect(
+      maintenanceRecordSchema.safeParse({ ...record(), release: running.release }).success,
+    ).toBe(false);
+  });
+
+  it.each([
+    ["committed", "committed", committedRevisionId, "applied"],
+    ["partial", "committed", committedRevisionId, "applied"],
+    ["rolled_back", "not_committed", null, "contained"],
+    ["contained", "not_committed", null, "contained"],
+    ["unknown", "unknown", null, "contained"],
+  ] as const)(
+    "settles %s with generation %s and fence %s",
+    (outcome, generation, applied, fenceOutcome) => {
+      const settled = drive(releaseRunning(), [
+        exited(outcome, applied),
+        fenceSettled,
+        hardlinks("unchanged"),
+      ]).record;
+      expect(settled).toMatchObject({
+        state: "settled",
+        generation,
+        appliedRevisionId: applied,
+        fenceOutcome,
+        release: { outcome, updateId, attemptId },
+      });
+      expect(settled.release?.hardlinks).toBe(outcome === "committed" ? "unchanged" : null);
+    },
+  );
+
+  it("settles an unknown outcome as applied while the helper's generation is current", () => {
+    const t = run(releaseRunning(), exited("unknown", committedRevisionId, committedRevisionId));
+    expect(t.record).toMatchObject({
+      state: "settling",
+      generation: "unknown",
+      appliedRevisionId: null,
+      fenceOutcome: "applied",
+    });
+    expect(t.effects).toEqual([{ type: "settle_fence", outcome: "applied" }]);
+  });
+
+  it("succeeds apply once the helper is launched and records it once", () => {
+    const start = run(
+      releaseRecord(),
+      { type: "fence_prepared", fence: fence("prepared") },
+      { type: "apply", apiJobId },
+    );
+    expect(start.effects).toEqual([{ type: "start_step", ordinal: 0 }]);
+    const attempted = run(start.record, { type: "step_start", ordinal: 0 });
+    expect(attempted.effects).toEqual([{ type: "dispatch_step", ordinal: 0 }]);
+    expect(attempted.record.handoff).toBeNull();
+    const t = run(attempted.record, launched);
+    expect(t.effects).toEqual([{ type: "apply_succeeded", handoff: "running" }]);
+    expect(t.record.release).toMatchObject({
+      updateId,
+      attemptId,
+      attemptNumber: 1,
+      containerId: helperContainer,
+      resolveAttempts: 0,
+      outcome: null,
+      hardlinks: null,
+    });
+    expect(run(t.record, launched).changed).toBe(false);
+    expect(refusal(t.record, { ...launched, updateId: resolveAttemptId } as MaintenanceEvent)).toBe(
+      "conflict",
+    );
+  });
+
+  it("emits apply_release_hardlinks after the fence settled and release_lease only after it", () => {
+    const settling = run(releaseRunning(), exited("committed", committedRevisionId)).record;
+    const t = transitionMaintenance(settling, fenceSettled, now);
+    expect(t.record.state).toBe("settling");
+    expect(t.effects).toEqual([
+      { type: "apply_release_hardlinks", revisionId: committedRevisionId },
+    ]);
+    const done = transitionMaintenance(t.record, hardlinks("failed"), now);
+    expect(done.effects).toEqual([{ type: "release_lease" }]);
+    expect(done.record).toMatchObject({
+      state: "settled",
+      release: { outcome: "committed", hardlinks: "failed" },
+    });
+  });
+
+  it("returns a settling release record unchanged on settle_complete, without settling the fence again", () => {
+    const settling = run(releaseRunning(), exited("rolled_back", null)).record;
+    const t = transitionMaintenance(settling, { type: "settle_complete" }, now);
+    expect(t).toEqual({ record: settling, effects: [], changed: false });
+  });
+
+  it("returns a release record whose fence already settled unchanged on a repeated fence_settled", () => {
+    const settling = run(
+      releaseRunning(),
+      exited("committed", committedRevisionId),
+      fenceSettled,
+    ).record;
+    expect(settling.fence?.state).toBe("settled");
+    const t = transitionMaintenance(settling, fenceSettled, now);
+    expect(t).toEqual({ record: settling, effects: [], changed: false });
+  });
+
+  it("launches one resolve attempt and refuses a second", () => {
+    const resolving = run(releaseRunning(), {
+      type: "release_resolve_launched",
+      attemptId: resolveAttemptId,
+      attemptNumber: 2,
+      containerId: null,
+    });
+    expect(resolving.effects).toEqual([]);
+    expect(resolving.record.release).toMatchObject({
+      attemptId: resolveAttemptId,
+      attemptNumber: 2,
+      resolveAttempts: 1,
+      containerId: null,
+    });
+    expect(
+      refusal(resolving.record, {
+        type: "release_resolve_launched",
+        attemptId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        attemptNumber: 3,
+        containerId: null,
+      }),
+    ).toBe("conflict");
+  });
+
+  it("watches the release helper on startup and changes nothing", () => {
+    const running = releaseRunning();
+    const t = transitionMaintenance(running, { type: "startup", fenceDelegated: true }, now);
+    expect(t).toEqual({
+      record: running,
+      effects: [{ type: "watch_release_helper" }],
+      changed: false,
+    });
+  });
+
+  it("refuses outcomes before a launch, a commit without its revision and a revert outcome", () => {
+    const attempted = run(
+      releaseRecord(),
+      { type: "fence_prepared", fence: fence("prepared") },
+      { type: "apply", apiJobId },
+      { type: "step_start", ordinal: 0 },
+    ).record;
+    expect(refusal(attempted, exited("committed", committedRevisionId))).toBe("conflict");
+    expect(refusal(releaseRunning(), exited("committed", null))).toBe("conflict");
+    expect(refusal(releaseRunning(), exited("reverted", null))).toBe("conflict");
+    expect(refusal(releaseRunning(), hardlinks("applied"))).toBe("conflict");
+    expect(refusal(releaseRunning(), { type: "helper_exited", outcome: "committed" })).toBe(
+      "conflict",
+    );
+  });
+
+  it("ends a launch refused before any update record without effect, and settles it contained", () => {
+    const attempted = run(
+      releaseRecord(),
+      { type: "fence_prepared", fence: fence("prepared") },
+      { type: "apply", apiJobId },
+      { type: "step_start", ordinal: 0 },
+    ).record;
+    const failed = run(attempted, {
+      type: "step_terminal",
+      ordinal: 0,
+      outcome: "failed_without_effect",
+    });
+    expect(failed.effects).toEqual([{ type: "apply_failed", outcome: "failed_without_effect" }]);
+    expect(failed.record).toMatchObject({ generation: "not_committed", release: null });
+    expect(run(failed.record, { type: "settle_complete" }).record.fenceOutcome).toBe("contained");
+    expect(
+      refusal(releaseRunning(), {
+        type: "step_terminal",
+        ordinal: 0,
+        outcome: "failed_without_effect",
+      }),
+    ).toBe("conflict");
   });
 });

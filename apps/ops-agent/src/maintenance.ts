@@ -252,6 +252,7 @@ export function createMaintenance(
       })),
       fence: null,
       handoff: null,
+      release: null,
       state: "preparing",
       generation: "not_started",
       appliedRevisionId: null,
