@@ -9,6 +9,8 @@ import { registerControlCommands } from "./commands/control";
 import { registerDataCommands } from "./commands/data";
 import { registerExtCommands } from "./commands/ext";
 import { registerIntegrationsCommands } from "./commands/integrations";
+import { registerLauncherCommands } from "./commands/launcher";
+import { registerReleaseCommands } from "./commands/release";
 import { registerServicesCommands } from "./commands/services";
 import { registerSystemCommands } from "./commands/system";
 import { registerTransitousCommands } from "./commands/transitous-bump";
@@ -17,6 +19,7 @@ import { registerUsersCommands } from "./commands/users";
 import { fixedCliCommandExitCode } from "./lib/control-context";
 import { assertCliExecutionAvailable, withCliExecutionDeadline } from "./lib/execution-deadline";
 import { loadInfraEnv } from "./lib/infra-env";
+import { assertSupportedLauncherVersion } from "./lib/launcher-reexec";
 import { log } from "./lib/output";
 
 // Mirror Docker Compose's behaviour: auto-load infra/docker/.env so that
@@ -45,11 +48,23 @@ registerUsersCommands(program);
 registerCheckCommand(program);
 registerCacheCommands(program);
 registerTransitousCommands(program);
+registerReleaseCommands(program);
+registerLauncherCommands(program);
 
 try {
   await withCliExecutionDeadline(process.argv.slice(2), async () => {
     loadInfraEnv();
-    program.hook("preAction", () => assertCliExecutionAvailable());
+    program.hook("preAction", (_command, action) => {
+      // `launcher` stays available under any launcher: it is how one replaces it.
+      if (action.parent?.name() !== "launcher") {
+        try {
+          assertSupportedLauncherVersion();
+        } catch (error) {
+          action.error((error as Error).message);
+        }
+      }
+      assertCliExecutionAvailable();
+    });
     await program.parseAsync(process.argv);
   });
 } catch (error) {

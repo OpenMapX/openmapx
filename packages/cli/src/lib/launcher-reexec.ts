@@ -36,6 +36,24 @@ const DOCKER_SOCKET = "/var/run/docker.sock";
 const IMAGE_PATTERN = /^[^\s@]+@sha256:[a-f0-9]{64}$/;
 const RELEASE_PATTERN = /^sha256:[a-f0-9]{64}$/;
 
+/** Whether `reference` names an image by its digest, `<repository>@sha256:<64 hex>`. */
+export function isDigestImage(reference: string): boolean {
+  return IMAGE_PATTERN.test(reference);
+}
+
+/**
+ * Refuses a launcher whose interface version this CLI does not speak, naming
+ * the command that installs this release's launcher. Outside a launcher it
+ * accepts.
+ */
+export function assertSupportedLauncherVersion(env: NodeJS.ProcessEnv = process.env): void {
+  const version = env.OPENMAPX_LAUNCHER_VERSION;
+  if (version === undefined || LAUNCHER_INTERFACE_VERSIONS.map(String).includes(version)) return;
+  throw new Error(
+    `This launcher speaks interface ${version}, which this release does not support. Run: openmapx launcher install <path of your launcher>`,
+  );
+}
+
 /** How this process runs inside the launcher's container. */
 export interface LauncherHost {
   user: string;
@@ -73,10 +91,7 @@ export function launcherContext(
 ): LauncherContext | null {
   const version = env.OPENMAPX_LAUNCHER_VERSION;
   if (version === undefined) return null;
-  if (!LAUNCHER_INTERFACE_VERSIONS.map(String).includes(version))
-    throw new Error(
-      `This CLI does not support launcher interface version ${version}. Install the launcher of this release with \`openmapx launcher install <path>\`.`,
-    );
+  assertSupportedLauncherVersion(env);
   const image = env.OPENMAPX_LAUNCHER_IMAGE;
   if (!image || !IMAGE_PATTERN.test(image))
     throw new Error("OPENMAPX_LAUNCHER_IMAGE must be <repository>@sha256:<64 hex>.");
@@ -167,7 +182,8 @@ export async function reexecInImage(input: {
   return result.exitCode ?? 1;
 }
 
-async function pullImage(reference: string): Promise<void> {
+/** Pulls a release image by its digest; Docker verifies the content against it. */
+export async function pullReleaseImage(reference: string): Promise<void> {
   const result = await execa("docker", ["pull", reference], {
     ...cliProcessOptions(),
     reject: false,
@@ -179,7 +195,9 @@ async function pullImage(reference: string): Promise<void> {
 }
 
 /** The release `selector` names in the configured manifest repository, read from `.env`. */
-async function resolveConfigured(selector: string): Promise<services.ResolvedReleaseManifest> {
+export async function resolveConfiguredRelease(
+  selector: string,
+): Promise<services.ResolvedReleaseManifest> {
   return services.resolveReleaseManifest(selector, {
     repository: readInfraEnv()[services.RELEASE_REPOSITORY_ENV],
     docker: releaseResolutionDocker(),
@@ -202,15 +220,15 @@ export async function reexecInRelease(
     run?: typeof reexecInImage;
   } = {},
 ): Promise<number> {
-  const resolved = await (options.resolve ?? resolveConfigured)(selector);
+  const resolved = await (options.resolve ?? resolveConfiguredRelease)(selector);
   if (options.manifestDigest !== undefined && resolved.manifestDigest !== options.manifestDigest)
     throw new Error(
       `The release manifest of ${selector} has the canonical digest ${resolved.manifestDigest}, not ${options.manifestDigest}; nothing was re-executed.`,
     );
   const image = resolved.manifest.images["ops-agent"];
-  if (!IMAGE_PATTERN.test(image))
+  if (!isDigestImage(image))
     throw new Error(`The release's ops-agent image is not named by its digest: ${image}`);
-  await (options.pull ?? pullImage)(image);
+  await (options.pull ?? pullReleaseImage)(image);
   return (options.run ?? reexecInImage)({ image, release: resolved.manifestDigest, argv });
 }
 

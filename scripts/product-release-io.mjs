@@ -415,6 +415,18 @@ export function createReleasePorts() {
         assert(readback.assets[name] === bytes, `Draft upload readback mismatch: ${name}`);
       return readback;
     },
+    async launcher(image) {
+      assert(
+        image.startsWith(`${prefix}/ops-agent@`) && digestPattern.test(image.split("@")[1]),
+        "Unapproved ops-agent image",
+      );
+      // The image's own CLI prints its launcher; the bytes are kept exactly, final newline included.
+      return execFileSync(
+        "docker",
+        ["run", "--rm", image, "node", "dist/cli.mjs", "launcher", "print", "--image", image],
+        { encoding: "utf8", maxBuffer: 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] },
+      );
+    },
     async scan(image) {
       run("trivy", [
         "image",
