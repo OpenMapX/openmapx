@@ -421,7 +421,8 @@ export function createReleasePorts() {
         "Unapproved ops-agent image",
       );
       // The image's own CLI prints its launcher; the bytes are kept exactly, final newline included.
-      // It is pulled by digest first and then run as it is, without network and read-only.
+      // It is pulled by digest first and then run as it is, without network and read-only, with
+      // the entry point and absolute CLI path the launcher itself uses.
       run("docker", ["pull", image]);
       return execFileSync(
         "docker",
@@ -433,9 +434,12 @@ export function createReleasePorts() {
           "--network",
           "none",
           "--read-only",
+          "--entrypoint",
+          "/sbin/tini",
           image,
+          "--",
           "node",
-          "dist/cli.mjs",
+          "/app/apps/ops-agent/dist/cli.mjs",
           "launcher",
           "print",
           "--image",

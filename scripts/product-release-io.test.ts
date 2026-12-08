@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -48,6 +49,40 @@ type SyntheticState = {
 function releaseOf(state: SyntheticState) {
   if (!state.release) throw new Error("Synthetic release has not been staged");
   return state.release;
+}
+const sha256 = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
+/** The release's launcher asset names the release's ops-agent image and is covered by SHA256SUMS. */
+function expectLauncherAsset(release: SyntheticRelease, opsAgentImage: string) {
+  const launcher = release.assets.openmapx;
+  expect(launcher).toBeDefined();
+  expect(launcher?.startsWith("#!/bin/sh\n")).toBe(true);
+  expect(launcher).toContain(`\nBOOTSTRAP_IMAGE='${opsAgentImage}'\n`);
+  expect(release.assets.SHA256SUMS?.split("\n")).toContain(`${sha256(launcher ?? "")}  openmapx`);
+}
+/** The release workflow ran the image's own CLI as the launcher runs it. */
+function expectLauncherPrintRun(calls: ExternalCall[], opsAgentImage: string) {
+  expect(calls).toContainEqual({
+    command: "docker",
+    args: [
+      "run",
+      "--rm",
+      "--pull",
+      "never",
+      "--network",
+      "none",
+      "--read-only",
+      "--entrypoint",
+      "/sbin/tini",
+      opsAgentImage,
+      "--",
+      "node",
+      "/app/apps/ops-agent/dist/cli.mjs",
+      "launcher",
+      "print",
+      "--image",
+      opsAgentImage,
+    ],
+  });
 }
 const roots: string[] = [];
 afterEach(() => {
@@ -145,6 +180,9 @@ it("creates, uploads, discovers and retries a tagless draft by exact release ID"
   expect(result.draftId).toBe(42);
   expect(t.read().tag).toBeUndefined();
   expect(releaseOf(t.read()).assets["candidate.json"]).toBeTruthy();
+  const opsAgentImage = t.candidate.manifest.images["ops-agent"];
+  expectLauncherAsset(releaseOf(t.read()), opsAgentImage);
+  expectLauncherPrintRun(t.read().calls, opsAgentImage);
   expect(t.prepare()).toEqual(result);
   expect(
     t
@@ -277,6 +315,8 @@ it("promotes a published prerelease to stable with prerelease=false, make_latest
     immutable: true,
     target_commitish: t.candidate.sourceRevision,
   });
+  if (!stableRelease) throw new Error("No stable release was created");
+  expectLauncherAsset(stableRelease, t.candidate.manifest.images["ops-agent"]);
   expect(state.registry["ghcr.io/openmapx/release-manifest:v0.1.0"]).toBe(promoted.manifestDigest);
   expect(state.registry["ghcr.io/openmapx/release-manifest:stable"]).toBe(promoted.manifestDigest);
   expect(state.registry["ghcr.io/openmapx/release-manifest:preview"]).toBe(promoted.manifestDigest);
