@@ -62,6 +62,24 @@ apply, the steps of a running update and each update's outcome.
 A receipt written by `system update` of an earlier release cannot be resumed:
 `update apply --resume` refuses it as written by an earlier CLI.
 
+`openmapx control rollback` no longer renders and needs no checkout of the
+older release. It makes the newest retained configuration of an older release
+current again, which restores its service selection and Traefik routes and
+leaves override files as they are, after pulling the images of that
+configuration the host lacks. It then recreates every service whose container
+differs from it, the operations agent first, from the images already on the
+host. It never goes forward to a newer release, for example after a revert, and
+warns with the variable names when `.env` changed since that configuration.
+When a recreate fails, it still recreates the rest and keeps the services held
+until `openmapx control resolve` settles it.
+
+Host renders no longer compare the checkout's built-in service files with the
+pinned release's and no longer refuse on a difference; `openmapx check` no
+longer reports one. An upgrade is check, apply (with its backup) and verify,
+with no checkout step afterwards. The installation and upgrade guides now use
+the `openmapx` launcher and `openmapx init` in an instance directory;
+`pnpm openmapx` stays the way to run the CLI from a development checkout.
+
 The database baseline changed in place, with no migration: it adds the job
 types `system.revert` and `system.converge` to the job table and its
 maintenance slot, and the audit actions `system.revert`,
@@ -88,3 +106,9 @@ and start again with `update apply` and a new receipt.
 When an update stops part way, finish it or return to the previous release
 (in the admin panel, or with `openmapx update finish` or `update revert` on the
 host) before making other host changes.
+
+Runbooks that check out the older release's source before `control rollback`,
+or the applied release's source after an update, can drop that step. After a
+`control rollback` whose recreate failed, settle it with the
+`openmapx control resolve` command it prints before starting the remaining
+services.

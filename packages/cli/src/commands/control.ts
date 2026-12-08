@@ -23,10 +23,18 @@ import { settleMaintenanceFence } from "../lib/control-resolve";
 import { dockerCompose, dockerComposeStream } from "../lib/docker";
 import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
 import { leasedHostEffect } from "../lib/host-effect";
+import { environmentWarning } from "../lib/host-release-attempt";
+import { readInfraEnv } from "../lib/infra-env";
 import { log } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { ensurePlatformPrivateDirectory } from "../lib/platform-secret-files";
-import { assertDatabaseAllowsRollback, cliComposeRunner, planRollback } from "../lib/rollback";
+import {
+  assertDatabaseAllowsRollback,
+  cliComposeRunner,
+  planRollback,
+  rollbackRecreateOrder,
+} from "../lib/rollback";
+import { pullRollbackImages, readRollbackDrift } from "../lib/rollback-host";
 
 /**
  * The operator exit for the update system: what the agent's store believes is
@@ -460,7 +468,7 @@ export function registerControlCommands(program: Command): void {
         `Configuration applied with the previous release: ${plan.targetRevisionId} (release ${plan.target.manifest.release})`,
       );
       log.warn(
-        "Rolling back returns to that configuration and reverts every configuration change made since: the release selection, the selected services, service configuration and secrets. Services it does not select keep running; stop them with `pnpm openmapx services stop <id>`.",
+        "Rolling back returns to that configuration and reverts every configuration change made since: the release selection, the selected services, service configuration and secrets. Services it does not select keep running; stop them with `openmapx services stop <id>`.",
       );
       assertDatabaseAllowsRollback(
         plan,
@@ -469,39 +477,65 @@ export function registerControlCommands(program: Command): void {
           retryForMs: 0,
         }),
       );
+      for (const line of environmentWarning(infraDir, plan.targetRevisionId)) log.warn(line);
       if (!options.yes) {
         log.info("Nothing was changed. Run again with --yes to roll back.");
         completeCliCommand(0);
       }
-      const { renderComposeForRepo } = await import("./compose");
-      const target = services.readGenerationConfiguration(infraDir, plan.targetRevisionId);
       let code: number | null = null;
       let failure: string | undefined;
       try {
-        code = await leasedHostEffect("control.rollback", "all", async () => {
-          const rendered = await renderComposeForRepo({
-            services: target.selectedRoots,
-            release: target.release,
-            configurationFrom: plan.targetRevisionId,
-            expectedCurrentRevisionId: plan.currentRevisionId,
-          });
-          log.ok(`Rendered the previous configuration again → ${rendered.revisionId}`);
-          // Later renders keep the restored selection.
-          if (services.readDesiredSelection(infraDir).source !== "env")
-            services.writeServiceSelectionFile(infraDir, target.selectedRoots);
-          await applyGeneratedHardlinksBeforeStart();
-          // The self-update order: the database before its clients, the agent last.
-          for (const id of services.selfUpdateServiceOrder(rendered.enabledServiceIds)) {
-            const exit = await dockerComposeStream(["up", "-d", "--no-deps", id]);
-            if (exit !== 0) {
-              log.err(
-                `Recreating ${id} failed (exit ${exit}); the services after it were not touched. The previous configuration is applied: fix the cause and run \`pnpm openmapx compose up\` to finish. Do not run rollback again, which would return to the configuration rolled back from.`,
+        code = await leasedHostEffect(
+          "control.rollback",
+          "all",
+          async () => {
+            await pullRollbackImages(infraDir, plan.targetRevisionId, (line) => log.info(line));
+            // Renders nothing: the services run the bytes that configuration ran with.
+            const moved = await services.makeGenerationCurrent(infraDir, plan.targetRevisionId, {
+              env: readInfraEnv(),
+              expectedCurrentRevisionId: plan.currentRevisionId,
+            });
+            log.ok(`The previous configuration is current again → ${plan.targetRevisionId}`);
+            if (!moved.routesRestored)
+              log.warn(
+                "That configuration was applied before its Traefik routes were kept with it, so the routes stay as they are now. The next configuration change renders them again.",
               );
-              return exit;
+            await applyGeneratedHardlinksBeforeStart();
+            const enabled = services.readAppliedComposeServiceIds(infraDir, plan.targetRevisionId);
+            let drift: Awaited<ReturnType<typeof readRollbackDrift>> | null;
+            try {
+              drift = await readRollbackDrift(infraDir, plan.targetRevisionId);
+            } catch (error) {
+              log.warn(
+                `Which services differ from the previous configuration cannot be read (${error instanceof Error ? error.message : String(error)}), so every service it enables is recreated.`,
+              );
+              drift = null;
             }
-          }
-          return 0;
-        });
+            // Restoring effects: each is attempted even after one fails.
+            const failed: string[] = [];
+            for (const id of rollbackRecreateOrder(enabled, drift)) {
+              const exit = await dockerComposeStream([
+                "up",
+                "-d",
+                "--force-recreate",
+                "--no-deps",
+                "--pull",
+                "never",
+                id,
+              ]);
+              if (exit !== 0) {
+                log.err(`Recreating ${id} failed (exit ${exit}).`);
+                failed.push(id);
+              }
+            }
+            if (failed.length === 0) return 0;
+            log.err(
+              `The previous configuration is current, but ${failed.join(", ")} did not start from it. Fix the cause, settle the rollback as the next line says, then run \`openmapx compose up\` to start them. Do not run rollback again, which would look for a release older than the one now current.`,
+            );
+            return 1;
+          },
+          { holdOnFailure: true },
+        );
       } catch (error) {
         failure = error instanceof Error ? error.message : String(error);
         throw error;

@@ -1091,6 +1091,8 @@ describe("release pins in the generation", () => {
     ) as ReleaseManifest["images"],
     ...releaseProvenance(),
     databaseMigrationHead: { tag: "0064_example", when: 1794754360788 },
+    // A later digit is a later release.
+    sourceSequence: Number(digit),
   });
   const compose = (infraDir: string) =>
     parseYaml(
@@ -1166,7 +1168,7 @@ describe("release pins in the generation", () => {
     });
   });
 
-  it("targets the newest generation applied with another release, and what it was rendered from", async () => {
+  it("targets the newest generation applied with an older release, and what it was rendered from", async () => {
     const { infraDir } = checkout();
     const first = await commit(infraDir, manifest("release-1", "1"));
     expect(readPreviousReleaseGeneration(infraDir, first.revisionId)).toBeNull();
@@ -1181,11 +1183,12 @@ describe("release pins in the generation", () => {
       release: manifest("release-1", "1"),
     });
     expect(readGenerationRelease(infraDir, first.revisionId)?.manifest.release).toBe("release-1");
-    // A rollback is a release change itself, so the next one goes forward again.
+    // Back on the older release, the newer generations are never a target.
     const rolledBack = await commit(infraDir, manifest("release-1", "1"));
-    expect(readPreviousReleaseGeneration(infraDir, rolledBack.revisionId)).toBe(
-      rendered.revisionId,
-    );
+    expect(readPreviousReleaseGeneration(infraDir, rolledBack.revisionId)).toBeNull();
+    // A third release targets the newest generation of an older one.
+    const third = await commit(infraDir, manifest("release-3", "3"));
+    expect(readPreviousReleaseGeneration(infraDir, third.revisionId)).toBe(rolledBack.revisionId);
   });
 
   it("finds no target when every retained generation pins the applied release", async () => {

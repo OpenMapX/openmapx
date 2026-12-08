@@ -90,6 +90,7 @@ import {
   releaseManifestDigest,
   releaseServiceImages,
 } from "./release-manifest";
+import { releaseRelation } from "./release-order";
 import { normalizeReleaseSelection } from "./release-selection";
 import {
   type ReleaseServiceFiles,
@@ -1353,15 +1354,17 @@ export function environmentDifference(infraDir: string, revisionId: string): Env
 }
 
 /**
- * The newest retained generation, other than `revisionId`, that pins another
- * release than it does, or null when none is retained or `revisionId` pins
- * none: the configuration that was applied with the previous release.
+ * The newest retained generation, other than `revisionId`, that pins a
+ * release older than the one it pins (`releaseRelation` is `older`), or null
+ * when none is retained or `revisionId` pins none: the configuration that was
+ * applied with the previous release. A generation of a newer release, such as
+ * the one a revert left, is never the target, so this never goes forward.
  * Generations without pins, left by clearing the pin, are skipped. A
  * generation's age is that of its rendered files, which are never written again.
  */
 export function readPreviousReleaseGeneration(infraDir: string, revisionId: string): string | null {
-  const digest = readGenerationRelease(infraDir, revisionId)?.manifestDigest;
-  if (!digest) return null;
+  const current = readGenerationRelease(infraDir, revisionId);
+  if (!current) return null;
   const generations = join(infraDir, CONFIGURATION_GENERATIONS);
   const candidates = readdirSync(generations)
     .filter((name) => REVISION.test(name) && name !== revisionId)
@@ -1371,8 +1374,8 @@ export function readPreviousReleaseGeneration(infraDir: string, revisionId: stri
     }))
     .sort((a, b) => b.writtenAt - a.writtenAt || a.name.localeCompare(b.name));
   for (const { name } of candidates) {
-    const other = readGenerationRelease(infraDir, name)?.manifestDigest;
-    if (other && other !== digest) return name;
+    const other = readGenerationRelease(infraDir, name);
+    if (other && releaseRelation(current, other) === "older") return name;
   }
   return null;
 }

@@ -10,8 +10,10 @@ export interface RollbackPlan {
 }
 
 /**
- * The applied generation and the newest retained one that pins another
- * release: the configuration that was applied with the previous release.
+ * The applied generation and the newest retained one that pins an older
+ * release: the configuration that was applied with the previous release. A
+ * generation of a newer release, such as the one a revert left behind, is
+ * never the target, so a rollback never goes forward.
  */
 export function planRollback(infraDir: string): RollbackPlan {
   const currentRevisionId = services.currentConfigurationGeneration(infraDir);
@@ -25,7 +27,7 @@ export function planRollback(infraDir: string): RollbackPlan {
   const target = targetRevisionId && services.readGenerationRelease(infraDir, targetRevisionId);
   if (!targetRevisionId || !target)
     throw new Error(
-      `No retained configuration pins another release than the applied one (${current.manifest.release}). Rollback returns to the configuration applied with the previous release, and none is retained: no release update was applied, or its configuration was pruned.`,
+      `No retained configuration pins an older release than the applied one (${current.manifest.release}). Rollback returns to the configuration applied with the previous release, and none is retained: no release update was applied, or its configuration was pruned.`,
     );
   return { currentRevisionId, targetRevisionId, current, target };
 }
@@ -58,6 +60,21 @@ export function hasMigrationsNewerThan(
   head: services.ReleaseDatabaseMigrationHead,
 ): boolean {
   return newestAppliedMigration !== null && newestAppliedMigration > head.when;
+}
+
+/**
+ * The services a rollback recreates from the current generation: every one
+ * it enables whose drift is not `current`, a service without a drift reading
+ * included, in reverse self-update order (the agent first, the database
+ * last). `drift` null means it could not be read at all: every enabled
+ * service is recreated.
+ */
+export function rollbackRecreateOrder(
+  enabledServiceIds: readonly string[],
+  drift: Readonly<Record<string, services.ServiceDrift>> | null,
+): string[] {
+  const affected = enabledServiceIds.filter((id) => drift?.[id] !== "current");
+  return affected.length === 0 ? [] : services.selfUpdateServiceOrder(affected).reverse();
 }
 
 /** Adapts the CLI's `dockerCompose` wrapper to core's `ComposeRunner` contract. */

@@ -209,7 +209,8 @@ export async function pullGenerationImage(reference: string, signal: AbortSignal
   });
 }
 
-async function imagePresent(reference: string): Promise<boolean> {
+/** Whether the host has the image `reference` names. */
+export async function imagePresent(reference: string): Promise<boolean> {
   try {
     return /^sha256:[a-f0-9]{64}$/.test(
       (await dockerOutput(["image", "inspect", "--format", "{{.Id}}", reference])).trim(),
@@ -369,7 +370,12 @@ async function pullTargetImages(
   return absent;
 }
 
-function environmentWarning(infraDir: string, revisionId: string): string[] {
+/**
+ * The warning of a return to the generation `revisionId` when `.env` changed
+ * since it was applied, with the variable names added and removed; none when
+ * it did not change. `.env` itself is never restored.
+ */
+export function environmentWarning(infraDir: string, revisionId: string): string[] {
   let difference: ReturnType<typeof services.environmentDifference>;
   try {
     difference = services.environmentDifference(infraDir, revisionId);

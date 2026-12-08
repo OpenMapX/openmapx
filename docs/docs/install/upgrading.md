@@ -1,14 +1,21 @@
 ---
 title: Upgrading
-description: Update the host checkout and pinned application release, verify migrations, and preserve recovery options.
+description: Check and apply an application release, verify it, and recover or roll back an update.
 sidebar_position: 6
 ---
 
 # Upgrading
 
-Update both the host checkout and the selected container images. API startup
-applies pending database migrations from its image. Plan a maintenance window
-and preserve recovery state before replacing services.
+An update replaces the selected container images with those of a newer
+release. The instance directory needs no new source: the `openmapx` launcher
+runs the CLI of the release the instance runs, and the release's own update
+helper renders its configuration. The update migrates the database from the
+new API image. Plan a maintenance window and preserve recovery state before
+replacing services.
+
+The commands below use the host's `openmapx` launcher and run in the instance
+directory (see [Getting started](./getting-started.md)). In a development
+checkout, run the same commands as `pnpm openmapx`.
 
 Refresh source datasets and indexes separately, following
 [Preparing data](./preparing-data.md).
@@ -21,24 +28,21 @@ this choice with the operator and enables it by default.
 
 ## How an OpenMapX upgrade works
 
-The host checkout supplies the CLI, service definitions, and configuration used
-to operate the stack. Application images are prebuilt and selected through a
-release manifest. The update runs in this order, and only this order works:
+Application images are prebuilt and selected through a release manifest. The
+instance directory holds the configuration and state; the CLI, the service
+definitions and the files the services mount come from the release images. An
+upgrade has three steps:
 
-1. Back up.
-2. Check the candidate release with `pnpm openmapx compose release --check`.
-3. Apply it through **Admin → System → Updates** or `pnpm openmapx update apply`.
-   Neither needs a new checkout: the operations agent renders with the release's
-   own service files.
-4. Check out the applied release's source revision and reinstall the workspace.
-5. Verify.
+1. [Check](#1-check-the-release) the candidate release.
+2. [Apply](#2-apply-the-release) it through **Admin → System → Updates** or
+   `openmapx update apply`. The update takes the pre-update backup first; keep
+   that option enabled.
+3. [Verify](#3-verify-the-upgrade) the result.
 
-The host CLI renders a configuration only while the checkout's built-in services
-agree with the applied release's. A pull before the update would make every
-rendering host command (`compose render`, `compose up`, `compose pull`,
-`services start`, `services update`, `data link`) refuse until the release that
-matches the checkout is applied, so the checkout follows the update instead of
-preceding it.
+Each configuration generation names the ops-agent image of its release in its
+`cli-image` file, and the launcher runs the CLI of the image the current
+generation names. Applying, reverting or rolling back an update therefore
+changes the host CLI with it.
 
 Application release metadata selects five digest-pinned images: the API, web,
 data-manager, ops-agent and Transitous runner. Some digests can be reused from an earlier release. Do not infer
@@ -67,14 +71,16 @@ manifest: `compose release --check`, System → Updates and `update apply` refus
 it on an installation of another epoch and say that it cannot be applied in
 place.
 
-## 1. Optional: create a backup
+## Backups before an upgrade
 
-The backup command captures declared backup targets under
+Applying an update takes a named pre-update backup first, unless you decline
+it; `update revert` restores that backup. A backup of your own, before you
+start, is optional. The backup command captures declared backup targets under
 `infra/docker/backups/`: PostgreSQL as a compressed logical dump and other
 included volumes as tar archives.
 
 ```bash
-pnpm openmapx backup create --name pre-upgrade
+openmapx backup create --name pre-upgrade
 ```
 
 Heavy region-derived index volumes (Nominatim, Pelias/Elasticsearch, Valhalla,
@@ -101,8 +107,8 @@ the snapshot and follow [Backup and restore](../administration/backup-and-restor
 before restoring. When appropriate, stop clients through the restore workflow:
 
 ```bash
-pnpm openmapx backup list                      # show available snapshots
-pnpm openmapx backup restore pre-upgrade --stop-running
+openmapx backup list                      # show available snapshots
+openmapx backup restore pre-upgrade --stop-running
 ```
 
 See [Backup & restore](../administration/backup-and-restore.md) for per-service
@@ -115,14 +121,14 @@ needs attention. OpenMapX is under active development, so an occasional manual
 step between versions is expected.
 :::
 
-## 2. Check the release
+## 1. Check the release
 
-From the checkout of the applied release, as the deployment/store owner, check
-the configured candidate without changing selected or running images:
+In the instance directory, as the deployment/store owner, check the configured
+candidate without changing selected or running images:
 
 ```bash
-pnpm openmapx compose release --status
-pnpm openmapx compose release --check
+openmapx compose release --status
+openmapx compose release --check
 ```
 
 The check pulls only the small metadata image, validates the five immutable
@@ -131,10 +137,10 @@ image pins, and caches the canonical manifest under its digest. It prints a
 configuration's pins, download application images or replace containers. Configuration changes
 require inspection before checking again.
 
-With a running API, `pnpm openmapx update check --session-file <file>` runs the
+With a running API, `openmapx update check --session-file <file>` runs the
 admin panel's check instead and prints the same ID and digest, with the
 `update apply` command for them. It takes the administrator session file that
-step 3 describes.
+step 2 describes.
 
 ### Update check
 
@@ -155,7 +161,7 @@ The check is not an admin job and does not appear in Activity.
 **Admin → System → Updates** shows when the release was last checked, how that
 check ended, its last success and last failure, and when the next scheduled check
 is due. A scheduled check that fails is recorded with its error, and after seven
-days without a successful check the instance raises an attention item. **Check now** there, or `pnpm openmapx update check`, still runs
+days without a successful check the instance raises an attention item. **Check now** there, or `openmapx update check`, still runs
 a check job at any time.
 
 To make no scheduled request, set the setting `updates.automaticCheck` to
@@ -164,7 +170,7 @@ To make no scheduled request, set the setting `updates.automaticCheck` to
 configuration; the environment wins over the stored setting. The settings pages
 of the administration do not show this setting yet.
 
-## 3. Apply the release
+## 2. Apply the release
 
 For an existing installation, use **Admin → System → Updates**. Check the
 configured release and apply that exact candidate. The page names the running
@@ -181,8 +187,8 @@ records the update as one maintenance in the operations agent's state and
 observes the original job across API and agent replacement. Keep the backup option enabled.
 
 The host CLI's `update apply` can drive the same update job when only the panel
-is unavailable. Run `update apply` from the checkout of the applied release,
-with the ID and digest the check in step 2 printed. If an agent/helper
+is unavailable. Run `update apply` in the instance directory, with the ID and
+digest the check in step 1 printed. If an agent/helper
 replacement or prerequisite actually failed, inspect Activity and host
 diagnostics and resolve it first. Running the same candidate through the CLI
 does not repair that failure and may create another backup.
@@ -195,17 +201,21 @@ replaces the affected services and interrupts running data jobs. The return
 names the pre-update backup and its time, warns when `.env` differs from what
 the previous release's configuration recorded, or says that it could not be
 compared, and asks you to type `REVERT OPENMAPX`. When the page says the update state
-cannot be read, run `pnpm openmapx update status` on the host. Finish or revert
-with `pnpm openmapx update status`, `update finish` and `update revert`, which
-need no API (see the [CLI reference](../developer/cli-reference.md#update)).
+cannot be read, or the API does not answer, continue on the host as
+[When an update did not complete](#when-an-update-did-not-complete) describes.
 
-Create a private directory for the client receipt and an operator-provided
-session file:
+As the account that runs the stack (the owner of `infra/docker/state`), create
+a private directory for the client receipt and an operator-provided session
+file:
 
 ```bash
 mkdir -p "$HOME/.local/state/openmapx"
 chmod 700 "$HOME/.local/state/openmapx"
 ```
+
+The launcher mounts only the instance directory and the working directory, so
+run `update apply` from that directory and name the instance with
+`OPENMAPX_ROOT_DIR`, as the examples below do; a path outside both is refused.
 
 The session file must already contain only the signed-in full administrator's
 Better Auth session cookie (`better-auth.session_token=…` or its `__Secure-`
@@ -218,10 +228,10 @@ if it later expires, provide a fresh session for the same administrator and resu
 Replace the checked ID and digest below. The receipt path must be new:
 
 ```bash
-pnpm openmapx update apply \
+cd "$HOME/.local/state/openmapx"
+OPENMAPX_ROOT_DIR=/srv/openmapx openmapx update apply \
   --release-id CHECKED_ID --digest MANIFEST_SHA256 \
-  --session-file "$HOME/.local/state/openmapx/admin-session" \
-  --receipt "$HOME/.local/state/openmapx/update.json"
+  --session-file admin-session --receipt update.json
 ```
 
 The default API origin is `https://DOMAIN`; `--api-origin https://maps.example.org`
@@ -252,10 +262,10 @@ The request's key and body are retained before sending. After a transport error,
 API restart or observation timeout, resume the original receipt:
 
 ```bash
-pnpm openmapx update apply \
+cd "$HOME/.local/state/openmapx"
+OPENMAPX_ROOT_DIR=/srv/openmapx openmapx update apply \
   --release-id CHECKED_ID --digest MANIFEST_SHA256 \
-  --session-file "$HOME/.local/state/openmapx/admin-session" \
-  --receipt "$HOME/.local/state/openmapx/update.json" --resume
+  --session-file admin-session --receipt update.json --resume
 ```
 
 An accepted job is observed by its original ID; unknown POST outcomes replay only
@@ -273,7 +283,7 @@ remove it.
 
 ### Bootstrap and recovery selection
 
-Bare `pnpm openmapx compose release` is for a clean installation without an
+Bare `openmapx compose release` is for a clean installation without an
 existing Data Manager, or restoring the exact immutable pin its container already
 uses. It renders a new configuration generation that pins the resolved release.
 It refuses a different Data Manager pin and ambiguous or unavailable Docker
@@ -333,10 +343,10 @@ killed command or lost connection to the Docker daemon leaves the outcome
 unknown, and the services stay held until you resolve it. On the host:
 
 ```bash
-pnpm openmapx control status                                  # held leases, unfinished operations, lock holders
-pnpm openmapx control resolve --op OPERATION_KEY --as failed  # or --as committed
-pnpm openmapx control clear --op OPERATION_KEY                # drop a lease whose holder is gone
-pnpm openmapx control clear --lock writer                     # a lock whose holder cannot be proved gone
+openmapx control status                                  # held leases, unfinished operations, lock holders
+openmapx control resolve --op OPERATION_KEY --as failed  # or --as committed
+openmapx control clear --op OPERATION_KEY                # drop a lease whose holder is gone
+openmapx control clear --lock writer                     # a lock whose holder cannot be proved gone
 ```
 
 Check the containers first: each command prints what Docker reports for the held
@@ -362,7 +372,7 @@ System status lists the five services whose images the release pins: `api`,
 
 The applied configuration generation holds the release's image pins, so
 restarting or re-rendering the stack keeps the digest-pinned release. Clear the
-pins with `pnpm openmapx compose release --clear` only when intentionally running
+pins with `openmapx compose release --clear` only when intentionally running
 images without a release.
 Forks and mirrored registries select their own channel with
 `OPENMAPX_RELEASE` and `OPENMAPX_RELEASE_MANIFEST_REPOSITORY` (see [Configuration](./configuration.md)).
@@ -375,7 +385,7 @@ release resolution. It does not remove the pins of the applied configuration.
 Clear them explicitly:
 
 ```bash
-pnpm openmapx compose release --clear
+openmapx compose release --clear
 ```
 
 This renders the applied configuration again as a new generation without pins;
@@ -405,8 +415,8 @@ To reconcile the **entire** enabled stack while retaining the selected app
 release, use the CLI:
 
 ```bash
-pnpm openmapx compose pull
-pnpm openmapx compose up
+openmapx compose pull
+openmapx compose up
 ```
 
 `compose up` renders a new generation that keeps the applied release pins. Heavy
@@ -439,8 +449,8 @@ previous application containers keep running, and the job finishes without
 replacing containers or making a backup.
 
 An update whose fence preparation got no answer from Data Manager stays at
-preparation with `recovery_required`. Check `pnpm openmapx control status`, then
-resolve the original operation with `pnpm openmapx control resolve`, as described
+preparation with `recovery_required`. Check `openmapx control status`, then
+resolve the original operation with `openmapx control resolve`, as described
 under [Operations whose outcome is unknown](#operations-whose-outcome-is-unknown).
 
 Start a fresh checked update afterward; use `--no-backup` for CLI updates and
@@ -461,20 +471,19 @@ started any other way catches up too. After the update's migration step there
 are none left. You can confirm it ran cleanly in the API logs:
 
 ```bash
-pnpm openmapx services logs api --tail 100
+openmapx services logs api --tail 100
 ```
 
 A successful upgrade logs `Database migrations applied`. If a migration fails,
-the error is logged there. If you created an optional
-[pre-upgrade backup](#1-optional-create-a-backup), restore it before attempting a rollback.
+the error is logged there. The update then ends without replacing the API; see
+[When an update did not complete](#when-an-update-did-not-complete).
 
 :::caution[Migrations move forward only]
 Drizzle migrations are forward-only. There is no automatic down-migration. Once a
 new `api` has migrated the database, `openmapx control rollback` refuses to
 return to the older release (see [Rolling back](#rolling-back)); restore the
-matching database backup instead. For upgrades
-that cross a schema change, consider taking the optional backup in step 1 when
-the deployment contains state you cannot readily recreate.
+matching database backup instead. Keep the update's pre-update backup enabled
+for upgrades that cross a schema change.
 :::
 
 #### While a migration runs
@@ -501,49 +510,15 @@ repeats the migrations from the beginning. A migration that fails does the same.
 
 An update from the admin panel stops after 30 minutes, including its backup and
 image pull, and its migration with it. Apply a release whose migration needs
-longer from the host with `pnpm openmapx services update`, which has no time
+longer from the host with `openmapx services update`, which has no time
 limit.
 
-## 4. Check out the release's source
-
-Once the release is applied, bring the checkout to the same source, so the host
-CLI's code and built-in manifests match what runs. The release ID that
-`pnpm openmapx compose release --status` prints as **Pinned release** has the
-form `<commit>-<run-id>-<attempt>`; its first part is the source commit. A named
-product release also has its version tag.
-
-From the repo root, inspect `git status` and preserve local customizations, then
-check out that commit and reinstall the locked workspace. A release can change
-dependencies, the CLI or the manifests, so always reinstall:
-
-```bash
-git fetch origin
-git checkout <source commit>
-pnpm install --frozen-lockfile
-```
-
-Until this step, rendering host commands refuse, naming the files in which the
-checkout's built-in services differ from the applied release's.
-`pnpm openmapx check` reports the same. A changed service file belongs in an
-[override](./managing-services.md#service-file-overrides), which the refusal
-ignores.
-
-The ops-agent runs the built-in service and integration manifests of its own
-release, and the files those services mount, not the checkout's, and checks no
-file permissions in it. The checkout must still be writable only by the
-operator's account: `services build` uses its build contexts, and
-`infra/docker/.env` and the agent's state live in it. A private group per user, the Debian and
-Ubuntu default, meets this even with their umask of `002`. Where the account's
-group has other members, clone and check out with umask `022`.
-
-Review changes to `infra/docker/.env.example` against your `infra/docker/.env`.
-
-## 5. Verify the upgrade
+## 3. Verify the upgrade
 
 Check that every container came back healthy and the API is serving:
 
 ```bash
-pnpm openmapx services status                  # container + health state for all services
+openmapx services status                  # container + health state for all services
 curl --fail --silent --show-error https://maps.example.com/api/status
 ```
 
@@ -557,7 +532,7 @@ Then load the app in a browser and exercise the core paths; search, directions,
 and any self-hosted engines you run. If a service is stuck, tail its logs:
 
 ```bash
-pnpm openmapx services logs <id> --follow
+openmapx services logs <id> --follow
 ```
 
 For per-engine checks after an upgrade, see the verification steps in the
@@ -565,49 +540,98 @@ relevant guides; [routing engines](../guides/routing-engines.md),
 [geocoders](../guides/geocoders.md), [transit engines](../guides/transit-engines.md),
 and [OSM data queries](../guides/osm-data-queries.md).
 
+## When an update did not complete
+
+An update that stopped part way stays open until it is finished or reverted,
+and no other update, configuration change or converge starts meanwhile. While
+the API runs, **Admin → System → Updates** shows the outcome with **Finish
+update** and **Return to** the previous release. When the API does not answer,
+the web app shows a maintenance page instead: "Updating to … ; back shortly"
+while the update runs, and "The update to … did not complete. An administrator
+must run `openmapx update status` on the host." once it has stopped.
+
+On the host, these commands need no API:
+
+```bash
+openmapx update status        # the open update, its outcome, and the ways on
+openmapx update finish        # finish it with the new release's code
+openmapx update revert        # return to the previous release and its backup
+```
+
+`update status` names the releases, the outcome and the phase the update
+reached, the service that failed with the helper's message, the backup a revert
+returns to with its time, and the operations of others that still hold
+services. `update finish` makes the new release's configuration current,
+migrates the database when it is behind, and replaces the services it still
+has to replace. `update revert` makes the configuration the update started
+from current, restores the database from the pre-update backup, and recreates
+the services; it asks first, naming the backup's time and any change to
+`.env` since that configuration, unless you pass `--yes`. Everything written to
+the database after the backup is lost. An update applied without a backup
+cannot be reverted. See the [CLI reference](../developer/cli-reference.md#update)
+for how both commands wait for other work on the update and take over one that
+was killed.
+
+An unattended instance gets no attention item while its API is down, so the
+only alarm then is an external uptime check: point your monitoring at
+`https://DOMAIN/api/status` (see [Monitoring](../administration/monitoring.md)).
+Once an API runs again, the instance raises its update attention items.
+
 ## Rolling back
 
 `openmapx control rollback` returns to the configuration that was applied with
-the previous release, and to that release:
+the previous release, and to that release, after an update that completed:
 
 ```bash
-pnpm openmapx control rollback        # print the plan; nothing changes
-pnpm openmapx control rollback --yes  # roll back
+openmapx control rollback        # print the plan; nothing changes
+openmapx control rollback --yes  # roll back
 ```
 
-The target is the newest retained configuration generation that pins another
-release than the applied one, so a rollback always changes the release; renders
-and configuration saves made since the update do not move it. Generations left
-without pins by clearing the release pin are skipped, and the command refuses
-while the applied generation pins no release. It also refuses when no such
-generation is retained: no release update was applied, or its generation was
-pruned (sixteen generations are kept).
+The target is the newest retained configuration generation that pins an older
+release than the applied one; renders and configuration saves made since the
+update do not move it. A generation of a newer release, such as the one a
+revert leaves behind, is never the target, so a rollback never goes forward.
+Generations left without pins by clearing the release pin are skipped, and the
+command refuses while the applied generation pins no release. It also refuses
+when no such generation is retained: no release update was applied, or its
+generation was pruned (sixteen generations are kept).
 
-Check out the target release's source first, as in step 4 of the upgrade.
-The render compares the checkout's built-in service files with the release's and
-refuses on a difference, naming the revision to check out.
-
-It renders that generation's configuration and release again as a new generation
-and recreates the services in the self-update order: every other service first,
-then PostGIS, Redis, the web app, the API, Traefik and the operations agent last.
-A service that fails to recreate stops the rollback, and the services after it are
-left as they are. The previous configuration is applied at that point: fix the
-cause and run `pnpm openmapx compose up` to finish. Do not run rollback again,
-which would return to the configuration you rolled back from.
+A rollback renders nothing and needs no checkout. With `--yes` it first pulls
+every image of the target generation that the host lacks, and stops with the
+image named, before changing anything, when a pull fails. It then makes that
+generation current again, which restores its service selection (so services the
+newer release retired come back) and the Traefik routes it was applied with,
+and leaves your override files as they are. A generation applied before its
+routes were kept leaves the routes as they are, and the command says so. Next it
+applies that generation's data links and recreates, from the generation's own
+Compose file and with the images already on the host, every service whose
+container differs from it or has none, including one whose difference cannot be
+read: the operations agent first, then Traefik, the API, the web app, Redis,
+PostGIS, and every other service last. When one fails, it still recreates the
+rest, and keeps every service claimed: check the containers, settle the
+rollback with the `control resolve` command it prints, then run
+`openmapx compose up` to start what did not start. Do not run rollback again,
+which would look for a release older than the one now current.
 
 **Rolling back reverts every configuration change made since that
 configuration was applied:** the release selection, the selected services,
 service configuration and secrets all return to its values. Re-apply any change
 you still want afterwards. Services that configuration does not select keep
-running; stop them with `pnpm openmapx services stop <id>`.
+running; stop them with `openmapx services stop <id>`. A rollback does not
+restore `infra/docker/.env`: when it changed since that configuration was
+applied, the command says so and lists the variable names added and removed
+since, and the services start with today's `.env`.
 
 The command refuses when the database has a newer migration than the previous
 release ships. The migrator only applies migrations newer than the newest applied
 one, so an older API would otherwise run against a newer schema without complaint.
-CI records each release's newest migration in its release manifest. In that
-case, restore the backup taken before the update. PostGIS must be running so that the command can read the database's
-migrations. A rollback is itself a release change, so a second rollback returns to
-the configuration you rolled back from.
+CI records each release's newest migration in its release manifest. PostGIS must
+be running so that the command can read the database's migrations.
+
+To go back to a release older than the database allows, restore a backup taken
+on that release ([Backup and restore](../administration/backup-and-restore.md)),
+then run `openmapx control rollback`. An update never moves the instance to an
+older release.
 
 ## Reclaiming disk after an upgrade
 
@@ -651,7 +675,7 @@ number, or refuse a manifest its rules accepted before; it then cannot run that
 extension.
 
 **Before the update.** The update check (**Admin → System → Updates**, or
-`pnpm openmapx update apply`) lists the installed extensions the checked
+`openmapx update apply`) lists the installed extensions the checked
 release cannot run; the CLI also names the component and the protocol it needs.
 The update is not blocked. The listing exists for named releases only. A channel build
 publishes no protocol numbers, so for it the check reports the compatibility of
@@ -669,9 +693,11 @@ installed, with its data, settings and repositories.
 enables it again, or uninstall it. **Enable** is refused while the release
 cannot run it.
 
-**Rolling back.** `openmapx control rollback` still works. An extension the
-newer release disabled stays disabled after the rollback until an administrator
-enables it.
+**Rolling back.** `openmapx control rollback` still works. It renders nothing:
+it makes the previous release's configuration current again, which writes that
+configuration's full service selection back, so the services the newer release
+retired from it are selected again. An extension the newer release
+disabled stays disabled after the rollback until an administrator enables it.
 
 **`OPENMAPX_ENABLED_SERVICES`.** If that variable in `infra/docker/.env` names
 a service the new release cannot run, every configuration change is refused, an
@@ -679,7 +705,7 @@ extension's disable included, and the attention item
 **OPENMAPX_ENABLED_SERVICES names services this release cannot run** says which
 ids. Remove them from the variable in `infra/docker/.env` (or remove the
 variable, so the selection saved on the Services page applies), then run
-`pnpm openmapx compose up` on the host. That recreates the operations agent with
+`openmapx compose up` on the host. That recreates the operations agent with
 the edited value; restarting it keeps the old one. The item clears within five
 minutes. A service selection saved on the Services page needs no such step: the
 operations agent takes the retired services out of it when it starts.

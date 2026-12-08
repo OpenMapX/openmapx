@@ -58,11 +58,6 @@ export {
   capabilitySecretKey,
   PLATFORM_CAPABILITY_CONSUMERS,
 } from "./capability-endpoints";
-export {
-  type CheckoutDifference,
-  checkoutDifferencesFromRelease,
-  describeCheckoutDifferences,
-} from "./checkout-differences";
 export { checkoutMountedAt } from "./checkout-layout";
 export { communityServiceManifestProblems } from "./community-manifest";
 export {

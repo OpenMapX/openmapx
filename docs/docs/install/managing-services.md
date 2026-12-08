@@ -7,15 +7,22 @@ sidebar_position: 4
 # Managing services
 
 Use the `openmapx` CLI to select, configure, and run backend containers. Each
-service has a manifest under `services/<id>/service.json`; the renderer combines
-the selected manifests into a Docker Compose stack. See
+service has a manifest (`services/<id>/service.json` in the release); the
+renderer combines the selected manifests into a Docker Compose stack. See
 [How it works](../overview/how-it-works.md) for the service model.
 
-Everything here runs through the `openmapx` CLI from the repo root:
+Everything here runs through the host's `openmapx` launcher, in the instance
+directory or below it:
 
 ```bash
-pnpm openmapx <command> [args]
+openmapx <command> [args]
 ```
+
+The launcher runs the CLI of the release the current configuration names, as
+the owner of `infra/docker/state`; see
+[Getting started](./getting-started.md#1-install-the-launcher). In a
+development checkout, run the same commands as `pnpm openmapx <command>` from
+the repository root.
 
 The CLI auto-loads `infra/docker/.env` before it does anything, so the same
 `DOMAIN`, secrets, and per-service overrides a Docker deployment reads are in
@@ -27,7 +34,7 @@ scope for every command.
 prints a table:
 
 ```bash
-pnpm openmapx services list
+openmapx services list
 ```
 
 ```
@@ -44,22 +51,22 @@ A manifest that fails validation is left out of the table and a warning is
 printed to stderr. Narrow the list with filters:
 
 ```bash
-pnpm openmapx services list --capability geocoder       # only services that provide a capability
-pnpm openmapx services list --quality built-in          # built-in | community
-pnpm openmapx services list --enabled                   # only services in the current selection
+openmapx services list --capability geocoder       # only services that provide a capability
+openmapx services list --quality built-in          # built-in | community
+openmapx services list --enabled                   # only services in the current selection
 ```
 
 To inspect one service's full manifest:
 
 ```bash
-pnpm openmapx services get valhalla
+openmapx services get valhalla
 ```
 
 List capabilities, shared data types, their providers, and consumers:
 
 ```bash
-pnpm openmapx services capabilities
-pnpm openmapx services capabilities --unrecognised      # flag non-standard capability names
+openmapx services capabilities
+openmapx services capabilities --unrecognised      # flag non-standard capability names
 ```
 
 ## Enabling and disabling services
@@ -71,8 +78,8 @@ Routing, geocoding, transit, OSM queries, and tiles are opt-in. Custom selection
 replace the defaults; the core is not unconditionally added to every selection.
 
 ```bash
-pnpm openmapx services enable valhalla photon          # add services to the selection
-pnpm openmapx services disable osrm                    # remove services from the selection
+openmapx services enable valhalla photon          # add services to the selection
+openmapx services disable osrm                    # remove services from the selection
 ```
 
 These commands persist the change to `infra/docker/state/ops-agent/service-selection.json`, a
@@ -99,7 +106,7 @@ automatically from declared dependencies, data producers, and proxy exposure. To
 after expansion:
 
 ```bash
-pnpm openmapx services selected
+openmapx services selected
 ```
 
 The output names the source (`env`, `file`, or `default`), requested roots,
@@ -124,7 +131,7 @@ selection exactly as `services selected` does.
 Editing the selection does not stop or remove containers. To retire an optional
 service, stop it while it is still in the rendered stack, disable its root, then
 render. Check `services selected` afterward: a remaining dependency can select it
-again. To stop the entire generated stack, use `pnpm openmapx compose down`; avoid
+again. To stop the entire generated stack, use `openmapx compose down`; avoid
 `--volumes` unless you intend to destroy named-volume data.
 :::
 
@@ -156,8 +163,8 @@ directly by service id.
 Presets compose, and they mix freely with explicit ids:
 
 ```bash
-pnpm openmapx services start --preset app,proxy,dev
-pnpm openmapx services start postgis --preset routing
+openmapx services start --preset app,proxy,dev
+openmapx services start postgis --preset routing
 ```
 
 ## Rendering the stack
@@ -166,7 +173,7 @@ OpenMapX has no hand-maintained compose file. The renderer reads the enabled
 manifests and applies the stack:
 
 ```bash
-pnpm openmapx compose render
+openmapx compose render
 ```
 
 Each render writes a **configuration generation** under
@@ -198,9 +205,9 @@ override the selection or domain for a single render without touching the
 persisted selection:
 
 ```bash
-pnpm openmapx compose render --services api,web,well-known,data-manager,valhalla,photon
+openmapx compose render --services api,web,well-known,data-manager,valhalla,photon
 # --preset routing alone renders only that preset and its dependencies.
-pnpm openmapx compose render --domain maps.example.com
+openmapx compose render --domain maps.example.com
 ```
 
 `--domain` defaults to `DOMAIN` from `infra/docker/.env`. An explicit selection
@@ -217,7 +224,7 @@ to replace them. Full shutdown uses the host command below because it removes th
 web control plane:
 
 ```bash
-pnpm openmapx compose down
+openmapx compose down
 ```
 
 This retains volumes. Only add `--volumes` when intentionally destroying the
@@ -231,37 +238,37 @@ applies the hardlink plan, and then `docker compose up -d` for the services you
 name. Always pass the ids (or a preset) you want to bring up.
 
 ```bash
-pnpm openmapx services start postgis redis data-manager
-pnpm openmapx services start --preset app,proxy
+openmapx services start postgis redis data-manager
+openmapx services start --preset app,proxy
 ```
 
 To boot the whole enabled stack at once instead, use `compose up`, which renders
 and then starts everything in the selection:
 
 ```bash
-pnpm openmapx compose up
+openmapx compose up
 ```
 
 The remaining lifecycle commands are thin wrappers around `docker compose` and
 expect a rendered compose file to already exist:
 
 ```bash
-pnpm openmapx services stop motis otp                  # docker compose stop
-pnpm openmapx services restart api                     # in-place reboot (does NOT re-render)
-pnpm openmapx services update valhalla                 # pull images + replace container
-pnpm openmapx services status                          # container table (all services)
-pnpm openmapx services status valhalla                 # one service
-pnpm openmapx compose pull [ids...]                    # pull images without starting containers
-pnpm openmapx compose release --check                  # check candidate without changing release pins
-pnpm openmapx control status                           # held services and unfinished operations
-pnpm openmapx compose rotate-redis-password --confirm-clients-stopped # rotate Redis ACL/secret
+openmapx services stop motis otp                  # docker compose stop
+openmapx services restart api                     # in-place reboot (does NOT re-render)
+openmapx services update valhalla                 # pull images + replace container
+openmapx services status                          # container table (all services)
+openmapx services status valhalla                 # one service
+openmapx compose pull [ids...]                    # pull images without starting containers
+openmapx compose release --check                  # check candidate without changing release pins
+openmapx control status                           # held services and unfinished operations
+openmapx compose rotate-redis-password --confirm-clients-stopped # rotate Redis ACL/secret
 ```
 
 The distinction between `restart` and `start`/`update` matters:
 
 Stop, restart, start, update and `compose up`/`down` claim their services in the
 operations agent's lease store first. While another operation holds one, the
-command exits 1 and names the holding operation; `pnpm openmapx control status`
+command exits 1 and names the holding operation; `openmapx control status`
 shows it, and [Upgrading](./upgrading.md#operations-whose-outcome-is-unknown)
 describes how to resolve one whose outcome is unknown.
 
@@ -291,14 +298,14 @@ grace is separate from the deadline of the service-management request.
 For a single one-off check of the running containers across the stack:
 
 ```bash
-pnpm openmapx check
+openmapx check
 ```
 
 You can also audit declared capabilities across installed service manifests:
 
 ```bash
-pnpm openmapx services capabilities
-pnpm openmapx services capabilities --unrecognised
+openmapx services capabilities
+openmapx services capabilities --unrecognised
 ```
 
 For MOTIS upgrades, update ops-agent and data-manager together before resuming
@@ -333,9 +340,9 @@ operation.
 ## Viewing logs
 
 ```bash
-pnpm openmapx services logs valhalla                   # last 100 lines
-pnpm openmapx services logs valhalla --tail 500
-pnpm openmapx services logs valhalla --follow          # stream
+openmapx services logs valhalla                   # last 100 lines
+openmapx services logs valhalla --tail 500
+openmapx services logs valhalla --follow          # stream
 ```
 
 ## Building prepared artifacts
@@ -346,7 +353,7 @@ that's `osrm`, `otp`, `pelias`, and `tileserver`. The build runs inside
 a Dockerized helper, so you don't install `osmium` or friends on the host.
 
 ```bash
-pnpm openmapx services build osrm tileserver --region europe/germany
+openmapx services build osrm tileserver --region europe/germany
 ```
 
 `--region` picks the OSM extract to build against. After a successful build, the
@@ -394,8 +401,8 @@ to `.env` or the admin config form takes effect only after you re-render and
 apply the change to the affected service:
 
 ```bash
-pnpm openmapx compose render
-pnpm openmapx services update valhalla
+openmapx compose render
+openmapx services update valhalla
 ```
 
 The admin panel's **Save & Apply** reads the database configuration and vault,
@@ -413,9 +420,9 @@ updating. A container restart does not reload changed environment variables.
 For example:
 
 ```bash
-pnpm openmapx services start valhalla
+openmapx services start valhalla
 # When API or data-manager environment changed:
-pnpm openmapx services start api data-manager
+openmapx services start api data-manager
 ```
 
 :::note[Data-manager credentials are separate]
@@ -444,8 +451,8 @@ To change one, put the whole file in an override, at the same path below
   mkdir -p infra/docker/overrides/services/martin/config
   cp services/martin/config/martin.yaml infra/docker/overrides/services/martin/config/)
 "$EDITOR" infra/docker/overrides/services/martin/config/martin.yaml
-pnpm openmapx compose render
-pnpm openmapx services update martin
+openmapx compose render
+openmapx services update martin
 ```
 
 The `umask 022` matters on Debian and Ubuntu, whose default umask of `002`
@@ -475,7 +482,7 @@ back to the release's file.
   The one exception is Traefik's dynamic directory. A YAML or TOML file there,
   such as `traefik/config/dynamic/auth.yml`, is added to Traefik's
   configuration. `generated-routes.yml` is render's own.
-- Render's output, the operations agent's log, `pnpm openmapx check` and
+- Render's output, the operations agent's log, `openmapx check` and
   **Run diagnostics** list the overrides in use, by name only. That list is
   information. A changed release file under an override, or an ignored
   override, is a warning (⚠), and so is shown apart in Run diagnostics.
@@ -513,7 +520,7 @@ both.
 The agent's files are the checkout's only when its image is a local build.
 `OPENMAPX_RELEASE=local` does not clear the release pins of the applied
 configuration, which keep pinning the release's images until you clear them with
-`pnpm openmapx compose release --clear`. And an ops-agent image pulled by its
+`openmapx compose release --clear`. And an ops-agent image pulled by its
 tag, such as `ghcr.io/openmapx/ops-agent:main`, is a published build, not
 yours. In either case the agent renders that release's service files, not your
 checkout's.

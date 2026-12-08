@@ -238,7 +238,7 @@ pnpm openmapx extensions recover <jobId> --session-file "$SESSION" # retry a job
 `--yes`. The [CLI reference](../developer/cli-reference.md) lists every command.
 
 The CLI acts as your administrator session, exactly as `pnpm openmapx update
-apply` does (see [Upgrading](../install/upgrading.md#3-apply-the-release)).
+apply` does (see [Upgrading](../install/upgrading.md#2-apply-the-release)).
 `--session-file` names a private file (owned by you, mode `0600`, one link)
 that contains only a signed-in full administrator's Better Auth session cookie;
 the CLI never discovers browser cookies or creates a session. Each action reads

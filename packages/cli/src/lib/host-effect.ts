@@ -168,14 +168,22 @@ export async function registeredServiceIds(): Promise<string[]> {
     .sort();
 }
 
-/** A host command's Docker effect under a lease; a held target exits 1 with the holder named. */
+/**
+ * A host command's Docker effect under a lease; a held target exits 1 with the
+ * holder named. With `holdOnFailure`, any non-zero exit leaves its outcome
+ * unknown, so the targets stay held for `openmapx control resolve`.
+ */
 export async function leasedHostEffect(
   kind: string,
   targets: readonly string[] | "all",
   run: () => Promise<number>,
+  options: { holdOnFailure?: boolean } = {},
 ): Promise<number> {
+  const outcomeOf = options.holdOnFailure
+    ? (code: number): Outcome => (code === 0 ? "committed" : "unknown")
+    : exitOutcome;
   try {
-    return await withHostTargets({ kind, targets, outcomeOf: exitOutcome }, run);
+    return await withHostTargets({ kind, targets, outcomeOf }, run);
   } catch (error) {
     if (!(error instanceof HostTargetsBusyError)) throw error;
     log.err(error.message);

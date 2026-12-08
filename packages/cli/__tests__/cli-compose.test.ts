@@ -724,22 +724,15 @@ describe("renderComposeForRepo", () => {
     return { manifest, config, shipped, select, render, mountedFile, overrides, override };
   }
 
-  it("renders a selected release's files, refuses a differing checkout file until it is an override, and refuses while its manifests differ", async () => {
+  it("renders a selected release's files and uses an override in place of one", async () => {
     const f = martinCheckout();
-    const revision = "a".repeat(40);
     try {
-      // A checkout holding the release's file: the release's file, as the store holds it.
-      f.select(revision, f.shipped);
+      f.select("a".repeat(40), f.shipped);
       await f.render();
       expect(f.mountedFile()).toBe(f.shipped);
 
-      // A checkout file the release doesn't ship: refused, and nothing made of it.
+      // An override replaces the release's file, and is said as information.
       const edited = "listen_addresses: 0.0.0.0:3001\n";
-      writeFileSync(join(f.config, "martin.yaml"), edited);
-      await expect(f.render()).rejects.toThrow("services/martin/config/martin.yaml (changed)");
-      expect(existsSync(f.overrides)).toBe(false);
-
-      // The same change as an override: used, and said as information.
       f.override(edited);
       // log.info writes to stdout, log.warn to stderr with ⚠.
       const infos = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -752,22 +745,30 @@ describe("renderComposeForRepo", () => {
       infos.mockRestore();
       warnings.mockRestore();
       expect(f.mountedFile()).toBe(edited);
-
-      // A checkout whose manifest is not the release's: refused, with what to do.
-      writeManifest("martin", { ...f.manifest, version: "2.0.0" });
-      const refused = await f.render().catch((error: Error) => error.message);
-      expect(refused).toContain(
-        `The checkout's built-in services differ from the selected release r1, built from ${revision}:\n  services/martin/service.json (changed)`,
-      );
-      expect(refused).toContain(
-        `Either wait until the release of this checkout's commit is published and run \`pnpm openmapx compose release\` again, or check out the selected release's source: git checkout ${revision}`,
-      );
-      expect(refused).toContain("infra/docker/overrides/services/<id>/<path>");
-
-      // An image that names no source revision: the refusal says so.
-      f.select(null, f.shipped);
-      await expect(f.render()).rejects.toThrow("git checkout <its source revision>");
     } finally {
+      vi.mocked(selectedReleaseServiceFiles).mockResolvedValue("none");
+    }
+  });
+
+  it("renders without comparing the checkout's service files to the release", async () => {
+    const f = martinCheckout();
+    const printed: string[] = [];
+    const spies = (["log", "error", "warn"] as const).map((stream) =>
+      vi.spyOn(console, stream).mockImplementation((line: unknown) => {
+        printed.push(String(line));
+      }),
+    );
+    try {
+      f.select(null, f.shipped);
+      // A checkout whose file and manifest differ from the release's.
+      writeFileSync(join(f.config, "martin.yaml"), "listen_addresses: 0.0.0.0:3001\n");
+      writeManifest("martin", { ...f.manifest, version: "2.0.0" });
+      await f.render();
+      expect(f.mountedFile()).toBe(f.shipped);
+      expect(printed.join("\n")).not.toContain("git checkout");
+      expect(printed.join("\n")).not.toContain("differ from the selected release");
+    } finally {
+      for (const spy of spies) spy.mockRestore();
       vi.mocked(selectedReleaseServiceFiles).mockResolvedValue("none");
     }
   });
