@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type LeaseStore,
@@ -17,6 +17,7 @@ import {
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { commitRevisionId } from "../src/release-helper/attempt";
 import { ProgressWriter } from "../src/release-helper/progress";
 import { renderCandidate } from "../src/release-helper/render";
 import { observeResumePoint, runResolveMode } from "../src/release-helper/resolve";
@@ -124,8 +125,7 @@ beforeEach(async () => {
     },
     to: candidate,
     backupId: null,
-    // Real time: a generation this update commits is written after it.
-    createdAt: new Date(Date.now() - 60_000).toISOString(),
+    createdAt: new Date(T0).toISOString(),
   };
   const leaseId = rootLeaseId(owner);
   const targets = ["api", "data-manager", "ops-agent", "transitous-runner", "web"];
@@ -187,9 +187,16 @@ interface ProgressState {
   services?: { id: string; phase: string }[];
 }
 
-/** The instance as an interrupted attempt left it. */
+/**
+ * The instance as an interrupted attempt left it. `pointer: "G0"` with
+ * `committed` is a commit the interrupted attempt already moved back from;
+ * `foreignCommit` commits the candidate under an identity no attempt of the
+ * update derives.
+ */
 async function state(input: {
   pointer: "G0" | "G1";
+  committed?: boolean;
+  foreignCommit?: boolean;
   progress: ProgressState | null;
   interruptedMode?: ReleaseAttemptRecord["mode"];
   leftoverMigration?: boolean;
@@ -200,15 +207,18 @@ async function state(input: {
     interrupted = { ...interrupted, mode: input.interruptedMode };
     writeAttempts();
   }
-  if (input.pointer === "G1")
+  if (input.pointer === "G1" || input.committed)
     G1 = (
       await renderCandidate({
         rootDir,
         update: { to: candidate },
         commit: true,
         expectedCurrentRevisionId: G0,
+        ...(input.foreignCommit ? {} : { revisionId: commitRevisionId(U, A1) }),
       })
     ).revisionId;
+  if (input.pointer === "G0" && input.committed)
+    await coreServices.makeGenerationCurrent(infraDir, G0, { expectedCurrentRevisionId: G1 });
   const progress = input.progress;
   if (progress) {
     const services = progress.services ?? [];
@@ -260,6 +270,10 @@ const resolve = () =>
   });
 const currentConfigurationGeneration = (directory: string) =>
   coreServices.currentConfigurationGeneration(directory);
+const generationIds = () =>
+  readdirSync(join(infraDir, coreServices.CONFIGURATION_GENERATIONS))
+    .filter((name) => name.startsWith("cfg1_"))
+    .sort();
 const readProgress = () =>
   JSON.parse(
     readFileSync(join(coreServices.releaseUpdateDirectory(infraDir, U), "progress.json"), "utf8"),
@@ -292,9 +306,19 @@ it("records an unrecorded commit and continues", async () => {
   expect(currentConfigurationGeneration(infraDir)).toBe(G1);
 });
 
-it("ends unknown when a generation pinning the candidate was written before the update", async () => {
+it("recognises the commit by the revision id derived from the update and the attempt", async () => {
   await state({ pointer: "G1", progress: { phase: "verifying", committedRevisionId: null } });
-  update = { ...update, createdAt: new Date(Date.now() + HOUR).toISOString() };
+  expect(G1).toBe(commitRevisionId(U, A1));
+  expect(G1).toMatch(/^cfg1_[A-Za-z0-9_-]{43}$/);
+  expect(commitRevisionId(U, A2)).not.toBe(G1);
+});
+
+it("ends unknown when another generation pinning the same release is current", async () => {
+  await state({
+    pointer: "G1",
+    foreignCommit: true,
+    progress: { phase: "verifying", committedRevisionId: null },
+  });
   await expect(observe()).rejects.toThrow("another configuration generation is current");
   await expect(resolve()).resolves.toBe("unknown");
   expect(readProgress().message).toMatch(/another configuration generation is current/);
@@ -417,6 +441,125 @@ it("rolls back the replaced services when it was interrupted while restoring", a
   await expect(resolve()).resolves.toBe("rolled_back");
   expect(currentConfigurationGeneration(infraDir)).toBe(G0);
   expect(docker.recreatedFrom(G0)).toEqual(["data-manager"]);
+});
+
+it("rolls back again the service it was rolling back when it was killed", async () => {
+  await state({
+    pointer: "G0",
+    committed: true,
+    progress: {
+      phase: "rolling_back",
+      services: [
+        { id: "data-manager", phase: "rolled_back" },
+        { id: "api", phase: "rollback_attempted" },
+      ],
+    },
+    fingerprint: before,
+  });
+  await expect(observe()).resolves.toEqual({ from: "restore" });
+  await expect(resolve()).resolves.toBe("rolled_back");
+  expect(currentConfigurationGeneration(infraDir)).toBe(G0);
+  expect(docker.recreatedFrom(G0)).toEqual(["api"]);
+  const services = readProgress().services as { id: string; phase: string }[];
+  expect(services.find((service) => service.id === "api")).toMatchObject({
+    phase: "rolled_back",
+  });
+});
+
+it("never ends contained when every service it touched was already rolled back", async () => {
+  await state({
+    pointer: "G0",
+    committed: true,
+    progress: {
+      phase: "rolling_back",
+      services: [{ id: "data-manager", phase: "rolled_back" }],
+    },
+    fingerprint: before,
+  });
+  await expect(resolve()).resolves.toBe("rolled_back");
+  expect(docker.recreates).toEqual([]);
+});
+
+it("ends unknown when a service whose rollback had failed fails again", async () => {
+  await state({
+    pointer: "G0",
+    committed: true,
+    progress: {
+      phase: "rolling_back",
+      services: [
+        { id: "data-manager", phase: "rolled_back" },
+        { id: "api", phase: "rollback_failed" },
+      ],
+    },
+    fingerprint: before,
+  });
+  docker.failRecreateFrom(G0, "api");
+  await expect(resolve()).resolves.toBe("unknown");
+  expect(readProgress().message).toMatch(/could not be rolled back/);
+});
+
+it("ends rolled_back when a service whose rollback had failed is rolled back on the retry", async () => {
+  await state({
+    pointer: "G0",
+    committed: true,
+    progress: {
+      phase: "rolling_back",
+      services: [{ id: "api", phase: "rollback_failed" }],
+    },
+    fingerprint: before,
+  });
+  await expect(resolve()).resolves.toBe("rolled_back");
+  expect(docker.recreatedFrom(G0)).toEqual(["api"]);
+});
+
+it("ends unknown without any effect when the interrupted attempt's progress is unreadable", async () => {
+  await state({ pointer: "G0", progress: null });
+  writeFileSync(
+    join(coreServices.releaseUpdateDirectory(infraDir, U), "progress.json"),
+    "{ not json",
+    { mode: 0o600 },
+  );
+  const generations = generationIds();
+  await expect(resolve()).resolves.toBe("unknown");
+  expect(readProgress()).toMatchObject({ attemptId: A2, outcome: "unknown" });
+  expect(readProgress().message).toMatch(/progress is unreadable/);
+  expect(generationIds()).toEqual(generations);
+  expect(currentConfigurationGeneration(infraDir)).toBe(G0);
+  expect(docker.recreates).toEqual([]);
+  expect(docker.composeRuns()).toEqual([]);
+});
+
+it("starts from verify only when no progress exists", async () => {
+  await state({ pointer: "G0", progress: null });
+  expect(readStoredProgress()).toBeNull();
+  await expect(resolve()).resolves.toBe("committed");
+  expect(generationIds()).toContain(commitRevisionId(U, A2));
+});
+
+it("ends unknown for an interrupted finish", async () => {
+  await state({
+    pointer: "G0",
+    committed: true,
+    interruptedMode: "finish",
+    progress: { phase: "committed" },
+  });
+  await expect(resolve()).resolves.toBe("unknown");
+  expect(readProgress().message).toMatch(/cannot continue an interrupted finish/);
+  expect(currentConfigurationGeneration(infraDir)).toBe(G0);
+  expect(docker.recreates).toEqual([]);
+});
+
+it("ends unknown when the progress belongs to another attempt than the interrupted one", async () => {
+  await state({ pointer: "G0", progress: null });
+  new ProgressWriter(
+    infraDir,
+    { ...interrupted, attemptId: "0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9" },
+    testClock,
+  ).record({ phase: "verifying" });
+  await expect(resolve()).resolves.toBe("unknown");
+  expect(readProgress().message).toMatch(/another attempt/);
+  expect(docker.recreates).toEqual([]);
+  expect(currentConfigurationGeneration(infraDir)).toBe(G0);
 });
 
 it("continues an interrupted revert at its first step not yet done", async () => {

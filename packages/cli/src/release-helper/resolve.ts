@@ -5,14 +5,11 @@
  * stopped; the fingerprint, read with the five-minute retry, decides an
  * interrupted migration. Failures then end as an apply's do.
  */
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
-import {
-  type ReleaseAttemptRecord,
-  type ReleaseOutcome,
-  type ReleaseProgress,
-  type ReleaseUpdateRecord,
-  releaseAttemptRecordSchema,
+import type {
+  ReleaseAttemptRecord,
+  ReleaseOutcome,
+  ReleaseProgress,
+  ReleaseUpdateRecord,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import {
@@ -28,7 +25,7 @@ import {
   pendingServices,
   unrecordedCommit,
 } from "./apply";
-import { type HelperClock, systemClock } from "./attempt";
+import { type HelperClock, systemClock, updateAttempts } from "./attempt";
 import { leftoverMigrations, stoppedApiContainer } from "./migrate";
 
 export type ResumePoint =
@@ -47,7 +44,6 @@ export type ResumePoint =
   | { from: "revert-step"; step: 1 | 2 | 3 | 4 | 5 | 6 };
 
 const ANOTHER_GENERATION = "another configuration generation is current";
-const ATTEMPT_FILE = /^attempt-([1-9][0-9]{0,5})\.json$/;
 
 /** A revert's phases, each mapped to the first step not yet done when it is the last one recorded. */
 const REVERT_STEPS: Readonly<Record<string, 1 | 2 | 3 | 4 | 5 | 6>> = {
@@ -69,24 +65,14 @@ export function interruptedAttempt(
   updateId: string,
   attemptId: string,
 ): ReleaseAttemptRecord {
-  const directory = coreServices.releaseUpdateDirectory(infraDir, updateId);
-  const attempts = readdirSync(directory)
-    .flatMap((name) => {
-      const number = ATTEMPT_FILE.exec(name)?.[1];
-      return number === undefined ? [] : [{ number: Number(number), name }];
-    })
-    .sort((a, b) => a.number - b.number)
-    .map(({ name }) =>
-      releaseAttemptRecordSchema.parse(coreServices.readReleaseRecord(join(directory, name))),
-    );
+  const attempts = updateAttempts(infraDir, updateId);
   const own = attempts.findIndex((entry) => entry.attemptId === attemptId);
   if (own < 0) throw Error("The resolve attempt is not among the update's attempts");
   const earlier = attempts
     .slice(0, own)
     .reverse()
     .find((entry) => entry.mode !== "resolve");
-  if (!earlier || earlier.updateId !== updateId)
-    throw Error("The update has no interrupted attempt to resolve");
+  if (!earlier) throw Error("The update has no interrupted attempt to resolve");
   return earlier;
 }
 
@@ -144,7 +130,15 @@ export async function runResolveMode(input: {
   const { attempt, update } = input;
   if (attempt.mode !== "resolve") throw Error("Not a resolve attempt");
   const clock = input.clock ?? systemClock;
-  const { run, earlier } = await beginAttempt({ ...input, clock, phase: "resolving", seed: true });
+  const { run, earlier, unreadable } = await beginAttempt({
+    ...input,
+    clock,
+    phase: "resolving",
+    seed: true,
+  });
+  // Only a missing progress means the interrupted attempt recorded nothing.
+  if (unreadable)
+    return endAttempt(run, "unknown", "The interrupted attempt's progress is unreadable");
   run.observed = [
     ...new Set([...run.observed, ...(earlier?.services ?? []).map((service) => service.id)]),
   ];
@@ -154,8 +148,11 @@ export async function runResolveMode(input: {
   let migrationInterrupted = false;
   try {
     const interrupted = interruptedAttempt(run.infraDir, update.updateId, attempt.attemptId);
-    if (earlier !== null && earlier.attemptId === interrupted.attemptId && earlier.outcome !== null)
-      return endAttempt(run, earlier.outcome, earlier.message);
+    if (earlier !== null && earlier.attemptId !== interrupted.attemptId)
+      throw Error("The update's progress belongs to another attempt than the interrupted one");
+    if (earlier?.outcome) return endAttempt(run, earlier.outcome, earlier.message);
+    if (interrupted.mode === "finish")
+      return endAttempt(run, "unknown", "This helper cannot continue an interrupted finish");
     point = await observeResumePoint({
       infraDir: run.infraDir,
       update,

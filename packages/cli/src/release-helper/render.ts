@@ -71,6 +71,8 @@ export async function renderCandidate(input: {
    * commit instead of being replaced by one rendered from older inputs.
    */
   expectedCurrentRevisionId?: string;
+  /** For a commit: the revision id the generation is committed under; omitted, a fresh one. */
+  revisionId?: string;
 }): Promise<CandidateRender> {
   const paths = repoPaths(input.rootDir);
   const { infraDir } = paths;
@@ -150,6 +152,7 @@ export async function renderCandidate(input: {
       ...(input.expectedCurrentRevisionId === undefined
         ? {}
         : { expectedCurrentRevisionId: input.expectedCurrentRevisionId }),
+      ...(input.revisionId === undefined ? {} : { revisionId: input.revisionId }),
       ...(to.ociDigest === null ? {} : { releaseOciDigest: to.ociDigest }),
       imageIds: (references) =>
         coreServices.inspectLocalImageIds(references, (args) => helperDocker(args)),

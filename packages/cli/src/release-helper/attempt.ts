@@ -1,4 +1,6 @@
 /** The attempt a launcher wrote for this helper, read as interface version 1, and its lease. */
+import { createHash } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
   leaseNodeForward,
@@ -131,11 +133,44 @@ export async function adoptAttemptLease(input: {
   };
 }
 
+/**
+ * The revision id under which an attempt of an update commits the
+ * candidate's generation. It depends on the update and the attempt alone, so
+ * a later attempt recognises that commit when no progress recorded it.
+ */
+export function commitRevisionId(updateId: string, attemptId: string): string {
+  const digest = createHash("sha256")
+    .update(`openmapx-release-commit\0${updateId}\0${attemptId}`)
+    .digest("base64url");
+  return `cfg1_${digest}`;
+}
+
+/**
+ * The update's attempts, oldest first, from its `attempt-<n>.json` files.
+ * Throws when one cannot be read or names another update.
+ */
+export function updateAttempts(infraDir: string, updateId: string): ReleaseAttemptRecord[] {
+  const directory = coreServices.releaseUpdateDirectory(infraDir, updateId);
+  return readdirSync(directory)
+    .flatMap((name) => {
+      const number = ATTEMPT_FILE.exec(name)?.[1];
+      return number === undefined ? [] : [{ number: Number(number), name }];
+    })
+    .sort((a, b) => a.number - b.number)
+    .map(({ name }) => {
+      const attempt = releaseAttemptRecordSchema.parse(
+        coreServices.readReleaseRecord(join(directory, name)),
+      );
+      if (attempt.updateId !== updateId) throw Error(`${name} names another update`);
+      return attempt;
+    });
+}
+
 export type LoadedAttempt =
   | { kind: "plan"; attempt: ReleasePlanAttempt }
   | { kind: "update"; attempt: ReleaseAttemptRecord; update: ReleaseUpdateRecord };
 
-const ATTEMPT_FILE = /^attempt-[1-9][0-9]{0,5}\.json$/;
+const ATTEMPT_FILE = /^attempt-([1-9][0-9]{0,5})\.json$/;
 
 /**
  * Reads `plans/<canonical hex>/attempt.json` or `<updateId>/attempt-<n>.json`

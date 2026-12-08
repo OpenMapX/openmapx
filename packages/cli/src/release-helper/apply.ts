@@ -12,8 +12,7 @@
  * Each phase is an entry point of its own, so `resolve` mode continues an
  * interrupted attempt from the phase it observed.
  */
-import { statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
   RELEASE_PROGRESS_MESSAGE_BYTES,
   type ReleaseAttemptRecord,
@@ -24,7 +23,14 @@ import {
   releasePlanRecordSchema,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
-import { type AttemptLease, adoptAttemptLease, type HelperClock, systemClock } from "./attempt";
+import {
+  type AttemptLease,
+  adoptAttemptLease,
+  commitRevisionId,
+  type HelperClock,
+  systemClock,
+  updateAttempts,
+} from "./attempt";
 import { decideInterruptedMigration, migrateDatabase } from "./migrate";
 import {
   candidateHead,
@@ -52,8 +58,18 @@ const API = coreServices.CORE_SERVICE_ID.api;
 const AGENT = coreServices.CORE_SERVICE_ID.opsAgent;
 /** The service phases of a replacement that a rollback undoes. */
 const REPLACEMENT_PHASES = new Set(["recreate_attempted", "verified"]);
-/** The file a commit writes into every generation it creates. */
-const RESOLVED_CONFIG_FILE = "resolved-config.generated.json";
+/**
+ * The phases a rollback (of this attempt or an interrupted one) has still to
+ * finish: replaced services, and those whose rollback was cut short or failed.
+ */
+const ROLLBACK_PENDING_PHASES = new Set([
+  ...REPLACEMENT_PHASES,
+  "rollback_attempted",
+  "removal_attempted",
+  "rollback_failed",
+]);
+/** Every phase of a service an update has touched: replaced, or rolled back after. */
+const TOUCHED_PHASES = new Set([...ROLLBACK_PENDING_PHASES, "rolled_back", "removed"]);
 
 export function messageOf(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
@@ -101,24 +117,25 @@ async function verify(
 }
 
 /**
- * Whether a generation can be this update's commit that no progress
- * recorded (a helper stopped between the commit and its progress record): it
- * pins the update's candidate and was written after the update was created.
- * A generation another writer committed earlier with the same release is not.
+ * Whether a generation is this update's commit that no progress recorded (a
+ * helper stopped between the commit and its progress record): its revision
+ * id is the one an attempt of the update commits under
+ * ({@link commitRevisionId}), and it pins the update's candidate. Another
+ * generation pinning the same release is not. Throws when the update's
+ * attempt files cannot be read.
  */
 export function unrecordedCommit(
   infraDir: string,
   update: ReleaseUpdateRecord,
   revisionId: string,
 ): boolean {
+  const ownId = updateAttempts(infraDir, update.updateId).some(
+    (attempt) => commitRevisionId(update.updateId, attempt.attemptId) === revisionId,
+  );
+  if (!ownId) return false;
   try {
     const release = coreServices.readGenerationRelease(infraDir, revisionId);
-    if (release === null || `sha256:${release.manifestDigest}` !== update.to.manifestDigest)
-      return false;
-    const generation = dirname(
-      coreServices.configurationGenerationComposeFile(infraDir, revisionId),
-    );
-    return statSync(join(generation, RESOLVED_CONFIG_FILE)).mtimeMs >= Date.parse(update.createdAt);
+    return release !== null && `sha256:${release.manifestDigest}` === update.to.manifestDigest;
   } catch {
     return false;
   }
@@ -127,7 +144,8 @@ export function unrecordedCommit(
 /**
  * Whether the current generation is one this update committed: the one an
  * earlier attempt's progress names, or, when no progress names one, an
- * {@link unrecordedCommit}.
+ * {@link unrecordedCommit}. Throws when the update's attempt files cannot be
+ * read.
  */
 function ownCommit(
   infraDir: string,
@@ -144,6 +162,7 @@ export interface AttemptRun {
   rootDir: string;
   infraDir: string;
   update: ReleaseUpdateRecord;
+  attemptId: string;
   lease: AttemptLease;
   progress: ProgressWriter;
   signal: AbortSignal;
@@ -179,8 +198,9 @@ function updateStatus(run: AttemptRun, outcome: ReleaseOutcome | null): void {
 
 /**
  * Adopts the attempt's lease, reads the progress an earlier attempt left
- * (null when there is none or it cannot be read), and records `phase`.
- * `seed` carries that progress over into this attempt's.
+ * (null when there is none or it cannot be read, `unreadable` telling the
+ * two apart), and records `phase`. `seed` carries that progress over into
+ * this attempt's.
  */
 export async function beginAttempt(input: {
   rootDir: string;
@@ -190,21 +210,23 @@ export async function beginAttempt(input: {
   clock: HelperClock;
   phase: string;
   seed: boolean;
-}): Promise<{ run: AttemptRun; earlier: ReleaseProgress | null }> {
+}): Promise<{ run: AttemptRun; earlier: ReleaseProgress | null; unreadable: boolean }> {
   const { rootDir, attempt, update, clock } = input;
   const infraDir = join(rootDir, "infra", "docker");
   const lease = await adoptAttemptLease({ infraDir, attempt, clock });
   // Read before this attempt's first progress record replaces it.
   let earlier: ReleaseProgress | null = null;
+  let unreadable = false;
   try {
     earlier = coreServices.readReleaseProgress(infraDir, update.updateId);
   } catch {
-    // An unreadable progress is no earlier progress.
+    unreadable = true;
   }
   const run: AttemptRun = {
     rootDir,
     infraDir,
     update,
+    attemptId: attempt.attemptId,
     lease,
     progress: new ProgressWriter(infraDir, attempt, clock, input.seed ? earlier : null),
     signal: input.signal,
@@ -213,7 +235,7 @@ export async function beginAttempt(input: {
   };
   updateStatus(run, null);
   run.progress.record({ phase: input.phase });
-  return { run, earlier };
+  return { run, earlier, unreadable };
 }
 
 /** Observes the services, records the outcome, writes the status file and settles the lease. */
@@ -294,6 +316,7 @@ async function renderAndCommit(run: AttemptRun, state: AttemptState): Promise<De
       update: run.update,
       commit: true,
       expectedCurrentRevisionId: run.update.from.revisionId,
+      revisionId: commitRevisionId(run.update.updateId, run.attemptId),
     });
   } catch (error) {
     if (
@@ -479,7 +502,9 @@ export function continueRestore(
 /**
  * Ends the attempt: a decided outcome stands, a failure is decided by the
  * fingerprint. `contained` and `rolled_back` restore (and roll back), a
- * `partial` that attempted the agent brings back a working one.
+ * `partial` that attempted the agent brings back a working one. Services an
+ * interrupted rollback left behind count as replaced: one it was rolling back
+ * or failed to roll back is rolled back again.
  */
 async function conclude(
   run: AttemptRun,
@@ -488,9 +513,12 @@ async function conclude(
   failure: unknown,
 ): Promise<ReleaseOutcome> {
   const { infraDir, update, lease, progress, signal, clock } = run;
-  const touched = progress.current.services
-    .filter((service) => REPLACEMENT_PHASES.has(service.phase))
-    .map((service) => service.id);
+  const servicesIn = (phases: ReadonlySet<string>) =>
+    progress.current.services
+      .filter((service) => phases.has(service.phase))
+      .map((service) => service.id);
+  const touched = servicesIn(TOUCHED_PHASES);
+  const toRollBack = servicesIn(ROLLBACK_PENDING_PHASES);
   let decided = decision;
   if (!decided) {
     const after = await readDecidingFingerprint(infraDir, update, clock);
@@ -539,7 +567,7 @@ async function conclude(
     const rolledBack = await rollbackServices({
       infraDir,
       fromRevisionId: update.from.revisionId,
-      serviceIds: touched,
+      serviceIds: toRollBack,
       lease,
       progress,
       signal,
@@ -594,11 +622,20 @@ export async function runApplyMode(input: {
   } catch {
     // `verify` refuses a pointer it cannot read.
   }
-  if (
-    currentRevisionId !== null &&
-    currentRevisionId !== update.from.revisionId &&
-    ownCommit(run.infraDir, update, currentRevisionId, earlierCommit)
-  ) {
+  let own = false;
+  try {
+    own =
+      currentRevisionId !== null &&
+      currentRevisionId !== update.from.revisionId &&
+      ownCommit(run.infraDir, update, currentRevisionId, earlierCommit);
+  } catch (error) {
+    return endAttempt(
+      run,
+      "unknown",
+      messageOf(`The update's attempts could not be read: ${messageOf(error)}`),
+    );
+  }
+  if (own && currentRevisionId !== null) {
     // An interrupted attempt is continued by `resolve`, never by applying again.
     run.progress.record({ committedRevisionId: currentRevisionId });
     return endAttempt(
