@@ -65,7 +65,7 @@ mount or uncertain publication can leave the operation fenced as requiring recov
 The system does not claim a rollback from an error message or old image pins alone.
 It releases ownership only after proving the original operation settled.
 
-Inspect the original job and the host's `pnpm openmapx control status`. Do not delete
+Inspect the original job and the host's `openmapx control status`. Do not delete
 locks, fabricate completion, or submit repeated fresh updates while an outcome is
 unknown. Restore connectivity and observe the original operation; where exact recovery
 is unavailable, resolve the operation from the host with `openmapx control resolve`

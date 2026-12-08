@@ -15,18 +15,18 @@ container ceilings; they do not establish a tested host minimum or typical use.
 Inspect the desired and effective selection, then the actual containers:
 
 ```bash
-pnpm openmapx services selected
-pnpm openmapx services status
+openmapx services selected
+openmapx services status
 ```
 
 To retire an unused engine, stop it before removing it from the rendered stack:
 
 ```bash
-pnpm openmapx services stop osrm
-pnpm openmapx services disable osrm
-pnpm openmapx compose render
-pnpm openmapx services start api
-pnpm openmapx services selected
+openmapx services stop osrm
+openmapx services disable osrm
+openmapx compose render
+openmapx services start api
+openmapx services selected
 ```
 
 Another root can still select a dependency. Disabling alone neither stops a
@@ -80,8 +80,8 @@ TRANSITOUS_COUNTRIES=de
 Download only the OSM extract needed for your routes, and build explicit targets:
 
 ```bash
-pnpm openmapx data download osm europe/germany
-pnpm openmapx services build osrm --region europe/germany
+openmapx data download osm europe/germany
+openmapx services build osrm --region europe/germany
 ```
 
 An existing OSRM must be stopped before that build. `data update` is not a
@@ -145,8 +145,8 @@ For a fresh deployment with no custom selection, the default roots provide the
 application and hosted-capable integrations:
 
 ```bash
-pnpm openmapx services selected
-pnpm openmapx compose up
+openmapx services selected
+openmapx compose up
 ```
 
 Configure credentials and provider participation, then verify search, directions,

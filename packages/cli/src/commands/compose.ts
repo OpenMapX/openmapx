@@ -234,7 +234,7 @@ export async function renderComposeWithWriter(
     coreServices.assertRunningAsDeploymentUser(deploymentUser);
     if (deploymentUser.derived.length > 0) {
       log.info(
-        `Set the deployment's user in infra/docker/.env from the checkout's owner: UID=${deploymentUser.uid} GID=${deploymentUser.gid}`,
+        `Set the deployment's user in infra/docker/.env from the instance directory's owner: UID=${deploymentUser.uid} GID=${deploymentUser.gid}`,
       );
     }
   }
@@ -561,7 +561,7 @@ export function registerComposeCommands(program: Command): void {
         const r = await renderComposeForRepo({ release: manifest });
         log.ok(`Pinned release ${manifest.release} → ${r.revisionId}`);
         log.dim(
-          "Start it with `pnpm openmapx compose up`. Existing installations update through System → Updates or authenticated `update apply`.",
+          "Start it with `openmapx compose up`. Existing installations update through System → Updates or authenticated `update apply`.",
         );
       } catch (err) {
         log.err(`Release operation failed: ${(err as Error).message}`);

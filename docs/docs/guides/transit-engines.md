@@ -34,7 +34,7 @@ See [Requirements](../install/requirements.md) before importing either engine.
 Enable the query engine and the candidate engine:
 
 ```bash
-pnpm openmapx services enable motis motis-staging
+openmapx services enable motis motis-staging
 ```
 
 Dependencies select `motis-feed-proxy`. Do not use `--preset transit` unless you
@@ -69,7 +69,7 @@ using either profile or migrating an existing live directory into A/B slots.
 ### 2. Get the source data
 
 ```bash
-pnpm openmapx data download osm europe/germany
+openmapx data download osm europe/germany
 ```
 
 This OSM extract supplies street access/egress data. Assisted regional operation
@@ -80,7 +80,7 @@ planet profiles reject that omission. The admin panel downloads it from
 For restricted catalog feeds, generate and fill the key template first:
 
 ```bash
-pnpm openmapx data generate-api-keys
+openmapx data generate-api-keys
 # Edit infra/docker/secrets/transitous-api-keys/api-keys.json
 ```
 
@@ -93,9 +93,9 @@ for its layout. The admin panel manages the same credentials under
 ### 3. Render, link, and start
 
 ```bash
-pnpm openmapx data link
-pnpm openmapx services start motis motis-staging
-pnpm openmapx services start api data-manager
+openmapx data link
+openmapx services start motis motis-staging
+openmapx services start api data-manager
 ```
 
 The API and data-manager recreation applies their new service selection and
@@ -113,9 +113,9 @@ In the admin panel, open **Data → Transit → Sources**, choose
 **Review transit sync**, check the preflight and confirm. From the host:
 
 ```bash
-pnpm openmapx data sync --countries de
-pnpm openmapx data source list
-pnpm openmapx services logs motis-staging --follow
+openmapx data sync --countries de
+openmapx data source list
+openmapx services logs motis-staging --follow
 ```
 
 MOTIS starts with `motis import` followed by `motis server`. A failed import can
@@ -132,15 +132,15 @@ as the deployment's user, `UID:GID` from `infra/docker/.env`.
 Inspect source IDs and desired/active state:
 
 ```bash
-pnpm openmapx data source list
-pnpm openmapx data source remove catalog:de:vbb
-pnpm openmapx data source enable catalog:de:vbb
+openmapx data source list
+openmapx data source remove catalog:de:vbb
+openmapx data source enable catalog:de:vbb
 ```
 
 Use an ID actually present in your source list. For an operator source:
 
 ```bash
-pnpm openmapx data source add https://example.org/agency-gtfs.zip \
+openmapx data source add https://example.org/agency-gtfs.zip \
   --name "Example Transit" \
   --region de-be \
   --attribution "Example Transit" \
@@ -203,8 +203,8 @@ imports before enabling them.
 To inspect or advance the catalog pin:
 
 ```bash
-pnpm openmapx transitous show
-pnpm openmapx transitous bump
+openmapx transitous show
+openmapx transitous bump
 ```
 
 Bump asks permission to write a proposed Transitous pin into the operations
@@ -236,7 +236,7 @@ A release ships three catalog pins in `infra/docker/`:
   health checks.
 
 The operations agent reads the release's pins from the copies its image
-carries, not from the host checkout, and no deployment command rewrites these
+carries, not from the instance directory, and no deployment command rewrites these
 files.
 Maintainers change the GBFS and transport-apis pins in a development checkout
 and commit the result:
@@ -256,8 +256,8 @@ default branch).
 ### 1. Enable and get data
 
 ```bash
-pnpm openmapx services enable otp
-pnpm openmapx data download osm europe/germany
+openmapx services enable otp
+openmapx data download osm europe/germany
 ```
 
 Place permitted regional GTFS ZIP archives in `infra/docker/data/gtfs/` before
@@ -276,7 +276,7 @@ It can supply catalog archives when MOTIS is configured, but does not rebuild OT
 ### 2. Build the graph
 
 ```bash
-pnpm openmapx services build otp --region europe/germany
+openmapx services build otp --region europe/germany
 ```
 
 Preparation runs OTP 2.10.0 with `--build --save`, stages a replacement, then
@@ -292,9 +292,9 @@ incomplete transit preparation even when street data is available.
 ### 3. Link and serve
 
 ```bash
-pnpm openmapx services start otp
-pnpm openmapx services start api
-pnpm openmapx services logs otp --follow
+openmapx services start otp
+openmapx services start api
+openmapx services logs otp --follow
 ```
 
 Start re-renders and links automatically. The container uses `--load --serve`
@@ -309,9 +309,9 @@ configuration changes.
 After refreshing the PBF or GTFS files:
 
 ```bash
-pnpm openmapx services stop otp
-pnpm openmapx services build otp --region europe/germany
-pnpm openmapx services start otp
+openmapx services stop otp
+openmapx services build otp --region europe/germany
+openmapx services start otp
 ```
 
 ## Pointing the transit integration at your engine

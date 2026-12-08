@@ -127,7 +127,7 @@ function streamLog(line: string, stream: "stdout" | "stderr"): void {
 function agentArtifactSource(source: string | undefined, sha256: string | undefined) {
   if (!source || !/^https:\/\//.test(source) || !sha256 || !/^[a-fA-F0-9]{64}$/.test(sha256)) {
     throw new Error(
-      "Inside the operations agent, install an https artifact with --sha256, or run `pnpm openmapx integrations install` on the host",
+      "Inside the operations agent, install an https artifact with --sha256, or run `openmapx integrations install` on the host",
     );
   }
   return { kind: "artifact" as const, url: source, sha256: sha256.toLowerCase() };
@@ -215,7 +215,7 @@ export function registerIntegrationsCommands(program: Command): void {
           if (await agentContainerRunning()) {
             await installThroughAgentContainer({ source, ...options });
             log.dim("Restart the API so the integration host picks up the new manifest:");
-            log.dim("  pnpm openmapx services restart api");
+            log.dim("  openmapx services restart api");
             return;
           }
           // A local artifact or directory is a path the operator typed; Git sources and URLs pass unchanged.

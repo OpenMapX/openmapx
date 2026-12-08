@@ -222,11 +222,11 @@ payload in the authenticated request, named in the operation by its digest; the
 agent's journal keeps the digest, never the payload. `api` reads the release and active Transitous pins through the
 read-only `transitousPin.inspect` operation. The proposal and every change stay
 `data-manager`'s operations, which the admin panel's bump goes through. The built-in service manifests the agent and its
-fixed CLI render come from the agent's own image, not from the host checkout.
+fixed CLI render come from the agent's own image, not from the instance directory.
 A process cannot recreate its own container, so
 to update itself the agent starts a short-lived helper container from its own
 image. The helper has only the socket and the agent's own mounts at the
-checkout's path, no network and no capabilities. It replaces the agent
+instance directory's path, no network and no capabilities. It replaces the agent
 container from the applied generation, verifies the new agent and exits.
 
 The agent has one mount layout, the one its manifest declares, at the same
@@ -234,10 +234,10 @@ host paths as outside it, because Compose's bind sources must resolve the same
 inside and outside it: `infra/docker` read-only (for `.env`, through the
 directory so an editor's atomic save is seen, and the overrides) and
 `infra/docker/state`, `data`, `secrets`, `backups` and `catalog-pins`
-read-write. It never has the checkout: everything it needs comes from its
-image and its state. CI runs the agent's image with these mounts (`test (ops-agent image)`),
+read-write. It never has the rest of the instance directory, nor any source
+checkout: everything it needs comes from its image and its state. CI runs the agent's image with these mounts (`test (ops-agent image)`),
 and the install smoke check requires the running agent to mount nothing at the
-checkout's root. Traefik consumes generated configuration rather than
+instance directory's root. Traefik consumes generated configuration rather than
 discovering containers through the Docker socket, so there is no duplicate
 host-control path outside the broker.
 

@@ -113,9 +113,7 @@ export async function convertPbfToBz2ForRegion(
   const osmEntries = opts.store.getAll().filter((d) => d.type === "osm-pbf");
   let [picked] = osmEntries;
   if (!picked) {
-    throw new Error(
-      "no osm-pbf downloads found — run `pnpm openmapx data download osm <region>` first",
-    );
+    throw new Error("no osm-pbf downloads found — run `openmapx data download osm <region>` first");
   }
 
   if (opts.region) {

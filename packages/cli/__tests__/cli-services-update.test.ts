@@ -246,7 +246,7 @@ describe("services update and the operations agent", () => {
   it("does not recreate when rendering after the pull cannot resolve the deployment user", async () => {
     vi.mocked(renderComposeWithWriter).mockRejectedValueOnce(
       new Error(
-        "The checkout /srv/openmapx is owned by root, so the deployment's user cannot be taken from it: set UID and GID in /srv/openmapx/infra/docker/.env to the account that runs the stack",
+        "The instance directory /srv/openmapx is owned by root, so the deployment's user cannot be taken from it: set UID and GID in /srv/openmapx/infra/docker/.env to the account that runs the stack",
       ),
     );
     await expect(update("ops-agent")).rejects.toThrow("exit:1");

@@ -77,7 +77,7 @@ POSTGIS_CHECKPOINT_TIMEOUT=15min
 Apply during a database maintenance window:
 
 ```bash
-pnpm openmapx services start postgis
+openmapx services start postgis
 ```
 
 The wrapper derives memory tuning from the container limit. Spatial imports,
@@ -144,10 +144,10 @@ To rotate the generated password, stop its clients, rotate, recreate Redis, and
 restart the clients:
 
 ```bash
-pnpm openmapx services stop api data-manager
-pnpm openmapx compose rotate-redis-password --confirm-clients-stopped
-pnpm openmapx services update redis --no-deps
-pnpm openmapx services start api data-manager
+openmapx services stop api data-manager
+openmapx compose rotate-redis-password --confirm-clients-stopped
+openmapx services update redis --no-deps
+openmapx services start api data-manager
 ```
 
 Also stop any extension using the shared Redis credential. If rotation reports a

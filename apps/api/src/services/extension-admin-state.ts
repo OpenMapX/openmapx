@@ -90,7 +90,7 @@ async function pendingRecovery(id: string): Promise<ExtensionAdminRefusal | null
   return refusal(
     409,
     "EXTENSION_RECOVERY_PENDING",
-    `Job ${stuck.id} has not finished undoing a change of extension "${id}"; resolve what blocks it and retry its recovery in Activity or with "pnpm openmapx extensions recover ${stuck.id}", then try again`,
+    `Job ${stuck.id} has not finished undoing a change of extension "${id}"; resolve what blocks it and retry its recovery in Activity or with "openmapx extensions recover ${stuck.id}", then try again`,
   );
 }
 

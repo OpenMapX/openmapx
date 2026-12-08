@@ -74,7 +74,8 @@ into linked tasks with independently verifiable outcomes.
 Follow [Development setup](docs/docs/developer/development-setup.md) for the
 pinned Node and pnpm versions, environment files, local database, and API/web
 processes. The [self-hosting guide](docs/docs/install/getting-started.md) covers
-running the managed Docker deployment; it is a separate workflow.
+running the managed Docker deployment through the `openmapx` launcher, without a
+checkout; it is a separate workflow.
 
 ## Quality bar
 

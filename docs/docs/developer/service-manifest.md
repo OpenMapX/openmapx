@@ -25,17 +25,15 @@ operations agent's community store,
 `infra/docker/state/ops-agent/community/<repo-hash>/`, at most four directory levels into their
 repository, and cannot declare bind mounts.
 
-The ops-agent and the fixed CLI it runs do not read built-in manifests from the
-host checkout. The ops-agent image's runtime bundle embeds every
-`services/<id>/service.json` when it is built, so a release pins the manifests
-together with the agent image, and the checkout's copies and their file
-permissions do not decide what runs. The checkout still supplies everything a
-manifest mounts from its service directory. The agent logs at startup, and the
-fixed CLI's `check` (the admin panel's **Run diagnostics**) warns, when the
-checkout's built-in manifests differ from the release's (missing, changed, or
-not in the release). Rendering warns when an
-enabled service mounts a file the checkout does not have. Run from source (the
-host `pnpm openmapx`, tsx and tests), the code reads the checkout it runs from.
+A production instance has no checkout. The ops-agent, the fixed CLI it runs and
+the host's `openmapx` launcher all run the CLI of a release's ops-agent image,
+whose runtime bundle embeds every `services/<id>/service.json` and the files
+the manifests mount from their service directories when it is built. A release
+therefore pins the manifests and service files together with the agent image;
+render copies the files into the instance's service-file store (see
+[Changing a service's files](../install/managing-services.md#service-file-overrides)).
+Run from source (`pnpm openmapx` in a development checkout, tsx and tests), the
+code reads the manifests and files of the checkout it runs from.
 Adding a built-in service means adding its directory, its ID to
 `RELEASE_BUILT_IN_SERVICE_IDS` and its manifest URL to
 `packages/core/src/services/embedded-built-in-services.bundle.ts`; a test fails
@@ -67,8 +65,8 @@ dropped from the registry with an error; it never reaches the renderer. You can
 validate and inspect a manifest from the CLI:
 
 ```bash
-pnpm openmapx services list          # every manifest that validated
-pnpm openmapx services get valhalla  # the full parsed manifest
+openmapx services list          # every manifest that validated
+openmapx services get valhalla  # the full parsed manifest
 ```
 
 ## A complete example
@@ -282,7 +280,7 @@ A manifest that requests a database role must also list `postgis` in
 that network, so admission refuses the role without it.
 
 A requested host path is refused when it is, lies inside or contains the
-OpenMapX checkout, as well as the host-authority paths listed under
+OpenMapX instance directory, as well as the host-authority paths listed under
 [Quality tiers](#quality-tiers). Its `target` is a normalized absolute path
 without `:`.
 
@@ -484,7 +482,7 @@ Well-known capabilities: `routing-engine`, `transit-engine`,
 `osm-data`, `gtfs-data`, `tile-asset-data`. A community service may introduce
 new capabilities, but it must namespace them as `<vendor>/<name>` (for example
 `acme/routing-engine`). A community manifest with any other capability or
-`produces`/`consumes` data type fails validation; `pnpm openmapx services
+`produces`/`consumes` data type fails validation; `openmapx services
 capabilities` lists which names are well-known or namespaced.
 
 ### Providing a capability to the platform
@@ -625,7 +623,7 @@ on disk, an Overpass index).
 | `mountAt`    | string  | **Required.** Absolute container path; no `..`.                                                                                                                                |
 | `readOnly`   | boolean | Defaults to `false`.                                                                                                                                                           |
 | `backupMode` | enum    | `tar` for a volume archive or `pg_dump` for a logical PostgreSQL dump. Required with `backup: true`.                                                                           |
-| `backup`     | boolean | When `true`, included in `pnpm openmapx backup create`/`restore`/`list`.                                                                                                       |
+| `backup`     | boolean | When `true`, included in `openmapx backup create`/`restore`/`list`.                                                                                                            |
 
 A volume with `backup: true` must declare `backupMode: "tar"` or `"pg_dump"`.
 The mode is invalid without `backup: true`. `pg_dump` additionally requires
@@ -796,13 +794,13 @@ source file readable for non-root containers, and mounts it only into Redis,
 `api`, and data-manager. Those clients must read the exact bytes from
 `REDIS_PASSWORD_FILE`; whitespace, malformed base64url, symlinks, non-regular
 files, empty files, and oversized files fail closed. Rotation is performed only
-through `pnpm openmapx compose rotate-redis-password --confirm-clients-stopped`,
+through `openmapx compose rotate-redis-password --confirm-clients-stopped`,
 after stopping `api` and data-manager. Password and derived ACL candidates are
 both durable before the password commit, but their individual atomic renames are
 sequential rather than a two-file transaction. Successful render/rotation paths
 reread and reconcile the pair after concurrent changes. If a crash or target
 integrity race interrupts the pair, keep clients stopped, repair or quarantine
-the invalid ACL target, and run `pnpm openmapx compose render` before recreating
+the invalid ACL target, and run `openmapx compose render` before recreating
 Redis. Wait for its authenticated health check before restarting either client;
 never delete the password first or place it in a manifest URL, environment
 value, command, label, or health-check text.

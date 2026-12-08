@@ -234,15 +234,15 @@ export function deploymentUserProblems(input: {
   if (assigned.uid === undefined || assigned.gid === undefined) {
     problems.push(
       owner
-        ? `infra/docker/.env sets no ${assigned.uid === undefined ? "UID" : "GID"}: the next render writes UID and GID from the checkout's owner (uid ${owner.uid}, gid ${owner.gid}). Run \`pnpm openmapx compose render\`.`
-        : `infra/docker/.env sets no ${assigned.uid === undefined ? "UID" : "GID"}: run \`pnpm openmapx compose render\` on the host, as the checkout's owner, which writes UID and GID from that owner.`,
+        ? `infra/docker/.env sets no ${assigned.uid === undefined ? "UID" : "GID"}: the next render writes UID and GID from the instance directory's owner (uid ${owner.uid}, gid ${owner.gid}). Run \`openmapx compose render\`.`
+        : `infra/docker/.env sets no ${assigned.uid === undefined ? "UID" : "GID"}: run \`openmapx compose render\` on the host, as the instance directory's owner, which writes UID and GID from that owner.`,
     );
     return problems;
   }
   const { uid } = assigned as { uid: number };
   if (owner && uid !== owner.uid) {
     problems.push(
-      `UID in infra/docker/.env is ${uid}, but the checkout belongs to uid ${owner.uid}: the stack's containers would not own the files they share with the checkout.`,
+      `UID in infra/docker/.env is ${uid}, but the instance directory belongs to uid ${owner.uid}: the stack's containers would not own the files they share with it.`,
     );
   }
   if (input.processUid !== undefined && input.processUid !== uid) {
@@ -256,7 +256,7 @@ export function deploymentUserProblems(input: {
     const running = input.runningUsers.get(service);
     if (running !== undefined && running !== config.user) {
       problems.push(
-        `${service} runs as ${running ? `"${running}"` : "its image's default user"}, not "${config.user}": recreate it with \`pnpm openmapx services update ${service}\`.`,
+        `${service} runs as ${running ? `"${running}"` : "its image's default user"}, not "${config.user}": recreate it with \`openmapx services update ${service}\`.`,
       );
     }
   }

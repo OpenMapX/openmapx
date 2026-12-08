@@ -392,7 +392,7 @@ export function registerControlCommands(program: Command): void {
       const infraDir = repoPaths().infraDir;
       if (state === "off" && process.env.OPENMAPX_SAFE_MODE === "1") {
         log.err(
-          "OPENMAPX_SAFE_MODE=1 is set (in infra/docker/.env or this shell), and it keeps the API in safe mode whatever the file says. Remove it, then run `pnpm openmapx compose up`, which recreates the api container with the changed environment.",
+          "OPENMAPX_SAFE_MODE=1 is set (in infra/docker/.env or this shell), and it keeps the API in safe mode whatever the file says. Remove it, then run `openmapx compose up`, which recreates the api container with the changed environment.",
         );
         completeCliCommand(1);
       }
@@ -451,7 +451,7 @@ export function registerControlCommands(program: Command): void {
         );
       else
         log.warn(
-          `Safe mode is ${mode} for the next start of the api service, which was not restarted. Restart it with \`pnpm openmapx services restart api\` once the problem above is solved.`,
+          `Safe mode is ${mode} for the next start of the api service, which was not restarted. Restart it with \`openmapx services restart api\` once the problem above is solved.`,
         );
       completeCliCommand(code);
     });

@@ -76,7 +76,7 @@ INTEGRATION_PHOTOS_MAPILLARY_ACCESS_TOKEN="MLY|<app_id>|<token>"
 The overlay/viewer and photos on place panels are separate integrations. They
 can use the same token, but it must be configured for each. The enabled flag
 opts the overlay/viewer in; setting its token alone does not enable it. After
-editing `.env`, recreate the API container with `pnpm openmapx services start
+editing `.env`, recreate the API container with `openmapx services start
 api` so it receives the new environment.
 
 When enabled with no token configured, the imagery routes return a "not

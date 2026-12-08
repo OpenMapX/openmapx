@@ -99,7 +99,7 @@ mode like a crash.
   extensions, or in safe mode, is watched only once the API listens.
 - Set `OPENMAPX_EVENT_LOOP_WATCHDOG_MS` in `infra/docker/.env` to change the
   30 seconds (values below 5 seconds are raised to 5 seconds), or to `0` to
-  turn the watchdog off in both phases, then run `pnpm openmapx compose up`.
+  turn the watchdog off in both phases, then run `openmapx compose up`.
 - It stops first when the API is asked to stop, so a slow shutdown is never
   counted as a freeze.
 - It stays off while a debugger is attached to the API, and does not mistake
@@ -109,10 +109,10 @@ mode like a crash.
 
 ## Turn safe mode on
 
-From the host, in the checkout, as the deployment's user:
+From the host, in the instance directory, as the deployment's user:
 
 ```bash
-pnpm openmapx control safe-mode on
+openmapx control safe-mode on
 ```
 
 This writes `infra/docker/data/api-runtime/safe-mode.json` first, so the next
@@ -125,7 +125,7 @@ restarting in a loop. Each use is appended to
 `infra/docker/state/ops-agent/control-audit.jsonl` and printed.
 
 To force safe mode through the environment instead, set `OPENMAPX_SAFE_MODE=1`
-in `infra/docker/.env` and run `pnpm openmapx compose up`. Safe mode forced this
+in `infra/docker/.env` and run `openmapx compose up`. Safe mode forced this
 way cannot be left from the administration or with `control safe-mode off`.
 
 ## Leave safe mode
@@ -140,12 +140,12 @@ choose one of:
   mode is still left: the extensions it held back show **Failed to load**, and
   their detail page says that the platform could not load them, with the
   reason, and offers **Reload** to try again.
-- From the host: `pnpm openmapx control safe-mode off`. It removes the
+- From the host: `openmapx control safe-mode off`. It removes the
   safe-mode file and clears the crashes counted in the boot marker, then
   restarts the running `api` service.
   It refuses with exit code 1 while `OPENMAPX_SAFE_MODE=1` is set.
 - When `OPENMAPX_SAFE_MODE=1` is set: remove it from `infra/docker/.env` and
-  run `pnpm openmapx compose up`.
+  run `openmapx compose up`.
 
 If an installed extension stops the API again, turn safe mode on again and
 disable that extension.
@@ -156,8 +156,8 @@ When the API does not start because of an extension, disable that extension in
 the database directly. The database must be running:
 
 ```bash
-pnpm openmapx extensions disable <extension-id> --offline
-pnpm openmapx services restart api
+openmapx extensions disable <extension-id> --offline
+openmapx services restart api
 ```
 
 `--offline` runs on the host, needs neither the API nor an administrator
@@ -170,13 +170,13 @@ with `No installed extension <id>` for an id that is not installed, and with
 database container is down.
 
 The extension id is the one **Admin → Extensions** and
-`pnpm openmapx extensions list` show, not an integration id. `ext` remains an
+`openmapx extensions list` show, not an integration id. `ext` remains an
 alias of the `extensions` command group. Without `--offline`, the command
 disables the extension through the API, which needs a running API and
 `--session-file`.
 
 Once the API runs again, enable the extension with
-`pnpm openmapx extensions enable <id>` or with **Enable** under
+`openmapx extensions enable <id>` or with **Enable** under
 **Admin → Extensions → Installed**.
 
 ## When the API does not start because of an extension
@@ -185,13 +185,13 @@ Once the API runs again, enable the extension with
    `infra/docker`): a failing extension is named in a line such as
    `Leaving out installed integration <id>` or in the error the process stopped
    with.
-2. Run `pnpm openmapx control safe-mode on`. The API starts without installed
+2. Run `openmapx control safe-mode on`. The API starts without installed
    extensions. After three crashes within ten minutes it has usually done so by
    itself already (see [Automatic safe mode](#automatic-safe-mode)).
 3. Disable the extension from the host:
-   `pnpm openmapx extensions disable <extension-id> --offline`.
+   `openmapx extensions disable <extension-id> --offline`.
 4. Leave safe mode from **Admin → Integrations** or with
-   `pnpm openmapx control safe-mode off`.
+   `openmapx control safe-mode off`.
 5. Remove the extension, or keep it disabled until a fixed version is
    available.
 

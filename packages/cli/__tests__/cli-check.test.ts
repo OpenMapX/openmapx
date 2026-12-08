@@ -219,7 +219,7 @@ describe("deploymentUserProblems", () => {
           runningUsers: new Map(),
         }),
       ).toEqual([
-        "infra/docker/.env sets no UID: run `pnpm openmapx compose render` on the host, as the checkout's owner, which writes UID and GID from that owner.",
+        "infra/docker/.env sets no UID: run `openmapx compose render` on the host, as the instance directory's owner, which writes UID and GID from that owner.",
       ]);
       // A UID other than the owner of the directory Docker made in the
       // checkout's place is no problem.
@@ -249,7 +249,11 @@ describe("deploymentUserProblems", () => {
           composeServices: null,
           runningUsers: new Map(),
         }),
-      ).toEqual([expect.stringContaining(`uid ${owner.uid}, gid ${owner.gid}`)]);
+      ).toEqual([
+        expect.stringContaining(
+          `from the instance directory's owner (uid ${owner.uid}, gid ${owner.gid}). Run \`openmapx compose render\`.`,
+        ),
+      ]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -270,7 +274,7 @@ describe("deploymentUserProblems", () => {
           inAgent: true,
         });
         expect(problems).toEqual([
-          `infra/docker/.env sets no ${missing}, and the operations agent does not write .env: run \`pnpm openmapx compose render\` on the host, as the checkout's owner, which writes UID and GID from that owner.`,
+          `infra/docker/.env sets no ${missing}, and the operations agent does not write .env: run \`openmapx compose render\` on the host, as the instance directory's owner, which writes UID and GID from that owner.`,
         ]);
         expect(problems.join("")).not.toContain("the next render writes");
         expect(readFileSync(join(infraDir, ".env"), "utf8")).toBe(env);
@@ -299,7 +303,7 @@ describe("deploymentUserProblems", () => {
       });
       expect(problems).toEqual([
         expect.stringContaining(
-          `UID in infra/docker/.env is 4321, but the checkout belongs to uid ${owner.uid}`,
+          `UID in infra/docker/.env is 4321, but the instance directory belongs to uid ${owner.uid}`,
         ),
         expect.stringContaining(
           `This check runs as uid ${owner.uid}, not as the deployment's user (UID=4321)`,

@@ -744,7 +744,7 @@ describe("reconcileExtensionState", () => {
       source: "extensions",
       title: "OPENMAPX_ENABLED_SERVICES names services this release cannot run",
       detail:
-        'Remove maps-tiles, wx-radar from OPENMAPX_ENABLED_SERVICES in infra/docker/.env (or remove the variable, so the selection saved on the Services page applies), then run "pnpm openmapx compose up" on the host. It recreates the operations agent with the edited value; a restart keeps the old one. Until then every configuration change is refused, an extension\'s disable included.',
+        'Remove maps-tiles, wx-radar from OPENMAPX_ENABLED_SERVICES in infra/docker/.env (or remove the variable, so the selection saved on the Services page applies), then run "openmapx compose up" on the host. It recreates the operations agent with the edited value; a restart keeps the old one. Until then every configuration change is refused, an extension\'s disable included.',
       action: { label: "Open Services", href: "/admin/system/services" },
     });
   });

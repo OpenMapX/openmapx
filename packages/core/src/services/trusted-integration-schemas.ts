@@ -81,8 +81,7 @@ export interface TrustedIntegrationAuthority {
   problems: IntegrationAuthorityProblem[];
 }
 
-const REINSTALL =
-  "Install it again from the admin panel or with `pnpm openmapx integrations install`.";
+const REINSTALL = "Install it again from the admin panel or with `openmapx integrations install`.";
 
 /**
  * The configuration schemas of every built-in and installed integration, as

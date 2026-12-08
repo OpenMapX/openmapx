@@ -61,7 +61,7 @@ export function ensureDeploymentUser(infraDir: string): DeploymentUser {
   if (explicit.uid === undefined) {
     if (owner.uid === 0) {
       throw new Error(
-        `The checkout ${checkoutRoot(infraDir)} is owned by root, so the deployment's user cannot be taken from it: set UID and GID in ${path} to the account that runs the stack`,
+        `The instance directory ${checkoutRoot(infraDir)} is owned by root, so the deployment's user cannot be taken from it: set UID and GID in ${path} to the account that runs the stack`,
       );
     }
     derived.push("UID");
@@ -71,7 +71,7 @@ export function ensureDeploymentUser(infraDir: string): DeploymentUser {
   const gid = explicit.gid ?? owner.gid;
   const current = readOwnedStateFile(path, MAX_ENV_BYTES)?.toString("utf8") ?? "";
   const lines = [
-    "# The deployment's user and group, from the checkout's owner. A render on",
+    "# The deployment's user and group, from the instance directory's owner. A render on",
     "# the host writes them when they are missing; an explicit value is kept.",
     ...(derived.includes("UID") ? [`UID=${uid}`] : []),
     ...(derived.includes("GID") ? [`GID=${gid}`] : []),
@@ -81,8 +81,8 @@ export function ensureDeploymentUser(infraDir: string): DeploymentUser {
   return { uid, gid, derived };
 }
 
-/** What writes a missing UID or GID: a render on the host, as the checkout's owner. */
-const HOST_RENDER_COMMAND = "pnpm openmapx compose render";
+/** What writes a missing UID or GID: a render on the host, as the instance directory's owner. */
+const HOST_RENDER_COMMAND = "openmapx compose render";
 
 /** `.env` names no deployment user, and this process may not write one. */
 export class DeploymentUserError extends Error {
@@ -102,7 +102,7 @@ export function missingDeploymentUserProblem(assigned: {
     ...(assigned.gid === undefined ? ["GID"] : []),
   ];
   if (missing.length === 0) return null;
-  return `infra/docker/.env sets no ${missing.join(" or ")}, and the operations agent does not write .env: run \`${HOST_RENDER_COMMAND}\` on the host, as the checkout's owner, which writes UID and GID from that owner.`;
+  return `infra/docker/.env sets no ${missing.join(" or ")}, and the operations agent does not write .env: run \`${HOST_RENDER_COMMAND}\` on the host, as the instance directory's owner, which writes UID and GID from that owner.`;
 }
 
 /**

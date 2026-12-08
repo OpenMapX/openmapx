@@ -132,7 +132,7 @@ describe("local release visibility", () => {
 
   it("asks for a selection when nothing is pinned", async () => {
     expect(releaseStatusLines(await pinnedInfra(null)).join("\n")).toContain(
-      "pins no release. Run `pnpm openmapx compose release`",
+      "pins no release. Run `openmapx compose release`",
     );
   });
 });

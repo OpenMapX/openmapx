@@ -86,7 +86,8 @@ should still coordinate with Transitous.
 ## Benchmark and rollout
 
 After promoting a small local dataset and verifying its capability snapshot, run
-from the repository root with the pinned Node 24 runtime:
+from the root of a source checkout (the benchmark is a repository script, not
+part of the CLI) with the pinned Node 24 runtime:
 
 ```bash
 node scripts/benchmark-motis-reachability.ts \
@@ -176,7 +177,7 @@ A bbox spanning the antimeridian is rejected rather than split.
 
 ### Accuracy benchmark
 
-Run from the repository root against the OpenMapX API, not directly against
+Run from the root of a source checkout against the OpenMapX API, not directly against
 MOTIS. The following example uses a development API listening on host port 3001.
 The managed API does not publish that port; choose a reachable instance origin
 instead. For a deliberately selected public HTTPS origin, also pass

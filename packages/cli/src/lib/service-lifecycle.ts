@@ -83,7 +83,7 @@ export async function runCliServiceLifecycle(options: {
   if (options.action === "update" && options.serviceIds.includes("data-manager"))
     throw new ServiceLifecycleCommandError(
       1,
-      "Coordinator Update requires its guarded administrative workflow: use System → Updates or authenticated `pnpm openmapx update apply` after `compose release --check`",
+      "Coordinator Update requires its guarded administrative workflow: use System → Updates or authenticated `openmapx update apply` after `compose release --check`",
     );
   const { randomBytes, randomUUID } = await import("node:crypto");
   const { mkdirSync } = await import("node:fs");
@@ -608,7 +608,7 @@ export async function runCliServiceLifecycle(options: {
         if (!services.lifecycleFailureHasNoSurvivor(failed, hardlinkOutcomeUnknown)) {
           if (hardlinkOutcomeUnknown)
             log.warn(
-              `Operation ${key} keeps its service locks because data-manager did not report whether it applied the hardlink plan. Its record is infra/docker/state/ops-agent/lifecycle/${key}.json. \`pnpm openmapx control status\` shows the lease; once data-manager answers, \`pnpm openmapx control resolve --op ${key} --as committed|failed\` ends it, and \`pnpm openmapx data link\` applies the plan again.`,
+              `Operation ${key} keeps its service locks because data-manager did not report whether it applied the hardlink plan. Its record is infra/docker/state/ops-agent/lifecycle/${key}.json. \`openmapx control status\` shows the lease; once data-manager answers, \`openmapx control resolve --op ${key} --as committed|failed\` ends it, and \`openmapx data link\` applies the plan again.`,
             );
           return;
         }

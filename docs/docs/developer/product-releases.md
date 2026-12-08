@@ -105,7 +105,7 @@ GitHub authorization errors remain errors. They are never treated as a missing d
 
 An exact version may also be stable semver such as `v1.0.0`. The optional trusted repository setting is `OPENMAPX_RELEASE_MANIFEST_REPOSITORY`, default `ghcr.io/openmapx/release-manifest`. The default channel is `stable` with no automatic fallback to a faster channel; set `OPENMAPX_RELEASE=preview` for named prereleases or `OPENMAPX_RELEASE=main` for development builds. See [configuration migration](../install/configuration.md#changing-release-selection).
 
-Use `pnpm openmapx compose release --status` to inspect deliberate pins. For existing installations, `compose release --check` caches a candidate without changing selected pins; System → Updates or authenticated `update apply` applies the exact checked ID/digest through the coordinated producer. Bare `compose release` refuses to change a running Data Manager's pin and is limited to bootstrap or exact-match recovery. Normal service commands keep the applied configuration's release pins. A configuration change requires a new check. See [Upgrading](../install/upgrading.md).
+Use `openmapx compose release --status` to inspect deliberate pins. For existing installations, `compose release --check` caches a candidate without changing selected pins; System → Updates or authenticated `update apply` applies the exact checked ID/digest through the coordinated producer. Bare `compose release` refuses to change a running Data Manager's pin and is limited to bootstrap or exact-match recovery. Normal service commands keep the applied configuration's release pins. A configuration change requires a new check. See [Upgrading](../install/upgrading.md).
 
 ## Verification boundaries
 

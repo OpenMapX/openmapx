@@ -1637,7 +1637,7 @@ describe("installExtension", () => {
       const whatNow =
         "Automatic retries have ended: this job does not try again on its own. " +
         "Once what blocks it is resolved, an administrator retries its recovery from the job in Activity " +
-        `or with "pnpm openmapx extensions recover ${JOB_ID}". Until then, other extension changes are refused.`;
+        `or with "openmapx extensions recover ${JOB_ID}". Until then, other extension changes are refused.`;
       expect(vi.mocked(raiseAttention).mock.calls.at(-1)?.[0].detail).toContain(whatNow);
       expect(logs.filter((line) => line.startsWith("Rollback did not finish")).at(-1)).toContain(
         whatNow,
@@ -1672,7 +1672,7 @@ describe("installExtension", () => {
         detail: expect.stringContaining(
           `It is tried again at ${new Date(Date.now() + 2 * 60_000).toISOString()}. ` +
             "To try sooner once what blocks it is resolved, retry its recovery from the job in Activity " +
-            `or with "pnpm openmapx extensions recover ${JOB_ID}". Until it has finished, other extension changes are refused.`,
+            `or with "openmapx extensions recover ${JOB_ID}". Until it has finished, other extension changes are refused.`,
         ),
       });
     });
@@ -1833,7 +1833,7 @@ describe("installExtension", () => {
     recoverMock.mockRejectedValueOnce(new JobObservationPending("recovery_required"));
     // Removing the extension whose change is unfinished is refused.
     await expect(removeExtension(makeCtx("extension.remove"), "stuck-ext", "keep")).rejects.toThrow(
-      'retry its recovery in Activity or with "pnpm openmapx extensions recover 11111111-2222-4333-8444-555555555555"',
+      'retry its recovery in Activity or with "openmapx extensions recover 11111111-2222-4333-8444-555555555555"',
     );
   });
 

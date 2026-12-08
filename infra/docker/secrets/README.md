@@ -116,7 +116,7 @@ from this directory. No raw token belongs in Compose environment values, URLs,
 labels, commands or logs.
 
 To rotate them, stop `api`, `ops-agent` and `data-manager`, delete the
-files, run `pnpm openmapx compose render`, then start the three services.
+files, run `openmapx compose render`, then start the three services.
 
 ### `postgres-api-password` and `postgres-data-manager-password` (generated)
 
@@ -133,7 +133,7 @@ and restores. Nominatim's bundled database has its own `NOMINATIM_DB_PASSWORD`
 in `.env`.
 
 To change a password, stop `api` and `data-manager`, delete the file, run
-`pnpm openmapx compose render`, then restart `postgis` followed by `api`
+`openmapx compose render`, then restart `postgis` followed by `api`
 and `data-manager`.
 
 ### `transitous-runner-capability` (generated)
@@ -189,25 +189,25 @@ successful render and rotation performs bounded reconciliation against the
 authoritative password, so overlapping successful operations converge on a
 matching ACL. Run this exact order from the repository root:
 
-1. `pnpm openmapx services stop api data-manager`
-2. `pnpm openmapx compose rotate-redis-password --confirm-clients-stopped`
-3. `pnpm openmapx services update redis` (renders the matching ACL and force-recreates Valkey)
+1. `openmapx services stop api data-manager`
+2. `openmapx compose rotate-redis-password --confirm-clients-stopped`
+3. `openmapx services update redis` (renders the matching ACL and force-recreates Valkey)
 4. Wait until `redis` is healthy; its health check authenticates from the same
    password file.
-5. `pnpm openmapx services start api data-manager`
+5. `openmapx services start api data-manager`
 
 The command never prints or returns the password or its hash. Predictable ACL
 candidate failures happen before the password commit and leave both old files
 authoritative. If the process crashes between per-file commits, or reports that
 the password commit succeeded but the ACL commit failed, keep all clients
-stopped and run `pnpm openmapx compose render`; this reconciles the ACL to the
+stopped and run `openmapx compose render`; this reconciles the ACL to the
 authoritative password. If render itself rejects a malformed ACL target (for
 example a symlink, directory, owner mismatch, or extra hard link), quarantine
 that invalid path without following or deleting it, then render again:
 
 ```bash
 mv infra/docker/secrets/redis-acl.conf infra/docker/secrets/redis-acl.conf.quarantine
-pnpm openmapx compose render
+openmapx compose render
 ```
 
 Use an unused quarantine name and inspect it before later removal. The brief
@@ -223,7 +223,7 @@ obsolete password in that process's memory.
 ### `transitous-api-keys/api-keys.json` (operator-edited, data-manager only)
 
 The API keys for restricted Transitous feeds, as a JSON object of
-`"<region>/<source>": "<key>"` strings. `pnpm openmapx data generate-api-keys`
+`"<region>/<source>": "<key>"` strings. `openmapx data generate-api-keys`
 writes the slots the current catalog needs and keeps the values already set;
 fill in the empty ones by hand.
 

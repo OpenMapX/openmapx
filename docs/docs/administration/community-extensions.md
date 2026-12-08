@@ -213,31 +213,36 @@ execution or automatic deletion. Pending transactions show their original
 Activity reference; an unknown result keeps the component held for reconciliation.
 Standalone parents use this view rather than bundle update/uninstall controls.
 
-The same operations are available on the CLI:
+The same operations are available on the CLI. The launcher mounts only the
+instance directory and the working directory, so run them from the private
+directory that holds the session file, with `OPENMAPX_ROOT_DIR` naming the
+instance:
 
 ```bash
-SESSION="$HOME/.local/state/openmapx/admin-session"
-pnpm openmapx extensions browse --session-file "$SESSION"                 # list the catalog
-pnpm openmapx extensions preview <catalog-id> --session-file "$SESSION"   # inspect the review and its fingerprint
-pnpm openmapx extensions install <catalog-id> --confirmation <fingerprint> --session-file "$SESSION"
-pnpm openmapx extensions preview https://example.com/my-ext/extension.json --session-file "$SESSION"
-pnpm openmapx extensions install https://example.com/my-ext/extension.json --confirmation <fingerprint> --session-file "$SESSION"
-pnpm openmapx extensions list --session-file "$SESSION"                   # what's installed
-pnpm openmapx extensions update <id> --session-file "$SESSION"            # update when it asks for nothing new
-pnpm openmapx extensions disable <id> --session-file "$SESSION"           # stop it, keep it installed
-pnpm openmapx extensions enable <id> --session-file "$SESSION"            # start it again
-pnpm openmapx extensions remove <id> --keep-data --session-file "$SESSION"   # uninstall, keep its data
-pnpm openmapx extensions remove <id> --remove-data --session-file "$SESSION" # uninstall and delete its data
-pnpm openmapx extensions purge <id> --session-file "$SESSION"             # delete the data an uninstall kept
-pnpm openmapx extensions prereleases <id> on --session-file "$SESSION"    # offer its pre-release versions
-pnpm openmapx extensions recover <jobId> --session-file "$SESSION" # retry a job pending recovery
+cd "$HOME/.local/state/openmapx"
+export OPENMAPX_ROOT_DIR=/srv/openmapx
+SESSION=admin-session
+openmapx extensions browse --session-file "$SESSION"                 # list the catalog
+openmapx extensions preview <catalog-id> --session-file "$SESSION"   # inspect the review and its fingerprint
+openmapx extensions install <catalog-id> --confirmation <fingerprint> --session-file "$SESSION"
+openmapx extensions preview https://example.com/my-ext/extension.json --session-file "$SESSION"
+openmapx extensions install https://example.com/my-ext/extension.json --confirmation <fingerprint> --session-file "$SESSION"
+openmapx extensions list --session-file "$SESSION"                   # what's installed
+openmapx extensions update <id> --session-file "$SESSION"            # update when it asks for nothing new
+openmapx extensions disable <id> --session-file "$SESSION"           # stop it, keep it installed
+openmapx extensions enable <id> --session-file "$SESSION"            # start it again
+openmapx extensions remove <id> --keep-data --session-file "$SESSION"   # uninstall, keep its data
+openmapx extensions remove <id> --remove-data --session-file "$SESSION" # uninstall and delete its data
+openmapx extensions purge <id> --session-file "$SESSION"             # delete the data an uninstall kept
+openmapx extensions prereleases <id> on --session-file "$SESSION"    # offer its pre-release versions
+openmapx extensions recover <jobId> --session-file "$SESSION" # retry a job pending recovery
 ```
 
 `extensions remove` needs exactly one of `--keep-data` and `--remove-data`.
 `--remove-data` and `purge` delete data for good and ask for a typed `y`, or
 `--yes`. The [CLI reference](../developer/cli-reference.md) lists every command.
 
-The CLI acts as your administrator session, exactly as `pnpm openmapx update
+The CLI acts as your administrator session, exactly as `openmapx update
 apply` does (see [Upgrading](../install/upgrading.md#2-apply-the-release)).
 `--session-file` names a private file (owned by you, mode `0600`, one link)
 that contains only a signed-in full administrator's Better Auth session cookie;
@@ -257,11 +262,11 @@ with `--set-file <key>=-` to read it from standard input. A file may hold at
 most 65,536 bytes, and exactly one trailing newline is removed from it:
 
 ```bash
-pnpm openmapx extensions preview <idOrUrl> --session-file "$SESSION"
-pnpm openmapx extensions install <idOrUrl> --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
+openmapx extensions preview <idOrUrl> --session-file "$SESSION"
+openmapx extensions install <idOrUrl> --confirmation <fingerprint> --set <key>=<value> --set-file <secretKey>=<path> --session-file "$SESSION"
 # An update that asks for anything new needs a review of the same catalog ID:
-pnpm openmapx extensions preview <id> --session-file "$SESSION"
-pnpm openmapx extensions update <id> --confirmation <fingerprint> --session-file "$SESSION"
+openmapx extensions preview <id> --session-file "$SESSION"
+openmapx extensions update <id> --confirmation <fingerprint> --session-file "$SESSION"
 ```
 
 Without `--confirmation`, an update is queued directly, and its job refuses it,
@@ -338,7 +343,7 @@ the job; another extension can still be disabled, enabled or uninstalled. Once
 the automatic retries have
 ended, resolve what blocks it (the job's log names each undo that failed), then
 choose **Retry recovery** on the job in **Admin → Activity** or run
-`pnpm openmapx extensions recover <jobId>`. Its next run tries at once, with a
+`openmapx extensions recover <jobId>`. Its next run tries at once, with a
 fresh deadline for the operations it sends, and the retry schedule starts
 again. Such a job cannot be cancelled: Activity offers no **Cancel** for it,
 the API answers a cancel with `409 JOB_RECOVERY_PENDING`, also right after the
@@ -415,12 +420,12 @@ The agent trusts an installed repository by content, not by file permissions.
 When it installs a commit, its record (`community/.repository-<hash>.json` in that store)
 lists each `service.json` it validated with that file's SHA-256, and the grants
 the administrator approved for each service. The agent, the CLI it runs for
-updates, builds and backups, and `pnpm openmapx` run from the checkout load
+updates, builds and backups, and the host's `openmapx` load
 exactly those manifests, with those grants, and only while their bytes match:
 a manifest the record does not list, or a repository directory without a
 record, is never loaded. Changed bytes, or a record the agent did not write,
 stop the agent from starting or authorizing anything, as an invalid manifest
-always has; `pnpm openmapx` run from the checkout reports them and leaves the
+always has; the host's `openmapx` reports them and leaves the
 community services out. Recover by deleting that
 repository's directory and record in the community store and installing
 the extension again. Records are the agent's own files: they must be owned by
@@ -432,7 +437,7 @@ The agent owns its integration store,
 `infra/docker/state/ops-agent/custom-integrations/`, the same way. It installs,
 updates, rolls back and removes integrations; `api` mounts the store
 read-only at `/app/custom_integrations` and
-`pnpm openmapx integrations install` and `remove` ask the agent too. For each
+`openmapx integrations install` and `remove` ask the agent too. For each
 integration the agent records the SHA-256 of every file it installed, in its
 own state directory (`infra/docker/state/ops-agent/integrations/`), which no
 other service mounts. The agent, and the CLI it runs, load an installed
@@ -787,7 +792,7 @@ the reason, and you remove the data again once the cause is gone:
 | `Database role "…" is in use`                                                   | Another session, such as a running backup, held a lock on its data. Nothing was removed from that role. Wait until the backup or session has finished.                                    |
 | `Database role "…" still owns objects in another database`                      | A restore kept the replaced database as `openmapx__previous`. Drop it first (see [Backup and restore](./backup-and-restore.md)); nothing was removed from that role.                      |
 | `Volume … is still in use`, `Network … is still in use`                         | A container outside the extension still uses it. Stop or remove that container.                                                                                                           |
-| `Job … has not finished undoing a change of extension "…"` (before any removal) | An earlier change of this extension failed and its rollback is not finished. Resolve what blocks it and use **Retry recovery** in Activity or `pnpm openmapx extensions recover <jobId>`. |
+| `Job … has not finished undoing a change of extension "…"` (before any removal) | An earlier change of this extension failed and its rollback is not finished. Resolve what blocks it and use **Retry recovery** in Activity, or run `openmapx extensions recover <jobId>`. |
 
 When the uninstall itself succeeded and only the data removal was refused, the
 extension is uninstalled and its remaining data is kept.
@@ -1018,10 +1023,12 @@ self-contained extension installed from the extension store. It ships:
 3. Confirm the review acknowledgement and start the install. From the host CLI:
 
    ```bash
-   SESSION="$HOME/.local/state/openmapx/admin-session"   # your administrator session cookie
-   pnpm openmapx extensions preview openconditions --session-file "$SESSION"
+   cd "$HOME/.local/state/openmapx"   # holds your administrator session cookie
+   export OPENMAPX_ROOT_DIR=/srv/openmapx
+   SESSION=admin-session
+   openmapx extensions preview openconditions --session-file "$SESSION"
    # After reviewing the preview, wait for its preview rate-limit window if needed:
-   pnpm openmapx extensions install openconditions \
+   openmapx extensions install openconditions \
      --confirmation <fingerprint> \
      --set instanceId=<your-instance-id> \
      --session-file "$SESSION"

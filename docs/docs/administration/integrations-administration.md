@@ -119,7 +119,7 @@ credential body. Credential status reports the effective source, which can be
 metadata is separate from the layer currently supplying the value.
 
 Set or rotate a secret from that tab. Its value is encrypted at rest in the
-database vault, which requires the API's secrets key. `pnpm openmapx compose render`
+database vault, which requires the API's secrets key. `openmapx compose render`
 generates it once as `infra/docker/secrets/secrets-key` and gives the `api`
 service its path in `OPENMAPX_SECRETS_KEY_FILE`; keys in the former
 64-character hex format are not accepted. Without that key the vault is

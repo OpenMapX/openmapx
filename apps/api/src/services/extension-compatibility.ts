@@ -263,7 +263,7 @@ async function reportRetiredEnvironmentSelection(named: readonly string[]): Prom
     severity: "critical",
     source: "extensions",
     title: `${variable} names services this release cannot run`,
-    detail: `Remove ${named.join(", ")} from ${variable} in infra/docker/.env (or remove the variable, so the selection saved on the Services page applies), then run "pnpm openmapx compose up" on the host. It recreates the operations agent with the edited value; a restart keeps the old one. Until then every configuration change is refused, an extension's disable included.`,
+    detail: `Remove ${named.join(", ")} from ${variable} in infra/docker/.env (or remove the variable, so the selection saved on the Services page applies), then run "openmapx compose up" on the host. It recreates the operations agent with the edited value; a restart keeps the old one. Until then every configuration change is refused, an extension's disable included.`,
     action: { label: "Open Services", href: "/admin/system/services" },
   });
 }

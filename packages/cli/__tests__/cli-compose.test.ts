@@ -266,7 +266,7 @@ describe("renderComposeForRepo", () => {
         await expect(
           renderComposeForRepo({ rootDir: tmp, domain: "example.com", services: ["alpha"] }),
         ).rejects.toThrow(
-          `infra/docker/.env sets no ${missing}, and the operations agent does not write .env: run \`pnpm openmapx compose render\` on the host, as the checkout's owner, which writes UID and GID from that owner.`,
+          `infra/docker/.env sets no ${missing}, and the operations agent does not write .env: run \`openmapx compose render\` on the host, as the instance directory's owner, which writes UID and GID from that owner.`,
         );
         expect(state()).toEqual(before);
         expect(coreServices.currentConfigurationGeneration(infraDir)).toBeNull();

@@ -1682,7 +1682,7 @@ describe("ops-agent trusted configuration runtime", () => {
           outcome: "not_committed",
           reason: "failed",
         });
-        const problem = `infra/docker/.env sets no ${missing}, and the operations agent does not write .env: run \`pnpm openmapx compose render\` on the host, as the checkout's owner, which writes UID and GID from that owner.`;
+        const problem = `infra/docker/.env sets no ${missing}, and the operations agent does not write .env: run \`openmapx compose render\` on the host, as the instance directory's owner, which writes UID and GID from that owner.`;
         await expect(failure(refused)).resolves.toEqual({
           attemptedRevisionId: refused,
           problem,

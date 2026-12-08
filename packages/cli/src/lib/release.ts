@@ -195,7 +195,7 @@ export function unpinnedReleaseWarning(reason: string): string {
   return (
     `The applied configuration pins no release and the release manifest could not be resolved (${reason}). ` +
     "Refusing to start release images without pins. " +
-    "Select a release with `pnpm openmapx compose release` once the registry is reachable, or set " +
+    "Select a release with `openmapx compose release` once the registry is reachable, or set " +
     `${RELEASE_SELECTOR_ENV}=local to run local images deliberately.`
   );
 }
@@ -208,7 +208,7 @@ export function releaseStatusLines(infraDir = repoPaths().infraDir): string[] {
     return [
       disabled
         ? "Release pinning disabled; the applied configuration pins no release."
-        : "The applied configuration pins no release. Run `pnpm openmapx compose release`.",
+        : "The applied configuration pins no release. Run `openmapx compose release`.",
     ];
   return [
     `Configured selection: ${process.env.OPENMAPX_RELEASE ?? "stable"}; the pins stay until a release is selected or cleared.`,

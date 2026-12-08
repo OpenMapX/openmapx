@@ -174,7 +174,8 @@ Routing requests add these instruments:
 - `routing_baseline_available_total`: whether the provider returned a usable
   baseline duration for comparison.
 
-For a deployment-level smoke test, run `pnpm check-routing-canaries`. It checks
+For a deployment-level smoke test, run `pnpm check-routing-canaries` from a
+source checkout (it is a repository script, not part of the CLI). It checks
 stable endpoint pairs and only asserts route availability, usable durations, and
 the minimum route count; it deliberately does not require a live route to be
 slower than its baseline or require every graph to produce the same number of
@@ -355,7 +356,7 @@ A successful graph-write row cannot by itself qualify traffic-aware routing.
 ### Log lines to watch
 
 Open Data Manager's **Logs** drawer or run
-`pnpm openmapx services logs data-manager`.
+`openmapx services logs data-manager`.
 
 | Message or field                                                     | Check                                                                                                                             |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -433,7 +434,7 @@ Data Manager repeats `Traffic worker still paused` every 30 minutes. Car,
 walking and cycling routes served by Valhalla fail or fall back to another
 router meanwhile. To recover:
 
-1. Find the failure in `pnpm openmapx services logs ops-agent` (the
+1. Find the failure in `openmapx services logs ops-agent` (the
    `valhalla.traffic.maintain` entry) and repair its cause, such as a full disk
    or a damaged graph.
 2. Move the fence and the generation manifests aside, so Data Manager requests

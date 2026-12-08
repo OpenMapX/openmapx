@@ -184,7 +184,7 @@ describe.skipIf(process.platform !== "linux" || !EXPECTED_UID)(
     }
 
     const HOST_RENDER_NEEDED =
-      "infra/docker/.env sets no UID or GID, and the operations agent does not write .env: run `pnpm openmapx compose render` on the host";
+      "infra/docker/.env sets no UID or GID, and the operations agent does not write .env: run `openmapx compose render` on the host";
 
     async function freePort(): Promise<number> {
       return new Promise((resolvePort, reject) => {
@@ -339,7 +339,7 @@ describe.skipIf(process.platform !== "linux" || !EXPECTED_UID)(
       const target = await checkout();
       const rendered = await hostCli(target, "compose", "render");
       expect(rendered.stdout).toContain(
-        `Set the deployment's user in infra/docker/.env from the checkout's owner: UID=${EXPECTED_UID}`,
+        `Set the deployment's user in infra/docker/.env from the instance directory's owner: UID=${EXPECTED_UID}`,
       );
       expectDeploymentUser(target);
       const written = envFileState(target, true);

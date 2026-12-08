@@ -104,7 +104,9 @@ describe("the deployment's user", () => {
   it("refuses uid 0, a malformed value, and an .env that is not the operator's own", () => {
     const { root, infraDir, env } = checkout();
     rootOwned.path = root;
-    expect(() => ensureDeploymentUser(infraDir)).toThrow(/owned by root/);
+    expect(() => ensureDeploymentUser(infraDir)).toThrow(
+      /^The instance directory .* is owned by root/,
+    );
     rootOwned.path = "";
     writeFileSync(env, "UID=node\n", { mode: 0o600 });
     expect(() => ensureDeploymentUser(infraDir)).toThrow(/numeric id/);
@@ -146,7 +148,7 @@ describe("the deployment's user", () => {
       before = written(contents);
       expect(() => readDeploymentUser(infraDir)).toThrow(DeploymentUserError);
       expect(() => readDeploymentUser(infraDir)).toThrow(
-        `infra/docker/.env sets no ${missing}, and the operations agent does not write .env: run \`pnpm openmapx compose render\` on the host`,
+        `infra/docker/.env sets no ${missing}, and the operations agent does not write .env: run \`openmapx compose render\` on the host, as the instance directory's owner`,
       );
       expect(state()).toEqual(before);
     }

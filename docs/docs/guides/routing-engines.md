@@ -37,9 +37,9 @@ establishes that the host has enough build memory or disk; see
 ## Enabling the service
 
 ```bash
-pnpm openmapx services enable valhalla
+openmapx services enable valhalla
 # Optional regional driving engine:
-pnpm openmapx services enable osrm
+openmapx services enable osrm
 ```
 
 Enable changes the desired selection without starting containers. The `routing`
@@ -49,7 +49,7 @@ one. Start only the engines whose inputs are ready.
 ## Downloading the OSM extract
 
 ```bash
-pnpm openmapx data download osm europe/germany
+openmapx data download osm europe/germany
 ```
 
 Use a Geofabrik path covering both endpoints and the corridor between them.
@@ -61,9 +61,9 @@ one extract exists and how hardlinks reach engine inputs.
 ## Valhalla: no build step, builds on first start
 
 ```bash
-pnpm openmapx data link
-pnpm openmapx services start valhalla
-pnpm openmapx services logs valhalla --follow
+openmapx data link
+openmapx services start valhalla
+openmapx services logs valhalla --follow
 ```
 
 The scripted Valhalla image prepares routing tiles and, by default, elevation,
@@ -84,7 +84,7 @@ The schema exposes `BUILD_ELEVATION` and `BUILD_ADMINS`, both enabled by default
 SERVICE_VALHALLA_BUILD_ELEVATION=false
 ```
 
-Apply changes with `pnpm openmapx services start valhalla`. Disabling elevation
+Apply changes with `openmapx services start valhalla`. Disabling elevation
 removes the data needed for local elevation profiles. Time-zone preparation is
 enabled in the manifest environment, independently of those two schema fields.
 
@@ -102,8 +102,8 @@ resource exposure; they do not enlarge geographic data coverage.
 ## OSRM: build the graph first
 
 ```bash
-pnpm openmapx services build osrm --region europe/germany
-pnpm openmapx services start osrm
+openmapx services build osrm --region europe/germany
+openmapx services start osrm
 ```
 
 The build runs extract, partition, and customize in Docker, then publishes
@@ -118,10 +118,10 @@ Preparation refuses a running OSRM consumer. New output is staged separately,
 but the build is an offline operation with downtime:
 
 ```bash
-pnpm openmapx data download osm europe/germany
-pnpm openmapx services stop osrm
-pnpm openmapx services build osrm --region europe/germany
-pnpm openmapx services start osrm
+openmapx data download osm europe/germany
+openmapx services stop osrm
+openmapx services build osrm --region europe/germany
+openmapx services start osrm
 ```
 
 A failed build preserves the previous graph. Correct the failure or restart the
@@ -150,9 +150,9 @@ assume editing a host `car.lua` changes `services build osrm`.
 ## Optional BRouter bicycle routing
 
 ```bash
-pnpm openmapx services enable brouter
-pnpm openmapx services start brouter
-pnpm openmapx services logs brouter --follow
+openmapx services enable brouter
+openmapx services start brouter
+openmapx services logs brouter --follow
 ```
 
 Set `SERVICE_BROUTER_REGION` to a Geofabrik extract path or `planet` before
@@ -208,7 +208,8 @@ curl --fail --silent --show-error http://localhost:8002/route \
 Repeat with `bicycle` and `pedestrian` if needed. Check `/height` or `/isochrone`
 if you rely on those capabilities. Alternative-route counts vary with geography
 and overlap; two alternatives is a maximum, not an expected count for every trip.
-`pnpm check-routing-canaries` exercises the application endpoint against its
+`pnpm check-routing-canaries`, a repository script run from a source checkout,
+exercises the application endpoint against its
 configured live host; it is not an offline unit check.
 
 OSRM has no Docker health check in its manifest. Verify the route response:
@@ -273,11 +274,11 @@ requirements or guarantees that a planet import fits.
 For a new regional deployment with core services already running:
 
 ```bash
-pnpm openmapx services enable valhalla osrm
-pnpm openmapx data download osm europe/germany
-pnpm openmapx services build osrm --region europe/germany
-pnpm openmapx services start --preset routing
-pnpm openmapx services start api
+openmapx services enable valhalla osrm
+openmapx data download osm europe/germany
+openmapx services build osrm --region europe/germany
+openmapx services start --preset routing
+openmapx services start api
 ```
 
 For an existing deployment, stop OSRM before rebuilding. Valhalla prepares its

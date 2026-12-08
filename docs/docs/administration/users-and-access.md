@@ -31,22 +31,22 @@ requires a signed-in administrator account; see
 
 ### The first admin
 
-You need a shell in the deployment checkout, Docker access and a running
+You need a shell in the instance directory, Docker access and a running
 `postgis` service with the generated Compose configuration.
 
 1. Register a normal account through the web app. The first account is not
    promoted automatically.
-2. Promote the exact email address from the repository root:
+2. Promote the exact email address from the instance directory:
 
    ```bash
-   pnpm openmapx users promote your@email.com
+   openmapx users promote your@email.com
    ```
 
 3. If email delivery is not configured and verification prevents sign-in,
    verify that account locally:
 
    ```bash
-   pnpm openmapx users verify your@email.com
+   openmapx users verify your@email.com
    ```
 
 4. Sign in again. Open `/admin`, configure **Settings → Email**, and send a
@@ -57,8 +57,8 @@ web app or API is down. They require an existing account and report an error if
 no email matches. They do not acquire a session or use loopback HTTP admission.
 
 ```bash
-pnpm openmapx users list
-pnpm openmapx users demote your@email.com
+openmapx users list
+openmapx users demote your@email.com
 ```
 
 The command shells into the `postgis` container and flips the account's role to
@@ -72,7 +72,7 @@ email in the first place. Break the deadlock by marking the address verified
 directly:
 
 ```bash
-pnpm openmapx users verify your@email.com
+openmapx users verify your@email.com
 ```
 
 Then sign in, set up an email provider under **Settings → Email**, send the test
@@ -81,8 +81,8 @@ message, and self-service signup verifies normally for everyone after you.
 The same command family rounds out CLI user management:
 
 ```bash
-pnpm openmapx users list             # id, email, name, role
-pnpm openmapx users demote your@email.com   # back to a plain user
+openmapx users list             # id, email, name, role
+openmapx users demote your@email.com   # back to a plain user
 ```
 
 These all run against the database in the `postgis` container, so they work even

@@ -71,7 +71,7 @@ describe("the deployment's user when the agent starts", () => {
     ] as const) {
       const before = written(env, contents);
       expect(describeDeploymentUserAtStart(infraDir)).toEqual([
-        `infra/docker/.env sets no ${missing}, and the operations agent does not write .env: run \`pnpm openmapx compose render\` on the host, as the checkout's owner, which writes UID and GID from that owner.`,
+        `infra/docker/.env sets no ${missing}, and the operations agent does not write .env: run \`openmapx compose render\` on the host, as the instance directory's owner, which writes UID and GID from that owner.`,
       ]);
       expect(envFileState(env)).toEqual(before);
     }
