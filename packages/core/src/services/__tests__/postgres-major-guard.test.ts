@@ -179,13 +179,13 @@ describe("reading the majors", () => {
     expect(script).toMatch(/^timeout \d+ find \/data -mindepth 2 -maxdepth 3 -name PG_VERSION /);
   });
 
-  it("removes probe containers an earlier probe of the service left behind before it starts one", async () => {
+  it("removes stopped probe containers an earlier probe left behind, never a running one", async () => {
     run.respondWhen(isLeftoverListing, "aaaaaaaaaaaa\nbbbbbbbbbbbb\n");
     run.respondWhen((argv) => argv[0] === "rm", "");
     run.respondWhen((argv) => argv[0] === "run", "18\n");
     await expect(probeVolume()).resolves.toEqual([18]);
     expect(run.calls().map((argv) => argv.join(" "))).toEqual([
-      "ps --all --quiet --filter label=openmapx.engine-probe=postgis",
+      "ps --all --quiet --filter label=openmapx.engine-probe=postgis --filter status=exited --filter status=created --filter status=dead",
       "rm --force aaaaaaaaaaaa bbbbbbbbbbbb",
       expect.stringMatching(/^run /),
     ]);

@@ -86,13 +86,29 @@ export async function readImagePostgresMajor(
 }
 
 /**
- * Removes the probe containers of the service an earlier probe left behind,
- * for instance when its caller was killed. Idempotent: a container removed
- * meanwhile by someone else is not an error, one that remains is.
+ * Removes the stopped probe containers of the service an earlier probe left
+ * behind, for instance when its caller was killed. A running probe may belong
+ * to another caller and ends itself within its timeout, so it is left alone.
+ * Idempotent: a container removed meanwhile by someone else is not an error,
+ * one that remains is.
  */
 async function removeLeftoverProbes(serviceId: string, run: DockerRunner): Promise<void> {
   const list = async () =>
-    (await run(["ps", "--all", "--quiet", "--filter", `label=${PROBE_LABEL}=${serviceId}`]))
+    (
+      await run([
+        "ps",
+        "--all",
+        "--quiet",
+        "--filter",
+        `label=${PROBE_LABEL}=${serviceId}`,
+        "--filter",
+        "status=exited",
+        "--filter",
+        "status=created",
+        "--filter",
+        "status=dead",
+      ])
+    )
       .split(/\r?\n/)
       .map((id) => id.trim())
       .filter(Boolean);
