@@ -141,6 +141,7 @@ describe("GET /admin/settings", () => {
       "policy",
       "legal",
       "extensions",
+      "updates",
     ]);
     const email = body.groups.find((g: { id: string }) => g.id === "email");
     expect(email.settings.find((s: { key: string }) => s.key === "smtp.security")).toMatchObject({

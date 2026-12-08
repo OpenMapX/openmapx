@@ -1,6 +1,6 @@
 {
-  "id": "74861160-dadf-40bc-9263-fa2fb1d9a861",
-  "prevId": "5cdabf7c-7b8a-43d8-ba9e-b96e69e1e7a2",
+  "id": "52a5c407-2042-492e-989f-f895e4919f21",
+  "prevId": "a78c102c-ae58-4d48-996c-4a561b8f7f2a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7709,6 +7709,60 @@
       },
       "isRLSEnabled": false
     },
+    "public.platform_update_check": {
+      "name": "platform_update_check",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "smallint",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "last_attempt_at": {
+          "name": "last_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_success_at": {
+          "name": "last_success_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_error": {
+          "name": "last_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_reported_update_id": {
+          "name": "last_reported_update_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolve_operation_key": {
+          "name": "resolve_operation_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "platform_update_check_singleton": {
+          "name": "platform_update_check_singleton",
+          "value": "\"platform_update_check\".\"id\" = 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.saved_list": {
       "name": "saved_list",
       "schema": "",
@@ -8785,7 +8839,7 @@
       "checkConstraints": {
         "system_setting_key_check": {
           "name": "system_setting_key_check",
-          "value": "\"system_setting\".\"key\" in ('auth.emailVerificationRequired','auth.sessionDurationHours','auth.twoFaEnabled','auth.passwordMinLength','email.fromAddress','emaillabs.smtpAccount','smtp.host','smtp.port','smtp.user','smtp.security','basemap.provider','dataUse.allowNonCommercial','dataUse.allowGreyArea','extensions.catalogSource','extensions.revocationCheck','extensions.remoteDisable','extensions.prereleaseOptIn','legal.controller.name','legal.controller.street','legal.controller.postalCode','legal.controller.city','legal.controller.country','legal.controller.email','legal.controller.phone','legal.dataRequestEmail','legal.hosting.provider','legal.hosting.locations','legal.supervisoryAuthority.name','legal.supervisoryAuthority.url','legal.deploymentJurisdiction','legal.privacySources','retention.serverLogDays','retention.privacyCaseDays','retention.auditLogDays','retention.adminJobDays','platform.configuration')"
+          "value": "\"system_setting\".\"key\" in ('auth.emailVerificationRequired','auth.sessionDurationHours','auth.twoFaEnabled','auth.passwordMinLength','email.fromAddress','emaillabs.smtpAccount','smtp.host','smtp.port','smtp.user','smtp.security','basemap.provider','dataUse.allowNonCommercial','dataUse.allowGreyArea','extensions.catalogSource','extensions.revocationCheck','extensions.remoteDisable','extensions.prereleaseOptIn','updates.automaticCheck','legal.controller.name','legal.controller.street','legal.controller.postalCode','legal.controller.city','legal.controller.country','legal.controller.email','legal.controller.phone','legal.dataRequestEmail','legal.hosting.provider','legal.hosting.locations','legal.supervisoryAuthority.name','legal.supervisoryAuthority.url','legal.deploymentJurisdiction','legal.privacySources','retention.serverLogDays','retention.privacyCaseDays','retention.auditLogDays','retention.adminJobDays','platform.configuration')"
         }
       },
       "isRLSEnabled": false

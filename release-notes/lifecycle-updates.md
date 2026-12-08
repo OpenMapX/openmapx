@@ -43,13 +43,20 @@ waits while other services drift: run the converge again to recreate it. It
 also applies the data links an earlier update still owes, which `update finish`
 names when it leaves them owed.
 
+The API checks for a new release by itself once a day: the operations agent
+pulls one small manifest image of the configured channel from the configured
+release registry. **Check for updates daily** (`updates.automaticCheck`, or
+`UPDATES_AUTOMATIC_CHECK=false` in `infra/docker/.env`) turns it off; **Check
+now** still works.
+
 A receipt written by `system update` of an earlier release cannot be resumed:
 `update apply --resume` refuses it as written by an earlier CLI.
 
 The database baseline changed in place, with no migration: it adds the job
 types `system.revert` and `system.converge` to the job table and its
 maintenance slot, and the audit actions `system.revert`,
-`system.update.finish` and `system.converge`.
+`system.update.finish` and `system.converge`, the table
+`platform_update_check` and the setting key `updates.automaticCheck`.
 
 ## Who is affected
 

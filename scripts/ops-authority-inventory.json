@@ -296,6 +296,7 @@
       "callSiteIds": [],
       "semanticSources": [
         "apps/api/src/services/system-maintenance.ts",
+        "apps/api/src/services/update-check.ts#runUpdateCheck",
         "apps/ops-agent/src/configuration-release-images-pull.ts#planPulledRelease",
         "apps/ops-agent/src/release-helper-plan.ts#planCandidateRelease",
         "packages/cli/src/release-helper/plan.ts#runPlanMode",

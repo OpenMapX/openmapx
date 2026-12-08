@@ -327,6 +327,16 @@ export const SETTING_DEFS: readonly SettingDef[] = [
       value.every(isComponentId) &&
       new Set(value).size === value.length,
   },
+  {
+    group: "updates",
+    key: "updates.automaticCheck",
+    label: "Check for updates daily",
+    description:
+      "Once a day the instance asks the configured release registry for the newest release on its channel. Turn off to make no such request; Check now still works.",
+    type: "boolean",
+    env: true,
+    default: true,
+  },
   // Legal pages — facts published on /privacy that vary by hosting setup,
   // read by the public /legal-config endpoint that the privacy page fetches.
   {

@@ -51,6 +51,20 @@ describe("setting keys", () => {
     expect(STORED_SETTING_KEYS.some((key) => SECRET_SETTING_KEYS.includes(key))).toBe(false);
   });
 
+  it("include the daily update check, on by default and settable from the environment", () => {
+    const def = SETTING_DEFS.find((entry) => entry.key === "updates.automaticCheck");
+    expect(def).toMatchObject({
+      group: "updates",
+      label: "Check for updates daily",
+      type: "boolean",
+      env: true,
+      default: true,
+    });
+    expect(def?.description).toContain("Check now still works");
+    expect(settingEnvName("updates.automaticCheck")).toBe("UPDATES_AUTOMATIC_CHECK");
+    expect(STORED_SETTING_KEYS).toContain("updates.automaticCheck");
+  });
+
   it("each have a reader outside the settings modules", () => {
     const settingsModules = new Set([
       join(API_SOURCE, "services/settings.ts"),
