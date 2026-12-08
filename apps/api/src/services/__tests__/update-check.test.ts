@@ -33,6 +33,7 @@ const store = vi.hoisted(() => ({
   activeJobs: new Set<string>(),
   recoveryJobs: [] as Array<{ id: string; type: string }>,
   lastConverge: null as Record<string, unknown> | null,
+  installedAt: null as Date | null,
 }));
 const attention = vi.hoisted(() => ({
   events: [] as string[],
@@ -88,6 +89,7 @@ vi.mock("../update-check-store", () => ({
     types.some((type) => store.activeJobs.has(type)),
   readRecoveryJobs: async () => store.recoveryJobs,
   readLastConverge: async () => store.lastConverge,
+  readInstalledAt: async () => store.installedAt,
 }));
 vi.mock("../attention", () => ({
   raiseAttention: async (entry: { key: string }) => {
@@ -217,6 +219,7 @@ beforeEach(() => {
   agent.inspection = null;
   store.recoveryJobs = [];
   store.lastConverge = null;
+  store.installedAt = null;
   attention.events = [];
   attention.stored = [];
   attention.raiseError = null;
@@ -562,6 +565,14 @@ describe("the update's attention items", () => {
     expect(attention.events).toContain("raise platform-update-check-failing");
   });
 
+  it("raises for a check that never succeeded once the first account is seven days old, also while the agent cannot be reached", async () => {
+    store.row = row({ lastAttemptAt: hoursAgo(1), lastError: "agent unavailable" });
+    store.installedAt = daysAgo(8);
+    agent.statusError = new Error("connect ECONNREFUSED");
+    await runUpdateCheck({ signal });
+    expect(attention.events).toContain("raise platform-update-check-failing");
+  });
+
   it("stores the reported update only after raising its item, and raises it once", async () => {
     store.row = row({ lastAttemptAt: hoursAgo(1), lastSuccessAt: hoursAgo(1) });
     agent.status = contained;
@@ -597,6 +608,7 @@ describe("the update's attention items", () => {
     agent.statusError = new ApiOpsError("recovery_required");
     await runUpdateCheck({ signal });
     expect(attention.events.filter((event) => !event.startsWith("write"))).toEqual([
+      "resolve platform-update-check-failing",
       "raise platform-update-unreadable",
     ]);
   });

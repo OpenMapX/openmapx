@@ -25,7 +25,8 @@ const U1 = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
 const U2 = "1c8f9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f70";
 const LEASE = "2d9fac30-4f6e-4d8c-9a5b-3c4d5e6f7081";
 const digest = (c: string) => `sha256:${c.repeat(64)}`;
-const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
+const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000);
+const daysAgo = (days: number) => hoursAgo(days * 24);
 const closed: Status = { update: null, progress: null, open: false };
 
 function input(
@@ -42,8 +43,10 @@ function input(
     ...fields,
     inspection: (fields.inspection ?? null) as Input["inspection"],
     check: {
+      lastAttemptAt: daysAgo(1),
       lastSuccessAt: daysAgo(1),
       lastError: null,
+      installedAt: daysAgo(100),
       lastReportedUpdateId: null,
       automaticCheck: true,
       ...fields.check,
@@ -335,6 +338,20 @@ describe("planUpdateAttention", () => {
     expect(succeeded.resolve).toContain("platform-converge-failed");
   });
 
+  it("keeps the converge items when no converge job is left to read, as after activity retention pruned it", () => {
+    const plan = planUpdateAttention(input({ lastConverge: null }));
+    expect(keys(plan)).not.toContain("platform-converge-failed");
+    expect(plan.resolve).not.toContain("platform-converge-failed");
+    expect(plan.resolve).not.toContain("platform-converge-incomplete");
+    expect(keys(planUpdateAttention(input({ status: withHardlinks("failed") })))).toContain(
+      "platform-converge-failed",
+    );
+    const failed = planUpdateAttention(
+      input({ lastConverge: { jobId: "c3", failed: true, links: null, notes: [] } }),
+    );
+    expect(failed.resolve).not.toContain("platform-converge-incomplete");
+  });
+
   it("names the services the last converge left alone or deferred, with their reasons", () => {
     const plan = planUpdateAttention(
       input({
@@ -346,6 +363,7 @@ describe("planUpdateAttention", () => {
             { id: "data-manager", reason: "coordinator" },
             { id: "postgis", reason: "stopped" },
             { id: "web", reason: "a-later-reason" },
+            { id: "api", reason: "Not A Reason" },
           ],
         },
       }),
@@ -359,6 +377,7 @@ describe("planUpdateAttention", () => {
           "data-manager: recreated by a later converge, once no other service drifts",
           "postgis: not started, because its container is stopped",
           "web: a-later-reason",
+          "api: not recreated",
         ].join("\n"),
       }),
     );
@@ -406,10 +425,46 @@ describe("planUpdateAttention", () => {
     );
   });
 
+  it("raises check-failing for a check that never succeeded, seven days after the instance was set up", () => {
+    const never = { lastSuccessAt: null, lastAttemptAt: hoursAgo(2), lastError: "denied" };
+    expect(
+      keys(planUpdateAttention(input({ check: { ...never, installedAt: daysAgo(8) } }))),
+    ).toContain("platform-update-check-failing");
+    const fresh = planUpdateAttention(input({ check: { ...never, installedAt: daysAgo(2) } }));
+    expect(keys(fresh)).not.toContain("platform-update-check-failing");
+    expect(fresh.resolve).toContain("platform-update-check-failing");
+    expect(
+      keys(planUpdateAttention(input({ check: { ...never, installedAt: null } }))),
+    ).not.toContain("platform-update-check-failing");
+  });
+
+  it("does not raise check-failing at once when the automatic check is switched back on", () => {
+    const plan = planUpdateAttention(
+      input({
+        check: { lastSuccessAt: daysAgo(90), lastAttemptAt: daysAgo(60), lastError: "old" },
+      }),
+    );
+    expect(keys(plan)).not.toContain("platform-update-check-failing");
+    expect(plan.resolve).toContain("platform-update-check-failing");
+  });
+
+  it("raises check-failing only when the latest attempt failed", () => {
+    expect(
+      keys(planUpdateAttention(input({ check: { lastSuccessAt: daysAgo(8), lastError: null } }))),
+    ).not.toContain("platform-update-check-failing");
+    expect(
+      keys(
+        planUpdateAttention(
+          input({ check: { lastSuccessAt: daysAgo(8), lastAttemptAt: null, lastError: "x" } }),
+        ),
+      ),
+    ).not.toContain("platform-update-check-failing");
+  });
+
   it("resolves check-failing after a success, and when the automatic check is off", () => {
     expect(planUpdateAttention(input()).resolve).toContain("platform-update-check-failing");
     const off = planUpdateAttention(
-      input({ check: { lastSuccessAt: daysAgo(30), automaticCheck: false } }),
+      input({ check: { lastSuccessAt: daysAgo(30), lastError: "x", automaticCheck: false } }),
     );
     expect(keys(off)).not.toContain("platform-update-check-failing");
     expect(off.resolve).toContain("platform-update-check-failing");
@@ -458,22 +513,54 @@ describe("planUpdateAttention", () => {
     expect(plan.resolvePrefix).toContain("platform-update-root-held:");
   });
 
-  it("changes nothing when release.status is unavailable", () => {
+  it("changes nothing from the agent's state when release.status is unavailable", () => {
     expect(
       planUpdateAttention(
-        input({ status: { unavailable: true }, check: { lastSuccessAt: daysAgo(30) } }),
+        input({
+          status: { unavailable: true },
+          check: { lastReportedUpdateId: null },
+          lastConverge: { jobId: "c1", failed: false, links: "applied", notes: [] },
+        }),
       ),
-    ).toMatchObject({ raise: [], resolve: [], resolvePrefix: [], reportedUpdateId: null });
+    ).toEqual({
+      raise: [],
+      resolve: ["platform-update-check-failing"],
+      resolvePrefix: [],
+      reportedUpdateId: null,
+    });
+  });
+
+  it("raises check-failing while the agent cannot be reached", () => {
+    const plan = planUpdateAttention(
+      input({
+        status: { unavailable: true },
+        check: { lastSuccessAt: daysAgo(8), lastError: "the operations agent was unavailable" },
+      }),
+    );
+    expect(keys(plan)).toEqual(["platform-update-check-failing"]);
+  });
+
+  it("raises the candidate this run found while release.status is unavailable", () => {
+    const plan = planUpdateAttention(
+      input({
+        status: { unavailable: true },
+        inspection: { relation: "newer", availableDigest: D, availableVersion: "1.1.0" },
+      }),
+    );
+    expect(keys(plan)).toEqual([`platform-update-available:${D}`]);
+    expect(plan.resolvePrefix).toEqual(["platform-update-available:"]);
   });
 
   it("raises an item when the agent cannot read the update's state, never reading it as no update", () => {
     const plan = planUpdateAttention(input({ status: { unavailable: true, unreadable: true } }));
-    expect(plan).toMatchObject({ resolve: [], resolvePrefix: [] });
+    expect(plan).toMatchObject({ resolve: ["platform-update-check-failing"], resolvePrefix: [] });
     expect(plan.raise).toEqual([
       expect.objectContaining({
         key: "platform-update-unreadable",
         severity: "critical",
-        detail: expect.stringContaining("`openmapx update status`"),
+        detail: expect.stringMatching(
+          /its files, or whether an update helper runs.*`openmapx update status`/,
+        ),
       }),
     ]);
     expect(planUpdateAttention(input()).resolve).toContain("platform-update-unreadable");

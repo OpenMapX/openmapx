@@ -46,6 +46,7 @@ import { resolveSetting } from "./settings";
 import { applyUpdateAttention, planUpdateAttention } from "./update-attention";
 import {
   activeJobOfTypes,
+  readInstalledAt,
   readLastConverge,
   readRecoveryJobs,
   readUpdateCheck,
@@ -279,10 +280,11 @@ async function deriveUpdateAttention(
   status: ReleaseStatus | ReleaseStatusUnavailable,
   inspection: Inspection | null,
 ): Promise<void> {
-  const [row, recoveryJobs, lastConverge, automaticCheck] = await Promise.all([
+  const [row, recoveryJobs, lastConverge, installedAt, automaticCheck] = await Promise.all([
     readUpdateCheck(),
     readRecoveryJobs(),
     readLastConverge(),
+    readInstalledAt(),
     resolveSetting("updates.automaticCheck"),
   ]);
   const lastReportedUpdateId = row?.lastReportedUpdateId ?? null;
@@ -290,8 +292,10 @@ async function deriveUpdateAttention(
     status,
     inspection,
     check: {
+      lastAttemptAt: row?.lastAttemptAt ?? null,
       lastSuccessAt: row?.lastSuccessAt ?? null,
       lastError: row?.lastError ?? null,
+      installedAt,
       lastReportedUpdateId,
       automaticCheck: automaticCheck === true,
     },

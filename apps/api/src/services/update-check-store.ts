@@ -1,12 +1,13 @@
 /**
  * The scheduled update check's row, the active jobs it waits for, the jobs
- * its attention items read, and the saved platform configuration its summary
- * falls back to.
+ * and setup time its attention items read, and the saved platform
+ * configuration its summary falls back to.
  */
 import { ACTIVE_JOB_STATUSES, type AdminJobType } from "@openmapx/core/jobs";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
+import { user } from "../db/auth-schema";
 import { platformUpdateCheck } from "../db/platform-update-check-schema";
 import { systemSetting } from "../db/schema";
 import { PLATFORM_CONFIGURATION_SETTING } from "./setting-defs";
@@ -88,9 +89,17 @@ export async function readLastConverge(): Promise<LastConverge | null> {
     .where(
       and(eq(adminJob.type, "system.converge"), inArray(adminJob.status, ["succeeded", "failed"])),
     )
-    .orderBy(desc(adminJob.finishedAt), desc(adminJob.createdAt))
+    .orderBy(sql`${adminJob.finishedAt} DESC NULLS LAST`, desc(adminJob.createdAt))
     .limit(1);
   return row ? lastConvergeFromJob(row) : null;
+}
+
+/** When the instance was set up: its first account's creation, or null before one exists. */
+export async function readInstalledAt(): Promise<Date | null> {
+  const [row] = await db
+    .select({ at: sql<Date | null>`min(${user.createdAt})`.mapWith(user.createdAt) })
+    .from(user);
+  return row?.at ?? null;
 }
 
 /** Whether a job of one of the types is queued or running. */

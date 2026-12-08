@@ -25,12 +25,29 @@ const SERVICES_ACTION: AttentionAction = {
 };
 const CHECK_FAILING_AFTER_MS = 7 * 86_400_000;
 /**
- * How long after a committed outcome the agent may still be applying the data
- * links before they count as owed: the apply has a ten-minute budget once the
- * maintenance settles.
+ * How old the latest attempt may be and still speak for the check. A running
+ * check attempts at most a day and an hour after the last attempt; an older
+ * one predates a pause of the automatic check, so the check is given its next
+ * run before its failure counts.
+ */
+const CHECK_ATTEMPT_CURRENT_MS = 26 * 3_600_000;
+/**
+ * How long after the helper wrote `committed` the data links may stay
+ * unrecorded before they count as owed: enough for the maintenance to settle
+ * and apply them in their ten-minute budget. It never delays a recorded
+ * failure, which raises at once.
  */
 const LINKS_SETTLE_GRACE_MS = 30 * 60_000;
 const NOTE_REASON = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const CONVERGE_NOTE_REASONS = {
+  "no-container": true,
+  stopped: true,
+  paused: true,
+  "state-unknown": true,
+  "not-running": true,
+  unread: true,
+  coordinator: true,
+} satisfies Record<services.ConvergeNoteReason, true>;
 const CONVERGE_COMMAND =
   "Run **Apply** on the Updates page, or `openmapx system converge` on the host";
 
@@ -100,22 +117,31 @@ export function lastConvergeFromJob(job: {
 export interface UpdateAttentionInput {
   /**
    * The agent's `release.status`. `unreadable` when the agent refused it with
-   * `recovery_required` because it cannot read the update's files; without it,
-   * the agent could not be asked.
+   * `recovery_required` because it cannot read the update's state (its files,
+   * or whether an update helper runs); without it, the agent could not be asked.
    */
   status: ReleaseStatus | ReleaseStatusUnavailable;
   /** Null when this run did not check. */
   inspection: ReceivedOpsResultFor<"release.inspect"> | null;
   check: {
+    /** When the check last asked the registry; overwritten by every attempt. */
+    lastAttemptAt: Date | null;
     lastSuccessAt: Date | null;
     /** The last attempt's recorded error, bounded and sanitized; null after a success. */
     lastError: string | null;
+    /** When the instance was set up, as its first account's creation; null before one exists. */
+    installedAt: Date | null;
     lastReportedUpdateId: string | null;
     /** `updates.automaticCheck`: without it no check runs, so none can fail. */
     automaticCheck: boolean;
   };
   /** Running update, converge and revert jobs whose observation is `recovery_required`. */
   recoveryJobs: Array<{ id: string; type: RecoveryJobType }>;
+  /**
+   * The newest converge job left in Activity; null when there is none, also
+   * once activity retention pruned it, so the converge items it raised stay
+   * until a converge succeeds.
+   */
   lastConverge: LastConverge | null;
   now: Date;
 }
@@ -167,16 +193,7 @@ function shortDigest(value: string): string {
 }
 
 function noteLine(note: UpdateConvergeNote): string {
-  const known = [
-    "no-container",
-    "stopped",
-    "paused",
-    "state-unknown",
-    "not-running",
-    "unread",
-    "coordinator",
-  ];
-  const text = known.includes(note.reason)
+  const text = Object.hasOwn(CONVERGE_NOTE_REASONS, note.reason)
     ? services.convergeNoteText(note.reason as services.ConvergeNoteReason)
     : NOTE_REASON.test(note.reason)
       ? note.reason
@@ -199,12 +216,22 @@ function availableItem(inspection: ReceivedOpsResultFor<"release.inspect">): Att
   );
 }
 
+/**
+ * Check-failing: the automatic check is on, its latest attempt is current and
+ * failed, and seven days have passed since the last success, or since the
+ * instance was set up for a check that never succeeded.
+ */
 function checkItems(input: UpdateAttentionInput, plan: UpdateAttentionPlan): void {
-  const { lastSuccessAt, lastError, automaticCheck } = input.check;
+  const { lastAttemptAt, lastSuccessAt, lastError, installedAt, automaticCheck } = input.check;
+  const now = input.now.getTime();
+  const since = lastSuccessAt ?? installedAt;
   const failing =
     automaticCheck &&
-    lastSuccessAt !== null &&
-    input.now.getTime() - lastSuccessAt.getTime() > CHECK_FAILING_AFTER_MS;
+    lastAttemptAt !== null &&
+    lastError !== null &&
+    now - lastAttemptAt.getTime() <= CHECK_ATTEMPT_CURRENT_MS &&
+    since !== null &&
+    now - since.getTime() > CHECK_FAILING_AFTER_MS;
   if (!failing) {
     plan.resolve.push(K.checkFailing);
     return;
@@ -214,7 +241,7 @@ function checkItems(input: UpdateAttentionInput, plan: UpdateAttentionPlan): voi
       K.checkFailing,
       "info",
       "The update check has not succeeded for 7 days",
-      `${lastError ? `The last attempt failed: ${lastError} ` : ""}New releases are not found until a check succeeds; **Check now** on the Updates page tries again.`,
+      `The last attempt failed: ${lastError} New releases are not found until a check succeeds; **Check now** on the Updates page tries again.`,
     ),
   );
 }
@@ -275,7 +302,15 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
     reportedUpdateId: input.check.lastReportedUpdateId,
   };
   const { status } = input;
-  // An agent that does not answer changes nothing: no item is resolved by absence.
+  // The check's own items need nothing from the agent's update state.
+  if (input.inspection) {
+    const available = availableItem(input.inspection);
+    if (available) plan.raise.push(available);
+    plan.resolvePrefix.push(K.availablePrefix);
+  }
+  checkItems(input, plan);
+
+  // An agent that does not answer changes nothing else: no item is resolved by absence.
   if ("unavailable" in status) {
     if (status.unreadable)
       plan.raise.push(
@@ -283,19 +318,12 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
           K.unreadable,
           "critical",
           "The update's state cannot be read",
-          "The operations agent cannot read the update's files, so it refuses updates and configuration changes until they are repaired. Run `openmapx update status` on the host.",
+          "The operations agent cannot read the update's state (its files, or whether an update helper runs), so it refuses updates and configuration changes until it can. Run `openmapx update status` on the host.",
         ),
       );
     return plan;
   }
   plan.resolve.push(K.unreadable);
-
-  if (input.inspection) {
-    const available = availableItem(input.inspection);
-    if (available) plan.raise.push(available);
-    plan.resolvePrefix.push(K.availablePrefix);
-  }
-  checkItems(input, plan);
 
   const { update, open } = status;
   const progress =
@@ -380,8 +408,10 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
   } else if (!open) plan.resolve.push(K.recovery);
 
   const failure = convergeFailure(status, input.lastConverge);
+  // The converge items resolve only on a converge that succeeded, never because
+  // retention removed the job that raised them.
   if (failure) plan.raise.push(failure);
-  else plan.resolve.push(K.convergeFailed);
+  else if (input.lastConverge) plan.resolve.push(K.convergeFailed);
 
   if (update && linksOwed(status, input.now))
     plan.raise.push(
@@ -406,7 +436,8 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
         { occurrenceRef: input.lastConverge.jobId },
       ),
     );
-  else plan.resolve.push(K.convergeIncomplete);
+  else if (input.lastConverge && !input.lastConverge.failed)
+    plan.resolve.push(K.convergeIncomplete);
 
   for (const hold of status.heldRoots ?? [])
     plan.raise.push(
