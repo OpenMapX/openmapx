@@ -2,10 +2,33 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { releaseCommitRevisionId } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { releaseProvenance } from "../../../packages/core/src/services/__fixtures__/release-provenance";
+import { testExecution } from "./__fixtures__/execution";
 import { ownedServiceHost } from "./__fixtures__/owned-service-host";
+import { readProductionFixtureCompose } from "./__fixtures__/production-compose-config";
+import { classify } from "./admission";
 import { hostGenerationState } from "./release-launcher";
+
+// The agent reads the fingerprint with `docker compose exec`, outside the
+// substituted I/O: here the database is at the releases' migration head.
+vi.mock("@openmapx/core/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@openmapx/core/server")>();
+  const { releaseProvenance: provenance } = await import(
+    "../../../packages/core/src/services/__fixtures__/release-provenance"
+  );
+  const head = provenance().databaseMigrationHead;
+  return {
+    ...actual,
+    services: {
+      ...actual.services,
+      readDatabaseFingerprint: async () => ({
+        newestMigrationAt: head.when,
+        extensionMigrations: { count: 0, newestAppliedAt: null },
+      }),
+    },
+  };
+});
 
 const UPDATE = "3d0f7c2e-5b8a-4e1f-9c6d-2a7b8e9f0a1b";
 const ATTEMPT = "8a2b4c6d-1e3f-4a5b-8c7d-9e0f1a2b3c4d";
@@ -150,5 +173,92 @@ describe("the running release the launcher records for an update", () => {
     ).toBe(`${started.stdout} exited\n`);
     await pinned.execFile("docker", ["rm", name], options);
     expect(pinned.releaseHelperContainers()).toEqual([]);
+  });
+});
+
+describe("pulling and planning a newer release on a host that runs a pinned one", () => {
+  const ids = ["motis", "ops-agent", "api", "traefik", "postgis", "redis", "data-manager"];
+
+  async function pinnedHost(configImage: (id: string, served: string) => string) {
+    const value = await ownedServiceHost({
+      withCoordinator: true,
+      selectedRoots: ids,
+      runningRelease: release("installed-release-00", "8", 999),
+      configurationHelperVersion: "1",
+      configurationHelperReleaseInventory: true,
+      configurationReleaseMetadata: true,
+      // The owned-service inventory reads the generation's own compose file,
+      // so a release's pins reach the images it compares containers with.
+      composeConfigIO: async (_file, args) => ({
+        stdout: JSON.stringify(readProductionFixtureCompose(args)),
+        stderr: "",
+      }),
+    });
+    cleanup.push(value.cleanupRoot);
+    value.setRows(
+      ids.map((id, index) => ({
+        ...value.row,
+        Id: String(index + 1).repeat(64),
+        ConfigImage: configImage(id, value.serviceImage(id)),
+        Labels: { ...value.row.Labels, "com.docker.compose.service": id },
+      })),
+    );
+    vi.stubEnv("OPENMAPX_RELEASE", "main");
+    vi.stubEnv("OPENMAPX_RELEASE_MANIFEST_REPOSITORY", "ghcr.io/openmapx/release-manifest");
+    const candidate = release("checked-release-01", "9", 1000);
+    const cached = services.cacheReleaseManifest(value.infraDir, candidate, { ociDigest: null });
+    const references = Object.values(candidate.images) as string[];
+    value.setUnpulledImages(references);
+    value.setImagePullProcess(async (reference) => {
+      value.setImageIdentity(reference, `sha256:${"e".repeat(64)}`);
+    });
+    const pull = () =>
+      value.runtime["release.images.pull"](
+        {
+          kind: "release.images.pull",
+          releaseId: candidate.release,
+          manifestDigest: cached.manifestDigest,
+        },
+        {
+          execution: testExecution(),
+          signal: new AbortController().signal,
+          emitLog: vi.fn(),
+          claim: {} as never,
+        } as never,
+      );
+    return { host: value, pull, references };
+  }
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("serves the release-pinned services with the running release's images", async () => {
+    const { host } = await pinnedHost((_id, served) => served);
+    const pins = services.releaseServiceImages(release("installed-release-00", "8", 999));
+    expect(host.serviceImage("ops-agent")).toBe(pins["ops-agent"]);
+    expect(host.serviceImage("api")).toBe(pins.api);
+    expect(host.serviceImage("motis")).toBe("example/motis:1");
+  });
+
+  it("cannot identify the agent's own container when it runs the manifest's own tag", async () => {
+    const { pull } = await pinnedHost((id) => `example/${id}:1`);
+    const failure = await pull().then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect((failure as Error).message).toBe(
+      "The running operations agent's container could not be identified",
+    );
+    expect(classify(failure).errorClass).toBe("runtime");
+  });
+
+  it("plans the update once the containers run the images their generation names", async () => {
+    const { host, pull, references } = await pinnedHost((_id, served) => served);
+    const result = await pull();
+    expect(result.plan).toEqual({
+      images: references,
+      recreate: ["data-manager", "api", "ops-agent"],
+    });
+    expect(host.calls.filter((args) => args[0] === "run")).toHaveLength(1);
   });
 });

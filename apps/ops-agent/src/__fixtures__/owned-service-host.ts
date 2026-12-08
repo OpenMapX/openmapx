@@ -486,6 +486,18 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
     infraDir,
     loaded,
     initial,
+    /**
+     * The image the initial generation names for `serviceId`: the running
+     * release's pin for a release-pinned service, else the manifest's own
+     * reference. The owned-service inventory owns a container only when its
+     * configured image is this one.
+     */
+    serviceImage(serviceId: string) {
+      const service = loaded.find((value) => value.manifest.id === serviceId);
+      if (!service) throw Error("Named fixture service unavailable");
+      const pins: Readonly<Record<string, string>> = options.runningRelease ? services.releaseServiceImages(options.runningRelease) : {};
+      return pins[serviceId] ?? services.serviceContainerImageReference(service.manifest.container);
+    },
     get competingRevisionId() { return competingRevisionId; },
     firstCompose,
     stack,

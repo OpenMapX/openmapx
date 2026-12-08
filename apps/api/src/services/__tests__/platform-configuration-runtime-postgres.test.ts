@@ -207,10 +207,13 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         });
         await state.registry.load();
         state.services = state.registry.list();
+        // Each container runs the image its generation names: a running
+        // release's pin for the release-pinned services, as the agent's
+        // inventory requires before it owns a container.
         let rows = IDS.map((id, index) => ({
           ...host.row,
           Id: String(index + 1).repeat(64),
-          ConfigImage: `example/${id}:1`,
+          ConfigImage: host.serviceImage(id),
           Labels: { ...host.row.Labels, "com.docker.compose.service": id },
         }));
         host.setRows(rows);
