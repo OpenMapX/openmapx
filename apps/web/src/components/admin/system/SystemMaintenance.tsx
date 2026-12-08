@@ -70,7 +70,7 @@ const CONFIRMATION = ADMIN_SYSTEM_UPDATE_CONFIRMATION;
 const CLEAR_PIN_CONFIRMATION = "CLEAR RELEASE PIN";
 const HOST_UPDATE_COMMANDS = [
   "pnpm openmapx compose release --check",
-  "pnpm openmapx system update --release-id RELEASE_ID --digest MANIFEST_SHA256 --session-file SESSION_FILE --receipt RECEIPT_FILE",
+  "pnpm openmapx update apply --release-id RELEASE_ID --digest MANIFEST_SHA256 --session-file SESSION_FILE --receipt RECEIPT_FILE",
 ].join("\n");
 
 type ImageStatus = AdminSystemImage;

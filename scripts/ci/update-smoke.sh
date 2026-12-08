@@ -23,7 +23,7 @@
 # installation of N, selected through the release channel
 # exactly as an operator's installation is:
 #
-#   happy      an authenticated `system update` to N+1 succeeds, every role runs
+#   happy      an authenticated `update apply` to N+1 succeeds, every role runs
 #              the N+1 image and the operations agent is recreated last. The
 #              agent's journal also holds two rows in an operation shape no
 #              release accepts, as rows of a release with another operation
@@ -251,8 +251,8 @@ check_release() {
   echo "$release $digest"
 }
 
-# Runs the authenticated system update to the checked release. Returns its status.
-system_update() {
+# Runs the authenticated update to the checked release. Returns its status.
+update_apply() {
   local name="$1" release="$2" digest="$3" status=0 follower
   rm -f "$work/receipt-$name"
   prepare_agent_registry_access "$release"
@@ -262,7 +262,7 @@ system_update() {
   # after update_timeout_seconds has stalled; the case fails then, with the
   # diagnostics of the stall.
   NODE_TLS_REJECT_UNAUTHORIZED=0 logged "update-$name" timeout "$update_timeout_seconds" \
-    pnpm --silent openmapx system update \
+    pnpm --silent openmapx update apply \
     --release-id "$release" --digest "$digest" --session-file "$cookie_file" \
     --receipt "$work/receipt-$name" --api-origin https://localhost --no-backup || status=$?
   if ((status == 124)); then
@@ -273,12 +273,15 @@ system_update() {
   return "$status"
 }
 
-# The agent starts configuration helpers with --rm, so their output is kept by
-# following each one as it appears.
+# The agent starts configuration and release helpers with --rm, so their output
+# is kept by following each one as it appears.
 follow_helpers() {
   local name="$1" seen=" " helper
   while true; do
-    for helper in $(docker ps --all --quiet --filter "name=openmapx-configuration-handoff-"); do
+    for helper in $(
+      docker ps --all --quiet --filter "name=openmapx-configuration-handoff-"
+      docker ps --all --quiet --filter "name=openmapx-release-helper-"
+    ); do
       [[ "$seen" == *" $helper "* ]] && continue
       seen+="$helper "
       docker logs --follow "$helper" >"$work/helper-$name-$helper.log" 2>&1 &
@@ -395,7 +398,7 @@ case_happy() {
   read -r release digest < <(check_release)
   local since
   since="$(date +%s)"
-  system_update happy "$release" "$digest" || fail "the update to $release failed"
+  update_apply happy "$release" "$digest" || fail "the update to $release failed"
   assert_stack_healthy
   local name
   for name in api data-manager ops-agent web transitous-runner; do
@@ -418,7 +421,7 @@ case_unhealthy() {
   agent_before="$(image_id_of ops-agent)"
   # An update that cannot finish is held for the operator; ten minutes cover
   # the helper's wait for the API's health.
-  if update_timeout_seconds=600 system_update unhealthy "$release" "$digest"; then
+  if update_timeout_seconds=600 update_apply unhealthy "$release" "$digest"; then
     fail "the update succeeded although the API is unhealthy"
   fi
   # The agent is the only release service recreated after the API.
@@ -492,7 +495,7 @@ case_upgrade_with_incompatible_extension() {
   retire_extension_services
   publish_release
   read -r release digest < <(check_release)
-  system_update incompatible "$release" "$digest" || fail "the update to $release failed"
+  update_apply incompatible "$release" "$digest" || fail "the update to $release failed"
   assert_stack_healthy
   [[ "$(image_id_of ops-agent)" == "$(expected_image_id ops-agent "$release")" ]] ||
     fail "the operations agent does not run $release"
@@ -529,7 +532,7 @@ diagnostics_dir="${UPDATE_SMOKE_DIAGNOSTICS_DIR:-}"
 # API reports them (status, error and result, and each unfinished job alone with
 # its observation), the agent's operations and the states its operation route
 # reports, the CLI receipts, every container's state, and the logs of the
-# roles and of every configuration helper, including exited ones. Secrets and environment files are not copied;
+# roles and of every configuration and release helper, including exited ones. Secrets and environment files are not copied;
 # the session cookie is only read by curl.
 dump_diagnostics() {
   [[ -n "$diagnostics_dir" ]] || return 0
@@ -591,6 +594,7 @@ dump_diagnostics() {
     docker ps --all --quiet --filter "label=com.docker.compose.project=$project" \
       --filter "label=com.docker.compose.service=data-manager"
     docker ps --all --quiet --filter "name=openmapx-configuration-handoff-"
+    docker ps --all --quiet --filter "name=openmapx-release-helper-"
   )
 }
 

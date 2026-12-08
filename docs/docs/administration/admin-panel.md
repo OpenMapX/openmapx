@@ -30,7 +30,7 @@ See [Users and access](./users-and-access.md) for assigning roles and
 
 Every admin API request needs a signed-in administrator's session. No address,
 header or token stands in for one, so a host command that calls the admin API
-(`pnpm openmapx system update` and the `ext` commands) acts as the operator's
+(`pnpm openmapx update check`, `update apply` and the `ext` commands) acts as the operator's
 own administrator session. It reads that session's Better Auth cookie from a
 private file passed with `--session-file` and sends it only to the exact HTTPS
 API origin (`https://DOMAIN`, or `--api-origin`), refusing redirects. Every

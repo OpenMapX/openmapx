@@ -10,8 +10,8 @@ import { registerDataCommands } from "./commands/data";
 import { registerExtCommands } from "./commands/ext";
 import { registerIntegrationsCommands } from "./commands/integrations";
 import { registerServicesCommands } from "./commands/services";
-import { registerSystemCommands } from "./commands/system";
 import { registerTransitousCommands } from "./commands/transitous-bump";
+import { registerUpdateCommands } from "./commands/update";
 import { registerUsersCommands } from "./commands/users";
 import { fixedCliCommandExitCode } from "./lib/control-context";
 import { assertCliExecutionAvailable, withCliExecutionDeadline } from "./lib/execution-deadline";
@@ -32,7 +32,7 @@ program
   .version("1.0.0");
 
 registerServicesCommands(program);
-registerSystemCommands(program);
+registerUpdateCommands(program);
 registerIntegrationsCommands(program);
 registerComposeCommands(program);
 registerControlCommands(program);

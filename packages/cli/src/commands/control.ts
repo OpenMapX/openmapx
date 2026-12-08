@@ -227,6 +227,18 @@ function readJournal(): {
   }
 }
 
+/** The one line naming an open update, or why update records cannot be read; null when none is open. */
+function openUpdateLine(infraDir: string): string | null {
+  try {
+    const open = services.openReleaseUpdate(infraDir);
+    return open
+      ? `Update ${open.update.updateId} to ${open.update.to.releaseId} is open: run openmapx update status.`
+      : null;
+  } catch (error) {
+    return `The release update records cannot be read (${error instanceof Error ? error.message : String(error)}): run openmapx update status.`;
+  }
+}
+
 export function registerControlCommands(program: Command): void {
   const control = program
     .command("control")
@@ -236,6 +248,8 @@ export function registerControlCommands(program: Command): void {
     .command("status")
     .description("Show held leases, unfinished operations and lock holders")
     .action(() => {
+      const update = openUpdateLine(repoPaths().infraDir);
+      if (update) log.info(update);
       const leases = store().list();
       log.info(leases.length ? "Held leases:" : "No leases are held.");
       for (const lease of leases) for (const line of describe(lease)) log.info(line);

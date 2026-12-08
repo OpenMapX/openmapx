@@ -347,7 +347,7 @@ same writer.
 
 The configuration writer (`state/ops-agent/configuration/writer.lock`), the lease
 store (`leases.lock`), the backup store (`backups/.backup-store.lock`) and the CLI's
-system update receipt each use one lock file. It records the holder's PID, boot ID,
+`update apply` receipt each use one lock file. It records the holder's PID, boot ID,
 PID namespace, container, process start time and a nonce, and another writer
 reclaims it only when that holder is provably gone: the machine booted since, the
 holder shares this PID namespace and its process ended, or its container is no

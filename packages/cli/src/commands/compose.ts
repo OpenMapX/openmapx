@@ -584,7 +584,7 @@ export function registerComposeCommands(program: Command): void {
         const r = await renderComposeForRepo({ release: manifest });
         log.ok(`Pinned release ${manifest.release} → ${r.revisionId}`);
         log.dim(
-          "Start it with `pnpm openmapx compose up`. Existing installations update through System → Updates or authenticated `system update`.",
+          "Start it with `pnpm openmapx compose up`. Existing installations update through System → Updates or authenticated `update apply`.",
         );
       } catch (err) {
         log.err(`Release operation failed: ${(err as Error).message}`);

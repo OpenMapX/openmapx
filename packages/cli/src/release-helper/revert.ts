@@ -264,7 +264,7 @@ function missing(images: readonly string[]): { code: RevertRefusal; message: str
 }
 
 /** The instance's storage as the helper sees it, measuring `docker` when Docker's driver allows. */
-async function measureHelperStorage(infraDir: string): Promise<StorageStatus | Unavailable> {
+export async function measureHelperStorage(infraDir: string): Promise<StorageStatus | Unavailable> {
   let driver: string | null = null;
   try {
     driver = (await helperDocker(["info", "--format", "{{.Driver}}"])).trim() || null;

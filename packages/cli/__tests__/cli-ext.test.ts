@@ -137,7 +137,7 @@ function writeSession(name: string, cookie: string, mode = 0o600): string {
   chmodSync(path, mode);
   return path;
 }
-/** Every action takes the administrator session file, as `system update` does. */
+/** Every action takes the administrator session file, as `update apply` does. */
 const withSession = (args: string[]) =>
   args.includes("--session-file") ? args : [...args, "--session-file", sessionFile];
 /** An install or update after the review its fingerprint names, unless the case gives its own. */
@@ -257,7 +257,7 @@ describe("extension CLI through the final generated SDK", () => {
     ])
       expect(stdout()).toContain(value);
   });
-  it("reaches the origin system update uses: https://DOMAIN, or --api-origin, late per action", async () => {
+  it("reaches the origin update apply uses: https://DOMAIN, or --api-origin, late per action", async () => {
     vi.stubEnv("OPENMAPX_API_URL", "https://ignored.test/");
     await run("list");
     vi.stubEnv("DOMAIN", "other.example.test");

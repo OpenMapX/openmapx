@@ -40,7 +40,7 @@ where the CLI points and how it authenticates:
 
 | Variable                    | Default                 | Used by                                                                                                      |
 | --------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `DOMAIN`                    | `localhost`             | the public domain baked into renders, and the admin API origin `https://DOMAIN` of `system update` and `ext` |
+| `DOMAIN`                    | `localhost`             | the public domain baked into renders, and the admin API origin `https://DOMAIN` that `update` and `ext` call |
 | `DATA_MANAGER_URL`          | `http://localhost:4000` | the `data` commands                                                                                          |
 | `OPENMAPX_REGION`           | (unset)                 | fallback region for `data` downloads/builds                                                                  |
 | `OPENMAPX_ENABLED_SERVICES` | (unset)                 | overrides the persisted service selection                                                                    |
@@ -49,7 +49,7 @@ The `data` commands authenticate to the data-manager with the host CLI's own
 token, read from `infra/docker/secrets/data-manager-host-cli-token`. Commands
 the operations agent runs for the admin panel use the agent's token instead.
 
-`system update` and the `ext` commands act as the operator's own administrator
+`update check`, `update apply` and the `ext` commands act as the operator's own administrator
 session. Each takes `--session-file <path>`: a private file (owned by you, mode
 `0600`, one link) that contains only a signed-in full administrator's Better
 Auth session cookie (`better-auth.session_token=…` or its `__Secure-` variant).
@@ -58,7 +58,7 @@ cookie only to the HTTPS API origin, `https://DOMAIN` unless `--api-origin`
 names another, and refuses redirects; `--allow-loopback-http` permits plain
 HTTP to a loopback origin for development only. The CLI sends the API origin as
 the request's `Origin`, so a changing request (such as `ext preview`, `ext
-install` or `system update`) is refused with `403` unless that origin is listed
+install` or `update apply`) is refused with `403` unless that origin is listed
 in the API's `CORS_ORIGIN`. A production deployment lists `https://DOMAIN`; the
 development example in `apps/api/.env.example` lists `http://127.0.0.1:3001`,
 so use `--api-origin http://127.0.0.1:3001` there. Data-manager commands send the
@@ -104,7 +104,6 @@ hand-written compose file — the renderer derives it from the enabled manifests
 | `compose render`                | Apply the selection as a new configuration generation: compose file and hardlink plan from the manifests, with the settings and credentials the admin panel last applied. Generates any missing platform secret files in `infra/docker/secrets/`, among them the API's and data-manager's database passwords and the data-manager caller tokens. Flags: `--domain <d>` (default `$DOMAIN`), `--services <ids>`, `--preset <names>`.                                                                                                                                                                                                           |
 | `compose up`                    | Render, apply hardlinks, then `docker compose up -d` the whole selection. When the applied configuration pins no release, it first pins the release the configured selection resolves to; existing pins are kept. Flags: `--domain <d>`, `--services <ids>`, `--preset <names>`.                                                                                                                                                                                                                                                                                                                                                              |
 | `compose release`               | Resolve `OPENMAPX_RELEASE` (stable, preview, main, exact version/digest; default: stable) and render a new configuration generation that pins the five product images: API, web, data-manager, ops-agent and Transitous runner. `--check` validates and caches metadata without changing pins or running services. Bare selection is bootstrap or exact-match recovery only when Data Manager exists. `--status` shows the applied configuration's pins without registry access; `--clear` renders the configuration without pins and refuses while Data Manager runs the pinned image. `OPENMAPX_RELEASE=local` disables release resolution. |
-| `system update`                 | Apply an already checked release through the real administrator's public API. Requires `--release-id`, `--digest`, `--session-file`, and a new private `--receipt`. Always creates and verifies a backup. `--api-origin` defaults to `https://DOMAIN`; `--resume` reuses the original requests/jobs. See [Upgrading](../install/upgrading.md#3-apply-the-release) for private session-file and recovery requirements.                                                                                                                                                                                                                         |
 | `compose down`                  | Stop the stack (`docker compose down`). Flag: `--volumes` removes named volumes (**destructive**).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `compose pull [ids...]`         | Pull the selected images (no args pulls all services); for product services, pin a coherent release first when the applied configuration pins none. For core OpenMapX app releases, use the aggregate release-manifest procedure in [Upgrading](../install/upgrading.md).                                                                                                                                                                                                                                                                                                                                                                     |
 | `compose rotate-redis-password` | Replace the password and reconcile its ACL while Redis clients are stopped. Each file is replaced atomically; the pair is not one transaction. Flag: `--confirm-clients-stopped`. Follow the [rotation procedure](https://github.com/OpenMapX/openmapx/blob/main/infra/docker/secrets/README.md#redis-password-and-redis-aclconf-generated).                                                                                                                                                                                                                                                                                                  |
@@ -125,6 +124,55 @@ nothing to link or prune, data-manager is not asked. While a configuration chang
 or another data job runs, data-manager answers busy: `compose up` warns and starts
 the stack anyway, and `data link` applies the plan once that job has finished.
 
+## `update`
+
+Check and apply OpenMapX releases as the administrator, and finish or revert an
+open update from the host. `update status`, `update finish` and `update revert`
+need no API, so they also work when the new release's API does not start.
+
+- `update check`: run the admin panel's update check through the API and print
+  the release it found, its manifest digest and the `update apply` command for
+  it. Takes the administrator session options of the
+  [Environment](#environment) section.
+- `update apply`: apply an already checked release through the admin panel's
+  update job, which downloads it, takes the pre-update backup and applies it.
+  Requires `--release-id`, `--digest`, `--session-file` and a new private
+  `--receipt`. `--no-backup` declines the backup, as in the admin panel;
+  `--resume` sends the receipt's request again with its key and observes its
+  job. `--api-origin` defaults to `https://DOMAIN`. A receipt that `system
+update` of an earlier release wrote cannot be resumed. See
+  [Upgrading](../install/upgrading.md#3-apply-the-release) for private
+  session-file and recovery requirements.
+- `update status`: print the open update: its releases, outcome and phase, the
+  failed service with the helper's message, the backup a revert returns to with
+  its time, every lease of another operation with its `control resolve`
+  command, whether an operations agent container exists, and the two commands
+  below.
+- `update finish`: finish the open update with the new release's code: make its
+  configuration current, migrate when the database is behind, and replace and
+  watch the services it still has to replace.
+- `update revert [--yes]`: return to the release before the open update: make
+  the configuration it started from current, restore the database from its
+  pre-update backup, then recreate and watch the services. Pulls the missing
+  images of that configuration first, and refuses when the backup is missing,
+  expired, or of another release or configuration. Asks first, naming the
+  backup's time and any change to `.env` since that configuration, unless
+  `--yes`.
+
+`update finish` and `update revert` run the new release's update helper in the
+command's own process, under a host lease on every registered service for up to
+24 hours, and write an attempt file that names the launcher container they run
+in. Under the launcher, a command started from another release runs itself again
+in the new release's image first; from a checkout it runs the checkout's helper
+and says so. When no operations agent container exists, they start the agent
+from the current configuration first. They wait while a helper or an operation
+of the agent still works on the update, and exit 0 once the update is closed,
+also when it closed while they waited. A killed `update finish` or `update
+revert` leaves its lease held: the next one takes it over once the launcher
+container it named no longer runs. One started outside the launcher names no
+container, so the next command prints the `openmapx control resolve --op <key>
+--as failed` command to run once no other `openmapx` command runs on the host.
+
 ## `control`
 
 The operator exit for the update system. Host only: it reads and writes the
@@ -134,7 +182,7 @@ and printed.
 
 | Command                                             | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `control status`                                    | Show the held leases with their owner, targets and children, the agent operations without a final outcome (except those an operator resolved or cleared), and the holders of the writer, lease store and backup store locks.                                                                                                                                                                                                                                                                                                                                                                                           |
+| `control status`                                    | Show one line naming the open update, if any, then the held leases with their owner, targets and children, the agent operations without a final outcome (except those an operator resolved or cleared), and the holders of the writer, lease store and backup store locks.                                                                                                                                                                                                                                                                                                                                             |
 | `control resolve --op <key> --as committed\|failed` | Record the outcome of an operation whose outcome is unknown and release its lease. Prints what Docker reports for the held services first. Resolving a configuration maintenance also settles Data Manager's configuration fence, also after a clear, with the outcome the agent's record already fixed if it has one; it is refused while the agent still drives that maintenance (preparing, prepared or applying). Refuses a lease Data Manager owns: Data Manager settles its own jobs when it starts and during recovery, and `control clear` is the explicit release.                                            |
 | `control clear --op <key>`                          | Drop the lease of an operation whose holder is gone. A cleared configuration maintenance leaves the fence prepared until `control resolve`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `control clear --lock <name>`                       | Remove a lock (`writer`, `leases` or `backups`, or the name a busy message prints, including an update receipt's lock path) whose holder cannot be proved gone, and a reclaim guard a dead reclaimer left beside it. Check that the holder has exited first: on macOS, and for a host CLI holder seen from a container, a dead holder is not reclaimed automatically.                                                                                                                                                                                                                                                  |

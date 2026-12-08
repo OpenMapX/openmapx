@@ -476,7 +476,11 @@
         "apps/ops-agent/src/release-recovery-runtime.ts#hostGenerationImages",
         "apps/ops-agent/src/release-recovery-runtime.ts#hostImagePuller",
         "apps/ops-agent/src/release-launcher.ts#observeAgentReleaseAttempts",
-        "apps/ops-agent/src/maintenance-runtime.ts#createMaintenanceRuntime"
+        "apps/ops-agent/src/maintenance-runtime.ts#createMaintenanceRuntime",
+        "packages/cli/src/lib/host-release-attempt.ts#runHostReleaseAttempt",
+        "packages/cli/src/lib/host-release-attempt.ts#startAgentContainer",
+        "packages/cli/src/lib/host-release-attempt.ts#pullGenerationImage",
+        "packages/cli/src/release-helper/revert.ts#generationImages"
       ],
       "typedKinds": ["release.finish", "release.revert"]
     },

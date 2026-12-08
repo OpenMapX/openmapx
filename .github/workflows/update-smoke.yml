@@ -1,7 +1,7 @@
 name: Update smoke
 
 # Installs a release built from the checkout through a local registry and
-# updates it to later releases with an authenticated `system update`, also
+# updates it to later releases with an authenticated `update apply`, also
 # through the failures the update system must contain
 # (scripts/ci/update-smoke.sh). It is expensive and not a required check, so
 # pull requests run it only when they touch what an update executes; main and

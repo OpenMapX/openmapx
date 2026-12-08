@@ -25,10 +25,9 @@ const identity = {
 it("reserves keys durably once and refuses an existing fresh receipt", async () => {
   const store = fixture();
   const r = await store.create(identity);
-  expect(new Set(Object.values(r.steps).map((s) => s.key)).size).toBe(3);
-  expect(
-    Object.values(r.steps).every((s) => /^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/.test(s.key)),
-  ).toBe(true);
+  expect(Object.keys(r.steps)).toEqual(["update"]);
+  expect(r.version).toBe(2);
+  expect(r.steps.update.key).toMatch(/^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/);
   expect(store.read()).toEqual(r);
   expect(readFileSync(store.path, "utf8")).not.toContain("cookie");
   await expect(store.create(identity)).rejects.toThrow(/exists|resume/i);
@@ -36,10 +35,29 @@ it("reserves keys durably once and refuses an existing fresh receipt", async () 
 it("freezes request bytes before sending and prevents conflicting resumption", async () => {
   const store = fixture();
   await store.create(identity);
-  await store.freeze("backup", { name: "backup" });
-  await store.freeze("backup", { name: "backup" });
-  await expect(store.freeze("backup", { name: "other" })).rejects.toThrow(/frozen|changed/i);
-  expect(store.read().steps.backup.body).toEqual({ name: "backup" });
+  await store.freeze("update", { releaseId: "release" });
+  await store.freeze("update", { releaseId: "release" });
+  await expect(store.freeze("update", { releaseId: "other" })).rejects.toThrow(/frozen|changed/i);
+  expect(store.read().steps.update.body).toEqual({ releaseId: "release" });
+});
+it("refuses a receipt an earlier CLI wrote with its own backup, preview and apply", async () => {
+  const store = fixture();
+  const step = (name: string) => ({ key: `update:${name}-0000-0000-0000`, body: null });
+  writeFileSync(
+    store.path,
+    JSON.stringify({
+      ...identity,
+      createBackup: true,
+      version: 1,
+      createdAt: new Date().toISOString(),
+      backupName: "pre-update-00000000-0000-4000-8000-000000000000",
+      steps: { backup: step("backup"), preview: step("preview"), apply: step("apply") },
+    }),
+    { mode: 0o600 },
+  );
+  expect(() => store.read()).toThrow(
+    "This receipt was written by an earlier OpenMapX CLI, which took its own backup and sent its own preview and apply; it cannot be resumed.",
+  );
 });
 it("requires a private receipt parent rather than silently changing permissions", async () => {
   const store = fixture();
@@ -60,7 +78,7 @@ it("refuses a second writer at once while the receipt lock is held", async () =>
   await services.withRecoverableLock(lock, { purpose: "other update" }, async () => {
     await expect(store.create(identity)).rejects.toThrow(/held by other update/);
   });
-  await expect(store.create(identity)).resolves.toMatchObject({ version: 1 });
+  await expect(store.create(identity)).resolves.toMatchObject({ version: 2 });
   expect(existsSync(lock)).toBe(false);
 });
 it("reclaims the receipt lock of a writer that has exited", async () => {
@@ -76,6 +94,6 @@ it("reclaims the receipt lock of a writer that has exited", async () => {
   writeFileSync(lock, JSON.stringify({ ...self, pid: Number(exited.stdout), startTime: null }), {
     mode: 0o600,
   });
-  await expect(store.create(identity)).resolves.toMatchObject({ version: 1 });
+  await expect(store.create(identity)).resolves.toMatchObject({ version: 2 });
   expect(existsSync(lock)).toBe(false);
 });

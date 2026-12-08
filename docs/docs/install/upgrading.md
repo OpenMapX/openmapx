@@ -27,7 +27,7 @@ release manifest. The update runs in this order, and only this order works:
 
 1. Back up.
 2. Check the candidate release with `pnpm openmapx compose release --check`.
-3. Apply it through **Admin → System → Updates** or `pnpm openmapx system update`.
+3. Apply it through **Admin → System → Updates** or `pnpm openmapx update apply`.
    Neither needs a new checkout: the operations agent renders with the release's
    own service files.
 4. Check out the applied release's source revision and reinstall the workspace.
@@ -63,7 +63,7 @@ notes mark the change as breaking. Such a release needs a fresh installation
 with an empty API database and an empty `infra/docker/state`: do not upgrade an
 existing installation to it in place, and do not delete individual state files
 to make it start. Such a release carries a new state epoch in its release
-manifest: `compose release --check`, System → Updates and `system update` refuse
+manifest: `compose release --check`, System → Updates and `update apply` refuse
 it on an installation of another epoch and say that it cannot be applied in
 place.
 
@@ -139,10 +139,13 @@ The coordinated producer preserves Data Manager ownership, drains active work,
 records the update as one maintenance in the operations agent's state and
 observes the original job across API and agent replacement. Keep the backup option enabled.
 
-The host CLI can drive the same public administrative producer when only the panel is
+The host CLI can drive the same update job when only the panel is
 unavailable. If an agent/helper replacement or prerequisite actually failed, inspect
 Activity and host diagnostics and resolve it first. Running the same candidate
-through the CLI does not repair that failure and may create another backup. Run
+through the CLI does not repair that failure and may create another backup. An
+update that stopped part way stays open; finish or revert it with `pnpm openmapx
+update status`, `update finish` and `update revert`, which need no API (see the
+[CLI reference](../developer/cli-reference.md#update)). Run
 it from the checkout of the applied release, with the ID and digest the check
 in step 2 printed.
 
@@ -165,7 +168,7 @@ if it later expires, provide a fresh session for the same administrator and resu
 Replace the checked ID and digest below. The receipt path must be new:
 
 ```bash
-pnpm openmapx system update \
+pnpm openmapx update apply \
   --release-id CHECKED_ID --digest MANIFEST_SHA256 \
   --session-file "$HOME/.local/state/openmapx/admin-session" \
   --receipt "$HOME/.local/state/openmapx/update.json"
@@ -175,36 +178,31 @@ The default API origin is `https://DOMAIN`; `--api-origin https://maps.example.o
 sets it explicitly. Credentials are sent only to that exact HTTPS origin, with
 redirects refused. `--allow-loopback-http` is only for explicit local development.
 
-By default, the command checks for other maintenance work, creates a named backup and waits
-for its matching completion. It then previews a release-only change, verifies
-that configuration, origins, sources and the five application targets are exactly
-as expected, and applies through the real administrator's public API. The server's
-writer and coordinator checks remain authoritative. A refused or incomplete
-outcome is never reported as a successful update.
+The command checks for other maintenance work, then sends the checked release
+to the admin panel's update job through the real administrator's public API and
+observes that job. The job downloads the release's images, takes the named
+pre-update backup and applies the release, exactly as the admin panel does; the
+command takes no backup of its own. The server's writer and coordinator checks
+remain authoritative. A refused or incomplete outcome is never reported as a
+successful update.
 
 The release's images are downloaded before the instance enters maintenance,
 and images already on the host with the pinned digest are not downloaded again.
-The admin panel's guarded update downloads them after the backup and before it
-creates the preview. The CLI workflow above creates the preview first and
-downloads when the apply job starts. A preview stays valid for ten minutes and
-that lifetime is not extended: if the download takes longer, the job fails right
-after the download, before maintenance begins, and tells you to create a new
-preview and apply again; with the CLI that means a new receipt, as described
-below. Rerunning is quick because the images are already on the host. If the registry is unreachable or an image cannot be verified, the
-update also fails at this point: every service keeps running the old release and
-no maintenance state is held. Once maintenance begins, the update only checks the
-frozen release and the pinned images already on the host and never contacts the
+If the registry is unreachable or an image cannot be verified, the update fails
+at this point: every service keeps running the old release and no maintenance
+state is held. Once maintenance begins, the update only checks the frozen
+release and the pinned images already on the host and never contacts the
 registry.
 
 To skip the backup, add `--no-backup`, matching the admin panel's backup choice.
 The receipt retains this choice; use the same flag when resuming that update.
-Without the flag, the command still requires a completed backup before applying.
+An update without a backup cannot be reverted with `update revert`.
 
-Each request's key and body are retained before sending. After a transport error,
+The request's key and body are retained before sending. After a transport error,
 API restart or observation timeout, resume the original receipt:
 
 ```bash
-pnpm openmapx system update \
+pnpm openmapx update apply \
   --release-id CHECKED_ID --digest MANIFEST_SHA256 \
   --session-file "$HOME/.local/state/openmapx/admin-session" \
   --receipt "$HOME/.local/state/openmapx/update.json" --resume
@@ -213,9 +211,10 @@ pnpm openmapx system update \
 An accepted job is observed by its original ID; unknown POST outcomes replay only
 the original key and body. The job itself survives an API restart: the restarted
 API runs its steps again under the same operation keys, so a step that already
-reached the operations agent returns its original operation. A definite refusal stops. An expired preview requires a
-new receipt (and a new backup unless skipped), rather than silently reviewing a different candidate.
-Activity shows `platform.apply` for this workflow. After completion, verify the
+reached the operations agent returns its original operation. A definite refusal stops.
+A receipt written by `system update` of an earlier release cannot be resumed;
+inspect Activity and start again with a new receipt.
+Activity shows `system.update` for this workflow. After completion, verify the
 actual running image digests and health; selected pins alone do not prove a
 running deployment. The session file is preserved so you can decide when to
 remove it.
@@ -316,7 +315,7 @@ images without a release.
 Forks and mirrored registries select their own channel with
 `OPENMAPX_RELEASE` and `OPENMAPX_RELEASE_MANIFEST_REPOSITORY` (see [Configuration](./configuration.md)).
 `services update` keeps the applied release pins and stops before container
-recreation if pulling that pinned release fails. Use System → Updates or the authenticated `system update` workflow
+recreation if pulling that pinned release fails. Use System → Updates or the authenticated `update apply` workflow
 when deliberately applying a newer release.
 
 For local-image workflows, explicit `OPENMAPX_RELEASE=local` disables automatic
@@ -577,7 +576,7 @@ engine data. Avoid `docker system prune --volumes` as an upgrade cleanup step.
 Community extensions have their own versions and update workflow. Use
 **Admin → Extensions** to preview and apply an update. The CLI also provides
 `extensions list`, `extensions preview`, and `extensions update`, including explicit confirmation of
-reviewed grants, code, settings and host ports. They authenticate like `system update`: with
+reviewed grants, code, settings and host ports. They authenticate like `update apply`: with
 `--session-file` and the same private administrator session file, sent only to
 `https://DOMAIN` or `--api-origin`. Follow
 [Community extensions](../administration/community-extensions.md) for the
@@ -600,7 +599,7 @@ number, or refuse a manifest its rules accepted before; it then cannot run that
 extension.
 
 **Before the update.** The update check (**Admin → System → Updates**, or
-`pnpm openmapx system update`) lists the installed extensions the checked
+`pnpm openmapx update apply`) lists the installed extensions the checked
 release cannot run; the CLI also names the component and the protocol it needs.
 The update is not blocked. The listing exists for named releases only. A channel build
 publishes no protocol numbers, so for it the check reports the compatibility of

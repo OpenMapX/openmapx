@@ -43,7 +43,7 @@ export async function retryLifecycleOnRateLimit<T>(call: () => Promise<T>): Prom
 
 /**
  * A client that acts as the operator's administrator session at the API
- * origin, exactly as `system update` does. Each action builds its own after
+ * origin, exactly as `update apply` does. Each action builds its own after
  * `infra/docker/.env` is loaded, reads the session file once, and keeps the
  * same origin and cookie for all of its requests.
  */

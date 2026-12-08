@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { services } from "@openmapx/core/server";
 import { afterEach, assert, expect, it, vi } from "vitest";
 import { releaseProvenance } from "../../core/src/services/__fixtures__/release-provenance";
-import { runSystemUpdate } from "../src/lib/system-update";
+import { runUpdateApply, runUpdateCheck } from "../src/lib/system-update";
 import { SystemUpdateReceiptStore } from "../src/lib/system-update-receipt";
 
 const cleanup: Array<() => Promise<void> | void> = [];
@@ -39,16 +39,13 @@ async function fixture(mode = "success") {
     body: Record<string, unknown>;
     cookie?: string;
   }> = [];
-  const backupId = randomUUID(),
-    applyId = randomUUID();
-  let origin = "",
-    backupName = "",
-    previewPosts = 0,
-    applyPosts = 0,
-    backupPosts = 0,
+  const updateJobId = randomUUID(),
+    checkJobId = randomUUID();
+  let updatePosts = 0,
+    checkPosts = 0,
     polls = 0,
     finished = mode !== "timeout";
-  let preview = services.buildPlatformConfigurationPreview({
+  const preview = services.buildPlatformConfigurationPreview({
     actorId: "admin",
     previewId: randomUUID(),
     authPolicyRevision: "d".repeat(64),
@@ -135,6 +132,7 @@ async function fixture(mode = "success") {
         images: [],
         release: {
           configuredSelector: "main",
+          currentReleaseId: "running",
           availableReleaseId: checked.releaseId,
           availableDigest: mode === "republished" ? "e".repeat(64) : checked.manifestDigest,
           ...(mode === "unknown"
@@ -178,60 +176,47 @@ async function fixture(mode = "success") {
         sources: preview.sources,
         pending: [],
       });
-    if (req.method === "POST" && req.url === "/api/admin/services/backups") {
-      backupPosts++;
-      backupName = body.name;
+    if (req.method === "POST" && req.url === "/api/admin/system/updates/check") {
+      checkPosts++;
+      return send({ ok: true, jobId: checkJobId });
+    }
+    if (req.url?.startsWith(`/api/admin/jobs/${checkJobId}`))
+      return send(detail(checkJobId, "system.update", { operation: "check" }));
+    if (req.method === "POST" && req.url === "/api/admin/system/updates/apply") {
+      updatePosts++;
       if (mode === "forbidden") return send({ error: "denied" }, 403);
-      if (mode === "replay" && backupPosts === 1) return send({ error: "unknown" }, 503);
-      return send({ ok: true, jobId: backupId });
-    }
-    if (req.url?.startsWith(`/api/admin/jobs/${backupId}`))
-      return send(
-        detail(backupId, "backup.operation.run", {
-          backupId: mode === "wrong-backup" ? "different" : backupName,
-        }),
-      );
-    if (req.url === "/api/admin/platform/configuration/preview") {
-      previewPosts++;
-      if (mode === "renew-session" && previewPosts === 1)
+      if (mode === "renew-session" && updatePosts === 1)
         return send({ error: "session expired" }, 401);
-      preview = {
-        ...preview,
-        release: { releaseId: checked.releaseId, manifestDigest: checked.manifestDigest },
-        affectedServiceIds: ["api", "data-manager", "ops-agent", "transitous-runner", "web"],
-        oldOrigin: origin,
-        newOrigin: origin,
-      };
-      if (mode === "wrong-origin")
-        preview = { ...preview, newOrigin: "https://other.example.test" };
-      if (mode === "changed")
-        preview = {
-          ...preview,
-          configuration: { version: 1, backupRetentionDays: { source: "database", value: 14 } },
-        };
-      return send({
-        preview,
-        expiresAt: new Date(Date.now() + (mode === "expired" ? 1000 : 600000)).toISOString(),
-      });
+      if (mode === "lost-update" && updatePosts === 1) return send({ error: "unknown" }, 503);
+      return send({ ok: true, jobId: updateJobId });
     }
-    if (req.url === "/api/admin/platform/configuration/apply") {
-      applyPosts++;
-      if (mode === "lost-apply" && applyPosts === 1) return send({ error: "unknown" }, 503);
-      return send({ ok: true, jobId: applyId }, 202);
-    }
-    if (req.url?.startsWith(`/api/admin/jobs/${applyId}`)) {
+    if (req.url?.startsWith(`/api/admin/jobs/${updateJobId}`)) {
       polls++;
       if (mode === "restart" && polls < 3) return send({ error: "restarting" }, 503);
-      const job = detail(applyId, "platform.apply", {
-        configuration: {
-          outcome: "committed",
-          revisionId: `cfg1_${"a".repeat(43)}`,
-          enabledServiceIds: ["api", "data-manager", "ops-agent", "transitous-runner", "web"],
-          followUp: "complete",
-          cleanupFailed: false,
-          registryUpdateFailed: mode === "incomplete",
-        },
-      });
+      const job = detail(
+        updateJobId,
+        "system.update",
+        mode === "incomplete"
+          ? {
+              operation: "apply",
+              configuration: {
+                outcome: "committed",
+                revisionId: `cfg1_${"a".repeat(43)}`,
+                enabledServiceIds: ["api"],
+                followUp: "complete",
+                cleanupFailed: false,
+                registryUpdateFailed: true,
+              },
+            }
+          : { operation: "apply", updateId: randomUUID(), outcome: "committed" },
+      );
+      if (mode === "partial")
+        Object.assign(job, {
+          status: "failed",
+          error:
+            "The update stopped after the database migration. Finish it, or return to running with the backup pre-update-1.",
+          result: { operation: "apply", outcome: "partial" },
+        });
       if (!finished) Object.assign(job, { status: "running", result: null, finishedAt: null });
       return send(job);
     }
@@ -244,7 +229,7 @@ async function fixture(mode = "success") {
         server.close((err) => (err ? reject(err) : resolve())),
       ),
   );
-  origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   return {
     options: {
       infraDir: root,
@@ -257,35 +242,50 @@ async function fixture(mode = "success") {
       pollMs: 2,
       timeoutMs: mode === "timeout" ? 2000 : 10000,
     },
+    checked,
     requests,
-    counts: () => ({ backupPosts, previewPosts, applyPosts }),
+    counts: () => ({ updatePosts, checkPosts }),
+    posts: () => requests.filter((r) => r.method === "POST").map((r) => r.url),
     finish() {
       finished = true;
     },
   };
 }
-it("backs up then reviews and applies the exact checked release as the administrator session", async () => {
+it("sends the exact checked release to the update job as the administrator session, which takes the backup", async () => {
   const f = await fixture();
-  await runSystemUpdate(f.options);
-  expect(f.counts()).toEqual({ backupPosts: 1, previewPosts: 1, applyPosts: 1 });
+  await runUpdateApply(f.options);
   expect(f.requests.every((r) => r.cookie === "better-auth.session_token=synthetic.signed")).toBe(
     true,
   );
-  expect(f.requests.filter((r) => r.method === "POST").map((r) => r.url)).toEqual([
-    "/api/admin/services/backups",
-    "/api/admin/platform/configuration/preview",
-    "/api/admin/platform/configuration/apply",
-  ]);
-  expect(f.requests.find((r) => r.url.endsWith("/preview"))?.body.changes).toEqual({ version: 1 });
+  expect(f.posts()).toEqual(["/api/admin/system/updates/apply"]);
+  const sent = f.requests.find((r) => r.url === "/api/admin/system/updates/apply");
+  expect(sent?.body).toEqual({
+    confirmation: "UPDATE OPENMAPX",
+    createBackup: true,
+    releaseId: f.checked.releaseId,
+    expectedDigest: f.checked.manifestDigest,
+  });
+  expect(sent?.key).toMatch(/^update:/);
+  expect(f.requests.some((r) => r.url.includes("/backups"))).toBe(false);
 });
-it("prints the extensions the checked release cannot run before it sends the preview, and continues", async () => {
+it("sends --no-backup as createBackup: false and keeps the choice in the receipt", async () => {
+  const f = await fixture();
+  await runUpdateApply({ ...f.options, createBackup: false });
+  expect(f.requests.find((r) => r.url === "/api/admin/system/updates/apply")?.body).toMatchObject({
+    createBackup: false,
+  });
+  const receipt = new SystemUpdateReceiptStore(f.options.receipt).read();
+  expect(receipt.createBackup).toBe(false);
+  expect(Object.keys(receipt.steps)).toEqual(["update"]);
+});
+it("prints the extensions the checked release cannot run before it sends the update, and continues", async () => {
   const f = await fixture("incompatible");
   const printed: string[] = [];
-  await runSystemUpdate({
+  await runUpdateApply({
     ...f.options,
     print: (line) => {
       printed.push(line);
-      if (f.counts().previewPosts > 0) throw Error("printed after the preview was sent");
+      if (f.counts().updatePosts > 0) throw Error("printed after the update was sent");
     },
   });
   expect(printed).toEqual([
@@ -294,21 +294,21 @@ it("prints the extensions the checked release cannot run before it sends the pre
     "maps service tiles needs platform 1.0",
     "weather extension weather needs platform 1.3",
   ]);
-  expect(f.counts()).toEqual({ backupPosts: 1, previewPosts: 1, applyPosts: 1 });
+  expect(f.counts().updatePosts).toBe(1);
 });
 it("says a checked release without extension versions cannot be checked in advance", async () => {
   const f = await fixture("unknown");
   const printed: string[] = [];
-  await runSystemUpdate({ ...f.options, print: (line) => printed.push(line) });
+  await runUpdateApply({ ...f.options, print: (line) => printed.push(line) });
   expect(printed).toEqual([
     "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.",
   ]);
-  expect(f.counts().applyPosts).toBe(1);
+  expect(f.counts().updatePosts).toBe(1);
 });
 it("treats a checked release published again under the same id as unknown", async () => {
   const f = await fixture("republished");
   const printed: string[] = [];
-  await runSystemUpdate({ ...f.options, print: (line) => printed.push(line) });
+  await runUpdateApply({ ...f.options, print: (line) => printed.push(line) });
   expect(printed).toEqual([
     "This build does not say which extension versions it supports, so OpenMapX cannot check your installed extensions in advance. Extensions it cannot run are disabled after the update; nothing is deleted.",
   ]);
@@ -316,98 +316,77 @@ it("treats a checked release published again under the same id as unknown", asyn
 it("prints nothing about extensions when the checked release can run all of them", async () => {
   const f = await fixture();
   const printed: string[] = [];
-  await runSystemUpdate({ ...f.options, print: (line) => printed.push(line) });
+  await runUpdateApply({ ...f.options, print: (line) => printed.push(line) });
   expect(printed).toEqual([]);
-});
-it("skips all backup requests only when explicitly requested", async () => {
-  const f = await fixture();
-  await runSystemUpdate({ ...f.options, createBackup: false });
-  expect(f.counts()).toEqual({ backupPosts: 0, previewPosts: 1, applyPosts: 1 });
-  const receipt = new SystemUpdateReceiptStore(f.options.receipt).read();
-  expect(receipt.createBackup).toBe(false);
-  expect(receipt.steps.backup.body).toBeNull();
 });
 it.each([true, false])(
   "keeps the original backup choice on resume (backup=%s)",
   async (createBackup) => {
     const f = await fixture();
-    await runSystemUpdate({ ...f.options, createBackup });
+    await runUpdateApply({ ...f.options, createBackup });
     const before = f.counts();
     await expect(
-      runSystemUpdate({ ...f.options, resume: true, createBackup: !createBackup }),
+      runUpdateApply({ ...f.options, resume: true, createBackup: !createBackup }),
     ).rejects.toThrow(/backup choice/);
     expect(f.counts()).toEqual(before);
-    await runSystemUpdate({ ...f.options, resume: true, createBackup });
+    await runUpdateApply({ ...f.options, resume: true, createBackup });
     expect(f.counts()).toEqual(before);
   },
 );
-it("still refuses active maintenance when the backup is skipped", async () => {
-  const f = await fixture("active");
-  await expect(runSystemUpdate({ ...f.options, createBackup: false })).rejects.toThrow();
-  expect(f.counts()).toEqual({ backupPosts: 0, previewPosts: 0, applyPosts: 0 });
+it.each(["active", "nonadmin", "forbidden"])("stops safely on %s", async (mode) => {
+  const f = await fixture(mode);
+  await expect(runUpdateApply(f.options)).rejects.toThrow();
+  expect(f.counts().updatePosts).toBe(mode === "forbidden" ? 1 : 0);
+  if (mode === "forbidden") {
+    expect(new SystemUpdateReceiptStore(f.options.receipt).read().steps.update.finalStatus).toBe(
+      403,
+    );
+    await expect(runUpdateApply({ ...f.options, resume: true })).rejects.toThrow();
+    expect(f.counts().updatePosts).toBe(1);
+  }
 });
-it.each(["active", "nonadmin", "forbidden", "wrong-backup", "changed", "wrong-origin", "expired"])(
-  "stops safely on %s before apply",
-  async (mode) => {
-    const f = await fixture(mode);
-    await expect(runSystemUpdate(f.options)).rejects.toThrow();
-    expect(f.counts().applyPosts).toBe(0);
-    if (mode === "forbidden") {
-      expect(f.counts().backupPosts).toBe(1);
-      expect(new SystemUpdateReceiptStore(f.options.receipt).read().steps.backup.finalStatus).toBe(
-        403,
-      );
-      await expect(runSystemUpdate({ ...f.options, resume: true })).rejects.toThrow();
-      expect(f.counts().backupPosts).toBe(1);
-    }
-  },
-);
-it("replays only an unknown POST with the same frozen key and body", async () => {
-  const f = await fixture("replay");
-  await runSystemUpdate(f.options);
-  const posts = f.requests.filter((r) => r.url === "/api/admin/services/backups");
+it("replays an unknown update acceptance with its original key and exact body", async () => {
+  const f = await fixture("lost-update");
+  await runUpdateApply(f.options);
+  const posts = f.requests.filter((r) => r.url === "/api/admin/system/updates/apply");
   expect(posts).toHaveLength(2);
   expect(posts[0]).toEqual(posts[1]);
 });
 it("observes the original job through API restarts", async () => {
   const f = await fixture("restart");
-  await runSystemUpdate(f.options);
-  expect(f.counts().applyPosts).toBe(1);
+  await runUpdateApply(f.options);
+  expect(f.counts().updatePosts).toBe(1);
 });
-it("resumes an observation timeout without making another backup, preview or apply", async () => {
+it("resumes an observation timeout without sending the update again", async () => {
   const f = await fixture("timeout");
-  await expect(runSystemUpdate(f.options)).rejects.toThrow(/resume|timed out/i);
-  const before = f.counts();
-  expect(before).toEqual({ backupPosts: 1, previewPosts: 1, applyPosts: 1 });
+  await expect(runUpdateApply(f.options)).rejects.toThrow(/resume|timed out/i);
+  expect(f.counts().updatePosts).toBe(1);
   f.finish();
-  await runSystemUpdate({ ...f.options, resume: true, timeoutMs: 10000 });
-  expect(f.counts()).toEqual(before);
+  await runUpdateApply({ ...f.options, resume: true, timeoutMs: 10000 });
+  expect(f.counts().updatePosts).toBe(1);
 });
-it("replays an unknown apply acceptance with its original key and exact reviewed body", async () => {
-  const f = await fixture("lost-apply");
-  await runSystemUpdate(f.options);
-  const posts = f.requests.filter((r) => r.url.endsWith("/apply"));
-  expect(posts).toHaveLength(2);
-  expect(posts[0]).toEqual(posts[1]);
-  expect(f.counts().backupPosts).toBe(1);
-});
-it("does not claim success for a committed update with incomplete cleanup", async () => {
+it("does not claim success for a job without a committed update", async () => {
   const f = await fixture("incomplete");
-  await expect(runSystemUpdate(f.options)).rejects.toThrow(/not confirmed complete/);
-  expect(f.counts().applyPosts).toBe(1);
+  await expect(runUpdateApply(f.options)).rejects.toThrow(/not confirmed complete/);
+  expect(f.counts().updatePosts).toBe(1);
 });
-
-it("refreshes an expired session and resumes the same preview without another backup", async () => {
+it("names the job's own reason when the update did not commit", async () => {
+  const f = await fixture("partial");
+  await expect(runUpdateApply(f.options)).rejects.toThrow(
+    "Original administrative job failed: The update stopped after the database migration.",
+  );
+});
+it("refreshes an expired session and resumes the same request", async () => {
   const f = await fixture("renew-session");
-  await expect(runSystemUpdate(f.options)).rejects.toThrow(/refresh.*session.*resume/i);
+  await expect(runUpdateApply(f.options)).rejects.toThrow(/refresh.*session.*resume/i);
   expect(
-    new SystemUpdateReceiptStore(f.options.receipt).read().steps.preview.finalStatus,
+    new SystemUpdateReceiptStore(f.options.receipt).read().steps.update.finalStatus,
   ).toBeUndefined();
   writeFileSync(f.options.sessionFile, "better-auth.session_token=synthetic.fresh", {
     mode: 0o600,
   });
-  await runSystemUpdate({ ...f.options, resume: true });
-  const posts = f.requests.filter((r) => r.url.endsWith("/preview"));
+  await runUpdateApply({ ...f.options, resume: true });
+  const posts = f.requests.filter((r) => r.url === "/api/admin/system/updates/apply");
   expect(posts).toHaveLength(2);
   // The same request again, under the refreshed session.
   expect({ ...posts[0], cookie: undefined }).toEqual({ ...posts[1], cookie: undefined });
@@ -415,5 +394,22 @@ it("refreshes an expired session and resumes the same preview without another ba
     "better-auth.session_token=synthetic.signed",
     "better-auth.session_token=synthetic.fresh",
   ]);
-  expect(f.counts().backupPosts).toBe(1);
+});
+it("checks for a release through the admin panel's job and prints the apply command", async () => {
+  const f = await fixture();
+  const printed: string[] = [];
+  await runUpdateCheck({
+    apiOrigin: f.options.apiOrigin,
+    sessionFile: f.options.sessionFile,
+    allowLoopbackHttp: true,
+    pollMs: 2,
+    print: (line) => printed.push(line),
+  });
+  expect(f.posts()).toEqual(["/api/admin/system/updates/check"]);
+  expect(printed).toEqual([
+    `Checked release: ${f.checked.releaseId}`,
+    `Manifest digest: ${f.checked.manifestDigest}`,
+    "Running release: running",
+    `Apply it: openmapx update apply --release-id ${f.checked.releaseId} --digest ${f.checked.manifestDigest} --session-file <file> --receipt <new private path>`,
+  ]);
 });

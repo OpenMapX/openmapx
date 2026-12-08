@@ -784,7 +784,7 @@ and unrelated API origins are untouched. Synchronous source edits and refresh al
 invalidate catalog/detail/installed snapshots and installed badges.
 
 The private operator CLI uses these same generated operations with one isolated
-`ApiClient` per action, authenticated like `system update`: it reads the
+`ApiClient` per action, authenticated like `update apply`: it reads the
 operator's Better Auth session cookie from `--session-file` once per action and
 sends it, with the origin as `Origin`, only to the HTTPS API origin
 (`https://DOMAIN` or `--api-origin`), with browser credentials omitted and

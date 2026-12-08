@@ -272,7 +272,7 @@ describes how to resolve one whose outcome is unknown.
 - **`update`** re-renders, pulls the selected images, starts their dependencies
   as they are, and then force-recreates only the target containers. The applied
   release pins stay. Select a newer
-  application release through System → Updates or authenticated `system update` after `compose release --check`; see [Upgrading](./upgrading.md).
+  application release through System → Updates or authenticated `update apply` after `compose release --check`; see [Upgrading](./upgrading.md).
   Use `--no-deps` to skip starting the dependencies when they are already healthy.
   For `api` without `--no-deps`, the database migration runs first in a one-off
   container, which can still start or replace the API's dependencies by Compose's
