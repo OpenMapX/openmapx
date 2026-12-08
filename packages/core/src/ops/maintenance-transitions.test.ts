@@ -127,6 +127,7 @@ function record(options: { handoff?: boolean } = {}): MaintenanceRecord {
     appliedRevisionId: null,
     followUp: "not_started",
     fenceOutcome: null,
+    settlementRefusedAt: null,
     cancelRequestedAt: null,
     sequence: 0,
     updatedAt: now.toISOString(),
@@ -706,5 +707,104 @@ describe("release maintenance transitions", () => {
         outcome: "failed_without_effect",
       }),
     ).toBe("conflict");
+  });
+
+  it("settles the fence again on startup after data-manager did not answer", () => {
+    const settling = run(releaseRunning(), exited("rolled_back", null)).record;
+    expect(run(settling, { type: "settle_complete" }).effects).toEqual([]);
+    const t = transitionMaintenance(settling, { type: "startup", fenceDelegated: true }, now);
+    expect(t).toEqual({
+      record: settling,
+      effects: [{ type: "settle_fence", outcome: "contained" }],
+      changed: false,
+    });
+    const notLaunched = run(
+      releaseRecord(),
+      { type: "fence_prepared", fence: fence("prepared") },
+      { type: "apply", apiJobId },
+      { type: "step_start", ordinal: 0 },
+      { type: "step_terminal", ordinal: 0, outcome: "failed_without_effect" },
+      { type: "settle_complete" },
+    ).record;
+    expect(run(notLaunched, { type: "startup", fenceDelegated: true }).effects).toEqual([
+      { type: "settle_fence", outcome: "contained" },
+    ]);
+  });
+
+  it("applies the data links once after a restart between the fence settlement and the links", () => {
+    const fenced = run(
+      releaseRunning(),
+      exited("committed", committedRevisionId),
+      fenceSettled,
+    ).record;
+    const restarted = transitionMaintenance(fenced, { type: "startup", fenceDelegated: true }, now);
+    expect(restarted).toEqual({
+      record: fenced,
+      effects: [{ type: "apply_release_hardlinks", revisionId: committedRevisionId }],
+      changed: false,
+    });
+    const applied = run(restarted.record, hardlinks("applied"));
+    expect(applied.effects).toEqual([{ type: "release_lease" }]);
+    expect(run(applied.record, hardlinks("applied")).changed).toBe(false);
+    const again = run(applied.record, { type: "startup", fenceDelegated: true });
+    expect(again).toMatchObject({ effects: [], changed: false });
+  });
+
+  it("keeps a release settling after data-manager refused its settlement for good", () => {
+    const settling = run(releaseRunning(), exited("committed", committedRevisionId)).record;
+    const refused = run(settling, { type: "settlement_refused" });
+    expect(refused.effects).toEqual([]);
+    expect(refused.record).toMatchObject({
+      state: "settling",
+      fenceOutcome: "applied",
+      settlementRefusedAt: now.toISOString(),
+    });
+    expect(run(refused.record, { type: "settlement_refused" }).changed).toBe(false);
+    expect(run(refused.record, { type: "startup", fenceDelegated: true }).effects).toEqual([]);
+    expect(refusal(refused.record, { type: "resolve", as: "committed" })).toBe("conflict");
+    // The operator's resolution settles the fence; the agent then applies the links.
+    const fenced = run(refused.record, fenceSettled);
+    expect(fenced.effects).toEqual([
+      { type: "apply_release_hardlinks", revisionId: committedRevisionId },
+    ]);
+    expect(run(fenced.record, { type: "startup", fenceDelegated: true }).effects).toEqual([
+      { type: "apply_release_hardlinks", revisionId: committedRevisionId },
+    ]);
+    expect(
+      maintenanceRecordSchema.safeParse({ ...prepared(), settlementRefusedAt: now.toISOString() })
+        .success,
+    ).toBe(false);
+  });
+
+  it("resolves an unknown release by the operator's answer, and never as committed without a revision", () => {
+    const recovering = (applied: string | null): MaintenanceRecord => ({
+      ...run(releaseRunning(), exited("unknown", applied)).record,
+      state: "recovery_required",
+    });
+    expect(refusal(recovering(null), { type: "resolve", as: "committed" })).toBe("conflict");
+    const committed = run(recovering(committedRevisionId), { type: "resolve", as: "committed" });
+    expect(committed.record).toMatchObject({
+      state: "settling",
+      generation: "committed",
+      appliedRevisionId: committedRevisionId,
+      fenceOutcome: "applied",
+      release: { outcome: "unknown" },
+    });
+    expect(committed.effects).toEqual([{ type: "settle_fence", outcome: "applied" }]);
+    const failed = run(recovering(committedRevisionId), { type: "resolve", as: "failed" });
+    expect(failed.record).toMatchObject({
+      generation: "not_committed",
+      appliedRevisionId: null,
+      fenceOutcome: "contained",
+    });
+    const partial: MaintenanceRecord = {
+      ...run(releaseRunning(), exited("partial", committedRevisionId)).record,
+      state: "recovery_required",
+    };
+    expect(run(partial, { type: "resolve", as: "failed" }).record).toMatchObject({
+      generation: "committed",
+      appliedRevisionId: committedRevisionId,
+      fenceOutcome: "applied",
+    });
   });
 });

@@ -39,6 +39,29 @@ describe("maintenance record version 1", () => {
     ).toBe("partial");
   });
 
+  it("reads an in-flight release record and a configuration record with both schemas", () => {
+    const applying = fixture("release-applying.json");
+    const configuration = fixture("configuration-settled.json");
+    for (const schema of [maintenanceRecordSchema, persistedMaintenanceRecordSchema]) {
+      expect(schema.parse(applying)).toMatchObject({
+        state: "applying",
+        generation: "not_started",
+        steps: [{ phase: "release-handoff", state: "attempted" }],
+        fence: { state: "prepared" },
+        release: { outcome: null, hardlinks: null, resolveAttempts: 0 },
+      });
+      expect(schema.parse(configuration)).toMatchObject({
+        state: "settled",
+        generation: "committed",
+        release: null,
+        settlementRefusedAt: null,
+        steps: [{ phase: "configuration-commit" }, { phase: "maintenance-recreate" }],
+      });
+    }
+    expect(toMaintenanceResult(applying)).toEqual(applying);
+    expect(toMaintenanceResult(configuration)).toEqual(configuration);
+  });
+
   it("keeps a later release's fields when it reads and drops them from results", () => {
     const later = fixture("release-later.json");
     expect(maintenanceRecordSchema.safeParse(later).success).toBe(false);

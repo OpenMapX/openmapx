@@ -81,6 +81,7 @@
   "appliedRevisionId": "cfg1_HelperCommittedHelperCommittedHelperCo00000",
   "followUp": "contained",
   "fenceOutcome": "applied",
+  "settlementRefusedAt": null,
   "cancelRequestedAt": null,
   "sequence": 8,
   "updatedAt": "2026-12-02T08:15:00.000Z",

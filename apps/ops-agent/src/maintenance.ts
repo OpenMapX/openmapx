@@ -258,6 +258,7 @@ export function createMaintenance(
       appliedRevisionId: null,
       followUp: "not_started",
       fenceOutcome: null,
+      settlementRefusedAt: null,
       cancelRequestedAt: null,
       sequence: 0,
       updatedAt: input.now.toISOString(),

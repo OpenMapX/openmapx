@@ -66,6 +66,9 @@ export const releaseMaintenanceSchema = z.strictObject({
     .regex(/^[a-f0-9]{64}$/)
     .nullable(),
   resolveAttempts: z.number().int().min(0).max(1),
+  /** The helper's outcome, and the authority on what the update did: the step's
+   * outcome only says whether the step's own work completed, so `partial` leaves
+   * the step `contained` while the generation is `committed`. */
   outcome: z.enum(RELEASE_OUTCOMES).nullable(),
   committedRevisionId: revision.nullable(),
   failedService: z.string().regex(COMPONENT_ID_PATTERN).nullable(),
@@ -96,6 +99,11 @@ const maintenanceRecordObjectSchema = z.strictObject({
   followUp: z.enum(["not_started", "complete", "contained", "unknown"]),
   /** Chosen once when the record enters settling, so a repeated settle sends the same outcome. */
   fenceOutcome: maintenanceFenceOutcomeSchema.nullable(),
+  /** When data-manager refused a release maintenance's settlement for good. The
+   * record stays settling and the agent stops sending the settlement; the
+   * operator's resolution settles the fence. Always null in a configuration one,
+   * which needs recovery instead. */
+  settlementRefusedAt: time.nullable(),
   cancelRequestedAt: time.nullable(),
   sequence: z.number().int().nonnegative().safe(),
   updatedAt: time,
@@ -120,6 +128,7 @@ function checkMaintenancePlan(
         (value.release?.outcome != null && value.steps[0]?.state !== "terminal")
       : value.steps[0]?.phase !== "configuration-commit" ||
         value.release !== null ||
+        value.settlementRefusedAt !== null ||
         value.steps.some((step) => step.phase === "release-handoff")) ||
     value.steps.filter((step) => step.phase === "configuration-commit").length > 1 ||
     value.steps.filter((step) => step.phase === "maintenance-handoff").length > 1 ||
@@ -283,6 +292,18 @@ function nextRunnable(record: MaintenanceRecord): MaintenanceRecordStep | undefi
     : undefined;
 }
 
+/** The revision whose data links a committed release applies once its fence
+ * settled, while they are still due; null otherwise. */
+function releaseHardlinksDue(record: MaintenanceRecord): string | null {
+  const release = record.release;
+  return isReleaseMaintenance(record) &&
+    record.fence?.state === "settled" &&
+    release?.outcome === "committed" &&
+    release.hardlinks === null
+    ? release.committedRevisionId
+    : null;
+}
+
 /**
  * The fence outcome a settlement sends. A release's outcome decides it:
  * `committed` and `partial` leave the new generation applied, `contained` and
@@ -303,6 +324,11 @@ function settlementOutcome(
         : "contained";
     return "contained";
   }
+  return generationOutcome(record);
+}
+
+/** The fence outcome the record's generation implies. */
+function generationOutcome(record: MaintenanceRecord): MaintenanceFenceOutcome {
   return record.generation === "committed"
     ? "applied"
     : record.generation === "not_started"
@@ -375,6 +401,22 @@ export function transitionMaintenance(
           record.state = "recovery_required";
           break;
         }
+      }
+      if (record.state === "settling" && isReleaseMaintenance(record)) {
+        // `settle_complete` repeats nothing for a release maintenance, so this
+        // re-issues its outstanding settlement step: the fence settlement while
+        // data-manager has not settled it (unless it refused for good), then the
+        // committed generation's data links. Both are idempotent, and once the
+        // links are recorded the record is settled and nothing is re-issued.
+        const revisionId = releaseHardlinksDue(record);
+        if (revisionId !== null) effects.push({ type: "apply_release_hardlinks", revisionId });
+        else if (
+          record.fence?.state !== "settled" &&
+          record.fenceOutcome !== null &&
+          record.settlementRefusedAt === null
+        )
+          effects.push({ type: "settle_fence", outcome: record.fenceOutcome });
+        return { record: input, effects, changed: false };
       }
       return unchanged();
     case "apply": {
@@ -522,7 +564,7 @@ export function transitionMaintenance(
         record.followUp = record.generation === "not_started" ? "not_started" : "contained";
       enterSettling(settlementOutcome(record));
       break;
-    case "fence_settled":
+    case "fence_settled": {
       if (record.state === "settled") return unchanged();
       if (record.state !== "settling") refuse("conflict");
       // A release maintenance waits for its data links after the fence settled;
@@ -536,20 +578,11 @@ export function transitionMaintenance(
         refuse("conflict");
       if (record.steps.some(unresolved)) refuse("busy");
       record.fence = dataConfigurationFenceReceiptSchema.parse(event.fence);
-      if (
-        isReleaseMaintenance(record) &&
-        record.release?.outcome === "committed" &&
-        record.release.committedRevisionId !== null &&
-        record.release.hardlinks === null
-      ) {
-        effects.push({
-          type: "apply_release_hardlinks",
-          revisionId: record.release.committedRevisionId,
-        });
-        break;
-      }
-      settleRelease();
+      const revisionId = releaseHardlinksDue(record);
+      if (revisionId !== null) effects.push({ type: "apply_release_hardlinks", revisionId });
+      else settleRelease();
       break;
+    }
     case "release_launched": {
       const target = record.steps[0];
       if (!isReleaseMaintenance(record) || record.state !== "applying" || !target)
@@ -630,6 +663,8 @@ export function transitionMaintenance(
       launched.failedService = event.failedService;
       launched.message = event.message;
       target.state = "terminal";
+      // `partial` leaves the step `contained` (its work did not complete) while
+      // the generation is `committed`; `release.outcome` is the authority.
       target.outcome =
         event.outcome === "committed"
           ? "committed"
@@ -671,6 +706,15 @@ export function transitionMaintenance(
     case "settlement_refused":
       if (record.state === "recovery_required") return unchanged();
       if (record.state !== "settling") refuse("conflict");
+      if (isReleaseMaintenance(record)) {
+        // A release maintenance never needs recovery: its outcome is the
+        // helper's. It stays settling, the agent stops sending the settlement,
+        // and the operator's resolution settles the fence; the agent then
+        // finishes what follows it.
+        if (record.settlementRefusedAt !== null) return unchanged();
+        record.settlementRefusedAt = iso;
+        break;
+      }
       record.state = "recovery_required";
       break;
     case "operator_settled":
@@ -678,8 +722,9 @@ export function transitionMaintenance(
       if (record.state !== "settling") refuse("conflict");
       settleRelease();
       break;
-    case "resolve":
+    case "resolve": {
       if (record.state !== "recovery_required") refuse("conflict");
+      const release = isReleaseMaintenance(record);
       for (const value of record.steps)
         if (value.state === "attempted" || value.outcome === "unknown") {
           value.state = "terminal";
@@ -687,15 +732,20 @@ export function transitionMaintenance(
         }
       if (record.generation === "unknown")
         record.generation = event.as === "committed" ? "committed" : "not_committed";
-      // A release commits the generation its helper rendered, never the candidate's.
-      if (record.generation === "committed" && !record.appliedRevisionId)
-        record.appliedRevisionId = isReleaseMaintenance(record)
-          ? (record.release?.committedRevisionId ?? null)
-          : record.binding.revisionId;
+      if (record.generation === "committed" && !record.appliedRevisionId) {
+        // A release commits the generation its helper rendered, never the
+        // candidate's; without that revision it cannot be resolved as committed.
+        const applied = release ? record.release?.committedRevisionId : record.binding.revisionId;
+        if (!applied) refuse("conflict");
+        record.appliedRevisionId = applied;
+      }
       if (record.generation !== "not_started")
         record.followUp = event.as === "committed" ? "complete" : "contained";
-      enterSettling(settlementOutcome(record));
+      // The resolved generation decides the fence, a release's too: the operator
+      // checked which generation is current, which the helper's `unknown` cannot say.
+      enterSettling(generationOutcome(record));
       break;
+    }
   }
   record.sequence += 1;
   record.updatedAt = iso;
