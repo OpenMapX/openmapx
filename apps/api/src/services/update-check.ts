@@ -64,8 +64,6 @@ const FIRST_CHECK_SPREAD_MS = 600_000;
 const DAILY_SPREAD_MS = 3_600_000;
 const LAST_ERROR_LENGTH = 1000;
 const WAITED_FOR_JOB_TYPES = [...HOST_MUTATING_JOB_TYPES, ...BACKUP_JOB_TYPES];
-/** What `ApiOpsError` says for an error class whose agent message it does not pass on. */
-const GENERIC_OPS_MESSAGE = new ApiOpsError("runtime").message;
 
 let processStartedAt = new Date();
 let processSpread: number | undefined;
@@ -131,12 +129,14 @@ async function observeReleaseStatus(): Promise<ReleaseStatus | ReleaseStatusUnav
 function describeFailure(error: unknown): string {
   let text: string;
   if (error instanceof ApiOpsError) {
+    // What `ApiOpsError` says for an error class whose agent message it does not pass on.
+    const genericMessage = new ApiOpsError("runtime").message;
     const tail = error.failureResult?.diagnostics?.tail ?? [];
     const diagnostic =
       tail.find((entry) => entry.stream === "stderr" && entry.message.trim().length > 0) ??
       tail.find((entry) => entry.message.trim().length > 0);
     const said =
-      error.message !== GENERIC_OPS_MESSAGE
+      error.message !== genericMessage
         ? error.message
         : diagnostic
           ? diagnostic.message.trim()

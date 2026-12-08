@@ -59,7 +59,7 @@ export function UpdateOutcomeBanner({ update }: { update: AdminSystemUpdate }) {
         return t("outcomeCommitted", { to: update.toRelease });
       case "contained":
         return update.message
-          ? t("outcomeContained", { from, reason: update.message.replace(/[.\s]+$/, "") })
+          ? t("outcomeContained", { from, message: update.message.replace(/[.\s]+$/, "") })
           : t("outcomeContainedNoReason", { from });
       case "rolled_back":
         return update.failedService

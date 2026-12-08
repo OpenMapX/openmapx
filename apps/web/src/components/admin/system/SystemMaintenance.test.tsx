@@ -621,7 +621,14 @@ describe("the Updates page", () => {
     status({ update: { ...openPartial, open: false, outcome: null, phase: "resolving" } });
     const { SystemMaintenance } = await import("./SystemMaintenance");
     render(<SystemMaintenance section="updates" />);
-    expect(screen.getByText("Current step: resolving")).toBeVisible();
+    expect(screen.getByText("Current step: continuing the interrupted update")).toBeVisible();
+  });
+
+  it("shows a step it has no words for as the updater names it", async () => {
+    status({ update: { ...openPartial, open: false, outcome: null, phase: "revert-start" } });
+    const { SystemMaintenance } = await import("./SystemMaintenance");
+    render(<SystemMaintenance section="updates" />);
+    expect(screen.getByText("Current step: revert-start")).toBeVisible();
   });
 
   it.each([
