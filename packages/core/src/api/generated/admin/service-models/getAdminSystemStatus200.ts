@@ -20,6 +20,8 @@ export type GetAdminSystemStatus200 = {
   engineHolds?: GetAdminSystemStatus200EngineHoldsItem[];
   drift?: GetAdminSystemStatus200Drift;
   environmentChanged?: boolean;
+  /** @nullable */
+  revertEnvironmentChanged?: boolean | null;
   lastCheck?: GetAdminSystemStatus200LastCheck;
   lastCheckUnreadable?: true;
   nextCheckAt?: string | null;

@@ -122,7 +122,12 @@ function coreImages(
 
 type StatusUpdateFields = Pick<
   AdminSystemStatus,
-  "update" | "lastUpdateUnreadable" | "heldRoots" | "engineHolds" | "environmentChanged"
+  | "update"
+  | "lastUpdateUnreadable"
+  | "heldRoots"
+  | "engineHolds"
+  | "environmentChanged"
+  | "revertEnvironmentChanged"
 >;
 
 /** The pre-update backup's time from the agent's backup list; null when it cannot be read there. */
@@ -144,12 +149,26 @@ async function backupCreatedAt(backupId: string, identity: string): Promise<stri
  * The newest update as the Updates page shows it, from `release.status`. The
  * backup list is read only when the page names the backup's time: while the
  * update is open, and after a return to the previous release.
+ *
+ * An update whose newest attempt ended `partial` or `unknown` stays open. A
+ * closed one reporting such an outcome therefore has a newer finish or revert
+ * attempt whose helper has not written progress yet, and the progress is the
+ * earlier attempt's: it is reported as running, without that outcome.
  */
 async function updateState(identity: string): Promise<StatusUpdateFields> {
   const status = await readReleaseStatus();
   if ("unavailable" in status)
-    return { update: null, lastUpdateUnreadable: true, environmentChanged: false };
-  const { update, progress } = status;
+    return {
+      update: null,
+      lastUpdateUnreadable: true,
+      environmentChanged: false,
+      revertEnvironmentChanged: null,
+    };
+  const { update } = status;
+  const stale =
+    !status.open &&
+    (status.progress?.outcome === "partial" || status.progress?.outcome === "unknown");
+  const progress = stale ? null : status.progress;
   const outcome = progress?.outcome ?? null;
   const backupId = update?.backupId ?? null;
   const createdAt =
@@ -173,6 +192,7 @@ async function updateState(identity: string): Promise<StatusUpdateFields> {
     ...(status.heldRoots?.length ? { heldRoots: status.heldRoots } : {}),
     ...(status.engineHolds?.length ? { engineHolds: status.engineHolds } : {}),
     environmentChanged: status.environmentChanged ?? false,
+    revertEnvironmentChanged: status.open ? (status.revertEnvironmentChanged ?? null) : null,
   };
 }
 

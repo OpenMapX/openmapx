@@ -124,8 +124,11 @@ async function fixture(mode = "success") {
       }
       return send({ jobs: [], total: 0 });
     }
+    // A later API's response: fields this release does not know, at every level.
+    const later = mode === "later-api" ? { laterField: { any: "value" } } : {};
     if (req.url === "/api/admin/system")
       return send({
+        ...later,
         deployment: {
           dockerAvailable: true,
           composeRendered: true,
@@ -134,18 +137,25 @@ async function fixture(mode = "success") {
         },
         images: [],
         release: {
+          ...later,
           configuredSelector: "main",
           currentReleaseId: "running",
           availableReleaseId: checked.releaseId,
-          availableDigest: mode === "republished" ? "e".repeat(64) : checked.manifestDigest,
+          availableDigest:
+            mode === "republished"
+              ? "e".repeat(64)
+              : mode === "malformed-digest"
+                ? "not-a-digest"
+                : checked.manifestDigest,
           ...(mode === "unknown"
             ? {}
             : {
-                availableExtensionProtocols: { platform: "1.0", webPlatform: "2.0" },
+                availableExtensionProtocols: { ...later, platform: "1.0", webPlatform: "2.0" },
                 availableIncompatibleExtensions:
-                  mode === "incompatible"
+                  mode === "incompatible" || mode === "later-api"
                     ? [
                         {
+                          ...later,
                           extensionId: "maps",
                           kind: "integration",
                           id: "overlay",
@@ -317,6 +327,18 @@ it("prints the extensions the checked release cannot run before it sends the upd
   ]);
   expect(f.counts().updatePosts).toBe(1);
 });
+it("reads a later API's status, with fields this release does not know, before it sends the update", async () => {
+  const f = await fixture("later-api");
+  const printed: string[] = [];
+  await runUpdateApply({ ...f.options, print: (line) => printed.push(line) });
+  expect(printed).toEqual([
+    "After this update, OpenMapX will disable 2 extensions that this release cannot run: maps, weather. Update or remove them first, or continue and update them once compatible versions exist.",
+    "maps integration overlay needs webPlatform 1.0",
+    "maps service tiles needs platform 1.0",
+    "weather extension weather needs platform 1.3",
+  ]);
+  expect(f.counts().updatePosts).toBe(1);
+});
 it("says a checked release without extension versions cannot be checked in advance", async () => {
   const f = await fixture("unknown");
   const printed: string[] = [];
@@ -467,4 +489,33 @@ it("checks for a release through the admin panel's job and prints the apply comm
     "Running release: running",
     `Apply it: openmapx update apply --release-id ${f.checked.releaseId} --digest ${f.checked.manifestDigest} --session-file <file> --receipt <new private path>`,
   ]);
+});
+it("prints the checked release from a later API's status, with fields this release does not know", async () => {
+  const f = await fixture("later-api");
+  const printed: string[] = [];
+  await runUpdateCheck({
+    apiOrigin: f.options.apiOrigin,
+    sessionFile: f.options.sessionFile,
+    allowLoopbackHttp: true,
+    pollMs: 2,
+    print: (line) => printed.push(line),
+  });
+  expect(printed).toEqual([
+    `Checked release: ${f.checked.releaseId}`,
+    `Manifest digest: ${f.checked.manifestDigest}`,
+    "Running release: running",
+    `Apply it: openmapx update apply --release-id ${f.checked.releaseId} --digest ${f.checked.manifestDigest} --session-file <file> --receipt <new private path>`,
+  ]);
+});
+it("still refuses a status whose fields it reads are malformed", async () => {
+  const f = await fixture("malformed-digest");
+  await expect(
+    runUpdateCheck({
+      apiOrigin: f.options.apiOrigin,
+      sessionFile: f.options.sessionFile,
+      allowLoopbackHttp: true,
+      pollMs: 2,
+      print: () => undefined,
+    }),
+  ).rejects.toThrow();
 });

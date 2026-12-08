@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -293,11 +293,21 @@ describe("the Updates page", () => {
     expect(screen.queryByText(/Configured channel/)).toBeNull();
   });
 
-  it("finishes the open update it names", async () => {
+  it("asks for confirmation, without a typed phrase, before finishing the open update it names", async () => {
+    const user = userEvent.setup();
     status({ update: openPartial });
     const { SystemMaintenance } = await import("./SystemMaintenance");
     render(<SystemMaintenance section="updates" />);
-    await userEvent.click(screen.getByRole("button", { name: "Finish update" }));
+    await user.click(screen.getByRole("button", { name: "Finish update" }));
+    expect(mocks.mutate).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText(
+        "This continues the update to 1.1.0: it migrates the database if needed and replaces the affected services. Running data jobs are interrupted.",
+      ),
+    ).toBeVisible();
+    expect(within(dialog).queryByRole("textbox")).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Finish update" }));
     expect(mocks.mutate).toHaveBeenCalledWith({
       path: "updates/finish",
       updateId: openPartial.updateId,
@@ -305,9 +315,20 @@ describe("the Updates page", () => {
     });
   });
 
-  it("requires the typed confirmation and names the backup time before reverting", async () => {
+  it("closes the finish confirmation on cancel without finishing", async () => {
     const user = userEvent.setup();
     status({ update: openPartial });
+    const { SystemMaintenance } = await import("./SystemMaintenance");
+    render(<SystemMaintenance section="updates" />);
+    await user.click(screen.getByRole("button", { name: "Finish update" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it("requires the typed confirmation and names the backup time before reverting", async () => {
+    const user = userEvent.setup();
+    status({ update: openPartial, revertEnvironmentChanged: false });
     const { SystemMaintenance } = await import("./SystemMaintenance");
     render(<SystemMaintenance section="updates" />);
     await user.click(await screen.findByRole("button", { name: "Return to 1.0.0" }));
@@ -318,6 +339,7 @@ describe("the Updates page", () => {
     ).toBeVisible();
     expect(screen.getByText("This restores the pre-update backup pre-update-1.")).toBeVisible();
     expect(screen.queryByText(/has changed since this configuration was applied/)).toBeNull();
+    expect(screen.queryByText(/could not be compared/)).toBeNull();
     expect(screen.getByRole("button", { name: "Return to 1.0.0" })).toBeDisabled();
     await user.type(screen.getByRole("textbox"), "REVERT OPENMAPX");
     expect(screen.getByRole("button", { name: "Return to 1.0.0" })).toBeEnabled();
@@ -329,9 +351,10 @@ describe("the Updates page", () => {
     });
   });
 
-  it("warns in the return dialog that .env changed since the configuration was applied", async () => {
+  it("warns in the return dialog that .env differs from the configuration it returns to", async () => {
     const user = userEvent.setup();
-    status({ update: openPartial, environmentChanged: true });
+    // The current configuration recorded today's .env; the earlier one did not.
+    status({ update: openPartial, environmentChanged: false, revertEnvironmentChanged: true });
     const { SystemMaintenance } = await import("./SystemMaintenance");
     render(<SystemMaintenance section="updates" />);
     await user.click(screen.getByRole("button", { name: "Return to 1.0.0" }));
@@ -340,6 +363,42 @@ describe("the Updates page", () => {
         ".env has changed since this configuration was applied. The services will start with today's .env.",
       ),
     ).toBeVisible();
+  });
+
+  it("says the return dialog's .env comparison could not be made, never that .env is unchanged", async () => {
+    const user = userEvent.setup();
+    status({ update: openPartial, environmentChanged: false, revertEnvironmentChanged: null });
+    const { SystemMaintenance } = await import("./SystemMaintenance");
+    render(<SystemMaintenance section="updates" />);
+    await user.click(screen.getByRole("button", { name: "Return to 1.0.0" }));
+    expect(screen.getByText(".env could not be compared")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Whether .env has changed since this configuration was applied could not be compared. The services will start with today's .env.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("shows the running release's version and when it was created", async () => {
+    status({
+      release: { currentVersion: "1.2.0", currentCreatedAt: "2026-11-01T00:00:00.000Z" },
+    });
+    const { SystemMaintenance } = await import("./SystemMaintenance");
+    render(<SystemMaintenance section="updates" />);
+    expect(screen.getByText("Current release (pinned): 1.2.0")).toBeVisible();
+    expect(screen.getByText(/^Created .+/)).toBeVisible();
+  });
+
+  it("shows a running main build by its release and short source revision", async () => {
+    status({
+      release: { currentReleaseId: "main-20261101", currentSourceRevision: "a".repeat(40) },
+    });
+    const { SystemMaintenance } = await import("./SystemMaintenance");
+    render(<SystemMaintenance section="updates" />);
+    expect(
+      screen.getByText("Current release (pinned): main-20261101, build of aaaaaaa"),
+    ).toBeVisible();
+    expect(screen.queryByText(/^Created /)).toBeNull();
   });
 
   it("offers no return for an open update without a backup, and reads an outcome-less one as unknown", async () => {

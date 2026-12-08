@@ -36,6 +36,24 @@ class HttpFailure extends Error {
   }
 }
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const releaseFields = adminSystemStatusSchema.shape.release.shape;
+const incompatibleEntry = releaseFields.availableIncompatibleExtensions.unwrap().element;
+/**
+ * The admin status fields this CLI reads, validated as the API declares
+ * them; other fields are ignored, so an API of a later release can add some.
+ */
+const systemStatusReadSchema = z.looseObject({
+  release: z.looseObject({
+    currentReleaseId: releaseFields.currentReleaseId,
+    availableReleaseId: releaseFields.availableReleaseId,
+    availableDigest: releaseFields.availableDigest,
+    refusal: z.looseObject({ message: z.string().min(1).max(512) }).optional(),
+    availableExtensionProtocols: z
+      .looseObject(releaseFields.availableExtensionProtocols.unwrap().shape)
+      .optional(),
+    availableIncompatibleExtensions: z.array(z.looseObject(incompatibleEntry.shape)).optional(),
+  }),
+});
 /** The configured release selection, so a resumed update notices that it changed. */
 const selectionIdentity = (infraDir: string) =>
   createHash("sha256")
@@ -174,7 +192,7 @@ export async function runUpdateCheck(options: UpdateCheckOptions): Promise<{ job
     await client.request("/api/admin/system/updates/check", "POST", {}),
   );
   await client.observe(accepted.jobId, "system.update", actor.user.id);
-  const { release } = await client.get("/api/admin/system", adminSystemStatusSchema);
+  const { release } = await client.get("/api/admin/system", systemStatusReadSchema);
   if (!release.availableReleaseId || !release.availableDigest) {
     print("The check found no release.");
     return { jobId: accepted.jobId };
@@ -324,10 +342,10 @@ export async function runUpdateApply(options: UpdateApplyOptions): Promise<{ job
    */
   async function printExtensionCompatibility() {
     const print = options.print ?? ((line: string) => console.log(line));
-    let release: z.infer<typeof adminSystemStatusSchema>["release"] | undefined;
+    let release: z.infer<typeof systemStatusReadSchema>["release"] | undefined;
     try {
       const response = await request("/api/admin/system");
-      release = adminSystemStatusSchema.parse(response).release;
+      release = systemStatusReadSchema.parse(response).release;
     } catch {
       release = undefined;
     }

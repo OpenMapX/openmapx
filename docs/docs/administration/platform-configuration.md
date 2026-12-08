@@ -24,8 +24,9 @@ unavailable on hosted deployments. The hosted Data workspace offers Transit and 
 The release channel is a select of `stable`, `preview` and `main`; its last option,
 **Exact version or digest**, opens a text field for an exact version, a digest or
 `local`. When the checked channel offers a release older than the running one, the
-instance stays on its release and takes the first newer release of that channel. The default `stable` fails, without falling back to a faster channel,
-while no stable release has been published. `preview` follows named prereleases. An
+instance stays on its release and takes the first newer release of that channel.
+The default `stable` fails, without falling back to a faster channel, while no
+stable release has been published. `preview` follows named prereleases. An
 instance that tracks `main` sets `OPENMAPX_RELEASE=main` in `infra/docker/.env`.
 
 Use **Preview changes** to review the exact origin, affected services and warnings.

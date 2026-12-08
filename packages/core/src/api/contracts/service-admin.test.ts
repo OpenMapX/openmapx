@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { serviceManifestSchema } from "@openmapx/extension-contracts/service";
 import { describe, expect, it } from "vitest";
-import { OPS_RESULT_SCHEMAS } from "../../ops/contract";
+import { OPS_RESULT_SCHEMAS, RELEASE_ROOT_HOLD_REASONS } from "../../ops/contract";
 import { SERVICE_ACTIONS } from "../../ops/service-results";
 import { routeJsonSchema } from "../schema";
 import type { AdminOperation } from "./admin";
@@ -468,6 +468,26 @@ describe("canonical complete service administration contracts", () => {
     expect(
       contracts.adminServiceSummarySchema.safeParse({ ...summary, restartCount: -1 }).success,
     ).toBe(false);
+  });
+  it("declares the held roots and engine holds the agent's release.status reports", () => {
+    const statusFields = contracts.adminSystemStatusSchema.shape;
+    const agentFields = OPS_RESULT_SCHEMAS["release.status"].shape;
+    const heldRoots = RELEASE_ROOT_HOLD_REASONS.map((reason) => ({
+      leaseId: "33333333-3333-4333-8333-333333333333",
+      reason,
+      since: at,
+    }));
+    expect(agentFields.heldRoots.parse(heldRoots)).toEqual(heldRoots);
+    expect(statusFields.heldRoots.parse(heldRoots)).toEqual(heldRoots);
+    const hold = { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: "pg:18" };
+    expect(statusFields.engineHolds.parse([hold])).toEqual([hold]);
+    for (const wider of [
+      { ...hold, serviceId: "Later_Service" },
+      { ...hold, heldImage: "a b" },
+    ]) {
+      expect(agentFields.engineHolds.safeParse([wider]).success).toBe(false);
+      expect(statusFields.engineHolds.safeParse([wider]).success).toBe(false);
+    }
   });
   it("derives complete data inventory from actual ops schemas and keeps public backup count names", () => {
     expect(OPS_RESULT_SCHEMAS["data.inspect"].parse(data)).toEqual(data);

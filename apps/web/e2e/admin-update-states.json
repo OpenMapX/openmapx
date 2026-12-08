@@ -107,7 +107,8 @@
           "createdAt": "2026-12-08T09:12:41.000Z"
         }
       },
-      "environmentChanged": true
+      "environmentChanged": true,
+      "revertEnvironmentChanged": true
     }
   },
   "unreadable": {

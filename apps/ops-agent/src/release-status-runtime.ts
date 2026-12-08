@@ -88,7 +88,25 @@ export async function releaseStatus(
     ...(heldRoots.length ? { heldRoots } : {}),
     ...currentEngineHolds(deps.infraDir),
     ...environmentChanged(deps.infraDir),
+    ...(open ? revertEnvironmentChanged(deps.infraDir, update.from.revisionId) : {}),
   };
+}
+
+/**
+ * Whether `.env` differs from what the generation a revert returns to
+ * recorded of it; nothing when that record cannot be read.
+ */
+function revertEnvironmentChanged(
+  infraDir: string,
+  revisionId: string,
+): { revertEnvironmentChanged?: boolean } {
+  try {
+    return {
+      revertEnvironmentChanged: services.environmentDifference(infraDir, revisionId).changed,
+    };
+  } catch {
+    return {};
+  }
 }
 
 /**

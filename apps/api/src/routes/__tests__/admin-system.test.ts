@@ -29,6 +29,8 @@ const systemInspection = {
     availableReleaseId: "release-123",
     availableVersion: "0.1.0-alpha.1",
     availableDigest: "a".repeat(64),
+    currentSourceRevision: "c".repeat(40),
+    currentCreatedAt: "2026-11-01T00:00:00.000Z",
   },
   services: [apiService],
 };
@@ -246,6 +248,9 @@ describe("admin system routes", () => {
     expect(response.statusCode).toBe(200);
     expect(response.json().deployment.maintenanceReady).toBe(true);
     expect(response.json().release).toEqual(systemInspection.release);
+    // The running release's revision and build time survive the response schema.
+    expect(response.json().release.currentSourceRevision).toBe("c".repeat(40));
+    expect(response.json().release.currentCreatedAt).toBe("2026-11-01T00:00:00.000Z");
     expect(response.json().images[0]).toEqual({
       id: "api",
       name: "api",
@@ -399,6 +404,62 @@ describe("admin system routes", () => {
         engineHolds: [engineHold],
         environmentChanged: true,
       });
+    });
+
+    it("reports the revert's .env comparison while open, and null when the agent cannot compare", async () => {
+      const open = {
+        update: recordedUpdate("pre-update-1"),
+        progress: progressOf("partial"),
+        open: true,
+      };
+      readReleaseStatus.mockResolvedValueOnce({ ...open, revertEnvironmentChanged: true });
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        revertEnvironmentChanged: true,
+      });
+      readReleaseStatus.mockResolvedValueOnce({ ...open, revertEnvironmentChanged: false });
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        revertEnvironmentChanged: false,
+      });
+      readReleaseStatus.mockResolvedValueOnce(open);
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        revertEnvironmentChanged: null,
+      });
+      readReleaseStatus.mockResolvedValueOnce({ unavailable: true, unreadable: true });
+      expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
+        revertEnvironmentChanged: null,
+      });
+    });
+
+    it.each(["partial", "unknown"])(
+      "reports a closed update's earlier %s outcome as none while the next attempt starts",
+      async (outcome) => {
+        // Right after Finish or Return the agent wrote the new attempt, whose
+        // helper has not written progress yet: the progress is the earlier
+        // attempt's, and the update reads as closed.
+        readReleaseStatus.mockResolvedValueOnce({
+          update: recordedUpdate("pre-update-1"),
+          progress: progressOf(outcome),
+          open: false,
+        });
+        const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+        expect(body.update).toMatchObject({
+          outcome: null,
+          phase: null,
+          open: false,
+          failedService: null,
+          message: null,
+        });
+      },
+    );
+
+    it("keeps a closed update's final outcome", async () => {
+      readReleaseStatus.mockResolvedValueOnce({
+        update: recordedUpdate("pre-update-1"),
+        progress: progressOf("rolled_back"),
+        open: false,
+      });
+      const body = (await app.inject({ method: "GET", url: "/admin/system" })).json();
+      expect(body.update).toMatchObject({ outcome: "rolled_back", failedService: "api" });
     });
 
     it("names the backup without a time when the backup list cannot be read or lacks it", async () => {

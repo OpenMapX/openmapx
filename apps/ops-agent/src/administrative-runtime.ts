@@ -814,6 +814,7 @@ export function createDefaultReleaseEffects(
               : {}),
             currentSequence: applied.manifest.sourceSequence,
             ...(currentSourceRevision ? { currentSourceRevision } : {}),
+            currentCreatedAt: applied.manifest.createdAt,
             ...(currentImagesBytes !== undefined ? { currentImagesBytes } : {}),
           }
         : {}),

@@ -1,5 +1,6 @@
 import z from "zod/v4";
 import type { ReleaseOutcome } from "../../../ops/release-helper-records";
+import { engineHoldSchema, releaseRootHoldSchema } from "../../../ops/release-holds";
 import { RELEASE_REFUSAL_CODES, RELEASE_RELATIONS } from "../../../services/release-selection";
 import { storageStatusSchema, unavailableSchema } from "../../../storage/storage-schema";
 import { type AdminOperation, adminCommonResponses, adminJson } from "../admin";
@@ -82,32 +83,19 @@ export const adminSystemStatusSchema = z.strictObject({
   /** Present, with `update` null, when the agent did not say: unknown, not "no update". */
   lastUpdateUnreadable: z.literal(true).optional(),
   /** Finish or revert roots the agent keeps held because their state cannot be read. */
-  heldRoots: z
-    .array(
-      z.strictObject({
-        leaseId: z.uuid(),
-        reason: z.enum(["attempts_unreadable", "row_unreadable", "maintenance_unreadable"]),
-        since: isoTimeSchema,
-      }),
-    )
-    .max(64)
-    .optional(),
+  heldRoots: z.array(releaseRootHoldSchema).max(64).optional(),
   /** Services the PostgreSQL major guard keeps at an earlier image. */
-  engineHolds: z
-    .array(
-      z.strictObject({
-        serviceId: z.string().max(64),
-        imageMajor: z.number().int().positive(),
-        foundMajors: z.array(z.number().int().positive()).max(16),
-        heldImage: z.string().max(512),
-      }),
-    )
-    .max(64)
-    .optional(),
+  engineHolds: z.array(engineHoldSchema).max(64).optional(),
   /** How many services differ from the current configuration; null when unknown. */
   drift: z.strictObject({ count: z.number().int().nonnegative() }).nullable().optional(),
   /** Whether `.env` changed since the last apply; false when the agent does not say. */
   environmentChanged: z.boolean().optional(),
+  /**
+   * Whether `.env` differs from what the generation a return to the open
+   * update's previous release starts with recorded of it; null when no update
+   * is open or the agent could not compare them.
+   */
+  revertEnvironmentChanged: z.boolean().nullable().optional(),
   /** Null before the first scheduled check; see `lastCheckUnreadable`. */
   lastCheck: adminSystemUpdateCheckSchema.nullable().optional(),
   /** Present, with `lastCheck` null, when the check's record could not be read. */
@@ -152,6 +140,8 @@ export const adminSystemStatusSchema = z.strictObject({
       .string()
       .regex(/^[a-f0-9]{40}$/)
       .optional(),
+    /** When the running release was built. */
+    currentCreatedAt: isoTimeSchema.optional(),
     currentImagesBytes: z.number().int().nonnegative().safe().optional(),
     /**
      * The checked release's extension protocols. Absent when it publishes

@@ -149,6 +149,39 @@ export function UpdatePhases({ update }: { update: AdminSystemUpdate }) {
   );
 }
 
+/**
+ * The running release: its version, or for a build without one its release
+ * and short source revision, and when it was created. Only an answered
+ * inspection names the channel; without one, a missing pin is unknown.
+ */
+export function RunningRelease({ release }: { release: Release | undefined }) {
+  const t = useTranslations("adminSystem.maintenance");
+  const format = useAdminFormat();
+  if (release?.configuredSelector === undefined)
+    return <Typography variant="body2">{t("currentReleaseUnknown")}</Typography>;
+  if (!release.currentReleaseId)
+    return <Typography variant="body2">{t("currentReleaseNone")}</Typography>;
+  return (
+    <>
+      <Typography variant="body2">
+        {release.currentVersion
+          ? t("currentRelease", { release: release.currentVersion })
+          : release.currentSourceRevision
+            ? t("currentReleaseBuild", {
+                release: release.currentReleaseId,
+                sha: release.currentSourceRevision.slice(0, 7),
+              })
+            : t("currentRelease", { release: release.currentReleaseId })}
+      </Typography>
+      {release.currentCreatedAt && (
+        <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+          {t("currentReleaseCreated", { createdAt: format.timestamp(release.currentCreatedAt) })}
+        </Typography>
+      )}
+    </>
+  );
+}
+
 /** When the scheduled check last ran, how it ended, its last success and failure, and when it runs next. */
 export function UpdateCheckSummary({ status }: { status: AdminSystemStatus }) {
   const t = useTranslations("adminSystem.maintenance");
@@ -332,15 +365,20 @@ export function EngineHolds({ holds }: { holds: NonNullable<AdminSystemStatus["e
 }
 
 /**
- * While an update is open: only its outcome, **Finish update** and
- * **Return to <previous release>**, which asks for the typed confirmation.
+ * While an update is open: only its outcome, **Finish update**, which asks
+ * for confirmation, and **Return to <previous release>**, which asks for the
+ * typed confirmation.
  */
 export function OpenUpdatePanel({
   update,
   heldRoots,
-  environmentChanged,
+  revertEnvironmentChanged,
   disabled,
   onFinish,
+  finishDialogOpen,
+  onFinishDialogChange,
+  finishPending,
+  finishRejection,
   onRevert,
   revertDialogOpen,
   onRevertDialogChange,
@@ -349,11 +387,16 @@ export function OpenUpdatePanel({
 }: {
   update: AdminSystemUpdate;
   heldRoots: number;
-  environmentChanged: boolean;
+  /** Whether `.env` differs from what the configuration the return restores recorded; null when unknown. */
+  revertEnvironmentChanged: boolean | null;
   disabled: boolean;
   onFinish: () => void;
+  /** Each confirmation dialog stays open until its action is accepted or cancelled. */
+  finishDialogOpen: boolean;
+  onFinishDialogChange: (open: boolean) => void;
+  finishPending: boolean;
+  finishRejection?: ReactNode;
   onRevert: () => void;
-  /** The confirmation dialog stays open until the return is accepted or cancelled. */
   revertDialogOpen: boolean;
   onRevertDialogChange: (open: boolean) => void;
   revertPending: boolean;
@@ -365,6 +408,7 @@ export function OpenUpdatePanel({
   const setDialogOpen = onRevertDialogChange;
   const backup = update.backup;
   const returnLabel = t("returnTo", { release: update.fromRelease });
+  const finishLabel = t("finishUpdate");
   return (
     <Paper component="section" variant="outlined" sx={{ p: 2, overflowWrap: "anywhere" }}>
       <Stack sx={{ gap: 1.5 }}>
@@ -386,8 +430,12 @@ export function OpenUpdatePanel({
           direction={{ xs: "column", sm: "row" }}
           sx={{ gap: 1, "& .MuiButton-root": { whiteSpace: "nowrap" } }}
         >
-          <Button variant="contained" disabled={disabled} onClick={onFinish}>
-            {t("finishUpdate")}
+          <Button
+            variant="contained"
+            disabled={disabled}
+            onClick={() => onFinishDialogChange(true)}
+          >
+            {finishLabel}
           </Button>
           <Button
             variant="outlined"
@@ -402,6 +450,30 @@ export function OpenUpdatePanel({
           </Button>
         </Stack>
       </Stack>
+      <Dialog
+        open={finishDialogOpen}
+        onClose={finishPending ? undefined : () => onFinishDialogChange(false)}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle>{finishLabel}</DialogTitle>
+        <DialogContent>
+          <Stack sx={{ gap: 2, pt: 0.5, overflowWrap: "anywhere" }}>
+            <Typography variant="body2">
+              {t("finishConfirmation", { to: update.toRelease })}
+            </Typography>
+            {finishRejection}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={finishPending} onClick={() => onFinishDialogChange(false)}>
+            {tCommon("cancel")}
+          </Button>
+          <Button variant="contained" disabled={finishPending} onClick={onFinish}>
+            {finishLabel}
+          </Button>
+        </DialogActions>
+      </Dialog>
       <Dialog
         open={revertDialogOpen}
         onClose={revertPending ? undefined : () => setDialogOpen(false)}
@@ -419,10 +491,16 @@ export function OpenUpdatePanel({
                 ? t("revertConfirmation", { createdAt: backup.createdAt })
                 : t("revertConfirmationNoTime", { backup: backup?.name ?? "" })}
             </Typography>
-            {environmentChanged && (
+            {revertEnvironmentChanged === true && (
               <Alert severity="warning">
                 <AlertTitle>{t("revertEnvironmentTitle")}</AlertTitle>
                 {t("revertEnvironment")}
+              </Alert>
+            )}
+            {revertEnvironmentChanged === null && (
+              <Alert severity="warning">
+                <AlertTitle>{t("revertEnvironmentUnknownTitle")}</AlertTitle>
+                {t("revertEnvironmentUnknown")}
               </Alert>
             )}
             {revertRejection}

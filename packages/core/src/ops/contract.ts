@@ -76,6 +76,7 @@ import {
   releaseProgressStatusSchema,
   releaseUpdateStatusSchema,
 } from "./release-helper-records";
+import { engineHoldSchema, releaseRootHoldSchema } from "./release-holds";
 import {
   standaloneIntegrationOperationSchemas,
   standaloneIntegrationResultSchemas,
@@ -87,6 +88,14 @@ import {
 } from "./trusted-config";
 
 export { configurationGenerationRevisionSchema } from "./configuration-operation-records";
+export {
+  type EngineHold,
+  engineHoldSchema,
+  RELEASE_ROOT_HOLD_REASONS,
+  type ReleaseRootHold,
+  type ReleaseRootHoldReason,
+  releaseRootHoldSchema,
+} from "./release-holds";
 
 import z from "zod/v4";
 import {
@@ -1316,45 +1325,6 @@ const communityServicesInspectResultSchema = z.strictObject({
     .max(256),
 });
 
-/** Why the agent keeps a finish or revert root held rather than settling it. */
-export const RELEASE_ROOT_HOLD_REASONS = [
-  /** The update's attempt files cannot be read. */
-  "attempts_unreadable",
-  /** The root's own execution row cannot be read. */
-  "row_unreadable",
-  /** The update's maintenance record, which its owed data links are recorded on, cannot be read. */
-  "maintenance_unreadable",
-] as const;
-export const releaseRootHoldSchema = z.strictObject({
-  leaseId: z.uuid(),
-  reason: z.enum(RELEASE_ROOT_HOLD_REASONS),
-  since: timestampSchema,
-});
-export type ReleaseRootHold = z.infer<typeof releaseRootHoldSchema>;
-export type ReleaseRootHoldReason = ReleaseRootHold["reason"];
-
-/**
- * A service the PostgreSQL major guard holds at the image the generation
- * before it pinned: its volume holds a cluster of other majors than the
- * candidate image's.
- */
-export const engineHoldSchema = z.strictObject({
-  serviceId: z
-    .string()
-    .min(1)
-    .max(64)
-    .regex(/^[a-z0-9][a-z0-9-]*$/),
-  imageMajor: z.number().int().positive(),
-  foundMajors: z.array(z.number().int().positive()).max(16),
-  /** An image reference, `repository[:tag][@sha256:digest]`. */
-  heldImage: z
-    .string()
-    .min(1)
-    .max(512)
-    .regex(/^[A-Za-z0-9][A-Za-z0-9._:/@-]*$/),
-});
-export type EngineHold = z.infer<typeof engineHoldSchema>;
-
 export const OPS_RESULT_SCHEMAS = {
   ...standaloneIntegrationResultSchemas,
   ...artifactTransferResultSchemas,
@@ -1573,6 +1543,8 @@ export const OPS_RESULT_SCHEMAS = {
       .string()
       .regex(/^[a-f0-9]{40}$/)
       .optional(),
+    /** When the running release was built, from its manifest. */
+    currentCreatedAt: timestampSchema.optional(),
     currentImagesBytes: z.number().int().nonnegative().safe().optional(),
     ...availableExtensionCompatibilityShape,
   }),
@@ -1603,6 +1575,12 @@ export const OPS_RESULT_SCHEMAS = {
      * Absent when no generation is current or its record cannot be read.
      */
     environmentChanged: z.boolean().optional(),
+    /**
+     * Whether `.env` differs from what the generation a revert returns to,
+     * the open update's starting one, recorded of it. Present only while the
+     * update is open and that record can be read.
+     */
+    revertEnvironmentChanged: z.boolean().optional(),
   }),
   /** The attempt the agent launched; its outcome is read through `release.status`. */
   "release.finish": z.strictObject({ attemptId: z.uuid() }),
@@ -1666,6 +1644,7 @@ export const OPS_RESULT_SCHEMAS = {
         .string()
         .regex(/^[a-f0-9]{40}$/)
         .optional(),
+      currentCreatedAt: timestampSchema.optional(),
       currentImagesBytes: z.number().int().nonnegative().safe().optional(),
       ...availableExtensionCompatibilityShape,
     }),

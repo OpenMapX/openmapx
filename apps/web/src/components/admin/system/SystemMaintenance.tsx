@@ -34,7 +34,7 @@ import {
   clearAdminReleaseSelection,
   convergeAdminSystem,
   finishAdminSystemUpdate,
-  getAdminSystemStatus,
+  type getAdminSystemStatus,
   revertAdminSystemUpdate,
   runAdminSystemDiagnostics,
   unwrapAdminResponse,
@@ -72,10 +72,12 @@ import {
   CandidateDetails,
   EngineHolds,
   OpenUpdatePanel,
+  RunningRelease,
   UpdateCheckSummary,
   UpdateOutcomeBanner,
   UpdatePhases,
 } from "./UpdateState";
+import { systemStatusQueryOptions } from "./UpdatesReleaseChannel";
 
 const CONFIRMATION = ADMIN_SYSTEM_UPDATE_CONFIRMATION;
 /** Typed in English on purpose: a fixed phrase, like a command, in every language. */
@@ -274,6 +276,7 @@ export function SystemMaintenance({
     t("jobLabel", { path: path.replace("/", "_") });
   const [dialogOpen, setDialogOpen] = useState(false);
   const [revertDialogOpen, setRevertDialogOpen] = useState(false);
+  const [finishDialogOpen, setFinishDialogOpen] = useState(false);
   const [candidateToApply, setCandidateToApply] = useState<{
     releaseId: string;
     expectedDigest: string;
@@ -330,9 +333,7 @@ export function SystemMaintenance({
   }, [rejections, setRejections]);
 
   const statusQuery = useQuery({
-    queryKey: ["admin", "system", apiUrl],
-    queryFn: async ({ signal }) =>
-      unwrapAdminResponse(await getAdminSystemStatus({ client, signal })),
+    ...systemStatusQueryOptions(client, apiUrl),
     // A running update moves through its steps whether or not this browser started it.
     refetchInterval: (query) => {
       const running = query.state.data?.update;
@@ -439,6 +440,7 @@ export function SystemMaintenance({
         setConfirmation("");
       }
       if (job.path === "updates/revert") setRevertDialogOpen(false);
+      if (job.path === "updates/finish") setFinishDialogOpen(false);
       showToast(t("jobQueued", { label: job.label }));
     },
     onError: (error, { path, label }) => {
@@ -515,7 +517,8 @@ export function SystemMaintenance({
     const rejection = rejections[path];
     const inDialog =
       (path === "updates/apply" && rejectionInDialog) ||
-      (path === "updates/revert" && revertDialogOpen);
+      (path === "updates/revert" && revertDialogOpen) ||
+      (path === "updates/finish" && finishDialogOpen);
     return rejection && !inDialog ? [rejection] : [];
   });
   const progress = jobQuery.data?.progress ?? 0;
@@ -633,7 +636,7 @@ export function SystemMaintenance({
         <OpenUpdatePanel
           update={update}
           heldRoots={status?.heldRoots?.length ?? 0}
-          environmentChanged={Boolean(status?.environmentChanged)}
+          revertEnvironmentChanged={status?.revertEnvironmentChanged ?? null}
           disabled={active || !status?.deployment.maintenanceReady}
           onFinish={() =>
             queueJob.mutate({
@@ -641,6 +644,16 @@ export function SystemMaintenance({
               updateId: update.updateId,
               label: jobLabel("updates/finish"),
             })
+          }
+          finishDialogOpen={finishDialogOpen}
+          onFinishDialogChange={(open) => {
+            if (open && !waiting("updates/finish"))
+              setRejections(({ "updates/finish": _stale, ...others }) => others);
+            setFinishDialogOpen(open);
+          }}
+          finishPending={queueJob.isPending || waiting("updates/finish")}
+          finishRejection={
+            rejections["updates/finish"] && rejectionAlert(rejections["updates/finish"])
           }
           onRevert={() =>
             queueJob.mutate({
@@ -690,14 +703,7 @@ export function SystemMaintenance({
                   ? t("configuredChannelUnknown")
                   : t("configuredChannel", { channel: status.release.configuredSelector })}
               </Typography>
-              {/* Only an answered inspection names the channel; without one, a missing pin is unknown. */}
-              <Typography variant="body2">
-                {status?.release?.configuredSelector === undefined
-                  ? t("currentReleaseUnknown")
-                  : status.release.currentReleaseId
-                    ? t("currentRelease", { release: status.release.currentReleaseId })
-                    : t("currentReleaseNone")}
-              </Typography>
+              <RunningRelease release={status?.release} />
             </Box>
             {status && <UpdateCheckSummary status={status} />}
             <Box>

@@ -242,6 +242,49 @@ describe("release.status", () => {
     expect(parseOpsResult("release.status", result)).toEqual(result);
   });
 
+  it("compares .env with the open update's starting generation for a revert", async () => {
+    writeFileSync(join(infraDir, ".env"), "DOMAIN=maps.example.test\n", { mode: 0o600 });
+    await commitGeneration([]);
+    const before = services.currentConfigurationGeneration(infraDir);
+    if (!before) throw new Error("no current generation");
+    // `.env` edited, then applied with another configuration: the current
+    // generation records the edit, the one a revert returns to does not.
+    appendFileSync(join(infraDir, ".env"), "NEW_VAR=1\n");
+    await commitGeneration([
+      { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: "example/postgis:18" },
+    ]);
+    expect(services.currentConfigurationGeneration(infraDir)).not.toBe(before);
+    writeUpdate(u1, progress("partial"));
+    const record = fixture("update.json");
+    services.writeReleaseRecordAtomically(file(u1, "update.json"), {
+      ...record,
+      updateId: u1,
+      maintenanceId: m1,
+      from: { ...record.from, revisionId: before },
+    });
+    const open = await status();
+    expect(open).toMatchObject({
+      open: true,
+      environmentChanged: false,
+      revertEnvironmentChanged: true,
+    });
+    expect(parseOpsResult("release.status", open)).toEqual(open);
+    // Not open: nothing to revert, so nothing to compare.
+    writeFileSync(
+      file(u1, "progress.json"),
+      JSON.stringify({ ...progress("committed"), updateId: u1 }),
+    );
+    await expect(status()).resolves.not.toHaveProperty("revertEnvironmentChanged");
+  });
+
+  it("leaves revertEnvironmentChanged out when the starting generation's record cannot be read", async () => {
+    await commitGeneration([]);
+    writeUpdate(u1, progress("partial"));
+    const result = await status();
+    expect(result).toMatchObject({ open: true });
+    expect(result).not.toHaveProperty("revertEnvironmentChanged");
+  });
+
   it("leaves environmentChanged out when the generation's environment record cannot be read", async () => {
     await commitGeneration([]);
     const revisionId = services.currentConfigurationGeneration(infraDir);

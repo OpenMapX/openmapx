@@ -1791,6 +1791,38 @@ describe("ops contract", () => {
       expect(parseOpsResult("system.inspect", inspection)).toEqual(inspection);
     });
 
+    it("accepts the running release's creation time in release.inspect and system.inspect", () => {
+      const currentCreatedAt = "2026-11-01T00:00:00.000Z";
+      expect(OPS_RESULT_SCHEMAS["release.inspect"].safeParse({ currentCreatedAt }).success).toBe(
+        true,
+      );
+      expect(
+        OPS_RESULT_SCHEMAS["release.inspect"].safeParse({ currentCreatedAt: "yesterday" }).success,
+      ).toBe(false);
+      const inspection = {
+        dockerReachable: true,
+        composeReady: true,
+        maintenanceReady: true,
+        release: { currentCreatedAt },
+        services: [],
+      };
+      expect(parseOpsResult("system.inspect", inspection)).toEqual(inspection);
+    });
+
+    it("accepts release.status with revertEnvironmentChanged and refuses a non-boolean", () => {
+      const base = { update: null, progress: null, open: false };
+      expect(
+        OPS_RESULT_SCHEMAS["release.status"].safeParse({ ...base, revertEnvironmentChanged: true })
+          .success,
+      ).toBe(true);
+      expect(
+        parseReceivedOpsResult("release.status", { ...base, revertEnvironmentChanged: false }),
+      ).toEqual({ ...base, revertEnvironmentChanged: false });
+      expect(() =>
+        parseReceivedOpsResult("release.status", { ...base, revertEnvironmentChanged: "yes" }),
+      ).toThrow();
+    });
+
     it("drops an engine hold it cannot read, such as wider bounds a later agent sends, and keeps the rest", () => {
       const base = { update: null, progress: null, open: false };
       const hold = { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: "img" };

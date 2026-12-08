@@ -1323,6 +1323,7 @@ describe("administrative release runtime", () => {
       availableCreatedAt: "2026-12-04T00:00:00.000Z",
       availableSourceRevision: "a".repeat(40),
       currentSourceRevision: "a".repeat(40),
+      currentCreatedAt: "2026-12-01T00:00:00.000Z",
       currentImagesBytes: 1500,
     });
     expect(newerInspect.refusal).toBeUndefined();
