@@ -374,6 +374,7 @@ export {
 } from "./provisioned-secrets";
 export {
   clearRecoverableLock,
+  dockerContainerRunning,
   LockBusyError,
   readLockHolder,
   withRecoverableLock,
@@ -452,6 +453,11 @@ export {
   releaseRefusal,
   releaseRelation,
 } from "./release-order";
+export {
+  type ReleaseResolutionDocker,
+  type ResolvedReleaseManifest,
+  resolveReleaseManifest,
+} from "./release-resolution";
 export {
   parseReleaseServiceFiles,
   type ReleaseServiceFile,

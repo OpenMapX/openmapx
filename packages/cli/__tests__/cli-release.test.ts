@@ -7,10 +7,11 @@ import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { releaseProvenance } from "../../core/src/services/__fixtures__/release-provenance";
 import { registerComposeCommands } from "../src/commands/compose";
 import {
+  checkRelease,
   type ReleaseDockerRunner,
   releaseForStart,
+  releaseResolutionDocker,
   releaseStatusLines,
-  resolveReleaseCandidate,
   touchesReleasePinnedServices,
 } from "../src/lib/release";
 
@@ -163,7 +164,7 @@ it("pulls a fork's manifest image and accepts its image prefix", async () => {
   const docker = fakeDocker(forkManifest);
   vi.stubEnv("OPENMAPX_RELEASE", "main");
   vi.stubEnv("OPENMAPX_RELEASE_MANIFEST_REPOSITORY", "registry.example.org/fork/release-manifest");
-  const { manifest } = await resolveReleaseCandidate(docker, temp);
+  const { manifest } = await checkRelease({ docker, infraDir: temp });
   expect(manifest.images.api).toMatch(/^registry\.example\.org\/fork\/api@/);
   expect(docker).toHaveBeenCalledWith(["pull", "registry.example.org/fork/release-manifest:main"]);
 });
@@ -181,16 +182,16 @@ it("says no stable release exists when the registry has no stable manifest", asy
       };
     throw Error(`Unexpected Docker command: ${JSON.stringify(args)}`);
   });
-  const refused = await resolveReleaseCandidate(docker, temp).catch((error: unknown) => error);
+  const refused = await checkRelease({ docker, infraDir: temp }).catch((error: unknown) => error);
   expect(refused).toBeInstanceOf(services.StableReleaseUnpublishedError);
   expect((refused as Error).message).toBe(services.STABLE_RELEASE_UNPUBLISHED_MESSAGE);
   expect(docker).toHaveBeenCalledTimes(1);
 });
 
-it("does not export resolveReleaseManifest, leaving that name to core, and resolves candidates from the frozen image ID", async () => {
-  vi.stubEnv("OPENMAPX_RELEASE", "main");
+it("leaves release resolution to core, and resolves candidates from the frozen image ID", async () => {
   const release = await import("../src/lib/release");
   expect(release).not.toHaveProperty("resolveReleaseManifest");
+  expect(release).not.toHaveProperty("resolveReleaseCandidate");
   const calls: string[][] = [];
   const docker: ReleaseDockerRunner = async (args) => {
     calls.push(args);
@@ -208,7 +209,9 @@ it("does not export resolveReleaseManifest, leaving that name to core, and resol
     }
     return { stdout: "", stderr: "", exitCode: 0 };
   };
-  const candidate = await release.resolveReleaseCandidate(docker);
+  const candidate = await services.resolveReleaseManifest("main", {
+    docker: releaseResolutionDocker(docker),
+  });
   expect(candidate.manifest.release).toBe("deadbeef");
   expect(candidate.ociDigest).toBe(`sha256:${"1".repeat(64)}`);
   expect(calls).toContainEqual([
@@ -254,7 +257,7 @@ it("uses the applied UI selector on each invocation without changing process env
         platform: { version: 1, releaseSelector: { source: "database", value: "main" } },
       },
     });
-    await resolveReleaseCandidate(docker);
+    await checkRelease({ docker });
     expect(docker).toHaveBeenCalledWith(["pull", "ghcr.io/openmapx/release-manifest:main"]);
     expect(process.env.OPENMAPX_RELEASE).toBe("local");
   } finally {

@@ -5,16 +5,7 @@ import { installDataWorkflowRuntime, resolveDataDefaultRegion } from "./data-wor
 export { loadConfiguredResourceAuthority } from "./configured-resource-authority";
 
 import { createHash } from "node:crypto";
-import {
-  accessSync,
-  constants,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { accessSync, constants, existsSync, lstatSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   bindControlChildPhase,
@@ -52,7 +43,6 @@ import {
   runContainedProcessWithExit,
   runContainedStreamingProcess,
 } from "./docker-runtime";
-import { strictReadFile } from "./durable-files";
 import { safeProcessDiagnostic } from "./process-output";
 import { createImageInspection } from "./release-images";
 import {
@@ -72,7 +62,6 @@ const MAX_CLI_DURATION_MS = 30 * 60_000;
 // published loopback port, is the host's; inside this container it reaches
 // nothing.
 const FIXED_CLI_DATA_MANAGER_URL = "http://openmapx-data-manager:4000";
-const MAX_RELEASE_MANIFEST_BYTES = 32 * 1024;
 const BACKUP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const SERVICE_ID = COMPONENT_ID_PATTERN;
 const _REGION_ID = /^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*$/;
@@ -623,25 +612,6 @@ class DockerPullFailure extends Error {
   }
 }
 
-function isMissingManifestError(error: unknown): boolean {
-  const parts: string[] = [];
-  let current: unknown = error;
-  for (let depth = 0; depth < 4 && current; depth += 1) {
-    if (current instanceof Error) {
-      parts.push(current.message);
-      const stderr = (current as { stderr?: unknown }).stderr;
-      if (typeof stderr === "string") parts.push(stderr);
-      current = current.cause;
-    } else if (typeof current === "string") {
-      parts.push(current);
-      break;
-    } else {
-      break;
-    }
-  }
-  return coreServices.isMissingReleaseManifestOutput(parts.join("\n"));
-}
-
 function collectAvailableReleases(input: {
   infraDir: string;
   imagePrefix: string;
@@ -891,69 +861,36 @@ export function createDefaultReleaseEffects(
     resolve: async (context) => {
       const selection = coreServices.readAppliedReleaseSelection(join(rootDir, "infra", "docker"));
       if (selection.kind === "local") throw new coreServices.ReleaseChannelDisabledError();
-      const image = selection.manifestImage;
-      let pulled: string;
+      let resolved: coreServices.ResolvedReleaseManifest;
       try {
-        pulled = await runDocker(["pull", image], context);
+        resolved = await coreServices.resolveReleaseManifest(selection.selector, {
+          repository: selection.manifestRepository,
+          signal: context.signal,
+          docker: async (args) => ({ stdout: await runDocker(args, context) }),
+        });
       } catch (error) {
-        if (selection.kind === "stable" && isMissingManifestError(error)) {
+        if (error instanceof coreServices.StableReleaseUnpublishedError)
           context.emitLog("stderr", coreServices.STABLE_RELEASE_UNPUBLISHED_MESSAGE);
-          throw new coreServices.StableReleaseUnpublishedError({ cause: error });
-        }
         throw error;
       }
-      const ociDigest = coreServices.releaseDigestFromPull(pulled);
-      const imageId = (
-        await runDocker(
-          [
-            "image",
-            "inspect",
-            "--format",
-            "{{.Id}}",
-            `${selection.manifestRepository}@${ociDigest}`,
-          ],
-          context,
-        )
-      ).trim();
-      if (!/^sha256:[a-f0-9]{64}$/.test(imageId))
-        throw new Error("Invalid resolved manifest image ID");
-      const containerId = (await runDocker(["create", imageId, "true"], context)).trim();
-      if (!/^[a-f0-9]{64}$/.test(containerId)) throw new Error("Release resolution failed");
-      const temporaryDirectory = mkdtempSync(join(tmpdir(), "openmapx-agent-release-"));
-      const temporaryManifest = join(temporaryDirectory, "release.json");
-      try {
-        await runDocker(
-          [
-            "cp",
-            `${containerId}:${coreServices.RELEASE_MANIFEST_CONTAINER_PATH}`,
-            temporaryManifest,
-          ],
-          context,
-        );
-        const raw = strictReadFile(temporaryManifest, MAX_RELEASE_MANIFEST_BYTES);
-        const manifest = coreServices.parseReleaseManifest(raw, selection.imagePrefix);
-        coreServices.validateResolvedSelection(selection, manifest, ociDigest);
-        const appliedDigest = coreServices.readAppliedRelease(infraDir)?.manifestDigest;
-        const cached = coreServices.cacheReleaseManifest(infraDir, manifest, {
-          uid,
+      const { manifest, ociDigest } = resolved;
+      const appliedDigest = coreServices.readAppliedRelease(infraDir)?.manifestDigest;
+      const cached = coreServices.cacheReleaseManifest(infraDir, manifest, {
+        uid,
+        ociDigest,
+        retain: appliedDigest ? [appliedDigest] : [],
+      });
+      coreServices.recordReleaseCheck(
+        infraDir,
+        {
+          selector: selection.selector,
+          manifestDigest: cached.manifestDigest,
           ociDigest,
-          retain: appliedDigest ? [appliedDigest] : [],
-        });
-        coreServices.recordReleaseCheck(
-          infraDir,
-          {
-            selector: selection.selector,
-            manifestDigest: cached.manifestDigest,
-            ociDigest,
-            checkedAt: new Date().toISOString(),
-          },
-          { uid },
-        );
-        return manifest.release;
-      } finally {
-        await runDocker(["rm", "-f", containerId], context).catch(() => undefined);
-        rmSync(temporaryDirectory, { recursive: true, force: true });
-      }
+          checkedAt: new Date().toISOString(),
+        },
+        { uid },
+      );
+      return manifest.release;
     },
     inspect: async () => {
       return inspectRelease();
