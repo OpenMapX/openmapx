@@ -474,6 +474,7 @@
       "semanticSources": [
         "apps/ops-agent/src/release-recovery-runtime.ts#startReleaseRecovery",
         "apps/ops-agent/src/release-recovery-runtime.ts#hostGenerationImages",
+        "apps/ops-agent/src/release-recovery-runtime.ts#hostImagePuller",
         "apps/ops-agent/src/release-launcher.ts#observeAgentReleaseAttempts",
         "apps/ops-agent/src/maintenance-runtime.ts#createMaintenanceRuntime"
       ],

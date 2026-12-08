@@ -1822,6 +1822,16 @@ describe("ops contract", () => {
       ).toThrow();
     });
 
+    it("the agent's own result check refuses an unknown field of a finish or revert, which the API drops", () => {
+      const attemptId = "3a111111-1111-4111-8111-111111111111";
+      for (const kind of ["release.finish", "release.revert"] as const) {
+        expect(parseOpsResult(kind, { attemptId })).toEqual({ attemptId });
+        expect(() => parseOpsResult(kind, { attemptId, extra: 1 })).toThrow();
+        expect(parseReceivedOpsResult(kind, { attemptId, extra: 1 })).toEqual({ attemptId });
+        expect(() => parseReceivedOpsResult(kind, { attemptId: "not-a-uuid" })).toThrow();
+      }
+    });
+
     it("reads service state without the container details added later", () => {
       expect(parseReceivedOpsResult("services.inspect", previousServices)).toEqual(
         previousServices,

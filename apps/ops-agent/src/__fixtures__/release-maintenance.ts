@@ -195,6 +195,7 @@ class FakeDocker {
         .digest("hex")}\n`;
     }
     if (args[0] === "image" && args[1] === "inspect") return `${this.label}\n`;
+    if (args[0] === "info") return "linux/x86_64\n";
     if (args[0] === "image" && args[1] === "pull") {
       const reference = args.at(-1) ?? "";
       if (this.unpullable.has(reference)) throw Error("manifest unknown");

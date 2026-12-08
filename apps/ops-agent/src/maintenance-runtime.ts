@@ -21,7 +21,6 @@ import {
   lookupControlChildPhaseAttempt,
   lookupControlChildPhaseBinding,
   readGenerationHardlinkPlan,
-  reconcileArtifactTargetLease,
   releaseArtifactTargetLease,
   restoreAdmittedControlExecution,
   restoreArtifactTargetLeaseForSettlement,
@@ -85,6 +84,7 @@ import {
   MaintenanceSettlementRefused,
   type ReleaseMaintenanceAdapters,
   readMaintenance,
+  readMaintenanceRelease,
   releaseMaintenanceLeaseIds,
 } from "./maintenance";
 import {
@@ -99,11 +99,14 @@ import {
   createReleaseMaintenanceAdapters,
   hostGenerationState,
   observeAgentReleaseAttempts,
+  ReleaseLinksDeferred,
   type ReleaseMaintenanceDeps,
   reservedChildExecution,
 } from "./release-launcher";
 import {
+  controlReleaseRoots,
   hostGenerationImages,
+  hostImagePuller,
   type ReleaseRecoveryDeps,
   startReleaseRecovery,
 } from "./release-recovery-runtime";
@@ -126,6 +129,8 @@ export interface MaintenanceRuntimeDeps {
   now?: () => Date;
   /** Aborts when the agent stops. */
   lifetime?: AbortSignal;
+  /** Whether the operation with this key is still queued or running in the agent's job table. */
+  rootOperationActive?(operationKey: string): boolean;
 }
 
 /** The release helper's launcher, its observer and the finish and revert operations over the host. */
@@ -330,30 +335,22 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
       generationImages: (revisionId, signal) =>
         hostGenerationImages(runCompose, source.infraDir, revisionId, signal),
       maintenanceLeaseIds: () => releaseMaintenanceLeaseIds(installation),
-      async releaseRoot(lease) {
-        const settled = await reconcileArtifactTargetLease({
-          leaseId: lease.leaseId,
-          authority: await rootAuthority(lease.owner),
-        });
-        if (settled === "fenced")
-          console.warn(
-            "A release root keeps its lease: an outcome under it is unknown",
-            lease.leaseId,
-          );
-      },
-      maintenanceRelease(maintenanceId) {
-        try {
-          const { record } = readMaintenance(installation, maintenanceId);
-          return { state: record.state, release: record.release };
-        } catch {
-          return null;
-        }
-      },
+      pullImage: hostImagePuller(source.execFile),
+      // Without the job table, every root's operation counts as still running.
+      rootOperationActive: deps.rootOperationActive ?? (() => true),
+      ...controlReleaseRoots(installation),
+      maintenanceRelease: (maintenanceId) => readMaintenanceRelease(installation, maintenanceId),
       async applyRootLinks({ owner, revisionId, signal }) {
         const lease = restoreArtifactTargetLeaseForSettlement(await rootAuthority(owner));
         try {
           if (readGenerationHardlinkPlan(source.infraDir, revisionId).plan.length)
-            await assertConfigurationCoordinatorReady(signal);
+            try {
+              await assertConfigurationCoordinatorReady(signal);
+            } catch (error) {
+              // Data-manager a finish recreated may still be starting.
+              signal.throwIfAborted();
+              throw new ReleaseLinksDeferred(error);
+            }
           await applyAgentGenerationLinks({
             infraDir: source.infraDir,
             revisionId,

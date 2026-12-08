@@ -1,9 +1,23 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { releaseStepKey } from "@openmapx/core/build-artifacts";
-import { RELEASE_HELPER_IMAGE_LABEL, RELEASE_HELPER_STOP_GRACE_MS } from "@openmapx/core/ops";
+import {
+  beginControlEffect,
+  executionReceipt,
+  readPrivateRecord,
+  releaseStepKey,
+  restoreAdmittedControlExecution,
+  retainControlEffectReceipt,
+  verifyControlEffectSettlement,
+  writePrivateRecord,
+} from "@openmapx/core/build-artifacts";
+import {
+  type ExecutionRef,
+  RELEASE_HELPER_IMAGE_LABEL,
+  RELEASE_HELPER_STOP_GRACE_MS,
+} from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installationState } from "../../../packages/core/src/build-artifacts/private-records";
 import {
   agentImageId,
   apiJobId,
@@ -24,12 +38,14 @@ import { readMaintenance } from "./maintenance";
 import {
   launchReleaseAttempt,
   maintenanceReleaseRoot,
+  OWED_LINKS_RETRY_WINDOW_MS,
   observeAgentReleaseAttempts,
   observeReleaseAttempt,
   ReleaseAttemptNotStarted,
+  ReleaseLinksDeferred,
   settleReleaseAttemptChildren,
 } from "./release-launcher";
-import { startReleaseRecovery } from "./release-recovery-runtime";
+import { agentReleaseRootHeld, startReleaseRecovery } from "./release-recovery-runtime";
 
 let host: ReleaseHost;
 
@@ -318,8 +334,11 @@ describe("observing the attempts a finish or revert launched", () => {
   const signal = () => AbortSignal.timeout(5000);
   /** A check of whichever agent runs: the observer keeps nothing between checks. */
   const observe = () => observeAgentReleaseAttempts(recovery.recovery, signal());
-  async function launch(kind: RecoveryKind) {
+  /** Runs the operation as the agent does; with `settled`, its settlement
+   * records its result once it returned, as it does unless the agent stops. */
+  async function launch(kind: RecoveryKind, options: { settled?: boolean } = {}) {
     const root = await recovery.admitRoot(kind);
+    recovery.activeOperations.add(root.execution.operationKey);
     const { attemptId } = await startReleaseRecovery(
       recovery.recovery,
       { kind, updateId: recovery.updateId() },
@@ -328,9 +347,17 @@ describe("observing the attempts a finish or revert launched", () => {
         lease: { leaseId: root.leaseId, serviceIds: recovery.file.plan.serviceIds },
         signal: signal(),
         emitLog: () => {},
-        beginEffect: async () => {},
+        beginEffect: () => beginControlEffect(root.authority),
       },
     );
+    if (options.settled !== false) {
+      await retainControlEffectReceipt(root.authority, {
+        outcome: "committed",
+        publication: "committed",
+        receipt: { kind: "ops-result", result: { attemptId } },
+      });
+      recovery.activeOperations.delete(root.execution.operationKey);
+    }
     return { attemptId, root };
   }
   const attempts = () => services.listReleaseAttempts(recovery.infraDir, recovery.updateId());
@@ -338,12 +365,27 @@ describe("observing the attempts a finish or revert launched", () => {
   const maintenanceRelease = () =>
     readMaintenance(recovery.installation, maintenanceId).record.release;
   const warn = () => vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  /** The settlement the root's own execution recorded, as the restarted agent reads it. */
+  const rootSettlement = (execution: ExecutionRef) =>
+    verifyControlEffectSettlement(recovery.installation, execution);
+  const rootReceipt = async (execution: ExecutionRef) =>
+    executionReceipt(await restoreAdmittedControlExecution(recovery.installation, execution));
 
   it("an agent restarted while an agent-launched revert runs observes it and releases the root after reverted", async () => {
     recovery = await recoveryHost();
-    const { attemptId, root } = await launch("release.revert");
+    // The helper replaced the agent before the operation's result was recorded.
+    const { attemptId, root } = await launch("release.revert", { settled: false });
+    recovery.restart();
     await observe();
     expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+    expect(await rootSettlement(root.execution)).toMatchObject({
+      outcome: "committed",
+      publication: "committed",
+    });
+    expect(await rootReceipt(root.execution)).toEqual({
+      kind: "ops-result",
+      result: { attemptId },
+    });
     recovery.helperExits({ outcome: "reverted" });
     await observe();
     expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
@@ -444,11 +486,125 @@ describe("observing the attempts a finish or revert launched", () => {
     await observe();
     expect(maintenanceRelease()?.hardlinks).toBeNull();
     expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+    // Only the links are owed: the attempt is concluded, so other work is admitted again.
+    expect(agentReleaseRootHeld({ list: () => recovery.leases.listSync() })).toBe(false);
     recovery.linkFailure = null;
+    // The next try waits for its delay.
+    await observe();
+    expect(recovery.linkCalls).toHaveLength(1);
+    recovery.clock.now += 5_000;
     await observe();
     expect(recovery.linkCalls).toHaveLength(2);
     expect(maintenanceRelease()?.hardlinks).toBe("applied");
     expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
+  it("tries the links again while data-manager is still starting, with a growing delay", async () => {
+    warn();
+    recovery = await recoveryHost("partial");
+    recovery.generation.plans[helperRevision] = [{ source: "osm", target: "planet" }];
+    const starting = new ReleaseLinksDeferred(Error("Configuration coordinator unavailable"));
+    const refused = Object.assign(Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
+    recovery.linkFailure = { error: starting };
+    const { root } = await launch("release.finish");
+    recovery.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    await observe();
+    recovery.linkFailure = { error: Object.assign(Error("link failed"), { cause: refused }) };
+    for (const delay of [5_000, 10_000]) {
+      recovery.clock.now += delay - 1;
+      await observe();
+      recovery.clock.now += 1;
+      await observe();
+    }
+    expect(recovery.linkCalls).toHaveLength(3);
+    expect(maintenanceRelease()?.hardlinks).toBeNull();
+    expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+    recovery.linkFailure = null;
+    recovery.clock.now += 20_000;
+    await observe();
+    expect(maintenanceRelease()?.hardlinks).toBe("applied");
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
+  it("records the links as failed once data-manager stayed unavailable past the retry window", async () => {
+    warn();
+    recovery = await recoveryHost("partial");
+    recovery.generation.plans[helperRevision] = [{ source: "osm", target: "planet" }];
+    recovery.linkFailure = { error: Object.assign(Error("busy"), { errorClass: "busy" }) };
+    const { root } = await launch("release.finish");
+    recovery.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    await observe();
+    expect(maintenanceRelease()?.hardlinks).toBeNull();
+    recovery.clock.now += OWED_LINKS_RETRY_WINDOW_MS;
+    await observe();
+    expect(recovery.linkCalls).toHaveLength(2);
+    expect(maintenanceRelease()?.hardlinks).toBe("failed");
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
+  it("keeps the links owed and the root held while the maintenance record cannot be read", async () => {
+    warn();
+    recovery = await recoveryHost("partial");
+    recovery.generation.plans[helperRevision] = [{ source: "osm", target: "planet" }];
+    const { root } = await launch("release.finish");
+    recovery.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    const leaseIds = recovery.recovery.maintenanceLeaseIds();
+    recovery.recovery.maintenanceLeaseIds = () => leaseIds;
+    const state = installationState(recovery.installation);
+    const name = `${maintenanceId}.json`;
+    const record = readPrivateRecord(state, "maintenance", name);
+    writePrivateRecord(state, "maintenance", name, { version: 99 });
+    await observe();
+    expect(recovery.linkCalls).toEqual([]);
+    expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+    writePrivateRecord(state, "maintenance", name, record);
+    await observe();
+    expect(recovery.linkCalls).toHaveLength(1);
+    expect(maintenanceRelease()?.hardlinks).toBe("applied");
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
+  it("applies the links an unknown update maintenance owes once its finish committed", async () => {
+    recovery = await recoveryHost("unknown");
+    expect(maintenanceRelease()).toMatchObject({ outcome: "unknown", hardlinks: null });
+    recovery.generation.plans[helperRevision] = [{ source: "osm", target: "planet" }];
+    const { root } = await launch("release.finish");
+    recovery.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
+    await observe();
+    expect(recovery.linkCalls).toEqual([{ revisionId: helperRevision, owner: root.execution }]);
+    expect(maintenanceRelease()).toMatchObject({ outcome: "unknown", hardlinks: "applied" });
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
+  it("releases the root of an attempt whose helper never started", async () => {
+    recovery = await recoveryHost();
+    recovery.docker.failRun = true;
+    const { attemptId, root } = await launch("release.revert");
+    expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+    await observe();
+    expect(progress()).toMatchObject({ attemptId, outcome: "contained" });
+    expect(attempts()).toHaveLength(2);
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
+  it("launches no resolve while a helper of the update runs", async () => {
+    warn();
+    recovery = await recoveryHost();
+    const { root } = await launch("release.revert");
+    recovery.helperExits({ outcome: null });
+    // The helper of the update's first attempt runs again.
+    const first = attempts()[0];
+    recovery.docker.containers.set(first?.attemptId ?? "", {
+      id: "f".repeat(64),
+      state: "running",
+    });
+    await observe();
+    expect(attempts()).toHaveLength(2);
+    expect(progress()?.outcome).toBeNull();
+    expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+    recovery.docker.containers.delete(first?.attemptId ?? "");
+    await observe();
+    expect(attempts().map((attempt) => attempt.mode)).toEqual(["apply", "revert", "resolve"]);
   });
 
   it("records links that did not change as unchanged, without applying them", async () => {
@@ -471,15 +627,125 @@ describe("observing the attempts a finish or revert launched", () => {
     expect(maintenanceRelease()?.hardlinks).toBeNull();
     recovery.close();
 
-    recovery = await recoveryHost("committed");
-    expect(maintenanceRelease()).toMatchObject({ outcome: "committed", hardlinks: "unchanged" });
-    recovery.generation.plans[helperRevision] = [{ source: "osm", target: "planet" }];
+    // A committed update whose links failed is converged later, never here.
+    recovery = await recoveryHost("committed", { linksFail: true });
+    expect(maintenanceRelease()).toMatchObject({ outcome: "committed", hardlinks: "failed" });
     const root = await recovery.admitRoot("release.finish");
     recovery.writeAttempt({ mode: "finish", launchedBy: "ops-agent", leaseId: root.leaseId });
     recovery.helperExits({ outcome: "committed", committedRevisionId: helperRevision });
     await observe();
     expect(recovery.linkCalls).toEqual([]);
-    expect(maintenanceRelease()?.hardlinks).toBe("unchanged");
+    expect(maintenanceRelease()?.hardlinks).toBe("failed");
     expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
+  it("releases the root of an operation the agent stopped during its pulls, as never started", async () => {
+    recovery = await recoveryHost();
+    const [, martinG0Image] = recovery.images[fromRevision] ?? [];
+    recovery.docker.missingImages.add(martinG0Image as string);
+    let pulling!: () => void;
+    const pullStarted = new Promise<void>((resolve) => {
+      pulling = resolve;
+    });
+    recovery.recovery.pullImage = (_reference, _platform, pullSignal) =>
+      new Promise((_resolve, reject) => {
+        pulling();
+        pullSignal.addEventListener("abort", () => reject(pullSignal.reason), { once: true });
+      });
+    const root = await recovery.admitRoot("release.revert");
+    recovery.activeOperations.add(root.execution.operationKey);
+    const agent = new AbortController();
+    const running = startReleaseRecovery(
+      recovery.recovery,
+      { kind: "release.revert", updateId: recovery.updateId() },
+      {
+        execution: root.execution,
+        lease: { leaseId: root.leaseId, serviceIds: recovery.file.plan.serviceIds },
+        signal: agent.signal,
+        emitLog: () => {},
+        beginEffect: () => beginControlEffect(root.authority),
+      },
+    );
+    running.catch(() => undefined);
+    await pullStarted;
+    // While the operation runs, the observer leaves its root alone.
+    await observe();
+    expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+    agent.abort();
+    recovery.restart();
+    await observe();
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+    expect(await rootReceipt(root.execution)).toEqual({ kind: "not-started" });
+    expect(attempts()).toHaveLength(1);
+  });
+
+  it("releases the root of an operation stopped after its effect began and before its attempt was written", async () => {
+    recovery = await recoveryHost();
+    const root = await recovery.admitRoot("release.finish");
+    recovery.activeOperations.add(root.execution.operationKey);
+    await expect(
+      startReleaseRecovery(
+        recovery.recovery,
+        { kind: "release.finish", updateId: recovery.updateId() },
+        {
+          execution: root.execution,
+          lease: { leaseId: root.leaseId, serviceIds: recovery.file.plan.serviceIds },
+          signal: signal(),
+          emitLog: () => {},
+          async beginEffect() {
+            await beginControlEffect(root.authority);
+            throw Error("The agent stopped");
+          },
+        },
+      ),
+    ).rejects.toThrow("The agent stopped");
+    recovery.restart();
+    await observe();
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+    expect(await rootReceipt(root.execution)).toEqual({
+      kind: "release-attempt-not-written",
+      updateId: recovery.updateId(),
+      leaseId: root.leaseId,
+    });
+    expect(await rootSettlement(root.execution)).toMatchObject({
+      outcome: "failed_without_effect",
+      publication: "not_started",
+    });
+    expect(attempts()).toHaveLength(1);
+  });
+
+  it("releases a root whose not-started settlement was recorded before a restart released it", async () => {
+    recovery = await recoveryHost();
+    const root = await recovery.admitRoot("release.revert");
+    await recovery.recovery.settleRoot(root.execution, { kind: "not-started" });
+    recovery.restart();
+    await observe();
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
+  it("keeps an orphaned root held while its update's attempt files cannot be read", async () => {
+    warn();
+    recovery = await recoveryHost();
+    const root = await recovery.admitRoot("release.revert");
+    writeFileSync(
+      join(
+        services.releaseUpdateDirectory(recovery.infraDir, recovery.updateId()),
+        "attempt-9.json",
+      ),
+      "{",
+      { mode: 0o600 },
+    );
+    await observe();
+    expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+    await expect(rootSettlement(root.execution)).rejects.toThrow("Execution is not settled");
+  });
+
+  it("leaves a root whose operation still runs to that operation", async () => {
+    recovery = await recoveryHost();
+    const root = await recovery.admitRoot("release.revert");
+    recovery.activeOperations.add(root.execution.operationKey);
+    await observe();
+    expect(recovery.leases.readSync(root.leaseId)?.state).toBe("held");
+    await expect(rootSettlement(root.execution)).rejects.toThrow("Execution is not settled");
   });
 });

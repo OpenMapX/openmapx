@@ -116,7 +116,7 @@ export async function runResolveMode(input: {
   try {
     interruptedMode = interruptedAttempt(infraDir, update.updateId, attempt.attemptId).mode;
   } catch {
-    // Read again below, where a failure ends the attempt.
+    // Left unknown: once the attempt has begun, it ends at once as unreadable.
   }
   // A revert's phase says which step is next: it stays until a step records its
   // own. While the attempt files cannot be read, the interrupted attempt may be

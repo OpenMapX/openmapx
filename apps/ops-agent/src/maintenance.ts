@@ -226,6 +226,22 @@ function listMaintenance(installation: ControlInstallation): MaintenanceFile[] {
   return recordNames(installation).map((name) => readMaintenance(installation, name.slice(0, -5)));
 }
 
+/** A maintenance's state and release, or whether its record is missing or cannot be read. */
+export function readMaintenanceRelease(
+  installation: ControlInstallation,
+  maintenanceId: string,
+):
+  | { state: MaintenanceRecord["state"]; release: MaintenanceRecord["release"] }
+  | "missing"
+  | "unreadable" {
+  try {
+    const { record } = readMaintenance(installation, maintenanceId);
+    return { state: record.state, release: record.release };
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unreadable";
+  }
+}
+
 /** The root leases of release maintenances: an attempt under one is that maintenance's to observe. */
 export function releaseMaintenanceLeaseIds(installation: ControlInstallation): Set<string> {
   return new Set(

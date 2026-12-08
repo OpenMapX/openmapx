@@ -3,6 +3,7 @@ import {
   cancelArtifactTargetLease,
   cancelControlExecution,
   type ExecutionHandle,
+  executionEffectStarted,
   inspectConfigurationPreEffectRefusal,
   inspectFeedProxyValidationFailure,
   releaseArtifactTargetLease,
@@ -129,8 +130,18 @@ const always = () => true;
 const motisLeaf: KindSettlement = { completesAfterCancel: onlyFor("data-manager") };
 const releaseRoot = (): KindSettlement => ({
   beginsOwnEffect: always,
-  refusesBeforeEffectOnError: true,
   keepsRootLease: true,
+  // The effect begins immediately before the attempt is written: a run that
+  // ended without it refused before anything happened, and its root goes.
+  verdict: async ({ state, authority }) => {
+    if (state === "succeeded" || (await executionEffectStarted(authority))) return undefined;
+    await retainControlEffectReceipt(authority, {
+      outcome: "failed_without_effect",
+      publication: "not_started",
+      receipt: { kind: "not-started" },
+    });
+    return { type: "unstarted" };
+  },
 });
 
 const KIND_SETTLEMENT: Partial<Record<OpsOperationKind, KindSettlement>> = {
@@ -400,8 +411,7 @@ export function createTerminalSettlement(options: {
       let releaseUnstartedRoot = false;
       // A kept root that recorded its own refusal before any effect ran has
       // nothing for anyone else to settle.
-      const keepsRoot =
-        entry?.keepsRootLease === true && !(unstarted && entry.refusesBeforeEffectOnError);
+      const keepsRoot = entry?.keepsRootLease === true && !unstarted;
       if (lease && !keepsRoot) {
         await settleArtifactTargetLeaseChild(
           lease,

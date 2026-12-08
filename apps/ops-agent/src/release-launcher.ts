@@ -677,18 +677,48 @@ export function createReleaseMaintenanceAdapters(
 
 type LinksResult = "unchanged" | "applied" | "failed";
 
+/** What a finish or revert root's own execution recorded about itself. */
+interface AgentRootEffect {
+  /** The update the root's operation names. */
+  updateId: string;
+  /** Its own settlement: none yet, an unknown outcome, or a known one. */
+  settlement: "none" | "unknown" | "known";
+  /** Whether it recorded the start of its effect. */
+  effectStarted: boolean;
+}
+
+/** The settlement the files prove for a root whose operation ended without a known one. */
+type AgentRootReceipt =
+  /** An attempt under the root was written: the operation launched it. */
+  | { kind: "ops-result"; result: { attemptId: string } }
+  /** The operation ended before its effect began. */
+  | { kind: "not-started" }
+  /** Its effect began, and no attempt under it was ever written. */
+  | { kind: "release-attempt-not-written"; updateId: string; leaseId: string };
+
 /** What the agent's observer of finish and revert attempts needs besides the launcher. */
 export interface AgentReleaseObserverDeps
   extends ReleaseLauncherDeps,
     Pick<ReleaseGenerationState, "hardlinkPlan"> {
   /** The root leases of release maintenances: the attempts under them are theirs to observe. */
   maintenanceLeaseIds(): ReadonlySet<string>;
+  /** The attempt ids that release helper containers counting as running name in their label. */
+  runningHelperAttempts(signal: AbortSignal): Promise<string[]>;
+  /** Whether the operation with this key is still queued or running in this agent. */
+  rootOperationActive(operationKey: string): boolean;
+  /** What a root's own execution recorded; throws when it cannot be read. */
+  rootEffect(owner: ExecutionRef): Promise<AgentRootEffect>;
+  /** Records a root's own settlement as the files prove it. */
+  settleRoot(owner: ExecutionRef, receipt: AgentRootReceipt): Promise<void>;
   /** Settles a finish or revert root from its operation's receipt and releases it. */
   releaseRoot(lease: StoredLeaseRecord): Promise<void>;
-  /** The update's maintenance record as the owed data links need it; null when it cannot be read. */
+  /** The update's maintenance record as the owed data links need it. */
   maintenanceRelease(
     maintenanceId: string,
-  ): { state: MaintenanceRecord["state"]; release: ReleaseMaintenance | null } | null;
+  ):
+    | { state: MaintenanceRecord["state"]; release: ReleaseMaintenance | null }
+    | "missing"
+    | "unreadable";
   /** Applies a generation's data links under a finish root. */
   applyRootLinks(input: {
     owner: ExecutionRef;
@@ -701,12 +731,40 @@ export interface AgentReleaseObserverDeps
 
 const AGENT_ROOT_KINDS: ReadonlySet<string> = new Set(["release.finish", "release.revert"]);
 
+/** How long after a finish's outcome its owed data links are tried again
+ * while data-manager is busy or still starting; never past the root's deadline. */
+export const OWED_LINKS_RETRY_WINDOW_MS = 15 * 60_000;
+const OWED_LINKS_FIRST_DELAY_MS = 5_000;
+const OWED_LINKS_MAX_DELAY_MS = 2 * 60_000;
+/** The owed links' next try per root, kept by the agent that tries them. */
+const owedLinkRetries = new WeakMap<
+  AgentReleaseObserverDeps,
+  Map<string, { failures: number; nextAt: number }>
+>();
+
+/** Whether the links were not applied for a passing reason: data-manager is
+ * busy, still starting, or not accepting connections yet. */
+function linksDeferrable(error: unknown): boolean {
+  for (let cause = error, depth = 0; cause && depth < 8; depth += 1) {
+    if (
+      cause instanceof ReleaseLinksDeferred ||
+      (cause as { errorClass?: unknown }).errorClass === "busy" ||
+      (cause as { code?: unknown }).code === "ECONNREFUSED"
+    )
+      return true;
+    cause = (cause as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 /**
  * The data links a settled `partial` or `unknown` update maintenance still
  * owes once a finish of its update ended `committed`, applied under the
  * finish's root and recorded once on that maintenance. False when they were
- * not applied for a passing reason (data-manager is busy before the root's
- * deadline): the root stays held and the next check applies them.
+ * not applied for a passing reason, or the maintenance record cannot be read:
+ * the root stays held and a later check applies them. A passing reason is
+ * tried again with a growing delay until {@link OWED_LINKS_RETRY_WINDOW_MS}
+ * after the outcome, and then recorded as `failed`.
  */
 async function applyOwedFinishLinks(
   deps: AgentReleaseObserverDeps,
@@ -718,9 +776,17 @@ async function applyOwedFinishLinks(
   const maintenanceId = update.maintenanceId;
   if (maintenanceId === null) return true;
   const record = deps.maintenanceRelease(maintenanceId);
-  const release = record?.release;
+  if (record === "unreadable") {
+    console.warn("The update's maintenance record cannot be read; its data links stay owed", {
+      updateId: update.updateId,
+      maintenanceId,
+    });
+    return false;
+  }
+  const release = record === "missing" ? null : record.release;
   if (
-    record?.state !== "settled" ||
+    record === "missing" ||
+    record.state !== "settled" ||
     !release ||
     (release.outcome !== "partial" && release.outcome !== "unknown") ||
     release.hardlinks !== null
@@ -728,6 +794,10 @@ async function applyOwedFinishLinks(
     return true;
   const revisionId = progress.committedRevisionId ?? release.committedRevisionId;
   if (revisionId === null) return true;
+  const retries = owedLinkRetries.get(deps) ?? new Map();
+  owedLinkRetries.set(deps, retries);
+  const pending = retries.get(root.leaseId);
+  if (pending && deps.now() < pending.nextAt) return false;
   let result: LinksResult;
   const current = deps.hardlinkPlan(revisionId);
   if (current === null) {
@@ -742,10 +812,17 @@ async function applyOwedFinishLinks(
     } catch (error) {
       // The agent stops: the restarted agent applies them.
       if (signal.aborted) throw error;
-      if (
-        (error as { errorClass?: unknown }).errorClass === "busy" &&
-        deps.now() < root.owner.deadlineAt
-      ) {
+      const outcomeAt = Date.parse(progress.updatedAt);
+      const deadline = Number.isFinite(outcomeAt)
+        ? Math.min(root.owner.deadlineAt, outcomeAt + OWED_LINKS_RETRY_WINDOW_MS)
+        : root.owner.deadlineAt;
+      if (linksDeferrable(error) && deps.now() < deadline) {
+        const failures = (pending?.failures ?? 0) + 1;
+        const delay = Math.min(
+          OWED_LINKS_FIRST_DELAY_MS * 2 ** (failures - 1),
+          OWED_LINKS_MAX_DELAY_MS,
+        );
+        retries.set(root.leaseId, { failures, nextAt: deps.now() + delay });
         console.warn("The finished generation's data links are applied again later", error);
         return false;
       }
@@ -753,7 +830,68 @@ async function applyOwedFinishLinks(
       result = "failed";
     }
   await deps.recordFinishLinks(maintenanceId, result);
+  retries.delete(root.leaseId);
   return true;
+}
+
+/**
+ * Settles the finish and revert roots whose operation ended, here or before
+ * a restart, without a known settlement of its own, from what the files
+ * prove: an attempt under the root means the operation launched it, and the
+ * usual observation concludes it; none means nothing of it happened, and the
+ * root is released. A root whose records or attempt files cannot be read
+ * stays held.
+ */
+async function settleOrphanRoots(deps: AgentReleaseObserverDeps, signal: AbortSignal) {
+  for (const lease of deps.leases.listSync()) {
+    if (!AGENT_ROOT_KINDS.has(lease.ownerKind)) continue;
+    signal.throwIfAborted();
+    try {
+      const owner = executionRefSchema.parse(lease.owner);
+      if (deps.rootOperationActive(owner.operationKey)) continue;
+      const effect = await deps.rootEffect(owner);
+      const attempts = services.listReleaseAttempts(deps.infraDir, effect.updateId);
+      const launched = attempts.find((attempt) => attempt.leaseId === lease.leaseId);
+      if (launched) {
+        if (effect.settlement !== "known")
+          await deps.settleRoot(owner, {
+            kind: "ops-result",
+            result: { attemptId: launched.attemptId },
+          });
+        continue;
+      }
+      // No attempt names the root, so no helper runs for it; the root still
+      // waits while any helper of its update runs.
+      if (
+        services.releaseHelperRunning(
+          deps.infraDir,
+          effect.updateId,
+          await deps.runningHelperAttempts(signal),
+        )
+      )
+        continue;
+      // A known settlement here is one whose release a restart interrupted.
+      if (effect.settlement !== "known")
+        await deps.settleRoot(
+          owner,
+          effect.effectStarted
+            ? {
+                kind: "release-attempt-not-written",
+                updateId: effect.updateId,
+                leaseId: lease.leaseId,
+              }
+            : { kind: "not-started" },
+        );
+      const current = deps.leases.readSync(lease.leaseId);
+      if (current) await deps.releaseRoot(current);
+    } catch (error) {
+      signal.throwIfAborted();
+      console.warn("A release root cannot be settled from its files; it stays held", {
+        leaseId: lease.leaseId,
+        error,
+      });
+    }
+  }
 }
 
 /**
@@ -806,12 +944,15 @@ async function concludeAgentAttempt(
  * is otherwise `unknown`. Once the outcome is known, the attempt's children,
  * the data links a finish owes and the root are settled, and the root is
  * released. An update record or attempt that cannot be read stops it, with
- * every lease left held.
+ * every lease left held. Before that, a root whose operation ended without a
+ * known settlement of its own (a restart, or a failure after its effect
+ * began) is settled from the files.
  */
 export async function observeAgentReleaseAttempts(
   deps: AgentReleaseObserverDeps,
   signal: AbortSignal,
 ): Promise<void> {
+  await settleOrphanRoots(deps, signal);
   let update: ReleaseUpdateRecord | undefined;
   let attempts: ReleaseAttemptRecord[];
   try {
@@ -879,8 +1020,22 @@ export async function observeAgentReleaseAttempts(
     if (!progress) throw Error("The release attempt's outcome is not recorded");
     await conclude(target, progress);
   };
-  // One resolve per root, counted from the attempt files.
+  // One resolve per root, counted from the attempt files, and never while a
+  // helper of the update runs.
   if (!own.some((value) => value.mode === "resolve")) {
+    let helperRunning: boolean;
+    try {
+      helperRunning = services.releaseHelperRunning(
+        deps.infraDir,
+        updateId,
+        await deps.runningHelperAttempts(signal),
+      );
+    } catch (error) {
+      signal.throwIfAborted();
+      console.warn("Whether a helper of the update runs is not known; nothing is launched", error);
+      return;
+    }
+    if (helperRunning) return;
     try {
       await launchReleaseAttempt(deps, {
         update,

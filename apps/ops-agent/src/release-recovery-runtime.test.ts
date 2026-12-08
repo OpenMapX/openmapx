@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { beginControlEffect, verifyControlEffectSettlement } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -12,7 +13,12 @@ import {
   type RecoveryKind,
   recoveryHost,
 } from "./__fixtures__/release-recovery";
-import { agentReleaseRootHeld, startReleaseRecovery } from "./release-recovery-runtime";
+import {
+  agentReleaseRootHeld,
+  hostImagePuller,
+  RELEASE_RECOVERY_PULL_TIMEOUT_MS,
+  startReleaseRecovery,
+} from "./release-recovery-runtime";
 
 let host: RecoveryHost;
 const logs: string[] = [];
@@ -86,6 +92,40 @@ describe("finishing and reverting an open update", () => {
     const lastPull = host.docker.calls.findLastIndex((call) => call[1] === "pull");
     const run = host.docker.calls.findLastIndex((call) => call[0] === "run");
     expect(lastPull).toBeLessThan(run);
+    // For the host's platform, as the release's own pulls are.
+    expect(host.docker.calls.filter((call) => call[1] === "pull")).toEqual([
+      ["image", "pull", "--platform", "linux/amd64", apiG0Image],
+      ["image", "pull", "--platform", "linux/amd64", martinG0Image],
+    ]);
+  });
+
+  it("refuses the launch with a readable message when a pulled image is still not on the host", async () => {
+    host = await recoveryHost();
+    const [, martinG0Image] = host.images[fromRevision] ?? [];
+    host.docker.missingImages.add(martinG0Image as string);
+    host.recovery.pullImage = async () => {};
+    await expect(revert()).rejects.toMatchObject({ errorClass: "runtime" });
+    expect(logs.at(-1)).toBe(
+      `The image ${martinG0Image} is not on the host after its pull, so the update was left as it is`,
+    );
+    expect(runs()).toHaveLength(1);
+    expect(effects).toEqual([]);
+  });
+
+  it("gives each pull the whole pull bound, not a command's two minutes", async () => {
+    const calls: { args: readonly string[]; timeout: number | undefined }[] = [];
+    const pull = hostImagePuller(async (_file, args, options) => {
+      calls.push({ args, timeout: (options as { timeout?: number }).timeout });
+      return { stdout: "", stderr: "" };
+    });
+    await pull("postgis/postgis:17", "linux/arm64", AbortSignal.timeout(1000));
+    expect(calls).toEqual([
+      {
+        args: ["image", "pull", "--platform", "linux/arm64", "postgis/postgis:17"],
+        timeout: RELEASE_RECOVERY_PULL_TIMEOUT_MS,
+      },
+    ]);
+    expect(RELEASE_RECOVERY_PULL_TIMEOUT_MS).toBe(30 * 60_000);
   });
 
   it("pulls the committed generation's missing images before a finish", async () => {
@@ -154,5 +194,37 @@ describe("finishing and reverting an open update", () => {
     expect(
       agentReleaseRootHeld({ list: () => [{ ownerKind: "configurationMaintenance.prepare" }] }),
     ).toBe(false);
+  });
+
+  it("records a root whose attempt was never written only once its effect began, for its own update", async () => {
+    host = await recoveryHost();
+    const root = await host.admitRoot("release.revert");
+    const unwritten = (updateId: string) =>
+      host.recovery.settleRoot(root.execution, {
+        kind: "release-attempt-not-written",
+        updateId,
+        leaseId: root.leaseId,
+      });
+    await beginControlEffect(root.authority);
+    await expect(host.recovery.settleRoot(root.execution, { kind: "not-started" })).rejects.toThrow(
+      "Started effects require containment evidence",
+    );
+    await expect(unwritten(crypto.randomUUID())).rejects.toThrow("writes no attempt");
+    await unwritten(host.updateId());
+    expect(await verifyControlEffectSettlement(host.installation, root.execution)).toMatchObject({
+      outcome: "failed_without_effect",
+      publication: "not_started",
+    });
+  });
+
+  it("no longer counts a root whose attempt is concluded and that only awaits its data links", () => {
+    const root = (...states: string[]) => ({
+      list: () => [{ ownerKind: "release.finish", children: states.map((state) => ({ state })) }],
+    });
+    // Its operation runs, or ended before any attempt under it was written.
+    expect(agentReleaseRootHeld(root())).toBe(true);
+    expect(agentReleaseRootHeld(root("settled", "held"))).toBe(true);
+    expect(agentReleaseRootHeld(root("settled", "settled"))).toBe(false);
+    expect(agentReleaseRootHeld(root("settled", "settled", "held"))).toBe(true);
   });
 });
